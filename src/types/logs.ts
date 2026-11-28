@@ -6,6 +6,8 @@ export type LogKind = "requests" | "sessions" | "spend" | "audit";
 
 export type NewLogsCount = { since: string; count: number; capped: boolean };
 
+export type LiveOutputAccess = "live" | "withheld" | "none";
+
 export type RunningRequest = {
   id: string;
   startedAt: string;
@@ -14,6 +16,8 @@ export type RunningRequest = {
   stream: boolean;
   keyId: string;
   agent: string;
+  sessionId: string;
+  output: LiveOutputAccess;
 };
 
 export type RequestActivityKind = "start" | "finish" | "row";
@@ -65,10 +69,13 @@ export type TranscriptEntry = {
   role: string;
   kind: TranscriptKind;
   name?: string;
+  callId?: string;
   url?: string;
   attachment?: TranscriptAttachment;
   text: string;
 };
+
+export type LiveOutput = { entries: TranscriptEntry[]; clipped: boolean };
 
 export type LogPayload = { value: unknown; truncated: boolean };
 
@@ -200,13 +207,43 @@ export type LogChatRequest = {
   repeated: boolean;
 };
 
-export type LogChatTurn = { request: LogChatRequest; input: TranscriptEntry[]; output: TranscriptEntry[] };
+export type LogChatTurn = {
+  request: LogChatRequest;
+  input: TranscriptEntry[];
+  output: TranscriptEntry[];
+  restart: boolean;
+  children: string[];
+};
 
-export type LogChatThread = { id: string; system: TranscriptEntry[]; models: string[]; turns: LogChatTurn[] };
+export type LogChatThreadKind = "main" | "subagent" | "helper";
+
+export type LogChatThreadParent = { threadId: string; requestId: string; callId: string };
+
+export type LogChatThreadStats = {
+  requests: number;
+  errors: number;
+  cost: number;
+  promptTokens: number;
+  completionTokens: number;
+  startedAt: string;
+  endedAt: string;
+};
+
+export type LogChatThread = {
+  id: string;
+  kind: LogChatThreadKind;
+  title: string;
+  parent: LogChatThreadParent | null;
+  system: TranscriptEntry[];
+  models: string[];
+  turns: LogChatTurn[];
+  stats: LogChatThreadStats;
+};
 
 export type LogSessionChat = {
   canViewContent: boolean;
   threads: LogChatThread[];
+  mainId: string | null;
   total: number;
   scanned: number;
 };

@@ -382,5 +382,7 @@ export async function loadLogSessionChat(input: { ref: unknown }): Promise<LogSe
       });
     }
   }
-  return { canViewContent, threads: builder.threads(), total, scanned: ids.length };
+  const threads = builder.threads();
+  const mainId = threads.find((thread) => thread.kind === "main")?.id ?? null;
+  return { canViewContent, threads, mainId, total, scanned: ids.length };
 }

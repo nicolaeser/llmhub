@@ -82,6 +82,7 @@ import {
 } from "@/lib/gateway/core";
 import { costFilter, costRejected } from "@/lib/gateway/billing/cost-cap";
 import { ChatStreamTranscript } from "@/lib/gateway/request-logs/log-content";
+import { LIVE_NOTE_GAP_MS, noteStreamOutput } from "@/lib/gateway/request-logs/request-activity";
 import { contextDemand, estimateTokens, requestText } from "@/lib/gateway/billing/tokens";
 import { logger } from "@/lib/logging/logger";
 import { parseJsonOrNull, readTextOr } from "@/lib/utils/json";
@@ -787,6 +788,12 @@ export function relayChatStream(input: {
   let closed = false;
   let completed = false;
   let lastSent = Date.now();
+  const noted = { at: 0 };
+  const publishLive = (force = false) => {
+    if (!force && Date.now() - noted.at < LIVE_NOTE_GAP_MS) return;
+    const snapshot = transcript.result();
+    if (snapshot) noteStreamOutput(input.principal.trace, snapshot, noted, true);
+  };
 
   const send = (controller: ReadableStreamDefaultController<Uint8Array>, chunk: Uint8Array) => {
     emitted += 1;
@@ -802,6 +809,7 @@ export function relayChatStream(input: {
 
   const observe = (json: JsonMap): boolean => {
     transcript.push(json);
+    publishLive();
     const usage = asRecord(json.usage);
     if (usage) reported = usageFromUnknown(usage, json);
     const choices = Array.isArray(json.choices) ? json.choices : [];
@@ -821,6 +829,7 @@ export function relayChatStream(input: {
     release();
     if (billed) return;
     billed = true;
+    publishLive(true);
     const prompt = estimateTokens(requestText(input.body));
     const completion = estimateTokens(streamedText);
     await recordSuccess(input, { dep, group }, {
@@ -843,6 +852,7 @@ export function relayChatStream(input: {
     release();
     if (billed) return;
     billed = true;
+    publishLive(true);
     const errorChunk = encoder.encode(
       sseData({ error: { message: gate.message, type: gate.type, param: gate.param, code: gate.code } }),
     );
@@ -870,6 +880,7 @@ export function relayChatStream(input: {
         completed = true;
         const stop = contentFilterChunk(json, input.model);
         transcript.push(stop);
+        publishLive(true);
         send(controller, encoder.encode(sseData(stop)));
       }
       json.choices = [];

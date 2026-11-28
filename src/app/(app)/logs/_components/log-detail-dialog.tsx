@@ -34,6 +34,7 @@ import { PiiCode, PiiPlaceholder } from "./pii-placeholder";
 import PiiRestore from "./pii-restore";
 import { shortId } from "./session-cells";
 import StatusChip from "./status-chip";
+import { WindowedList } from "./windowed-list";
 
 const EXPORT_FORMATS: { id: RequestLogExportFormat; icon: LucideIcon }[] = [
   { id: "pdf", icon: FileText },
@@ -165,13 +166,21 @@ function Content({ detail }: { detail: RequestLogDetail }) {
                   <Label>{t("markdown")}</Label>
                 </Switch.Content>
               </Switch>
-              {input.map((entry, index) => (
-                <Entry key={`in-${index}`} entry={entry} markdown={markdown} />
-              ))}
+              <WindowedList
+                className="space-y-4"
+                items={input}
+                itemKey={(_, index) => `in-${index}`}
+                estimatePx={96}
+                render={(entry) => <Entry entry={entry} markdown={markdown} />}
+              />
               {input.length && output.length ? <Separator /> : null}
-              {output.map((entry, index) => (
-                <Entry key={`out-${index}`} entry={entry} markdown={markdown} />
-              ))}
+              <WindowedList
+                className="space-y-4"
+                items={output}
+                itemKey={(_, index) => `out-${index}`}
+                estimatePx={96}
+                render={(entry) => <Entry entry={entry} markdown={markdown} />}
+              />
             </>
           ) : (
             <p className="text-sm text-muted">{t("noText")}</p>

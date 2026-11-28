@@ -311,6 +311,7 @@ export default function LogsPage() {
         {kind === "requests" && page === 1 && !pending ? (
           <RunningRequests
             items={stream.running}
+            outputById={stream.output}
             keyLabel={(id) => options.keys.find((item) => item.id === id)?.label ?? ""}
             className="mb-4"
           />

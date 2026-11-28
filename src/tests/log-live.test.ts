@@ -3,18 +3,21 @@ import test from "node:test";
 import {
   activityMatches,
   liveKeyUsageOf,
+  liveOutputOf,
   liveRowsOf,
   liveRunningOf,
   liveSince,
   LOG_LIVE_BACKFILL_MS,
   logLiveUrl,
   mergeLiveRows,
+  projectLiveOutput,
+  retainLiveBuffer,
   runningMatches,
   usageRatio,
 } from "@/lib/gateway/request-logs/log-live";
 import { parseLogFilters } from "@/lib/gateway/request-logs/request-log-query";
 import type { Principal, RequestTrace } from "@/types/gateway";
-import type { KeyBudgetUsage, RequestActivity, RequestLogRow } from "@/types/logs";
+import type { KeyBudgetUsage, LiveOutput, RequestActivity, RequestLogRow, RunningRequest } from "@/types/logs";
 import type { SpendScope } from "@/types/structure";
 
 const NOW = Date.parse("2026-11-25T12:00:00.000Z");
@@ -150,7 +153,37 @@ test("live log payload parsers drop malformed parts", () => {
   });
   assert.deepEqual(running?.items.map((item) => item.id), ["r1"]);
   assert.equal(running?.items[0]?.stream, false);
+  assert.equal(running?.items[0]?.output, "none");
+  assert.equal(running?.items[0]?.sessionId, "");
+  const flagged = liveRunningOf({
+    at: NOW,
+    items: [
+      { id: "r1", startedAt: "2026-11-25T11:59:50.000Z", output: "live" },
+      { id: "r2", startedAt: "2026-11-25T11:59:50.000Z", output: "withheld" },
+      { id: "r3", startedAt: "2026-11-25T11:59:50.000Z", output: "nope" },
+    ],
+  });
+  assert.deepEqual(
+    flagged?.items.map((item) => item.output),
+    ["live", "withheld", "none"],
+  );
   assert.equal(liveRunningOf({ items: [] }), null);
+  const output = liveOutputOf({
+    id: "run-1",
+    clipped: true,
+    entries: [
+      { role: "assistant", kind: "text", text: "Hi" },
+      { role: "assistant", kind: "tool_call", name: "lookup", callId: "call_1", text: "{}" },
+      { role: "assistant", kind: "nope", text: "drop" },
+    ],
+  });
+  assert.equal(output?.clipped, true);
+  assert.deepEqual(output?.entries, [
+    { role: "assistant", kind: "text", text: "Hi" },
+    { role: "assistant", kind: "tool_call", name: "lookup", callId: "call_1", text: "{}" },
+  ]);
+  assert.equal(liveOutputOf({ id: "run-1", entries: [{ kind: "text" }] }), null);
+  assert.equal(liveOutputOf({ entries: [] }), null);
   assert.deepEqual(liveKeyUsageOf({ at: NOW, usage: null }), { at: NOW, usage: null });
   assert.equal(liveKeyUsageOf({ at: NOW, usage: { keyId: "k", spend: "1" } })?.usage, null);
 });
@@ -250,6 +283,7 @@ test("logStream sends running requests, new rows, and key budget for its filters
           orgId: "org-a",
           userId: "user-a",
           sessionId: "sess-1",
+          output: "none",
         },
         {
           id: "run-other",
@@ -263,6 +297,7 @@ test("logStream sends running requests, new rows, and key budget for its filters
           orgId: "org-a",
           userId: "user-a",
           sessionId: "sess-1",
+          output: "none",
         },
       ],
       watch(listener) {
@@ -297,6 +332,265 @@ test("logStream sends running requests, new rows, and key budget for its filters
   } finally {
     abort.abort();
     await reader.cancel().catch(() => undefined);
+  }
+});
+
+function runningItem(id: string, output: RunningRequest["output"]): RunningRequest {
+  return {
+    id,
+    startedAt: "2026-11-25T11:59:50.000Z",
+    model: "m",
+    endpoint: "/v1/chat/completions",
+    stream: true,
+    keyId: "",
+    agent: "",
+    sessionId: "sess-live",
+    output,
+  };
+}
+
+test("live output is shown only for running requests the viewer may read", () => {
+  const visible: LiveOutput = { entries: [{ role: "assistant", kind: "text", text: "VISIBLE_REPLY_ALPHA" }], clipped: false };
+  const secret: LiveOutput = { entries: [{ role: "assistant", kind: "text", text: "OTHER_ORG_SECRET" }], clipped: false };
+  const running = [runningItem("a", "live"), runningItem("b", "withheld"), runningItem("c", "none")];
+  const buffer = { a: visible, b: secret, c: visible, gone: secret };
+  assert.deepEqual(projectLiveOutput(buffer, running), { a: visible });
+  assert.deepEqual(retainLiveBuffer(buffer, running), { a: visible });
+  const kept = { a: visible };
+  assert.equal(retainLiveBuffer(kept, running), kept);
+});
+
+test("noteStreamOutput keeps the first snapshot and skips another inside the gap", async () => {
+  const { finishRequest, noteStreamOutput, runningEntries, trackRequest, watchRequestOutput } = await import(
+    "@/lib/gateway/request-logs/request-activity"
+  );
+  const trace = { endpoint: "/v1/chat/completions" } as RequestTrace;
+  const sessionId = "sess-note-pace";
+  let notes = 0;
+  const stop = watchRequestOutput((entry) => {
+    if (entry.sessionId === sessionId) notes += 1;
+  });
+  const pace = { at: 0 };
+  const body = (text: string) => ({ choices: [{ message: { role: "assistant", content: text } }] });
+  try {
+    trackRequest(
+      {
+        orgId: "org-note",
+        userId: "user-note",
+        key: { token_id: "key-note" },
+        client: { session: sessionId, agent: "" },
+        trace,
+      } as unknown as Principal,
+      { model: "m", stream: true },
+      Date.now(),
+    );
+    noteStreamOutput(trace, body("Hi"), pace);
+    noteStreamOutput(trace, body("Hi there"), pace);
+    assert.equal(notes, 1);
+    assert.equal(runningEntries().find((entry) => entry.sessionId === sessionId)?.live?.entries[0]?.text, "Hi");
+    noteStreamOutput(trace, body("Hi there"), pace, true);
+    assert.equal(notes, 2);
+    assert.equal(runningEntries().find((entry) => entry.sessionId === sessionId)?.live?.entries[0]?.text, "Hi there");
+  } finally {
+    stop();
+    finishRequest(trace);
+  }
+});
+
+test("noteRequestOutput stays empty until a snapshot has text", async () => {
+  const { finishRequest, noteRequestOutput, runningEntries, trackRequest, watchRequestOutput } = await import(
+    "@/lib/gateway/request-logs/request-activity"
+  );
+  const trace = { endpoint: "/v1/chat/completions" } as RequestTrace;
+  const sessionId = "sess-note-output";
+  let notes = 0;
+  const stop = watchRequestOutput((entry) => {
+    if (entry.sessionId === sessionId) notes += 1;
+  });
+  try {
+    trackRequest(
+      {
+        orgId: "org-note",
+        userId: "user-note",
+        key: { token_id: "key-note" },
+        client: { session: sessionId, agent: "" },
+        trace,
+      } as unknown as Principal,
+      { model: "m", stream: true },
+      Date.now(),
+    );
+    const before = runningEntries().find((entry) => entry.sessionId === sessionId);
+    assert.equal(before?.output, "none");
+    assert.equal(before?.live ?? null, null);
+    noteRequestOutput(trace, { choices: [{ message: { role: "assistant", content: "" } }] });
+    noteRequestOutput(undefined, { choices: [{ message: { content: "Hi" } }] });
+    assert.equal(notes, 0);
+    noteRequestOutput(trace, { choices: [{ message: { role: "assistant", content: "Hi" } }] });
+    noteRequestOutput(trace, { choices: [{ message: { role: "assistant", content: "Hi" } }] });
+    assert.equal(notes, 1);
+    const noted = runningEntries().find((entry) => entry.sessionId === sessionId);
+    assert.equal(noted?.output, "live");
+    assert.equal(noted?.live?.entries[0]?.text, "Hi");
+    noteRequestOutput(trace, { choices: [{ message: { role: "assistant", content: "Hi there" } }] });
+    assert.equal(notes, 2);
+    assert.equal(runningEntries().find((entry) => entry.sessionId === sessionId)?.live?.entries[0]?.text, "Hi there");
+  } finally {
+    stop();
+    finishRequest(trace);
+  }
+});
+
+test("live output honors content logging opt-outs and masks PII entities", async () => {
+  const { finishRequest, noteRequestOutput, runningEntries, setRequestLivePolicy, trackRequest } = await import(
+    "@/lib/gateway/request-logs/request-activity"
+  );
+  const keyOffTrace = { endpoint: "/v1/chat/completions" } as RequestTrace;
+  const systemTrace = { endpoint: "/v1/chat/completions" } as RequestTrace;
+  const maskedTrace = { endpoint: "/v1/chat/completions" } as RequestTrace;
+  const blockedTrace = { endpoint: "/v1/chat/completions" } as RequestTrace;
+  const base = {
+    orgId: "org-privacy",
+    userId: "user-privacy",
+    key: { token_id: "key-privacy", log_content: true },
+    client: { session: "sess-privacy", agent: "" },
+  };
+  try {
+    trackRequest(
+      { ...base, key: { token_id: "key-off", log_content: false }, trace: keyOffTrace } as unknown as Principal,
+      { model: "m", stream: true },
+      Date.now(),
+    );
+    trackRequest(
+      { ...base, system: "pii", trace: systemTrace } as unknown as Principal,
+      { model: "m", stream: true },
+      Date.now(),
+    );
+    trackRequest({ ...base, trace: maskedTrace } as unknown as Principal, { model: "m", stream: true }, Date.now());
+    trackRequest({ ...base, trace: blockedTrace } as unknown as Principal, { model: "m", stream: true }, Date.now());
+
+    setRequestLivePolicy(maskedTrace, { allowed: true, piiEntities: ["EMAIL_ADDRESS"] });
+    setRequestLivePolicy(blockedTrace, { allowed: false, piiEntities: null });
+
+    const payload = { choices: [{ message: { role: "assistant", content: "Contact ada@example.com for details" } }] };
+    noteRequestOutput(keyOffTrace, payload);
+    noteRequestOutput(systemTrace, payload);
+    noteRequestOutput(maskedTrace, payload);
+    noteRequestOutput(blockedTrace, payload);
+
+    const running = runningEntries().filter((entry) => entry.sessionId === "sess-privacy");
+    const liveEntries = running.filter((entry) => entry.output === "live");
+    assert.equal(liveEntries.length, 1);
+    const text = liveEntries[0]?.live?.entries[0]?.text ?? "";
+    assert.equal(text.includes("ada@example.com"), false);
+    assert.match(text, /\[EMAIL_ADDRESS\]/);
+  } finally {
+    finishRequest(keyOffTrace);
+    finishRequest(systemTrace);
+    finishRequest(maskedTrace);
+    finishRequest(blockedTrace);
+  }
+});
+
+test("logStream sends live output only to a viewer who can read that org", async () => {
+  const { liveAccess } = await import("@/lib/updates/live-stream");
+  const { logStream } = await import("@/lib/gateway/request-logs/log-stream");
+  const { finishRequest, noteRequestOutput, trackRequest } = await import("@/lib/gateway/request-logs/request-activity");
+  const visibleTrace = { endpoint: "/v1/chat/completions" } as RequestTrace;
+  const secretTrace = { endpoint: "/v1/chat/completions" } as RequestTrace;
+  const sessionId = "sess-live-output";
+  const scope: SpendScope = { orgId: "org-live" };
+  const visible = {
+    orgId: "org-live",
+    userId: "user-live",
+    key: { token_id: "key-live" },
+    client: { session: sessionId, agent: "claude_code" },
+    trace: visibleTrace,
+  } as unknown as Principal;
+  const secret = {
+    ...visible,
+    orgId: "org-other",
+    trace: secretTrace,
+  } as unknown as Principal;
+  const phrase = "VISIBLE_REPLY_ALPHA";
+  const hidden = "OTHER_ORG_SECRET";
+  trackRequest(visible, { model: "claude-sonnet-5-5", stream: true }, Date.now());
+  trackRequest(secret, { model: "claude-sonnet-5-5", stream: true }, Date.now());
+  noteRequestOutput(visibleTrace, {
+    choices: [
+      {
+        message: {
+          role: "assistant",
+          content: phrase,
+          tool_calls: [{ id: "call_live", type: "function", function: { name: "lookup", arguments: "{\"q\":1}" } }],
+        },
+      },
+    ],
+  });
+  noteRequestOutput(secretTrace, { choices: [{ message: { role: "assistant", content: hidden } }] });
+  const filters = parseLogFilters({ session: sessionId });
+  const sources = {
+    loadRows: async () => ({ rows: [], newestMs: null, full: false }),
+    loadKey: async () => null,
+  };
+  const allowedAbort = new AbortController();
+  const withheldAbort = new AbortController();
+  const allowed = logStream({
+    sessionId: "session-live-allowed",
+    scope,
+    filters,
+    sinceMs: NOW,
+    signal: allowedAbort.signal,
+    pollMs: 60_000,
+    heartbeatMs: 60_000,
+    notifyMs: 0,
+    checkAccess: async () => liveAccess(["spend:read", "logs:content"], scope),
+    sources,
+  }).getReader();
+  const withheld = logStream({
+    sessionId: "session-live-withheld",
+    scope,
+    filters,
+    sinceMs: NOW,
+    signal: withheldAbort.signal,
+    pollMs: 60_000,
+    heartbeatMs: 60_000,
+    notifyMs: 0,
+    checkAccess: async () => liveAccess(["spend:read"], scope),
+    sources,
+  }).getReader();
+  try {
+    const allowedText = await readUntil(allowed, (text) => text.includes("event: output"));
+    const [running] = eventsOf(allowedText, "running") as { items: { id: string; output: string; orgId?: string }[] }[];
+    assert.equal(running?.items.length, 1);
+    assert.equal(running?.items[0]?.output, "live");
+    assert.equal(running?.items[0]?.orgId, undefined);
+    const [output] = eventsOf(allowedText, "output") as { id: string; clipped: boolean; entries: { text: string; callId?: string; name?: string }[] }[];
+    assert.equal(output?.entries[0]?.text, phrase);
+    assert.equal(output?.entries[1]?.name, "lookup");
+    assert.equal(output?.entries[1]?.callId, "call_live");
+    assert.equal(output?.clipped, false);
+    assert.equal(allowedText.includes(hidden), false);
+
+    const withheldStarted = await readUntil(withheld, (text) => text.includes("event: running"));
+    const withheldExtra = withheld.read().then((chunk) => (chunk.done || !chunk.value ? "" : new TextDecoder().decode(chunk.value)));
+    withheldExtra.catch(() => undefined);
+    const withheldRaced = await Promise.race([
+      withheldExtra.then((value) => ({ value })),
+      new Promise<{ value: null }>((resolve) => setTimeout(() => resolve({ value: null }), 40)),
+    ]);
+    const withheldText = withheldStarted + (withheldRaced.value ?? "");
+    const [blocked] = eventsOf(withheldText, "running") as { items: { output: string }[] }[];
+    assert.equal(blocked?.items[0]?.output, "withheld");
+    assert.equal(withheldText.includes("event: output"), false);
+    assert.equal(withheldText.includes(phrase), false);
+    assert.equal(withheldText.includes(hidden), false);
+  } finally {
+    allowedAbort.abort();
+    withheldAbort.abort();
+    await allowed.cancel().catch(() => undefined);
+    await withheld.cancel().catch(() => undefined);
+    finishRequest(visibleTrace);
+    finishRequest(secretTrace);
   }
 });
 

@@ -8,7 +8,9 @@ import { redactWithPolicy } from "@/lib/gateway/safety/pii-detector";
 import { bindPiiVault, PiiVault } from "@/lib/gateway/safety/pii-vault";
 import { outputGuard, screenRequest } from "@/lib/gateway/safety/guardrails";
 import { alertPiiBlocked, alertUpstreamFailure } from "@/lib/alerts/notify";
-import { resolvePolicies } from "@/lib/settings/enterprise";
+import { requestEnterprise, resolvePolicies } from "@/lib/settings/enterprise";
+import { isTrackedRequest, setRequestLivePolicy } from "@/lib/gateway/request-logs/request-activity";
+import { contentSkip } from "@/lib/gateway/request-logs/request-log";
 import { assertBudget, assertRate, recordUsageOrLog } from "@/lib/gateway/billing/billing";
 import { capRequestCost, maxCostHeader } from "@/lib/gateway/billing/cost-cap";
 import { bodyLabels, headerLabels, mergeLabels } from "@/lib/gateway/billing/request-labels";
@@ -243,7 +245,12 @@ export async function applyGuardrails(
     trace.request = body;
     trace.labels = mergeLabels(trace.labels, bodyLabels(body));
   }
-  const { pii, guardrails } = await resolvePolicies(principal);
+  const [{ pii, guardrails }, enterprise] = await Promise.all([resolvePolicies(principal), requestEnterprise(principal)]);
+  if (isTrackedRequest(trace)) {
+    const skip = await contentSkip(principal, enterprise);
+    const livePii = pii.enabled ? (pii.entities.length ? pii.entities : defaultEntityIds()) : null;
+    setRequestLivePolicy(trace, { allowed: !skip, piiEntities: livePii });
+  }
   const screened = screenRequest(body, guardrails, trace?.guardInput ?? new Set());
   if (trace) trace.request = screened.body;
   if (screened.blocked) {

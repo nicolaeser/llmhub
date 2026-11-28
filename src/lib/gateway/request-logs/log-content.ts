@@ -204,6 +204,11 @@ function storedAttachment(part: JsonMap) {
   return null;
 }
 
+function withCallId(entry: TranscriptEntry, raw: JsonMap): TranscriptEntry {
+  const callId = asString(raw.call_id) || asString(raw.id);
+  return callId ? { ...entry, callId } : entry;
+}
+
 function mediaEntry(role: string, type: string, part: JsonMap): TranscriptEntry {
   const source = asRecord(part.source);
   const file = asRecord(part.file);
@@ -245,7 +250,7 @@ function contentEntries(role: string, content: unknown): TranscriptEntry[] {
       const text = asString(part.thinking) || textOf(part.summary);
       if (text) out.push({ role, kind: "reasoning", text });
     } else if (type === "tool_use" || type === "server_tool_use") {
-      out.push({ role, kind: "tool_call", name: asString(part.name), text: compact(part.input) });
+      out.push(withCallId({ role, kind: "tool_call", name: asString(part.name), text: compact(part.input) }, part));
     } else if (type === "tool_result") {
       out.push({ role, kind: "tool_result", text: typeof part.content === "string" ? part.content : textOf(part.content) });
       out.push(...nestedMedia(role, part.content));
@@ -261,7 +266,7 @@ function messageEntries(raw: unknown): TranscriptEntry[] {
   if (!message) return typeof raw === "string" && raw ? [{ role: "user", kind: "text", text: raw }] : [];
   const type = asString(message.type);
   if (type === "function_call") {
-    return [{ role: "assistant", kind: "tool_call", name: asString(message.name), text: compact(message.arguments) }];
+    return [withCallId({ role: "assistant", kind: "tool_call", name: asString(message.name), text: compact(message.arguments) }, message)];
   }
   if (type === "function_call_output") {
     return [{ role: "tool", kind: "tool_result", text: compact(message.output) }];
@@ -286,7 +291,7 @@ function messageEntries(raw: unknown): TranscriptEntry[] {
   for (const rawCall of asArray(message.tool_calls)) {
     const call = asRecord(rawCall);
     const fn = asRecord(call?.function);
-    if (fn) out.push({ role, kind: "tool_call", name: asString(fn.name), text: compact(fn.arguments) });
+    if (call && fn) out.push(withCallId({ role, kind: "tool_call", name: asString(fn.name), text: compact(fn.arguments) }, call));
   }
   return out;
 }

@@ -3,11 +3,14 @@ import type {
   KeyBudgetUsage,
   LiveKeyUsage,
   LiveLogRows,
+  LiveOutput,
   LiveRunning,
   LogFilterValues,
   RequestActivity,
   RequestLogRow,
   RunningRequest,
+  TranscriptEntry,
+  TranscriptKind,
 } from "@/types/logs";
 import type { SpendScope } from "@/types/structure";
 
@@ -79,6 +82,8 @@ function runningOf(value: unknown): RunningRequest | null {
   const id = text(item?.id);
   const startedAt = text(item?.startedAt);
   if (!item || !id || !startedAt || !Number.isFinite(Date.parse(startedAt))) return null;
+  const access = item.output;
+  const output = access === "live" || access === "withheld" || access === "none" ? access : "none";
   return {
     id,
     startedAt,
@@ -87,6 +92,8 @@ function runningOf(value: unknown): RunningRequest | null {
     stream: item.stream === true,
     keyId: text(item.keyId) ?? "",
     agent: text(item.agent) ?? "",
+    sessionId: text(item.sessionId) ?? "",
+    output,
   };
 }
 
@@ -95,6 +102,83 @@ export function liveRunningOf(data: unknown): LiveRunning | null {
   const at = finite(event?.at);
   if (!event || at === null || !Array.isArray(event.items)) return null;
   return { at, items: event.items.flatMap((item) => runningOf(item) ?? []) };
+}
+
+const TRANSCRIPT_KINDS = new Set<TranscriptKind>(["text", "reasoning", "tool_call", "tool_result", "media"]);
+
+function transcriptKind(value: string): TranscriptKind | null {
+  return TRANSCRIPT_KINDS.has(value as TranscriptKind) ? (value as TranscriptKind) : null;
+}
+
+function entryOf(value: unknown): TranscriptEntry | null {
+  const item = record(value);
+  const role = text(item?.role);
+  const kind = text(item?.kind);
+  const body = text(item?.text);
+  const parsedKind = kind ? transcriptKind(kind) : null;
+  if (!item || role === null || body === null || !parsedKind) return null;
+  const name = text(item.name);
+  const callId = text(item.callId);
+  const url = text(item.url);
+  const attachment = record(item.attachment);
+  const attachmentId = text(attachment?.id);
+  const contentType = text(attachment?.contentType);
+  return {
+    role,
+    kind: parsedKind,
+    text: body,
+    ...(name ? { name } : {}),
+    ...(callId ? { callId } : {}),
+    ...(url ? { url } : {}),
+    ...(attachment && attachmentId && contentType ? { attachment: { id: attachmentId, contentType } } : {}),
+  };
+}
+
+export type LiveOutputEvent = LiveOutput & { id: string };
+
+export function liveOutputOf(data: unknown): LiveOutputEvent | null {
+  const event = record(data);
+  const id = text(event?.id);
+  if (!event || !id || !Array.isArray(event.entries)) return null;
+  const entries = event.entries.flatMap((item) => entryOf(item) ?? []);
+  if (event.entries.length > 0 && entries.length === 0) return null;
+  return { id, entries, clipped: event.clipped === true };
+}
+
+export function retainLiveBuffer(
+  buffer: Record<string, LiveOutput>,
+  running: RunningRequest[],
+): Record<string, LiveOutput> {
+  const ids = new Set(running.filter((item) => item.output === "live").map((item) => item.id));
+  let changed = false;
+  const next: Record<string, LiveOutput> = {};
+  for (const [id, value] of Object.entries(buffer)) {
+    if (!ids.has(id)) {
+      changed = true;
+      continue;
+    }
+    next[id] = value;
+  }
+  return changed ? next : buffer;
+}
+
+export function projectLiveOutput(
+  buffer: Record<string, LiveOutput>,
+  running: RunningRequest[],
+): Record<string, LiveOutput> {
+  const next: Record<string, LiveOutput> = {};
+  for (const item of running) {
+    if (item.output !== "live") continue;
+    const value = buffer[item.id];
+    if (value) next[item.id] = value;
+  }
+  return next;
+}
+
+export function sameLiveOutput(left: Record<string, LiveOutput>, right: Record<string, LiveOutput>): boolean {
+  const ids = Object.keys(left);
+  if (ids.length !== Object.keys(right).length) return false;
+  return ids.every((id) => left[id] === right[id]);
 }
 
 export function keyBudgetUsageOf(value: unknown): KeyBudgetUsage | null {
