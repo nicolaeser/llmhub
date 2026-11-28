@@ -28,7 +28,7 @@ import { completeSignInAction, importSignInFileAction, pollSignInAction, startSi
 import { concurrencyValid, retentionValid } from "./provider-draft";
 import VertexFields from "./vertex-fields";
 
-const SIGN_IN_ACTIONS: SignInFlowActions<SignInFileResult> = {
+export const SIGN_IN_ACTIONS: SignInFlowActions<SignInFileResult> = {
   start: startSignInAction,
   poll: pollSignInAction,
   complete: completeSignInAction,

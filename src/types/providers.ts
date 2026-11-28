@@ -354,7 +354,11 @@ export type StoredLimitSnapshot = {
 
 export type LimitFetchFailure = { code: LimitErrorCode; retryAfterMs: number | null };
 
-export type LimitRefreshMode = { kind: "scheduled" } | { kind: "manual" } | { kind: "fresh"; maxAgeMs: number };
+export type LimitRefreshMode =
+  | { kind: "scheduled" }
+  | { kind: "manual" }
+  | { kind: "live" }
+  | { kind: "fresh"; maxAgeMs: number };
 
 export type LimitRefreshResult = {
   status: "fetched" | "skipped" | "busy" | "gone";
@@ -487,6 +491,12 @@ export type VertexConnectionInput = {
 
 export type GoogleAccessToken = { token: string; expiresAt: number };
 
+export type ModelGeneration = {
+  maxOutputTokens?: number;
+  thinkingLevel?: number;
+  thinkingBudget?: number;
+};
+
 export type DiscoveredModel = {
   id: string;
   name: string;
@@ -498,6 +508,7 @@ export type DiscoveredModel = {
   serviceTiers?: string[];
   accessPrograms?: string[];
   variants?: string[];
+  generation?: ModelGeneration;
 };
 
 export type DiscoveredPage = { models: DiscoveredModel[]; next: string };

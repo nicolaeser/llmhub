@@ -18,12 +18,12 @@ import { catalogTargets } from "@/lib/gateway/catalog/catalog-entries";
 import { addRoute, markRouted } from "@/lib/gateway/catalog/catalog-routes";
 import { scheduleCatalogTask } from "@/lib/gateway/catalog/catalog-tasks";
 import { assignmentSelect, assignmentTargets } from "@/lib/gateway/routing/account-assignments";
-import { reactivateAccount } from "@/lib/gateway/routing/account-reactivation";
+import { reactivateAccount, restartAccount } from "@/lib/gateway/routing/account-reactivation";
 import { loginData } from "@/lib/gateway/upstreams/credentials";
 import { forgetVertexToken, vertexConnection, vertexView } from "@/lib/gateway/upstreams/vertex-credentials";
 import { baseName, newModelMode, vendorOf } from "@/lib/gateway/catalog/model-catalog";
 import { refreshProviderModels } from "@/lib/gateway/upstreams/discovery";
-import { matchingConnection, pruneSupersededLogins } from "@/lib/providers/account-match";
+import { matchingConnection, pruneSupersededLogins, sameSignInAccount } from "@/lib/providers/account-match";
 import { providerPresetUsage } from "@/lib/providers/preset-usage";
 import { removeProviderConnection } from "@/lib/providers/provider-removal";
 import { discoveredOf } from "@/lib/gateway/upstreams/provider-prices";
@@ -369,6 +369,42 @@ export async function updateProvider(input: {
   return { provider: publicProvider(row), outcome: "updated" as const, superseded };
 }
 
+export async function relinkProvider(input: { id: string; signIn: string }) {
+  const session = await requirePlatformPermission(PERMISSIONS.PROVIDERS_MANAGE);
+  if (typeof input?.id !== "string" || !input.id) throw new Error("MISSING_ID");
+  const existing = await prisma.providerConnection.findUnique({
+    where: { id: input.id },
+    select: { id: true, kind: true, login: { select: { account: true, plan: true, tokens: true } } },
+  });
+  if (!existing) throw new Error("NOT_FOUND");
+  if (!isSignInKind(existing.kind)) throw new Error("UNKNOWN_PROVIDER_KIND");
+  const credential = signInCredential(input.signIn, session.user.id, existing.kind);
+  if (!credential) throw new Error("SIGN_IN_REQUIRED");
+  if (!sameSignInAccount(existing.id, existing.login, credential.session)) throw new Error("SIGN_IN_OTHER_ACCOUNT");
+  const login = loginData(credential.session);
+  const baseUrl = specFor(existing.kind)?.default_base_url;
+  const row = await prisma.providerConnection.update({
+    where: { id: existing.id },
+    data: {
+      ...(baseUrl ? { baseUrl } : {}),
+      login: { upsert: { create: login, update: { ...login, version: { increment: 1 } } } },
+    },
+    include: providerInclude,
+  });
+  await restartAccount(row.id);
+  await writeAudit({
+    actor: session.user.id,
+    action: "provider.relink",
+    objectType: "provider",
+    objectId: row.id,
+    before: { signInAccount: existing.login?.account ?? "", plan: existing.login?.plan ?? "" },
+    after: providerAuditAfter(row, { signInAccount: credential.session.account, plan: credential.session.plan }),
+  });
+  await scheduleCatalogTask({ task: "provider", providerId: row.id });
+  const superseded = await pruneSupersededLogins(session.user.id);
+  return { provider: publicProvider(row), superseded };
+}
+
 export async function loadProviderLimits(input: {
   id: string;
   refresh?: boolean;
@@ -382,7 +418,7 @@ export async function loadProviderLimits(input: {
   if (!reportsLimits(row.kind)) return { limits: null, item: null };
   if (row.login?.status !== "active") throw new Error("SIGN_IN_EXPIRED");
   const account = { id: row.id, kind: row.kind, apiKey: row.apiKey, enabled: row.enabled, loginVersion: row.login.version };
-  const refresh = input.refresh === true ? (await refreshAccountsLimits([account]))[row.id] : undefined;
+  const refresh = input.refresh === true ? (await refreshAccountsLimits([account], { live: true }))[row.id] : undefined;
   const item = await readLimitSnapshot(row.id);
   if (item?.error && !item.limits) throw new Error(item.error);
   return { limits: item?.limits ?? null, item, ...(refresh ? { refresh } : {}) };

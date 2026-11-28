@@ -95,6 +95,7 @@ test("viewers keep details and limit refresh, managers get every former card act
     "details",
     "refresh",
     "edit",
+    "relink",
     "access",
     "pause",
     "import",
@@ -104,7 +105,7 @@ test("viewers keep details and limit refresh, managers get every former card act
   assert.ok(accountMenuActions(true, { enabled: false }, paused).includes("resume"));
 });
 
-test("an expired sign-in offers sign-in instead of edit and no refresh", () => {
+test("an expired sign-in offers sign-in instead of relink and no refresh", () => {
   const expired = accountRow(provider(), entry([], { error: "SIGN_IN_EXPIRED", limits: null }), true, NOW);
   assert.equal(expired.state, "expired");
   assert.equal(expired.needsSignIn, true);
@@ -112,7 +113,8 @@ test("an expired sign-in offers sign-in instead of edit and no refresh", () => {
   assert.deepEqual(accountMenuActions(false, { enabled: true }, expired), ["details"]);
   const actions = accountMenuActions(true, { enabled: true }, expired);
   assert.ok(actions.includes("signIn"));
-  assert.ok(!actions.includes("edit"));
+  assert.ok(actions.includes("edit"));
+  assert.ok(!actions.includes("relink"));
   assert.ok(!actions.includes("refresh"));
 });
 

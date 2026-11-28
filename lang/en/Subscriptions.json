@@ -71,6 +71,7 @@
     "refresh": "Refresh limits",
     "signIn": "Sign in again",
     "signInFor": "Sign in to {name} again",
+    "relink": "Relink…",
     "access": "Access…"
   },
   "group": {
@@ -264,6 +265,13 @@
     "saved": "Account distribution for {provider} saved"
   },
   "pausedHint": "This account is paused and receives no requests. Its limits stay visible.",
+  "relink": {
+    "title": "Relink {name}",
+    "description": "Signs in to this account from scratch. Request logs, usage statistics, access, and routes stay. Stored limits, reset details, and cooldowns start over and are read live right after.",
+    "hint": "Sign in with the same account. Do this after a plan change, such as an upgrade, when limits or the plan still show the old state.",
+    "submit": "Relink",
+    "done": "{name} is relinked. Limits are being read live."
+  },
   "access": {
     "summary": "{restricted, select, true {{count, plural, =0 {No key can use it} one {Limited to # assignment} other {Limited to # assignments}}} other {Open to every key}}",
     "title": "Who can use {name}",

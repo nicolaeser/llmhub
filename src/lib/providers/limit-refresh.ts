@@ -7,6 +7,7 @@ import { logger } from "@/lib/logging/logger";
 import { withTimeout } from "@/lib/utils/timeout";
 import type {
   LimitPollAccount,
+  LimitRefreshMode,
   LimitRefreshOutcome,
   LimitRefreshOutcomes,
   LimitRefreshResult,
@@ -25,6 +26,7 @@ type Lane = { running: number; waiting: (() => void)[] };
 
 const manualLanes = new Map<string, Lane>();
 const manualRuns = new Map<string, Promise<LimitRefreshOutcome | null>>();
+const liveRuns = new Map<string, Promise<LimitRefreshOutcome | null>>();
 
 function withinSweep<T extends { kind: string }>(items: T[], limit: number, used: Map<string, number>): T[] {
   const picked: T[] = [];
@@ -107,11 +109,14 @@ function manualOutcome(result: LimitRefreshResult, now: number): LimitRefreshOut
   return (snapshot.retryAt ?? 0) > now ? "blocked" : "recent";
 }
 
+type ManualMode = Extract<LimitRefreshMode, { kind: "manual" | "live" }>;
+
 export async function refreshAccountLimits(
   account: LimitPollAccount,
   now = Date.now(),
+  mode: ManualMode = { kind: "manual" },
 ): Promise<LimitRefreshOutcome | null> {
-  const result = await refreshLimits(account, { kind: "manual" }, { now });
+  const result = await refreshLimits(account, mode, { now });
   if (result.status === "gone") return null;
   if (!result.failure && isResetKind(account.kind)) await viewRefresh(account, true, now);
   return manualOutcome(result, now);
@@ -138,7 +143,13 @@ async function inManualLane<T>(kind: string, work: () => Promise<T>): Promise<T>
   }
 }
 
-type ManualOptions = { waitMs?: number; runLimitMs?: number; now?: () => number; caps?: Partial<Record<string, number>> };
+type ManualOptions = {
+  waitMs?: number;
+  runLimitMs?: number;
+  now?: () => number;
+  caps?: Partial<Record<string, number>>;
+  live?: boolean;
+};
 
 type CappedAccount = LimitPollAccount & { snapshot?: StoredLimitSnapshot | null };
 
@@ -171,12 +182,14 @@ export function overRefreshCap(
 }
 
 function manualRefresh(account: LimitPollAccount, options: ManualOptions): Promise<LimitRefreshOutcome | null> {
-  const running = manualRuns.get(account.id);
+  const runs = options.live ? liveRuns : manualRuns;
+  const running = runs.get(account.id);
   if (running) return running;
   const clock = options.now ?? Date.now;
+  const mode: ManualMode = options.live ? { kind: "live" } : { kind: "manual" };
   const run = inManualLane(account.kind, () =>
     withTimeout(
-      refreshAccountLimits(account, clock()),
+      refreshAccountLimits(account, clock(), mode),
       options.runLimitMs ?? MANUAL_RUN_LIMIT_MS,
       "the limits refresh did not finish in time",
     ),
@@ -185,8 +198,8 @@ function manualRefresh(account: LimitPollAccount, options: ManualOptions): Promi
       logger.warn("subscription.limits_refresh_failed", { providerId: account.id, kind: account.kind, ...errorFields(err) });
       return "failed";
     })
-    .finally(() => manualRuns.delete(account.id));
-  manualRuns.set(account.id, run);
+    .finally(() => runs.delete(account.id));
+  runs.set(account.id, run);
   return run;
 }
 
@@ -207,7 +220,7 @@ export async function refreshAccountsLimits(
   options: ManualOptions = {},
 ): Promise<LimitRefreshOutcomes> {
   const held = options.caps
-    ? overRefreshCap(accounts, options.caps, new Set(manualRuns.keys()), (options.now ?? Date.now)())
+    ? overRefreshCap(accounts, options.caps, new Set([...manualRuns.keys(), ...liveRuns.keys()]), (options.now ?? Date.now)())
     : new Set<string>();
   const outcomes = new Map<string, LimitRefreshOutcome | null>(
     accounts.map((account) => [account.id, held.has(account.id) ? "capped" : "pending"]),

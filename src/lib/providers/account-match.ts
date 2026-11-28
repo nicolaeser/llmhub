@@ -24,6 +24,18 @@ function sameAccountId(left: string, right: string): boolean {
   return !left || !right || left === right;
 }
 
+export function sameSignInAccount(
+  providerId: string,
+  login: { account: string; tokens: string } | null,
+  session: SignInSession,
+): boolean {
+  if (!login) return true;
+  const stored = login.account.trim().toLowerCase();
+  const fresh = session.account.trim().toLowerCase();
+  if (stored && fresh && stored !== fresh) return false;
+  return sameAccountId(storedAccountId(login.tokens, providerId), session.tokens.accountId);
+}
+
 export function preferredLogin(rows: StoredLogin[], accountId: string): StoredLogin | null {
   const exact = accountId ? rows.filter((row) => row.accountId === accountId) : [];
   const candidates = exact.length ? exact : rows.filter((row) => !accountId || !row.accountId);
