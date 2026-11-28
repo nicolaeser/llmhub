@@ -25,6 +25,7 @@ import {
   googleRetryAt,
   withProject,
 } from "@/lib/gateway/upstreams/antigravity";
+import { instructionsRefused } from "@/lib/gateway/upstreams/antigravity-instructions";
 import { chatToCodex, codexCompletion } from "@/lib/gateway/upstreams/codex";
 import {
   googlePath,
@@ -303,7 +304,9 @@ export function prepareBody(
     return dep.kind === "claude" ? withClaudeIdentity(native) : native;
   }
   if (dep.kind === "codex" && nativeChatPath(path)) return chatToCodex(payload);
-  if (dep.kind === "antigravity" && nativeChatPath(path)) return chatToAntigravity(payload);
+  if (dep.kind === "antigravity" && nativeChatPath(path)) {
+    return chatToAntigravity(payload, { generation: dep.facts?.generation, relocatesInstructions: instructionsRefused });
+  }
   if (speaksMuse(dep.kind) && nativeChatPath(path)) return chatToMuse(payload);
   if (speaksKimi(dep.kind) && nativeChatPath(path)) return kimiChatBody(payload, dep.kind);
   if (speaksGoogle(dep.kind)) return googlePayload(dep.kind, path, payload);

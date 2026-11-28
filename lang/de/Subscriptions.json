@@ -71,6 +71,7 @@
     "refresh": "Limits aktualisieren",
     "signIn": "Neu anmelden",
     "signInFor": "{name} neu anmelden",
+    "relink": "Neu verknüpfen…",
     "access": "Zugriff…"
   },
   "group": {
@@ -264,6 +265,13 @@
     "saved": "Kontoverteilung für {provider} gespeichert"
   },
   "pausedHint": "Dieses Konto ist pausiert und erhält keine Anfragen. Die Limits bleiben sichtbar.",
+  "relink": {
+    "title": "{name} neu verknüpfen",
+    "description": "Meldet dieses Konto von vorne an. Anfrage-Logs, Nutzungsstatistiken, Zugriff und Routen bleiben erhalten. Gespeicherte Limits, Reset-Angaben und Abkühlphasen beginnen neu und werden direkt danach live abgefragt.",
+    "hint": "Melde dich mit demselben Konto an. Nutze das nach einem Planwechsel wie einem Upgrade, wenn Limits oder Plan noch den alten Stand zeigen.",
+    "submit": "Neu verknüpfen",
+    "done": "{name} ist neu verknüpft. Die Limits werden live abgefragt."
+  },
   "access": {
     "summary": "{restricted, select, true {{count, plural, =0 {Kein Key darf es nutzen} one {Auf # Zuordnung beschränkt} other {Auf # Zuordnungen beschränkt}}} other {Für jeden Key offen}}",
     "title": "Wer {name} nutzen darf",

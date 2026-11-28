@@ -430,6 +430,63 @@ test("Claude manual refreshes reach Anthropic at most every five minutes and nev
   assert.equal(upstreamCalls.length, 2);
 });
 
+test("a live refresh of one account skips the manual gap, keeps a short floor, and never reads during a 429 block", async () => {
+  const { refreshLimits, LIVE_REFRESH_GAP_MS } = await import("@/lib/gateway/upstreams/limit-store");
+  const target = await account("claude");
+  respond(() => claudeUsage(12));
+  const now = Date.now();
+  assert.equal((await refreshLimits(target, { kind: "manual" }, { now })).status, "fetched");
+  assert.equal((await refreshLimits(target, { kind: "manual" }, { now: now + MINUTE })).status, "skipped");
+  assert.equal((await refreshLimits(target, { kind: "live" }, { now: now + LIVE_REFRESH_GAP_MS - 1 })).status, "skipped");
+  respond(() => claudeUsage(40));
+  const live = await refreshLimits(target, { kind: "live" }, { now: now + LIVE_REFRESH_GAP_MS });
+  assert.equal(live.status, "fetched");
+  assert.equal(live.snapshot?.limits?.windows.find((window) => window.key === "five_hour")?.usedPercent, 40);
+  assert.equal(upstreamCalls.length, 2);
+  const relinked = await refreshLimits({ ...target, loginVersion: 4 }, { kind: "live" }, { now: now + LIVE_REFRESH_GAP_MS + 1 });
+  assert.equal(relinked.status, "fetched");
+  respond(() => new Response("", { status: 429 }));
+  const limited = await refreshLimits(target, { kind: "live" }, { now: now + 2 * LIVE_REFRESH_GAP_MS + 1 });
+  assert.equal(limited.failure?.code, "UPSTREAM_RATE_LIMITED");
+  const held = await refreshLimits(target, { kind: "live" }, { now: now + 3 * LIVE_REFRESH_GAP_MS + 1 });
+  assert.equal(held.status, "skipped");
+  assert.equal(upstreamCalls.length, 4);
+});
+
+test("restarting an account drops its read state and lease but keeps the visible limits and the provider's Retry-After", async () => {
+  const { readStoredSnapshot, restartLimits } = await import("@/lib/gateway/upstreams/limit-store");
+  const target = await account();
+  const now = Date.now();
+  seedSnapshot(target.id, {
+    limits: limitsAt(100, now + 100 * HOUR, now - MINUTE),
+    resets: { available: 1, applicable: 1 },
+    resetsAt: new Date(now - MINUTE),
+    error: "UPSTREAM_RATE_LIMITED",
+    failures: 2,
+    fetchedAt: new Date(now - MINUTE),
+    checkedAt: new Date(now - MINUTE),
+    nextAt: new Date(now + HOUR),
+    retryAt: new Date(now + 20 * MINUTE),
+    leaseUntil: new Date(now + 30_000),
+    leaseToken: "old-read",
+    loginVersion: 3,
+    version: 7,
+  });
+  await restartLimits(target.id, now);
+  const row = await readStoredSnapshot(target.id);
+  assert.equal(row?.fetchedAt, null);
+  assert.equal(row?.resetsAt, null);
+  assert.equal(row?.error, "");
+  assert.equal(row?.failures, 0);
+  assert.equal(row?.nextAt, now);
+  assert.equal(row?.leaseUntil, null);
+  assert.equal(row?.retryAt, now + 20 * MINUTE);
+  assert.equal(row?.checkedAt, now - MINUTE);
+  assert.equal(row?.limits?.windows[0]?.usedPercent, 100);
+  assert.equal(row?.version, 8);
+  assert.equal(snapshotRows.get(target.id)?.leaseToken, "");
+});
+
 test("failures back off, and a renewed sign-in makes the account due again at once", async () => {
   const { refreshLimits } = await import("@/lib/gateway/upstreams/limit-store");
   const target = await account();
@@ -633,7 +690,7 @@ async function settle(): Promise<void> {
   for (let tick = 0; tick < 20; tick++) await new Promise((resolve) => setImmediate(resolve));
 }
 
-test("a full read picks up a changed plan, from Claude's profile at most once an hour", async () => {
+test("a full read picks up a changed plan, from Claude's profile at most once an hour unless the read is live", async () => {
   const { fetchSubscriptionLimits, forgetLimits } = await import("@/lib/gateway/upstreams/subscription-limits");
   const target = await account("claude");
   respond(() => claudeUsage(10));
@@ -646,6 +703,12 @@ test("a full read picks up a changed plan, from Claude's profile at most once an
   assert.equal((await fetchSubscriptionLimits(target))?.plan, "pro");
   assert.equal(logins.get(target.id)?.plan, "pro");
   assert.equal(profileReads.length, 2);
+  profilePlan = { has_claude_max: true };
+  assert.equal((await fetchSubscriptionLimits(target))?.plan, "pro");
+  assert.equal(profileReads.length, 2);
+  assert.equal((await fetchSubscriptionLimits(target, { live: true }))?.plan, "max");
+  assert.equal(logins.get(target.id)?.plan, "max");
+  assert.equal(profileReads.length, 3);
   const codex = await account("codex");
   respond(() => Response.json({ plan_type: "pro", rate_limit: null }));
   logins.get(codex.id)!.plan = "plus";

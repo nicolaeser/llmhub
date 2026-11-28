@@ -15,9 +15,19 @@ import {
   geminiSchema,
   googleDurationSeconds,
   googleRetryAt,
+  modelGeneration,
+  refusableInstructions,
+  refusesInstructions,
   withProject,
 } from "@/lib/gateway/upstreams/antigravity";
 import { fetchAvailableModels } from "@/lib/gateway/upstreams/antigravity-api";
+import {
+  forgetRefusedInstructions,
+  INSTRUCTION_REFUSAL_TTL_MS,
+  instructionsRefused,
+  rememberRefusedInstructions,
+} from "@/lib/gateway/upstreams/antigravity-instructions";
+import { discoveredOf } from "@/lib/gateway/upstreams/provider-prices";
 import { GateError } from "@/lib/gateway/errors";
 import { routePool } from "@/lib/gateway/routing/route-pool";
 import type { JsonMap } from "@/types/gateway";
@@ -61,6 +71,7 @@ function respondWith(handler: (url: string, body: string) => Response) {
 beforeEach(() => {
   calls = [];
   settings.clear();
+  forgetRefusedInstructions();
   holdAntigravityVersion();
 });
 
@@ -269,6 +280,183 @@ test("reasoning effort becomes a thinking budget for Claude and a level for Gemi
   assert.deepEqual(low.generationConfig, { thinkingConfig: { includeThoughts: true, thinkingLevel: "low" } });
   const off = chatToAntigravity({ model: "gemini-3-flash", messages, reasoning_effort: "none" }).request as JsonMap;
   assert.equal(off.generationConfig, undefined);
+});
+
+test("a listed model sends the thinking level and output ceiling Google publishes for it, whatever effort the caller asks", () => {
+  const messages = [{ role: "user", content: "x" }];
+  const neon = chatToAntigravity(
+    { model: "gemini-4-neon-medium", messages, reasoning_effort: "high", max_tokens: 32_000 },
+    { generation: { maxOutputTokens: 262_144, thinkingLevel: 2 } },
+  ).request as JsonMap;
+  assert.deepEqual(neon.generationConfig, {
+    maxOutputTokens: 262_144,
+    thinkingConfig: { includeThoughts: true, thinkingLevel: "MEDIUM" },
+  });
+  const plain = chatToAntigravity({ model: "gemini-4-neon-low", messages }, { generation: { maxOutputTokens: 262_144, thinkingLevel: 1 } })
+    .request as JsonMap;
+  assert.deepEqual(plain.generationConfig, { maxOutputTokens: 262_144, thinkingConfig: { includeThoughts: true, thinkingLevel: "LOW" } });
+  const xhigh = chatToAntigravity({ model: "gemini-4-neon-xhigh", messages }, { generation: { maxOutputTokens: 262_144, thinkingLevel: 100 } })
+    .request as JsonMap;
+  assert.deepEqual(xhigh.generationConfig, { maxOutputTokens: 262_144, thinkingConfig: { includeThoughts: true, thinkingLevel: 100 } });
+  const budgeted = chatToAntigravity(
+    { model: "gpt-oss-120b-medium", messages, reasoning_effort: "low" },
+    { generation: { maxOutputTokens: 32_768, thinkingBudget: 8192 } },
+  ).request as JsonMap;
+  assert.deepEqual(budgeted.generationConfig, { maxOutputTokens: 32_768, thinkingConfig: { includeThoughts: true, thinkingBudget: 8192 } });
+});
+
+test("a listed Claude model keeps the caller's output limit below the published ceiling", () => {
+  const messages = [{ role: "user", content: "x" }];
+  const generation = { maxOutputTokens: 128_000, thinkingLevel: 3 };
+  const within = chatToAntigravity({ model: "claude-opus-5-5-high", messages, max_tokens: 32_000 }, { generation }).request as JsonMap;
+  assert.deepEqual(within.generationConfig, { maxOutputTokens: 32_000, thinkingConfig: { includeThoughts: true, thinkingLevel: "HIGH" } });
+  const above = chatToAntigravity({ model: "claude-opus-5-5-high", messages, max_tokens: 500_000 }, { generation }).request as JsonMap;
+  assert.equal((above.generationConfig as JsonMap).maxOutputTokens, 128_000);
+  const open = chatToAntigravity({ model: "claude-opus-5-5-high", messages }, { generation }).request as JsonMap;
+  assert.equal((open.generationConfig as JsonMap).maxOutputTokens, 128_000);
+});
+
+test("without published settings the level in a Gemini or Claude model name decides, and other names fall back to effort", () => {
+  assert.deepEqual(modelGeneration("gemini-4-neon-medium"), { thinkingLevel: 2 });
+  assert.deepEqual(modelGeneration("gemini-4-hydrogen-xhigh"), { thinkingLevel: 100 });
+  assert.deepEqual(modelGeneration("claude-opus-5-5-low"), { thinkingLevel: 1 });
+  assert.equal(modelGeneration("gpt-oss-120b-medium"), null);
+  assert.equal(modelGeneration("gemini-3-flash"), null);
+  assert.deepEqual(modelGeneration("gemini-4-neon-medium", { thinkingLevel: 3 }), { thinkingLevel: 3 });
+  const messages = [{ role: "user", content: "x" }];
+  const named = chatToAntigravity({ model: "gemini-4-neon-medium", messages, reasoning_effort: "high" }).request as JsonMap;
+  assert.deepEqual(named.generationConfig, { thinkingConfig: { includeThoughts: true, thinkingLevel: "MEDIUM" } });
+  const later = chatToAntigravity({ model: "gemini-4-hydrogen-sonar", messages, reasoning_effort: "high" }).request as JsonMap;
+  assert.deepEqual(later.generationConfig, { thinkingConfig: { includeThoughts: true, thinkingLevel: "high" } });
+  const unlisted = chatToAntigravity({ model: "gpt-oss-120b-medium", messages, reasoning_effort: "medium" }).request as JsonMap;
+  assert.deepEqual(unlisted.generationConfig, { thinkingConfig: { includeThoughts: true, thinkingBudget: 8192 } });
+});
+
+test("refused instructions travel in the opening user turn behind a short system notice", () => {
+  const body = {
+    model: "gemini-4-neon-medium",
+    messages: [
+      { role: "system", content: "Follow the house rules." },
+      { role: "user", content: "Hi" },
+      { role: "assistant", content: "Hello" },
+    ],
+  };
+  const direct = chatToAntigravity(body, { relocatesInstructions: () => false });
+  assert.equal(refusableInstructions(direct), "Follow the house rules.");
+  const seen: string[] = [];
+  const relocated = chatToAntigravity(body, {
+    relocatesInstructions: (instructions) => {
+      seen.push(instructions);
+      return true;
+    },
+  });
+  assert.deepEqual(seen, ["Follow the house rules."]);
+  const request = relocated.request as JsonMap;
+  const notice = ((request.systemInstruction as JsonMap).parts as JsonMap[])[0]!.text as string;
+  assert.match(notice, /<system_instructions>/);
+  assert.doesNotMatch(notice, /house rules/);
+  assert.deepEqual(request.contents, [
+    { role: "user", parts: [{ text: "<system_instructions>\nFollow the house rules.\n</system_instructions>" }, { text: "Hi" }] },
+    { role: "model", parts: [{ text: "Hello" }] },
+  ]);
+  assert.equal(refusableInstructions(relocated), "");
+  const assistantFirst = chatToAntigravity(
+    { model: "gemini-4-neon-medium", messages: [{ role: "system", content: "Rules." }, { role: "assistant", content: "Hello" }] },
+    { relocatesInstructions: () => true },
+  ).request as JsonMap;
+  assert.deepEqual(assistantFirst.contents, [
+    { role: "user", parts: [{ text: "<system_instructions>\nRules.\n</system_instructions>" }] },
+    { role: "model", parts: [{ text: "Hello" }] },
+  ]);
+  const bare = chatToAntigravity({ model: "gemini-4-neon-medium", messages: [{ role: "user", content: "Hi" }] }, { relocatesInstructions: () => true });
+  assert.equal((bare.request as JsonMap).systemInstruction, undefined);
+  assert.equal(refusableInstructions(bare), "");
+});
+
+test("only Google's 429 that names no quota counts as refused instructions", () => {
+  const unnamed = new GateError(429, "upstream_error", "Resource has been exhausted (e.g. check quota).");
+  assert.equal(refusesInstructions(unnamed), true);
+  const named = new GateError(429, "upstream_error", "Individual quota reached. Resets in 43m3s.", { retryAt: NOW + 60_000 });
+  assert.equal(refusesInstructions(named), false);
+  const timed = new GateError(429, "upstream_error", "Resource has been exhausted (e.g. check quota).", { retryAt: NOW + 60_000 });
+  assert.equal(refusesInstructions(timed), false);
+  assert.equal(refusesInstructions(new GateError(503, "upstream_error", "Resource has been exhausted (e.g. check quota).")), false);
+  assert.equal(refusesInstructions(new Error("Resource has been exhausted")), false);
+});
+
+test("a refusal is remembered by the opening of the instructions and expires", () => {
+  const head = "You are an agent. ".repeat(40);
+  assert.equal(instructionsRefused(`${head}first session`, NOW), false);
+  assert.equal(rememberRefusedInstructions(`${head}first session`, NOW), true);
+  assert.equal(instructionsRefused(`${head}second session`, NOW + 1), true);
+  assert.equal(instructionsRefused("Another client entirely.", NOW + 1), false);
+  assert.equal(instructionsRefused(`${head}first session`, NOW + INSTRUCTION_REFUSAL_TTL_MS), false);
+  assert.equal(rememberRefusedInstructions("", NOW), false);
+  assert.equal(instructionsRefused("", NOW), false);
+  rememberRefusedInstructions("Another client entirely.", NOW);
+  forgetRefusedInstructions("Another client entirely.");
+  assert.equal(instructionsRefused("Another client entirely.", NOW + 1), false);
+});
+
+const UNNAMED_EXHAUSTION = { error: { code: 429, message: "Resource has been exhausted (e.g. check quota).", status: "RESOURCE_EXHAUSTED" } };
+
+function systemTexts(): string[] {
+  return calls.map((call) => {
+    const request = (JSON.parse(call.body) as JsonMap).request as JsonMap;
+    return ((request.systemInstruction as JsonMap).parts as JsonMap[])[0]!.text as string;
+  });
+}
+
+async function relocatingChat(target: ResolvedDeployment, system: string): Promise<JsonMap> {
+  const { proxyJson, prepareBody, upstreamError } = await import("@/lib/gateway/dispatch/upstream");
+  const { relocatingRefusedInstructions } = await import("@/lib/gateway/dispatch/chat");
+  const path = "/chat/completions";
+  const body = { model: "alias", messages: [{ role: "system", content: system }, { role: "user", content: "Ping" }], stream: false };
+  return relocatingRefusedInstructions(
+    target,
+    () => prepareBody(target, path, body),
+    async () => {
+      const proxied = await proxyJson({ dep: target, auth: { key: "tok", headers: {}, project: "p" }, path, body });
+      if (proxied.status >= 400) throw upstreamError(proxied.status, proxied.json, proxied.headers);
+      return proxied.json as JsonMap;
+    },
+  );
+}
+
+test("refused instructions are resent in the conversation once, and later requests skip the refused form", async () => {
+  const neon: ResolvedDeployment = { ...dep, model: "gemini-4-neon-medium", facts: { generation: { maxOutputTokens: 262_144, thinkingLevel: 2 } } };
+  respondWith((_url, body) =>
+    body.includes("<system_instructions>")
+      ? new Response(sse(chunk({ content: { role: "model", parts: [{ text: "Pong" }] }, finishReason: "STOP" })), {
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+        })
+      : Response.json(UNNAMED_EXHAUSTION, { status: 429 }),
+  );
+  const first = await relocatingChat(neon, "You are an agent with a fingerprint.");
+  assert.equal(((first.choices as JsonMap[])[0]!.message as JsonMap).content, "Pong");
+  assert.equal(calls.length, 2);
+  assert.equal(systemTexts()[0], "You are an agent with a fingerprint.");
+  assert.match(systemTexts()[1]!, /<system_instructions>/);
+  const sent = JSON.parse(calls[1]!.body) as JsonMap;
+  assert.deepEqual((sent.request as JsonMap).generationConfig, {
+    maxOutputTokens: 262_144,
+    thinkingConfig: { includeThoughts: true, thinkingLevel: "MEDIUM" },
+  });
+  await relocatingChat(neon, "You are an agent with a fingerprint.");
+  assert.equal(calls.length, 3);
+  assert.match(systemTexts()[2]!, /<system_instructions>/);
+});
+
+test("a 429 that stays after relocating is a real limit and is not remembered", async () => {
+  respondWith(() => Response.json(UNNAMED_EXHAUSTION, { status: 429 }));
+  await assert.rejects(relocatingChat(dep, "Plain instructions."), (err: unknown) => refusesInstructions(err));
+  assert.equal(calls.length, 2);
+  assert.equal(instructionsRefused("Plain instructions."), false);
+  calls = [];
+  const other: ResolvedDeployment = { ...dep, kind: "openai", base_url: "https://api.openai.example/v1" };
+  await assert.rejects(relocatingChat(other, "Plain instructions."));
+  assert.equal(calls.length, 1);
 });
 
 test("remote image URLs and unsupported parts are rejected instead of dropped", () => {
@@ -484,6 +672,28 @@ test("available models list ids, names, owners, and context sizes and skip hidde
     ],
   );
   assert.deepEqual(antigravityModels(null), []);
+});
+
+test("available models carry the output ceiling and thinking setting Google publishes, and both survive storage", () => {
+  const models = antigravityModels({
+    models: {
+      "gemini-4-neon-medium": { displayName: "Gemini 4 Neon (Medium)", maxTokens: 1_048_576, maxOutputTokens: 262_144, thinkingLevel: 2 },
+      "gemini-4-neon-xhigh": { maxOutputTokens: 262_144, thinkingLevel: 100 },
+      "gpt-oss-120b-medium": { maxOutputTokens: 32_768, thinkingBudget: 8192 },
+      "gemini-3.1-flash-image": { maxOutputTokens: 65_536 },
+      "gemini-3-flash": { displayName: "Gemini 3 Flash", thinkingLevel: "fast", maxOutputTokens: -1 },
+    },
+  });
+  const generations = Object.fromEntries(models.map((model) => [model.id, model.generation]));
+  assert.deepEqual(generations, {
+    "gemini-3-flash": undefined,
+    "gemini-3.1-flash-image": { maxOutputTokens: 65_536 },
+    "gemini-4-neon-medium": { maxOutputTokens: 262_144, thinkingLevel: 2 },
+    "gemini-4-neon-xhigh": { maxOutputTokens: 262_144, thinkingLevel: 100 },
+    "gpt-oss-120b-medium": { maxOutputTokens: 32_768, thinkingBudget: 8192 },
+  });
+  const stored = discoveredOf(JSON.parse(JSON.stringify(models)));
+  assert.deepEqual(Object.fromEntries(stored.map((model) => [model.id, model.generation])), generations);
 });
 
 test("per model quota becomes labelled scoped limit windows with reset times", () => {

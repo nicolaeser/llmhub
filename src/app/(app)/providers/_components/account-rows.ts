@@ -17,6 +17,7 @@ export type AccountMenuAction =
   | "refresh"
   | "signIn"
   | "edit"
+  | "relink"
   | "access"
   | "pause"
   | "resume"
@@ -92,7 +93,7 @@ export function accountMenuActions(
   if (!canManage) return readable;
   return [
     ...readable,
-    account.needsSignIn ? "signIn" : "edit",
+    ...(account.needsSignIn ? (["signIn", "edit"] as const) : (["edit", "relink"] as const)),
     "access",
     row.enabled ? "pause" : "resume",
     "import",

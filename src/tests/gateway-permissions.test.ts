@@ -46,6 +46,7 @@ async function providerChanges(): Promise<Call[]> {
     ["startSignIn", () => connections.startSignIn("codex")],
     ["pollSignIn", () => connections.pollSignIn({ ticket: "ticket", interval: 5 })],
     ["completeSignIn", () => connections.completeSignIn({ ticket: "ticket", code: "code" })],
+    ["relinkProvider", () => connections.relinkProvider({ id: "p1", signIn: "sealed" })],
     ["saveAccountRouting", () => routing.saveAccountRouting({ kind: "codex", strategy: "smart" })],
     [
       "saveAutoReset",

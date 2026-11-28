@@ -1,7 +1,7 @@
 import type { Prisma } from "@/generated/prisma/client";
 import type { PriceWindowRates } from "@/types/billing";
 import type { JsonMap } from "@/types/gateway";
-import type { AssignmentRow } from "@/types/providers";
+import type { AssignmentRow, ModelGeneration } from "@/types/providers";
 
 export type RoutePool = "api" | "subscription" | "internal";
 
@@ -72,6 +72,7 @@ export type ModelFacts = {
   serviceTiers?: string[];
   accessPrograms?: string[];
   variants?: string[];
+  generation?: ModelGeneration;
   contextLength?: number;
   contextSource?: ContextSource;
 };

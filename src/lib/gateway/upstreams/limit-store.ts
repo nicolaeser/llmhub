@@ -30,6 +30,7 @@ import { parseResetState, resetCreditsView, resetStateKey } from "@/lib/gateway/
 import {
   dropCachedLimits,
   fetchSubscriptionLimits,
+  forgetAccountChecks,
   LimitsFetchError,
   limitFailure,
   limitsSnapshot,
@@ -61,6 +62,7 @@ export const RESET_GRACE_MS = 30_000;
 export const RESET_GRACE_JITTER_MS = 15_000;
 export const MANUAL_REFRESH_GAP_MS = 60_000;
 export const CLAUDE_MANUAL_REFRESH_GAP_MS = 5 * 60_000;
+export const LIVE_REFRESH_GAP_MS = 10_000;
 export const ERROR_BACKOFF_MS = 60_000;
 export const AUTH_BACKOFF_MS = 5 * 60_000;
 export const MAX_BACKOFF_MS = 30 * 60_000;
@@ -255,6 +257,10 @@ function claimConditions(
       { OR: [{ checkedAt: null }, { checkedAt: { lte: new Date(now - manualRefreshGap(kind)) } }, renewed] },
     ];
   }
+  if (mode.kind === "live") {
+    const relinked = { loginVersion: { not: loginVersion } };
+    return [free, open, { OR: [{ checkedAt: null }, { checkedAt: { lte: new Date(now - LIVE_REFRESH_GAP_MS) } }, relinked] }];
+  }
   const stale = mode.maxAgeMs > 0 ? [{ OR: [{ fetchedAt: null }, { fetchedAt: { lt: new Date(now - mode.maxAgeMs) } }] }] : [];
   return [free, open, ...stale, { OR: [{ failures: 0 }, { nextAt: { lte: at } }, renewed] }];
 }
@@ -423,6 +429,7 @@ async function releaseClaim(providerId: string, token: string): Promise<void> {
 async function fetchHeld(
   account: LimitPollAccount,
   token: string,
+  live: boolean,
   now: number,
   random: () => number,
 ): Promise<LimitRefreshResult> {
@@ -432,7 +439,7 @@ async function fetchHeld(
     let fetched: SubscriptionLimits | null = null;
     let failure: LimitFetchFailure | null = null;
     try {
-      fetched = await fetchSubscriptionLimits(account);
+      fetched = await fetchSubscriptionLimits(account, { live });
       if (!fetched) failure = { code: "UPSTREAM_FAILED", retryAfterMs: null };
     } catch (error) {
       failure = limitFailure(error);
@@ -469,7 +476,7 @@ export async function refreshLimits(
 ): Promise<LimitRefreshResult> {
   const now = options.now ?? Date.now();
   const token = await claim(account, mode, now);
-  if (token) return fetchHeld(account, token, now, options.random ?? Math.random);
+  if (token) return fetchHeld(account, token, mode.kind === "live", now, options.random ?? Math.random);
   const snapshot = await readStoredSnapshot(account.id);
   if (!snapshot) return { status: "gone", limits: null, failure: null, snapshot: null };
   const busy = snapshot.leaseUntil !== null && snapshot.leaseUntil >= now;
@@ -641,6 +648,25 @@ export async function hydrateLimits(providerIds: string[], now = Date.now()): Pr
     waits.push(read);
   }
   await Promise.all(waits);
+}
+
+export async function restartLimits(providerId: string, now = Date.now()): Promise<void> {
+  forgetAccountChecks(providerId);
+  for (const local of [hydratedAt, nudgedAt, observedAt, streamedAt, observedWrites, modelMarks]) local.delete(providerId);
+  const written = await prisma.providerLimitSnapshot.updateMany({
+    where: { providerId },
+    data: {
+      error: "",
+      failures: 0,
+      fetchedAt: null,
+      resetsAt: null,
+      nextAt: new Date(now),
+      leaseUntil: null,
+      leaseToken: "",
+      version: { increment: 1 },
+    },
+  });
+  if (written.count) notifyLive("limits");
 }
 
 export function nudgeLimits(providerId: string, kind: string, now = Date.now()): void {

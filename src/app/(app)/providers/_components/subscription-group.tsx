@@ -12,6 +12,7 @@ import {
   Play,
   Plus,
   RefreshCw,
+  RotateCcwKey,
   SlidersHorizontal,
   Sunrise,
   TimerReset,
@@ -51,6 +52,7 @@ const MENU_ICONS = {
   refresh: RefreshCw,
   signIn: LogIn,
   edit: Pencil,
+  relink: RotateCcwKey,
   access: Users,
   pause: Pause,
   resume: Play,
@@ -165,6 +167,7 @@ export default function SubscriptionGroup({
     if (action === "refresh") return t("menu.refresh");
     if (action === "signIn") return t("menu.signIn");
     if (action === "edit") return tCommon("edit");
+    if (action === "relink") return t("menu.relink");
     if (action === "access") return t("menu.access");
     if (action === "pause") return tProviders("menu.pause");
     if (action === "resume") return tProviders("menu.resume");

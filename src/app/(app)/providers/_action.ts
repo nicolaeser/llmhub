@@ -28,6 +28,7 @@ import {
   loadProviderLimits,
   loadSubscriptionLimits,
   pollSignIn,
+  relinkProvider,
   startSignIn,
   updateProvider,
 } from "@/lib/providers/connections";
@@ -68,6 +69,10 @@ export async function pollSignInAction(...args: Parameters<typeof pollSignIn>) {
 
 export async function completeSignInAction(...args: Parameters<typeof completeSignIn>) {
   return runAction(() => completeSignIn(...args));
+}
+
+export async function relinkProviderAction(...args: Parameters<typeof relinkProvider>) {
+  return runAction(() => relinkProvider(...args));
 }
 
 export async function importSignInFileAction(...args: Parameters<typeof importSignInFile>) {

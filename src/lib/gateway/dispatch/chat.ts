@@ -38,7 +38,8 @@ import {
   permittedDeployments,
 } from "@/lib/gateway/routing/runtime";
 import { isSignInKind, speaksAnthropic, speaksGoogle, speaksMuse } from "@/lib/gateway/upstreams/provider-kinds";
-import { AntigravitySseTranslator } from "@/lib/gateway/upstreams/antigravity";
+import { AntigravitySseTranslator, refusableInstructions, refusesInstructions } from "@/lib/gateway/upstreams/antigravity";
+import { forgetRefusedInstructions, rememberRefusedInstructions } from "@/lib/gateway/upstreams/antigravity-instructions";
 import { googleStreamTranslator } from "@/lib/gateway/upstreams/google";
 import { CodexSseTranslator } from "@/lib/gateway/upstreams/codex";
 import { devinEventStream, devinHttpError } from "@/lib/gateway/upstreams/devin";
@@ -595,25 +596,51 @@ function contentFilterChunk(json: JsonMap, model: string): JsonMap {
   };
 }
 
+export async function relocatingRefusedInstructions<T>(
+  dep: ResolvedDeployment,
+  prepared: () => JsonMap,
+  attempt: () => Promise<T>,
+): Promise<T> {
+  if (dep.kind !== "antigravity") return attempt();
+  try {
+    return await attempt();
+  } catch (err) {
+    if (!refusesInstructions(err)) throw err;
+    const instructions = refusableInstructions(prepared());
+    if (!rememberRefusedInstructions(instructions)) throw err;
+    logger.info("gateway.antigravity_instructions_relocated", { deployment: dep.id, provider: dep.provider_id });
+    try {
+      return await attempt();
+    } catch (again) {
+      if (refusesInstructions(again)) forgetRefusedInstructions(instructions);
+      throw again;
+    }
+  }
+}
+
 export async function chatOnce(
   dep: ResolvedDeployment,
   group: ResolvedModelGroup,
   body: JsonMap,
   model: string,
 ): Promise<unknown> {
-  const proxied = await proxyJson({
+  const path = "/chat/completions";
+  const sent = { ...body, model: dep.model || plainModel(model), stream: false };
+  const auth = await deploymentAuth(dep);
+  return relocatingRefusedInstructions(
     dep,
-    auth: await deploymentAuth(dep),
-    path: "/chat/completions",
-    body: { ...body, model: dep.model || plainModel(model), stream: false },
-    timeoutMs: UPSTREAM_TIMEOUT_MS,
-    groupStrategy: group.strategy,
-  });
-  if (!proxied.status || proxied.status >= 400) {
-    if (dep.kind === "devin") throw devinHttpError(proxied.status, new TextDecoder().decode(proxied.raw), devinResetLookup(dep));
-    throw upstreamError(proxied.status, proxied.json, proxied.headers);
-  }
-  return proxied.json;
+    () => prepareBody(dep, path, sent, group.strategy),
+    async () => {
+      const proxied = await proxyJson({ dep, auth, path, body: sent, timeoutMs: UPSTREAM_TIMEOUT_MS, groupStrategy: group.strategy });
+      if (!proxied.status || proxied.status >= 400) {
+        if (dep.kind === "devin") {
+          throw devinHttpError(proxied.status, new TextDecoder().decode(proxied.raw), devinResetLookup(dep));
+        }
+        throw upstreamError(proxied.status, proxied.json, proxied.headers);
+      }
+      return proxied.json;
+    },
+  );
 }
 
 export async function openUpstreamStream(input: {
@@ -679,18 +706,17 @@ export function openChatStream(
   group: ResolvedModelGroup,
   input: { req: Request; model: string; body: JsonMap },
 ): Promise<Response> {
-  const payload = prepareBody(
-    dep,
-    "/chat/completions",
-    {
-      ...input.body,
-      model: dep.model || plainModel(input.model),
-      stream: true,
-      stream_options: { ...(asRecord(input.body.stream_options) ?? {}), include_usage: true },
-    },
-    group.strategy,
+  const path = "/chat/completions";
+  const sent = {
+    ...input.body,
+    model: dep.model || plainModel(input.model),
+    stream: true,
+    stream_options: { ...(asRecord(input.body.stream_options) ?? {}), include_usage: true },
+  };
+  const prepared = () => prepareBody(dep, path, sent, group.strategy);
+  return relocatingRefusedInstructions(dep, prepared, () =>
+    openUpstreamStream({ dep, group, req: input.req, path, payload: prepared() }),
   );
-  return openUpstreamStream({ dep, group, req: input.req, path: "/chat/completions", payload });
 }
 
 function streamTranslator(dep: ResolvedDeployment, model: string): ChatSseTranslator | null {

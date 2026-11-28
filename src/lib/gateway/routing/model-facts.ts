@@ -20,11 +20,14 @@ let loading: Promise<FactIndex> | null = null;
 export function factsByModel(discovered: unknown): ReadonlyMap<string, ModelFacts> {
   const models = new Map<string, ModelFacts>();
   for (const model of discoveredOf(discovered)) {
-    if (!model.serviceTiers && !model.accessPrograms && !model.variants && model.contextLength <= 0) continue;
+    if (!model.serviceTiers && !model.accessPrograms && !model.variants && !model.generation && model.contextLength <= 0) {
+      continue;
+    }
     const facts: ModelFacts = {};
     if (model.serviceTiers) facts.serviceTiers = model.serviceTiers;
     if (model.accessPrograms) facts.accessPrograms = model.accessPrograms;
     if (model.variants) facts.variants = model.variants;
+    if (model.generation) facts.generation = model.generation;
     if (model.contextLength > 0) {
       facts.contextLength = model.contextLength;
       facts.contextSource = "reported";
