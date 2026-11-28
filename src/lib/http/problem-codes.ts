@@ -25,6 +25,7 @@ export const PROBLEMS = {
   RESET_DISABLED: { status: 404, title: "Password reset is disabled" },
   CONFLICT: { status: 409, title: "Conflict with current state" },
   SIGN_IN_EXPIRED: { status: 409, title: "Provider sign-in expired; sign in again in the console" },
+  SIGN_IN_OTHER_ACCOUNT: { status: 409, title: "The sign-in belongs to a different account than the one being relinked" },
   ALIAS_EXISTS: { status: 409, title: "Alias already exists" },
   VARIANT_TAKEN: { status: 409, title: "A model already uses this variant alias" },
   EXTRA_NAME_TAKEN: { status: 409, title: "Another model already uses this name" },
