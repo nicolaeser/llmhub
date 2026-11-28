@@ -99,7 +99,7 @@ test("requestTranscript reads chat, Anthropic, Responses, and prompt bodies", ()
       { role: "system", kind: "text", text: "Be brief" },
       { role: "user", kind: "text", text: "Look" },
       { role: "user", kind: "media", text: "image" },
-      { role: "assistant", kind: "tool_call", name: "f", text: "{}" },
+      { role: "assistant", kind: "tool_call", name: "f", text: "{}", callId: "1" },
       { role: "tool", kind: "tool_result", name: "", text: "42" },
     ],
   );
@@ -136,6 +136,35 @@ test("requestTranscript reads chat, Anthropic, Responses, and prompt bodies", ()
     { role: "user", kind: "text", text: "b" },
   ]);
   assert.deepEqual(requestTranscript({ input: "embed me" }), [{ role: "user", kind: "text", text: "embed me" }]);
+});
+
+test("tool call ids are copied from Anthropic, Chat Completions, and Responses", () => {
+  assert.deepEqual(
+    requestTranscript({
+      messages: [
+        { role: "assistant", content: [{ type: "tool_use", id: "toolu_1", name: "get", input: { id: 1 } }] },
+        { role: "assistant", content: [{ type: "server_tool_use", id: "srv_1", name: "web_search", input: { q: "x" } }] },
+        { role: "assistant", content: [{ type: "tool_use", name: "bare", input: {} }] },
+      ],
+    }),
+    [
+      { role: "assistant", kind: "tool_call", name: "get", text: '{"id":1}', callId: "toolu_1" },
+      { role: "assistant", kind: "tool_call", name: "web_search", text: '{"q":"x"}', callId: "srv_1" },
+      { role: "assistant", kind: "tool_call", name: "bare", text: "{}" },
+    ],
+  );
+  assert.deepEqual(requestTranscript({ input: [{ type: "function_call", call_id: "call_1", id: "fc_1", name: "f", arguments: "{}" }] }), [
+    { role: "assistant", kind: "tool_call", name: "f", text: "{}", callId: "call_1" },
+  ]);
+  assert.deepEqual(
+    responseTranscript({
+      choices: [{ message: { tool_calls: [{ id: "call_9", function: { name: "lookup", arguments: "{\"q\":1}" } }] } }],
+    }),
+    [{ role: "assistant", kind: "tool_call", name: "lookup", text: "{\"q\":1}", callId: "call_9" }],
+  );
+  assert.deepEqual(responseTranscript({ output: [{ type: "function_call", id: "fc_2", name: "f", arguments: "{}" }] }), [
+    { role: "assistant", kind: "tool_call", name: "f", text: "{}", callId: "fc_2" },
+  ]);
 });
 
 test("responseTranscript reads chat, completions, Anthropic, Responses, audio, and images", () => {

@@ -232,9 +232,15 @@
     "cached": "{rate, number, percent} aus dem Cache",
     "cacheHit": "Antwort aus dem Antwort-Cache",
     "repeated": "Dieselbe Anfrage erneut gesendet",
-    "sideTitle": "{count, plural, one {# Nebenunterhaltung} other {# Nebenunterhaltungen}}",
-    "sideItem": "Nebenunterhaltung {index, number, integer}",
-    "sideMeta": "{count, plural, one {# Anfrage} other {# Anfragen}} · {models}"
+    "restart": "Unterhaltung neu gestartet",
+    "mainTitle": "Hauptunterhaltung",
+    "kindMain": "Haupt",
+    "kindSubagent": "Subagent",
+    "kindHelper": "Helfer",
+    "untitled": "Ohne Titel",
+    "requests": "{count, plural, one {# Anfrage} other {# Anfragen}}",
+    "errors": "{count, plural, one {# Fehler} other {# Fehler}}",
+    "othersTitle": "{count, plural, one {# weitere Unterhaltung} other {# weitere Unterhaltungen}}"
   },
   "export": "Exportieren",
   "tokenFlow": "{prompt, number, integer} → {completion, number, integer} Tokens",

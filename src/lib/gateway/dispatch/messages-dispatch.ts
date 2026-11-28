@@ -20,6 +20,7 @@ import { deploymentAuth } from "@/lib/gateway/upstreams/credentials";
 import { anthropicErrorBody, GateError } from "@/lib/gateway/errors";
 import { chatIncompatibility, chatToMessage, messagesToChat, MessagesStreamEncoder } from "@/lib/gateway/protocols/messages";
 import { MessagesStreamTranscript } from "@/lib/gateway/request-logs/log-content";
+import { LIVE_NOTE_GAP_MS, noteStreamOutput } from "@/lib/gateway/request-logs/request-activity";
 import { outputScreen, type OutputScreen } from "@/lib/gateway/safety/guardrails";
 import { instructChat, instructMessages } from "@/lib/gateway/safety/pii-instruction";
 import { pipeChatStream } from "@/lib/gateway/protocols/chat-stream";
@@ -187,6 +188,12 @@ export async function streamMessages(input: MessagesInput & { req: Request }): P
   const usage: JsonMap = {};
   const screen = outputScreen(input.outputGuard, input.principal.trace);
   const transcript = new MessagesStreamTranscript();
+  const noted = { at: 0 };
+  const publishLive = (force = false) => {
+    if (!force && Date.now() - noted.at < LIVE_NOTE_GAP_MS) return;
+    const snapshot = transcript.result();
+    if (snapshot) noteStreamOutput(input.principal.trace, snapshot, noted, true);
+  };
   let streamed = "";
   let stopped = false;
   let upstreamFailure: GateError | null = null;
@@ -221,6 +228,7 @@ export async function streamMessages(input: MessagesInput & { req: Request }): P
         if (event === "message_delta" && delta) Object.assign(delta, { stop_reason: "refusal", stop_sequence: null });
       }
       transcript.push(mapped, event);
+      publishLive();
       return mapped;
     },
     tail: (failure) => {
@@ -233,9 +241,11 @@ export async function streamMessages(input: MessagesInput & { req: Request }): P
       const unfinished = incomplete(failure);
       const hungUp = Boolean(unfinished) && (cancelled || Boolean(input.req.signal?.aborted));
       if (unfinished && !hungUp) {
+        publishLive(true);
         await recordFailure(input, unfinished, started);
         return;
       }
+      publishLive(true);
       const reported = usageFromUnknown(chatUsageFromAnthropic(usage));
       const prompt = estimateTokens(requestText(input.body));
       const completion = estimateTokens(streamed);

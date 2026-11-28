@@ -12,6 +12,7 @@ import type { LogSessionDetail, LogSessionRequest } from "@/types/logs";
 import { useCallerLabels, useCompactTokens } from "./session-cells";
 import { useSessionFormat } from "./session-format";
 import StatusChip from "./status-chip";
+import { WindowedList } from "./windowed-list";
 
 function epochMs(value: string): number | null {
   const parsed = Date.parse(value);
@@ -195,38 +196,43 @@ export default function SessionTrace({
         ) : (
           <>
             <RowCards label={tSessions("timeline")}>
-              {requests.map((row) => (
-                <RowCard
-                  key={row.id}
-                  title={row.model}
-                  description={
-                    <>
-                      {format.dateTime(new Date(row.createdAt), "zoned")}
-                      <span className="block font-mono text-xs">{session.offset(row.offsetMs)}</span>
-                    </>
-                  }
-                  aside={detailButton(row)}
-                  chips={chips(row)}
-                  details={[
-                    {
-                      label: tSessions("columns.account"),
-                      value: account(data, row),
-                    },
-                    {
-                      label: t("columns.latency"),
-                      value: latency(row, slowest),
-                    },
-                    {
-                      label: t("columns.tokens"),
-                      value: tokens(row.promptTokens, row.completionTokens),
-                    },
-                    {
-                      label: t("columns.cost"),
-                      value: format.number(row.cost, "money"),
-                    },
-                  ]}
-                />
-              ))}
+              <WindowedList
+                className="contents"
+                items={requests}
+                itemKey={(row) => row.id}
+                estimatePx={208}
+                render={(row) => (
+                  <RowCard
+                    title={row.model}
+                    description={
+                      <>
+                        {format.dateTime(new Date(row.createdAt), "zoned")}
+                        <span className="block font-mono text-xs">{session.offset(row.offsetMs)}</span>
+                      </>
+                    }
+                    aside={detailButton(row)}
+                    chips={chips(row)}
+                    details={[
+                      {
+                        label: tSessions("columns.account"),
+                        value: account(data, row),
+                      },
+                      {
+                        label: t("columns.latency"),
+                        value: latency(row, slowest),
+                      },
+                      {
+                        label: t("columns.tokens"),
+                        value: tokens(row.promptTokens, row.completionTokens),
+                      },
+                      {
+                        label: t("columns.cost"),
+                        value: format.number(row.cost, "money"),
+                      },
+                    ]}
+                  />
+                )}
+              />
             </RowCards>
             <Table aria-label={tSessions("timeline")} className={TABLE_FROM_LG}>
               <Table.ScrollContainer>
@@ -284,42 +290,48 @@ export default function SessionTrace({
                     <Table.Column>{tCommon("actions")}</Table.Column>
                   </Table.Header>
                   <Table.Body>
-                    {requests.map((row) => (
-                      <Table.Row key={row.id} id={row.id}>
-                        <Table.Cell>
-                          <time
-                            dateTime={row.createdAt}
-                            title={format.dateTime(new Date(row.createdAt), "zoned")}
-                            className="whitespace-nowrap tabular-nums"
-                          >
-                            {format.dateTime(new Date(row.createdAt), "time")}
-                          </time>
-                        </Table.Cell>
-                        <Table.Cell>
-                          <span className="font-mono text-xs">{session.offset(row.offsetMs)}</span>
-                        </Table.Cell>
-                        <Table.Cell>
-                          <p className="text-sm whitespace-nowrap">{row.model}</p>
-                          <p className="font-mono text-xs whitespace-nowrap text-muted">
-                            {row.endpoint || tCommon("none")}
-                          </p>
-                        </Table.Cell>
-                        <Table.Cell>
-                          <div className="text-sm">{account(data, row)}</div>
-                        </Table.Cell>
-                        <Table.Cell>
-                          <div className="flex flex-wrap gap-1">{chips(row)}</div>
-                        </Table.Cell>
-                        <Table.Cell>{latency(row, slowest)}</Table.Cell>
-                        <Table.Cell>
-                          <span className="whitespace-nowrap tabular-nums">
-                            {tokens(row.promptTokens, row.completionTokens)}
-                          </span>
-                        </Table.Cell>
-                        <Table.Cell>{format.number(row.cost, "money")}</Table.Cell>
-                        <Table.Cell>{detailButton(row)}</Table.Cell>
-                      </Table.Row>
-                    ))}
+                    <WindowedList
+                      items={requests}
+                      itemKey={(row) => row.id}
+                      estimatePx={72}
+                      tableColumns={9}
+                      render={(row) => (
+                        <Table.Row id={row.id}>
+                          <Table.Cell>
+                            <time
+                              dateTime={row.createdAt}
+                              title={format.dateTime(new Date(row.createdAt), "zoned")}
+                              className="whitespace-nowrap tabular-nums"
+                            >
+                              {format.dateTime(new Date(row.createdAt), "time")}
+                            </time>
+                          </Table.Cell>
+                          <Table.Cell>
+                            <span className="font-mono text-xs">{session.offset(row.offsetMs)}</span>
+                          </Table.Cell>
+                          <Table.Cell>
+                            <p className="text-sm whitespace-nowrap">{row.model}</p>
+                            <p className="font-mono text-xs whitespace-nowrap text-muted">
+                              {row.endpoint || tCommon("none")}
+                            </p>
+                          </Table.Cell>
+                          <Table.Cell>
+                            <div className="text-sm">{account(data, row)}</div>
+                          </Table.Cell>
+                          <Table.Cell>
+                            <div className="flex flex-wrap gap-1">{chips(row)}</div>
+                          </Table.Cell>
+                          <Table.Cell>{latency(row, slowest)}</Table.Cell>
+                          <Table.Cell>
+                            <span className="whitespace-nowrap tabular-nums">
+                              {tokens(row.promptTokens, row.completionTokens)}
+                            </span>
+                          </Table.Cell>
+                          <Table.Cell>{format.number(row.cost, "money")}</Table.Cell>
+                          <Table.Cell>{detailButton(row)}</Table.Cell>
+                        </Table.Row>
+                      )}
+                    />
                   </Table.Body>
                 </Table.Content>
               </Table.ScrollContainer>

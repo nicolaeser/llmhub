@@ -232,9 +232,15 @@
     "cached": "{rate, number, percent} cached",
     "cacheHit": "Reply from response cache",
     "repeated": "Same request sent again",
-    "sideTitle": "{count, plural, one {# side conversation} other {# side conversations}}",
-    "sideItem": "Side conversation {index, number, integer}",
-    "sideMeta": "{count, plural, one {# request} other {# requests}} · {models}"
+    "restart": "Conversation restarted",
+    "mainTitle": "Main conversation",
+    "kindMain": "Main",
+    "kindSubagent": "Subagent",
+    "kindHelper": "Helper",
+    "untitled": "Untitled",
+    "requests": "{count, plural, one {# request} other {# requests}}",
+    "errors": "{count, plural, one {# error} other {# errors}}",
+    "othersTitle": "{count, plural, one {# other conversation} other {# other conversations}}"
   },
   "export": "Export",
   "tokenFlow": "{prompt, number, integer} → {completion, number, integer} tokens",
