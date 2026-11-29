@@ -259,6 +259,8 @@
     "keyUsed": "{used, number, percent} used",
     "keyLeft": "{left, number, money} left{resets, select, yes { · resets {at, date, zoned}} other {}}",
     "keyNoCap": "{spend, number, money} spent · no budget set",
-    "keyHidden": "This key's budget is not visible to you, or the key was deleted."
+    "keyHidden": "This key's budget is not visible to you, or the key was deleted.",
+    "outputTail": "Latest output of this request",
+    "outputClipped": "Only the latest part of the answer is shown while it streams. The full answer appears in the log once the request finishes."
   }
 }

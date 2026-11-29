@@ -3,17 +3,25 @@ import { asArray, asRecord, asString } from "@/lib/gateway/core";
 import { responseTranscript } from "@/lib/gateway/request-logs/log-content";
 import type { LiveOutput, TranscriptEntry } from "@/types/logs";
 
-export const LIVE_ENTRY_CHARS = 20_000;
-export const LIVE_MAX_ENTRIES = 40;
-export const LIVE_MAX_CHARS = 80_000;
+export const LIVE_ENTRY_CHARS = 2_000;
+export const LIVE_MAX_ENTRIES = 8;
+export const LIVE_MAX_CHARS = 8_000;
+const LIVE_CUT_MARK = "…";
+
+function isLowSurrogate(code: number): boolean {
+  return code >= 0xdc00 && code <= 0xdfff;
+}
+
+export function textTail(text: string, limit: number): string {
+  if (text.length <= limit) return text;
+  let start = text.length - limit;
+  if (isLowSurrogate(text.charCodeAt(start))) start += 1;
+  return `${LIVE_CUT_MARK}${text.slice(start)}`;
+}
 
 function clipEntry(entry: TranscriptEntry): { entry: TranscriptEntry; clipped: boolean } {
   if (entry.text.length <= LIVE_ENTRY_CHARS) return { entry, clipped: false };
-  const hidden = entry.text.length - LIVE_ENTRY_CHARS;
-  return {
-    entry: { ...entry, text: `${entry.text.slice(0, LIVE_ENTRY_CHARS)}… [+${hidden} chars]` },
-    clipped: true,
-  };
+  return { entry: { ...entry, text: textTail(entry.text, LIVE_ENTRY_CHARS) }, clipped: true };
 }
 
 export function clipLiveOutput(entries: TranscriptEntry[]): LiveOutput {

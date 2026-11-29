@@ -14,18 +14,22 @@ export function PiiPlaceholder({ token, entity, number }: { token: string; entit
   );
 }
 
+export function PiiParts({ text }: { text: string }) {
+  return splitPiiPlaceholders(text).map((part, index) =>
+    part.entity ? (
+      <Chip key={index} size="sm" variant="soft" color="warning">
+        {part.text}
+      </Chip>
+    ) : (
+      <span key={index}>{part.text}</span>
+    ),
+  );
+}
+
 export function PiiCode({ text }: { text: string }) {
   return (
     <pre className="font-mono text-xs break-all whitespace-pre-wrap">
-      {splitPiiPlaceholders(text).map((part, index) =>
-        part.entity ? (
-          <Chip key={index} size="sm" variant="soft" color="warning">
-            {part.text}
-          </Chip>
-        ) : (
-          <span key={index}>{part.text}</span>
-        ),
-      )}
+      <PiiParts text={text} />
     </pre>
   );
 }
