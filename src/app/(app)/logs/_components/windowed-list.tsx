@@ -25,6 +25,7 @@ import {
 const FOCUSABLE =
   "a[href],button:not([disabled]),input:not([disabled]),textarea:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex='-1'])";
 const SCROLL_ROOT_SLACK_PX = 32;
+const PLACEHOLDER_CELL_KEY = "windowed-placeholder";
 
 type Snapshot = {
   visible: ReadonlySet<string> | null;
@@ -305,7 +306,7 @@ function TableSlot({
       {mounted ? (
         cells
       ) : (
-        <Table.Cell colSpan={columns}>
+        <Table.Cell key={PLACEHOLDER_CELL_KEY} colSpan={columns}>
           <div className={bucket} tabIndex={0} data-windowed="placeholder" />
         </Table.Cell>
       )}

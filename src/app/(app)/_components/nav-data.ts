@@ -162,6 +162,11 @@ export function navItemFor(pathname: string, scope: ScopeKind): NavItem | undefi
   return NAV.flatMap((section) => section.items).find((item) => inScope(item, scope) && matchesPath(item, pathname));
 }
 
+export function isConsolePath(href: string): boolean {
+  const pathname = href.split(/[?#]/, 1)[0] ?? "";
+  return NAV.some((section) => section.items.some((item) => matchesPath(item, pathname)));
+}
+
 export function platformOnlyPath(pathname: string): boolean {
   const matching = NAV.flatMap((section) => section.items).filter((item) => matchesPath(item, pathname));
   return matching.length > 0 && matching.every((item) => item.scope === "platform");

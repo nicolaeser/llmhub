@@ -259,6 +259,8 @@
     "keyUsed": "{used, number, percent} genutzt",
     "keyLeft": "Noch {left, number, money}{resets, select, yes { · setzt zurück am {at, date, zoned}} other {}}",
     "keyNoCap": "{spend, number, money} ausgegeben · kein Budget festgelegt",
-    "keyHidden": "Das Budget dieses API-Keys ist für dich nicht sichtbar oder der Key wurde gelöscht."
+    "keyHidden": "Das Budget dieses API-Keys ist für dich nicht sichtbar oder der Key wurde gelöscht.",
+    "outputTail": "Neueste Ausgabe dieser Anfrage",
+    "outputClipped": "Während des Streamings wird nur der neueste Teil der Antwort gezeigt. Die vollständige Antwort steht im Protokoll, sobald die Anfrage fertig ist."
   }
 }
