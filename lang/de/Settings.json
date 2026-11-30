@@ -13,6 +13,14 @@
       "subtitle": "Personen können auf der Anmeldeseite selbst ein Konsolenkonto anlegen.",
       "registrationHint": "Standardmäßig aus. Neue Konten bekommen die Rolle Viewer und müssen die Zwei-Faktor-Authentifizierung einrichten. Solange nur SSO erlaubt ist, gilt die Einstellung nicht."
     },
+    "outbound": {
+      "title": "Ausgehende Verbindungen",
+      "subtitle": "Wie LLM Hub sich mit Anbietern und allen anderen aufgerufenen Diensten verbindet.",
+      "protocol": "Protokoll",
+      "option": "{protocol, select, http2 {HTTP/2} other {HTTP/1.1 (empfohlen)}}",
+      "hint": "{protocol, select, http2 {Parallele Anfragen an einen Host teilen sich eine Verbindung mit 10 MB Puffer. Mehrere große Prompts gleichzeitig können mit NGHTTP2_ENHANCE_YOUR_CALM scheitern.} other {Jede Anfrage bekommt eine eigene Verbindung, parallele Anfragen können sich also nicht in die Quere kommen.}}",
+      "applies": "Gilt für neue Anfragen, sobald du speicherst. Laufende Anfragen enden auf ihrer bisherigen Verbindung."
+    },
     "env": {
       "title": "Umgebung",
       "subtitle": "Diese Werte kommen aus der Prozessumgebung. Sie werden nicht in der Konsole bearbeitet.",
@@ -21,7 +29,7 @@
       "state": "{ready, select, true {Gesetzt} other {Nicht gesetzt}}",
       "hint": "Secrets kommen aus der Umgebung: S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, OIDC_CLIENT_SECRET, SMTP_URL und REDIS_URL."
     },
-    "description": "Selbstregistrierung und die Serverumgebung."
+    "description": "Selbstregistrierung, ausgehende Verbindungen und die Serverumgebung."
   },
   "updates": {
     "description": "Live-Status des Updaters, wie er neue Images installiert, und die letzten Läufe.",

@@ -43,12 +43,16 @@ export function activityMatches(filters: LogFilterValues, scope: SpendScope, dim
   return !filters.session || dims.sessionId === filters.session;
 }
 
+export function blocksRunning(filters: Pick<LogFilterValues, "status" | "pii" | "label" | "to">): boolean {
+  return Boolean(filters.status || filters.pii || filters.label || filters.to);
+}
+
 export function runningMatches(
   filters: LogFilterValues,
   scope: SpendScope,
   entry: ActivityDims & Pick<RunningRequest, "model" | "endpoint">,
 ): boolean {
-  if (filters.status || filters.pii || filters.label || filters.to) return false;
+  if (blocksRunning(filters)) return false;
   if (filters.model && entry.model !== filters.model) return false;
   if (filters.endpoint && !entry.endpoint.includes(filters.endpoint)) return false;
   return activityMatches(filters, scope, entry);
@@ -91,6 +95,7 @@ function runningOf(value: unknown): RunningRequest | null {
     endpoint: text(item.endpoint) ?? "",
     stream: item.stream === true,
     keyId: text(item.keyId) ?? "",
+    userId: text(item.userId) ?? "",
     agent: text(item.agent) ?? "",
     sessionId: text(item.sessionId) ?? "",
     output,

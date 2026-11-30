@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { Card, Chip, Spinner } from "@heroui/react";
 import { useTranslations } from "next-intl";
 import { useClock } from "@/lib/hooks/use-clock";
@@ -11,7 +12,7 @@ const TICK_MS = 1_000;
 const NO_OUTPUT: Record<string, LiveOutput> = {};
 const ROW_CLASS = "flex flex-wrap items-center justify-between gap-x-4 gap-y-1";
 
-function RunningRow({
+export function RunningRow({
   item,
   output,
   duration,
@@ -58,11 +59,13 @@ export default function RunningRequests({
   items,
   outputById,
   keyLabel,
+  action,
   className,
 }: {
   items: RunningRequest[];
   outputById?: Record<string, LiveOutput>;
   keyLabel?: (keyId: string) => string;
+  action?: ReactNode;
   className?: string;
 }) {
   const t = useTranslations("Logs.live");
@@ -74,12 +77,15 @@ export default function RunningRequests({
 
   return (
     <Card className={className}>
-      <Card.Header>
-        <Card.Title className="flex items-center gap-2">
-          <Spinner size="sm" />
-          <span aria-live="polite">{t("runningTitle", { count: items.length })}</span>
-        </Card.Title>
-        <Card.Description>{t("runningHint")}</Card.Description>
+      <Card.Header className="flex-row flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 space-y-1">
+          <Card.Title className="flex items-center gap-2">
+            <Spinner size="sm" />
+            <span aria-live="polite">{t("runningTitle", { count: items.length })}</span>
+          </Card.Title>
+          <Card.Description>{t("runningHint")}</Card.Description>
+        </div>
+        {action}
       </Card.Header>
       <Card.Content>
         <ul className="space-y-2">
