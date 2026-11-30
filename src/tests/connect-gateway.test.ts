@@ -163,18 +163,19 @@ async function hostHandler(url: string): Promise<(req: Request) => Promise<Respo
 
 globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
   const url = input instanceof Request ? input.url : String(input);
+  const parsedUrl = new URL(url);
+  const hostOrigin = new URL(HOST).origin;
   const headers = Object.fromEntries(new Headers(init?.headers).entries());
   const body = typeof init?.body === "string" ? (JSON.parse(init.body) as JsonMap) : null;
   const call = { url, headers, body, redirect: init?.redirect };
   calls.push(call);
-  const target = new URL(url);
-  if (hostDown && target.origin === HOST) throw new TypeError("fetch failed");
-  if (target.origin === HOST && target.pathname.startsWith("/api/connect/")) {
+  if (hostDown && parsedUrl.origin === hostOrigin) throw new TypeError("fetch failed");
+  if (parsedUrl.origin === hostOrigin && parsedUrl.pathname.startsWith("/api/connect/")) {
     const handle = await hostHandler(url);
     return handle(new Request(url, { method: init?.method ?? "POST", headers: init?.headers, body: init?.body as string | undefined }));
   }
   if (url === ANTHROPIC || url === ANTHROPIC_API) return anthropic(call);
-  if (target.origin === new URL(UPSTREAM).origin) return chatReply("ok");
+  if (parsedUrl.origin === new URL(UPSTREAM).origin) return chatReply("ok");
   throw new Error(`unexpected upstream call to ${url}`);
 }) as typeof fetch;
 
