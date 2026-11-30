@@ -305,6 +305,7 @@ Subscription accounts (Claude, ChatGPT/Codex, Kimi, SuperGrok, Antigravity, and 
 - A session stays on one account. When that account reaches its limit or loses its sign-in, the session moves to the next account with its full conversation.
 - When every account is at its limit, the error says when the first account is free again for that model (weekly limits included). Codex and Claude Code in gateway mode then continue on their own.
 - An optional window kickoff sends a one-line message with a chosen model as soon as an account's usage window resets, so the next window starts right away.
+- When an account's plan changes, the limits are read again from scratch without a new sign-in: limits the new plan no longer has disappear, and the account's model list is checked again.
 - The server reads each account's plan limits about every five minutes (once across all replicas, sooner right after a limit resets, and less often when a provider limits these checks). It pushes changes live to open consoles. Open tabs never cause provider calls, and a manual refresh adds at most one call per account per minute.
 
 **Keeping sign-ins alive.** The provider replaces the token at every refresh. A refresh token works only once, so if the newest one gets lost, you have to sign in again. The keeper protects these tokens:

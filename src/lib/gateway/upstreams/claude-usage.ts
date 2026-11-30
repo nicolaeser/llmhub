@@ -112,8 +112,50 @@ export function claudeWindows(payload: JsonMap): LimitWindow[] {
   return windows;
 }
 
-export function claudeLimitWindows(payload: JsonMap): LimitWindow[] {
-  const windows = claudeWindows(payload);
-  if (payload.five_hour !== null || !asRecord(payload.seven_day)) return windows;
-  return [claudeWindow("five_hour", "", CLAUDE_FIVE_HOUR_SECONDS, {}), ...windows];
+function planWindow(window: LimitWindow, windowSeconds: number): boolean {
+  return !window.scope && !window.accountBucket && window.windowSeconds === windowSeconds;
+}
+
+export function isSessionWindow(window: LimitWindow): boolean {
+  return planWindow(window, CLAUDE_FIVE_HOUR_SECONDS);
+}
+
+function isWeekWindow(window: LimitWindow): boolean {
+  return planWindow(window, CLAUDE_WEEK_SECONDS);
+}
+
+function resetAfter(window: LimitWindow, now: number): boolean {
+  const reset = window.resetsAt ? Date.parse(window.resetsAt) : NaN;
+  return Number.isFinite(reset) && reset > now;
+}
+
+export function sessionUnknown(limits: SubscriptionLimits): boolean {
+  return limits.sessionWindow === undefined && !limits.windows.some(isSessionWindow);
+}
+
+export function withKnownSession(fetched: SubscriptionLimits, previous: SubscriptionLimits | null): SubscriptionLimits {
+  const known = previous?.sessionWindow;
+  if (known === undefined) return fetched;
+  const idle = known && !fetched.windows.some(isSessionWindow) && fetched.windows.some(isWeekWindow);
+  if (!idle) return { ...fetched, sessionWindow: known };
+  const unstarted = claudeWindow("five_hour", "", CLAUDE_FIVE_HOUR_SECONDS, {});
+  return { ...fetched, sessionWindow: known, windows: [unstarted, ...fetched.windows] };
+}
+
+export function sessionEvidence(observed: LimitWindow[]): boolean | undefined {
+  if (observed.some(isSessionWindow)) return true;
+  return observed.some(isWeekWindow) ? false : undefined;
+}
+
+export function withSessionEvidence(
+  limits: SubscriptionLimits,
+  evidence: boolean | undefined,
+  now: number,
+): SubscriptionLimits {
+  if (evidence === undefined) return limits;
+  if (evidence) return limits.sessionWindow === true ? limits : { ...limits, sessionWindow: true };
+  const session = limits.windows.filter(isSessionWindow);
+  if (session.some((window) => resetAfter(window, now))) return limits;
+  if (limits.sessionWindow === false && !session.length) return limits;
+  return { ...limits, sessionWindow: false, windows: limits.windows.filter((window) => !isSessionWindow(window)) };
 }

@@ -2,12 +2,15 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Prisma } from "@/generated/prisma/client";
+import { writeAudit } from "@/lib/audit";
 import prisma from "@/lib/db/prisma";
 import { isPrismaCode } from "@/lib/auth/errors";
 import { asRecord } from "@/lib/gateway/core";
 import { isResetKind } from "@/lib/gateway/routing/auto-reset-policy";
 import { accountRecoveryAt, hasExhaustedQuota } from "@/lib/gateway/routing/quota";
+import { sessionEvidence, withKnownSession, withSessionEvidence } from "@/lib/gateway/upstreams/claude-usage";
 import {
+  hidesIdleSession,
   limitsFromHeaders,
   limitsFromTraffic,
   PROVIDER_CATALOG,
@@ -20,9 +23,11 @@ import {
   isObservedWindow,
   limitsUpdatedAt,
   observedWindowsBefore,
+  observedWindowsSince,
   observedChanged,
   observedFlipped,
   observedTime,
+  planChanged,
   withModelLimitReached,
   withObservedWindows,
 } from "@/lib/gateway/upstreams/observed-limits";
@@ -319,14 +324,33 @@ function withPreviousObservation(
   return { ...limits, windows: [...carried, ...limits.windows], observedAt: observed };
 }
 
+type PlanChange = { from: string; to: string };
+
+function planChangeOf(stored: StoredLimitSnapshot | null, fetched: SubscriptionLimits | null): PlanChange | null {
+  const before = stored?.limits ?? null;
+  return before && fetched && planChanged(before, fetched) ? { from: before.plan, to: fetched.plan } : null;
+}
+
+function withStoredKnowledge(
+  kind: string,
+  fetched: SubscriptionLimits,
+  stored: StoredLimitSnapshot | null,
+  now: number,
+): SubscriptionLimits {
+  const before = planChangeOf(stored, fetched) ? null : stored;
+  const known = hidesIdleSession(kind) ? withKnownSession(fetched, before?.limits ?? null) : fetched;
+  return withPreviousObservation(kind, known, before, now);
+}
+
 function observedDuringFetch(
   previous: StoredLimitSnapshot | null,
   latest: StoredLimitSnapshot | null,
-): SubscriptionLimits | null {
+): { windows: LimitWindow[]; at: number } | null {
   const observed = latest?.limits;
   if (!observed) return null;
-  const before = previous?.limits ? observedTime(previous.limits) : -Infinity;
-  return observedTime(observed) > before ? observed : null;
+  const before = previous?.limits ?? null;
+  if (observedTime(observed) <= (before ? observedTime(before) : -Infinity)) return null;
+  return { windows: observedWindowsSince(before?.windows ?? [], observed.windows), at: observedTime(observed) };
 }
 
 function withLatestObservation(
@@ -336,9 +360,9 @@ function withLatestObservation(
   latest: StoredLimitSnapshot | null,
   now: number,
 ): SubscriptionLimits {
-  const limits = withPreviousObservation(kind, fetched, latest, now);
+  const limits = withStoredKnowledge(kind, fetched, latest, now);
   const observed = observedDuringFetch(previous, latest);
-  return observed ? withObservedWindows(limits, observed.windows.filter(isObservedWindow), observedTime(observed)) : limits;
+  return observed ? withObservedWindows(limits, observed.windows, observed.at) : limits;
 }
 
 function pausedPollAt(now: number, random: () => number, earliest = now): number {
@@ -404,20 +428,53 @@ async function storeFetched(
   { fetched, failure, previous }: PollOutcome,
   now: number,
   random: () => number,
-): Promise<{ limits: SubscriptionLimits | null; written: boolean }> {
+): Promise<{ limits: SubscriptionLimits | null; written: boolean; planChange: PlanChange | null }> {
   let latest = previous;
   let limits = fetched && withLatestObservation(account.kind, fetched, previous, latest, now);
   for (let attempt = 0; latest && attempt < POLL_WRITE_ATTEMPTS; attempt++) {
+    const planChange = planChangeOf(latest, fetched);
     const data = limits ? successData(account, limits, now, random) : failureData(account, failure, latest, now, random);
     const written = await prisma.providerLimitSnapshot.updateMany({
       where: { providerId: account.id, leaseToken: token, version: latest.version },
-      data: { ...data, leaseUntil: null, leaseToken: "", version: { increment: 1 } },
+      data: {
+        ...data,
+        ...(planChange ? { resetsAt: null, kickoffAt: null } : {}),
+        leaseUntil: null,
+        leaseToken: "",
+        version: { increment: 1 },
+      },
     });
-    if (written.count) return { limits, written: true };
+    if (written.count) return { limits, written: true, planChange };
     latest = await readStoredSnapshot(account.id);
     limits = fetched && withLatestObservation(account.kind, fetched, previous, latest, now);
   }
-  return { limits, written: false };
+  return { limits, written: false, planChange: null };
+}
+
+function dropLocalState(providerId: string): void {
+  for (const local of [hydratedAt, nudgedAt, observedAt, streamedAt, observedWrites, modelMarks]) local.delete(providerId);
+}
+
+async function followPlanChange(account: LimitPollAccount, change: PlanChange): Promise<void> {
+  logger.info("subscription.plan_changed", { providerId: account.id, kind: account.kind, from: change.from, to: change.to });
+  try {
+    await writeAudit({
+      actor: "worker",
+      action: "provider.plan_change",
+      objectType: "provider",
+      objectId: account.id,
+      before: { plan: change.from },
+      after: { kind: account.kind, plan: change.to },
+    });
+  } catch (err) {
+    logger.warn("subscription.plan_audit_failed", { providerId: account.id, ...errorFields(err) });
+  }
+  try {
+    const { scheduleCatalogTask } = await import("@/lib/gateway/catalog/catalog-tasks");
+    await scheduleCatalogTask({ task: "provider", providerId: account.id });
+  } catch (err) {
+    logger.warn("subscription.plan_catalog_failed", { providerId: account.id, ...errorFields(err) });
+  }
 }
 
 async function releaseClaim(providerId: string, token: string): Promise<void> {
@@ -455,7 +512,7 @@ async function fetchHeld(
         ...(error instanceof LimitsFetchError ? {} : errorFields(error)),
       });
     }
-    const { limits, written } = await storeFetched(
+    const { limits, written, planChange } = await storeFetched(
       account,
       token,
       { fetched, failure: failure ?? { code: "UPSTREAM_FAILED", retryAfterMs: null }, previous },
@@ -463,11 +520,16 @@ async function fetchHeld(
       random,
     );
     stored = written;
+    if (planChange) {
+      forgetAccountChecks(account.id);
+      dropLocalState(account.id);
+    }
     if (limits) {
       rememberLimits(account.id, limits);
       if (!hasExhaustedQuota(limits, now)) void clearAccountDeploymentsCooldown(account.id);
     }
     if (written) notifyLive("limits");
+    if (planChange) await followPlanChange(account, planChange);
     return { status: "fetched", limits, failure, snapshot: await readStoredSnapshot(account.id) };
   } finally {
     if (!stored) await releaseClaim(account.id, token);
@@ -657,7 +719,7 @@ export async function hydrateLimits(providerIds: string[], now = Date.now()): Pr
 
 export async function restartLimits(providerId: string, now = Date.now()): Promise<void> {
   forgetAccountChecks(providerId);
-  for (const local of [hydratedAt, nudgedAt, observedAt, streamedAt, observedWrites, modelMarks]) local.delete(providerId);
+  dropLocalState(providerId);
   const written = await prisma.providerLimitSnapshot.updateMany({
     where: { providerId },
     data: {
@@ -742,13 +804,21 @@ function trafficPollAt(stored: StoredLimitSnapshot, limits: SubscriptionLimits, 
   return at > stored.nextAt ? at : null;
 }
 
-export async function storeObservedLimits(providerId: string, windows: LimitWindow[], now: number): Promise<boolean> {
+export async function storeObservedLimits(
+  providerId: string,
+  windows: LimitWindow[],
+  now: number,
+  session?: boolean,
+): Promise<boolean> {
   for (let attempt = 0; attempt < OBSERVED_WRITE_ATTEMPTS; attempt++) {
     const stored = await readStoredSnapshot(providerId);
     if (!stored) return false;
     const base = stored.limits ?? observedBase(now);
-    const merged = withObservedWindows(base, windows, now);
-    const changed = !stored.limits || observedChanged(base.windows, merged.windows.filter(isObservedWindow));
+    const merged = withSessionEvidence(withObservedWindows(base, windows, now), session, now);
+    const changed =
+      !stored.limits ||
+      merged.sessionWindow !== base.sessionWindow ||
+      observedChanged(base.windows, merged.windows.filter(isObservedWindow));
     if (!changed && now - observedTime(base) < OBSERVED_WRITE_GAP_MS) return false;
     const pushTo = trafficPollAt(stored, merged, now);
     const written = await prisma.providerLimitSnapshot.updateMany({
@@ -876,7 +946,8 @@ function markModelLimit(providerId: string, reached: LimitWindow, now: number): 
 
 export function observeClaudeLimits(providerId: string, headers: Headers, now = Date.now()): Promise<boolean> {
   try {
-    const plan = observeLimitWindows(providerId, claudeHeaderWindows(headers), now);
+    const windows = claudeHeaderWindows(headers);
+    const plan = observeLimitWindows(providerId, windows, now, sessionEvidence(windows));
     const reached = claudeModelLimitReached(headers);
     if (!reached) return plan;
     return Promise.all([plan, markModelLimit(providerId, reached, now)]).then(([windows, model]) => windows || model);
@@ -893,15 +964,22 @@ export function observeCodexLimits(providerId: string, headers: Headers, now = D
   }
 }
 
-export function observeLimitWindows(providerId: string, windows: LimitWindow[], now = Date.now()): Promise<boolean> {
+export function observeLimitWindows(
+  providerId: string,
+  windows: LimitWindow[],
+  now = Date.now(),
+  session?: boolean,
+): Promise<boolean> {
   try {
     if (!windows.length) return Promise.resolve(false);
     observedAt.set(providerId, now);
     const cached = limitsSnapshot(providerId);
-    if (cached) rememberLimits(providerId, withObservedWindows(cached, windows, now));
-    if (!observedWriteDue(observedWrites.get(providerId), windows, now)) return Promise.resolve(false);
+    const merged = cached ? withSessionEvidence(withObservedWindows(cached, windows, now), session, now) : null;
+    if (merged) rememberLimits(providerId, merged);
+    const learned = merged !== null && merged.sessionWindow !== cached?.sessionWindow;
+    if (!learned && !observedWriteDue(observedWrites.get(providerId), windows, now)) return Promise.resolve(false);
     observedWrites.set(providerId, { at: now, windows });
-    return queueObservedWrite(providerId, () => storeObservedLimits(providerId, windows, now));
+    return queueObservedWrite(providerId, () => storeObservedLimits(providerId, windows, now, session));
   } catch (err) {
     return Promise.resolve(observeFailed(providerId, err));
   }

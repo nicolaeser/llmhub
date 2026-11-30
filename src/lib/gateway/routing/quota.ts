@@ -129,6 +129,19 @@ function notStarted(window: LimitWindow, reset: number, readAt: number): boolean
   return reset - readAt >= window.windowSeconds * 1000 - KICKOFF_UNSTARTED_SLACK_MS;
 }
 
+function idleRetryDue(lastKickoff: number | null, now: number): boolean {
+  return lastKickoff === null || now - lastKickoff >= KICKOFF_IDLE_RETRY_MS;
+}
+
+export function idleKickoffDue(
+  limits: SubscriptionLimits | null,
+  model: string,
+  lastKickoff: number | null,
+  now = Date.now(),
+): boolean {
+  return limits !== null && !quotaExhausted(limits, model, now) && idleRetryDue(lastKickoff, now);
+}
+
 export function windowKickoffDue(
   limits: SubscriptionLimits | null,
   model: string,
@@ -144,7 +157,6 @@ export function windowKickoffDue(
       if (Number.isFinite(reset) && reset <= now) {
         return reset + KICKOFF_RESET_GRACE_MS <= now && (lastKickoff === null || lastKickoff < reset);
       }
-      if (!notStarted(window, reset, readAt)) return false;
-      return lastKickoff === null || now - lastKickoff >= KICKOFF_IDLE_RETRY_MS;
+      return notStarted(window, reset, readAt) && idleRetryDue(lastKickoff, now);
     });
 }
