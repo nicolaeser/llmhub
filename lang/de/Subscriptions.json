@@ -88,8 +88,10 @@
     "keyUsageHint": "Welche API-Keys die Limits dieses Kontos in den laufenden Fenstern genutzt haben. Nutzung außerhalb von LLM Hub lässt sich nicht unterscheiden und zählt zu den Keys, die es hier genutzt haben."
   },
   "stateCount": "{state, select, available {{count, plural, other {# verfügbar}}} limited {{count, plural, other {# am Limit}}} expired {{count, plural, one {# Anmeldung abgelaufen} other {# Anmeldungen abgelaufen}}} paused {{count, plural, other {# pausiert}}} other {{count, plural, other {#}}}}",
-  "status": "{status, select, paused {Pausiert} available {Verfügbar} limited {Limit erreicht} expired {Anmeldung abgelaufen} unavailable {Limits nicht verfügbar} checking {Wird geprüft} other {Verbunden}}",
+  "status": "{status, select, paused {Pausiert} available {Verfügbar} limited {Limit erreicht} expired {Anmeldung abgelaufen} withheld {Nicht verfügbar} unavailable {Limits nicht verfügbar} checking {Wird geprüft} other {Verbunden}}",
   "sharedVia": "{named, select, true {Über Link: {label}} other {Über Link}}",
+  "connectVia": "Über {label}",
+  "connectHint": "{status, select, paused {Der Hub, der dieses Konto teilt, hat es pausiert.} expired {Der Hub, der dieses Konto teilt, muss sich neu anmelden oder teilt es nicht mehr.} other {Dieses Konto gehört einem anderen Hub. Anfragen laufen über ihn, und sein Inhaber verwaltet die Anmeldung.}}",
   "manageOff": "Kein Verwaltungslink",
   "noAccount": "Ohne Kontoname",
   "neverUsed": "Nie",

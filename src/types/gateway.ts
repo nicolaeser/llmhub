@@ -1,4 +1,5 @@
 import type { BudgetCeiling, CostCap } from "@/types/billing";
+import type { ConnectScope } from "@/types/connect";
 import type { OutputGuard, PiiMode } from "@/types/guardrails";
 import type { VirtualKeyView } from "@/types/keys";
 import type { HeldPause } from "@/types/structure";
@@ -20,6 +21,7 @@ export type Principal = {
   dataRules?: boolean;
   pool?: RoutePool;
   system?: SystemFeature;
+  connect?: ConnectScope;
   client?: RequestClient;
   trace?: RequestTrace;
 };
@@ -58,7 +60,11 @@ export type ScreenedRequest = {
 export type ScreenOptions = {
   pool?: PublicPool;
   auth?: Request;
+  gate?: (req: Request) => Promise<Principal>;
+  prepare?: (gated: GatedRequest) => Promise<GatedRequest>;
 };
+
+export type ModelRouteOptions = { screen?: ScreenOptions; mcp?: boolean };
 
 export type ProxyFirstResult = {
   status: number;

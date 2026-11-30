@@ -4,6 +4,7 @@ import { open, seal } from "@/lib/crypto";
 import { antigravityHeaders } from "@/lib/gateway/upstreams/antigravity";
 import { isSignInKind } from "@/lib/gateway/upstreams/provider-kinds";
 import { claudeIdentityHeaders } from "@/lib/gateway/upstreams/claude";
+import { connectAuth } from "@/lib/gateway/upstreams/connect";
 import { devinHeaders } from "@/lib/gateway/upstreams/devin-account";
 import { kimiHeaders } from "@/lib/gateway/upstreams/kimi";
 import { museHeaders } from "@/lib/gateway/upstreams/muse";
@@ -521,6 +522,7 @@ export async function providerAuth(provider: { id: string; kind: string; apiKey:
 }
 
 export async function deploymentAuth(dep: ResolvedDeployment): Promise<UpstreamAuth> {
+  if (dep.provider?.connect) return connectAuth(dep.provider.connect);
   if (dep.provider && isSignInKind(dep.provider.kind) && dep.provider.kind !== dep.kind) {
     throw new GateError(503, "no_provider_key", "deployment kind does not match its signed-in provider");
   }

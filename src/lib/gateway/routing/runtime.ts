@@ -117,6 +117,7 @@ const providerSelect = {
     adaptiveConcurrency: true,
     assignments: { select: { orgId: true, teamId: true, projectId: true, memberId: true, keyId: true } },
     login: { select: { status: true } },
+    connect: { select: { linkId: true, remoteId: true, status: true } },
   },
 } as const;
 
@@ -361,7 +362,9 @@ function pinnedProvider(dep: ResolvedDeployment): boolean {
 }
 
 function signedIn(dep: ResolvedDeployment): boolean {
-  return !signInProvider(dep) || dep.provider!.login?.status === "active";
+  if (!signInProvider(dep)) return true;
+  const provider = dep.provider!;
+  return (provider.connect ?? provider.login)?.status === "active";
 }
 
 function pinnedChoice(items: ResolvedDeployment[], pins: Map<string, AccountPin>): ResolvedDeployment[] {
@@ -585,8 +588,9 @@ export function markOverloaded(dep: Deployment): void {
   recordUncooledFailure(dep.id);
 }
 
-export function markConnectionFailure(dep: ResolvedDeployment): void {
-  if (signInProvider(dep)) recordUncooledFailure(dep.id);
+export function markConnectionFailure(dep: ResolvedDeployment, now = Date.now()): void {
+  if (dep.provider?.connect) recordFailure(dep.id, now, now + COOLDOWN_MS);
+  else if (signInProvider(dep)) recordUncooledFailure(dep.id);
   else recordFailure(dep.id);
 }
 
@@ -604,7 +608,7 @@ export function markSuccess(dep: ResolvedDeployment, latencyMs?: number): void {
 
 export function defaultBase(dep: ResolvedDeployment): string {
   const spec = PROVIDER_CATALOG.find((item) => item.kind === dep.kind);
-  const pinned = spec?.auth === "sign_in" ? spec.default_base_url : "";
+  const pinned = spec?.auth === "sign_in" && !dep.provider?.connect ? spec.default_base_url : "";
   const base = pinned || dep.base_url || dep.provider?.baseUrl || spec?.default_base_url || "";
   if (!base) throw new Error(`deployment ${dep.id} has no base URL`);
   return base.replace(/\/$/, "");

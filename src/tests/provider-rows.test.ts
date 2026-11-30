@@ -29,6 +29,7 @@ function provider(overrides: Partial<ProviderView> = {}): ProviderView {
     concurrency: { limit: null, adaptive: false, defaultLimit: 8 },
     assignments: [],
     signIn: { account: "user@example.test", plan: "max", status: "active" },
+    connect: null,
     sharedVia: null,
     manageActive: false,
     lastUsedAt: null,
@@ -172,4 +173,33 @@ test("provider search matches name, kind, and translated labels", () => {
   assert.equal(providerMatches(api, "OPENAI"), true);
   assert.equal(providerMatches(api, "azure"), false);
   assert.equal(providerMatches(api, "kompatibel", ["OpenAI-kompatibel"]), true);
+});
+
+test("an account shared by another hub keeps its limits but leaves the sign-in to its owner", () => {
+  const connect = { linkId: "link-1", label: "Nico", status: "active" } as const;
+  const row = provider({ signIn: { account: "ni***@example.test", plan: "max", status: "active" }, connect });
+  const shared = accountRow(row, entry([plan(20, 18_000, 3)]), true, NOW);
+  assert.equal(shared.state, "available");
+  assert.equal(shared.needsSignIn, false);
+  assert.equal(shared.refreshable, true);
+  assert.deepEqual(shared.connect, connect);
+  assert.deepEqual(accountMenuActions(false, row, shared), ["details", "refresh"]);
+  assert.deepEqual(accountMenuActions(true, row, shared), ["details", "refresh", "access", "pause", "import"]);
+  assert.equal(accountMatches(row, "nico"), true);
+});
+
+test("an account its owner paused or stopped sharing is withheld, never asked to sign in", () => {
+  for (const status of ["paused", "expired"] as const) {
+    const row = provider({
+      signIn: { account: "ni***@example.test", plan: "max", status: "expired" },
+      connect: { linkId: "link-1", label: "Nico", status },
+    });
+    const withheld = accountRow(row, undefined, true, NOW);
+    assert.equal(withheld.state, "withheld");
+    assert.equal(withheld.needsSignIn, false);
+    assert.equal(withheld.refreshable, false);
+    assert.deepEqual(accountMenuActions(true, row, withheld), ["details", "access", "pause", "import"]);
+  }
+  const paused = provider({ enabled: false, connect: { linkId: "link-1", label: "Nico", status: "paused" } });
+  assert.equal(accountRow(paused, undefined, true, NOW).state, "paused");
 });

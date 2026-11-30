@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Button, Chip, Skeleton, Table } from "@heroui/react";
 import {
+  Cable,
   Download,
   Info,
   Link2,
@@ -208,6 +209,12 @@ export default function SubscriptionGroup({
             {t("manageOff")}
           </Chip>
         ) : null}
+        {account.connect ? (
+          <Chip size="sm" variant="soft" color="accent" className="whitespace-nowrap">
+            <Cable size={12} aria-hidden />
+            {t("connectVia", { label: account.connect.label })}
+          </Chip>
+        ) : null}
       </>
     );
   }
@@ -256,6 +263,9 @@ export default function SubscriptionGroup({
 
   function usage(row: ProviderView, account: AccountRow) {
     if (account.needsSignIn && account.summary.groups.length === 0) return signIn(row, account);
+    if (account.connect && account.state === "withheld") {
+      return <p className="text-xs text-warning">{t("connectHint", { status: account.connect.status })}</p>;
+    }
     if (!reports) return <p className="text-xs text-muted">{t("noLimits")}</p>;
     if (account.state === "checking") {
       return (

@@ -97,9 +97,20 @@ async function accountChoices(session: AuthenticatedSession): Promise<KeyAccount
   const rows = await prisma.providerConnection.findMany({
     where: { kind: { in: signInKinds() } },
     orderBy: [{ kind: "asc" }, { name: "asc" }],
-    select: { id: true, name: true, kind: true, login: { select: { account: true } } },
+    select: {
+      id: true,
+      name: true,
+      kind: true,
+      login: { select: { account: true } },
+      connect: { select: { account: true } },
+    },
   });
-  return rows.map((row) => ({ id: row.id, name: row.name, kind: row.kind, account: row.login?.account ?? "" }));
+  return rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    kind: row.kind,
+    account: row.login?.account ?? row.connect?.account ?? "",
+  }));
 }
 
 export async function createKey(raw: unknown) {

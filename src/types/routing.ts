@@ -1,5 +1,6 @@
 import type { Prisma } from "@/generated/prisma/client";
 import type { PriceWindowRates } from "@/types/billing";
+import type { ConnectAccountRef } from "@/types/connect";
 import type { JsonMap } from "@/types/gateway";
 import type { AssignmentRow, ModelGeneration } from "@/types/providers";
 
@@ -61,6 +62,7 @@ export type DeploymentRow = {
     adaptiveConcurrency?: boolean;
     assignments: AssignmentRow[];
     login: { status: string } | null;
+    connect?: ConnectAccountRef | null;
   } | null;
 };
 

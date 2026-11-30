@@ -27,7 +27,14 @@ import { matchingConnection, pruneSupersededLogins, sameSignInAccount } from "@/
 import { providerPresetUsage } from "@/lib/providers/preset-usage";
 import { removeProviderConnection } from "@/lib/providers/provider-removal";
 import { discoveredOf } from "@/lib/gateway/upstreams/provider-prices";
-import { pollAccounts, readLimitSnapshot, readLimitSnapshots } from "@/lib/gateway/upstreams/limit-store";
+import {
+  MANUAL_REFRESH_GAP_MS,
+  pollAccounts,
+  readLimitSnapshot,
+  readLimitSnapshots,
+} from "@/lib/gateway/upstreams/limit-store";
+import { syncConnectLink, syncDueConnectLinks } from "@/lib/connect/link-sync";
+import { connectAccountStatus } from "@/lib/connect/protocol";
 import { currentRefreshCaps } from "@/lib/providers/account-routing";
 import { refreshAccountsLimits } from "@/lib/providers/limit-refresh";
 import {
@@ -54,6 +61,7 @@ import type {
   LimitSnapshotList,
   ProviderConcurrency,
   ProviderConcurrencyView,
+  ProviderConnectView,
   ProviderPolicyInput,
   ProviderRecord,
   ProvidersPage,
@@ -73,12 +81,19 @@ function specFor(kind: string) {
   return PROVIDER_CATALOG.find((k) => k.kind === kind);
 }
 
+function connectOf(row: ProviderRecord): ProviderConnectView | null {
+  if (!row.connect) return null;
+  const status = row.connect.link.status === "revoked" ? "expired" : connectAccountStatus(row.connect.status);
+  return { linkId: row.connect.linkId, label: row.connect.link.label, status };
+}
+
 function signInOf(row: ProviderRecord): ProviderSignIn | null {
-  if (!row.login) return null;
+  const source = row.connect ?? row.login;
+  if (!source) return null;
   return {
-    account: row.login.account,
-    plan: row.login.plan,
-    status: row.login.status === "active" ? "active" : "expired",
+    account: source.account,
+    plan: source.plan,
+    status: source.status === "active" ? "active" : "expired",
   };
 }
 
@@ -96,6 +111,7 @@ export function publicProvider(row: ProviderRecord) {
     concurrency: concurrencyOf(row),
     assignments: assignmentTargets(row.assignments ?? []),
     signIn: signInOf(row),
+    connect: connectOf(row),
     sharedVia: row.subAdd ? row.subAdd.label : null,
     manageActive: Boolean(row.subAdd?.manageHash),
     lastUsedAt: row.login?.lastUsedAt?.toISOString() ?? null,
@@ -110,6 +126,9 @@ export const providerInclude = {
   login: loginSelect,
   assignments: assignmentSelect,
   subAdd: { select: { label: true, manageHash: true } },
+  connect: {
+    select: { linkId: true, account: true, plan: true, status: true, link: { select: { label: true, status: true } } },
+  },
 } as const;
 
 function signInCredential(raw: string | undefined, uid: string, kind: string): SignInCredential | null {
@@ -311,10 +330,14 @@ export async function updateProvider(input: {
   const session = await requirePlatformPermission(PERMISSIONS.PROVIDERS_MANAGE);
   const newModels = parseNewModels(input.newModels);
   const concurrency = parseConcurrency(input.concurrency);
-  const existing = await prisma.providerConnection.findUnique({ where: { id: input.id } });
+  const existing = await prisma.providerConnection.findUnique({
+    where: { id: input.id },
+    include: { connect: { select: { linkId: true } } },
+  });
   if (!existing) throw new Error("NOT_FOUND");
   const signedIn = isSignInKind(existing.kind);
   if (signedIn && input.internal === true) throw new Error("INTERNAL_SIGN_IN");
+  if (existing.connect && input.signIn) throw new Error("CONNECT_ACCOUNT");
   const credential = signedIn ? signInCredential(input.signIn, session.user.id, existing.kind) : null;
   const vertex =
     existing.kind === "vertex"
@@ -326,9 +349,11 @@ export async function updateProvider(input: {
         })
       : null;
   const apiKey = signedIn ? "" : vertex ? vertex.apiKey : input.apiKey.trim();
-  const baseUrl = signedIn
-    ? specFor(existing.kind)?.default_base_url ?? existing.baseUrl
-    : (vertex?.baseUrl ?? input.baseUrl.trim());
+  const baseUrl = existing.connect
+    ? existing.baseUrl
+    : signedIn
+      ? specFor(existing.kind)?.default_base_url ?? existing.baseUrl
+      : (vertex?.baseUrl ?? input.baseUrl.trim());
   const login = credential ? loginData(credential.session) : null;
   const row = await prisma.providerConnection.update({
     where: { id: input.id },
@@ -374,10 +399,16 @@ export async function relinkProvider(input: { id: string; signIn: string }) {
   if (typeof input?.id !== "string" || !input.id) throw new Error("MISSING_ID");
   const existing = await prisma.providerConnection.findUnique({
     where: { id: input.id },
-    select: { id: true, kind: true, login: { select: { account: true, plan: true, tokens: true } } },
+    select: {
+      id: true,
+      kind: true,
+      login: { select: { account: true, plan: true, tokens: true } },
+      connect: { select: { linkId: true } },
+    },
   });
   if (!existing) throw new Error("NOT_FOUND");
   if (!isSignInKind(existing.kind)) throw new Error("UNKNOWN_PROVIDER_KIND");
+  if (existing.connect) throw new Error("CONNECT_ACCOUNT");
   const credential = signInCredential(input.signIn, session.user.id, existing.kind);
   if (!credential) throw new Error("SIGN_IN_REQUIRED");
   if (!sameSignInAccount(existing.id, existing.login, credential.session)) throw new Error("SIGN_IN_OTHER_ACCOUNT");
@@ -412,10 +443,23 @@ export async function loadProviderLimits(input: {
   await requirePlatformPermission(PERMISSIONS.PROVIDERS_READ);
   const row = await prisma.providerConnection.findUnique({
     where: { id: input.id },
-    select: { id: true, kind: true, apiKey: true, enabled: true, login: { select: { status: true, version: true } } },
+    select: {
+      id: true,
+      kind: true,
+      apiKey: true,
+      enabled: true,
+      login: { select: { status: true, version: true } },
+      connect: { select: { linkId: true } },
+    },
   });
   if (!row) throw new Error("NOT_FOUND");
   if (!reportsLimits(row.kind)) return { limits: null, item: null };
+  if (row.connect) {
+    const synced = input.refresh === true ? await syncConnectLink(row.connect.linkId, "console") : undefined;
+    const item = await readLimitSnapshot(row.id);
+    const refresh = synced === undefined ? undefined : synced?.status === "active" ? "refreshed" : synced ? "failed" : "pending";
+    return { limits: item?.limits ?? null, item, ...(refresh ? { refresh } : {}) };
+  }
   if (row.login?.status !== "active") throw new Error("SIGN_IN_EXPIRED");
   const account = { id: row.id, kind: row.kind, apiKey: row.apiKey, enabled: row.enabled, loginVersion: row.login.version };
   const refresh = input.refresh === true ? (await refreshAccountsLimits([account], { live: true }))[row.id] : undefined;
@@ -430,6 +474,7 @@ export async function loadSubscriptionLimits(input: { refresh?: boolean } = {}):
     input.refresh === true
       ? await refreshAccountsLimits(await pollAccounts(), { caps: await currentRefreshCaps() })
       : undefined;
+  if (input.refresh === true) await syncDueConnectLinks(Date.now(), MANUAL_REFRESH_GAP_MS);
   const at = Date.now();
   return { at, items: await readLimitSnapshots(undefined, at), ...(refresh ? { refresh } : {}) };
 }
@@ -485,9 +530,12 @@ export async function completeSignIn(input: { ticket: string; code: string }): P
 export async function deleteProvider(id: string) {
   const session = await requirePlatformPermission(PERMISSIONS.PROVIDERS_MANAGE);
   if (!id) throw new Error("MISSING_ID");
-  if (!(await prisma.providerConnection.findUnique({ where: { id }, select: { id: true } }))) {
-    throw new Error("NOT_FOUND");
-  }
+  const existing = await prisma.providerConnection.findUnique({
+    where: { id },
+    select: { id: true, connect: { select: { linkId: true } } },
+  });
+  if (!existing) throw new Error("NOT_FOUND");
+  if (existing.connect) throw new Error("CONNECT_ACCOUNT");
   const result = await removeProviderConnection(id);
   await writeAudit({
     actor: session.user.id,
@@ -510,7 +558,7 @@ export async function discoverProvider(id: string) {
   if (!row) throw new Error("NOT_FOUND");
   const refreshed = await refreshProviderModels(row, session.user.id);
   if (refreshed.diff.changed) await scheduleCatalogTask({ task: "rebuild" });
-  const provider = publicProvider({ ...refreshed.provider, login: row.login, assignments: row.assignments, subAdd: row.subAdd });
+  const provider = publicProvider({ ...refreshed.provider, login: row.login, assignments: row.assignments, subAdd: row.subAdd, connect: row.connect });
   const [targets, groups] = await Promise.all([
     catalogTargets(row.id),
     prisma.modelGroup.findMany({ select: { alias: true } }),
@@ -585,5 +633,5 @@ export async function importProviderModels(input: {
     objectId: row.id,
     after: providerAuditAfter(row, { added, updated, strategy }),
   });
-  return { provider: publicProvider({ ...current, login: row.login, assignments: row.assignments, subAdd: row.subAdd }), added, updated, strategy };
+  return { provider: publicProvider({ ...current, login: row.login, assignments: row.assignments, subAdd: row.subAdd, connect: row.connect }), added, updated, strategy };
 }

@@ -1,0 +1,679 @@
+import assert from "node:assert/strict";
+import test, { beforeEach } from "node:test";
+import { API_KEY, gateway, groupRow, resetGateway, virtualKeyRow } from "./support/gateway-harness";
+import { recordedPrisma } from "./support/recorded-prisma";
+import { digest, seal } from "@/lib/crypto";
+import { sealTokens } from "@/lib/gateway/upstreams/credentials";
+import type { JsonMap } from "@/types/gateway";
+
+type Call = { url: string; headers: Record<string, string>; body: JsonMap | null; redirect?: string };
+
+type StateAnswer = {
+  protocol: number;
+  share: { id: string; enabled: boolean; usageCeiling: number };
+  accounts: {
+    id: string;
+    account: string;
+    status: string;
+    models: { id: string }[];
+    limits: {
+      windows: { scope: string; usedPercent: number; limitReached: boolean }[];
+      credits: unknown;
+      resetCredits: unknown;
+      extraUsage: unknown;
+    } | null;
+  }[];
+};
+
+const HOST = "https://host.test";
+const TOKEN = `lhc_${"b".repeat(43)}`;
+const HOST_OAUTH = "host-oauth-access-token";
+const HOST_ACCOUNT = "acct-host";
+const OTHER_ACCOUNT = "acct-private";
+const GUEST_ACCOUNT = "acct-guest";
+const SHARE_KEY = "share-key";
+const UPSTREAM_MODEL = "claude-sonnet-5-5";
+const HOST_ALIAS = "host-sonnet";
+const GUEST_ALIAS = "guest-sonnet";
+const ANTHROPIC = "https://api.anthropic.com/v1/messages";
+const ANTHROPIC_API = "https://api.anthropic.test/v1/messages";
+
+const calls: Call[] = [];
+let anthropic: (call: Call) => Response = messageReply;
+let share = shareRow();
+let routing: unknown[] = [];
+let shareKeyOwner: string | null = null;
+let hostDown = false;
+let hostAliases = [{ groupAlias: HOST_ALIAS, group: { strategy: "least_inflight" } }];
+let snapshots: unknown[] = [];
+
+function provider(id: string, change: Record<string, unknown> = {}) {
+  return {
+    id,
+    kind: "claude",
+    baseUrl: "",
+    apiKey: "",
+    zdr: false,
+    retentionDays: null,
+    region: "",
+    noTraining: false,
+    enabled: true,
+    restricted: false,
+    internal: false,
+    maxConcurrency: null,
+    adaptiveConcurrency: false,
+    assignments: [],
+    login: { status: "active" },
+    connect: null,
+    ...change,
+  };
+}
+
+function route(id: string, providerRow: ReturnType<typeof provider>, kind = "claude") {
+  return {
+    id,
+    kind,
+    baseUrl: providerRow.baseUrl,
+    model: UPSTREAM_MODEL,
+    weight: 1,
+    costInput: 0.003,
+    costOutput: 0.015,
+    providerId: providerRow.id,
+    provider: providerRow,
+  };
+}
+
+function shareRow(change: Record<string, unknown> = {}) {
+  return {
+    id: "share-1",
+    label: "Robin",
+    keyId: SHARE_KEY,
+    enabled: true,
+    usageCeiling: 100,
+    accounts: [{ providerId: HOST_ACCOUNT }],
+    ...change,
+  };
+}
+
+function messageReply(): Response {
+  return Response.json({
+    id: "msg_1",
+    type: "message",
+    role: "assistant",
+    model: UPSTREAM_MODEL,
+    content: [{ type: "text", text: "hello from the shared account" }],
+    stop_reason: "end_turn",
+    stop_sequence: null,
+    usage: { input_tokens: 11, output_tokens: 7 },
+  });
+}
+
+const STREAM_EVENTS: [string, JsonMap][] = [
+  [
+    "message_start",
+    {
+      type: "message_start",
+      message: { id: "msg_1", type: "message", role: "assistant", model: UPSTREAM_MODEL, content: [], usage: { input_tokens: 11, output_tokens: 0 } },
+    },
+  ],
+  ["content_block_start", { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } }],
+  ["content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "hello" } }],
+  ["content_block_stop", { type: "content_block_stop", index: 0 }],
+  ["message_delta", { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 7 } }],
+  ["message_stop", { type: "message_stop" }],
+];
+
+function streamReply(events = STREAM_EVENTS): Response {
+  const text = events.map(([event, data]) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`).join("");
+  return new Response(text, { headers: { "content-type": "text/event-stream" } });
+}
+
+function limited(): Response {
+  return Response.json(
+    { type: "error", error: { type: "rate_limit_error", message: "This request would exceed your account's rate limit." } },
+    { status: 429, headers: { "retry-after": "3600" } },
+  );
+}
+
+function guestGroup() {
+  const shared = provider(GUEST_ACCOUNT, {
+    baseUrl: `${HOST}/api/connect/v1`,
+    login: null,
+    connect: { linkId: "link-1", remoteId: HOST_ACCOUNT, status: "active" },
+  });
+  return groupRow(GUEST_ALIAS, { vendor: "anthropic", deployments: [route("guest-route", shared)] });
+}
+
+function hostGroup(extra: unknown[] = []) {
+  return groupRow(HOST_ALIAS, {
+    vendor: "anthropic",
+    deployments: [route("host-route", provider(HOST_ACCOUNT)), ...extra],
+  });
+}
+
+async function hostHandler(url: string): Promise<(req: Request) => Promise<Response>> {
+  const path = new URL(url).pathname;
+  if (path === "/api/connect/v1/messages") return (await import("@/app/api/connect/v1/messages/route")).POST;
+  if (path === "/api/connect/v1/chat/completions") return (await import("@/app/api/connect/v1/chat/completions/route")).POST;
+  if (path === "/api/connect/v1/messages/count_tokens") {
+    return (await import("@/app/api/connect/v1/messages/count_tokens/route")).POST;
+  }
+  if (path === "/api/connect/v1/state") return (await import("@/app/api/connect/v1/state/route")).GET;
+  throw new Error(`no connect route for ${path}`);
+}
+
+globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+  const url = input instanceof Request ? input.url : String(input);
+  const headers = Object.fromEntries(new Headers(init?.headers).entries());
+  const body = typeof init?.body === "string" ? (JSON.parse(init.body) as JsonMap) : null;
+  const call = { url, headers, body, redirect: init?.redirect };
+  calls.push(call);
+  if (hostDown && url.startsWith(HOST)) throw new TypeError("fetch failed");
+  if (url.startsWith(`${HOST}/api/connect/`)) {
+    const handle = await hostHandler(url);
+    return handle(new Request(url, { method: init?.method ?? "POST", headers: init?.headers, body: init?.body as string | undefined }));
+  }
+  if (url === ANTHROPIC || url === ANTHROPIC_API) return anthropic(call);
+  throw new Error(`unexpected upstream call to ${url}`);
+}) as typeof fetch;
+
+function install(): void {
+  recordedPrisma.handlers = {
+    virtualKey: {
+      findUnique: (({ where }: { where: { id: string } }) =>
+        where.id === SHARE_KEY
+          ? virtualKeyRow({ id: SHARE_KEY, prefix: "lhc-test", keyAlias: "LLM Hub Connect: Robin", userId: shareKeyOwner, accountIds: [] })
+          : null) as never,
+    },
+    connectShare: {
+      findUnique: (({ where }: { where: { tokenHash: string } }) => (where.tokenHash === digest(TOKEN) ? share : null)) as never,
+    },
+    connectLink: { findUnique: (() => ({ token: seal(TOKEN), status: "active" })) as never },
+    deployment: {
+      findMany: (({ where }: { where?: { providerId?: string | { in?: string[] }; model?: string } } = {}) => {
+        const wanted = where?.providerId;
+        if (wanted === HOST_ACCOUNT && where?.model === UPSTREAM_MODEL) return hostAliases;
+        if (wanted && typeof wanted === "object" && wanted.in?.includes(HOST_ACCOUNT)) {
+          return [{ providerId: HOST_ACCOUNT, model: UPSTREAM_MODEL, groupAlias: HOST_ALIAS }];
+        }
+        return [];
+      }) as never,
+    },
+    providerConnection: {
+      findMany: (({ where }: { where?: { id?: { in?: string[] } } } = {}) =>
+        where?.id?.in?.includes(HOST_ACCOUNT)
+          ? [
+              {
+                id: HOST_ACCOUNT,
+                name: "Claude Max",
+                kind: "claude",
+                enabled: true,
+                discovered: [
+                  { id: UPSTREAM_MODEL, name: "Claude Sonnet 5.5", ownedBy: "anthropic", contextLength: 1_000_000 },
+                  { id: "claude-unrouted", name: "Not routed here", ownedBy: "anthropic", contextLength: 200_000 },
+                ],
+                login: { account: "nico@example.test", plan: "max", status: "active" },
+                limitSnapshot: snapshots.length ? snapshots[0] : null,
+              },
+            ]
+          : []) as never,
+    },
+    providerLogin: {
+      findUnique: (({ where }: { where: { providerId: string } }) =>
+        where.providerId === HOST_ACCOUNT || where.providerId === OTHER_ACCOUNT
+          ? {
+              providerId: where.providerId,
+              account: "nico@example.test",
+              plan: "max",
+              tokens: sealTokens({ access: HOST_OAUTH, refresh: "refresh", accountId: "", residency: "" }),
+              expiresAt: new Date(Date.now() + 30 * 86_400_000),
+              status: "active",
+              version: 1,
+              refreshedAt: new Date(),
+              retryAt: null,
+              failures: 0,
+            }
+          : null) as never,
+    },
+    accountRouting: { findMany: (() => routing) as never },
+    providerLimitSnapshot: { findMany: (() => snapshots) as never },
+  };
+}
+
+function guestRequest(path: string, body: JsonMap, headers: Record<string, string> = {}): Request {
+  return new Request(`http://guest.local${path}`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${API_KEY}`, "content-type": "application/json", ...headers },
+    body: JSON.stringify(body),
+  });
+}
+
+function connectRequest(path: string, body: JsonMap | null, headers: Record<string, string> = {}): Request {
+  return new Request(`${HOST}${path}`, {
+    method: body ? "POST" : "GET",
+    headers: {
+      authorization: `Bearer ${TOKEN}`,
+      "content-type": "application/json",
+      "x-llmhub-connect-account": HOST_ACCOUNT,
+      ...headers,
+    },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+}
+
+function messages(model: string): JsonMap {
+  return { model, max_tokens: 64, messages: [{ role: "user", content: "hi" }] };
+}
+
+function logged(): { keyId: string; providerId: string; status: number; promptTokens: number; completionTokens: number }[] {
+  return recordedPrisma
+    .called("requestLog", "create")
+    .map((call) => (call.args as { data: { keyId: string; providerId: string; status: number; promptTokens: number; completionTokens: number } }).data);
+}
+
+async function waitForLogs(count: number): Promise<void> {
+  for (let attempt = 0; attempt < 100 && logged().length < count; attempt++) await new Promise((resolve) => setTimeout(resolve, 10));
+}
+
+beforeEach(async () => {
+  resetGateway();
+  calls.length = 0;
+  anthropic = messageReply;
+  share = shareRow();
+  routing = [];
+  snapshots = [];
+  shareKeyOwner = null;
+  hostDown = false;
+  hostAliases = [{ groupAlias: HOST_ALIAS, group: { strategy: "least_inflight" } }];
+  gateway.groups.set(GUEST_ALIAS, guestGroup());
+  gateway.groups.set(HOST_ALIAS, hostGroup());
+  install();
+  const { forgetConnectShares } = await import("@/lib/gateway/access/connect-gate");
+  const { forgetConnectLink } = await import("@/lib/gateway/upstreams/connect");
+  const { clearCooldowns } = await import("@/lib/gateway/routing/provider-health");
+  const { forgetConnectRoutes } = await import("@/lib/gateway/endpoints/connect-routes");
+  forgetConnectShares();
+  forgetConnectRoutes();
+  forgetConnectLink("link-1");
+  await clearCooldowns(["guest-route", "host-route", "host-api-route", "host-opus-route", "fast-route", "own-route"]);
+  const { forgetPins } = await import("@/lib/gateway/routing/account-affinity");
+  forgetPins();
+});
+
+test("a request on the connected hub runs through the sharing hub, which alone holds the sign-in", async () => {
+  const { POST } = await import("@/app/api/subscription/v1/messages/route");
+  const res = await POST(guestRequest("/api/subscription/v1/messages", messages(GUEST_ALIAS), { "anthropic-version": "2023-06-01" }));
+  assert.equal(res.status, 200);
+  const json = (await res.json()) as { model: string; content: { text: string }[]; usage: { input_tokens: number; output_tokens: number } };
+  assert.equal(json.model, GUEST_ALIAS);
+  assert.equal(json.content[0]?.text, "hello from the shared account");
+  assert.deepEqual([json.usage.input_tokens, json.usage.output_tokens], [11, 7]);
+
+  assert.deepEqual(
+    calls.map((call) => call.url),
+    [`${HOST}/api/connect/v1/messages`, ANTHROPIC],
+  );
+  const [toHost, toVendor] = calls;
+  assert.equal(toHost?.headers.authorization, `Bearer ${TOKEN}`);
+  assert.deepEqual([toHost?.redirect, toVendor?.redirect], ["error", undefined]);
+  assert.equal(toHost?.headers["x-llmhub-connect-account"], HOST_ACCOUNT);
+  assert.equal(toHost?.body?.model, UPSTREAM_MODEL);
+  assert.equal(JSON.stringify(toHost).includes(HOST_OAUTH), false);
+  assert.equal(toVendor?.headers.authorization, `Bearer ${HOST_OAUTH}`);
+  assert.equal(JSON.stringify(toVendor).includes(TOKEN), false);
+  assert.equal(JSON.stringify(toVendor).includes(API_KEY), false);
+  assert.equal(Object.keys(toVendor?.headers ?? {}).some((name) => name.startsWith("x-llmhub-")), false);
+  assert.equal(toVendor?.body?.model, UPSTREAM_MODEL);
+
+  await waitForLogs(2);
+  const rows = logged();
+  assert.deepEqual(
+    rows.map((row) => [row.keyId, row.providerId, row.status, row.promptTokens, row.completionTokens]).sort(),
+    [
+      [gateway.key.id, GUEST_ACCOUNT, 200, 11, 7],
+      [SHARE_KEY, HOST_ACCOUNT, 200, 11, 7],
+    ].sort(),
+  );
+});
+
+test("chat completions take the same way and come back as chat completions", async () => {
+  const { POST } = await import("@/app/api/subscription/v1/chat/completions/route");
+  const res = await POST(
+    guestRequest("/api/subscription/v1/chat/completions", { model: GUEST_ALIAS, messages: [{ role: "user", content: "hi" }] }),
+  );
+  assert.equal(res.status, 200);
+  const json = (await res.json()) as { model: string; choices: { message: { content: string } }[]; usage: { prompt_tokens: number } };
+  assert.equal(json.model, GUEST_ALIAS);
+  assert.equal(json.choices[0]?.message.content, "hello from the shared account");
+  assert.equal(json.usage.prompt_tokens, 11);
+  assert.deepEqual(
+    calls.map((call) => call.url),
+    [`${HOST}/api/connect/v1/chat/completions`, ANTHROPIC],
+  );
+  assert.equal(calls[0]?.body?.model, UPSTREAM_MODEL);
+  assert.equal(Array.isArray(calls[0]?.body?.messages), true);
+  assert.equal(calls[1]?.headers.authorization, `Bearer ${HOST_OAUTH}`);
+});
+
+test("a usage limit at the sharing hub reaches the connected hub as a limit with its reset", async () => {
+  anthropic = limited;
+  const { POST } = await import("@/app/api/subscription/v1/messages/route");
+  const res = await POST(guestRequest("/api/subscription/v1/messages", messages(GUEST_ALIAS), { "anthropic-version": "2023-06-01" }));
+  assert.equal(res.status, 429);
+  const retry = Number(res.headers.get("retry-after"));
+  assert.ok(retry > 3000 && retry <= 3700, `retry-after ${retry}`);
+  assert.equal(calls.filter((call) => call.url === ANTHROPIC).length, 1);
+});
+
+test("the connect surface accepts connect tokens only", async () => {
+  const { POST } = await import("@/app/api/connect/v1/messages/route");
+  const missing = await POST(connectRequest("/api/connect/v1/messages", messages(UPSTREAM_MODEL), { authorization: "" }));
+  assert.equal(missing.status, 401);
+  const apiKey = await POST(connectRequest("/api/connect/v1/messages", messages(UPSTREAM_MODEL), { authorization: `Bearer ${API_KEY}` }));
+  assert.equal(apiKey.status, 401);
+  const unknown = await POST(
+    connectRequest("/api/connect/v1/messages", messages(UPSTREAM_MODEL), { authorization: `Bearer lhc_${"z".repeat(43)}` }),
+  );
+  assert.equal(unknown.status, 401);
+  assert.deepEqual(calls, []);
+});
+
+test("connect tokens do not work on the API key surfaces", async () => {
+  const { POST: subscription } = await import("@/app/api/subscription/v1/messages/route");
+  const { POST: api } = await import("@/app/api/v1/chat/completions/route");
+  const first = await subscription(guestRequest("/api/subscription/v1/messages", messages(HOST_ALIAS), { authorization: `Bearer ${TOKEN}` }));
+  const second = await api(
+    guestRequest("/api/v1/chat/completions", { model: HOST_ALIAS, messages: [{ role: "user", content: "hi" }] }, { authorization: `Bearer ${TOKEN}` }),
+  );
+  assert.deepEqual([first.status, second.status], [401, 401]);
+  assert.deepEqual(recordedPrisma.called("virtualKey", "findFirst"), []);
+  assert.deepEqual(calls, []);
+});
+
+test("a hub reaches only the accounts shared with it", async () => {
+  const { POST } = await import("@/app/api/connect/v1/messages/route");
+  const other = await POST(
+    connectRequest("/api/connect/v1/messages", messages(UPSTREAM_MODEL), { "x-llmhub-connect-account": OTHER_ACCOUNT }),
+  );
+  assert.equal(other.status, 403);
+  const none = await POST(connectRequest("/api/connect/v1/messages", messages(UPSTREAM_MODEL), { "x-llmhub-connect-account": "" }));
+  assert.equal(none.status, 403);
+  assert.deepEqual(calls, []);
+});
+
+test("a paused share refuses requests but still answers its state", async () => {
+  share = shareRow({ enabled: false });
+  const { POST } = await import("@/app/api/connect/v1/messages/route");
+  const res = await POST(connectRequest("/api/connect/v1/messages", messages(UPSTREAM_MODEL)));
+  assert.equal(res.status, 403);
+  assert.deepEqual(calls, []);
+  const { GET } = await import("@/app/api/connect/v1/state/route");
+  const state = (await (await GET(connectRequest("/api/connect/v1/state", null))).json()) as StateAnswer;
+  assert.equal(state.share.enabled, false);
+  assert.deepEqual(
+    state.accounts.map((account) => account.status),
+    ["paused"],
+  );
+});
+
+test("the state names shared accounts with a masked sign-in, their routed models, and limits as the share allows", async () => {
+  share = shareRow({ usageCeiling: 50 });
+  const reset = new Date(Date.now() + 3_600_000).toISOString();
+  snapshots = [
+    {
+      providerId: HOST_ACCOUNT,
+      fetchedAt: new Date(),
+      limits: {
+        plan: "max",
+        windows: [
+          { scope: "", usedPercent: 20, windowSeconds: 18_000, resetsAt: reset, limitReached: false },
+          { scope: "Opus", usedPercent: 55, windowSeconds: 604_800, resetsAt: reset, limitReached: false },
+        ],
+        credits: { unlimited: false, balance: "12.50" },
+        resetCredits: { available: 2, applicable: 1 },
+        extraUsage: { usedCents: 100, limitCents: 5000, percent: 2 },
+        fetchedAt: new Date().toISOString(),
+      },
+    },
+  ];
+  const { GET } = await import("@/app/api/connect/v1/state/route");
+  const res = await GET(connectRequest("/api/connect/v1/state", null, { "x-llmhub-connect-hub": "hub.robin.test", "x-llmhub-connect-version": "0.1.0" }));
+  assert.equal(res.status, 200);
+  const state = (await res.json()) as StateAnswer;
+  assert.equal(state.protocol, 1);
+  const body = JSON.stringify(state);
+  assert.deepEqual(state.share, { id: "share-1", enabled: true, usageCeiling: 50 });
+  assert.equal(body.includes("Claude Max"), false);
+  assert.equal(body.includes("Robin"), false);
+  const [account] = state.accounts;
+  assert.equal(account?.id, HOST_ACCOUNT);
+  assert.equal(account?.account, "ni***@example.test");
+  assert.equal(account?.status, "active");
+  assert.deepEqual(
+    account?.models.map((model) => model.id),
+    [UPSTREAM_MODEL],
+  );
+  assert.deepEqual(
+    account?.limits?.windows.map((window) => [window.scope, window.usedPercent, window.limitReached]),
+    [
+      ["", 40, false],
+      ["Opus", 100, true],
+    ],
+  );
+  assert.equal(account?.limits?.credits, null);
+  assert.equal(account?.limits?.resetCredits, null);
+  assert.equal(account?.limits?.extraUsage, null);
+  assert.equal(body.includes(HOST_OAUTH), false);
+  assert.equal(body.includes("nico@"), false);
+  const seen = recordedPrisma.called("connectShare", "updateMany")[0]?.args as { data: { peerName: string; peerVersion: string } };
+  assert.deepEqual([seen.data.peerName, seen.data.peerVersion], ["hub.robin.test", "0.1.0"]);
+});
+
+test("the state needs a connect token", async () => {
+  const { GET } = await import("@/app/api/connect/v1/state/route");
+  const res = await GET(connectRequest("/api/connect/v1/state", null, { authorization: `Bearer ${API_KEY}` }));
+  assert.equal(res.status, 401);
+});
+
+test("a model the shared account does not serve is not found, and the API pool stays out of reach", async () => {
+  const { POST } = await import("@/app/api/connect/v1/chat/completions/route");
+  for (const model of ["gpt-unknown", `api/${HOST_ALIAS}`, HOST_ALIAS]) {
+    const res = await POST(connectRequest("/api/connect/v1/chat/completions", { model, messages: [{ role: "user", content: "hi" }] }));
+    assert.equal(res.status, 404, model);
+  }
+  assert.deepEqual(calls, []);
+});
+
+test("a connected hub never spills to the API key of the sharing hub", async () => {
+  const api = provider("api-anthropic", { kind: "anthropic", baseUrl: "https://api.anthropic.test", apiKey: seal("sk-ant-api"), login: null });
+  gateway.groups.set(HOST_ALIAS, hostGroup([route("host-api-route", api, "anthropic")]));
+  routing = [{ kind: "claude", strategy: "smart", apiFallback: true, keyConcurrency: 0 }];
+  const { forgetAccountPolicies } = await import("@/lib/gateway/routing/account-routing");
+  forgetAccountPolicies();
+  anthropic = limited;
+  const { POST } = await import("@/app/api/connect/v1/messages/route");
+  const res = await POST(
+    connectRequest("/api/connect/v1/messages", { ...messages(UPSTREAM_MODEL), fallbacks: [`api/${HOST_ALIAS}`] }, { "anthropic-version": "2023-06-01" }),
+  );
+  assert.equal(res.status, 429);
+  assert.deepEqual(
+    calls.map((call) => call.url),
+    [ANTHROPIC],
+  );
+  assert.equal(calls[0]?.headers.authorization, `Bearer ${HOST_OAUTH}`);
+});
+
+test("the reserve refuses a connected hub before the vendor is called", async () => {
+  share = shareRow({ usageCeiling: 60 });
+  const reset = new Date(Date.now() + 2 * 3_600_000);
+  snapshots = [
+    {
+      providerId: HOST_ACCOUNT,
+      fetchedAt: new Date(),
+      limits: {
+        plan: "max",
+        windows: [{ scope: "", usedPercent: 61, windowSeconds: 18_000, resetsAt: reset.toISOString(), limitReached: false }],
+        credits: null,
+        resetCredits: null,
+        extraUsage: null,
+        fetchedAt: new Date().toISOString(),
+      },
+    },
+  ];
+  const { restartLimits } = await import("@/lib/gateway/upstreams/limit-store");
+  await restartLimits(HOST_ACCOUNT);
+  const { POST } = await import("@/app/api/connect/v1/messages/route");
+  const res = await POST(connectRequest("/api/connect/v1/messages", messages(UPSTREAM_MODEL), { "anthropic-version": "2023-06-01" }));
+  assert.equal(res.status, 429);
+  assert.equal(res.headers.get("anthropic-ratelimit-unified-reset"), String(Math.ceil(reset.getTime() / 1000)));
+  assert.deepEqual(calls, []);
+});
+
+test("a streamed Messages answer passes through both hubs event by event and is metered on each", async () => {
+  anthropic = () => streamReply();
+  const { POST } = await import("@/app/api/subscription/v1/messages/route");
+  const res = await POST(
+    guestRequest("/api/subscription/v1/messages", { ...messages(GUEST_ALIAS), stream: true }, { "anthropic-version": "2023-06-01" }),
+  );
+  assert.equal(res.status, 200);
+  const text = await res.text();
+  assert.deepEqual(
+    [...text.matchAll(/^event: (\w+)$/gm)].map((match) => match[1]),
+    STREAM_EVENTS.map(([event]) => event),
+  );
+  assert.equal(text.includes('"text":"hello"'), true);
+  assert.equal(text.includes(`"model":"${GUEST_ALIAS}"`), true);
+  assert.equal(calls[0]?.body?.stream, true);
+  await waitForLogs(2);
+  assert.deepEqual(
+    logged().map((row) => [row.keyId, row.status, row.promptTokens, row.completionTokens]).sort(),
+    [
+      [gateway.key.id, 200, 11, 7],
+      [SHARE_KEY, 200, 11, 7],
+    ].sort(),
+  );
+});
+
+test("a streamed chat answer is translated once, by the hub that owns the account", async () => {
+  anthropic = () => streamReply();
+  const { POST } = await import("@/app/api/subscription/v1/chat/completions/route");
+  const res = await POST(
+    guestRequest("/api/subscription/v1/chat/completions", {
+      model: GUEST_ALIAS,
+      stream: true,
+      stream_options: { include_usage: true },
+      messages: [{ role: "user", content: "hi" }],
+    }),
+  );
+  assert.equal(res.status, 200);
+  const chunks = (await res.text())
+    .split("\n")
+    .filter((line) => line.startsWith("data: "))
+    .map((line) => line.slice(6));
+  assert.equal(chunks.at(-1), "[DONE]");
+  const parsed = chunks.slice(0, -1).map((chunk) => JSON.parse(chunk) as { model: string; choices: { delta?: { content?: string } }[]; usage?: { prompt_tokens: number } });
+  assert.equal(parsed.map((chunk) => chunk.choices[0]?.delta?.content ?? "").join(""), "hello");
+  assert.equal(parsed.every((chunk) => chunk.model === GUEST_ALIAS), true);
+  assert.equal(parsed.find((chunk) => chunk.usage)?.usage?.prompt_tokens, 11);
+  await waitForLogs(2);
+  assert.deepEqual(
+    logged().map((row) => [row.keyId, row.status]).sort(),
+    [
+      [gateway.key.id, 200],
+      [SHARE_KEY, 200],
+    ].sort(),
+  );
+});
+
+test("a stream that breaks at the vendor ends as an error on both hubs, not as a short answer", async () => {
+  anthropic = () => streamReply(STREAM_EVENTS.slice(0, 3));
+  const { POST } = await import("@/app/api/subscription/v1/chat/completions/route");
+  const res = await POST(
+    guestRequest("/api/subscription/v1/chat/completions", { model: GUEST_ALIAS, stream: true, messages: [{ role: "user", content: "hi" }] }),
+  );
+  const text = await res.text();
+  assert.equal(text.includes('"error"'), true);
+  assert.equal(text.trimEnd().endsWith("data: [DONE]"), true);
+  await waitForLogs(2);
+  assert.deepEqual(
+    logged().map((row) => [row.keyId, row.status]).sort(),
+    [
+      [gateway.key.id, 502],
+      [SHARE_KEY, 502],
+    ].sort(),
+  );
+});
+
+test("a share key that belongs to a person is refused, so a share never depends on one console account", async () => {
+  shareKeyOwner = "user-1";
+  const { POST } = await import("@/app/api/connect/v1/messages/route");
+  const res = await POST(connectRequest("/api/connect/v1/messages", messages(UPSTREAM_MODEL)));
+  assert.equal(res.status, 401);
+  assert.deepEqual(calls, []);
+});
+
+test("the sharing hub serves exactly the model that was asked for, also when one group holds several of the account", async () => {
+  const account = provider(HOST_ACCOUNT);
+  const opus = { ...route("host-opus-route", account), model: "claude-opus-5-5", weight: 50 };
+  gateway.groups.set(HOST_ALIAS, groupRow(HOST_ALIAS, { vendor: "anthropic", deployments: [opus, route("host-route", account)] }));
+  const { POST } = await import("@/app/api/connect/v1/messages/route");
+  const res = await POST(connectRequest("/api/connect/v1/messages", messages(UPSTREAM_MODEL), { "anthropic-version": "2023-06-01" }));
+  assert.equal(res.status, 200);
+  assert.deepEqual(
+    calls.map((call) => [call.url, call.body?.model]),
+    [[ANTHROPIC, UPSTREAM_MODEL]],
+  );
+});
+
+test("a model in several groups is served by a group without a premium tier first", async () => {
+  const premium = "a-fast-sonnet";
+  gateway.groups.set(premium, groupRow(premium, { vendor: "anthropic", strategy: "fast", deployments: [route("fast-route", provider(HOST_ACCOUNT))] }));
+  hostAliases = [
+    { groupAlias: premium, group: { strategy: "fast" } },
+    { groupAlias: HOST_ALIAS, group: { strategy: "least_inflight" } },
+  ];
+  const { POST } = await import("@/app/api/connect/v1/chat/completions/route");
+  const res = await POST(
+    connectRequest("/api/connect/v1/chat/completions", { model: UPSTREAM_MODEL, messages: [{ role: "user", content: "hi" }] }),
+  );
+  assert.equal(res.status, 200);
+  assert.equal(((await res.json()) as { model: string }).model, HOST_ALIAS);
+  gateway.groups.delete(premium);
+});
+
+test("an oversized model name is refused without a lookup", async () => {
+  const { POST } = await import("@/app/api/connect/v1/chat/completions/route");
+  const res = await POST(
+    connectRequest("/api/connect/v1/chat/completions", { model: "m".repeat(5_000), messages: [{ role: "user", content: "hi" }] }),
+  );
+  assert.equal(res.status, 404);
+  assert.deepEqual(recordedPrisma.called("deployment", "findMany"), []);
+});
+
+test("when the sharing hub is unreachable the request moves to an own account and the shared one rests", async () => {
+  const shared = provider(GUEST_ACCOUNT, {
+    baseUrl: `${HOST}/api/connect/v1`,
+    login: null,
+    connect: { linkId: "link-1", remoteId: HOST_ACCOUNT, status: "active" },
+  });
+  const own = route("own-route", provider(OTHER_ACCOUNT));
+  gateway.groups.set(
+    GUEST_ALIAS,
+    groupRow(GUEST_ALIAS, { vendor: "anthropic", deployments: [{ ...route("guest-route", shared), weight: 50 }, own] }),
+  );
+  hostDown = true;
+  const { POST } = await import("@/app/api/subscription/v1/messages/route");
+  const first = await POST(guestRequest("/api/subscription/v1/messages", messages(GUEST_ALIAS), { "anthropic-version": "2023-06-01" }));
+  assert.equal(first.status, 200);
+  assert.deepEqual(
+    calls.map((call) => call.url),
+    [`${HOST}/api/connect/v1/messages`, ANTHROPIC],
+  );
+  calls.length = 0;
+  const second = await POST(guestRequest("/api/subscription/v1/messages", messages(GUEST_ALIAS), { "anthropic-version": "2023-06-01" }));
+  assert.equal(second.status, 200);
+  assert.deepEqual(
+    calls.map((call) => call.url),
+    [ANTHROPIC],
+  );
+});

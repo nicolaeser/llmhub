@@ -1,0 +1,188 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { inviteTarget, linkState, reservePercent, reserves, shareState } from "@/app/(app)/providers/_components/connect-view";
+import { sharedLimits, sharedStatus, sharedWindow } from "@/lib/connect/share-state";
+import { connectSyncPlan } from "@/lib/connect/link-sync";
+import { connectHeaders, connectUrl, viaConnect } from "@/lib/gateway/upstreams/connect";
+import { withHubServiceMode } from "@/lib/gateway/dispatch/service-mode";
+import { GateError } from "@/lib/gateway/errors";
+import type { ConnectStateAccount } from "@/types/connect";
+import type { LimitWindow } from "@/types/providers";
+import type { ResolvedDeployment } from "@/types/routing";
+
+function window(usedPercent: number, extra: Partial<LimitWindow> = {}): LimitWindow {
+  return { scope: "", usedPercent, windowSeconds: 18_000, resetsAt: "2026-11-30T15:00:00.000Z", limitReached: false, ...extra };
+}
+
+function account(id: string): ConnectStateAccount {
+  return { id, kind: "claude", account: "ni***@example.test", plan: "max", status: "active", limits: null, models: [] };
+}
+
+function deployment(connect: boolean): ResolvedDeployment {
+  return {
+    id: "dep-1",
+    kind: "claude",
+    base_url: "",
+    model: "claude-sonnet-5-5",
+    weight: 1,
+    cost_input_per_1k: 0,
+    cost_output_per_1k: 0,
+    provider_id: "acct-1",
+    provider: {
+      id: "acct-1",
+      kind: "claude",
+      baseUrl: connect ? "https://host.example.test/api/connect/v1/" : "",
+      apiKey: "",
+      zdr: false,
+      retentionDays: null,
+      region: "",
+      noTraining: false,
+      enabled: true,
+      restricted: false,
+      internal: false,
+      assignments: [],
+      login: connect ? null : { status: "active" },
+      connect: connect ? { linkId: "link-1", remoteId: "remote-1", status: "active" } : null,
+    },
+  };
+}
+
+test("a share with a reserve shows the other hub its own part of every limit", () => {
+  assert.deepEqual(sharedWindow(window(35), 70), window(50));
+  assert.deepEqual(sharedWindow(window(70), 70), window(100, { limitReached: true }));
+  assert.deepEqual(sharedWindow(window(90), 70), window(100, { limitReached: true }));
+  assert.deepEqual(sharedWindow(window(33.3), 50), window(66.6));
+  const full = window(42, { key: "five_hour", label: "5 hours", scope: "Opus", exactScope: true });
+  assert.equal(sharedWindow(full, 100), full);
+  assert.deepEqual(sharedWindow(full, 84), { ...full, usedPercent: 50 });
+});
+
+test("limits handed to another hub carry no credit, reset, or extra usage details", () => {
+  const shared = sharedLimits(
+    {
+      plan: "max",
+      windows: [window(10)],
+      credits: { unlimited: false, balance: "12.50" },
+      resetCredits: null,
+      extraUsage: { usedCents: 1, limitCents: 2, percent: 50 },
+      fetchedAt: "2026-11-30T12:00:00.000Z",
+      observedAt: "2026-11-30T12:01:00.000Z",
+    },
+    100,
+  );
+  assert.deepEqual(shared, {
+    plan: "max",
+    windows: [window(10)],
+    credits: null,
+    resetCredits: null,
+    extraUsage: null,
+    fetchedAt: "2026-11-30T12:00:00.000Z",
+    observedAt: "2026-11-30T12:01:00.000Z",
+  });
+});
+
+test("a shared account is active only while the share, the account, and its sign-in are", () => {
+  const active = { enabled: true, login: { status: "active" } };
+  assert.equal(sharedStatus({ enabled: true }, active), "active");
+  assert.equal(sharedStatus({ enabled: false }, active), "paused");
+  assert.equal(sharedStatus({ enabled: true }, { ...active, enabled: false }), "paused");
+  assert.equal(sharedStatus({ enabled: true }, { enabled: true, login: { status: "expired" } }), "expired");
+  assert.equal(sharedStatus({ enabled: false }, { enabled: true, login: null }), "expired");
+});
+
+test("a sync adds new accounts, updates known ones, and removes those no longer shared", () => {
+  const plan = connectSyncPlan(
+    [
+      { providerId: "local-a", remoteId: "a" },
+      { providerId: "local-b", remoteId: "b" },
+    ],
+    [account("b"), account("c")],
+  );
+  assert.deepEqual(plan.create.map((item) => item.id), ["c"]);
+  assert.deepEqual(plan.update.map((item) => [item.providerId, item.account.id]), [["local-b", "b"]]);
+  assert.deepEqual(plan.remove, ["local-a"]);
+  assert.deepEqual(connectSyncPlan([], []), { create: [], update: [], remove: [] });
+});
+
+test("requests for a shared account go to the connect surface of the other hub", () => {
+  const dep = deployment(true);
+  assert.equal(viaConnect(dep), true);
+  assert.equal(viaConnect(deployment(false)), false);
+  assert.equal(connectUrl(dep, "/chat/completions"), "https://host.example.test/api/connect/v1/chat/completions");
+  assert.equal(connectUrl(dep, "/v1/messages"), "https://host.example.test/api/connect/v1/messages");
+  assert.equal(connectUrl(dep, "v1/messages/count_tokens"), "https://host.example.test/api/connect/v1/messages/count_tokens");
+  for (const path of ["/embeddings", "/responses", "/v1/models", "/images/generations"]) {
+    assert.throws(
+      () => connectUrl(dep, path),
+      (err: unknown) => err instanceof GateError && err.code === "unsupported_endpoint",
+    );
+  }
+});
+
+test("the other hub gets the connect token and client headers, never credentials the client sent", () => {
+  const headers = connectHeaders(
+    { key: "lhc_token", headers: { "x-llmhub-connect-account": "remote-1" } },
+    {
+      "User-Agent": "claude-cli/2.1",
+      "anthropic-beta": "context-1m",
+      "anthropic-version": "2023-06-01",
+      Authorization: "Bearer sk-hub-client",
+      "x-api-key": "sk-hub-client",
+      "x-llmhub-label-team": "blue",
+      "x-session-affinity": "abc",
+      "content-type": "text/plain",
+    },
+  );
+  assert.deepEqual(headers, {
+    "user-agent": "claude-cli/2.1",
+    "anthropic-beta": "context-1m",
+    "anthropic-version": "2023-06-01",
+    "Content-Type": "application/json",
+    Authorization: "Bearer lhc_token",
+    "x-llmhub-connect-account": "remote-1",
+  });
+  assert.equal(JSON.stringify(headers).includes("sk-hub-client"), false);
+});
+
+test("the requested service mode travels in the hub's own words", () => {
+  assert.deepEqual(withHubServiceMode({ model: "m", speed: "fast" }), { model: "m", service_tier: "fast" });
+  assert.deepEqual(withHubServiceMode({ model: "m", service_tier: "priority" }), { model: "m", service_tier: "priority" });
+  assert.deepEqual(withHubServiceMode({ model: "m" }, "fast"), { model: "m", service_tier: "fast" });
+  const plain = { model: "m", messages: [] };
+  assert.equal(withHubServiceMode(plain), plain);
+});
+
+test("link and share states read from what the other side reported", () => {
+  assert.equal(linkState({ status: "active", paused: false }), "active");
+  assert.equal(linkState({ status: "active", paused: true }), "paused");
+  assert.equal(linkState({ status: "error", paused: true }), "error");
+  assert.equal(linkState({ status: "revoked", paused: false }), "revoked");
+  assert.equal(shareState({ enabled: true, lastSeenAt: null }), "waiting");
+  assert.equal(shareState({ enabled: true, lastSeenAt: "2026-11-30T12:00:00.000Z" }), "active");
+  assert.equal(shareState({ enabled: false, lastSeenAt: "2026-11-30T12:00:00.000Z" }), "paused");
+  assert.deepEqual([reserves(100), reserves(70), reservePercent(70)], [false, true, 30]);
+});
+
+test("the invite dialog asks for confirmation only for unencrypted or private addresses", () => {
+  assert.deepEqual(inviteTarget("https://hub.example.test"), { host: "hub.example.test", secure: true, privateAddress: false });
+  assert.deepEqual(inviteTarget("https://hub.example.test:8443/base"), { host: "hub.example.test:8443", secure: true, privateAddress: false });
+  assert.deepEqual(inviteTarget("http://hub.example.test"), { host: "hub.example.test", secure: false, privateAddress: false });
+  for (const url of [
+    "https://localhost:3000",
+    "https://hub.local",
+    "https://hub.internal",
+    "https://nas.home.arpa",
+    "https://10.20.0.8",
+    "https://172.16.4.2",
+    "https://192.168.1.10:3000",
+    "https://100.64.0.7",
+    "https://[fd7a:115c:a1e0::1]",
+    "https://[::1]:3000",
+  ]) {
+    assert.equal(inviteTarget(url)?.privateAddress, true, url);
+  }
+  for (const url of ["https://172.32.0.1", "https://100.128.0.1", "https://11.0.0.1", "https://[2001:db8::1]"]) {
+    assert.equal(inviteTarget(url)?.privateAddress, false, url);
+  }
+  assert.equal(inviteTarget("not a url"), null);
+});

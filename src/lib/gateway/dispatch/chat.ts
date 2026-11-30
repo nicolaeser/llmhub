@@ -14,8 +14,9 @@ import {
 } from "@/lib/gateway/errors";
 import { outputScreen, type OutputScreen } from "@/lib/gateway/safety/guardrails";
 import { instructChat } from "@/lib/gateway/safety/pii-instruction";
-import { requestRoutingOverride, serviceModeHeaders, variantRoutes } from "@/lib/gateway/dispatch/service-mode";
-import { promptCacheHeaders } from "@/lib/gateway/upstreams/prompt-cache";
+import { requestRoutingOverride, variantRoutes } from "@/lib/gateway/dispatch/service-mode";
+import { accountKind, viaConnect } from "@/lib/gateway/upstreams/connect";
+import { nudgeConnectLink } from "@/lib/connect/link-nudge";
 import { accessOf } from "@/lib/gateway/routing/account-access";
 import { apiFallbackKinds } from "@/lib/gateway/routing/account-routing";
 import { pinsAccounts, runSession, writePin } from "@/lib/gateway/routing/account-affinity";
@@ -55,21 +56,22 @@ import {
   DEPLETED_COOLDOWN_MS,
   devinResetLookup,
   joinPath,
-  mergeUpstreamHeaders,
   museUsageObserver,
   observeUpstreamLimits,
   observeUpstreamStatus,
   prepareBody,
   providerDepleted,
   proxyJson,
+  redirectPolicy,
+  requestHeaders,
   retryableStatus,
   streamAccept,
   upstreamBody,
   upstreamError,
-  upstreamHeaders,
   upstreamModel,
   upstreamRetryAt,
   upstreamWords,
+  wireKind,
 } from "@/lib/gateway/dispatch/upstream";
 import {
   asRecord,
@@ -273,12 +275,13 @@ async function settleRunPin(
   logger.info("gateway.account_handover", { kind, from: pinned.providerId, to: account, failover: switched });
 }
 
-function carriesAccountReasoning(kind: string): boolean {
+function carriesAccountReasoning(dep: ResolvedDeployment): boolean {
+  const kind = accountKind(dep);
   return kind === "codex" || kind === "muse_code";
 }
 
 function prepareHandoff(dep: ResolvedDeployment, pinned: AccountPin | null, switched: boolean, request: JsonMap | null): void {
-  if (!request || !carriesAccountReasoning(dep.kind)) return;
+  if (!request || !carriesAccountReasoning(dep)) return;
   const account = signInAccount(dep);
   if (switched || (pinned && pinned.providerId !== account)) dropAccountReasoning(request);
   else if (pinned && pinned.handoffAt > 0) dropAccountReasoning(request, pinned.handoffAt);
@@ -322,6 +325,7 @@ export async function withDeployment<T>(
   let limitReason: string | null = null;
   const surface = opts?.pool ?? opts?.principal?.pool ?? "api";
   const access = accessOf(opts?.principal);
+  const sharedModel = opts?.principal?.connect?.model ?? "";
   const request = opts?.request ?? null;
   const tracksHealth = opts?.health !== false;
   const run: RunRouting = {
@@ -381,7 +385,10 @@ export async function withDeployment<T>(
     if (doubted.length) context!.record("deferred", alias, doubted);
     if (estimating) deferred.push({ alias, root, pool, relaxed, estimated: true });
     const servable = (dep: ResolvedDeployment) =>
-      inPool(dep) && variants.serves(dep) && (!context || context.serves(dep, relaxed, estimated));
+      inPool(dep) &&
+      (!sharedModel || dep.model === sharedModel) &&
+      variants.serves(dep) &&
+      (!context || context.serves(dep, relaxed, estimated));
     const spills = Boolean(group.overflow_group) && !estimated && !doubted.length;
     const reachable = sized && (!group.mapped.length || group.mapped.some(servable) || spills);
     if (sized && !reachable && !estimated && !doubted.length) {
@@ -430,7 +437,7 @@ export async function withDeployment<T>(
           acquired.release();
           run.affinity?.failed.add(acquired.dep.id);
           if (opts?.signal?.aborted) throw clientClosedError();
-          if (account && unauthorized(err) && !renewed.has(account)) {
+          if (account && !acquired.dep.provider?.connect && unauthorized(err) && !renewed.has(account)) {
             renewed.add(account);
             if (await renewRejectedLogin(account, acquired.dep.provider!.kind as SignInKind)) {
               i--;
@@ -439,7 +446,7 @@ export async function withDeployment<T>(
           }
           if (
             !reasoningDropped &&
-            carriesAccountReasoning(acquired.dep.kind) &&
+            carriesAccountReasoning(acquired.dep) &&
             rejectsForeignReasoning(err) &&
             dropAccountReasoning(request)
           ) {
@@ -484,7 +491,10 @@ export async function withDeployment<T>(
             }
             continue;
           }
-          if (account && tracksHealth && failure === "limit") {
+          const shared = acquired.dep.provider?.connect;
+          if (shared) {
+            if (tracksHealth && (rotatesAccount(failure) || failure === "connection")) nudgeConnectLink(shared.linkId);
+          } else if (account && tracksHealth && failure === "limit") {
             nudgeLimits(account, acquired.dep.provider!.kind);
             void autoRedeemIfDue(account);
           }
@@ -519,6 +529,7 @@ export async function withDeployment<T>(
     }
     if (
       pool === "subscription" &&
+      !opts?.principal?.connect &&
       !queued(queue, alias, "api") &&
       !queued(spilled, alias, "api") &&
       (await spillsToApi(group, pooled))
@@ -601,7 +612,7 @@ export async function relocatingRefusedInstructions<T>(
   prepared: () => JsonMap,
   attempt: () => Promise<T>,
 ): Promise<T> {
-  if (dep.kind !== "antigravity") return attempt();
+  if (wireKind(dep) !== "antigravity") return attempt();
   try {
     return await attempt();
   } catch (err) {
@@ -633,7 +644,7 @@ export async function chatOnce(
     async () => {
       const proxied = await proxyJson({ dep, auth, path, body: sent, timeoutMs: UPSTREAM_TIMEOUT_MS, groupStrategy: group.strategy });
       if (!proxied.status || proxied.status >= 400) {
-        if (dep.kind === "devin") {
+        if (wireKind(dep) === "devin") {
           throw devinHttpError(proxied.status, new TextDecoder().decode(proxied.raw), devinResetLookup(dep));
         }
         throw upstreamError(proxied.status, proxied.json, proxied.headers);
@@ -654,6 +665,7 @@ export async function openUpstreamStream(input: {
   timeouts?: { headersMs?: number; idleMs?: number };
 }): Promise<Response> {
   const auth = await deploymentAuth(input.dep);
+  const wire = wireKind(input.dep);
   const headersDue = new AbortController();
   const headersTimer = setTimeout(
     () => headersDue.abort(new DOMException("upstream response headers timed out", "TimeoutError")),
@@ -662,12 +674,8 @@ export async function openUpstreamStream(input: {
   const signals: AbortSignal[] = [headersDue.signal];
   if (input.req.signal) signals.push(input.req.signal);
   const headers: Record<string, string> = {
-    ...mergeUpstreamHeaders(
-      upstreamHeaders(input.dep, auth, input.headers),
-      serviceModeHeaders(input.dep.kind, input.payload, input.group.strategy, input.dep.model, input.dep.facts),
-      promptCacheHeaders(input.dep.kind, input.payload),
-    ),
-    Accept: streamAccept(input.dep.kind),
+    ...requestHeaders(input.dep, auth, input.payload, input.group.strategy, input.headers),
+    Accept: streamAccept(input.dep),
   };
   if (input.form) delete headers["Content-Type"];
   try {
@@ -676,12 +684,13 @@ export async function openUpstreamStream(input: {
       headers,
       body: input.form ?? upstreamBody(input.dep, auth, input.path, input.payload),
       signal: AbortSignal.any(signals),
+      ...redirectPolicy(input.dep),
     });
     observeUpstreamLimits(input.dep, res.headers);
     observeUpstreamStatus(input.dep, res.status);
     if (!res.ok || !res.body) {
       const text = await readTextOr(res);
-      if (input.dep.kind === "devin") throw devinHttpError(res.status, text, devinResetLookup(input.dep));
+      if (wire === "devin") throw devinHttpError(res.status, text, devinResetLookup(input.dep));
       const json = parseJsonOrNull(text);
       if (json) throw upstreamError(res.status, json, res.headers);
       throw new GateError(res.status || 502, "upstream_error", text.slice(0, 512) || "upstream error", {
@@ -694,7 +703,7 @@ export async function openUpstreamStream(input: {
       () => new GateError(504, "upstream_timeout", "upstream stream stalled"),
     );
     const live = new Response(body, { status: res.status, statusText: res.statusText, headers: res.headers });
-    if (input.dep.kind === "devin") return devinEventStream(live, input.dep.model, devinResetLookup(input.dep));
+    if (wire === "devin") return devinEventStream(live, input.dep.model, devinResetLookup(input.dep));
     return live;
   } finally {
     clearTimeout(headersTimer);
@@ -720,6 +729,7 @@ export function openChatStream(
 }
 
 function streamTranslator(dep: ResolvedDeployment, model: string): ChatSseTranslator | null {
+  if (viaConnect(dep)) return null;
   if (speaksAnthropic(dep.kind)) return new AnthropicSseTranslator(model);
   if (dep.kind === "codex") return new CodexSseTranslator(model);
   if (speaksMuse(dep.kind)) return museTranslator(model, museUsageObserver(dep));
@@ -954,6 +964,10 @@ export function relayChatStream(input: {
     } catch {
       send(controller, encoder.encode(sseData(data)));
       return;
+    }
+    const failure = viaConnect(dep) ? asRecord(json.error) : null;
+    if (failure) {
+      throw new GateError(502, "upstream_error", typeof failure.message === "string" ? failure.message : "upstream stream error");
     }
     forward(json, controller);
   };

@@ -140,9 +140,12 @@ export function withTrace(principal: Principal, endpoint: string): Principal {
 
 export async function gateRequest(req: Request, pool: PublicPool = "api"): Promise<Principal> {
   allowServing();
-  const token = bearerToken(req);
+  return admitRequest(req, await authenticateBearer(bearerToken(req)), pool);
+}
+
+export async function admitRequest(req: Request, authenticated: Principal, pool: PublicPool): Promise<Principal> {
   const path = requestPath(req);
-  const principal = { ...withTrace(await authenticateBearer(token), path), pool, client: requestClient(req.headers) };
+  const principal = { ...withTrace(authenticated, path), pool, client: requestClient(req.headers) };
   if (principal.trace) principal.trace.labels = headerLabels(req.headers);
   if (principal.key?.allowed_ips.length && !ipAllowed(principal.key.allowed_ips, clientIp(req.headers))) {
     throw new GateError(403, "ip_not_allowed", "ip not allowed for this key");

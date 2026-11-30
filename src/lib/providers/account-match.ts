@@ -62,6 +62,15 @@ export async function matchingConnection(
   return preferredLogin(stored, session.tokens.accountId)?.id ?? null;
 }
 
+async function moveShares(from: string, to: string): Promise<void> {
+  const shares = await prisma.connectShareAccount.findMany({ where: { providerId: from }, select: { shareId: true } });
+  if (!shares.length) return;
+  await prisma.connectShareAccount.createMany({
+    data: shares.map((share) => ({ shareId: share.shareId, providerId: to })),
+    skipDuplicates: true,
+  });
+}
+
 export async function pruneSupersededLogins(actor: string): Promise<string[]> {
   const expired = await prisma.providerLogin.findMany({
     where: { status: "expired", account: { not: "" } },
@@ -90,6 +99,7 @@ export async function pruneSupersededLogins(actor: string): Promise<string[]> {
         sameAccountId(accountId, storedAccountId(candidate.tokens, candidate.providerId)),
     );
     if (!successor) continue;
+    await moveShares(row.providerId, successor.providerId);
     const result = await removeProviderConnection(row.providerId).catch(() => null);
     if (!result) continue;
     removed.push(row.providerId);

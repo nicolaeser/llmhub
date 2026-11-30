@@ -2,7 +2,7 @@
   "title": "Anbieter",
   "subtitle": "Wohin Anfragen gehen: Dienste, die du per API-Key aufrufst, und Abo-Konten wie ChatGPT oder Claude, bei denen sich jemand anmeldet.",
   "tabsLabel": "Anbieteransichten",
-  "tabs": "{tab, select, api {API-Anbieter} subscriptions {Abo-Konten} health {Zustand} other {{tab}}}",
+  "tabs": "{tab, select, api {API-Anbieter} subscriptions {Abo-Konten} connect {Connect} health {Zustand} other {{tab}}}",
   "columns": {
     "provider": "Anbieter",
     "credential": "Zugangsdaten",
