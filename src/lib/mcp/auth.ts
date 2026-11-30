@@ -64,9 +64,11 @@ export function authHeaders(server: Pick<McpServerRecord, "authType" | "authHead
 }
 
 export function hostedAuth(server: Pick<McpServerRecord, "authType" | "authHeader" | "authSecret">): McpHostedAuth {
-  if (server.authType !== "query") return { headers: authHeaders(server), query: {} };
-  const secret = server.authSecret ? open(server.authSecret) : "";
-  return { headers: {}, query: secret && server.authHeader ? { [server.authHeader]: secret } : {} };
+  if (server.authType === "query") {
+    const secret = server.authSecret ? open(server.authSecret) : "";
+    return { headers: {}, query: secret && server.authHeader ? { [server.authHeader]: secret } : {} };
+  }
+  return { headers: authHeaders(server), query: {} };
 }
 
 export function withQueryAuth(
@@ -270,19 +272,21 @@ export async function oauthAccessToken(record: OAuthRecord, fetch: McpFetch, sta
 }
 
 export function mcpAuthFor(record: OAuthRecord & Pick<McpServerRecord, "authType" | "authHeader">, fetch: McpFetch): McpAuth {
-  if (record.authType !== "oauth") return staticAuth(authHeaders(record));
-  let used = "";
-  return {
-    async headers() {
-      used = await oauthAccessToken(record, fetch);
-      return { Authorization: `Bearer ${used}` };
-    },
-    async rejected() {
-      if (!used) return false;
-      const stale = used;
-      return (await oauthAccessToken(record, fetch, stale)) !== stale;
-    },
-  };
+  if (record.authType === "oauth") {
+    let used = "";
+    return {
+      async headers() {
+        used = await oauthAccessToken(record, fetch);
+        return { Authorization: `Bearer ${used}` };
+      },
+      async rejected() {
+        if (!used) return false;
+        const stale = used;
+        return (await oauthAccessToken(record, fetch, stale)) !== stale;
+      },
+    };
+  }
+  return staticAuth(authHeaders(record));
 }
 
 export function mcpCapabilities(record: Pick<McpServerRecord, "authType" | "oauthGrant">): JsonMap | undefined {

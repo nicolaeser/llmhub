@@ -138,6 +138,16 @@ function signInCredential(raw: string | undefined, uid: string, kind: string): S
   return credential;
 }
 
+function credentialLogin(credential: SignInCredential | null) {
+  if (!credential) return null;
+  return loginData(credential.session);
+}
+
+async function supersededBy(credential: SignInCredential | null, actor: string): Promise<string[]> {
+  if (!credential) return [];
+  return pruneSupersededLogins(actor);
+}
+
 function concurrencyOf(row: ProviderRecord): ProviderConcurrencyView {
   return {
     limit: row.maxConcurrency ?? null,
@@ -270,7 +280,7 @@ export async function createProvider(input: {
       : null;
   const apiKey = signedIn ? "" : input.apiKey.trim();
   const baseUrl = signedIn ? "" : (vertex?.baseUrl ?? input.baseUrl.trim());
-  const login = credential ? loginData(credential.session) : null;
+  const login = credentialLogin(credential);
   const existing = credential && isSignInKind(kind) ? await matchingConnection(kind, credential.session) : null;
   const row = existing && login
     ? await prisma.providerConnection.update({
@@ -305,7 +315,7 @@ export async function createProvider(input: {
     after: providerAuditAfter(row, credential ? { outcome, signInAccount: credential.session.account } : undefined),
   });
   await scheduleCatalogTask({ task: "provider", providerId: row.id });
-  const superseded = credential ? await pruneSupersededLogins(session.user.id) : [];
+  const superseded = await supersededBy(credential, session.user.id);
   return { provider: publicProvider(row), outcome, superseded };
 }
 
@@ -354,7 +364,7 @@ export async function updateProvider(input: {
     : signedIn
       ? specFor(existing.kind)?.default_base_url ?? existing.baseUrl
       : (vertex?.baseUrl ?? input.baseUrl.trim());
-  const login = credential ? loginData(credential.session) : null;
+  const login = credentialLogin(credential);
   const row = await prisma.providerConnection.update({
     where: { id: input.id },
     data: {
@@ -390,7 +400,7 @@ export async function updateProvider(input: {
   } else if (row.newModels !== existing.newModels) {
     await scheduleCatalogTask({ task: "rebuild" });
   }
-  const superseded = credential ? await pruneSupersededLogins(session.user.id) : [];
+  const superseded = await supersededBy(credential, session.user.id);
   return { provider: publicProvider(row), outcome: "updated" as const, superseded };
 }
 

@@ -687,8 +687,7 @@ export async function forwardToModel(
   const pool = opts?.pool ?? "api";
   const inPool = routable(pool);
   const run: RunRouting = { session: "", tried: new Set(), affinity: runAffinity(principal, body, opts?.headers) };
-  for (const alias of aliases) {
-    if (!alias || alias === "auto") continue;
+  for (const alias of aliases.filter((name) => name && name !== "auto")) {
     let limitReason: string | null = null;
     let group;
     try {

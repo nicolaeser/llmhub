@@ -319,10 +319,11 @@ export function manualClient(
   server: Pick<McpAuthServer, "tokenAuthMethods">,
 ): McpOAuthClient {
   const clientSecret = input.sealedSecret ? open(input.sealedSecret) : "";
+  const secretMethod = tokenAuthMethod(server.tokenAuthMethods);
   return {
     clientId: input.clientId,
     clientSecret,
-    authMethod: clientSecret ? tokenAuthMethod(server.tokenAuthMethods) : "none",
+    authMethod: clientSecret ? secretMethod : "none",
     registration: "manual",
     redirectUri: input.redirectUri,
   };
