@@ -161,6 +161,20 @@ function resetMs(window: LimitWindow): number | null {
   return Number.isFinite(at) ? at : null;
 }
 
+function sameReading(a: LimitWindow, b: LimitWindow): boolean {
+  return (
+    sameWindow(a, b) && a.usedPercent === b.usedPercent && a.resetsAt === b.resetsAt && a.limitReached === b.limitReached
+  );
+}
+
+export function observedWindowsSince(before: LimitWindow[], after: LimitWindow[]): LimitWindow[] {
+  return after.filter((window) => isObservedWindow(window) && !before.some((item) => sameReading(item, window)));
+}
+
+export function planChanged(before: SubscriptionLimits | null, after: SubscriptionLimits | null): boolean {
+  return Boolean(before?.plan && after?.plan && before.plan !== after.plan);
+}
+
 export function observedWindowsBefore(previous: LimitWindow[], fetched: LimitWindow[], now: number): LimitWindow[] {
   return previous.filter((window) => {
     if (!isObservedWindow(window) || fetched.some((item) => sameWindow(item, window))) return false;
@@ -251,6 +265,6 @@ export function newestLimits(current: SubscriptionLimits, incoming: Subscription
   const base = timeOf(incoming.fetchedAt) >= timeOf(current.fetchedAt) ? incoming : current;
   const other = base === incoming ? current : incoming;
   const observed = observedTime(other);
-  if (observed <= limitsUpdatedAt(base)) return base;
+  if (observed <= limitsUpdatedAt(base) || planChanged(other, base)) return base;
   return withObservedWindows(base, other.windows.filter(isObservedWindow), observed);
 }

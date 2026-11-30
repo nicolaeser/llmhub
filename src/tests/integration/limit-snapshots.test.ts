@@ -8,6 +8,7 @@ import { LIMITS_POLL_MS, readLimitSnapshots, refreshLimits } from "@/lib/gateway
 import { loadProviderLimits, loadSubscriptionLimits } from "@/lib/providers/connections";
 import { LIMITS_FEED } from "@/lib/providers/limits-feed";
 import { usageToday } from "@/lib/usage/usage-today";
+import type { GlobalWithWorkerBoot } from "@/types/jobs";
 import type { LimitPollAccount } from "@/types/providers";
 import { closeDatabase, ownerSession, uniqueName } from "./support/database";
 
@@ -194,6 +195,69 @@ test("a manual refresh of one account reports its outcome with the stored snapsh
   } finally {
     await prisma.providerConnection.deleteMany({ where: { id: account.id } });
     await prisma.user.deleteMany({ where: { id: owner.user.id } });
+  }
+});
+
+function heldCatalogTask(providerId: string): { release: () => boolean } {
+  const scope = globalThis as GlobalWithWorkerBoot;
+  scope.__llmhubCatalogTimers ??= new Map();
+  const timers = scope.__llmhubCatalogTimers;
+  const id = `catalog-provider-${providerId}`;
+  const held = setTimeout(() => {}, 600_000);
+  held.unref();
+  timers.set(id, held);
+  return {
+    release: () => {
+      const kept = timers.get(id) === held;
+      clearTimeout(held);
+      timers.delete(id);
+      return kept;
+    },
+  };
+}
+
+test("a changed plan restarts the stored limit state, writes one audit row, and leaves the sign-in alone", async () => {
+  const account = await codexAccount();
+  const catalogTask = heldCatalogTask(account.id);
+  try {
+    const now = Date.now();
+    usageReply(64);
+    assert.equal((await refreshLimits(account, { kind: "live" }, { now: now - 60_000 })).status, "fetched");
+    await prisma.providerLimitSnapshot.update({
+      where: { providerId: account.id },
+      data: { kickoffAt: new Date(now - 30 * 60_000), resetsAt: new Date(now - 60_000) },
+    });
+    const before = await prisma.providerLogin.findUniqueOrThrow({ where: { providerId: account.id } });
+    replyWith(() =>
+      Response.json({
+        plan_type: "plus",
+        rate_limit: { primary_window: { used_percent: 9, limit_window_seconds: 604_800, reset_after_seconds: 500_000 } },
+      }),
+    );
+    assert.equal((await refreshLimits(account, { kind: "live" }, { now })).status, "fetched");
+    const row = await prisma.providerLimitSnapshot.findUniqueOrThrow({ where: { providerId: account.id } });
+    const limits = JSON.parse(JSON.stringify(row.limits)) as { plan: string; windows: { windowSeconds: number; usedPercent: number }[] };
+    assert.equal(limits.plan, "plus");
+    assert.deepEqual(limits.windows.map((window) => [window.windowSeconds, window.usedPercent]), [[604_800, 9]]);
+    assert.equal(row.kickoffAt, null);
+    assert.equal(row.resetsAt, null);
+    assert.equal(row.error, "");
+    const audit = await prisma.gatewayAuditLog.findMany({ where: { objectId: account.id, action: "provider.plan_change" } });
+    assert.deepEqual(
+      audit.map((entry) => [entry.actor, entry.objectType, entry.beforeJson, entry.afterJson]),
+      [["worker", "provider", JSON.stringify({ plan: "pro" }), JSON.stringify({ kind: "codex", plan: "plus" })]],
+    );
+    const login = await prisma.providerLogin.findUniqueOrThrow({ where: { providerId: account.id } });
+    assert.deepEqual(
+      [login.status, login.version, login.tokens, login.account, login.plan],
+      [before.status, before.version, before.tokens, before.account, "plus"],
+    );
+    assert.equal((await refreshLimits(account, { kind: "live" }, { now: now + 60_000 })).status, "fetched");
+    assert.equal(await prisma.gatewayAuditLog.count({ where: { objectId: account.id, action: "provider.plan_change" } }), 1);
+  } finally {
+    assert.equal(catalogTask.release(), true);
+    await prisma.gatewayAuditLog.deleteMany({ where: { objectId: account.id } });
+    await prisma.providerConnection.deleteMany({ where: { id: account.id } });
   }
 });
 

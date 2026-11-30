@@ -247,3 +247,23 @@ test("the sweep leaves accounts alone without a kickoff model, at a limit, or be
   assert.equal(messageCalls().length, 0);
   assert.equal(snapshot.kickoffAt, null);
 });
+
+test("a Claude account whose five hour window is unknown is probed hourly until the answer settles it", async () => {
+  const { runWindowKickoffs } = await import("@/lib/providers/window-kickoff");
+  const week = window({ usedPercent: 30, windowSeconds: 604_800, resetsAt: at(NOW + 72 * HOUR) });
+  snapshot.limits = limits([week]);
+  snapshot.kickoffAt = new Date(NOW - KICKOFF_IDLE_RETRY_MS + 60_000);
+  assert.equal(await runWindowKickoffs(NOW), 0);
+  snapshot.kickoffAt = new Date(NOW - KICKOFF_IDLE_RETRY_MS);
+  assert.equal(await runWindowKickoffs(NOW), 1);
+  assert.equal(messageCalls().length, 1);
+  assert.equal(snapshot.kickoffAt?.getTime(), NOW);
+  snapshot.kickoffAt = null;
+  snapshot.limits = { ...limits([week]), sessionWindow: false };
+  assert.equal(await runWindowKickoffs(NOW), 0);
+  snapshot.limits = { ...limits([window({ usedPercent: 20, resetsAt: at(NOW + HOUR) }), week]), sessionWindow: true };
+  assert.equal(await runWindowKickoffs(NOW), 0);
+  snapshot.limits = limits([{ ...week, usedPercent: 100, limitReached: true }]);
+  assert.equal(await runWindowKickoffs(NOW), 0);
+  assert.equal(messageCalls().length, 1);
+});

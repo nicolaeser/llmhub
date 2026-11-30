@@ -271,6 +271,7 @@ export type SubscriptionLimits = {
   extraUsage: { usedCents: number; limitCents: number; percent: number | null } | null;
   fetchedAt: string;
   observedAt?: string;
+  sessionWindow?: boolean;
 };
 
 export type AccountLimits = {

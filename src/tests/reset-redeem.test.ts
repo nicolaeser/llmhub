@@ -888,7 +888,7 @@ test("the gateway hook decides on recent traffic headers without reading Claude 
   const now = Date.now();
   const older = new Date(now - 10 * 60_000);
   const limits = {
-    plan: "max",
+    plan: "pro",
     windows: [{ scope: "", usedPercent: 95, windowSeconds: 18_000, resetsAt: null, limitReached: false }],
     credits: null,
     resetCredits: null,

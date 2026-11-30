@@ -7,12 +7,14 @@ import { meter } from "@/lib/gateway/billing/meter";
 import { asRecord } from "@/lib/gateway/core";
 import { chatOnce } from "@/lib/gateway/dispatch/chat";
 import { GateError } from "@/lib/gateway/errors";
-import { windowKickoffDue } from "@/lib/gateway/routing/quota";
+import { idleKickoffDue, windowKickoffDue } from "@/lib/gateway/routing/quota";
 import { loadGroup } from "@/lib/gateway/routing/runtime";
+import { sessionUnknown } from "@/lib/gateway/upstreams/claude-usage";
 import { limitsOf, nudgeLimits } from "@/lib/gateway/upstreams/limit-store";
-import { startsWindows } from "@/lib/gateway/upstreams/provider-kinds";
+import { hidesIdleSession, startsWindows } from "@/lib/gateway/upstreams/provider-kinds";
 import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
+import type { SubscriptionLimits } from "@/types/providers";
 import type { ResolvedDeployment, ResolvedModelGroup } from "@/types/routing";
 
 const KICKOFF_PROMPT = "Only reply with ok.";
@@ -39,6 +41,17 @@ async function kickoffGroups(models: string[]): Promise<Map<string, ResolvedMode
   return groups;
 }
 
+function sessionProbeDue(
+  kind: string,
+  limits: SubscriptionLimits | null,
+  model: string,
+  lastKickoff: number | null,
+  now: number,
+): boolean {
+  if (!limits || !hidesIdleSession(kind) || !sessionUnknown(limits)) return false;
+  return idleKickoffDue(limits, model, lastKickoff, now);
+}
+
 async function dueKickoffs(now = Date.now()): Promise<KickoffTarget[]> {
   const policies = await prisma.accountRouting.findMany({
     where: { kickoffModel: { not: "" } },
@@ -59,7 +72,11 @@ async function dueKickoffs(now = Date.now()): Promise<KickoffTarget[]> {
     const snapshot = account.limitSnapshot;
     if (!group || !dep || !snapshot?.fetchedAt) continue;
     const lastKickoff = snapshot.kickoffAt;
-    if (!windowKickoffDue(limitsOf(snapshot.limits), dep.model, lastKickoff?.getTime() ?? null, now)) continue;
+    const limits = limitsOf(snapshot.limits);
+    const last = lastKickoff?.getTime() ?? null;
+    if (!windowKickoffDue(limits, dep.model, last, now) && !sessionProbeDue(account.kind, limits, dep.model, last, now)) {
+      continue;
+    }
     due.push({ providerId: account.id, kind: account.kind, model, dep, group, lastKickoff });
     if (due.length >= KICKOFF_SWEEP_LIMIT) break;
   }

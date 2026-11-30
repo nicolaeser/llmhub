@@ -5,7 +5,7 @@ import { fetchAvailableModels, fetchQuotaSummary } from "@/lib/gateway/upstreams
 import { antigravityQuotaBuckets } from "@/lib/gateway/upstreams/antigravity-quota";
 import { reportsLimits } from "@/lib/gateway/upstreams/provider-kinds";
 import { CLAUDE_OAUTH_BETAS } from "@/lib/gateway/upstreams/claude";
-import { claudeExtraUsage, claudeLimitWindows } from "@/lib/gateway/upstreams/claude-usage";
+import { claudeExtraUsage, claudeWindows } from "@/lib/gateway/upstreams/claude-usage";
 import { CODEX_USAGE_URL } from "@/lib/gateway/upstreams/codex";
 import { devinLimits } from "@/lib/gateway/upstreams/devin-account";
 import { devinStatusReply, readDevinStatus } from "@/lib/gateway/upstreams/devin-api";
@@ -114,7 +114,7 @@ export function codexLimits(payload: JsonMap, now = Date.now()): SubscriptionLim
 export function claudeLimits(payload: JsonMap, plan: string, now = Date.now()): SubscriptionLimits {
   return {
     plan,
-    windows: claudeLimitWindows(payload),
+    windows: claudeWindows(payload),
     credits: null,
     resetCredits: null,
     extraUsage: claudeExtraUsage(payload.extra_usage),
@@ -197,6 +197,7 @@ async function currentPlan(
   now = Date.now(),
 ): Promise<string> {
   const [stored, fresh] = await Promise.all([storedPlan(providerId), planCheckDue(providerId, live, now) ? read() : ""]);
+  if (fresh && stored && fresh !== stored) summaryRefusedUntil.delete(providerId);
   return fresh || stored;
 }
 
