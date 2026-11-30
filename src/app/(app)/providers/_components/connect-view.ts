@@ -34,9 +34,9 @@ export function linkState(link: Pick<ConnectLinkView, "status" | "paused">): Lin
   return link.paused ? "paused" : "active";
 }
 
-export function shareState(share: Pick<ConnectShareView, "enabled" | "lastSeenAt">): ShareState {
+export function shareState(share: Pick<ConnectShareView, "enabled" | "claimed">): ShareState {
   if (!share.enabled) return "paused";
-  return share.lastSeenAt ? "active" : "waiting";
+  return share.claimed ? "active" : "waiting";
 }
 
 export function reserves(ceiling: number): boolean {

@@ -12,22 +12,24 @@ import {
   syncConnectLink,
   syncDueConnectLinks,
 } from "@/lib/connect/link-sync";
-import { connectBaseUrl, connectInvite } from "@/lib/connect/protocol";
-import { createConnectShare, deleteConnectShare, updateConnectShare } from "@/lib/connect/shares";
+import { connectBaseUrl, connectInvite, parseConnectInvite } from "@/lib/connect/protocol";
+import { createConnectShare, deleteConnectShare, renewConnectShareToken, updateConnectShare } from "@/lib/connect/shares";
 import { digest, randomToken, seal } from "@/lib/crypto";
 import { forgetConnectShares } from "@/lib/gateway/access/connect-gate";
 import { isRouterError } from "@/lib/gateway/core";
 import { acquireLock, releaseLock } from "@/lib/gateway/catalog/catalog-state";
 import { stopLocalCatalogTasks } from "@/lib/gateway/catalog/catalog-tasks";
-import { connectStateRoute } from "@/lib/gateway/endpoints/connect-routes";
+import { connectClaimRoute, connectStateRoute } from "@/lib/gateway/endpoints/connect-routes";
 import { acquireGroup, loadGroup } from "@/lib/gateway/routing/runtime";
-import { forgetConnectLink } from "@/lib/gateway/upstreams/connect";
+import { forgetConnectLink, hubName } from "@/lib/gateway/upstreams/connect";
+import { claimConnectInvite, readConnectState } from "@/lib/connect/link-client";
 import { loadKeyDetailPage, pauseKey, revokeKey, rotateKey, updateKey } from "@/lib/keys/manage";
 import { loginData } from "@/lib/gateway/upstreams/credentials";
 import { readLimitSnapshots } from "@/lib/gateway/upstreams/limit-store";
 import { deleteProvider, loadProviders, relinkProvider, updateProvider } from "@/lib/providers/connections";
 import type { SignInSession } from "@/types/providers";
 import { closeDatabase, createUser, ownerSession, uniqueName } from "./support/database";
+import { enrollTotp, totpCode } from "./support/factors";
 
 const MODEL = "claude-it-sonnet";
 const UNROUTED = "claude-it-unrouted";
@@ -76,7 +78,8 @@ async function hostUrl(): Promise<string> {
     server = createServer((req, res) => {
       const headers = new Headers();
       for (const [name, value] of Object.entries(req.headers)) if (typeof value === "string") headers.set(name, value);
-      void connectStateRoute(new Request(`http://127.0.0.1${req.url ?? "/"}`, { method: "GET", headers })).then(async (answer) => {
+      const route = req.method === "POST" && req.url === "/api/connect/v1/claim" ? connectClaimRoute : connectStateRoute;
+      void route(new Request(`http://127.0.0.1${req.url ?? "/"}`, { method: req.method ?? "GET", headers })).then(async (answer) => {
         res.writeHead(answer.status, { "content-type": answer.headers.get("content-type") ?? "application/json" });
         res.end(await answer.text());
       });
@@ -121,13 +124,19 @@ async function hostAccount(usedPercent = 20) {
   return { provider, alias, account };
 }
 
-async function shareOf(providerIds: string[], usageCeiling = 100) {
+function connectToken(): string {
+  return `lhc_${randomBytes(32).toString("base64url")}`;
+}
+
+async function shareOf(providerIds: string[], usageCeiling = 100, claimed = true) {
   const owner = await createUser();
-  const token = `lhc_${randomBytes(32).toString("base64url")}`;
+  const invite = connectToken();
+  const token = connectToken();
   const share = await prisma.connectShare.create({
     data: {
       label: uniqueName("share"),
-      tokenHash: digest(token),
+      tokenHash: digest(invite),
+      ...(claimed ? { secretHash: digest(token), claimedAt: new Date(), confirmedAt: new Date() } : {}),
       usageCeiling,
       createdById: owner.id,
       key: { create: { hash: digest(randomToken()), prefix: "lhc-it", keyAlias: "connect it", logContent: false } },
@@ -135,7 +144,7 @@ async function shareOf(providerIds: string[], usageCeiling = 100) {
     },
   });
   forgetConnectShares();
-  return { share, token, owner };
+  return { share, token, invite, owner };
 }
 
 async function linkTo(token: string) {
@@ -440,15 +449,15 @@ test("shares are edited, audited, and removed with their metering key", async ()
 
 test("an invite of this hub cannot be used on itself, and removing an account ends its shares", async () => {
   const host = await hostAccount();
-  const { share, token, owner } = await shareOf([host.provider.id]);
+  const { share, invite, owner } = await shareOf([host.provider.id]);
   const admin = await ownerSession();
   try {
     await assert.rejects(
-      runAsPrincipal(admin, async () => joinConnectLink({ invite: connectInvite(await hostUrl(), token), label: "", internal: true })),
+      runAsPrincipal(admin, async () => joinConnectLink({ invite: connectInvite(await hostUrl(), invite), label: "", internal: true })),
       /CONNECT_SELF/,
     );
     await assert.rejects(
-      runAsPrincipal(admin, async () => joinConnectLink({ invite: connectInvite(await hostUrl(), token), label: "", internal: false })),
+      runAsPrincipal(admin, async () => joinConnectLink({ invite: connectInvite(await hostUrl(), invite), label: "", internal: false })),
       /CONNECT_URL_BLOCKED/,
     );
     await assert.rejects(runAsPrincipal(admin, () => joinConnectLink({ invite: "not an invite", label: "", internal: false })), /CONNECT_INVITE_INVALID/);
@@ -460,6 +469,49 @@ test("an invite of this hub cannot be used on itself, and removing an account en
     );
     assert.deepEqual([paused.enabled, paused.accounts.length], [false, 0]);
   } finally {
+    await cleanup({ providers: [host.provider.id], aliases: [host.alias], keys: [share.keyId], users: [owner.id, admin.user.id] });
+  }
+});
+
+test("an invite works once: the first hub keeps its own secret, and a later hub is turned away and shown to the owner", async () => {
+  const host = await hostAccount();
+  const { share, invite, owner } = await shareOf([host.provider.id], 100, false);
+  const admin = await ownerSession();
+  try {
+    const baseUrl = await hostUrl();
+    const first = await claimConnectInvite({ baseUrl, invite, internal: true });
+    const second = await claimConnectInvite({ baseUrl, invite, internal: true });
+    assert.ok(first.ok && second.ok);
+    assert.notEqual(first.secret, second.secret);
+    assert.deepEqual(await readConnectState({ baseUrl, token: first.secret, internal: true }), { ok: false, failure: "CONNECT_REJECTED" });
+    assert.deepEqual(await readConnectState({ baseUrl, token: invite, internal: true }), { ok: false, failure: "CONNECT_REJECTED" });
+    assert.equal((await readConnectState({ baseUrl, token: second.secret, internal: true })).ok, true);
+    const stored = await prisma.connectShare.findUniqueOrThrow({ where: { id: share.id } });
+    assert.ok(stored.confirmedAt);
+    assert.deepEqual([stored.secretHash, stored.peerName], [digest(second.secret), hubName()]);
+
+    assert.deepEqual(await claimConnectInvite({ baseUrl, invite, internal: true }), { ok: false, failure: "CONNECT_INVITE_USED" });
+    assert.equal((await readConnectState({ baseUrl, token: second.secret, internal: true })).ok, true);
+    const view = (await runAsPrincipal(admin, () => loadConnectPage())).shares.find((item) => item.id === share.id);
+    assert.deepEqual([view?.claimed, view?.refusedPeer, Boolean(view?.refusedAt)], [true, hubName(), true]);
+    const actions = await prisma.gatewayAuditLog.findMany({ where: { objectId: share.id }, select: { action: true }, orderBy: { createdAt: "asc" } });
+    assert.deepEqual(
+      actions.map((row) => row.action),
+      ["connect_share.claim", "connect_share.claim", "connect_share.claim_refused"],
+    );
+
+    const { secret: totp } = await enrollTotp(admin.user.id);
+    const renewed = await runAsPrincipal(admin, async () => renewConnectShareToken({ id: share.id, code: await totpCode(totp) }));
+    assert.deepEqual([renewed.share.claimed, renewed.share.refusedAt, renewed.share.refusedPeer], [false, null, ""]);
+    assert.deepEqual(await readConnectState({ baseUrl, token: second.secret, internal: true }), { ok: false, failure: "CONNECT_REJECTED" });
+    assert.deepEqual(await claimConnectInvite({ baseUrl, invite, internal: true }), { ok: false, failure: "CONNECT_REJECTED" });
+    const next = parseConnectInvite(renewed.invite);
+    assert.ok(next);
+    const reclaimed = await claimConnectInvite({ baseUrl, invite: next.token, internal: true });
+    assert.ok(reclaimed.ok);
+    assert.equal((await readConnectState({ baseUrl, token: reclaimed.secret, internal: true })).ok, true);
+  } finally {
+    await prisma.gatewayAuditLog.deleteMany({ where: { objectId: share.id } });
     await cleanup({ providers: [host.provider.id], aliases: [host.alias], keys: [share.keyId], users: [owner.id, admin.user.id] });
   }
 });

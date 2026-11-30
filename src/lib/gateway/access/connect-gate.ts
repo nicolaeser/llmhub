@@ -24,13 +24,14 @@ async function shareByToken(token: string, now = Date.now()): Promise<ConnectSha
   const cached = shares.get(hash);
   if (cached && now - cached.at < SHARE_TTL_MS) return cached.share;
   const row = await prisma.connectShare.findUnique({
-    where: { tokenHash: hash },
+    where: { secretHash: hash },
     select: {
       id: true,
       label: true,
       keyId: true,
       enabled: true,
       usageCeiling: true,
+      confirmedAt: true,
       accounts: { select: { providerId: true } },
     },
   });
@@ -45,18 +46,30 @@ async function shareByToken(token: string, now = Date.now()): Promise<ConnectSha
     enabled: row.enabled,
     usageCeiling: row.usageCeiling,
     accountIds: row.accounts.map((account) => account.providerId),
+    confirmed: row.confirmedAt !== null,
   };
   if (shares.size >= MAX_CACHED_SHARES) shares.clear();
   shares.set(hash, { at: now, share });
   return share;
 }
 
+async function confirmShare(share: ConnectShareAuth, token: string): Promise<void> {
+  if (share.confirmed) return;
+  await prisma.connectShare.updateMany({
+    where: { id: share.id, secretHash: digest(token), confirmedAt: null },
+    data: { confirmedAt: new Date() },
+  });
+  share.confirmed = true;
+}
+
 export async function authenticateConnect(req: Request): Promise<{ share: ConnectShareAuth; principal: Principal }> {
   allowServing();
-  const share = await shareByToken(bearerToken(req));
+  const token = bearerToken(req);
+  const share = await shareByToken(token);
   if (!share) throw new GateError(401, "invalid_api_key", "invalid connect token");
   const principal = await shareKeyPrincipal(share.keyId);
   if (!principal) throw new GateError(401, "invalid_api_key", "this connect share is not active");
+  await confirmShare(share, token);
   return { share, principal };
 }
 

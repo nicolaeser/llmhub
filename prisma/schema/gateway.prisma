@@ -426,6 +426,11 @@ model ConnectShare {
   id           String     @id @default(cuid())
   label        String
   tokenHash    String     @unique
+  secretHash   String?    @unique
+  claimedAt    DateTime?
+  confirmedAt  DateTime?
+  refusedAt    DateTime?
+  refusedPeer  String     @default("")
   keyId        String     @unique
   key          VirtualKey @relation(fields: [keyId], references: [id], onDelete: Cascade)
   enabled      Boolean    @default(true)
@@ -458,6 +463,7 @@ model ConnectLink {
   label        String
   baseUrl      String
   token        String
+  inviteHash   String    @default("")
   internal     Boolean   @default(false)
   status       String    @default("active")
   error        String    @default("")

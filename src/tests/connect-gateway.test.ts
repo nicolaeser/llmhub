@@ -27,6 +27,7 @@ type StateAnswer = {
 
 const HOST = "https://host.test";
 const TOKEN = `lhc_${"b".repeat(43)}`;
+const INVITE = `lhc_${"i".repeat(43)}`;
 const HOST_OAUTH = "host-oauth-access-token";
 const HOST_ACCOUNT = "acct-host";
 const OTHER_ACCOUNT = "acct-private";
@@ -90,6 +91,7 @@ function shareRow(change: Record<string, unknown> = {}) {
     keyId: SHARE_KEY,
     enabled: true,
     usageCeiling: 100,
+    confirmedAt: new Date("2026-11-30T12:00:00.000Z"),
     accounts: [{ providerId: HOST_ACCOUNT }],
     ...change,
   };
@@ -158,6 +160,7 @@ async function hostHandler(url: string): Promise<(req: Request) => Promise<Respo
     return (await import("@/app/api/connect/v1/messages/count_tokens/route")).POST;
   }
   if (path === "/api/connect/v1/state") return (await import("@/app/api/connect/v1/state/route")).GET;
+  if (path === "/api/connect/v1/claim") return (await import("@/app/api/connect/v1/claim/route")).POST;
   throw new Error(`no connect route for ${path}`);
 }
 
@@ -188,7 +191,9 @@ function install(): void {
           : null) as never,
     },
     connectShare: {
-      findUnique: (({ where }: { where: { tokenHash: string } }) => (where.tokenHash === digest(TOKEN) ? share : null)) as never,
+      findUnique: (({ where }: { where: { secretHash?: string; tokenHash?: string } }) =>
+        where.secretHash === digest(TOKEN) || where.tokenHash === digest(INVITE) ? share : null) as never,
+      updateMany: (() => ({ count: 1 })) as never,
     },
     connectLink: { findUnique: (() => ({ token: seal(TOKEN), status: "active" })) as never },
     deployment: {
@@ -480,6 +485,66 @@ test("the state names shared accounts with a masked sign-in, their routed models
   assert.equal(body.includes("nico@"), false);
   const seen = recordedPrisma.called("connectShare", "updateMany")[0]?.args as { data: { peerName: string; peerVersion: string } };
   assert.deepEqual([seen.data.peerName, seen.data.peerVersion], ["hub.robin.test", "0.1.0"]);
+});
+
+function claimRequest(invite: string, headers: Record<string, string> = {}): Request {
+  return new Request(`${HOST}/api/connect/v1/claim`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${invite}`, "x-llmhub-connect-hub": "hub.robin.test", "x-llmhub-connect-version": "0.1.0", ...headers },
+  });
+}
+
+function shareUpdates(): { where: Record<string, unknown>; data: Record<string, unknown> }[] {
+  return recordedPrisma.called("connectShare", "updateMany").map((call) => call.args as { where: Record<string, unknown>; data: Record<string, unknown> });
+}
+
+test("an unused invite is exchanged for a secret of its own, which works where the invite does not", async () => {
+  share = shareRow({ confirmedAt: null });
+  const { POST } = await import("@/app/api/connect/v1/claim/route");
+  const res = await POST(claimRequest(INVITE));
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("cache-control"), "no-store");
+  const claimed = (await res.json()) as { protocol: number; secret: string };
+  assert.equal(claimed.protocol, 1);
+  assert.match(claimed.secret, /^lhc_[A-Za-z0-9_-]{43}$/);
+  assert.notEqual(claimed.secret, INVITE);
+  const [exchange] = shareUpdates();
+  assert.deepEqual(exchange?.where, { id: "share-1", tokenHash: digest(INVITE), confirmedAt: null });
+  assert.equal(exchange?.data.secretHash, digest(claimed.secret));
+  assert.deepEqual([exchange?.data.peerName, exchange?.data.peerVersion], ["hub.robin.test", "0.1.0"]);
+  const audit = recordedPrisma.called("gatewayAuditLog", "create")[0]?.args as { data: { action: string } } | undefined;
+  assert.equal(audit?.data.action, "connect_share.claim");
+
+  const { GET } = await import("@/app/api/connect/v1/state/route");
+  assert.equal((await GET(connectRequest("/api/connect/v1/state", null, { authorization: `Bearer ${INVITE}` }))).status, 401);
+});
+
+test("the first request with the secret confirms the claim, and later claims of the invite are turned away", async () => {
+  share = shareRow({ confirmedAt: null });
+  const { GET } = await import("@/app/api/connect/v1/state/route");
+  assert.equal((await GET(connectRequest("/api/connect/v1/state", null))).status, 200);
+  const confirm = shareUpdates().find((update) => "confirmedAt" in update.data);
+  assert.deepEqual(confirm?.where, { id: "share-1", secretHash: digest(TOKEN), confirmedAt: null });
+  assert.ok(confirm?.data.confirmedAt instanceof Date);
+
+  recordedPrisma.calls.length = 0;
+  share = shareRow();
+  const { POST } = await import("@/app/api/connect/v1/claim/route");
+  const refused = await POST(claimRequest(INVITE, { "x-llmhub-connect-hub": "hub.mallory.test" }));
+  assert.equal(refused.status, 409);
+  assert.equal(((await refused.json()) as { error: { code: string } }).error.code, "invite_already_used");
+  const [note] = shareUpdates();
+  assert.equal(note?.data.refusedPeer, "hub.mallory.test");
+  assert.equal(shareUpdates().some((update) => "secretHash" in update.data), false);
+  const audit = recordedPrisma.called("gatewayAuditLog", "create")[0]?.args as { data: { action: string } } | undefined;
+  assert.equal(audit?.data.action, "connect_share.claim_refused");
+});
+
+test("a claim needs a known invite", async () => {
+  const { POST } = await import("@/app/api/connect/v1/claim/route");
+  assert.equal((await POST(claimRequest(`lhc_${"x".repeat(43)}`))).status, 401);
+  assert.equal((await POST(claimRequest(API_KEY))).status, 401);
+  assert.equal(shareUpdates().length, 0);
 });
 
 test("the state needs a connect token", async () => {

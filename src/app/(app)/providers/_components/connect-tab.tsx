@@ -430,6 +430,23 @@ export default function ConnectTab({ onAccountsChanged }: { onAccountsChanged: (
                     ) : undefined
                   }
                   details={[
+                    ...(share.refusedAt
+                      ? [
+                          {
+                            label: t("shares.refusedLabel"),
+                            value: (
+                              <span className="text-warning">
+                                {t("shares.refused", {
+                                  named: String(Boolean(share.refusedPeer)),
+                                  name: share.refusedPeer,
+                                  date: format.dateTime(new Date(share.refusedAt), { dateStyle: "medium", timeStyle: "short" }),
+                                })}
+                              </span>
+                            ),
+                            wide: true,
+                          },
+                        ]
+                      : []),
                     {
                       label: t("columns.accounts"),
                       value:

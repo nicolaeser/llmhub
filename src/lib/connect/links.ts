@@ -3,12 +3,12 @@ import prisma from "@/lib/db/prisma";
 import { writeAudit } from "@/lib/audit";
 import { requirePlatformPermission } from "@/lib/auth/guards";
 import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
-import { hubUrlAllowed, readConnectState } from "@/lib/connect/link-client";
+import { claimConnectInvite, hubUrlAllowed, readConnectState } from "@/lib/connect/link-client";
 import { applyConnectState, removeLinkAccounts, syncConnectLink, withLinkLease } from "@/lib/connect/link-sync";
 import { CONNECT_USAGE_DAYS, connectAccountStatus, parseConnectInvite } from "@/lib/connect/protocol";
 import { connectShareViews, shareableAccounts } from "@/lib/connect/shares";
 import { accountUsage, totalUsage, usageSince } from "@/lib/connect/usage";
-import { digest, open, seal } from "@/lib/crypto";
+import { digest, seal } from "@/lib/crypto";
 import { env } from "@/lib/env";
 import { forgetConnectLink } from "@/lib/gateway/upstreams/connect";
 import { isSignInKind } from "@/lib/gateway/upstreams/provider-kinds";
@@ -131,11 +131,6 @@ export async function loadConnectPage(): Promise<ConnectPage> {
   };
 }
 
-async function alreadyJoined(baseUrl: string, token: string): Promise<boolean> {
-  const rows = await prisma.connectLink.findMany({ where: { baseUrl }, select: { token: true } });
-  return rows.some((row) => open(row.token) === token);
-}
-
 export async function joinConnectLink(raw: unknown): Promise<ConnectSyncOutcome> {
   const session = await requirePlatformPermission(PERMISSIONS.PROVIDERS_MANAGE);
   const parsed = connectJoinSchema.safeParse(raw);
@@ -144,17 +139,21 @@ export async function joinConnectLink(raw: unknown): Promise<ConnectSyncOutcome>
   const invite = parseConnectInvite(input.invite);
   if (!invite) throw new Error("CONNECT_INVITE_INVALID");
   if (!hubUrlAllowed(invite.url, input.internal)) throw new Error("CONNECT_URL_BLOCKED");
-  if (await prisma.connectShare.findUnique({ where: { tokenHash: digest(invite.token) }, select: { id: true } })) {
+  const inviteHash = digest(invite.token);
+  if (await prisma.connectShare.findUnique({ where: { tokenHash: inviteHash }, select: { id: true } })) {
     throw new Error("CONNECT_SELF");
   }
-  if (await alreadyJoined(invite.url, invite.token)) throw new Error("CONNECT_DUPLICATE");
-  const read = await readConnectState({ baseUrl: invite.url, token: invite.token, internal: input.internal });
+  if (await prisma.connectLink.findFirst({ where: { inviteHash }, select: { id: true } })) throw new Error("CONNECT_DUPLICATE");
+  const claim = await claimConnectInvite({ baseUrl: invite.url, invite: invite.token, internal: input.internal });
+  if (!claim.ok) throw new Error(claim.failure);
+  const read = await readConnectState({ baseUrl: invite.url, token: claim.secret, internal: input.internal });
   if (!read.ok) throw new Error(read.failure);
   const created = await prisma.connectLink.create({
     data: {
       label: input.label || read.state.hub.name || hostOf(invite.url),
       baseUrl: invite.url,
-      token: seal(invite.token),
+      token: seal(claim.secret),
+      inviteHash,
       internal: input.internal,
       createdById: session.user.id,
     },

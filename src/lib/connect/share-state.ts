@@ -115,9 +115,15 @@ function peerValue(headers: Headers, name: string, max: number): string {
   return PRINTABLE.test(value) ? value.slice(0, max) : "";
 }
 
+export function connectPeer(headers: Headers): { name: string; version: string } {
+  return {
+    name: peerValue(headers, CONNECT_HUB_HEADER, PEER_NAME_MAX),
+    version: peerValue(headers, CONNECT_VERSION_HEADER, PEER_VERSION_MAX),
+  };
+}
+
 export async function noteConnectPeer(shareId: string, headers: Headers, now = Date.now()): Promise<void> {
-  const peerName = peerValue(headers, CONNECT_HUB_HEADER, PEER_NAME_MAX);
-  const peerVersion = peerValue(headers, CONNECT_VERSION_HEADER, PEER_VERSION_MAX);
+  const { name: peerName, version: peerVersion } = connectPeer(headers);
   await prisma.connectShare.updateMany({
     where: {
       id: shareId,

@@ -40,9 +40,17 @@ export type ConnectShareAuth = {
   enabled: boolean;
   usageCeiling: number;
   accountIds: string[];
+  confirmed: boolean;
 };
 
-export type ConnectFetchFailure = "CONNECT_URL_BLOCKED" | "CONNECT_REJECTED" | "CONNECT_UNREACHABLE" | "CONNECT_INCOMPATIBLE";
+export type ConnectFetchFailure =
+  | "CONNECT_URL_BLOCKED"
+  | "CONNECT_REJECTED"
+  | "CONNECT_UNREACHABLE"
+  | "CONNECT_INCOMPATIBLE"
+  | "CONNECT_INVITE_USED";
+
+export type ConnectClaim = { ok: true; secret: string } | { ok: false; failure: ConnectFetchFailure };
 
 export type ConnectStateRead = { ok: true; state: ConnectState } | { ok: false; failure: ConnectFetchFailure };
 
@@ -69,6 +77,9 @@ export type ConnectShareView = {
   peerName: string;
   peerVersion: string;
   lastSeenAt: string | null;
+  claimed: boolean;
+  refusedAt: string | null;
+  refusedPeer: string;
   createdAt: string;
   createdBy: string;
   accounts: ConnectShareAccountView[];

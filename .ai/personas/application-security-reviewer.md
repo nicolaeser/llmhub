@@ -19,7 +19,7 @@ Fail closed. Viewers must not see others' keys. The first operator must only com
 - No session without a completed second factor; sensitive account changes require a step-up code.
 - Grants and user management stay within the actor's own permissions; the owner stays protected.
 - `/api/v1` still authenticates bearer tokens and rejects management keys; every `/api/mgmt` handler goes through `managementRoute` with a permission (only `/api/mgmt/me` passes none).
-- `/api/connect/v1` accepts only connect tokens and every other mount refuses them; a share reaches only its own accounts and their routed upstream models, with no alias choice, fallback, API pool, or MCP tools; outbound hub requests stay behind the URL guard or `redirect: "error"`.
+- `/api/connect/v1` accepts only connect tokens and every other mount refuses them; the invite opens only `claim`, works once, and a confirmed claim stays closed until a new invite; a share reaches only its own accounts and their routed upstream models, with no alias choice, fallback, API pool, or MCP tools; outbound hub requests stay behind the URL guard or `redirect: "error"`.
 - Register / SSO / SCIM refuse empty operator table.
 - Setup action recounts inside a serializable transaction.
 - No secrets in logs or client payloads; import credentials (CLIProxyAPI key, link auth for MCP Anything) are used per request and never stored.

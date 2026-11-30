@@ -331,7 +331,7 @@ Subscription accounts (Claude, ChatGPT/Codex, Kimi, SuperGrok, Antigravity, and 
 
 LLM Hub Connect links two LLM Hub instances so that one can use subscription accounts of the other. You can let a friend's hub use your Claude or ChatGPT plan without giving them the sign-in. Their requests run through your hub, and only your hub talks to the provider.
 
-**Share accounts.** Open Providers, then the Connect tab, choose Share accounts, pick the accounts, and send the invite to the other person. Creating an invite asks for a code from your authenticator app. The invite is shown once. It holds the address of your hub (`NEXT_PUBLIC_APP_URL`) and a token, and LLM Hub keeps only a fingerprint of the token.
+**Share accounts.** Open Providers, then the Connect tab, choose Share accounts, pick the accounts, and send the invite to the other person. Creating an invite asks for a code from your authenticator app. The invite is shown once and works once. It holds the address of your hub (`NEXT_PUBLIC_APP_URL`) and a token, and LLM Hub keeps only a fingerprint of the token. The first hub that uses it receives its own secret in exchange, and from then on the invite itself opens nothing. If another hub tries the same invite later, it is turned away, and the share shows which hub tried and when.
 
 **Use an invite.** The other person opens the Connect tab in their own hub, chooses Use an invite, and pastes it. The shared accounts then appear among their subscription accounts, and the models are routed right away. Their hub reaches yours at `/api/connect/v1`, over HTTPS. For a hub in a VPN or home network, turn on the private network switch when pasting the invite.
 
@@ -344,7 +344,7 @@ LLM Hub Connect links two LLM Hub instances so that one can use subscription acc
 
 - A reserve keeps part of every usage limit for yourself. With 30 % reserved, the other hub is refused once an account reaches 70 % of a limit, until that limit resets.
 - A connected hub reaches only the accounts you shared and the models they already serve on your hub. It never reaches your API keys or other accounts.
-- You can pause or end a share at any time. A new invite replaces the old one at once.
+- You can pause or end a share at any time. A new invite replaces the old one at once and cuts off the hub that used the old one until it uses the new invite.
 
 **Timing.** The connected hub checks the sharing hub about once a minute. A pause, a changed limit, or an account that was added or removed arrives within that minute. A changed model list is applied at most every ten minutes per account. While the sharing hub cannot be reached, its accounts are skipped and requests move to your other accounts; when all accounts of a model are paused or no longer shared, the request fails with a message that says so.
 

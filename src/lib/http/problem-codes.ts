@@ -28,6 +28,7 @@ export const PROBLEMS = {
   SIGN_IN_OTHER_ACCOUNT: { status: 409, title: "The sign-in belongs to a different account than the one being relinked" },
   CONNECT_ACCOUNT: { status: 409, title: "This account is shared by another hub and managed there" },
   CONNECT_DUPLICATE: { status: 409, title: "This hub is already connected with that invite" },
+  CONNECT_INVITE_USED: { status: 409, title: "The invite was already used by another hub" },
   CONNECT_SHARE_KEY: { status: 409, title: "This key meters a Connect share and is managed with that share" },
   CONNECT_REJECTED: { status: 409, title: "The other hub did not accept the connect invite" },
   ALIAS_EXISTS: { status: 409, title: "Alias already exists" },

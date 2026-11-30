@@ -5,7 +5,8 @@ import { writeAudit } from "@/lib/audit";
 import { requirePlatformPermission } from "@/lib/auth/guards";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { requireStepUp } from "@/lib/auth/second-factor";
-import { CONNECT_TOKEN_PREFIX, connectInvite } from "@/lib/connect/protocol";
+import { connectInvite } from "@/lib/connect/protocol";
+import { newConnectToken } from "@/lib/connect/share-claim";
 import { sharedStatus } from "@/lib/connect/share-state";
 import { keyAccountUsage, totalUsage, usageSince } from "@/lib/connect/usage";
 import { digest, randomToken } from "@/lib/crypto";
@@ -15,7 +16,6 @@ import { isSignInKind } from "@/lib/gateway/upstreams/provider-kinds";
 import { connectShareCreateSchema, connectShareTokenSchema, connectShareUpdateSchema } from "@/schemas/connect";
 import type { ConnectShareAccountView, ConnectShareCreated, ConnectShareView, ConnectUsage, ShareableAccount } from "@/types/connect";
 
-const TOKEN_BYTES = 32;
 const LIST_LIMIT = 200;
 
 const ACCOUNT_SELECT = {
@@ -35,6 +35,9 @@ const SHARE_SELECT = {
   peerName: true,
   peerVersion: true,
   lastSeenAt: true,
+  confirmedAt: true,
+  refusedAt: true,
+  refusedPeer: true,
   createdAt: true,
   createdById: true,
   accounts: { select: { provider: { select: ACCOUNT_SELECT } }, orderBy: { createdAt: "asc" } },
@@ -44,11 +47,6 @@ type ShareRow = NonNullable<Awaited<ReturnType<typeof findShare>>>;
 
 function findShare(id: string) {
   return prisma.connectShare.findUnique({ where: { id }, select: SHARE_SELECT });
-}
-
-function newToken(): { token: string; hash: string } {
-  const token = `${CONNECT_TOKEN_PREFIX}${randomBytes(TOKEN_BYTES).toString("base64url")}`;
-  return { token, hash: digest(token) };
 }
 
 function keyAlias(label: string): string {
@@ -100,6 +98,9 @@ function shareView(
     peerName: row.peerName,
     peerVersion: row.peerVersion,
     lastSeenAt: row.lastSeenAt?.toISOString() ?? null,
+    claimed: row.confirmedAt !== null,
+    refusedAt: row.refusedAt?.toISOString() ?? null,
+    refusedPeer: row.refusedPeer,
     createdAt: row.createdAt.toISOString(),
     createdBy: names.get(row.createdById) ?? "",
     accounts,
@@ -166,7 +167,7 @@ export async function createConnectShare(raw: unknown): Promise<ConnectShareCrea
   const input = parsed.data;
   const accountIds = await ownAccounts(input.accountIds);
   await requireStepUp(session.user.id, input.code);
-  const { token, hash } = newToken();
+  const { token, hash } = newConnectToken();
   const row = await prisma.connectShare.create({
     data: {
       label: input.label,
@@ -236,10 +237,10 @@ export async function renewConnectShareToken(raw: unknown): Promise<ConnectShare
   const existing = await findShare(parsed.data.id);
   if (!existing) throw new Error("NOT_FOUND");
   await requireStepUp(session.user.id, parsed.data.code);
-  const { token, hash } = newToken();
+  const { token, hash } = newConnectToken();
   const row = await prisma.connectShare.update({
     where: { id: existing.id },
-    data: { tokenHash: hash },
+    data: { tokenHash: hash, secretHash: null, claimedAt: null, confirmedAt: null, refusedAt: null, refusedPeer: "" },
     select: SHARE_SELECT,
   });
   forgetConnectShares();

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CONNECT_MAX_CEILING, CONNECT_MIN_CEILING } from "@/lib/connect/protocol";
+import { CONNECT_MAX_CEILING, CONNECT_MIN_CEILING, isConnectToken } from "@/lib/connect/protocol";
 
 export const CONNECT_LABEL_MAX = 80;
 export const CONNECT_MAX_SHARED_ACCOUNTS = 100;
@@ -102,4 +102,9 @@ export const connectStateSchema = z.object({
   }),
   accounts: z.array(stateAccountSchema).max(CONNECT_MAX_STATE_ACCOUNTS),
   at: text(64),
+});
+
+export const connectClaimSchema = z.object({
+  protocol: z.number().int().min(1),
+  secret: z.string().refine(isConnectToken),
 });

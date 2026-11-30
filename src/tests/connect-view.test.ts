@@ -157,9 +157,9 @@ test("link and share states read from what the other side reported", () => {
   assert.equal(linkState({ status: "active", paused: true }), "paused");
   assert.equal(linkState({ status: "error", paused: true }), "error");
   assert.equal(linkState({ status: "revoked", paused: false }), "revoked");
-  assert.equal(shareState({ enabled: true, lastSeenAt: null }), "waiting");
-  assert.equal(shareState({ enabled: true, lastSeenAt: "2026-11-30T12:00:00.000Z" }), "active");
-  assert.equal(shareState({ enabled: false, lastSeenAt: "2026-11-30T12:00:00.000Z" }), "paused");
+  assert.equal(shareState({ enabled: true, claimed: false }), "waiting");
+  assert.equal(shareState({ enabled: true, claimed: true }), "active");
+  assert.equal(shareState({ enabled: false, claimed: true }), "paused");
   assert.deepEqual([reserves(100), reserves(70), reservePercent(70)], [false, true, 30]);
 });
 

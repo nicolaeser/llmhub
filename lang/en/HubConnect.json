@@ -42,6 +42,8 @@
     "noAccounts": "No account is shared at the moment.",
     "peer": "{named, select, true {{name}, last seen {seen}} other {Last seen {seen}}}",
     "peerWaiting": "No hub has used the invite yet.",
+    "refusedLabel": "Invite",
+    "refused": "{named, select, true {Another hub ({name})} other {Another hub}} tried to use this invite on {date} and was turned away. If you sent it to anyone else, create a new invite.",
     "pause": "Pause sharing",
     "resume": "Resume sharing",
     "limits": "Limits and budget",
@@ -67,11 +69,11 @@
     "ceilingOption": "{reserve, plural, =0 {Share the full limits} other {Keep #% for yourself}}",
     "saved": "{label} saved",
     "stepUpTitle": "Confirm the new share",
-    "stepUpDescription": "Whoever has the invite can use the chosen accounts through this hub. Enter a code from your authenticator app or a recovery code to create it."
+    "stepUpDescription": "The first hub that uses the invite can use the chosen accounts through this hub. Enter a code from your authenticator app or a recovery code to create it."
   },
   "invite": {
     "title": "Invite ready",
-    "description": "This invite lets one other hub use the accounts you shared with {label}.",
+    "description": "This invite lets one other hub use the accounts you shared with {label}. It works only once: the first hub that uses it is the only one that gets access.",
     "copy": "Copy invite",
     "steps": {
       "send": "Send the invite to {label} over a channel you trust.",
@@ -79,7 +81,7 @@
       "paste": "They choose Use an invite and paste it. The accounts appear in their hub right away."
     },
     "onceTitle": "Shown only this once",
-    "onceHint": "LLM Hub keeps only a fingerprint of the invite. If it gets lost, create a new invite from the menu of the share, which ends the old one."
+    "onceHint": "LLM Hub keeps only a fingerprint of the invite. If it gets lost or reaches the wrong person, create a new invite from the menu of the share, which ends the old one."
   },
   "join": {
     "title": "Use an invite",

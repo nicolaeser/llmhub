@@ -1,10 +1,12 @@
 import "server-only";
 import { NextResponse } from "next/server";
 import prisma from "@/lib/db/prisma";
-import { CONNECT_MAX_CEILING } from "@/lib/connect/protocol";
+import { CONNECT_MAX_CEILING, CONNECT_PROTOCOL } from "@/lib/connect/protocol";
+import { claimConnectShare } from "@/lib/connect/share-claim";
 import { connectState, noteConnectPeer } from "@/lib/connect/share-state";
 import { authenticateConnect, gateConnectRequest } from "@/lib/gateway/access/connect-gate";
-import { modelPermitted } from "@/lib/gateway/access/gate";
+import { allowServing, modelPermitted } from "@/lib/gateway/access/gate";
+import { bearerToken } from "@/lib/http/api";
 import { dispatchChat, streamChat } from "@/lib/gateway/dispatch/chat";
 import { countTokensRoute } from "@/lib/gateway/endpoints/count-tokens-route";
 import { messagesRoute } from "@/lib/gateway/endpoints/messages-route";
@@ -85,6 +87,12 @@ export async function connectRequest({ principal, raw }: GatedRequest): Promise<
 }
 
 const CONNECT_SCREEN: ScreenOptions = { pool: "subscription", gate: gateConnectRequest, prepare: connectRequest };
+
+export const connectClaimRoute = gatewayRoute(async (req) => {
+  allowServing();
+  const secret = await claimConnectShare(bearerToken(req), req.headers);
+  return NextResponse.json({ protocol: CONNECT_PROTOCOL, secret }, { headers: { "cache-control": "no-store" } });
+});
 
 export const connectStateRoute = gatewayRoute(async (req) => {
   const { share, principal } = await authenticateConnect(req);

@@ -42,6 +42,8 @@
     "noAccounts": "Im Moment ist kein Konto geteilt.",
     "peer": "{named, select, true {{name}, zuletzt gesehen {seen}} other {Zuletzt gesehen {seen}}}",
     "peerWaiting": "Noch hat kein Hub die Einladung eingelöst.",
+    "refusedLabel": "Einladung",
+    "refused": "{named, select, true {Ein weiterer Hub ({name})} other {Ein weiterer Hub}} hat am {date} versucht, diese Einladung einzulösen, und wurde abgewiesen. Falls du sie noch jemandem geschickt hast, erstelle eine neue Einladung.",
     "pause": "Teilen pausieren",
     "resume": "Teilen fortsetzen",
     "limits": "Limits und Budget",
@@ -67,11 +69,11 @@
     "ceilingOption": "{reserve, plural, =0 {Limits vollständig teilen} other {# % für dich behalten}}",
     "saved": "{label} gespeichert",
     "stepUpTitle": "Neue Freigabe bestätigen",
-    "stepUpDescription": "Wer die Einladung hat, kann die gewählten Konten über diesen Hub nutzen. Gib zum Erstellen einen Code aus deiner Authenticator-App oder einen Wiederherstellungscode ein."
+    "stepUpDescription": "Der erste Hub, der die Einladung einlöst, kann die gewählten Konten über diesen Hub nutzen. Gib zum Erstellen einen Code aus deiner Authenticator-App oder einen Wiederherstellungscode ein."
   },
   "invite": {
     "title": "Einladung bereit",
-    "description": "Mit dieser Einladung kann ein anderer Hub die Konten nutzen, die du mit {label} teilst.",
+    "description": "Mit dieser Einladung kann ein anderer Hub die Konten nutzen, die du mit {label} teilst. Sie lässt sich nur einmal einlösen: Nur der erste Hub, der sie verwendet, erhält Zugriff.",
     "copy": "Einladung kopieren",
     "steps": {
       "send": "Schicke die Einladung über einen vertrauenswürdigen Kanal an {label}.",
@@ -79,7 +81,7 @@
       "paste": "Über Einladung einlösen wird sie eingefügt. Die Konten erscheinen sofort im anderen Hub."
     },
     "onceTitle": "Nur dieses eine Mal sichtbar",
-    "onceHint": "LLM Hub speichert nur einen Fingerabdruck der Einladung. Geht sie verloren, erstelle im Menü der Freigabe eine neue Einladung. Die alte gilt dann nicht mehr."
+    "onceHint": "LLM Hub speichert nur einen Fingerabdruck der Einladung. Geht sie verloren oder landet bei der falschen Person, erstelle im Menü der Freigabe eine neue Einladung. Die alte gilt dann nicht mehr."
   },
   "join": {
     "title": "Einladung einlösen",
