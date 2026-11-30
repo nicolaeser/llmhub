@@ -3,6 +3,7 @@
   "subtitle": "Every request through the gateway, agent sessions, spend events, and the admin audit trail.",
   "tabs": {
     "requests": "Requests",
+    "live": "Live",
     "sessions": "Sessions",
     "spend": "Spend",
     "audit": "Audit"
@@ -261,6 +262,29 @@
     "keyNoCap": "{spend, number, money} spent · no budget set",
     "keyHidden": "This key's budget is not visible to you, or the key was deleted.",
     "outputTail": "Latest output of this request",
-    "outputClipped": "Only the latest part of the answer is shown while it streams. The full answer appears in the log once the request finishes."
+    "outputClipped": "Only the latest part of the answer is shown while it streams. The full answer appears in the log once the request finishes.",
+    "board": {
+      "open": "Live view",
+      "runningNow": "Running now",
+      "runningNowHint": "{state, select, idle {Nothing is in flight} other {Longest for {duration}}}",
+      "sessionsNow": "Sessions generating",
+      "sessionsWaiting": "{count, plural, =0 {None waiting for a next request} one {# waiting for its next request} other {# waiting for their next request}}",
+      "finished": "Finished, last {minutes, number, integer} min",
+      "output": "Output, last {minutes, number, integer} min",
+      "outputValue": "{tokens} tokens",
+      "outputHint": "{cost, number, money} spent",
+      "chartTitle": "Finished requests per minute",
+      "chartEmpty": "No request finished in the last {minutes, number, integer} minutes.",
+      "series": "{series, select, ok {OK} rejected {Rejected (4xx)} other {Failed (5xx)}}",
+      "gridTitle": "Sessions generating now",
+      "state": "{state, select, generating {Generating} other {Waiting for the next request}}",
+      "apiRequest": "API request",
+      "lastOutput": "Last answer from {model}",
+      "empty": "Nothing is generating right now",
+      "emptyHint": "Sessions appear here as soon as a model starts answering, each with its answer as it streams.",
+      "blockedTitle": "Running requests are hidden by your filters",
+      "blocked": "A request that is still running has no status, PII result, label, or end date yet, so those filters hide all of them.",
+      "clearBlocked": "Clear these filters"
+    }
   }
 }

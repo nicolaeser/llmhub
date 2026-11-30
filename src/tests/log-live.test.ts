@@ -343,6 +343,7 @@ function runningItem(id: string, output: RunningRequest["output"]): RunningReque
     endpoint: "/v1/chat/completions",
     stream: true,
     keyId: "",
+    userId: "",
     agent: "",
     sessionId: "sess-live",
     output,
