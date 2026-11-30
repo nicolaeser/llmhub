@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test, { afterEach, beforeEach } from "node:test";
 import { limitSnapshotModel, seedSnapshot, snapshotRows } from "./support/limit-snapshot-fake";
+import type { GlobalWithWorkerBoot } from "@/types/jobs";
 import type { LimitPollAccount, StoredLimitSnapshot, SubscriptionLimits } from "@/types/providers";
 import type { ResolvedDeployment } from "@/types/routing";
 
@@ -22,8 +23,16 @@ const providers = new Map<string, { kind: string; enabled: boolean }>();
 const settings = new Map<string, string>();
 const deploymentsByProvider = new Map<string, string[]>();
 
+const auditRows: { action: string; objectId: string; beforeJson: string; afterJson: string }[] = [];
+
 (globalThis as { prisma?: unknown }).prisma = {
   providerLimitSnapshot: limitSnapshotModel((id) => providers.get(id) ?? null),
+  gatewayAuditLog: {
+    create: async ({ data }: { data: { action: string; objectId: string; beforeJson: string; afterJson: string } }) => {
+      auditRows.push(data);
+      return data;
+    },
+  },
   deployment: {
     findMany: async ({ where }: { where: { providerId: string } }) =>
       (deploymentsByProvider.get(where.providerId) ?? []).map((id) => ({ id })),
@@ -190,6 +199,7 @@ function stored(change: Partial<StoredLimitSnapshot> = {}): StoredLimitSnapshot 
 
 beforeEach(() => {
   upstreamCalls = [];
+  auditRows.length = 0;
   profileReads = [];
   profilePlan = { has_claude_max: true };
   snapshotRows.clear();
@@ -1305,4 +1315,229 @@ test("refreshing all accounts under a cap reads only that many and reports the r
   assert.equal(snapshotRows.get(targets[2]!.id)?.fetchedAt ?? null, null);
   const uncapped = await refreshAccountsLimits([targets[2]!], { waitMs: 5_000 });
   assert.equal(uncapped[targets[2]!.id], "refreshed");
+});
+
+function claudeIdleUsage() {
+  return Response.json({
+    five_hour: null,
+    seven_day: { utilization: 20, resets_at: new Date(Date.now() + 100 * HOUR).toISOString() },
+    limits: [{ kind: "weekly_all", group: "weekly", percent: 20, resets_at: null, scope: null }],
+  });
+}
+
+function weeklyHeaders(weekly: number, now: number): Headers {
+  return new Headers({
+    "anthropic-ratelimit-unified-status": "allowed",
+    "anthropic-ratelimit-unified-representative-claim": "seven_day",
+    "anthropic-ratelimit-unified-7d-utilization": String(weekly),
+    "anthropic-ratelimit-unified-7d-reset": String(Math.floor((now + 90 * HOUR) / 1000)),
+    "anthropic-ratelimit-unified-7d-status": "allowed",
+  });
+}
+
+function planWindows(limits: SubscriptionLimits | null | undefined): [number, number, string | null][] {
+  return (limits?.windows ?? [])
+    .filter((window) => !window.scope)
+    .sort((a, b) => a.windowSeconds - b.windowSeconds)
+    .map((window) => [window.windowSeconds, window.usedPercent, window.resetsAt]);
+}
+
+test("an idle Claude account shows a five hour window only when its plan is known to have one", async () => {
+  const { refreshLimits, readStoredSnapshot } = await import("@/lib/gateway/upstreams/limit-store");
+  const now = Date.now();
+  const known = await seededClaude(now, { limits: { ...claudeSnapshotLimits(now - 10 * MINUTE), sessionWindow: true } });
+  respond(() => claudeIdleUsage());
+  assert.equal((await refreshLimits(known, { kind: "live" }, { now })).status, "fetched");
+  const carried = (await readStoredSnapshot(known.id))?.limits;
+  assert.equal(carried?.sessionWindow, true);
+  assert.deepEqual(planWindows(carried).at(0), [18_000, 0, null]);
+  assert.equal((await refreshLimits(known, { kind: "live" }, { now: now + MINUTE })).status, "fetched");
+  assert.deepEqual(planWindows((await readStoredSnapshot(known.id))?.limits).map(([seconds]) => seconds), [18_000, 604_800]);
+
+  const invented = await seededClaude(now, {
+    limits: {
+      ...claudeSnapshotLimits(now - 10 * MINUTE),
+      windows: [
+        { key: "five_hour", scope: "", usedPercent: 0, windowSeconds: 18_000, resetsAt: null, limitReached: false },
+        { scope: "", usedPercent: 20, windowSeconds: 604_800, resetsAt: new Date(now + 90 * HOUR).toISOString(), limitReached: false },
+      ],
+    },
+  });
+  assert.equal((await refreshLimits(invented, { kind: "live" }, { now })).status, "fetched");
+  const cleaned = (await readStoredSnapshot(invented.id))?.limits;
+  assert.equal(cleaned?.sessionWindow, undefined);
+  assert.deepEqual(planWindows(cleaned).map(([seconds]) => seconds), [604_800]);
+
+  const expired = await seededClaude(now);
+  assert.equal((await refreshLimits(expired, { kind: "live" }, { now })).status, "fetched");
+  assert.deepEqual(planWindows((await readStoredSnapshot(expired.id))?.limits).map(([seconds]) => seconds), [604_800]);
+
+  const fresh = await account("claude");
+  assert.equal((await refreshLimits(fresh, { kind: "live" }, { now })).status, "fetched");
+  assert.deepEqual(planWindows((await readStoredSnapshot(fresh.id))?.limits).map(([seconds]) => seconds), [604_800]);
+  respond(() => claudeUsage(35));
+  assert.equal((await refreshLimits(fresh, { kind: "live" }, { now: now + MINUTE })).status, "fetched");
+  const started = (await readStoredSnapshot(fresh.id))?.limits;
+  assert.equal(started?.sessionWindow, undefined);
+  assert.deepEqual(planWindows(started).map(([seconds, used]) => [seconds, used]), [[18_000, 35], [604_800, 20]]);
+});
+
+test("a changed Claude plan forgets whether the old plan had a five hour window", async () => {
+  const { refreshLimits, readStoredSnapshot } = await import("@/lib/gateway/upstreams/limit-store");
+  const { stopLocalCatalogTasks } = await import("@/lib/gateway/catalog/catalog-tasks");
+  const now = Date.now();
+  const target = await seededClaude(now, { limits: { ...claudeSnapshotLimits(now - 10 * MINUTE), sessionWindow: true } });
+  profilePlan = { has_claude_max: false, has_claude_pro: true };
+  respond(() => claudeIdleUsage());
+  assert.equal((await refreshLimits(target, { kind: "live" }, { now })).status, "fetched");
+  stopLocalCatalogTasks();
+  const changed = (await readStoredSnapshot(target.id))?.limits;
+  assert.equal(changed?.plan, "pro");
+  assert.equal(changed?.sessionWindow, undefined);
+  assert.deepEqual(planWindows(changed).map(([seconds]) => seconds), [604_800]);
+  assert.deepEqual(auditRows.map((entry) => entry.action), ["provider.plan_change"]);
+});
+
+test("Claude traffic without five hour headers removes an idle five hour window and keeps a running one", async () => {
+  const { observeClaudeLimits, refreshLimits, readStoredSnapshot } = await import("@/lib/gateway/upstreams/limit-store");
+  const { limitsSnapshot } = await import("@/lib/gateway/upstreams/subscription-limits");
+  const now = Date.now();
+  const running = await seededClaude(now);
+  forbidUpstream();
+  assert.equal(await observeClaudeLimits(running.id, weeklyHeaders(0.31, now), now), true);
+  const kept = (await readStoredSnapshot(running.id))?.limits;
+  assert.equal(kept?.sessionWindow, undefined);
+  assert.deepEqual(planWindows(kept).map(([seconds, used]) => [seconds, used]), [[18_000, 10], [604_800, 31]]);
+
+  const idle = await seededClaude(now, {
+    limits: {
+      ...claudeSnapshotLimits(now - 10 * MINUTE),
+      sessionWindow: true,
+      windows: [
+        { key: "five_hour", scope: "", usedPercent: 0, windowSeconds: 18_000, resetsAt: null, limitReached: false },
+        { scope: "", usedPercent: 20, windowSeconds: 604_800, resetsAt: new Date(now + 90 * HOUR).toISOString(), limitReached: false },
+        { scope: "Opus", usedPercent: 70, windowSeconds: 604_800, resetsAt: null, limitReached: false },
+      ],
+    },
+  });
+  assert.equal(await observeClaudeLimits(idle.id, weeklyHeaders(0.22, now), now), true);
+  const dropped = (await readStoredSnapshot(idle.id))?.limits;
+  assert.equal(dropped?.sessionWindow, false);
+  assert.deepEqual(
+    dropped?.windows.map((window) => [window.scope, window.windowSeconds, window.usedPercent]),
+    [["", 604_800, 22], ["Opus", 604_800, 70]],
+  );
+  respond(() => claudeIdleUsage());
+  assert.equal((await refreshLimits(idle, { kind: "live" }, { now: now + MINUTE })).status, "fetched");
+  const polled = (await readStoredSnapshot(idle.id))?.limits;
+  assert.equal(polled?.sessionWindow, false);
+  assert.deepEqual(planWindows(polled).map(([seconds]) => seconds), [604_800]);
+  assert.deepEqual(planWindows(limitsSnapshot(idle.id)).map(([seconds]) => seconds), [604_800]);
+
+  forbidUpstream();
+  assert.equal(await observeClaudeLimits(idle.id, unifiedHeaders(0.05, 0.22, now + 2 * MINUTE), now + 2 * MINUTE), true);
+  const back = (await readStoredSnapshot(idle.id))?.limits;
+  assert.equal(back?.sessionWindow, true);
+  assert.deepEqual(planWindows(back).map(([seconds, used]) => [seconds, used]), [[18_000, 5], [604_800, 22]]);
+});
+
+function catalogTimers(): Map<string, ReturnType<typeof setTimeout>> {
+  return (globalThis as GlobalWithWorkerBoot).__llmhubCatalogTimers ?? new Map();
+}
+
+test("a changed plan drops what the new plan no longer reports and restarts the account's limit state without a new sign-in", async () => {
+  const { observeCodexLimits, refreshLimits, readStoredSnapshot } = await import("@/lib/gateway/upstreams/limit-store");
+  const { limitsSnapshot } = await import("@/lib/gateway/upstreams/subscription-limits");
+  const { stopLocalCatalogTasks } = await import("@/lib/gateway/catalog/catalog-tasks");
+  const now = Date.now();
+  const target = await account();
+  respond(() => usage(80));
+  assert.equal((await refreshLimits(target, { kind: "live" }, { now: now - 20 * MINUTE })).status, "fetched");
+  await observeCodexLimits(target.id, codexHeaders(85, 40, now - MINUTE), now - MINUTE);
+  await settle();
+  const row = snapshotRows.get(target.id)!;
+  row.resetsAt = new Date(now - 5 * MINUTE);
+  row.kickoffAt = new Date(now - 30 * MINUTE);
+  assert.deepEqual(planWindows(limitsSnapshot(target.id)).map(([seconds, used]) => [seconds, used]), [[18_000, 85], [604_800, 40]]);
+  assert.equal(auditRows.length, 0);
+
+  respond(() =>
+    Response.json({
+      plan_type: "pro_lite",
+      rate_limit: {
+        allowed: true,
+        limit_reached: false,
+        primary_window: { used_percent: 12, limit_window_seconds: 604_800, reset_after_seconds: 400_000 },
+      },
+    }),
+  );
+  const loginBefore = { ...logins.get(target.id)! };
+  assert.equal((await refreshLimits(target, { kind: "live" }, { now })).status, "fetched");
+  const scheduled = [...catalogTimers().keys()];
+  stopLocalCatalogTasks();
+  const restarted = await readStoredSnapshot(target.id);
+  assert.equal(restarted?.limits?.plan, "pro_lite");
+  assert.equal(restarted?.limits?.observedAt, undefined);
+  assert.deepEqual(planWindows(restarted?.limits).map(([seconds, used]) => [seconds, used]), [[604_800, 12]]);
+  assert.deepEqual(planWindows(limitsSnapshot(target.id)).map(([seconds, used]) => [seconds, used]), [[604_800, 12]]);
+  assert.equal(restarted?.resetsAt, null);
+  assert.equal(snapshotRows.get(target.id)?.kickoffAt, null);
+  assert.deepEqual(scheduled, [`catalog-provider-${target.id}`]);
+  assert.deepEqual(
+    auditRows.map((entry) => [entry.action, entry.objectId, entry.beforeJson, entry.afterJson]),
+    [["provider.plan_change", target.id, JSON.stringify({ plan: "pro" }), JSON.stringify({ kind: "codex", plan: "pro_lite" })]],
+  );
+  const login = logins.get(target.id)!;
+  assert.deepEqual(
+    [login.status, login.version, login.tokens, login.account],
+    [loginBefore.status, loginBefore.version, loginBefore.tokens, loginBefore.account],
+  );
+  assert.equal(login.plan, "pro_lite");
+
+  assert.equal((await refreshLimits(target, { kind: "live" }, { now: now + MINUTE })).status, "fetched");
+  assert.equal(auditRows.length, 1);
+  assert.equal(catalogTimers().size, 0);
+});
+
+test("a header write during a poll adds only what it observed, not windows the read no longer reports", async () => {
+  const { refreshLimits, readStoredSnapshot, storeObservedLimits } = await import("@/lib/gateway/upstreams/limit-store");
+  const now = Date.now();
+  const target = await account();
+  respond(() => usage(80));
+  assert.equal((await refreshLimits(target, { kind: "live" }, { now: now - 20 * MINUTE })).status, "fetched");
+  const weekOnly = {
+    scope: "",
+    usedPercent: 33,
+    windowSeconds: 604_800,
+    resetsAt: new Date(now + 90 * HOUR).toISOString(),
+    limitReached: false,
+  };
+  respond(async () => {
+    await storeObservedLimits(target.id, [weekOnly], now + 5_000);
+    return Response.json({
+      plan_type: "pro",
+      rate_limit: {
+        allowed: true,
+        limit_reached: false,
+        primary_window: { used_percent: 30, limit_window_seconds: 604_800, reset_after_seconds: 324_000 },
+      },
+    });
+  });
+  assert.equal((await refreshLimits(target, { kind: "live" }, { now })).status, "fetched");
+  const raced = await readStoredSnapshot(target.id);
+  assert.equal(raced?.limits?.observedAt, new Date(now + 5_000).toISOString());
+  assert.deepEqual(planWindows(raced?.limits).map(([seconds, used]) => [seconds, used]), [[604_800, 33]]);
+  assert.equal(auditRows.length, 0);
+});
+
+test("the per-process copy takes a newer read under another plan whole and merges header data only within one plan", async () => {
+  const { newestLimits } = await import("@/lib/gateway/upstreams/observed-limits");
+  const now = Date.now();
+  const before = { ...limitsAt(90, now + HOUR, now - 10 * MINUTE), observedAt: new Date(now + MINUTE).toISOString() };
+  const week = { scope: "", usedPercent: 5, windowSeconds: 604_800, resetsAt: new Date(now + 90 * HOUR).toISOString(), limitReached: false };
+  const upgraded = { ...limitsAt(0, null, now), plan: "max", windows: [week] };
+  assert.equal(newestLimits(before, upgraded), upgraded);
+  assert.equal(newestLimits(upgraded, before), upgraded);
+  const samePlan = { ...upgraded, plan: "pro" };
+  assert.deepEqual(planWindows(newestLimits(before, samePlan)).map(([seconds, used]) => [seconds, used]), [[18_000, 90], [604_800, 5]]);
 });

@@ -899,11 +899,25 @@ test("Claude usage maps the five hour, weekly, and model weekly windows", async 
   assert.deepEqual(claudeLimits({}, "", 0).windows, []);
 });
 
-test("a Claude five hour window reported as null is an unstarted window when the week is reported", async () => {
+test("a Claude five hour window reported as null is unstarted only for a plan known to have one", async () => {
   const { claudeLimits } = await import("@/lib/gateway/upstreams/subscription-limits");
+  const { sessionUnknown, withKnownSession } = await import("@/lib/gateway/upstreams/claude-usage");
   const week = { utilization: 12, resets_at: "2026-10-15T09:00:00Z" };
-  const limits = claudeLimits({ five_hour: null, seven_day: week }, "pro", 0);
-  assert.deepEqual(limits.windows[0], {
+  const session = { utilization: 40, resets_at: "2026-10-12T15:00:00Z" };
+  const idle = claudeLimits({ five_hour: null, seven_day: week }, "pro", 0);
+  assert.deepEqual(idle.windows.map((window) => window.key), ["seven_day"]);
+  assert.equal(sessionUnknown(idle), true);
+  assert.equal(withKnownSession(idle, null), idle);
+  const running = claudeLimits({ five_hour: session, seven_day: week }, "pro", 0);
+  assert.equal(running.sessionWindow, undefined);
+  assert.equal(sessionUnknown(running), false);
+  assert.equal(withKnownSession(idle, running), idle);
+  const known = { ...running, sessionWindow: true };
+  assert.equal(withKnownSession(running, known).sessionWindow, true);
+  assert.deepEqual(withKnownSession(running, known).windows, running.windows);
+  const carried = withKnownSession(idle, known);
+  assert.equal(carried.sessionWindow, true);
+  assert.deepEqual(carried.windows[0], {
     key: "five_hour",
     scope: "",
     usedPercent: 0,
@@ -911,11 +925,43 @@ test("a Claude five hour window reported as null is an unstarted window when the
     resetsAt: null,
     limitReached: false,
   });
-  assert.deepEqual(claudeLimits({ five_hour: null }, "", 0).windows, []);
-  assert.deepEqual(
-    claudeLimits({ seven_day: week }, "", 0).windows.map((window) => window.key),
-    ["seven_day"],
-  );
+  assert.deepEqual(withKnownSession(idle, carried).windows.map((window) => window.key), ["five_hour", "seven_day"]);
+  const invented = { ...idle, windows: carried.windows };
+  assert.equal(withKnownSession(idle, invented), idle);
+  const without = withKnownSession(idle, { ...idle, sessionWindow: false });
+  assert.equal(without.sessionWindow, false);
+  assert.deepEqual(without.windows.map((window) => window.key), ["seven_day"]);
+  const reported = withKnownSession(running, { ...idle, sessionWindow: false });
+  assert.deepEqual([reported.sessionWindow, reported.windows.map((window) => window.key)], [false, ["five_hour", "seven_day"]]);
+  const weekless = withKnownSession(claudeLimits({ five_hour: null }, "", 0), known);
+  assert.deepEqual([weekless.sessionWindow, weekless.windows], [true, []]);
+});
+
+test("Claude response headers say whether the plan has a five hour window, and an idle one goes when they deny it", async () => {
+  const { sessionEvidence, withKnownSession, withSessionEvidence } = await import("@/lib/gateway/upstreams/claude-usage");
+  const { claudeLimits } = await import("@/lib/gateway/upstreams/subscription-limits");
+  const now = Date.parse("2026-10-12T12:00:00Z");
+  const fiveHour = { scope: "", usedPercent: 40, windowSeconds: 18_000, resetsAt: "2026-10-12T15:00:00.000Z", limitReached: false };
+  const weekly = { scope: "", usedPercent: 12, windowSeconds: 604_800, resetsAt: "2026-10-15T09:00:00.000Z", limitReached: false };
+  assert.equal(sessionEvidence([fiveHour, weekly]), true);
+  assert.equal(sessionEvidence([weekly]), false);
+  assert.equal(sessionEvidence([]), undefined);
+  assert.equal(sessionEvidence([{ ...weekly, scope: "Opus" }]), undefined);
+  const week = { utilization: 12, resets_at: "2026-10-15T09:00:00Z" };
+  const unproven = claudeLimits({ five_hour: { utilization: 40, resets_at: fiveHour.resetsAt }, seven_day: week }, "pro", 0);
+  assert.equal(withSessionEvidence(unproven, undefined, now), unproven);
+  assert.equal(withSessionEvidence(unproven, false, now), unproven);
+  const running = withSessionEvidence(unproven, true, now);
+  assert.equal(running.sessionWindow, true);
+  assert.equal(withSessionEvidence(running, true, now), running);
+  assert.equal(withSessionEvidence(running, false, now), running);
+  const expired = withSessionEvidence(running, false, Date.parse("2026-10-12T15:00:01Z"));
+  assert.equal(expired.sessionWindow, false);
+  assert.deepEqual(expired.windows.map((window) => window.key), ["seven_day"]);
+  assert.equal(withSessionEvidence(expired, false, now), expired);
+  const idle = withKnownSession(claudeLimits({ five_hour: null, seven_day: week }, "pro", 0), running);
+  assert.deepEqual(withSessionEvidence(idle, false, now).windows.map((window) => window.key), ["seven_day"]);
+  assert.equal(withSessionEvidence(expired, true, now).sessionWindow, true);
 });
 
 test("Claude subscription limits call the OAuth usage endpoint with the beta header", async () => {

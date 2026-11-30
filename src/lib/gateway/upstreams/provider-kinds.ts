@@ -91,6 +91,7 @@ const LIMIT_KINDS = new Set(["codex", "claude", "grok_build", "antigravity", "ki
 const TRAFFIC_LIMIT_KINDS = new Set(["muse_code"]);
 const HEADER_LIMIT_KINDS = new Set(["claude", "codex"]);
 const KICKOFF_KINDS = new Set(["codex", "claude", "grok_build", "antigravity", "kimi", "kimi_ai"]);
+const IDLE_SESSION_KINDS = new Set(["claude"]);
 const KIMI_CODE_KINDS = new Set(["kimi", "kimi_ai"]);
 const KIMI_KINDS = new Set(["kimi", "kimi_ai", "moonshot", "moonshot_cn"]);
 const MUSE_KINDS = new Set(["meta", "muse_code"]);
@@ -110,6 +111,10 @@ export function reportsLimits(kind: string): boolean {
 
 export function startsWindows(kind: string): kind is SignInKind {
   return KICKOFF_KINDS.has(kind);
+}
+
+export function hidesIdleSession(kind: string): boolean {
+  return IDLE_SESSION_KINDS.has(kind);
 }
 
 export function limitsFromTraffic(kind: string): boolean {
