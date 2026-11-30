@@ -22,7 +22,7 @@ import { stopLocalCatalogTasks } from "@/lib/gateway/catalog/catalog-tasks";
 import { connectStateRoute } from "@/lib/gateway/endpoints/connect-routes";
 import { acquireGroup, loadGroup } from "@/lib/gateway/routing/runtime";
 import { forgetConnectLink } from "@/lib/gateway/upstreams/connect";
-import { loadKeyDetailPage } from "@/lib/keys/manage";
+import { loadKeyDetailPage, pauseKey, revokeKey, rotateKey, updateKey } from "@/lib/keys/manage";
 import { loginData } from "@/lib/gateway/upstreams/credentials";
 import { readLimitSnapshots } from "@/lib/gateway/upstreams/limit-store";
 import { deleteProvider, loadProviders, relinkProvider, updateProvider } from "@/lib/providers/connections";
@@ -397,6 +397,22 @@ test("shares are edited, audited, and removed with their metering key", async ()
 
     const detail = await runAsPrincipal(admin, () => loadKeyDetailPage(share.keyId));
     assert.deepEqual([detail.key.token_id, detail.key.user_id, detail.key.log_content], [share.keyId, "", false]);
+
+    const secret = (await prisma.virtualKey.findUnique({ where: { id: share.keyId }, select: { hash: true } }))?.hash;
+    await assert.rejects(runAsPrincipal(admin, () => rotateKey(share.keyId)), /CONNECT_SHARE_KEY/);
+    await assert.rejects(runAsPrincipal(admin, () => revokeKey(share.keyId)), /CONNECT_SHARE_KEY/);
+    await assert.rejects(
+      runAsPrincipal(admin, () => updateKey({ id: share.keyId, alias: "Robin", memberId: "someone", blocked: false })),
+      /CONNECT_SHARE_KEY/,
+    );
+    const stored = await prisma.virtualKey.findUnique({ where: { id: share.keyId }, select: { hash: true, memberId: true } });
+    assert.deepEqual([stored?.hash, stored?.memberId], [secret, null]);
+    assert.equal(await prisma.connectShare.count({ where: { id: share.id } }), 1);
+    const limited = await runAsPrincipal(admin, () =>
+      updateKey({ id: share.keyId, alias: "LLM Hub Connect: Robin", rpm: 30, logContent: false, blocked: false }),
+    );
+    assert.deepEqual([limited.key.rpm_limit, limited.key.user_id], [30, ""]);
+    assert.equal((await runAsPrincipal(admin, () => pauseKey({ id: share.keyId, hours: 1 }))).key.paused, true);
 
     await assert.rejects(
       runAsPrincipal(admin, () =>

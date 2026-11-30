@@ -140,7 +140,7 @@ export function withTrace(principal: Principal, endpoint: string): Principal {
 
 export async function gateRequest(req: Request, pool: PublicPool = "api"): Promise<Principal> {
   allowServing();
-  return admitRequest(req, await authenticateBearer(bearerToken(req)), pool);
+  return admitRequest(req, await authenticateBearer(bearerToken(req), pool), pool);
 }
 
 export async function admitRequest(req: Request, authenticated: Principal, pool: PublicPool): Promise<Principal> {

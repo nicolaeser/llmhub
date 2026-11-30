@@ -13,6 +13,7 @@ import { placePause, resolveKeyTenancy } from "@/lib/gateway/access/key-tenancy"
 import { longestPause } from "@/lib/keys/pause";
 import type { Principal } from "@/types/gateway";
 import type { VirtualKeyView } from "@/types/keys";
+import type { PublicPool } from "@/types/routing";
 
 export function sessionPrincipal(user: { id: string; orgId: string | null }): Principal {
   return {
@@ -85,7 +86,7 @@ export async function keyPrincipal(keyId: string): Promise<Principal | null> {
   return principalFromKey(row);
 }
 
-export async function authenticateBearer(token: string): Promise<Principal> {
+export async function authenticateBearer(token: string, pool: PublicPool = "api"): Promise<Principal> {
   if (!token) throw new GateError(401, "invalid_api_key", "missing bearer token");
   if (isManagementKey(token)) {
     throw new GateError(401, "invalid_api_key", "management keys only work on /api");
@@ -111,6 +112,9 @@ export async function authenticateBearer(token: string): Promise<Principal> {
     });
     if (!hasPerm(permissions, PERMISSIONS.PLAYGROUND_USE)) {
       throw new GateError(403, "permission_denied", "playground access is not allowed for this user");
+    }
+    if (pool === "subscription" && !hasPerm(permissions, PERMISSIONS.PROVIDERS_READ)) {
+      throw new GateError(403, "permission_denied", "subscription accounts need an API key for this user");
     }
     return sessionPrincipal(user);
   }

@@ -6,6 +6,7 @@ import { env } from "@/lib/env";
 import { SESSION_COOKIE } from "@/lib/auth/cookie";
 import { createSession } from "@/lib/auth/session";
 import { authenticateBearer } from "@/lib/gateway/access/principal";
+import { mintTryBearer } from "@/lib/gateway/access/try-bearer";
 import { POST as tryRoute } from "@/app/internal-api/api-ref/try/route";
 import type { Permission } from "@/types/auth";
 import { closeDatabase, uniqueName } from "./support/database";
@@ -100,6 +101,32 @@ test("the API reference try route needs playground access and calls only catalog
     const bearer = new Headers(call.init.headers).get("authorization")?.replace(/^Bearer /, "") ?? "";
     const principal = await authenticateBearer(bearer);
     assert.equal(principal.userId, tester.user.id);
+  } finally {
+    await cleanup(data, roles, users);
+  }
+});
+
+test("a console user without a key reaches subscription accounts only with provider access", async () => {
+  const data = new TestData();
+  const roles: string[] = [];
+  const users: string[] = [];
+  const refused = { status: 403, code: "permission_denied" };
+  try {
+    const tester = await signedIn(data, ["playground:use"]);
+    roles.push(tester.role.id);
+    users.push(tester.user.id);
+    assert.equal((await authenticateBearer(mintTryBearer(tester.user.id))).userId, tester.user.id);
+    await assert.rejects(authenticateBearer(mintTryBearer(tester.user.id), "subscription"), refused);
+
+    const operator = await signedIn(data, ["playground:use", "providers:read"]);
+    roles.push(operator.role.id);
+    users.push(operator.user.id);
+    assert.equal((await authenticateBearer(mintTryBearer(operator.user.id), "subscription")).userId, operator.user.id);
+
+    const company = await data.org();
+    await prisma.user.update({ where: { id: operator.user.id }, data: { orgId: company.id } });
+    assert.equal((await authenticateBearer(mintTryBearer(operator.user.id))).orgId, company.id);
+    await assert.rejects(authenticateBearer(mintTryBearer(operator.user.id), "subscription"), refused);
   } finally {
     await cleanup(data, roles, users);
   }

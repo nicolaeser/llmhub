@@ -56,6 +56,14 @@ async function keyBinding(
   return null;
 }
 
+async function metersConnectShare(keyId: string): Promise<boolean> {
+  return (await prisma.connectShare.count({ where: { keyId } })) > 0;
+}
+
+async function refuseConnectShareKey(keyId: string): Promise<void> {
+  if (await metersConnectShare(keyId)) throw new Error("CONNECT_SHARE_KEY");
+}
+
 function parseKeyInput<T>(schema: ZodType<T>, raw: unknown): T {
   const parsed = schema.safeParse(raw);
   if (!parsed.success) throw new Error("VALIDATION");
@@ -173,6 +181,7 @@ export async function updateKey(raw: unknown) {
   const input = parseKeyInput(updateKeySchema, raw);
   const existing = await prisma.virtualKey.findUnique({ where: { id: input.id } });
   if (!existing || !keyVisibleTo(session, existing)) throw new Error("NOT_FOUND");
+  if ((input.projectId || input.memberId) && (await metersConnectShare(existing.id))) throw new Error("CONNECT_SHARE_KEY");
   const bound = await keyBinding(session, input.projectId, input.memberId, existing);
   const tenancy =
     bound ??
@@ -267,6 +276,7 @@ export async function rotateKey(id: string) {
   if (!existing || !keyVisibleTo(session, existing)) {
     throw new Error("NOT_FOUND");
   }
+  await refuseConnectShareKey(existing.id);
   const secret = `sk-hub-${randomToken()}`;
   const row = await prisma.virtualKey.update({
     where: { id },
@@ -295,6 +305,7 @@ export async function revokeKey(id: string) {
   if (!existing || !keyVisibleTo(session, existing)) {
     throw new Error("NOT_FOUND");
   }
+  await refuseConnectShareKey(existing.id);
   await prisma.virtualKey.delete({ where: { id } });
   await writeAudit({
     actor: session.user.id,

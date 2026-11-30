@@ -2,7 +2,7 @@ import "server-only";
 
 import prisma from "@/lib/db/prisma";
 import { requirePermission } from "@/lib/auth/guards";
-import { PERMISSIONS } from "@/lib/auth/permissions";
+import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
 import { companyOf, seesAllSpend, spendScope } from "@/lib/auth/scope";
 import { writeAudit } from "@/lib/audit";
 import {
@@ -33,7 +33,7 @@ export async function loadLogs(input?: { page?: number; pageSize?: number; filte
   const filters = parseLogFilters(input?.filters);
   const requestWhere = requestLogWhere(filters, scope);
   const spendWhere = spendEventWhere(filters, scope);
-  const auditWhere = auditLogWhere(filters);
+  const auditWhere = auditLogWhere(filters, hasPerm(session.permissions, PERMISSIONS.PROVIDERS_READ));
   const [requests, spend, audit, requestTotal, spendTotal, auditTotal] = await Promise.all([
     prisma.requestLog.findMany({
       where: requestWhere,

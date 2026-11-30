@@ -123,8 +123,11 @@ test("spend and audit filters reuse the scope and date range", () => {
     AND: [{ keyId: "k", model: "m" }, { userId: "me" }],
     createdAt: { gte: new Date("2026-10-01T00:00:00.000Z") },
   });
-  assert.deepEqual(auditLogWhere(filters), { createdAt: { gte: new Date("2026-10-01T00:00:00.000Z") } });
-  assert.deepEqual(auditLogWhere(parseLogFilters({})), {});
+  assert.deepEqual(auditLogWhere(filters, true), { createdAt: { gte: new Date("2026-10-01T00:00:00.000Z") } });
+  assert.deepEqual(auditLogWhere(parseLogFilters({}), true), {});
+  assert.deepEqual(auditLogWhere(parseLogFilters({}), false), {
+    objectType: { notIn: ["provider", "account_routing", "provider_sub_add", "connect_share", "connect_link"] },
+  });
 });
 
 test("log filters round-trip through URL params and drop empty values", () => {

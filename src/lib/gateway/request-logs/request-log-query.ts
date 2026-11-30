@@ -134,7 +134,12 @@ export function spendEventWhere(filters: LogFilterValues, scope: SpendScope): Pr
   };
 }
 
-export function auditLogWhere(filters: LogFilterValues): Prisma.GatewayAuditLogWhereInput {
+export const PROVIDER_AUDIT_OBJECTS = ["provider", "account_routing", "provider_sub_add", "connect_share", "connect_link"];
+
+export function auditLogWhere(filters: LogFilterValues, seesProviders: boolean): Prisma.GatewayAuditLogWhereInput {
   const createdAt = createdAtRange(filters.from, filters.to);
-  return createdAt ? { createdAt } : {};
+  return {
+    ...(createdAt ? { createdAt } : {}),
+    ...(seesProviders ? {} : { objectType: { notIn: PROVIDER_AUDIT_OBJECTS } }),
+  };
 }
