@@ -164,12 +164,14 @@ async function hostHandler(url: string): Promise<(req: Request) => Promise<Respo
 
 globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
   const url = input instanceof Request ? input.url : String(input);
+  const parsedUrl = new URL(url);
+  const hostOrigin = new URL(HOST).origin;
   const headers = Object.fromEntries(new Headers(init?.headers).entries());
   const body = typeof init?.body === "string" ? (JSON.parse(init.body) as JsonMap) : null;
   const call = { url, headers, body, redirect: init?.redirect };
   calls.push(call);
-  if (hostDown && url.startsWith(HOST)) throw new TypeError("fetch failed");
-  if (url.startsWith(`${HOST}/api/connect/`)) {
+  if (hostDown && parsedUrl.origin === hostOrigin) throw new TypeError("fetch failed");
+  if (parsedUrl.origin === hostOrigin && parsedUrl.pathname.startsWith("/api/connect/")) {
     const handle = await hostHandler(url);
     return handle(new Request(url, { method: init?.method ?? "POST", headers: init?.headers, body: init?.body as string | undefined }));
   }
