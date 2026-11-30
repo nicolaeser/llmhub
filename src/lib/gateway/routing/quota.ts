@@ -69,6 +69,19 @@ export function quotaBottleneckReset(limits: SubscriptionLimits | null, model: s
   return resets.length ? Math.min(...resets) : Infinity;
 }
 
+export function ceilingReset(
+  limits: SubscriptionLimits | null,
+  model: string,
+  ceiling: number,
+  now = Date.now(),
+): number | null | undefined {
+  if (!limits || ceiling >= FULL_PERCENT) return undefined;
+  const held = liveWindows(limits, model, now).filter((window) => window.limitReached || window.usedPercent >= ceiling);
+  if (!held.length) return undefined;
+  const resets = held.map((window) => (window.resetsAt ? Date.parse(window.resetsAt) : NaN));
+  return resets.some((time) => !Number.isFinite(time)) ? null : Math.max(...resets);
+}
+
 export function latestRecovery(limits: SubscriptionLimits | null, now = Date.now()): number | null {
   return modelRecoveryAt(limits, "", now);
 }

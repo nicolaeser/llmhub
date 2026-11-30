@@ -33,6 +33,7 @@ export const GATEWAY_ERRORS = {
   batch_not_cancellable: 409,
   idempotency_key_reused: 409,
   idempotency_key_in_progress: 409,
+  invite_already_used: 409,
   payload_too_large: 413,
   rate_limit_exceeded: 429,
   concurrency_limit_exceeded: 429,

@@ -6,6 +6,7 @@ import type {
   signInTicketSchema,
 } from "@/schemas/providers";
 import type { ActionFail } from "@/types/actions";
+import type { ConnectAccountStatus } from "@/types/connect";
 import type { NewModelMode } from "@/types/model-catalog";
 import type { AutoResetPolicies, ResetCredits, StoredResetView } from "@/types/resets";
 
@@ -29,6 +30,13 @@ export type ProviderRecord = {
   assignments?: AssignmentSource[];
   login?: { account: string; plan: string; status: string; lastUsedAt?: Date | null } | null;
   subAdd?: { label: string; manageHash: string | null } | null;
+  connect?: {
+    linkId: string;
+    account: string;
+    plan: string;
+    status: string;
+    link: { label: string; status: string };
+  } | null;
 };
 
 export type ProviderConcurrency = z.infer<typeof providerConcurrencySchema>;
@@ -68,6 +76,12 @@ export type ProviderSignIn = {
   status: SignInStatus;
 };
 
+export type ProviderConnectView = {
+  linkId: string;
+  label: string;
+  status: ConnectAccountStatus;
+};
+
 export type AssignmentScope = "org" | "team" | "project" | "member" | "key";
 
 export type AssignmentRow = {
@@ -93,6 +107,7 @@ export type AccountAccess = {
   memberId: string;
   keyId: string;
   accountIds: string[];
+  sharedAccountId?: string;
 };
 
 export type AssignmentTarget = {
@@ -152,6 +167,7 @@ export type ProviderView = {
   concurrency: ProviderConcurrencyView;
   assignments: AssignmentTarget[];
   signIn: ProviderSignIn | null;
+  connect: ProviderConnectView | null;
   sharedVia: string | null;
   manageActive: boolean;
   lastUsedAt: string | null;
@@ -368,7 +384,15 @@ export type LimitRefreshResult = {
   snapshot: StoredLimitSnapshot | null;
 };
 
-export type AccountState = "paused" | "available" | "limited" | "expired" | "unavailable" | "checking" | "connected";
+export type AccountState =
+  | "paused"
+  | "available"
+  | "limited"
+  | "expired"
+  | "withheld"
+  | "unavailable"
+  | "checking"
+  | "connected";
 
 export type SignInPollResult =
   | { state: "pending"; interval: number }
@@ -555,7 +579,7 @@ export type ProviderListActions = {
   remove: (id: string) => void;
 };
 
-export type ProvidersTab = "api" | "subscriptions" | "health";
+export type ProvidersTab = "api" | "subscriptions" | "connect" | "health";
 
 export type ProviderDraft = {
   name: string;

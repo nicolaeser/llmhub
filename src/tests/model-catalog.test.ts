@@ -466,3 +466,16 @@ test("Jev candidates come from shared name tokens and the closest matches are as
     ],
   );
 });
+
+test("an account of one vendor never joins another vendor's model, whatever names its hub lists", () => {
+  const result = plan({
+    providers: [
+      provider("shared", "claude", ["gpt-5.6", "claude-sonnet-5-5"], "active"),
+      provider("own", "codex", ["gpt-5.6"]),
+    ],
+    groups: [group("gpt-5.6", { vendor: "openai" }), group("claude-sonnet-5-5", { vendor: "anthropic" })],
+  });
+  assert.equal(result.get("own", "gpt-5.6")?.alias, "gpt-5.6");
+  assert.equal(result.get("shared", "claude-sonnet-5-5")?.alias, "claude-sonnet-5-5");
+  assert.notEqual(result.get("shared", "gpt-5.6")?.alias, "gpt-5.6");
+});

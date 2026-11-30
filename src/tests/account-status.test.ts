@@ -21,6 +21,7 @@ function provider(kind: string): ProviderView {
     concurrency: { limit: null, adaptive: false, defaultLimit: 8 },
     assignments: [],
     signIn: { account: "user@example.test", plan: "pro", status: "active" },
+    connect: null,
     sharedVia: null,
     manageActive: false,
     lastUsedAt: null,

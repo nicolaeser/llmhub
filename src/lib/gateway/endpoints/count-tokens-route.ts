@@ -19,7 +19,7 @@ import { chatToResponsesCountBody } from "@/lib/gateway/protocols/responses";
 import { deploymentAuth } from "@/lib/gateway/upstreams/credentials";
 import { isSignInKind, speaksAnthropic, speaksGoogle, speaksMuse } from "@/lib/gateway/upstreams/provider-kinds";
 import { messagesRequestSchema } from "@/schemas/anthropic";
-import type { JsonMap } from "@/types/gateway";
+import type { JsonMap, ModelRouteOptions } from "@/types/gateway";
 import type { PublicPool } from "@/types/routing";
 
 function estimatedInputTokens(chat: JsonMap): number {
@@ -37,9 +37,9 @@ function rateLimited(err: unknown): boolean {
   return toGateError(err).status === 429;
 }
 
-export function countTokensRoute(pool: PublicPool) {
+export function countTokensRoute(pool: PublicPool, options: ModelRouteOptions = {}) {
   return gatewayRoute(async (req) => {
-    const { principal, model, clean } = await screenModelRequest(req, { pool, auth: apiKeyRequest(req) });
+    const { principal, model, clean } = await screenModelRequest(req, options.screen ?? { pool, auth: apiKeyRequest(req) });
     const request = validRequest(messagesRequestSchema, clean);
     const headers = anthropicPassthroughHeaders(req.headers);
     const estimate = () => estimatedInputTokens(messagesToChat(request));

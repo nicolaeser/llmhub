@@ -1,0 +1,139 @@
+import "server-only";
+import prisma from "@/lib/db/prisma";
+import {
+  CONNECT_HUB_HEADER,
+  CONNECT_MAX_CEILING,
+  CONNECT_PROTOCOL,
+  CONNECT_VERSION_HEADER,
+  maskedAccount,
+} from "@/lib/connect/protocol";
+import { modelPermitted } from "@/lib/gateway/access/gate";
+import { VERSION } from "@/lib/gateway/core";
+import { hubName } from "@/lib/gateway/upstreams/connect";
+import { limitsOf } from "@/lib/gateway/upstreams/limit-store";
+import { isSignInKind } from "@/lib/gateway/upstreams/provider-kinds";
+import { discoveredOf } from "@/lib/gateway/upstreams/provider-prices";
+import type { ConnectAccountStatus, ConnectShareAuth, ConnectState, ConnectStateAccount } from "@/types/connect";
+import type { Principal } from "@/types/gateway";
+import type { LimitWindow, SubscriptionLimits } from "@/types/providers";
+
+const PEER_SEEN_GAP_MS = 60_000;
+const PEER_NAME_MAX = 253;
+const PEER_VERSION_MAX = 40;
+const PRINTABLE = /^[\x20-\x7e]*$/;
+
+export function sharedWindow(window: LimitWindow, ceiling: number): LimitWindow {
+  if (ceiling >= CONNECT_MAX_CEILING) return window;
+  const usedPercent = Math.min(100, Math.round((window.usedPercent * 1000) / ceiling) / 10);
+  const shared: LimitWindow = {
+    scope: window.scope,
+    usedPercent,
+    windowSeconds: window.windowSeconds,
+    resetsAt: window.resetsAt,
+    limitReached: window.limitReached || window.usedPercent >= ceiling,
+  };
+  if (window.key !== undefined) shared.key = window.key;
+  if (window.exactScope !== undefined) shared.exactScope = window.exactScope;
+  if (window.accountBucket !== undefined) shared.accountBucket = window.accountBucket;
+  if (window.label !== undefined) shared.label = window.label;
+  return shared;
+}
+
+export function sharedLimits(limits: SubscriptionLimits, ceiling: number): SubscriptionLimits {
+  return {
+    plan: limits.plan,
+    windows: limits.windows.map((window) => sharedWindow(window, ceiling)),
+    credits: null,
+    resetCredits: null,
+    extraUsage: null,
+    fetchedAt: limits.fetchedAt,
+    ...(limits.observedAt ? { observedAt: limits.observedAt } : {}),
+  };
+}
+
+export function sharedStatus(
+  share: Pick<ConnectShareAuth, "enabled">,
+  provider: { enabled: boolean; login: { status: string } | null },
+): ConnectAccountStatus {
+  if (provider.login?.status !== "active") return "expired";
+  return share.enabled && provider.enabled ? "active" : "paused";
+}
+
+export async function connectState(share: ConnectShareAuth, principal: Principal): Promise<ConnectState> {
+  const [providers, routes] = share.accountIds.length
+    ? await Promise.all([
+        prisma.providerConnection.findMany({
+          where: { id: { in: share.accountIds } },
+          select: {
+            id: true,
+            kind: true,
+            enabled: true,
+            discovered: true,
+            login: { select: { account: true, plan: true, status: true } },
+            limitSnapshot: { select: { limits: true, fetchedAt: true } },
+          },
+          orderBy: { createdAt: "asc" },
+        }),
+        prisma.deployment.findMany({
+          where: { providerId: { in: share.accountIds }, group: { enabled: true } },
+          select: { providerId: true, model: true, groupAlias: true },
+        }),
+      ])
+    : [[], []];
+  const served = new Map<string, Set<string>>();
+  for (const route of routes) {
+    if (!route.providerId || !route.model || !modelPermitted(principal, route.groupAlias)) continue;
+    served.set(route.providerId, (served.get(route.providerId) ?? new Set()).add(route.model));
+  }
+  const accounts: ConnectStateAccount[] = providers.flatMap((provider) => {
+    if (!isSignInKind(provider.kind) || !provider.login) return [];
+    const stored = provider.limitSnapshot?.fetchedAt ? limitsOf(provider.limitSnapshot.limits) : null;
+    const models = served.get(provider.id) ?? new Set<string>();
+    return [
+      {
+        id: provider.id,
+        kind: provider.kind,
+        account: maskedAccount(provider.login.account),
+        plan: stored?.plan || provider.login.plan,
+        status: sharedStatus(share, provider),
+        limits: stored ? sharedLimits(stored, share.usageCeiling) : null,
+        models: discoveredOf(provider.discovered).filter((model) => models.has(model.id)),
+      },
+    ];
+  });
+  return {
+    protocol: CONNECT_PROTOCOL,
+    hub: { name: hubName(), version: VERSION },
+    share: { id: share.id, enabled: share.enabled, usageCeiling: share.usageCeiling },
+    accounts,
+    at: new Date().toISOString(),
+  };
+}
+
+function peerValue(headers: Headers, name: string, max: number): string {
+  const value = headers.get(name)?.trim() ?? "";
+  return PRINTABLE.test(value) ? value.slice(0, max) : "";
+}
+
+export function connectPeer(headers: Headers): { name: string; version: string } {
+  return {
+    name: peerValue(headers, CONNECT_HUB_HEADER, PEER_NAME_MAX),
+    version: peerValue(headers, CONNECT_VERSION_HEADER, PEER_VERSION_MAX),
+  };
+}
+
+export async function noteConnectPeer(shareId: string, headers: Headers, now = Date.now()): Promise<void> {
+  const { name: peerName, version: peerVersion } = connectPeer(headers);
+  await prisma.connectShare.updateMany({
+    where: {
+      id: shareId,
+      OR: [
+        { lastSeenAt: null },
+        { lastSeenAt: { lt: new Date(now - PEER_SEEN_GAP_MS) } },
+        { peerName: { not: peerName } },
+        { peerVersion: { not: peerVersion } },
+      ],
+    },
+    data: { lastSeenAt: new Date(now), peerName, peerVersion },
+  });
+}

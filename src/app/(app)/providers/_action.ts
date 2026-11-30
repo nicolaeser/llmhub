@@ -33,6 +33,19 @@ import {
   updateProvider,
 } from "@/lib/providers/connections";
 import { redeemProviderReset } from "@/lib/providers/resets";
+import {
+  deleteConnectLink,
+  joinConnectLink,
+  loadConnectPage,
+  renameConnectLink,
+  syncConnectLinkNow,
+} from "@/lib/connect/links";
+import {
+  createConnectShare,
+  deleteConnectShare,
+  renewConnectShareToken,
+  updateConnectShare,
+} from "@/lib/connect/shares";
 import { createSubAddLink, deleteSubAddLink, loadSubAddLinks } from "@/lib/providers/sub-add-links";
 
 export async function loadProvidersAction(...args: Parameters<typeof loadProviderConsole>) {
@@ -165,4 +178,40 @@ export async function createSubAddLinkAction(...args: Parameters<typeof createSu
 
 export async function deleteSubAddLinkAction(...args: Parameters<typeof deleteSubAddLink>) {
   return runAction(() => deleteSubAddLink(...args));
+}
+
+export async function loadConnectPageAction(...args: Parameters<typeof loadConnectPage>) {
+  return runAction(() => loadConnectPage(...args));
+}
+
+export async function createConnectShareAction(...args: Parameters<typeof createConnectShare>) {
+  return runAction(() => createConnectShare(...args));
+}
+
+export async function updateConnectShareAction(...args: Parameters<typeof updateConnectShare>) {
+  return runAction(() => updateConnectShare(...args));
+}
+
+export async function renewConnectShareTokenAction(...args: Parameters<typeof renewConnectShareToken>) {
+  return runAction(() => renewConnectShareToken(...args));
+}
+
+export async function deleteConnectShareAction(...args: Parameters<typeof deleteConnectShare>) {
+  return runAction(() => deleteConnectShare(...args));
+}
+
+export async function joinConnectLinkAction(...args: Parameters<typeof joinConnectLink>) {
+  return runAction(() => joinConnectLink(...args));
+}
+
+export async function syncConnectLinkAction(...args: Parameters<typeof syncConnectLinkNow>) {
+  return runAction(() => syncConnectLinkNow(...args));
+}
+
+export async function renameConnectLinkAction(...args: Parameters<typeof renameConnectLink>) {
+  return runAction(() => renameConnectLink(...args));
+}
+
+export async function deleteConnectLinkAction(...args: Parameters<typeof deleteConnectLink>) {
+  return runAction(() => deleteConnectLink(...args));
 }

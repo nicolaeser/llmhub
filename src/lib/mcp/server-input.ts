@@ -35,9 +35,10 @@ export function connectionFields(input: {
   oauthScopes: string;
 }) {
   const oauth = input.authType === "oauth";
+  const grant = isOAuthGrant(input.oauthGrant) ? input.oauthGrant : "authorization_code";
   return {
     authHeader: authUsesName(input.authType) ? input.authHeader : "",
-    oauthGrant: oauth && isOAuthGrant(input.oauthGrant) ? input.oauthGrant : "authorization_code",
+    oauthGrant: oauth ? grant : "authorization_code",
     oauthClientId: oauth ? input.oauthClientId : "",
     oauthScopes: oauth ? input.oauthScopes : "",
   };

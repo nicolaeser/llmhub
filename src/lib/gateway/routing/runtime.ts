@@ -41,6 +41,7 @@ import {
   ERR_NOT_ASSIGNED,
   ERR_SIGNED_OUT,
   ERR_UNKNOWN_GROUP,
+  ERR_WITHHELD,
   isUnavailableError,
   waitingError,
 } from "@/lib/gateway/core";
@@ -64,6 +65,7 @@ import {
   rejectedCooldowns,
 } from "@/lib/gateway/routing/provider-health";
 import { attachModelFacts } from "@/lib/gateway/routing/model-facts";
+import { attachConnectAccounts } from "@/lib/gateway/routing/connect-accounts";
 import type { CostFilter } from "@/types/billing";
 import type {
   AccountPin,
@@ -148,6 +150,7 @@ export async function loadGroup(requested: string): Promise<ResolvedModelGroup> 
     });
     const mapped = rows.map((row) => ({ ...mapDeployment(row), merge_system_messages: row.group.mergeSystemMessages }));
     await attachModelFacts(mapped);
+    await attachConnectAccounts(mapped);
     return {
       alias: "auto",
       strategy: "cost_lowest",
@@ -179,6 +182,7 @@ export async function loadGroup(requested: string): Promise<ResolvedModelGroup> 
   if (!group?.enabled) throw ERR_UNKNOWN_GROUP;
   const mapped = group.deployments.map((row) => ({ ...mapDeployment(row), merge_system_messages: group.mergeSystemMessages }));
   await attachModelFacts(mapped);
+  await attachConnectAccounts(mapped);
   return {
     alias: group.alias,
     strategy: group.strategy,
@@ -361,7 +365,9 @@ function pinnedProvider(dep: ResolvedDeployment): boolean {
 }
 
 function signedIn(dep: ResolvedDeployment): boolean {
-  return !signInProvider(dep) || dep.provider!.login?.status === "active";
+  if (!signInProvider(dep)) return true;
+  const provider = dep.provider!;
+  return (provider.connect ?? provider.login)?.status === "active";
 }
 
 function pinnedChoice(items: ResolvedDeployment[], pins: Map<string, AccountPin>): ResolvedDeployment[] {
@@ -505,7 +511,7 @@ export async function acquireGroup(
     }
     if (permitted.length && !active.length) throw ERR_ALL_PAUSED;
     if (active.length && !allowed.length) throw ERR_NOT_ASSIGNED;
-    if (allowed.length && !usable.length) throw ERR_SIGNED_OUT;
+    if (allowed.length && !usable.length) throw allowed.every((dep) => dep.provider?.connect) ? ERR_WITHHELD : ERR_SIGNED_OUT;
     throw wait ? waitingError(wait) : ERR_NO_HEALTHY;
   }
   const quota = await withinQuota(affordable(group, ready, cost));
@@ -585,8 +591,9 @@ export function markOverloaded(dep: Deployment): void {
   recordUncooledFailure(dep.id);
 }
 
-export function markConnectionFailure(dep: ResolvedDeployment): void {
-  if (signInProvider(dep)) recordUncooledFailure(dep.id);
+export function markConnectionFailure(dep: ResolvedDeployment, now = Date.now()): void {
+  if (dep.provider?.connect) recordFailure(dep.id, now, now + COOLDOWN_MS);
+  else if (signInProvider(dep)) recordUncooledFailure(dep.id);
   else recordFailure(dep.id);
 }
 
@@ -604,7 +611,7 @@ export function markSuccess(dep: ResolvedDeployment, latencyMs?: number): void {
 
 export function defaultBase(dep: ResolvedDeployment): string {
   const spec = PROVIDER_CATALOG.find((item) => item.kind === dep.kind);
-  const pinned = spec?.auth === "sign_in" ? spec.default_base_url : "";
+  const pinned = spec?.auth === "sign_in" && !dep.provider?.connect ? spec.default_base_url : "";
   const base = pinned || dep.base_url || dep.provider?.baseUrl || spec?.default_base_url || "";
   if (!base) throw new Error(`deployment ${dep.id} has no base URL`);
   return base.replace(/\/$/, "");

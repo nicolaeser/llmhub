@@ -16,25 +16,32 @@ async function vectorDefault(field: "embedding_model" | "ocr_model" | "rerank_mo
   return normalizeVectorDefaults((await getEnterprise()).vector_stores)[field];
 }
 
-export const FEATURE_MODELS: Record<ModelFeature, Partial<Record<FeatureModelRole, SettingReader>>> = {
-  mcp_builder: {
-    chat: async () => (await prisma.setting.findUnique({ where: { key: BUILDER_MODEL_KEY } }))?.value ?? "",
-  },
-  catalog: {
-    jev: async () => (await getEnterprise()).catalog_jev?.model || DEFAULT_JEV_MODEL,
-  },
-  cache: {
-    embedding: async () => normalizeSemanticCache((await getEnterprise()).cache_semantic).model,
-  },
-  knowledge: {
-    embedding: () => vectorDefault("embedding_model"),
-    ocr: () => vectorDefault("ocr_model"),
-    rerank: () => vectorDefault("rerank_model"),
-  },
-  pii: {
-    redaction: async () => (await getPiiDetector()).model || (env.LLMHUB_REDACTOR_URL ? REDACTOR_ALIAS : ""),
-  },
-};
+type RoleReaders = ReadonlyMap<FeatureModelRole, SettingReader>;
+
+function readers(entries: [FeatureModelRole, SettingReader][]): RoleReaders {
+  return new Map(entries);
+}
+
+export const FEATURE_MODELS: ReadonlyMap<ModelFeature, RoleReaders> = new Map<ModelFeature, RoleReaders>([
+  [
+    "mcp_builder",
+    readers([["chat", async () => (await prisma.setting.findUnique({ where: { key: BUILDER_MODEL_KEY } }))?.value ?? ""]]),
+  ],
+  ["catalog", readers([["jev", async () => (await getEnterprise()).catalog_jev?.model || DEFAULT_JEV_MODEL]])],
+  ["cache", readers([["embedding", async () => normalizeSemanticCache((await getEnterprise()).cache_semantic).model]])],
+  [
+    "knowledge",
+    readers([
+      ["embedding", () => vectorDefault("embedding_model")],
+      ["ocr", () => vectorDefault("ocr_model")],
+      ["rerank", () => vectorDefault("rerank_model")],
+    ]),
+  ],
+  [
+    "pii",
+    readers([["redaction", async () => (await getPiiDetector()).model || (env.LLMHUB_REDACTOR_URL ? REDACTOR_ALIAS : "")]]),
+  ],
+]);
 
 export const ROLE_KIND: Record<FeatureModelRole, ModelRole> = {
   chat: "chat",
@@ -46,10 +53,10 @@ export const ROLE_KIND: Record<FeatureModelRole, ModelRole> = {
 };
 
 export function featureRoles(feature: ModelFeature): FeatureModelRole[] {
-  return (Object.keys(FEATURE_MODELS[feature]) as FeatureModelRole[]).filter((role) => FEATURE_MODELS[feature][role]);
+  return [...(FEATURE_MODELS.get(feature)?.keys() ?? [])];
 }
 
 export async function featureModel(feature: ModelFeature, role: FeatureModelRole): Promise<string> {
-  const read = FEATURE_MODELS[feature][role];
-  return read ? modelAlias(await read()) : "";
+  const read = FEATURE_MODELS.get(feature)?.get(role);
+  return typeof read === "function" ? modelAlias(await read()) : "";
 }

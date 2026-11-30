@@ -8,7 +8,11 @@ import { pathToFileURL } from "node:url";
 const DATABASE_CONNECT_ATTEMPTS = 10;
 const DATABASE_CONNECT_DELAY_MS = 3_000;
 const RETRYABLE = /\bP(?:1001|1002|1017)\b/;
-const CONCURRENT_SCHEMA_CREATION = /\bP2002\b[^\n]*`nspname`/;
+const CONCURRENT_SCHEMA_CREATION = [/\bP2002\b[^\n]*`nspname`/, /Schema engine error:\s*ERROR: schema "[^"\n]+" already exists/];
+
+function concurrentSchemaCreation(output) {
+  return !/\bP3018\b/.test(output) && CONCURRENT_SCHEMA_CREATION.some((pattern) => pattern.test(output));
+}
 
 export function migrationFailureHelp(output) {
   if (/\bP3005\b/.test(output)) {
@@ -64,7 +68,7 @@ export async function migrateDatabase({
       await wait(delayMs);
       continue;
     }
-    if (CONCURRENT_SCHEMA_CREATION.test(result.output) && attempt < attempts) {
+    if (concurrentSchemaCreation(result.output) && attempt < attempts) {
       write(`[migrate] another start created the database schema at the same time, retrying (${attempt}/${attempts})`);
       await wait(delayMs);
       continue;

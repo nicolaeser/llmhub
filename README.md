@@ -15,6 +15,7 @@ LLM Hub runs as one Docker image with PostgreSQL. Redis and S3-compatible storag
 - [Features](#features)
 - [Configuration](#configuration)
 - [Subscription sign-ins](#subscription-sign-ins)
+- [LLM Hub Connect](#llm-hub-connect)
 - [Session affinity](#session-affinity)
 - [Backup and restore](#backup-and-restore)
 - [Upgrading](#upgrading)
@@ -148,6 +149,7 @@ The **Developer** page in the console has step-by-step guides for Claude Code, C
 - **Providers.** OpenAI, Anthropic, OpenRouter (global and EU), xAI, the Kimi API Platform (global and China), the Meta Model API, the Google Gemini API, Google Vertex AI, and any OpenAI-compatible endpoint. Vertex AI works with a service account key (with project and location) or an express mode API key, and serves Gemini, Claude, Imagen, and partner models.
 - **Routing.** A model group maps one name (alias) to several deployments. It picks one by least in-flight requests, weighted random, lowest cost, priority, round robin, or remaining quota. Fallbacks and cooldowns handle failing providers, and a health view shows their state. Optional [session affinity](#session-affinity) keeps each conversation on one replica of a self-hosted model, so its prompt cache is reused. A model catalog finds new provider models every two hours and keeps aliases up to date.
 - **Subscription accounts.** You can also connect ChatGPT, Claude, SuperGrok, Google Antigravity, Kimi Code (kimi.com or kimi.ai), Meta Muse Code, and Devin plans. See [Subscription sign-ins](#subscription-sign-ins).
+- **LLM Hub Connect.** Share subscription accounts with another LLM Hub, for example a friend's, without handing over the sign-in. Each side keeps its own limits view and statistics. See [LLM Hub Connect](#llm-hub-connect).
 - **Companies and budgets.** Companies, departments, projects, and people form the structure. An API key belongs to a project, a person, or a console user. Every level can have a spending limit with a reset period and temporary boosts. A lower level can never have a higher limit than the level above it.
 - **Key limits.** Keys support requests and tokens per minute (RPM, TPM), a cost limit per request, model allowlists, reusable model templates (providers, regions, zero data retention, no training, maximum retention), client IP allowlists, endpoint restrictions, access time windows, expiry, and rotation.
 - **Safety and privacy.** PII detection (personal data) can mask, block, or restore values. It finds them with fixed patterns, with a [redaction model](#pii-redaction-model), or with both. Guardrail rules check input and output, and policies can differ per company, project, or key.
@@ -324,6 +326,31 @@ Subscription accounts (Claude, ChatGPT/Codex, Kimi, SuperGrok, Antigravity, and 
 
 > [!WARNING]
 > `docker compose down -v` deletes the journal together with the volume. Leave out `-v`.
+
+## LLM Hub Connect
+
+LLM Hub Connect links two LLM Hub instances so that one can use subscription accounts of the other. You can let a friend's hub use your Claude or ChatGPT plan without giving them the sign-in. Their requests run through your hub, and only your hub talks to the provider.
+
+**Share accounts.** Open Providers, then the Connect tab, choose Share accounts, pick the accounts, and send the invite to the other person. Creating an invite asks for a code from your authenticator app. The invite is shown once and works once. It holds the address of your hub (`NEXT_PUBLIC_APP_URL`) and a token, and LLM Hub keeps only a fingerprint of the token. The first hub that uses it receives its own secret in exchange, and from then on the invite itself opens nothing. If another hub tries the same invite later, it is turned away, and the share shows which hub tried and when.
+
+**Use an invite.** The other person opens the Connect tab in their own hub, chooses Use an invite, and pastes it. The shared accounts then appear among their subscription accounts, and the models are routed right away. Their hub reaches yours at `/api/connect/v1`, over HTTPS. For a hub in a VPN or home network, turn on the private network switch when pasting the invite.
+
+**What each side sees.**
+
+- The connected hub sees every shared account on its own: plan, usage limits with their reset times, status, and its own requests, tokens, and cost. The account name is masked. Routing treats shared accounts like its own, so a session stays on one account and a request moves to the next account at a limit.
+- The sharing hub counts each connected hub separately: requests, tokens, and cost per account, in the Connect tab, in Usage, and in the logs. Each share has its own API key entry named `LLM Hub Connect: <name>`, where you set a budget, rate limits, allowed models, or an expiry. Prompts and answers of a connected hub are not stored there unless you turn content logging on for that key.
+
+**Limits you set.**
+
+- A reserve keeps part of every usage limit for yourself. With 30 % reserved, the other hub is refused once an account reaches 70 % of a limit, until that limit resets.
+- A connected hub reaches only the accounts you shared and the models they already serve on your hub. It never reaches your API keys or other accounts.
+- You can pause or end a share at any time. A new invite replaces the old one at once and cuts off the hub that used the old one until it uses the new invite.
+
+**Timing.** The connected hub checks the sharing hub about once a minute. A pause, a changed limit, or an account that was added or removed arrives within that minute. A changed model list is applied at most every ten minutes per account. While the sharing hub cannot be reached, its accounts are skipped and requests move to your other accounts; when all accounts of a model are paused or no longer shared, the request fails with a message that says so.
+
+**Trust.** Use invites only from hubs you trust, as you would choose a provider. The sharing hub handles your prompts and answers and reports the limits and the model list of its accounts. The connected hub never receives the sign-in, and the sharing hub does not store prompts and answers of a connected hub unless its owner turns content logging on for that share's key.
+
+On the connected hub a shared account can be renamed, paused, and limited to companies, departments, or keys like any other account. It cannot be signed in, relinked, or deleted there; remove the link in the Connect tab instead.
 
 ## Session affinity
 

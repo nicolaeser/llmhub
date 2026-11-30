@@ -190,3 +190,20 @@ test("playground setup links point only at pages the caller can open", async () 
   const company = await runAsPrincipal(principal(["playground:use"], { orgId: COMPANY_ID }), () => loadAliases());
   assert.deepEqual(company, { models: [], providers: 0, setupLinks: { provider: false, model: false } });
 });
+
+test("the audit trail leaves out provider and subscription entries without provider access", async () => {
+  const { loadLogs } = await import("@/lib/gateway/request-logs/explorer");
+  const auditor: Permission[] = ["spend:read", "spend:read-all"];
+
+  recordedPrisma.reset();
+  const limited = await runAsPrincipal(principal(auditor), () => loadLogs());
+  assert.equal(limited.canAudit, true);
+  assert.deepEqual(whereOf("gatewayAuditLog"), {
+    objectType: { notIn: ["provider", "account_routing", "provider_sub_add", "connect_share", "connect_link"] },
+  });
+  assert.deepEqual(whereOf("gatewayAuditLog", "count"), whereOf("gatewayAuditLog"));
+
+  recordedPrisma.reset();
+  await runAsPrincipal(principal([...auditor, "providers:read"]), () => loadLogs());
+  assert.deepEqual(whereOf("gatewayAuditLog"), {});
+});

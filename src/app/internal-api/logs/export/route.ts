@@ -145,7 +145,7 @@ export async function GET(req: NextRequest) {
       return problemResponse(req, "FORBIDDEN");
     }
     const data = await prisma.gatewayAuditLog.findMany({
-      where: auditLogWhere(filters),
+      where: auditLogWhere(filters, hasPerm(session.permissions, PERMISSIONS.PROVIDERS_READ)),
       orderBy: { createdAt: "desc" },
       take: ROW_LIMIT,
     });

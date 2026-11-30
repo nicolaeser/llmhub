@@ -1,0 +1,162 @@
+import type { z } from "zod";
+import type {
+  connectJoinSchema,
+  connectShareCreateSchema,
+  connectShareUpdateSchema,
+  connectStateSchema,
+} from "@/schemas/connect";
+import type { DiscoveredModel, SignInKind, SubscriptionLimits } from "@/types/providers";
+
+export type ConnectAccountStatus = "active" | "paused" | "expired";
+
+export type ConnectLinkStatus = "active" | "error" | "revoked";
+
+export type ConnectInvite = { url: string; token: string };
+
+export type ConnectWireState = z.infer<typeof connectStateSchema>;
+
+export type ConnectStateAccount = {
+  id: string;
+  kind: SignInKind;
+  account: string;
+  plan: string;
+  status: ConnectAccountStatus;
+  limits: SubscriptionLimits | null;
+  models: DiscoveredModel[];
+};
+
+export type ConnectState = {
+  protocol: number;
+  hub: { name: string; version: string };
+  share: { id: string; enabled: boolean; usageCeiling: number };
+  accounts: ConnectStateAccount[];
+  at: string;
+};
+
+export type ConnectShareAuth = {
+  id: string;
+  label: string;
+  keyId: string;
+  enabled: boolean;
+  usageCeiling: number;
+  accountIds: string[];
+  confirmed: boolean;
+};
+
+export type ConnectFetchFailure =
+  | "CONNECT_URL_BLOCKED"
+  | "CONNECT_REJECTED"
+  | "CONNECT_UNREACHABLE"
+  | "CONNECT_INCOMPATIBLE"
+  | "CONNECT_INVITE_USED";
+
+export type ConnectClaim = { ok: true; secret: string } | { ok: false; failure: ConnectFetchFailure };
+
+export type ConnectStateRead = { ok: true; state: ConnectState } | { ok: false; failure: ConnectFetchFailure };
+
+export type ConnectScope = { shareId: string; accountId: string; usageCeiling: number; model?: string };
+
+export type ConnectUsage = { requests: number; tokens: number; cost: number };
+
+export type ConnectShareAccountView = {
+  providerId: string;
+  kind: SignInKind;
+  name: string;
+  account: string;
+  plan: string;
+  status: ConnectAccountStatus;
+  usage: ConnectUsage;
+};
+
+export type ConnectShareView = {
+  id: string;
+  label: string;
+  enabled: boolean;
+  usageCeiling: number;
+  keyId: string;
+  peerName: string;
+  peerVersion: string;
+  lastSeenAt: string | null;
+  claimed: boolean;
+  refusedAt: string | null;
+  refusedPeer: string;
+  createdAt: string;
+  createdBy: string;
+  accounts: ConnectShareAccountView[];
+  usage: ConnectUsage;
+};
+
+export type ConnectShareCreated = { share: ConnectShareView; invite: string };
+
+export type ShareableAccount = {
+  providerId: string;
+  kind: SignInKind;
+  name: string;
+  account: string;
+  plan: string;
+  status: ConnectAccountStatus;
+};
+
+export type ConnectLinkAccountView = {
+  providerId: string;
+  remoteId: string;
+  kind: SignInKind;
+  account: string;
+  plan: string;
+  status: ConnectAccountStatus;
+  enabled: boolean;
+  usage: ConnectUsage;
+};
+
+export type ConnectLinkView = {
+  id: string;
+  label: string;
+  host: string;
+  internal: boolean;
+  status: ConnectLinkStatus;
+  error: string;
+  hostName: string;
+  hostVersion: string;
+  usageCeiling: number;
+  paused: boolean;
+  syncedAt: string | null;
+  checkedAt: string | null;
+  createdAt: string;
+  accounts: ConnectLinkAccountView[];
+  usage: ConnectUsage;
+};
+
+export type ConnectPage = {
+  shares: ConnectShareView[];
+  links: ConnectLinkView[];
+  shareable: ShareableAccount[];
+  usageDays: number;
+  appUrl: string;
+  canManage: boolean;
+};
+
+export type ConnectSyncResult = {
+  status: ConnectLinkStatus;
+  failure: ConnectFetchFailure | null;
+  added: number;
+  removed: number;
+  changed: number;
+};
+
+export type ConnectSyncOutcome = { link: ConnectLinkView; result: ConnectSyncResult | null };
+
+export type ConnectShareCreateInput = z.infer<typeof connectShareCreateSchema>;
+
+export type ConnectShareUpdateInput = z.infer<typeof connectShareUpdateSchema>;
+
+export type ConnectJoinInput = z.infer<typeof connectJoinSchema>;
+
+export type ConnectRoute = { baseUrl: string; token: string; remoteId: string; hub: string };
+
+export type ConnectAccountRef = { linkId: string; remoteId: string; status: string };
+
+export type ConnectSyncPlan = {
+  create: ConnectStateAccount[];
+  update: { providerId: string; account: ConnectStateAccount }[];
+  remove: string[];
+};

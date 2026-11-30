@@ -2,7 +2,9 @@
 
 import { useId, type ReactNode } from "react";
 import { Button, Form, Modal, Spinner, type useOverlayState } from "@heroui/react";
+import type { LucideIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
+import IconTile from "@/components/console/icon-tile";
 
 export const FORM_DIALOG_WIDTHS = {
   sm: "max-w-md",
@@ -18,6 +20,7 @@ export default function FormDialog({
   state,
   title,
   description,
+  icon,
   size = "md",
   submitLabel,
   submitIcon,
@@ -30,6 +33,7 @@ export default function FormDialog({
   state: ReturnType<typeof useOverlayState>;
   title: ReactNode;
   description?: ReactNode;
+  icon?: LucideIcon;
   size?: FormDialogSize;
   submitLabel: ReactNode;
   submitIcon?: ReactNode;
@@ -48,10 +52,20 @@ export default function FormDialog({
         <Modal.Dialog className={FORM_DIALOG_WIDTHS[size]}>
           {({ close }) => (
             <>
-              <Modal.Header>
-                <Modal.Heading>{title}</Modal.Heading>
-                {description ? <p className="text-sm text-muted">{description}</p> : null}
-              </Modal.Header>
+              {icon ? (
+                <Modal.Header className="flex-row items-start gap-3">
+                  <IconTile icon={icon} />
+                  <div className="min-w-0 flex-1">
+                    <Modal.Heading>{title}</Modal.Heading>
+                    {description ? <p className="text-sm text-muted">{description}</p> : null}
+                  </div>
+                </Modal.Header>
+              ) : (
+                <Modal.Header>
+                  <Modal.Heading>{title}</Modal.Heading>
+                  {description ? <p className="text-sm text-muted">{description}</p> : null}
+                </Modal.Header>
+              )}
               <Modal.Body>
                 <Form
                   id={formId}

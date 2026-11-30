@@ -2,6 +2,7 @@
 
 import { Button, Chip, Modal, Separator, Skeleton, Spinner, type useOverlayState } from "@heroui/react";
 import {
+  Cable,
   CircleCheck,
   CirclePause,
   CloudOff,
@@ -35,6 +36,7 @@ const STATE_ICON: Record<AccountState, LucideIcon> = {
   connected: CircleCheck,
   limited: Gauge,
   expired: KeyRound,
+  withheld: CloudOff,
   unavailable: CloudOff,
   checking: LoaderCircle,
   paused: CirclePause,
@@ -45,6 +47,7 @@ const STATE_TONE: Record<AccountState, Tone> = {
   connected: "success",
   limited: "warning",
   expired: "danger",
+  withheld: "warning",
   unavailable: "warning",
   checking: "neutral",
   paused: "neutral",
@@ -119,6 +122,12 @@ export default function AccountDetailsDialog({
                           {t("manageOff")}
                         </Chip>
                       ) : null}
+                      {account.connect ? (
+                        <Chip size="sm" variant="soft" color="accent" className="whitespace-nowrap">
+                          <Cable size={12} aria-hidden />
+                          {t("connectVia", { label: account.connect.label })}
+                        </Chip>
+                      ) : null}
                     </div>
                   </div>
                 </Modal.Header>
@@ -134,6 +143,11 @@ export default function AccountDetailsDialog({
                     </p>
                   ) : null}
                   {account.needsSignIn ? <p className="text-sm text-danger">{t("expiredHint")}</p> : null}
+                  {account.connect ? (
+                    <p className={account.state === "withheld" ? "text-sm text-warning" : "text-sm text-muted"}>
+                      {t("connectHint", { status: account.connect.status })}
+                    </p>
+                  ) : null}
                   {account.state === "paused" ? <p className="text-sm text-muted">{t("pausedHint")}</p> : null}
                   {account.failure ? (
                     <div className="space-y-1">

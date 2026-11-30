@@ -204,6 +204,8 @@ test("every error code the HTTP surfaces can emit is in the problem catalog", ()
       "models/groups.ts",
       "models/templates.ts",
       "providers/connections.ts",
+      "connect/shares.ts",
+      "connect/links.ts",
       "tenancy/structure.ts",
       "tenancy/budgets.ts",
       "tenancy/guards.ts",

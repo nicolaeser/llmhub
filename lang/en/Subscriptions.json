@@ -88,8 +88,10 @@
     "keyUsageHint": "Which API keys used this account's limits in the current windows. Use outside LLM Hub cannot be told apart and counts toward the keys that used it here."
   },
   "stateCount": "{state, select, available {{count, plural, other {# available}}} limited {{count, plural, other {# at a limit}}} expired {{count, plural, one {# sign-in expired} other {# sign-ins expired}}} paused {{count, plural, other {# paused}}} other {{count, plural, other {#}}}}",
-  "status": "{status, select, paused {Paused} available {Available} limited {Limit reached} expired {Sign-in expired} unavailable {Limits unavailable} checking {Checking} other {Connected}}",
+  "status": "{status, select, paused {Paused} available {Available} limited {Limit reached} expired {Sign-in expired} withheld {Not available} unavailable {Limits unavailable} checking {Checking} other {Connected}}",
   "sharedVia": "{named, select, true {Via link: {label}} other {Via link}}",
+  "connectVia": "Via {label}",
+  "connectHint": "{status, select, paused {The hub that shares this account has paused it.} expired {The hub that shares this account must sign in again or no longer shares it.} other {This account belongs to another hub. Requests run through it, and its owner manages the sign-in.}}",
   "manageOff": "No manage link",
   "noAccount": "No account name",
   "neverUsed": "Never",

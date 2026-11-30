@@ -441,6 +441,7 @@ test("sign-in providers cannot become internal and the flag reaches the manageme
     concurrency: { limit: null, adaptive: false, defaultLimit: 64 },
     assignments: [],
     signIn: null,
+    connect: null,
     sharedVia: null,
     manageActive: false,
     lastUsedAt: null,

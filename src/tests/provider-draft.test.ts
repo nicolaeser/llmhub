@@ -40,6 +40,7 @@ function row(overrides: Partial<ProviderView>): ProviderView {
     concurrency: { limit: null, adaptive: false, defaultLimit: 8 },
     assignments: [],
     signIn: null,
+    connect: null,
     sharedVia: null,
     manageActive: false,
     lastUsedAt: null,

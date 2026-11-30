@@ -1,6 +1,7 @@
 import "server-only";
 import prisma from "@/lib/db/prisma";
 import { digest } from "@/lib/crypto";
+import { isConnectToken } from "@/lib/connect/protocol";
 import { toKeyView } from "@/lib/keys/view";
 import { effectivePermissions, hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
 import { isTryBearer, verifyTryBearer } from "@/lib/gateway/access/try-bearer";
@@ -12,6 +13,7 @@ import { placePause, resolveKeyTenancy } from "@/lib/gateway/access/key-tenancy"
 import { longestPause } from "@/lib/keys/pause";
 import type { Principal } from "@/types/gateway";
 import type { VirtualKeyView } from "@/types/keys";
+import type { PublicPool } from "@/types/routing";
 
 export function sessionPrincipal(user: { id: string; orgId: string | null }): Principal {
   return {
@@ -29,11 +31,11 @@ const keyInclude = {
   templates: { select: { templateId: true, template: { select: templateRuleSelect } } },
 } as const;
 
-async function principalFromKey(
-  row: Omit<Parameters<typeof toKeyView>[0], "templates"> & {
-    templates: { templateId: string; template: Parameters<typeof templateRulesOf>[0] }[];
-  },
-): Promise<Principal | null> {
+type KeyRow = Omit<Parameters<typeof toKeyView>[0], "templates"> & {
+  templates: { templateId: string; template: Parameters<typeof templateRulesOf>[0] }[];
+};
+
+async function principalFromKey(row: KeyRow): Promise<Principal | null> {
   const now = new Date();
   const { tenancy, active, pause } = await resolveKeyTenancy(row, now);
   if (!active) return null;
@@ -55,6 +57,26 @@ async function principalFromKey(
   };
 }
 
+export async function shareKeyPrincipal(keyId: string): Promise<Principal | null> {
+  const row: KeyRow | null = await prisma.virtualKey.findUnique({ where: { id: keyId }, include: keyInclude });
+  if (!row || row.blocked || (row.expiresAt && row.expiresAt < new Date())) return null;
+  if (row.userId || row.projectId || row.memberId) return null;
+  const key: VirtualKeyView = toKeyView(row);
+  const templates = row.templates.map((link) => templateRulesOf(link.template));
+  const access = await modelAccess(key.models, templates);
+  return {
+    actor: row.prefix,
+    key,
+    teamId: "",
+    orgId: "",
+    userId: "",
+    memberId: "",
+    models: access.models,
+    routeLimits: access.limits,
+    dataRules: templates.some((rules) => dataRuleOf(rules) !== null),
+  };
+}
+
 export async function keyPrincipal(keyId: string): Promise<Principal | null> {
   const row = await prisma.virtualKey.findUnique({
     where: { id: keyId },
@@ -64,10 +86,13 @@ export async function keyPrincipal(keyId: string): Promise<Principal | null> {
   return principalFromKey(row);
 }
 
-export async function authenticateBearer(token: string): Promise<Principal> {
+export async function authenticateBearer(token: string, pool: PublicPool = "api"): Promise<Principal> {
   if (!token) throw new GateError(401, "invalid_api_key", "missing bearer token");
   if (isManagementKey(token)) {
     throw new GateError(401, "invalid_api_key", "management keys only work on /api");
+  }
+  if (isConnectToken(token)) {
+    throw new GateError(401, "invalid_api_key", "connect tokens only work between LLM Hub instances");
   }
 
   if (isTryBearer(token)) {
@@ -87,6 +112,9 @@ export async function authenticateBearer(token: string): Promise<Principal> {
     });
     if (!hasPerm(permissions, PERMISSIONS.PLAYGROUND_USE)) {
       throw new GateError(403, "permission_denied", "playground access is not allowed for this user");
+    }
+    if (pool === "subscription" && !hasPerm(permissions, PERMISSIONS.PROVIDERS_READ)) {
+      throw new GateError(403, "permission_denied", "subscription accounts need an API key for this user");
     }
     return sessionPrincipal(user);
   }

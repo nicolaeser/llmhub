@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import {
+  Alert,
   Description,
   Disclosure,
   Input,
@@ -78,8 +79,21 @@ function patcher(onChange: FieldsProps["onChange"]) {
 
 export function ConnectionFields({ spec, editing, draft, isDisabled, onChange, bare }: FieldsProps) {
   const t = useTranslations("Providers");
+  const tSubscriptions = useTranslations("Subscriptions");
   const set = patcher(onChange);
   const signInKind = isSignInKind(spec.kind) ? spec.kind : null;
+
+  if (editing?.connect) {
+    return (
+      <Alert>
+        <Alert.Indicator />
+        <Alert.Content className="min-w-0">
+          <Alert.Title>{tSubscriptions("connectVia", { label: editing.connect.label })}</Alert.Title>
+          <Alert.Description>{tSubscriptions("connectHint", { status: editing.connect.status })}</Alert.Description>
+        </Alert.Content>
+      </Alert>
+    );
+  }
 
   if (signInKind) {
     return (

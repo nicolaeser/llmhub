@@ -197,6 +197,7 @@ model VirtualKey {
   accounts      ProviderAssignment[]
   subAddTargets SubAddTarget[]
   mcp           McpAssignment[]
+  connectShare  ConnectShare?
 
   @@index([teamId])
   @@index([userId])
@@ -276,6 +277,8 @@ model ProviderConnection {
   limitSnapshot  ProviderLimitSnapshot?
   assignments    ProviderAssignment[]
   subAdd         SubAddAccount?
+  connect        ConnectAccount?
+  connectShares  ConnectShareAccount[]
 }
 
 model ProviderAssignment {
@@ -417,6 +420,81 @@ model SubAddAccount {
 
   @@index([linkId])
   @@index([manageHash])
+}
+
+model ConnectShare {
+  id           String     @id @default(cuid())
+  label        String
+  tokenHash    String     @unique
+  secretHash   String?    @unique
+  claimedAt    DateTime?
+  confirmedAt  DateTime?
+  refusedAt    DateTime?
+  refusedPeer  String     @default("")
+  keyId        String     @unique
+  key          VirtualKey @relation(fields: [keyId], references: [id], onDelete: Cascade)
+  enabled      Boolean    @default(true)
+  usageCeiling Int        @default(100)
+  peerName     String     @default("")
+  peerVersion  String     @default("")
+  lastSeenAt   DateTime?
+  createdById  String     @default("")
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  accounts ConnectShareAccount[]
+
+  @@index([createdAt])
+}
+
+model ConnectShareAccount {
+  shareId    String
+  share      ConnectShare       @relation(fields: [shareId], references: [id], onDelete: Cascade)
+  providerId String
+  provider   ProviderConnection @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  createdAt  DateTime           @default(now())
+
+  @@id([shareId, providerId])
+  @@index([providerId])
+}
+
+model ConnectLink {
+  id           String    @id @default(cuid())
+  label        String
+  baseUrl      String
+  token        String
+  inviteHash   String    @default("")
+  internal     Boolean   @default(false)
+  status       String    @default("active")
+  error        String    @default("")
+  hostName     String    @default("")
+  hostVersion  String    @default("")
+  hostPaused   Boolean   @default(false)
+  usageCeiling Int       @default(100)
+  syncedAt     DateTime?
+  checkedAt    DateTime?
+  createdById  String    @default("")
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  accounts ConnectAccount[]
+
+  @@index([createdAt])
+}
+
+model ConnectAccount {
+  providerId String             @id
+  provider   ProviderConnection @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  linkId     String
+  link       ConnectLink        @relation(fields: [linkId], references: [id], onDelete: Cascade)
+  remoteId   String
+  account    String             @default("")
+  plan       String             @default("")
+  status     String             @default("active")
+  createdAt  DateTime           @default(now())
+  updatedAt  DateTime           @updatedAt
+
+  @@unique([linkId, remoteId])
 }
 
 model ModelGroup {

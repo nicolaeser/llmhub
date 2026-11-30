@@ -2,11 +2,11 @@
 
 Load when work crosses the console, `/api/v1` gateway, auth, or process boot.
 
-LLM Hub is a Next.js 16 App Router app: OpenAI- and Anthropic-compatible `/api/v1` API, management `/api/mgmt`, session-cookie admin console, SCIM, and OIDC SSO.
+LLM Hub is a Next.js 16 App Router app: OpenAI- and Anthropic-compatible `/api/v1` API, management `/api/mgmt`, hub-to-hub `/api/connect/v1`, session-cookie admin console, SCIM, and OIDC SSO.
 
 ## Processes
 
-- Web (`next start` / `next dev`) serves HTML, server actions, `/api/v1`, `/api/mgmt`, `/internal-api`, `/sso`, `/scim`.
+- Web (`next start` / `next dev`) serves HTML, server actions, `/api/v1`, `/api/subscription/v1`, `/api/connect/v1`, `/api/mgmt`, `/internal-api`, `/sso`, `/scim`.
 - Postgres is the durable store (Prisma 7 + `@prisma/adapter-pg`).
 - Optional RustFS/S3 holds files, batches, videos, and log archives.
 - `src/instrumentation.ts` starts an in-process worker (`src/worker/`) after catalog boot: a maintenance sweep every minute (it also revalidates SSO sessions with the identity provider, see `sso_revalidation`), the cached model catalog refresh every two hours, alert webhook delivery, and the compliance archive every five minutes. Optional Redis (`REDIS_URL`) runs it on the BullMQ `maintenance`, `models`, `webhooks`, and `archive` queues (`QUEUE_NAMES`, `src/lib/jobs/queues.ts`) and shares RPM/TPM; without it the same jobs use process timers and inline delivery. Redis is never awaited at bind time. No separate worker process.
@@ -19,6 +19,7 @@ LLM Hub is a Next.js 16 App Router app: OpenAI- and Anthropic-compatible `/api/v
 - `src/app/account/` — login, register, password reset. Public except when a session already exists.
 - `src/app/internal-api/` — health, ready, version, the console live stream (`live`), the signed updater bridge (`updater`), account HTTP, playground chat, API reference try-out, log/usage export, the MCP Anything draft upload, first-admin setup.
 - `src/app/api/v1/` — OpenAI-compatible gateway. Virtual keys only (plus console try-tokens). `src/app/api/subscription/v1/` serves the same API from signed-in subscription accounts.
+- `src/app/api/connect/v1/` — LLM Hub Connect. Connect tokens of other hubs only; see [hub-connect.md](hub-connect.md).
 - `src/app/api/mgmt/` — management API over the console actions. Management keys only.
 - `src/app/sso/` and `src/app/scim/` — enterprise login and provisioning.
 
@@ -37,6 +38,7 @@ LLM Hub is a Next.js 16 App Router app: OpenAI- and Anthropic-compatible `/api/v
 - Request label: an allowlisted `key:value` pair a client attaches to a request for chargeback (`RequestLog.labels`, rolled up in `UsageLabelDaily`); the platform and each company keep their own key allowlist. The older single `tag` stays alongside.
 - Agent session: the request log rows of one Claude Code, Codex, or other agent run, grouped by the client's session id, with totals for cost, tokens, requests, account switches, and errors, listed on the Logs page's Sessions tab and opened as a chat or request timeline on `/logs/session`.
 - New-model mode (`ProviderConnection.newModels`): per provider, whether first-seen models follow the catalog's default rules (`auto`), are routed at once (`active`), or start disabled (`disabled`).
+- LLM Hub Connect: sharing subscription accounts with another hub. The sharing hub keeps a share (`ConnectShare`, one invite, its accounts, a reserve, and an ownerless metering key); the connected hub keeps a link (`ConnectLink`) and one mirrored account per shared account (`ProviderConnection` with `ConnectAccount`, no sign-in of its own). See [hub-connect.md](hub-connect.md).
 - Management key (`ManagementKey`): hashed personal credential for `/api/mgmt`, scoped to a subset of the owner's permissions.
 - SCIM token: hashed in `Setting` `scim_token_hash`; created in Settings → Sign-in.
 - Enterprise: JSON settings in `Setting` `enterprise` (registration, OIDC, S3, global PII policy, cache TTL, retention, alert webhooks, budget alert thresholds, log archive, compliance archive, request-content logging, automatic updates). Webhook secrets and the compliance archive password are sealed and never sent to the client.

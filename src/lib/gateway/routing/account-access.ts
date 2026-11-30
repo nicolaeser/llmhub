@@ -34,6 +34,7 @@ export function accessOf(principal: Principal | undefined): AccountAccess | null
     memberId: principal.memberId,
     keyId: key.token_id,
     accountIds: key.account_ids,
+    ...(principal.connect ? { sharedAccountId: principal.connect.accountId } : {}),
   };
 }
 
@@ -50,6 +51,9 @@ export function accountAllowed(
   provider: { id: string; kind: string; restricted: boolean; assignments: AssignmentRow[] } | null | undefined,
   access: AccountAccess | null,
 ): boolean {
+  if (access?.sharedAccountId) {
+    return Boolean(provider && provider.id === access.sharedAccountId && isSignInKind(provider.kind));
+  }
   if (!provider) return true;
   if (outsideKeyAccounts(provider, access)) return false;
   if (!provider.restricted) return true;

@@ -13,6 +13,7 @@ import { pruneSubAddLinks } from "@/lib/providers/sub-add-prune";
 import { runAutoResets } from "@/lib/gateway/upstreams/reset-redeem";
 import { refreshDueLimits } from "@/lib/providers/limit-refresh";
 import { runWindowKickoffs } from "@/lib/providers/window-kickoff";
+import { syncDueConnectLinks } from "@/lib/connect/link-sync";
 import { crossedThresholds, forecastBudget } from "@/lib/usage/forecast";
 import { purgeStoredObjects } from "@/lib/gateway/storage/objects";
 import { purgeIdempotencyKeys } from "@/lib/gateway/storage/idempotency";
@@ -127,6 +128,7 @@ export async function runMaintenanceSweep(
     limits: 0,
     resets: 0,
     kickoffs: 0,
+    connectLinks: 0,
   };
 
   const enterprise = await sweepSettings();
@@ -169,6 +171,7 @@ export async function runMaintenanceSweep(
   result.limits = await runSweepJob("subscription_limits", () => refreshDueLimits(now.getTime() + Date.now() - startedAt));
   result.resets = await runSweepJob("auto_resets", () => runAutoResets(now.getTime()));
   result.kickoffs = await runSweepJob("window_kickoffs", () => runWindowKickoffs(now.getTime()));
+  result.connectLinks = await runSweepJob("connect_links", () => syncDueConnectLinks(now.getTime()));
   return result;
 }
 

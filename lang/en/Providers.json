@@ -2,7 +2,7 @@
   "title": "Providers",
   "subtitle": "Where requests go: services you call with an API key, and subscription accounts such as ChatGPT or Claude that people sign in to.",
   "tabsLabel": "Provider views",
-  "tabs": "{tab, select, api {API providers} subscriptions {Subscription accounts} health {Health} other {{tab}}}",
+  "tabs": "{tab, select, api {API providers} subscriptions {Subscription accounts} connect {Connect} health {Health} other {{tab}}}",
   "columns": {
     "provider": "Provider",
     "credential": "Credential",

@@ -233,18 +233,32 @@ function alertMessage(name: string, diff: DiscoveredDiff, groups: string[]): str
   return parts.join("; ");
 }
 
+async function sharedThroughConnect(row: ProviderSyncRecord): Promise<boolean> {
+  if (!isSignInKind(row.kind)) return false;
+  return (await prisma.connectAccount.findUnique({ where: { providerId: row.id }, select: { providerId: true } })) !== null;
+}
+
 export async function refreshProviderModels(
   row: ProviderSyncRecord,
   actor: string,
 ): Promise<{ provider: ProviderSyncRecord; diff: DiscoveredDiff }> {
+  if (await sharedThroughConnect(row)) return { provider: row, diff: UNCHANGED };
   const auth = await providerAuth(row).catch((error: unknown) => {
     if (!(error instanceof GateError)) throw error;
     if (isSignInKind(row.kind)) throw new Error("SIGN_IN_EXPIRED", { cause: error });
     throw new Error(error.code === "no_provider_key" ? "UPSTREAM_AUTH" : "UPSTREAM_FAILED", { cause: error });
   });
-  const models = await fetchConnectionModels(row, auth);
+  return storeProviderModels(row, await fetchConnectionModels(row, auth), actor);
+}
+
+export async function storeProviderModels(
+  row: ProviderSyncRecord,
+  models: DiscoveredModel[],
+  actor: string,
+  options: { allowEmpty?: boolean } = {},
+): Promise<{ provider: ProviderSyncRecord; diff: DiscoveredDiff }> {
   const before = discoveredOf(row.discovered);
-  if (models.length === 0 && before.length > 0) throw new Error("UPSTREAM_EMPTY");
+  if (models.length === 0 && before.length > 0 && !options.allowEmpty) throw new Error("UPSTREAM_EMPTY");
   const diff = diffDiscovered(before, models);
   if (!diff.changed) return { provider: row, diff };
 

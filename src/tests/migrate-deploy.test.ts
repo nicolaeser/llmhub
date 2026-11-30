@@ -52,6 +52,24 @@ test("startup retries a schema creation race with another start but no other uni
   assert.equal(calls, 2);
   assert.deepEqual(delays, [3]);
   calls = 0;
+  await migrateDatabase({ env, write: () => {}, delayMs: 3, wait: async () => {},
+    run: async () => ({
+      code: ++calls < 2 ? 1 : 0,
+      signal: null,
+      output: 'Datasource "db": PostgreSQL database "llmhub", schema "hub" at "localhost:5432"\n\nError: Schema engine error:\nERROR: schema "hub" already exists\n',
+    }),
+  });
+  assert.equal(calls, 2);
+  calls = 0;
+  await assert.rejects(migrateDatabase({ env, write: () => {},
+    wait: async () => { assert.fail("a migration that fails on an existing schema must not retry"); },
+    run: async () => {
+      calls += 1;
+      return { code: 1, signal: null, output: 'Error: P3018\n\nA migration failed to apply.\n\nDatabase error:\nError: Schema engine error:\nERROR: schema "hub" already exists\n' };
+    },
+  }), /A migration failed/);
+  assert.equal(calls, 1);
+  calls = 0;
   await assert.rejects(migrateDatabase({ env, write: () => {},
     wait: async () => { assert.fail("other unique violations must not retry"); },
     run: async () => { calls += 1; return { code: 1, signal: null, output: "Error: P2002: Unique constraint failed on the fields: (`email`)\n" }; },

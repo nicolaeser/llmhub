@@ -89,6 +89,11 @@ const LIMIT_ACCOUNT_KINDS = PROVIDER_CATALOG.filter((spec) => reportsLimits(spec
 
 const ACTIVE_ACCOUNT = { kind: { in: LIMIT_ACCOUNT_KINDS }, login: { is: { status: "active" } } };
 
+const LISTED_ACCOUNT = {
+  kind: { in: LIMIT_ACCOUNT_KINDS },
+  OR: [{ login: { is: { status: "active" } } }, { connect: { is: { status: "active" } } }],
+};
+
 const hydratedAt = new Map<string, number>();
 const hydrating = new Map<string, Promise<void>>();
 const nudgedAt = new Map<string, number>();
@@ -621,7 +626,7 @@ export async function readLimitSnapshots(providerIds?: string[], now = Date.now(
   const rows = await prisma.providerLimitSnapshot.findMany({
     where: {
       checkedAt: { not: null },
-      provider: ACTIVE_ACCOUNT,
+      provider: LISTED_ACCOUNT,
       ...(providerIds ? { providerId: { in: providerIds } } : {}),
     },
     include: { provider: { select: { kind: true } } },
@@ -649,7 +654,7 @@ export async function readLimitSnapshot(providerId: string, now = Date.now()): P
 
 export async function limitVersions(): Promise<Map<string, number>> {
   const rows = await prisma.providerLimitSnapshot.findMany({
-    where: { checkedAt: { not: null }, provider: ACTIVE_ACCOUNT },
+    where: { checkedAt: { not: null }, provider: LISTED_ACCOUNT },
     select: { providerId: true, version: true },
   });
   return new Map(rows.map((row) => [row.providerId, row.version]));
@@ -830,6 +835,63 @@ export async function storeObservedLimits(
     return true;
   }
   return false;
+}
+
+function sharedSignature(limits: SubscriptionLimits | null): string {
+  if (!limits) return "";
+  return JSON.stringify([
+    limits.plan,
+    limits.fetchedAt,
+    limits.observedAt ?? "",
+    limits.windows.map((window) => [
+      window.key ?? "",
+      window.scope,
+      window.exactScope === true,
+      window.accountBucket ?? "",
+      window.label ?? "",
+      window.usedPercent,
+      window.windowSeconds,
+      window.resetsAt,
+      window.limitReached,
+    ]),
+  ]);
+}
+
+export async function storeSharedLimits(providerId: string, limits: SubscriptionLimits | null, now: number): Promise<boolean> {
+  const stored = await readStoredSnapshot(providerId);
+  const at = new Date(now);
+  const current = stored && stored.fetchedAt !== null ? stored.limits : null;
+  if (stored && !stored.error && sharedSignature(current) === sharedSignature(limits)) {
+    await prisma.providerLimitSnapshot.updateMany({ where: { providerId }, data: { checkedAt: at } });
+    return false;
+  }
+  await prisma.providerLimitSnapshot.upsert({
+    where: { providerId },
+    create: {
+      providerId,
+      limits: limits ? json(limits) : Prisma.DbNull,
+      fetchedAt: limits ? at : null,
+      checkedAt: at,
+      nextAt: at,
+      version: 1,
+    },
+    update: {
+      ...(limits ? { limits: json(limits) } : {}),
+      error: "",
+      failures: 0,
+      fetchedAt: limits ? at : null,
+      checkedAt: at,
+      version: { increment: 1 },
+    },
+  });
+  dropCachedLimits(providerId);
+  if (limits) {
+    rememberLimits(providerId, limits);
+    const lifted = (!current || hasExhaustedQuota(current, now)) && !hasExhaustedQuota(limits, now);
+    if (lifted) void clearAccountDeploymentsCooldown(providerId);
+  }
+  notifyLive("limits");
+  return true;
 }
 
 function observedWriteDue(last: { at: number; windows: LimitWindow[] } | undefined, windows: LimitWindow[], now: number) {

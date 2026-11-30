@@ -47,6 +47,14 @@ export function hubServiceMode(
   return "";
 }
 
+export function withHubServiceMode(payload: JsonMap, groupStrategy = ""): JsonMap {
+  const mode = hubServiceMode(payload, groupStrategy);
+  if (!mode) return payload;
+  const body: JsonMap = { ...payload, service_tier: mode };
+  delete body.speed;
+  return body;
+}
+
 export function requestRoutingOverride(
   body: JsonMap | null | undefined,
 ): string {
