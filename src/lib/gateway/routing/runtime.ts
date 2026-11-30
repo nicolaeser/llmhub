@@ -41,6 +41,7 @@ import {
   ERR_NOT_ASSIGNED,
   ERR_SIGNED_OUT,
   ERR_UNKNOWN_GROUP,
+  ERR_WITHHELD,
   isUnavailableError,
   waitingError,
 } from "@/lib/gateway/core";
@@ -64,6 +65,7 @@ import {
   rejectedCooldowns,
 } from "@/lib/gateway/routing/provider-health";
 import { attachModelFacts } from "@/lib/gateway/routing/model-facts";
+import { attachConnectAccounts } from "@/lib/gateway/routing/connect-accounts";
 import type { CostFilter } from "@/types/billing";
 import type {
   AccountPin,
@@ -117,7 +119,6 @@ const providerSelect = {
     adaptiveConcurrency: true,
     assignments: { select: { orgId: true, teamId: true, projectId: true, memberId: true, keyId: true } },
     login: { select: { status: true } },
-    connect: { select: { linkId: true, remoteId: true, status: true } },
   },
 } as const;
 
@@ -149,6 +150,7 @@ export async function loadGroup(requested: string): Promise<ResolvedModelGroup> 
     });
     const mapped = rows.map((row) => ({ ...mapDeployment(row), merge_system_messages: row.group.mergeSystemMessages }));
     await attachModelFacts(mapped);
+    await attachConnectAccounts(mapped);
     return {
       alias: "auto",
       strategy: "cost_lowest",
@@ -180,6 +182,7 @@ export async function loadGroup(requested: string): Promise<ResolvedModelGroup> 
   if (!group?.enabled) throw ERR_UNKNOWN_GROUP;
   const mapped = group.deployments.map((row) => ({ ...mapDeployment(row), merge_system_messages: group.mergeSystemMessages }));
   await attachModelFacts(mapped);
+  await attachConnectAccounts(mapped);
   return {
     alias: group.alias,
     strategy: group.strategy,
@@ -508,7 +511,7 @@ export async function acquireGroup(
     }
     if (permitted.length && !active.length) throw ERR_ALL_PAUSED;
     if (active.length && !allowed.length) throw ERR_NOT_ASSIGNED;
-    if (allowed.length && !usable.length) throw ERR_SIGNED_OUT;
+    if (allowed.length && !usable.length) throw allowed.every((dep) => dep.provider?.connect) ? ERR_WITHHELD : ERR_SIGNED_OUT;
     throw wait ? waitingError(wait) : ERR_NO_HEALTHY;
   }
   const quota = await withinQuota(affordable(group, ready, cost));

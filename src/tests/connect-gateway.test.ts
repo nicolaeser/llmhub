@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test, { beforeEach } from "node:test";
-import { API_KEY, gateway, groupRow, resetGateway, virtualKeyRow } from "./support/gateway-harness";
+import { API_KEY, chatReply, gateway, groupRow, resetGateway, UPSTREAM, virtualKeyRow } from "./support/gateway-harness";
 import { recordedPrisma } from "./support/recorded-prisma";
 import { digest, seal } from "@/lib/crypto";
 import { sealTokens } from "@/lib/gateway/upstreams/credentials";
@@ -44,6 +44,7 @@ let share = shareRow();
 let routing: unknown[] = [];
 let shareKeyOwner: string | null = null;
 let hostDown = false;
+let mirroredStatus = "active";
 let hostAliases = [{ groupAlias: HOST_ALIAS, group: { strategy: "least_inflight" } }];
 let snapshots: unknown[] = [];
 
@@ -64,7 +65,6 @@ function provider(id: string, change: Record<string, unknown> = {}) {
     adaptiveConcurrency: false,
     assignments: [],
     login: { status: "active" },
-    connect: null,
     ...change,
   };
 }
@@ -135,13 +135,12 @@ function limited(): Response {
   );
 }
 
+function mirrored() {
+  return provider(GUEST_ACCOUNT, { baseUrl: `${HOST}/api/connect/v1`, login: null });
+}
+
 function guestGroup() {
-  const shared = provider(GUEST_ACCOUNT, {
-    baseUrl: `${HOST}/api/connect/v1`,
-    login: null,
-    connect: { linkId: "link-1", remoteId: HOST_ACCOUNT, status: "active" },
-  });
-  return groupRow(GUEST_ALIAS, { vendor: "anthropic", deployments: [route("guest-route", shared)] });
+  return groupRow(GUEST_ALIAS, { vendor: "anthropic", deployments: [route("guest-route", mirrored())] });
 }
 
 function hostGroup(extra: unknown[] = []) {
@@ -168,12 +167,14 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   const body = typeof init?.body === "string" ? (JSON.parse(init.body) as JsonMap) : null;
   const call = { url, headers, body, redirect: init?.redirect };
   calls.push(call);
-  if (hostDown && url.startsWith(HOST)) throw new TypeError("fetch failed");
-  if (url.startsWith(`${HOST}/api/connect/`)) {
+  const target = new URL(url);
+  if (hostDown && target.origin === HOST) throw new TypeError("fetch failed");
+  if (target.origin === HOST && target.pathname.startsWith("/api/connect/")) {
     const handle = await hostHandler(url);
     return handle(new Request(url, { method: init?.method ?? "POST", headers: init?.headers, body: init?.body as string | undefined }));
   }
   if (url === ANTHROPIC || url === ANTHROPIC_API) return anthropic(call);
+  if (target.origin === new URL(UPSTREAM).origin) return chatReply("ok");
   throw new Error(`unexpected upstream call to ${url}`);
 }) as typeof fetch;
 
@@ -236,6 +237,9 @@ function install(): void {
           : null) as never,
     },
     accountRouting: { findMany: (() => routing) as never },
+    connectAccount: {
+      findMany: (() => [{ providerId: GUEST_ACCOUNT, linkId: "link-1", remoteId: HOST_ACCOUNT, status: mirroredStatus }]) as never,
+    },
     providerLimitSnapshot: { findMany: (() => snapshots) as never },
   };
 }
@@ -275,6 +279,11 @@ async function waitForLogs(count: number): Promise<void> {
   for (let attempt = 0; attempt < 100 && logged().length < count; attempt++) await new Promise((resolve) => setTimeout(resolve, 10));
 }
 
+async function started(loads: unknown[], count: number): Promise<void> {
+  for (let turn = 0; turn < 500 && loads.length < count; turn++) await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(loads.length, count);
+}
+
 beforeEach(async () => {
   resetGateway();
   calls.length = 0;
@@ -284,6 +293,7 @@ beforeEach(async () => {
   snapshots = [];
   shareKeyOwner = null;
   hostDown = false;
+  mirroredStatus = "active";
   hostAliases = [{ groupAlias: HOST_ALIAS, group: { strategy: "least_inflight" } }];
   gateway.groups.set(GUEST_ALIAS, guestGroup());
   gateway.groups.set(HOST_ALIAS, hostGroup());
@@ -292,6 +302,8 @@ beforeEach(async () => {
   const { forgetConnectLink } = await import("@/lib/gateway/upstreams/connect");
   const { clearCooldowns } = await import("@/lib/gateway/routing/provider-health");
   const { forgetConnectRoutes } = await import("@/lib/gateway/endpoints/connect-routes");
+  const { forgetConnectAccounts } = await import("@/lib/gateway/routing/connect-accounts");
+  forgetConnectAccounts();
   forgetConnectShares();
   forgetConnectRoutes();
   forgetConnectLink("link-1");
@@ -651,15 +663,10 @@ test("an oversized model name is refused without a lookup", async () => {
 });
 
 test("when the sharing hub is unreachable the request moves to an own account and the shared one rests", async () => {
-  const shared = provider(GUEST_ACCOUNT, {
-    baseUrl: `${HOST}/api/connect/v1`,
-    login: null,
-    connect: { linkId: "link-1", remoteId: HOST_ACCOUNT, status: "active" },
-  });
   const own = route("own-route", provider(OTHER_ACCOUNT));
   gateway.groups.set(
     GUEST_ALIAS,
-    groupRow(GUEST_ALIAS, { vendor: "anthropic", deployments: [{ ...route("guest-route", shared), weight: 50 }, own] }),
+    groupRow(GUEST_ALIAS, { vendor: "anthropic", deployments: [{ ...route("guest-route", mirrored()), weight: 50 }, own] }),
   );
   hostDown = true;
   const { POST } = await import("@/app/api/subscription/v1/messages/route");
@@ -676,4 +683,68 @@ test("when the sharing hub is unreachable the request moves to an own account an
     calls.map((call) => call.url),
     [ANTHROPIC],
   );
+});
+
+test("routing reads shared accounts from a short cache, and only for accounts without a sign-in of their own", async () => {
+  const { POST: chat } = await import("@/app/api/v1/chat/completions/route");
+  const plain = await chat(guestRequest("/api/v1/chat/completions", { model: "gpt-test", messages: [{ role: "user", content: "hi" }] }));
+  assert.equal(plain.status, 200);
+  const { POST: host } = await import("@/app/api/connect/v1/messages/route");
+  assert.equal((await host(connectRequest("/api/connect/v1/messages", messages(UPSTREAM_MODEL)))).status, 200);
+  assert.deepEqual(recordedPrisma.called("connectAccount", "findMany"), []);
+
+  const { POST } = await import("@/app/api/subscription/v1/messages/route");
+  for (let turn = 0; turn < 3; turn++) {
+    const res = await POST(guestRequest("/api/subscription/v1/messages", messages(GUEST_ALIAS), { "anthropic-version": "2023-06-01" }));
+    assert.equal(res.status, 200);
+  }
+  assert.equal(recordedPrisma.called("connectAccount", "findMany").length, 1);
+
+  const { forgetConnectAccounts } = await import("@/lib/gateway/routing/connect-accounts");
+  forgetConnectAccounts();
+  await POST(guestRequest("/api/subscription/v1/messages", messages(GUEST_ALIAS), { "anthropic-version": "2023-06-01" }));
+  assert.equal(recordedPrisma.called("connectAccount", "findMany").length, 2);
+});
+
+test("a change that lands while the shared index loads is not hidden by that load", async () => {
+  const loads: ((rows: unknown[]) => void)[] = [];
+  recordedPrisma.handlers.connectAccount = {
+    findMany: (() => new Promise((resolve) => loads.push(resolve))) as never,
+  };
+  const mirrored = (status: string) => [{ providerId: GUEST_ACCOUNT, linkId: "link-1", remoteId: HOST_ACCOUNT, status }];
+  const { POST } = await import("@/app/api/subscription/v1/messages/route");
+  const send = () =>
+    POST(guestRequest("/api/subscription/v1/messages", messages(GUEST_ALIAS), { "anthropic-version": "2023-06-01" }));
+  const { forgetConnectAccounts } = await import("@/lib/gateway/routing/connect-accounts");
+
+  const before = send();
+  await started(loads, 1);
+  forgetConnectAccounts();
+  const after = send();
+  await started(loads, 2);
+  loads[1]?.(mirrored("paused"));
+  loads[0]?.(mirrored("active"));
+
+  assert.equal((await before).status, 200);
+  assert.equal((await after).status, 503);
+  assert.equal((await send()).status, 503);
+  assert.equal(loads.length, 2);
+});
+
+test("an account its hub withholds says so instead of asking for a sign-in", async () => {
+  mirroredStatus = "paused";
+  const { POST } = await import("@/app/api/subscription/v1/messages/route");
+  const res = await POST(guestRequest("/api/subscription/v1/messages", messages(GUEST_ALIAS), { "anthropic-version": "2023-06-01" }));
+  assert.equal(res.status, 503);
+  const body = (await res.json()) as { error: { message: string } };
+  assert.equal(body.error.message, "the hub that shares this account has paused it or no longer shares it");
+  assert.deepEqual(calls, []);
+});
+
+test("an account missing from the shared index is never sent to its vendor", async () => {
+  recordedPrisma.handlers.connectAccount = { findMany: (() => []) as never };
+  const { POST } = await import("@/app/api/subscription/v1/messages/route");
+  const res = await POST(guestRequest("/api/subscription/v1/messages", messages(GUEST_ALIAS), { "anthropic-version": "2023-06-01" }));
+  assert.equal(res.status, 503);
+  assert.deepEqual(calls, []);
 });

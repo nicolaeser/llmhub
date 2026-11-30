@@ -9,7 +9,14 @@ import type { PublicPool, RouterWait } from "@/types/routing";
 export class RouterError extends Error {
   constructor(
     message: string,
-    readonly code: "unknown_group" | "no_healthy" | "all_paused" | "signed_out" | "not_assigned" | "unknown_strategy",
+    readonly code:
+      | "unknown_group"
+      | "no_healthy"
+      | "all_paused"
+      | "signed_out"
+      | "withheld"
+      | "not_assigned"
+      | "unknown_strategy",
     readonly wait: RouterWait | null = null,
     readonly upstreamReason: string | null = null,
   ) {
@@ -34,6 +41,10 @@ export const ERR_SIGNED_OUT = new RouterError(
   "router: every subscription account needs a new sign-in",
   "signed_out",
 );
+export const ERR_WITHHELD = new RouterError(
+  "router: every shared account is withheld by the hub that shares it",
+  "withheld",
+);
 export const ERR_NOT_ASSIGNED = new RouterError(
   "router: no subscription account is assigned to this caller",
   "not_assigned",
@@ -52,11 +63,16 @@ export function isRouterError(err: unknown, code?: RouterError["code"]): err is 
 }
 
 export function isUnavailableError(err: unknown): err is RouterError {
-  return isRouterError(err, "no_healthy") || isRouterError(err, "all_paused") || isRouterError(err, "signed_out");
+  return (
+    isRouterError(err, "no_healthy") ||
+    isRouterError(err, "all_paused") ||
+    isRouterError(err, "signed_out") ||
+    isRouterError(err, "withheld")
+  );
 }
 
 export function withProviderReason(text: string, err: unknown): string {
-  if (!isUnavailableError(err) || err.code === "signed_out") return text;
+  if (!isUnavailableError(err) || err.code === "signed_out" || err.code === "withheld") return text;
   const wait = err.wait;
   const reason = wait?.limited && !wait.kinds.length ? err.upstreamReason : null;
   return reason ? `${text}; the provider answered: ${reason}` : text;
@@ -68,6 +84,9 @@ export function routerGateError(err: unknown): GateError | null {
   }
   if (isRouterError(err, "not_assigned")) {
     return new GateError(403, "account_not_assigned", "no subscription account is assigned to this key");
+  }
+  if (isRouterError(err, "withheld")) {
+    return new GateError(503, "no_provider_key", "the hub that shares this account has paused it or no longer shares it");
   }
   if (isRouterError(err, "signed_out")) {
     return new GateError(503, "no_provider_key", "provider sign-in expired; sign in again on the Providers page");

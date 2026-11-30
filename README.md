@@ -346,7 +346,11 @@ LLM Hub Connect links two LLM Hub instances so that one can use subscription acc
 - A connected hub reaches only the accounts you shared and the models they already serve on your hub. It never reaches your API keys or other accounts.
 - You can pause or end a share at any time. A new invite replaces the old one at once.
 
-The connected hub checks the sharing hub about once a minute. A pause, a changed limit, or a new model arrives within that minute.
+**Timing.** The connected hub checks the sharing hub about once a minute. A pause, a changed limit, or an account that was added or removed arrives within that minute. A changed model list is applied at most every ten minutes per account. While the sharing hub cannot be reached, its accounts are skipped and requests move to your other accounts; when all accounts of a model are paused or no longer shared, the request fails with a message that says so.
+
+**Trust.** Use invites only from hubs you trust, as you would choose a provider. The sharing hub handles your prompts and answers and reports the limits and the model list of its accounts. The connected hub never receives the sign-in, and the sharing hub does not store prompts and answers of a connected hub unless its owner turns content logging on for that share's key.
+
+On the connected hub a shared account can be renamed, paused, and limited to companies, departments, or keys like any other account. It cannot be signed in, relinked, or deleted there; remove the link in the Connect tab instead.
 
 ## Session affinity
 

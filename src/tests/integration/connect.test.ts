@@ -2,15 +2,22 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { after, test } from "node:test";
+import { after, afterEach, beforeEach, test } from "node:test";
 import prisma from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { deleteConnectLink, joinConnectLink, loadConnectPage } from "@/lib/connect/links";
-import { CONNECT_REVOKED_RETRY_MS, syncConnectLink, syncDueConnectLinks } from "@/lib/connect/link-sync";
+import {
+  CONNECT_MODELS_GAP_MS,
+  CONNECT_REVOKED_RETRY_MS,
+  syncConnectLink,
+  syncDueConnectLinks,
+} from "@/lib/connect/link-sync";
 import { connectBaseUrl, connectInvite } from "@/lib/connect/protocol";
 import { createConnectShare, deleteConnectShare, updateConnectShare } from "@/lib/connect/shares";
 import { digest, randomToken, seal } from "@/lib/crypto";
 import { forgetConnectShares } from "@/lib/gateway/access/connect-gate";
+import { isRouterError } from "@/lib/gateway/core";
+import { acquireLock, releaseLock } from "@/lib/gateway/catalog/catalog-state";
 import { stopLocalCatalogTasks } from "@/lib/gateway/catalog/catalog-tasks";
 import { connectStateRoute } from "@/lib/gateway/endpoints/connect-routes";
 import { acquireGroup, loadGroup } from "@/lib/gateway/routing/runtime";
@@ -26,6 +33,16 @@ const MODEL = "claude-it-sonnet";
 const UNROUTED = "claude-it-unrouted";
 
 let server: Server | null = null;
+let catalogLock: string | null = null;
+
+beforeEach(async () => {
+  catalogLock = await acquireLock();
+});
+
+afterEach(async () => {
+  stopLocalCatalogTasks();
+  if (catalogLock) await releaseLock(catalogLock);
+});
 
 after(async () => {
   stopLocalCatalogTasks();
@@ -190,6 +207,34 @@ test("a sync mirrors every shared account with its routed models and limits, and
     const again = (await mirrored(link.id)).find((row) => row.remoteId === first.provider.id)!;
     assert.equal(again.provider.limitSnapshot?.version, version);
 
+    const extra = await prisma.deployment.create({
+      data: { groupAlias: first.alias, kind: "claude", model: UNROUTED, providerId: first.provider.id },
+    });
+    const modelsOf = async () =>
+      ((await prisma.providerConnection.findUnique({ where: { id: mine.providerId } }))?.discovered as { id: string }[]).map(
+        (model) => model.id,
+      );
+    const settle = () =>
+      prisma.providerConnection.update({
+        where: { id: mine.providerId },
+        data: { updatedAt: new Date(Date.now() - CONNECT_MODELS_GAP_MS - 1_000) },
+      });
+    await syncConnectLink(link.id, "test");
+    assert.deepEqual(await modelsOf(), [MODEL]);
+    await settle();
+    await syncConnectLink(link.id, "test");
+    assert.deepEqual((await modelsOf()).sort(), [MODEL, UNROUTED].sort());
+    const guestAlias = uniqueName("mirror");
+    await prisma.modelGroup.create({
+      data: { alias: guestAlias, deployments: { create: [{ kind: "claude", model: UNROUTED, providerId: mine.providerId }] } },
+    });
+    await prisma.deployment.delete({ where: { id: extra.id } });
+    await settle();
+    await syncConnectLink(link.id, "test");
+    assert.deepEqual(await modelsOf(), [MODEL]);
+    assert.equal(await prisma.deployment.count({ where: { providerId: mine.providerId, model: UNROUTED } }), 0);
+    await prisma.modelGroup.deleteMany({ where: { alias: guestAlias } });
+
     await prisma.connectShareAccount.deleteMany({ where: { shareId: share.id, providerId: second.provider.id } });
     await prisma.connectShare.update({ where: { id: share.id }, data: { enabled: false } });
     forgetConnectShares();
@@ -255,7 +300,7 @@ test("a mirrored account routes like a signed-in account and stops when the shar
     await syncConnectLink(link.id, "test");
     await assert.rejects(
       async () => acquireGroup(await loadGroup(alias), undefined, () => true),
-      (err: unknown) => err instanceof Error && err.message.includes("sign-in"),
+      (err: unknown) => isRouterError(err, "withheld"),
     );
   } finally {
     await cleanup({ links: [link.id], providers: [host.provider.id], aliases: [host.alias, alias], keys: [share.keyId], users: [owner.id] });

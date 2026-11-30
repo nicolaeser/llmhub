@@ -94,7 +94,7 @@ export function accountMenuActions(
 ): AccountMenuAction[] {
   const readable: AccountMenuAction[] = account.refreshable ? ["details", "refresh"] : ["details"];
   if (!canManage) return readable;
-  if (row.connect) return [...readable, "access", row.enabled ? "pause" : "resume", "import"];
+  if (row.connect) return [...readable, "edit", "access", row.enabled ? "pause" : "resume", "import"];
   return [
     ...readable,
     ...(account.needsSignIn ? (["signIn", "edit"] as const) : (["edit", "relink"] as const)),

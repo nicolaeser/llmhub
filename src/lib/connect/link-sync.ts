@@ -7,6 +7,7 @@ import { readLinkState } from "@/lib/connect/link-client";
 import { connectBaseUrl } from "@/lib/connect/protocol";
 import { scheduleCatalogTask } from "@/lib/gateway/catalog/catalog-tasks";
 import { reactivateAccount } from "@/lib/gateway/routing/account-reactivation";
+import { forgetConnectAccounts } from "@/lib/gateway/routing/connect-accounts";
 import { forgetConnectLink } from "@/lib/gateway/upstreams/connect";
 import { storeProviderModels } from "@/lib/gateway/upstreams/discovery";
 import { storeSharedLimits } from "@/lib/gateway/upstreams/limit-store";
@@ -24,9 +25,11 @@ import type {
   ConnectSyncPlan,
   ConnectSyncResult,
 } from "@/types/connect";
+import type { ProviderSyncRecord } from "@/types/providers";
 
 export const CONNECT_SYNC_MS = 50_000;
 export const CONNECT_REVOKED_RETRY_MS = 15 * 60_000;
+export const CONNECT_MODELS_GAP_MS = 10 * 60_000;
 const SYNC_LEASE_MS = 60_000;
 const SWEEP_BATCH = 20;
 const LEASE_ATTEMPTS = 40;
@@ -118,14 +121,20 @@ async function updateAccount(providerId: string, account: ConnectStateAccount, a
     if (account.status === "active" && connect.status !== "active") await reactivateAccount(providerId);
     changed = true;
   }
+  const modelsChanged =
+    now - provider.updatedAt.getTime() >= CONNECT_MODELS_GAP_MS && (await updateModels(provider, account, actor));
+  const stored = await storeSharedLimits(providerId, account.limits, now);
+  return changed || modelsChanged || stored;
+}
+
+async function updateModels(provider: ProviderSyncRecord, account: ConnectStateAccount, actor: string): Promise<boolean> {
   const { diff } = await storeProviderModels(provider, account.models, actor, { allowEmpty: true });
   if (diff.removed.length) {
-    await prisma.deployment.deleteMany({ where: { providerId, model: { in: diff.removed } } });
-    await prisma.catalogEntry.deleteMany({ where: { providerId, upstreamId: { in: diff.removed } } });
+    await prisma.deployment.deleteMany({ where: { providerId: provider.id, model: { in: diff.removed } } });
+    await prisma.catalogEntry.deleteMany({ where: { providerId: provider.id, upstreamId: { in: diff.removed } } });
   }
-  if (diff.changed) await scheduleCatalogTask({ task: "provider", providerId });
-  const stored = await storeSharedLimits(providerId, account.limits, now);
-  return changed || diff.changed || stored;
+  if (diff.changed) await scheduleCatalogTask({ task: "provider", providerId: provider.id });
+  return diff.changed;
 }
 
 async function removeAccount(link: LinkRow, providerId: string, actor: string, reason: string): Promise<void> {
@@ -150,7 +159,10 @@ async function removeAccount(link: LinkRow, providerId: string, actor: string, r
 export async function removeLinkAccounts(link: LinkRow, actor: string, reason: string): Promise<number> {
   const rows = await prisma.connectAccount.findMany({ where: { linkId: link.id }, select: { providerId: true } });
   for (const row of rows) await removeAccount(link, row.providerId, actor, reason);
-  if (rows.length) await scheduleCatalogTask({ task: "rebuild" });
+  if (rows.length) {
+    forgetConnectAccounts();
+    await scheduleCatalogTask({ task: "rebuild" });
+  }
   return rows.length;
 }
 
@@ -189,7 +201,10 @@ export async function applyConnectState(
     },
   });
   if (link.status !== "active") forgetConnectLink(link.id);
-  if (added || changed || plan.remove.length || link.status !== "active") notifyLive("limits");
+  if (added || changed || plan.remove.length || link.status !== "active") {
+    forgetConnectAccounts();
+    notifyLive("limits");
+  }
   return { status: "active", failure: null, added, removed: plan.remove.length, changed };
 }
 
@@ -202,6 +217,7 @@ async function recordFailure(link: LinkRow, failure: ConnectFetchFailure, now: n
   if (status === "revoked" && link.status !== "revoked") {
     await prisma.connectAccount.updateMany({ where: { linkId: link.id }, data: { status: "expired" } });
     forgetConnectLink(link.id);
+    forgetConnectAccounts();
     notifyLive("limits");
   }
   if (link.status !== status) logger.warn("connect.link_failed", { link: link.id, failure });

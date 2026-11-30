@@ -184,7 +184,7 @@ test("an account shared by another hub keeps its limits but leaves the sign-in t
   assert.equal(shared.refreshable, true);
   assert.deepEqual(shared.connect, connect);
   assert.deepEqual(accountMenuActions(false, row, shared), ["details", "refresh"]);
-  assert.deepEqual(accountMenuActions(true, row, shared), ["details", "refresh", "access", "pause", "import"]);
+  assert.deepEqual(accountMenuActions(true, row, shared), ["details", "refresh", "edit", "access", "pause", "import"]);
   assert.equal(accountMatches(row, "nico"), true);
 });
 
@@ -198,7 +198,7 @@ test("an account its owner paused or stopped sharing is withheld, never asked to
     assert.equal(withheld.state, "withheld");
     assert.equal(withheld.needsSignIn, false);
     assert.equal(withheld.refreshable, false);
-    assert.deepEqual(accountMenuActions(true, row, withheld), ["details", "access", "pause", "import"]);
+    assert.deepEqual(accountMenuActions(true, row, withheld), ["details", "edit", "access", "pause", "import"]);
   }
   const paused = provider({ enabled: false, connect: { linkId: "link-1", label: "Nico", status: "paused" } });
   assert.equal(accountRow(paused, undefined, true, NOW).state, "paused");
