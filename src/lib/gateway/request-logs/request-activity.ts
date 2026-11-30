@@ -9,8 +9,6 @@ export const RUNNING_MAX_AGE_MS = 30 * 60_000;
 
 export type RunningEntry = RunningRequest & {
   orgId: string;
-  userId: string;
-  sessionId: string;
   startedMs: number;
   live?: LiveOutput | null;
 };

@@ -9,6 +9,7 @@ export function useLiveReload(
   stream: Pick<LogStream, "connected" | "version">,
   refresh: () => void,
   poll = enabled,
+  gapMs = LIVE_RELOAD_GAP_MS,
 ) {
   const { connected, version } = stream;
   const seen = useRef(version);
@@ -22,10 +23,10 @@ export function useLiveReload(
         refreshedAt.current = Date.now();
         refresh();
       },
-      Math.max(0, refreshedAt.current + LIVE_RELOAD_GAP_MS - Date.now()),
+      Math.max(0, refreshedAt.current + gapMs - Date.now()),
     );
     return () => clearTimeout(timer);
-  }, [enabled, connected, version, refresh]);
+  }, [enabled, connected, version, refresh, gapMs]);
 
   useEffect(() => {
     if (!enabled || !poll || connected) return;

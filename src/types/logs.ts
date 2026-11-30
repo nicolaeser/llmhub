@@ -15,6 +15,7 @@ export type RunningRequest = {
   endpoint: string;
   stream: boolean;
   keyId: string;
+  userId: string;
   agent: string;
   sessionId: string;
   output: LiveOutputAccess;
@@ -45,6 +46,33 @@ export type LiveKeyUsage = { at: number; usage: KeyBudgetUsage | null };
 export type LiveLogRows = { rows: RequestLogRow[]; more: boolean };
 
 export type LiveRunning = { at: number; items: RunningRequest[] };
+
+export type LiveBoardRequest = { request: RunningRequest; output: LiveOutput | null };
+
+export type LiveBoardTile = {
+  key: string;
+  sessionId: string;
+  keyId: string;
+  userId: string;
+  agent: string;
+  requests: LiveBoardRequest[];
+  last: LiveBoardRequest | null;
+  idleSinceMs: number | null;
+};
+
+export type LogPulseMinute = {
+  at: number;
+  ok: number;
+  rejected: number;
+  failed: number;
+  inputTokens: number;
+  outputTokens: number;
+  cost: number;
+};
+
+export type LogPulse = { at: number; from: number; minutes: LogPulseMinute[] };
+
+export type LogPulseTotals = Omit<LogPulseMinute, "at"> & { requests: number };
 
 export type LogFilterValues = {
   model: string;

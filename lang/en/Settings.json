@@ -13,6 +13,14 @@
       "subtitle": "People can create their own console account from the sign-in page.",
       "registrationHint": "Off by default. New accounts get the Viewer role and must set up two-factor authentication. It is ignored while sign-in is limited to SSO."
     },
+    "outbound": {
+      "title": "Outgoing connections",
+      "subtitle": "How LLM Hub connects to providers and to every other service it calls.",
+      "protocol": "Protocol",
+      "option": "{protocol, select, http2 {HTTP/2} other {HTTP/1.1 (recommended)}}",
+      "hint": "{protocol, select, http2 {Parallel requests to one host share a single connection with a 10 MB buffer. Several large prompts at the same time can fail with NGHTTP2_ENHANCE_YOUR_CALM.} other {Every request gets its own connection, so parallel requests cannot disturb one another.}}",
+      "applies": "Applies to new requests as soon as you save. Requests that are already running finish on their current connection."
+    },
     "env": {
       "title": "Environment",
       "subtitle": "These values come from process env. They are not edited in the console.",
@@ -21,7 +29,7 @@
       "state": "{ready, select, true {Set} other {Not set}}",
       "hint": "Secrets come from the environment: S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, OIDC_CLIENT_SECRET, SMTP_URL, and REDIS_URL."
     },
-    "description": "Self-registration and the server environment."
+    "description": "Self-registration, outgoing connections, and the server environment."
   },
   "updates": {
     "description": "Live status of the updater, how it installs new images, and the last runs.",

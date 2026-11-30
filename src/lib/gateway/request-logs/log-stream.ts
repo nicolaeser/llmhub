@@ -71,6 +71,7 @@ function publicRunning(entry: RunningEntry, canViewContent: boolean): RunningReq
     endpoint: entry.endpoint,
     stream: entry.stream,
     keyId: entry.keyId,
+    userId: entry.userId,
     agent: entry.agent,
     sessionId: entry.sessionId,
     output: visibleOutput(entry, canViewContent),

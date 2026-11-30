@@ -2,6 +2,7 @@
 
 import { runAction } from "@/lib/http/action-result";
 import { countNewLogs, loadLogDetail, loadLogKeyUsage, loadLogOptions, loadLogs } from "@/lib/gateway/request-logs/explorer";
+import { loadLogPulse } from "@/lib/gateway/request-logs/log-pulse";
 import { loadLogSession, loadLogSessionChat, loadLogSessions } from "@/lib/gateway/request-logs/sessions";
 import { loadAliases } from "@/lib/models/aliases";
 
@@ -39,4 +40,8 @@ export async function loadLogSessionChatAction(...args: Parameters<typeof loadLo
 
 export async function loadAliasesAction(...args: Parameters<typeof loadAliases>) {
   return runAction(() => loadAliases(...args));
+}
+
+export async function loadLogPulseAction(...args: Parameters<typeof loadLogPulse>) {
+  return runAction(() => loadLogPulse(...args));
 }

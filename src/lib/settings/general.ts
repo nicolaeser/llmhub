@@ -4,6 +4,8 @@ import { requirePlatformPermission } from "@/lib/auth/guards";
 import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
 import { writeAudit } from "@/lib/audit";
 import { env } from "@/lib/env";
+import { applyOutboundProtocol } from "@/lib/http/outbound";
+import { outboundProtocol } from "@/lib/http/outbound-protocol";
 import { s3KeysPresent } from "@/lib/s3/config";
 import { getEnterprise, patchEnterprise } from "@/lib/settings/enterprise";
 import { checkForUpdate } from "@/lib/updates/update-check";
@@ -20,6 +22,7 @@ async function view(enterprise: Enterprise, permissions: readonly Permission[]):
     settings: {
       registration_enabled: enterprise.registration_enabled === true,
       update_check: enterprise.update_check !== false,
+      outbound_protocol: outboundProtocol(enterprise.outbound_protocol),
     },
     updates: await checkForUpdate(enterprise.update_check !== false),
     updater: updaterView(updater.status, updater.command, updater.auto, Date.now()),
@@ -43,7 +46,9 @@ export async function saveGeneralSettings(raw: unknown) {
   const session = await requirePlatformPermission(PERMISSIONS.SETTINGS_MANAGE);
   const parsed = generalSettingsSchema.safeParse(raw);
   if (!parsed.success) throw new Error("VALIDATION");
-  const enterprise = await patchEnterprise(parsed.data);
+  const { outbound_protocol: protocol, ...switches } = parsed.data;
+  const enterprise = await patchEnterprise(protocol ? { ...switches, outbound_protocol: protocol } : switches);
+  applyOutboundProtocol(outboundProtocol(enterprise.outbound_protocol));
   await writeAudit({
     actor: session.user.id,
     action: "settings.general",

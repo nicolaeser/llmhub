@@ -3,6 +3,7 @@
   "subtitle": "Jede Anfrage über das Gateway, Agent-Sitzungen, Ausgabenereignisse und das Admin-Audit.",
   "tabs": {
     "requests": "Anfragen",
+    "live": "Live",
     "sessions": "Sitzungen",
     "spend": "Ausgaben",
     "audit": "Audit"
@@ -261,6 +262,29 @@
     "keyNoCap": "{spend, number, money} ausgegeben · kein Budget festgelegt",
     "keyHidden": "Das Budget dieses API-Keys ist für dich nicht sichtbar oder der Key wurde gelöscht.",
     "outputTail": "Neueste Ausgabe dieser Anfrage",
-    "outputClipped": "Während des Streamings wird nur der neueste Teil der Antwort gezeigt. Die vollständige Antwort steht im Protokoll, sobald die Anfrage fertig ist."
+    "outputClipped": "Während des Streamings wird nur der neueste Teil der Antwort gezeigt. Die vollständige Antwort steht im Protokoll, sobald die Anfrage fertig ist.",
+    "board": {
+      "open": "Live-Ansicht",
+      "runningNow": "Läuft gerade",
+      "runningNowHint": "{state, select, idle {Nichts unterwegs} other {Am längsten seit {duration}}}",
+      "sessionsNow": "Generierende Sitzungen",
+      "sessionsWaiting": "{count, plural, =0 {Keine wartet auf die nächste Anfrage} one {# wartet auf die nächste Anfrage} other {# warten auf die nächste Anfrage}}",
+      "finished": "Fertig, letzte {minutes, number, integer} Min.",
+      "output": "Ausgabe, letzte {minutes, number, integer} Min.",
+      "outputValue": "{tokens} Token",
+      "outputHint": "{cost, number, money} ausgegeben",
+      "chartTitle": "Fertige Anfragen pro Minute",
+      "chartEmpty": "In den letzten {minutes, number, integer} Minuten wurde keine Anfrage fertig.",
+      "series": "{series, select, ok {OK} rejected {Abgelehnt (4xx)} other {Fehlgeschlagen (5xx)}}",
+      "gridTitle": "Sitzungen, die gerade generieren",
+      "state": "{state, select, generating {Generiert} other {Wartet auf die nächste Anfrage}}",
+      "apiRequest": "API-Anfrage",
+      "lastOutput": "Letzte Antwort von {model}",
+      "empty": "Gerade generiert nichts",
+      "emptyHint": "Sitzungen erscheinen hier, sobald ein Modell antwortet, jeweils mit der Antwort, während sie entsteht.",
+      "blockedTitle": "Deine Filter blenden laufende Anfragen aus",
+      "blocked": "Eine laufende Anfrage hat noch keinen Status, kein PII-Ergebnis, kein Label und kein Enddatum. Diese Filter blenden deshalb alle aus.",
+      "clearBlocked": "Diese Filter entfernen"
+    }
   }
 }

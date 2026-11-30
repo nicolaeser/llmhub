@@ -24,10 +24,15 @@ import type { FeatureModelChoice } from "@/types/models";
 import type { S3Settings } from "@/types/s3";
 import type { ComplianceArchiveSettings } from "@/types/archive";
 import type { UpdaterView, UpdateStatus } from "@/types/updates";
+import type { OUTBOUND_PROTOCOLS } from "@/lib/http/outbound-protocol";
 
 export type SettingsTab = "general" | "updates" | "sign-in" | "storage" | "logging" | "archive" | "cache" | "catalog";
 
-export type GeneralSettings = z.infer<typeof generalSettingsSchema>;
+export type OutboundProtocol = (typeof OUTBOUND_PROTOCOLS)[number];
+
+export type GeneralSettingsInput = z.infer<typeof generalSettingsSchema>;
+
+export type GeneralSettings = Required<GeneralSettingsInput>;
 
 export type GeneralSettingsView = {
   settings: GeneralSettings;
@@ -173,5 +178,6 @@ export type Enterprise = {
   catalog_min_confidence?: number;
   update_check?: boolean;
   auto_update?: boolean;
+  outbound_protocol?: OutboundProtocol;
   vector_stores?: VectorStoreDefaults;
 };
