@@ -222,7 +222,7 @@ test("the feature model registry reads every admin-chosen model from its setting
     vector_stores: { embedding_model: "text-embed-public", embedding_dimensions: 0, ocr_model: "ocr-x", rerank_model: "rerank-private" },
   };
   recordedPrisma.reset(settingsWith({ [BUILDER_MODEL_KEY]: "chat-private" }));
-  assert.deepEqual(Object.keys(FEATURE_MODELS).sort(), ["cache", "catalog", "knowledge", "mcp_builder", "pii"]);
+  assert.deepEqual([...FEATURE_MODELS.keys()].sort(), ["cache", "catalog", "knowledge", "mcp_builder", "pii"]);
   assert.deepEqual(featureRoles("knowledge"), ["embedding", "ocr", "rerank"]);
   assert.deepEqual(featureRoles("mcp_builder"), ["chat"]);
   assert.deepEqual(featureRoles("catalog"), ["jev"]);

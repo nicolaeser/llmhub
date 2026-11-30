@@ -1,0 +1,7 @@
+extensions:
+  - addsTo:
+      pack: codeql/javascript-all
+      extensible: barrierModel
+    data:
+      - ["file:src/lib/mcp/url-guard.ts", "Member[checkServerUrl].ReturnValue", "request-forgery"]
+      - ["file:src/lib/s3/url.ts", "Member[allowedObjectUrl].ReturnValue", "request-forgery"]
