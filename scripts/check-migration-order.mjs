@@ -80,13 +80,17 @@ function workingFolders() {
     .map((entry) => entry.name);
 }
 
-function packagesAt(ref) {
-  let listing = "";
+function listingAt(ref) {
   try {
-    listing = execFileSync("git", ["ls-tree", "-r", "--name-only", `${ref}:${PACKAGES}`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    return execFileSync("git", ["ls-tree", "-r", "--name-only", `${ref}:${PACKAGES}`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
   } catch {
-    return new Map();
+    return null;
   }
+}
+
+function packagesAt(ref) {
+  const listing = listingAt(ref);
+  if (listing === null) return new Map();
   const packages = new Map();
   for (const file of listing.split("\n").filter(Boolean)) {
     const [name, ...rest] = file.split("/");

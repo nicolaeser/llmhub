@@ -63,7 +63,7 @@ type FakeEntry = {
   updatedAt: Date;
 };
 
-let db = {
+const db = {
   providers: new Map<string, FakeProvider>(),
   deployments: [] as FakeDeployment[],
   groups: [] as FakeGroup[],
