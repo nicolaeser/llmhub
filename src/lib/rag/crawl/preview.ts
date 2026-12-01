@@ -49,7 +49,11 @@ export async function previewCrawl(input: CrawlPreviewInput, deps: CrawlDeps): P
   const verdict = checkCrawlUrl(input.url);
   if (!verdict.ok) throw new Error(verdict.code);
   const signal = AbortSignal.timeout(PREVIEW_TIME_MS);
-  const session = new CrawlSession({ ...deps, minIntervalMs: 0 }, signal, input.respectRobots, PREVIEW_REQUESTS);
+  const session = new CrawlSession({ ...deps, minIntervalMs: 0 }, signal, {
+    respectRobots: input.respectRobots,
+    maxRequests: PREVIEW_REQUESTS,
+    honorCrawlDelay: false,
+  });
   const result: CrawlPreview = {
     url: input.url,
     host: verdict.url.hostname,

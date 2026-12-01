@@ -14,6 +14,7 @@ export type SitemapCollectOptions = {
   onUrl: (url: string) => boolean;
   onLocated?: (url: string) => void;
   maxFiles?: number;
+  maxBytes?: number;
 };
 
 export type SitemapCollected = { sitemapUrl: string; complete: boolean; files: number };
@@ -79,7 +80,12 @@ export async function collectSitemapUrls(
   const visited = new Set([located.url]);
   let complete = true;
   let files = 1;
+  const maxBytes = options.maxBytes ?? Number.POSITIVE_INFINITY;
   while (queue.length) {
+    if (session.bytes.used >= maxBytes) {
+      complete = false;
+      break;
+    }
     const item = queue.shift()!;
     let entries = item.entries;
     if (!entries) {

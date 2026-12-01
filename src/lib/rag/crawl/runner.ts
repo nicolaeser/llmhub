@@ -93,7 +93,7 @@ class CrawlRun {
     readonly known: KnownDocs,
     readonly progress: CrawlProgress,
   ) {
-    this.session = new CrawlSession(deps, ctx.signal, config.respectRobots);
+    this.session = new CrawlSession(deps, ctx.signal, { respectRobots: config.respectRobots });
     this.filter = urlFilter(config.include, config.exclude);
     this.startedAt = deps.now();
     this.lastBeat = this.startedAt;
@@ -186,6 +186,11 @@ class CrawlRun {
       return;
     }
     if (load.outcome !== "fetched") {
+      if (isStart && load.outcome === "robots" && (await this.session.robotsOf(load.url)).state === "unreachable") {
+        this.stats.failed += 1;
+        this.markKept(url);
+        return;
+      }
       if (isStart && load.outcome === "robots") this.startBlocked = true;
       this.stats.skipped += 1;
       return;
@@ -308,7 +313,21 @@ class CrawlRun {
     }
   }
 
+  private async beat(): Promise<void> {
+    if (this.stop) return;
+    if (!(await this.ctx.heartbeat())) this.halt("lease");
+  }
+
   async drain(): Promise<void> {
+    const timer = setInterval(() => void this.beat().catch(() => this.halt("lease")), HEARTBEAT_MS);
+    try {
+      await this.dispatch();
+    } finally {
+      clearInterval(timer);
+    }
+  }
+
+  private async dispatch(): Promise<void> {
     const running = new Set<Promise<void>>();
     for (;;) {
       while (this.progress.queue.length && running.size < CRAWL_CONCURRENCY && (await this.checkpoint())) {
@@ -365,6 +384,7 @@ async function seed(run: CrawlRun): Promise<void> {
   if (config.mode === "sitemap") {
     const urls = new Set<string>();
     const collected = await collectSitemapUrls(run.session, config, {
+      maxBytes: RUN_BYTES / 2,
       onUrl: (url) => {
         if (!run.wanted(url) || (refreshOnly && !known.has(url)) || urls.has(url)) return true;
         if (urls.size >= config.maxUrls) return false;

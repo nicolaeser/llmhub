@@ -9,6 +9,7 @@ export const MAX_RETRIES = 3;
 export const RETRY_BASE_MS = 2_000;
 export const MAX_RETRY_WAIT_MS = 120_000;
 export const HOST_CONCURRENCY = 2;
+export const REQUEST_TIMEOUT_MS = 30_000;
 
 const RETRY_STATUS = new Set([429, 500, 502, 503, 504]);
 const REDIRECT_STATUS = new Set([301, 302, 303, 307, 308]);
@@ -17,6 +18,12 @@ export type CrawlLoad =
   | { outcome: "fetched"; response: CrawlFetched; requested: string }
   | { outcome: "robots"; url: string }
   | { outcome: "redirect_refused"; url: string };
+
+export type SessionOptions = {
+  respectRobots: boolean;
+  maxRequests?: number;
+  honorCrawlDelay?: boolean;
+};
 
 export type LoadOptions = {
   maxBytes: number;
@@ -66,12 +73,19 @@ export class CrawlSession {
   private readonly gates = new Map<string, HostGate>();
   private readonly robots = new Map<string, Promise<CrawlHostRobots>>();
 
+  readonly respectRobots: boolean;
+  private readonly maxRequests: number;
+  private readonly honorCrawlDelay: boolean;
+
   constructor(
     readonly deps: CrawlDeps,
     readonly signal: AbortSignal,
-    readonly respectRobots: boolean,
-    readonly maxRequests = Number.POSITIVE_INFINITY,
-  ) {}
+    options: SessionOptions,
+  ) {
+    this.respectRobots = options.respectRobots;
+    this.maxRequests = options.maxRequests ?? Number.POSITIVE_INFINITY;
+    this.honorCrawlDelay = options.honorCrawlDelay ?? true;
+  }
 
   private gate(url: string): HostGate {
     const key = hostKey(url);
@@ -100,10 +114,13 @@ export class CrawlSession {
       await gate.acquire(this.deps, this.signal);
       let response: CrawlFetched;
       try {
-        response = await this.deps.transport({ url, headers, signal: this.signal, maxBytes });
+        const signal = AbortSignal.any([this.signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]);
+        response = await this.deps.transport({ url, headers, signal, maxBytes });
       } catch (err) {
-        const code = err instanceof Error ? err.message : "";
-        if (code !== "CRAWL_FETCH_FAILED" || attempt >= MAX_RETRIES - 1 || this.signal.aborted) throw err;
+        const raw = err instanceof Error ? err.message : "";
+        if (this.signal.aborted) throw new Error("CRAWL_ABORTED", { cause: err });
+        const code = raw === "CRAWL_ABORTED" ? "CRAWL_FETCH_FAILED" : raw;
+        if (code !== "CRAWL_FETCH_FAILED" || attempt >= MAX_RETRIES - 1) throw code === raw ? err : new Error(code, { cause: err });
         gate.pause(this.deps.now() + RETRY_BASE_MS * 2 ** attempt);
         continue;
       } finally {
@@ -145,7 +162,7 @@ export class CrawlSession {
         }
         if (response.status >= 200 && response.status < 300) {
           const policy = parseRobots(Buffer.from(response.bytes).toString("utf8"));
-          this.gate(origin).pace(policy.crawlDelayMs, this.deps.minIntervalMs);
+          if (this.honorCrawlDelay) this.gate(origin).pace(policy.crawlDelayMs, this.deps.minIntervalMs);
           return { state: "found", policy };
         }
         if (response.status >= 400 && response.status < 500 && response.status !== 429) return { state: "missing", policy: emptyPolicy() };

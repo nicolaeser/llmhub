@@ -470,3 +470,28 @@ test("the crawl transport only reaches public http and https addresses, also aft
   assert.equal(docs.size, 0);
   assert.equal(hits, 0);
 });
+
+test("an unreachable robots.txt blocks the crawl as a temporary failure, not as a refusal", async () => {
+  const web = fakeWeb({ "https://example.com/robots.txt": { status: 503 }, "https://example.com/": page("Home", "<p>Home</p>") });
+  const docs = new Map<string, StoredDoc>([
+    ["https://example.com/old", { fileId: "f1", remoteVersion: "", contentHash: "x", filename: "old.md", title: "Old", contentType: "text/markdown", text: "" }],
+  ]);
+  const { ctx } = fakeContext({ config: { mode: "site", url: "https://example.com/" }, docs, autoRemove: true, lastSuccessAt: new Date() });
+  await assert.rejects(runCrawl(ctx, web.deps), /CRAWL_START_FAILED/);
+  assert.equal(web.fetched("https://example.com/"), 0);
+  assert.equal(docs.size, 1);
+});
+
+test("a request that times out is retried instead of stopping the run", async () => {
+  let calls = 0;
+  const web = fakeWeb({ "https://example.com/robots.txt": { status: 404 }, "https://example.com/slow": page("Slow", "<p>Eventually</p>") });
+  const transport: CrawlTransport = async (request) => {
+    if (request.url.endsWith("/slow") && (calls += 1) === 1) throw new Error("CRAWL_ABORTED");
+    return web.deps.transport(request);
+  };
+  const { ctx, docs } = fakeContext({ config: { mode: "single", url: "https://example.com/slow" } });
+  const result = await runCrawl(ctx, { ...web.deps, transport });
+  assert.equal(result.more, false);
+  assert.equal(docs.size, 1);
+  assert.equal(calls, 2);
+});

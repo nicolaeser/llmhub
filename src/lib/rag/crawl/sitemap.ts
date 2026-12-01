@@ -2,7 +2,7 @@ import { gunzipSync } from "node:zlib";
 import { decodeEntities } from "@/lib/mcp/docs-source";
 import type { SitemapEntries } from "@/types/knowledge-crawl";
 
-export const MAX_SITEMAP_BYTES = 50_000_000;
+export const MAX_SITEMAP_BYTES = 25_000_000;
 export const MAX_SITEMAP_ENTRIES = 50_000;
 export const MAX_SITEMAP_DEPTH = 3;
 export const MAX_SITEMAP_FILES = 50;
