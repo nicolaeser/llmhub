@@ -19,7 +19,7 @@ import {
   connectionOfState,
   exchangeCode,
   knowledgeRedirectUri,
-  newOAuthState,
+  newSignInState,
   oauthProvider,
   pendingMatches,
   renewGrant,
@@ -505,7 +505,7 @@ export async function startKnowledgeOAuth(rawId: unknown): Promise<OAuthStarted>
   if (!usesAuthorizationCode(runtime.provider, runtime.config)) throw new Error("VALIDATION");
   if (!redirectAllowed()) throw new Error("OAUTH_APP_URL");
   if (!runtime.secret.clientSecret) throw new Error("CONNECTION_SECRET_REQUIRED");
-  const { state, verifier } = newOAuthState(row.id);
+  const { state, verifier } = newSignInState(row.id);
   const secret = withPending(runtime.secret, {
     state,
     verifier,

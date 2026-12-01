@@ -7,7 +7,7 @@ import {
   authorizeUrl,
   connectionOfState,
   exchangeCode,
-  newOAuthState,
+  newSignInState,
   pendingMatches,
   renewGrant,
   tokenFresh,
@@ -34,7 +34,7 @@ function tokenHost(reply: (form: URLSearchParams, url: string) => Response) {
 }
 
 test("authorize URLs use PKCE S256, offline access, and the registered redirect URI", () => {
-  const { state, verifier } = newOAuthState("conn123");
+  const { state, verifier } = newSignInState("conn123");
   assert.equal(connectionOfState(state), "conn123");
   const google = new URL(authorizeUrl({ provider: "google_drive", config: { clientId: "cid" }, state, verifier, redirectUri: "https://hub.example.com/cb" }));
   assert.equal(google.origin + google.pathname, "https://accounts.google.com/o/oauth2/v2/auth");

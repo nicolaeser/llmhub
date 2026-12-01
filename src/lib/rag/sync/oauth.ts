@@ -46,7 +46,7 @@ function authorizeEndpoint(provider: ConnectionProvider, config: Record<string, 
   return `https://login.microsoftonline.com/${tenantOf(config)}/oauth2/v2.0/authorize`;
 }
 
-export function newOAuthState(connectionId: string): { state: string; verifier: string } {
+export function newSignInState(connectionId: string): { state: string; verifier: string } {
   return { state: `${connectionId}.${randomBytes(32).toString("base64url")}`, verifier: randomBytes(48).toString("base64url") };
 }
 
