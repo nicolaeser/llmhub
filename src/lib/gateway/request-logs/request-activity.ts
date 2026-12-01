@@ -53,7 +53,7 @@ function emitOutput(hub: ActivityHub, entry: RunningEntry): void {
 
 export function trackRequest(principal: Principal, request: { model: string; stream: boolean }, now = Date.now()): void {
   const trace = principal.trace;
-  if (!trace) return;
+  if (!trace || principal.connect) return;
   const hub = activityHub();
   if (hub.byTrace.has(trace)) return;
   const entry: TrackedRunning = {

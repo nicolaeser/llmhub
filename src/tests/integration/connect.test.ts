@@ -13,6 +13,7 @@ import {
   syncDueConnectLinks,
 } from "@/lib/connect/link-sync";
 import { connectBaseUrl, connectInvite, parseConnectInvite } from "@/lib/connect/protocol";
+import { CONNECT_LATE_WRITES_MS, purgeLateShareActivity, purgeShareActivity } from "@/lib/connect/share-purge";
 import { createConnectShare, deleteConnectShare, renewConnectShareToken, updateConnectShare } from "@/lib/connect/shares";
 import { digest, randomToken, seal } from "@/lib/crypto";
 import { forgetConnectShares } from "@/lib/gateway/access/connect-gate";
@@ -444,6 +445,66 @@ test("shares are edited, audited, and removed with their metering key", async ()
       keys: [share.keyId],
       users: [owner.id, admin.user.id],
     });
+  }
+});
+
+async function meteredActivity(keyId: string, day: Date) {
+  await prisma.requestLog.create({
+    data: {
+      keyId,
+      model: MODEL,
+      endpoint: "/api/connect/v1/messages",
+      status: 200,
+      contents: { create: { request: { prompt: "shared" }, response: { reply: "shared" } } },
+    },
+  });
+  await prisma.spendEvent.create({ data: { keyId, model: MODEL, promptTokens: 10, completionTokens: 5, cost: 0.01 } });
+  await prisma.usageDaily.create({ data: { day, keyId, model: MODEL, requests: 1 } });
+  await prisma.usageLabelDaily.create({ data: { day, label: "team", value: "robin", keyId, model: MODEL, requests: 1 } });
+  await prisma.budgetHold.create({
+    data: { holdId: uniqueName("hold"), entityType: "key", entityId: keyId, amount: 1, expiresAt: new Date(Date.now() + 60_000) },
+  });
+  await prisma.tempBudget.create({ data: { entityType: "key", entityId: keyId, amount: 5, until: new Date(Date.now() + 60_000) } });
+}
+
+async function activityCount(keyId: string): Promise<number[]> {
+  const byKey = { keyId };
+  const held = { entityType: "key", entityId: keyId };
+  return Promise.all([
+    prisma.requestLog.count({ where: byKey }),
+    prisma.requestLogContent.count({ where: { log: byKey } }),
+    prisma.spendEvent.count({ where: byKey }),
+    prisma.usageDaily.count({ where: byKey }),
+    prisma.usageLabelDaily.count({ where: byKey }),
+    prisma.budgetHold.count({ where: held }),
+    prisma.tempBudget.count({ where: held }),
+  ]);
+}
+
+test("removing a share deletes its request logs, content, spend, and usage, including rows written afterwards", async () => {
+  const host = await hostAccount();
+  const { share, owner } = await shareOf([host.provider.id]);
+  const other = await prisma.virtualKey.create({ data: { hash: digest(randomToken()), prefix: "it-other", keyAlias: uniqueName("other") } });
+  const admin = await ownerSession();
+  const day = new Date(Date.UTC(2026, 10, 30));
+  try {
+    await meteredActivity(share.keyId, day);
+    await meteredActivity(other.id, day);
+    assert.deepEqual(await activityCount(share.keyId), [1, 1, 1, 1, 1, 1, 1]);
+
+    await runAsPrincipal(admin, () => deleteConnectShare(share.id));
+    assert.deepEqual(await activityCount(share.keyId), [0, 0, 0, 0, 0, 0, 0]);
+    assert.deepEqual(await activityCount(other.id), [1, 1, 1, 1, 1, 1, 1]);
+    assert.equal(await prisma.gatewayAuditLog.count({ where: { objectId: share.id, action: "connect_share.delete" } }), 1);
+
+    await meteredActivity(share.keyId, day);
+    assert.ok((await purgeLateShareActivity()) >= 6);
+    assert.deepEqual(await activityCount(share.keyId), [0, 0, 0, 0, 0, 0, 0]);
+    assert.equal(await purgeLateShareActivity(Date.now() + CONNECT_LATE_WRITES_MS + 60_000), 0);
+    assert.deepEqual(await activityCount(other.id), [1, 1, 1, 1, 1, 1, 1]);
+  } finally {
+    await purgeShareActivity([share.keyId, other.id]);
+    await cleanup({ providers: [host.provider.id], aliases: [host.alias], keys: [share.keyId, other.id], users: [owner.id, admin.user.id] });
   }
 });
 
