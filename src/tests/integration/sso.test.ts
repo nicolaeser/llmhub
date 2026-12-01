@@ -7,7 +7,7 @@ import { after, before, test } from "node:test";
 import { cookies } from "next/headers";
 import { NextRequest } from "next/server";
 import type { AuthenticatedSession } from "@/types/auth";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { env } from "@/lib/env";
 import { SESSION_COOKIE, signSessionToken, SSO_UNVERIFIED_LIMIT_MS } from "@/lib/auth/cookie";
 import { startAppRolesCheck, readAppRolesCheck } from "@/lib/auth/app-roles-check";
@@ -15,8 +15,7 @@ import { runAsPrincipal } from "@/lib/auth/delegation";
 import { OIDC_STATE_COOKIE, resetOidcCache } from "@/lib/auth/oidc";
 import { digest, pkceChallenge, randomToken } from "@/lib/crypto";
 import { ensureSystemCatalog } from "@/lib/bootstrap/system-catalog";
-import { normalizeOidc, patchEnterprise } from "@/lib/settings/enterprise";
-import { saveSignInSettings, setAppRolesMode } from "@/lib/settings/sign-in";
+import { createIdentityProvider, setAppRolesMode, updateIdentityProvider } from "@/lib/settings/sign-in";
 import { GET as ssoLogin } from "@/app/sso/login/route";
 import { GET as ssoCallback } from "@/app/sso/callback/route";
 import { POST as backchannelLogoutRoute } from "@/app/sso/backchannel-logout/route";
@@ -53,8 +52,12 @@ const refreshGrants = new Map<string, { email: string; sid: string }>();
 const tokenRequests: URLSearchParams[] = [];
 let issuer = "";
 let server: Server;
-let restoreEnterprise: () => Promise<void>;
+let providerId = "";
 let restoreRoleCheck: () => Promise<void>;
+
+async function count(query: { all: () => PromiseLike<unknown[]> }) {
+  return (await query.all()).length;
+}
 
 function idToken(claims: Record<string, unknown>) {
   const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
@@ -184,14 +187,21 @@ before(async () => {
   server = createServer(identityProvider);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   issuer = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  restoreEnterprise = await preserveSetting("enterprise");
   restoreRoleCheck = await preserveSetting("app_roles_check");
   await ensureSystemCatalog();
-  await patchEnterprise({ oidc: normalizeOidc({ enabled: true, issuer, client_id: CLIENT_ID }) });
+  const created = await db.orm.public.IdentityProvider.create({
+    slug: uniqueName("sso").slice(0, 40).replace(/-+$/, ""),
+    name: "",
+    issuer,
+    clientId: CLIENT_ID,
+    roleMappings: [],
+  });
+  providerId = created.id;
 });
 
 after(async () => {
-  await restoreEnterprise();
+  await db.orm.public.Session.where((session) => session.sso.some((sso) => sso.providerId.eq(providerId))).deleteAndCount();
+  await db.orm.public.IdentityProvider.where({ id: providerId }).deleteAndCount();
   await restoreRoleCheck();
   await new Promise((resolve) => server.close(resolve));
   await closeDatabase();
@@ -252,16 +262,19 @@ test("the SSO callback rotates the browser session and records the SSO factor", 
   try {
     const user = await data.user();
     const previousToken = randomToken();
-    const previous = await prisma.session.create({
-      data: { userId: user.id, tokenHash: digest(previousToken), secondFactor: "TOTP", expiresAt: new Date(Date.now() + 86_400_000) },
+    const previous = await db.orm.public.Session.create({
+      userId: user.id,
+      tokenHash: digest(previousToken),
+      secondFactor: "TOTP",
+      expiresAt: new Date(Date.now() + 86_400_000),
     });
 
     const { res, location } = await signInAs(user.email, { sessionCookie: await signSessionToken(previousToken) });
 
     assert.equal(`${location.pathname}${location.search}`, "/keys?tab=mine");
-    assert.equal(await prisma.session.count({ where: { id: previous.id } }), 0);
+    assert.equal(await count(db.orm.public.Session.where({ id: previous.id })), 0);
     const cookie = res.cookies.get(SESSION_COOKIE)?.value ?? "";
-    const sessions = await prisma.session.findMany({ where: { userId: user.id } });
+    const sessions = await db.orm.public.Session.where({ userId: user.id }).all();
     assert.equal(sessions.length, 1);
     assert.equal(sessions[0].tokenHash, digest(cookie.split(".")[0]));
     assert.equal(sessions[0].secondFactor, "SSO");
@@ -279,7 +292,7 @@ test("SSO creates viewer accounts on first sign-in and never signs in the owner"
     const owner = await data.user({ isOwner: true });
     const created = await signInAs(email);
     assert.equal(created.location.pathname, "/keys");
-    const user = await prisma.user.findUniqueOrThrow({ where: { email }, include: { role: true } });
+    const user = await db.orm.public.User.where({ email }).include("role").firstOrThrow();
     data.ownUser(user.id);
     assert.equal(user.role?.templateKey, "viewer");
     assert.equal(user.isOwner, false);
@@ -287,7 +300,7 @@ test("SSO creates viewer accounts on first sign-in and never signs in the owner"
     const refused = await signInAs(owner.email);
     assert.equal(refused.location.searchParams.get("sso"), "owner");
     assert.equal(refused.res.cookies.get(SESSION_COOKIE), undefined);
-    assert.equal(await prisma.session.count({ where: { userId: owner.id } }), 0);
+    assert.equal(await count(db.orm.public.Session.where({ userId: owner.id })), 0);
   } finally {
     await data.cleanup();
   }
@@ -300,10 +313,10 @@ test("an ID token for another nonce or a blocked user does not start a session",
     const replayed = await signInAs(user.email, { nonceOverride: "a-nonce-from-another-sign-in" });
     assert.equal(replayed.location.searchParams.get("sso"), "error");
 
-    await prisma.user.update({ where: { id: user.id }, data: { blocked: true } });
+    await db.orm.public.User.where({ id: user.id }).update({ blocked: true });
     const blocked = await signInAs(user.email);
     assert.equal(blocked.location.searchParams.get("sso"), "blocked");
-    assert.equal(await prisma.session.count({ where: { userId: user.id } }), 0);
+    assert.equal(await count(db.orm.public.Session.where({ userId: user.id })), 0);
   } finally {
     await data.cleanup();
   }
@@ -320,7 +333,7 @@ test("SSO accepts ES256 ID tokens and client_secret_basic and stores the identit
     assert.equal(location.pathname, "/keys");
     const token = tokenRequests.at(-1);
     assert.equal(token?.get("client_secret"), null);
-    const link = await prisma.userIdentity.findFirstOrThrow({ where: { userId: user.id } });
+    const link = await db.orm.public.UserIdentity.where({ userId: user.id }).firstOrThrow();
     assert.equal(link.issuer, issuer);
     assert.equal(link.subject, `sub-${user.email}`);
   } finally {
@@ -332,12 +345,17 @@ test("SSO accepts ES256 ID tokens and client_secret_basic and stores the identit
 });
 
 async function withProviderRoles(mode: boolean) {
-  await patchEnterprise({ oidc: normalizeOidc({ enabled: true, issuer, client_id: CLIENT_ID, app_roles: mode }) });
+  await db.orm.public.IdentityProvider.where({ id: providerId }).update({ appRoles: mode });
 }
+
+const checked = (userId: string) => readAppRolesCheck(userId, { id: providerId, issuer });
+
+const appRolesOf = (view: { providers: { id: string; appRoles: boolean }[] }) =>
+  view.providers.find((entry) => entry.id === providerId)?.appRoles;
 
 async function startCheckAs(session: AuthenticatedSession, email: string) {
   const { authorize, checkCookie } = await runAsPrincipal(session, async () => {
-    const { url } = await startAppRolesCheck();
+    const { url } = await startAppRolesCheck({ id: providerId });
     return { authorize: new URL(url), checkCookie: (await cookies()).get(OIDC_STATE_COOKIE)?.value ?? "" };
   });
   const code = uniqueName("code");
@@ -355,7 +373,7 @@ async function startCheckAs(session: AuthenticatedSession, email: string) {
 
 async function checkAs(session: AuthenticatedSession, email: string) {
   return runAsPrincipal(session, async () => {
-    const { url } = await startAppRolesCheck();
+    const { url } = await startAppRolesCheck({ id: providerId });
     const authorize = new URL(url);
     const checkCookie = (await cookies()).get(OIDC_STATE_COOKIE)?.value ?? "";
     const code = uniqueName("code");
@@ -377,14 +395,14 @@ test("an upgraded installation keeps everyone signed in with their role when the
   const data = new TestData();
   const email = `${uniqueName("sso")}@example.test`;
   const templateOf = async () =>
-    (await prisma.user.findUniqueOrThrow({ where: { email }, include: { role: true } })).role?.templateKey;
+    (await db.orm.public.User.where({ email }).include("role").firstOrThrow()).role?.templateKey;
   try {
     await data.user();
     provider.appRoles = ["finance"];
     resetOidcCache();
     const unoffered = await signInAs(email);
     assert.equal(unoffered.authorize.searchParams.get("scope"), "openid email profile");
-    data.ownUser((await prisma.user.findUniqueOrThrow({ where: { email } })).id);
+    data.ownUser((await db.orm.public.User.where({ email }).firstOrThrow()).id);
     assert.equal(await templateOf(), "viewer");
 
     provider.offersAppRoles = true;
@@ -407,7 +425,7 @@ test("with roles from the provider, sign-in follows the app_roles claim and refu
   const data = new TestData();
   const email = `${uniqueName("sso")}@example.test`;
   const templateOf = async () =>
-    (await prisma.user.findUniqueOrThrow({ where: { email }, include: { role: true } })).role?.templateKey;
+    (await db.orm.public.User.where({ email }).include("role").firstOrThrow()).role?.templateKey;
   try {
     await data.user();
     await withProviderRoles(true);
@@ -416,20 +434,20 @@ test("with roles from the provider, sign-in follows the app_roles claim and refu
     resetOidcCache();
     const first = await signInAs(email);
     assert.equal(first.location.pathname, "/keys");
-    const user = await prisma.user.findUniqueOrThrow({ where: { email } });
+    const user = await db.orm.public.User.where({ email }).firstOrThrow();
     data.ownUser(user.id);
     assert.equal(await templateOf(), "finance");
 
     provider.appRoles = ["viewer", "admin"];
     await signInAs(email);
     assert.equal(await templateOf(), "admin");
-    assert.ok(await prisma.session.count({ where: { userId: user.id } }));
+    assert.ok(await count(db.orm.public.Session.where({ userId: user.id })));
 
     provider.appRoles = [];
     const refused = await signInAs(email);
     assert.equal(refused.location.searchParams.get("sso"), "no_role");
     assert.equal(refused.res.cookies.get(SESSION_COOKIE), undefined);
-    assert.equal(await prisma.session.count({ where: { userId: user.id } }), 0);
+    assert.equal(await count(db.orm.public.Session.where({ userId: user.id })), 0);
     assert.equal(await templateOf(), "admin");
   } finally {
     await withProviderRoles(false);
@@ -449,7 +467,7 @@ test("roles from the provider turn on only after a check sign-in whose app roles
     await withProviderRoles(false);
     provider.offersAppRoles = true;
     resetOidcCache();
-    const turnOn = () => runAsPrincipal(session, () => setAppRolesMode({ on: true }));
+    const turnOn = () => runAsPrincipal(session, () => setAppRolesMode({ id: providerId, on: true }));
     await assert.rejects(turnOn(), { message: "APP_ROLES_CHECK_REQUIRED" });
 
     provider.appRoles = ["viewer"];
@@ -457,26 +475,28 @@ test("roles from the provider turn on only after a check sign-in whose app roles
     assert.equal(viewerCheck.authorize.searchParams.get("scope"), "openid email profile app_roles");
     assert.equal(`${viewerCheck.location.pathname}${viewerCheck.location.search}`, "/settings?tab=sign-in");
     assert.equal(viewerCheck.res.cookies.get(SESSION_COOKIE), undefined);
-    assert.equal((await readAppRolesCheck(owner.id, issuer))?.result, "no_admin");
+    assert.equal((await checked(owner.id))?.result, "no_admin");
     await assert.rejects(turnOn(), { message: "APP_ROLES_CHECK_REQUIRED" });
 
     provider.appRoles = ["admin"];
     await checkAs(session, checker);
-    assert.deepEqual(await readAppRolesCheck(owner.id, issuer).then((check) => [check?.result, check?.email]), [
+    assert.deepEqual(await checked(owner.id).then((check) => [check?.result, check?.email]), [
       "admin",
       checker,
     ]);
-    assert.equal((await turnOn()).oidc.app_roles, true);
-    assert.equal((await runAsPrincipal(session, () => setAppRolesMode({ on: false }))).oidc.app_roles, false);
-    assert.equal(await prisma.user.count({ where: { email: checker } }), 0);
-    assert.equal(await prisma.userIdentity.count({ where: { issuer } }), 0);
-    const audits = await prisma.gatewayAuditLog.findMany({
-      where: { actor: owner.id, action: "settings.app_roles_mode" },
-      orderBy: { createdAt: "asc" },
-    });
+    assert.equal(appRolesOf(await turnOn()), true);
+    assert.equal(appRolesOf(await runAsPrincipal(session, () => setAppRolesMode({ id: providerId, on: false }))), false);
+    assert.equal(await count(db.orm.public.User.where({ email: checker })), 0);
+    assert.equal(await count(db.orm.public.UserIdentity.where({ issuer })), 0);
+    const audits = await db.orm.public.GatewayAuditLog.where({ actor: owner.id, action: "identity_provider.app_roles_mode" })
+      .orderBy((row) => row.createdAt.asc())
+      .all();
     assert.deepEqual(
-      audits.map((row) => JSON.parse(row.afterJson)),
-      [{ app_roles: true }, { app_roles: false }],
+      audits.map((row) => [row.objectId, JSON.parse(row.afterJson)]),
+      [
+        [providerId, { appRoles: true }],
+        [providerId, { appRoles: false }],
+      ],
     );
   } finally {
     await withProviderRoles(false);
@@ -487,28 +507,52 @@ test("roles from the provider turn on only after a check sign-in whose app roles
   }
 });
 
-test("a new sign-in configuration takes its roles from the provider when it offers app roles", async () => {
+test("a new identity provider takes its roles from the provider when it offers app roles", async () => {
   const data = new TestData();
+  const created: string[] = [];
   try {
     const owner = await data.user({ isOwner: true });
     const session = sessionOf(owner, { owner: true });
     provider.offersAppRoles = true;
     resetOidcCache();
     const form = (touched: boolean) => ({
-      ...normalizeOidc({ enabled: true, issuer, client_id: CLIENT_ID }),
+      name: "Second sign-in",
+      slug: uniqueName("second").slice(0, 40).replace(/-+$/, ""),
+      preset: "generic",
+      issuer,
+      client_id: `${CLIENT_ID}-second`,
+      client_secret: "second-secret",
+      clear_client_secret: false,
+      scopes: "openid email profile",
+      groups_claim: "",
+      role_mappings: [],
+      default_role_id: "",
+      default_org_id: "",
+      org_id: "",
+      domains: [],
+      show_on_login: true,
+      enabled: false,
+      sso_only: false,
       role_fields_touched: touched,
     });
-    const save = (touched: boolean) => runAsPrincipal(session, () => saveSignInSettings(form(touched)));
+    const create = async (touched: boolean) => {
+      const input = form(touched);
+      const view = await runAsPrincipal(session, () => createIdentityProvider(input));
+      const entry = view.providers.find((row) => row.slug === input.slug);
+      assert.ok(entry);
+      created.push(entry.id);
+      return { input, entry };
+    };
 
-    await patchEnterprise({ oidc: normalizeOidc({}) });
-    assert.equal((await save(true)).oidc.app_roles, false);
-    await patchEnterprise({ oidc: normalizeOidc({}) });
-    assert.equal((await save(false)).oidc.app_roles, true);
-
-    await withProviderRoles(false);
-    assert.equal((await save(false)).oidc.app_roles, false);
+    assert.equal((await create(true)).entry.appRoles, false);
+    const offered = await create(false);
+    assert.equal(offered.entry.appRoles, true);
+    const updated = await runAsPrincipal(session, () =>
+      updateIdentityProvider({ ...offered.input, id: offered.entry.id, name: "Renamed", role_fields_touched: true }),
+    );
+    assert.equal(updated.providers.find((row) => row.id === offered.entry.id)?.appRoles, true);
   } finally {
-    await withProviderRoles(false);
+    if (created.length) await db.orm.public.IdentityProvider.where((row) => row.id.in(created)).deleteAndCount();
     provider.offersAppRoles = false;
     resetOidcCache();
     await data.cleanup();
@@ -535,9 +579,9 @@ test("a role check finished without the admin's session or by a viewer never exc
     const viewerRes = await runAsPrincipal(viewer, () => ssoCallback(asViewer.callback));
     assert.equal(new URL(viewerRes.headers.get("location") ?? "").pathname, "/account/login");
     assert.equal(tokenRequests.length, before);
-    assert.equal(await readAppRolesCheck(owner.id, issuer), null);
-    assert.equal(await readAppRolesCheck(viewerUser.id, issuer), null);
-    assert.equal(await prisma.user.count({ where: { email: checker } }), 0);
+    assert.equal(await checked(owner.id), null);
+    assert.equal(await checked(viewerUser.id), null);
+    assert.equal(await count(db.orm.public.User.where({ email: checker })), 0);
   } finally {
     await withProviderRoles(false);
     provider.offersAppRoles = false;
@@ -559,8 +603,8 @@ test("a sign-in state completed by a settings manager signs in normally and reco
     const { location, res } = await runAsPrincipal(sessionOf(owner, { owner: true }), () => signInAs(email));
     assert.equal(location.pathname, "/keys");
     assert.ok(res.cookies.get(SESSION_COOKIE)?.value);
-    data.ownUser((await prisma.user.findUniqueOrThrow({ where: { email } })).id);
-    assert.equal(await readAppRolesCheck(owner.id, issuer), null);
+    data.ownUser((await db.orm.public.User.where({ email }).firstOrThrow()).id);
+    assert.equal(await checked(owner.id), null);
   } finally {
     await withProviderRoles(false);
     provider.offersAppRoles = false;
@@ -621,12 +665,12 @@ test("back-channel logout ends the sessions of that provider session or subject 
     await data.user();
     const first = await signInAs(email, { sid: sidFirst });
     assert.equal(first.authorize.searchParams.get("scope"), "openid email profile");
-    const user = await prisma.user.findUniqueOrThrow({ where: { email } });
+    const user = await db.orm.public.User.where({ email }).firstOrThrow();
     data.ownUser(user.id);
     await signInAs(email, { sid: sidSecond });
-    const sessions = () => prisma.session.count({ where: { userId: user.id } });
+    const sessions = () => count(db.orm.public.Session.where({ userId: user.id }));
     assert.equal(await sessions(), 2);
-    const links = await prisma.ssoSession.findMany({ where: { session: { userId: user.id } } });
+    const links = await db.orm.public.SsoSession.where((row) => row.session.some((session) => session.userId.eq(user.id))).all();
     assert.deepEqual(links.map((link) => [link.sid, link.subject, link.refreshToken]).sort(), [
       [sidFirst, `sub-${email}`, null],
       [sidSecond, `sub-${email}`, null],
@@ -652,12 +696,12 @@ test("back-channel logout ends the sessions of that provider session or subject 
     const bySid = await backchannel(logoutToken({ sid: sidFirst }));
     assert.equal(bySid.status, 200);
     assert.equal(await sessions(), 1);
-    assert.equal((await prisma.ssoSession.findFirstOrThrow({ where: { session: { userId: user.id } } })).sid, sidSecond);
+    assert.equal((await db.orm.public.SsoSession.where((row) => row.session.some((session) => session.userId.eq(user.id))).firstOrThrow()).sid, sidSecond);
 
     assert.equal((await backchannel(logoutToken({ sub: `sub-${email}` }))).status, 200);
     assert.equal(await sessions(), 0);
-    assert.equal(await prisma.userSecurityEvent.count({ where: { userId: user.id, action: "sessions.revoked" } }), 2);
-    assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).roleId, user.roleId);
+    assert.equal(await count(db.orm.public.UserSecurityEvent.where({ userId: user.id, action: "sessions.revoked" })), 2);
+    assert.equal((await db.orm.public.User.where({ id: user.id }).firstOrThrow()).roleId, user.roleId);
   } finally {
     await data.cleanup();
   }
@@ -671,20 +715,22 @@ test("revalidation ends access and clears the role when the provider refuses the
     await withRolesFromProvider(["admin"], async () => {
       const signedIn = await signInAs(email);
       assert.equal(signedIn.authorize.searchParams.get("scope"), "openid email profile app_roles offline_access");
-      const user = await prisma.user.findUniqueOrThrow({ where: { email }, include: { role: true } });
+      const user = await db.orm.public.User.where({ email }).include("role").firstOrThrow();
       data.ownUser(user.id);
       assert.equal(user.role?.templateKey, "admin");
-      const link = await prisma.ssoSession.findFirstOrThrow({ where: { session: { userId: user.id } } });
+      const link = await db.orm.public.SsoSession.where((row) => row.session.some((session) => session.userId.eq(user.id))).firstOrThrow();
       assert.ok(link.refreshToken);
       assert.equal(await revalidateSsoSessions(new Date()), 0);
 
       refreshGrants.clear();
       assert.equal(await revalidateSsoSessions(afterInterval()), 1);
-      assert.equal(await prisma.session.count({ where: { userId: user.id } }), 0);
-      assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).roleId, null);
-      const audit = await prisma.gatewayAuditLog.findFirstOrThrow({
-        where: { objectId: user.id, action: "user.role_synced", afterJson: JSON.stringify({ roleId: null }) },
-      });
+      assert.equal(await count(db.orm.public.Session.where({ userId: user.id })), 0);
+      assert.equal((await db.orm.public.User.where({ id: user.id }).firstOrThrow()).roleId, null);
+      const audit = await db.orm.public.GatewayAuditLog.where({
+        objectId: user.id,
+        action: "user.role_synced",
+        afterJson: JSON.stringify({ roleId: null }),
+      }).firstOrThrow();
       assert.equal(audit.actor, "sso");
     });
   } finally {
@@ -699,12 +745,12 @@ test("revalidation ends access when the provider sends no known app role anymore
     await data.user();
     await withRolesFromProvider(["operator"], async () => {
       await signInAs(email);
-      const user = await prisma.user.findUniqueOrThrow({ where: { email } });
+      const user = await db.orm.public.User.where({ email }).firstOrThrow();
       data.ownUser(user.id);
       provider.appRoles = [];
       assert.equal(await revalidateSsoSessions(afterInterval()), 1);
-      assert.equal(await prisma.session.count({ where: { userId: user.id } }), 0);
-      assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).roleId, null);
+      assert.equal(await count(db.orm.public.Session.where({ userId: user.id })), 0);
+      assert.equal((await db.orm.public.User.where({ id: user.id }).firstOrThrow()).roleId, null);
     });
   } finally {
     await data.cleanup();
@@ -719,7 +765,7 @@ test("a demotion found at revalidation takes effect on the next request", async 
     await data.user();
     await withRolesFromProvider(["admin"], async () => {
       const signedIn = await signInAs(email);
-      data.ownUser((await prisma.user.findUniqueOrThrow({ where: { email } })).id);
+      data.ownUser((await db.orm.public.User.where({ email }).firstOrThrow()).id);
       jar.set(SESSION_COOKIE, signedIn.res.cookies.get(SESSION_COOKIE)?.value ?? "");
       const before = await getSession();
       assert.ok(!before.error && before.permissions.includes("settings:manage"));
@@ -745,14 +791,14 @@ test("an unreachable provider keeps the session and checks again later", async (
     await data.user();
     await withRolesFromProvider(["admin"], async () => {
       await signInAs(email);
-      const user = await prisma.user.findUniqueOrThrow({ where: { email } });
+      const user = await db.orm.public.User.where({ email }).firstOrThrow();
       data.ownUser(user.id);
       provider.refreshAnswer = "unavailable";
       const at = afterInterval();
       const lines = await capturedWarnings(() => revalidateSsoSessions(at));
       assert.equal(lines.result, 0);
-      assert.equal(await prisma.session.count({ where: { userId: user.id } }), 1);
-      const link = await prisma.ssoSession.findFirstOrThrow({ where: { session: { userId: user.id } } });
+      assert.equal(await count(db.orm.public.Session.where({ userId: user.id })), 1);
+      const link = await db.orm.public.SsoSession.where((row) => row.session.some((session) => session.userId.eq(user.id))).firstOrThrow();
       assert.equal(link.checkedAt.getTime(), at.getTime());
       assert.ok(lines.events.includes("sso.revalidate_failed"));
     });
@@ -781,11 +827,18 @@ async function capturedWarnings<T>(run: () => Promise<T>): Promise<{ result: T; 
 async function personalCredentials(userId: string) {
   const virtualKey = uniqueName("sk-hub-person");
   const managementKey = `sk-mgmt-${uniqueName("person")}`;
-  await prisma.virtualKey.create({
-    data: { userId, hash: digest(virtualKey), prefix: virtualKey.slice(-8), keyAlias: uniqueName("key") },
-  });
-  await prisma.managementKey.create({
-    data: { userId, name: "automation", prefix: managementKey.slice(0, 12), hash: digest(managementKey), permissions: ["keys:read"] },
+  await db.orm.public.VirtualKey.create({
+    userId,
+    hash: digest(virtualKey),
+    prefix: virtualKey.slice(-8),
+    keyAlias: uniqueName("key"),
+  } as never);
+  await db.orm.public.ManagementKey.create({
+    userId,
+    name: "automation",
+    prefix: managementKey.slice(0, 12),
+    hash: digest(managementKey),
+    permissions: ["keys:read"],
   });
   return async () => {
     const results = await Promise.allSettled([
@@ -803,7 +856,7 @@ const ALL_ACCEPTED = [true, true, true];
 const ALL_REFUSED = [false, false, false];
 
 async function suspendedAt(userId: string) {
-  return (await prisma.user.findUniqueOrThrow({ where: { id: userId } })).credentialsSuspendedAt;
+  return (await db.orm.public.User.where({ id: userId }).firstOrThrow()).credentialsSuspendedAt;
 }
 
 test("access removed at the identity provider disables personal keys until the person signs in again with a role", async () => {
@@ -814,7 +867,7 @@ test("access removed at the identity provider disables personal keys until the p
     await data.user();
     await withRolesFromProvider(["admin"], async () => {
       await signInAs(email);
-      const user = await prisma.user.findUniqueOrThrow({ where: { email } });
+      const user = await db.orm.public.User.where({ email }).firstOrThrow();
       data.ownUser(user.id);
       const accepted = await personalCredentials(user.id);
       assert.deepEqual(await accepted(), ALL_ACCEPTED);
@@ -823,13 +876,11 @@ test("access removed at the identity provider disables personal keys until the p
       assert.equal(await revalidateSsoSessions(afterInterval()), 1);
       assert.ok(await suspendedAt(user.id));
       assert.deepEqual(await accepted(), ALL_REFUSED);
-      assert.equal(await prisma.virtualKey.count({ where: { userId: user.id, blocked: false } }), 1);
-      assert.equal(await prisma.managementKey.count({ where: { userId: user.id } }), 1);
-      const event = await prisma.userSecurityEvent.findFirstOrThrow({
-        where: { userId: user.id, action: "credentials.suspended" },
-      });
+      assert.equal(await count(db.orm.public.VirtualKey.where({ userId: user.id, blocked: false })), 1);
+      assert.equal(await count(db.orm.public.ManagementKey.where({ userId: user.id })), 1);
+      const event = await db.orm.public.UserSecurityEvent.where({ userId: user.id, action: "credentials.suspended" }).firstOrThrow();
       assert.equal(event.actor, "sso");
-      await prisma.gatewayAuditLog.findFirstOrThrow({ where: { objectId: user.id, action: "user.credentials_suspended", actor: "sso" } });
+      await db.orm.public.GatewayAuditLog.where({ objectId: user.id, action: "user.credentials_suspended", actor: "sso" }).firstOrThrow();
       await assert.rejects(restoreOwnCredentials(sessionOf(user)), { code: "FORBIDDEN" });
 
       provider.appRoles = [];
@@ -848,9 +899,7 @@ test("access removed at the identity provider disables personal keys until the p
       await restoreOwnCredentials(session);
       assert.equal(await suspendedAt(user.id), null);
       assert.deepEqual(await accepted(), ALL_ACCEPTED);
-      const restored = await prisma.userSecurityEvent.findFirstOrThrow({
-        where: { userId: user.id, action: "credentials.restored" },
-      });
+      const restored = await db.orm.public.UserSecurityEvent.where({ userId: user.id, action: "credentials.restored" }).firstOrThrow();
       assert.equal(restored.actor, `user:${user.id}`);
     });
   } finally {
@@ -867,7 +916,7 @@ test("an administrator enables disabled keys again only through the explicit act
     const managing = sessionOf(manager, { permissions: ["users:read", "users:manage"] });
     await withRolesFromProvider(["operator"], async () => {
       await signInAs(email);
-      const user = await prisma.user.findUniqueOrThrow({ where: { email } });
+      const user = await db.orm.public.User.where({ email }).firstOrThrow();
       data.ownUser(user.id);
       const accepted = await personalCredentials(user.id);
       provider.appRoles = [];
@@ -879,13 +928,9 @@ test("an administrator enables disabled keys again only through the explicit act
       await restoreUserCredentials(managing, user.id);
       assert.equal(await suspendedAt(user.id), null);
       assert.deepEqual(await accepted(), [true, true, false]);
-      const event = await prisma.userSecurityEvent.findFirstOrThrow({
-        where: { userId: user.id, action: "credentials.restored" },
-      });
+      const event = await db.orm.public.UserSecurityEvent.where({ userId: user.id, action: "credentials.restored" }).firstOrThrow();
       assert.equal(event.actor, `user:${manager.id}`);
-      await prisma.gatewayAuditLog.findFirstOrThrow({
-        where: { objectId: user.id, action: "user.credentials_restored", actor: manager.id },
-      });
+      await db.orm.public.GatewayAuditLog.where({ objectId: user.id, action: "user.credentials_restored", actor: manager.id }).firstOrThrow();
     });
   } finally {
     await data.cleanup();
@@ -900,10 +945,10 @@ test("back-channel logout disables keys only when the identity provider no longe
     await withRolesFromProvider(["admin"], async () => {
       const sid = uniqueName("sid");
       await signInAs(email, { sid });
-      const user = await prisma.user.findUniqueOrThrow({ where: { email } });
+      const user = await db.orm.public.User.where({ email }).firstOrThrow();
       data.ownUser(user.id);
       const accepted = await personalCredentials(user.id);
-      const sessions = () => prisma.session.count({ where: { userId: user.id } });
+      const sessions = () => count(db.orm.public.Session.where({ userId: user.id }));
 
       assert.equal((await backchannel(logoutToken({ sid }))).status, 200);
       assert.equal(await sessions(), 0);
@@ -924,10 +969,10 @@ test("back-channel logout disables keys only when the identity provider no longe
       assert.equal((await backchannel(logoutToken({ sub: `sub-${email}` }))).status, 200);
       assert.equal(await sessions(), 0);
       assert.ok(await suspendedAt(user.id));
-      assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).roleId, null);
+      assert.equal((await db.orm.public.User.where({ id: user.id }).firstOrThrow()).roleId, null);
       assert.deepEqual(await accepted(), ALL_REFUSED);
 
-      await prisma.user.update({ where: { id: user.id }, data: { credentialsSuspendedAt: null } });
+      await db.orm.public.User.where({ id: user.id }).update({ credentialsSuspendedAt: null });
       provider.appRoles = ["admin"];
       await signInAs(email);
       refreshGrants.clear();
@@ -947,11 +992,11 @@ test("24 hours without a successful check end the session while shorter outages 
     await data.user();
     await withRolesFromProvider(["admin"], async () => {
       await signInAs(email);
-      const user = await prisma.user.findUniqueOrThrow({ where: { email } });
+      const user = await db.orm.public.User.where({ email }).firstOrThrow();
       data.ownUser(user.id);
       const accepted = await personalCredentials(user.id);
-      const sessions = () => prisma.session.count({ where: { userId: user.id } });
-      const link = await prisma.ssoSession.findFirstOrThrow({ where: { session: { userId: user.id } } });
+      const sessions = () => count(db.orm.public.Session.where({ userId: user.id }));
+      const link = await db.orm.public.SsoSession.where((row) => row.session.some((session) => session.userId.eq(user.id))).firstOrThrow();
       const start = link.validatedAt.getTime();
       const at = (ms: number) => new Date(start + ms);
 
@@ -964,7 +1009,7 @@ test("24 hours without a successful check end the session while shorter outages 
       provider.refreshAnswer = "valid";
       const checked = at(SSO_UNVERIFIED_LIMIT_MS - 30_000 + SSO_REVALIDATE_INTERVAL_MS);
       assert.equal(await revalidateSsoSessions(checked), 0);
-      const validated = await prisma.ssoSession.findFirstOrThrow({ where: { session: { userId: user.id } } });
+      const validated = await db.orm.public.SsoSession.where((row) => row.session.some((session) => session.userId.eq(user.id))).firstOrThrow();
       assert.equal(validated.validatedAt.getTime(), checked.getTime());
 
       provider.refreshAnswer = "unavailable";
@@ -974,10 +1019,10 @@ test("24 hours without a successful check end the session while shorter outages 
       assert.equal((await capturedWarnings(() => revalidateSsoSessions(later(SSO_UNVERIFIED_LIMIT_MS)))).result, 1);
       assert.equal(await sessions(), 0);
 
-      const event = await prisma.userSecurityEvent.findFirstOrThrow({ where: { userId: user.id, action: "sessions.unverified" } });
+      const event = await db.orm.public.UserSecurityEvent.where({ userId: user.id, action: "sessions.unverified" }).firstOrThrow();
       assert.equal(event.actor, "sso");
-      await prisma.gatewayAuditLog.findFirstOrThrow({ where: { objectId: user.id, action: "user.session_unverified", actor: "sso" } });
-      const after = await prisma.user.findUniqueOrThrow({ where: { id: user.id }, include: { role: true } });
+      await db.orm.public.GatewayAuditLog.where({ objectId: user.id, action: "user.session_unverified", actor: "sso" }).firstOrThrow();
+      const after = await db.orm.public.User.where({ id: user.id }).include("role").firstOrThrow();
       assert.equal(after.role?.templateKey, "admin");
       assert.equal(after.credentialsSuspendedAt, null);
       assert.deepEqual(await accepted(), ALL_ACCEPTED);
@@ -990,17 +1035,13 @@ test("24 hours without a successful check end the session while shorter outages 
 async function cappedSession(email: string): Promise<{ cookie: string; userId: string }> {
   const signedIn = await signInAs(email);
   const cookie = signedIn.res.cookies.get(SESSION_COOKIE)?.value ?? "";
-  const link = await prisma.ssoSession.findFirstOrThrow({
-    where: { session: { user: { email } } },
-    orderBy: { validatedAt: "desc" },
-    include: { session: { select: { userId: true } } },
-  });
+  const owner = await db.orm.public.User.where({ email }).select("id").firstOrThrow();
+  const link = await db.orm.public.SsoSession.where((row) => row.session.some((session) => session.userId.eq(owner.id)))
+    .orderBy((row) => row.validatedAt.desc())
+    .firstOrThrow();
   assert.equal(link.refreshToken, null);
-  await prisma.ssoSession.update({
-    where: { id: link.id },
-    data: { validatedAt: new Date(Date.now() - SSO_UNVERIFIED_LIMIT_MS - 1_000) },
-  });
-  return { cookie, userId: link.session.userId };
+  await db.orm.public.SsoSession.where({ id: link.id }).update({ validatedAt: new Date(Date.now() - SSO_UNVERIFIED_LIMIT_MS - 1_000) });
+  return { cookie, userId: owner.id };
 }
 
 async function redirectTarget(run: () => Promise<unknown>): Promise<string> {
@@ -1038,23 +1079,17 @@ test("an SSO session without a refresh token goes back through the provider afte
       resetOidcCache();
       const first = await signInAs(email);
       assert.equal(first.authorize.searchParams.get("scope"), "openid email profile app_roles");
-      const user = await prisma.user.findUniqueOrThrow({ where: { email } });
+      const user = await db.orm.public.User.where({ email }).firstOrThrow();
       data.ownUser(user.id);
       const cookie = first.res.cookies.get(SESSION_COOKIE)?.value ?? "";
       setRequestHeaders({ [REQUEST_PATH_HEADER]: "/usage?tab=keys" });
       jar.set(SESSION_COOKIE, cookie);
-      const link = await prisma.ssoSession.findFirstOrThrow({ where: { session: { userId: user.id } } });
+      const link = await db.orm.public.SsoSession.where((row) => row.session.some((session) => session.userId.eq(user.id))).firstOrThrow();
       assert.equal(link.refreshToken, null);
 
-      await prisma.ssoSession.update({
-        where: { id: link.id },
-        data: { validatedAt: new Date(Date.now() - SSO_UNVERIFIED_LIMIT_MS + 60_000) },
-      });
+      await db.orm.public.SsoSession.where({ id: link.id }).update({ validatedAt: new Date(Date.now() - SSO_UNVERIFIED_LIMIT_MS + 60_000) });
       assert.equal((await getSession()).error, false);
-      await prisma.ssoSession.update({
-        where: { id: link.id },
-        data: { validatedAt: new Date(Date.now() - SSO_UNVERIFIED_LIMIT_MS - 1_000) },
-      });
+      await db.orm.public.SsoSession.where({ id: link.id }).update({ validatedAt: new Date(Date.now() - SSO_UNVERIFIED_LIMIT_MS - 1_000) });
       const capped = await getSession();
       assert.ok(capped.error && capped.message === SSO_RECHECK);
       assert.equal(await redirectTarget(requireAuth), "/sso/login?prompt=none&return=%2Fusage%3Ftab%3Dkeys");
@@ -1065,7 +1100,7 @@ test("an SSO session without a refresh token goes back through the provider afte
       assert.equal(`${silent.location.pathname}${silent.location.search}`, "/keys?tab=mine");
       const renewed = silent.res.cookies.get(SESSION_COOKIE)?.value ?? "";
       assert.ok(renewed && renewed !== cookie);
-      assert.equal(await prisma.session.count({ where: { userId: user.id } }), 1);
+      assert.equal(await count(db.orm.public.Session.where({ userId: user.id })), 1);
       jar.set(SESSION_COOKIE, renewed);
       const after = await getSession();
       assert.ok(!after.error);
@@ -1101,14 +1136,14 @@ test("a silent re-check falls back to the normal sign-in page on login_required,
       assert.equal(landing(lines.result), fallback);
       assert.equal(lines.result.cookies.get(SESSION_COOKIE)?.value, "");
       assert.ok(lines.events.includes("sso.silent.fallback"));
-      assert.equal(await prisma.session.count({ where: { userId: loginRequired.userId } }), 0);
+      assert.equal(await count(db.orm.public.Session.where({ userId: loginRequired.userId })), 0);
 
       const otherAccount = await cappedSession(email);
       const switched = await signInAs(otherEmail, { silent: true, sessionCookie: otherAccount.cookie });
       assert.equal(landing(switched.res), fallback);
       assert.equal(switched.res.cookies.get(SESSION_COOKIE)?.value, "");
-      assert.equal(await prisma.user.count({ where: { email: otherEmail } }), 0);
-      assert.equal(await prisma.session.count({ where: { userId: otherAccount.userId } }), 0);
+      assert.equal(await count(db.orm.public.User.where({ email: otherEmail })), 0);
+      assert.equal(await count(db.orm.public.Session.where({ userId: otherAccount.userId })), 0);
 
       const broken = await cappedSession(email);
       const retry = await silentStart();
@@ -1118,7 +1153,7 @@ test("a silent re-check falls back to the normal sign-in page on login_required,
         broken.cookie,
       );
       assert.equal(landing(failed), fallback);
-      assert.equal(await prisma.session.count({ where: { userId: broken.userId } }), 0);
+      assert.equal(await count(db.orm.public.Session.where({ userId: broken.userId })), 0);
     });
   } finally {
     await data.cleanup();
@@ -1133,7 +1168,7 @@ test("a stale session cookie returns to the requested page after signing in agai
   try {
     await data.user();
     const first = await signInAs(email);
-    const user = await prisma.user.findUniqueOrThrow({ where: { email } });
+    const user = await db.orm.public.User.where({ email }).firstOrThrow();
     data.ownUser(user.id);
     const cookie = first.res.cookies.get(SESSION_COOKIE)?.value ?? "";
     assert.equal((await backchannel(logoutToken({ sub: `sub-${email}` }))).status, 200);
