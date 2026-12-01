@@ -34,7 +34,7 @@ const FATAL_GRANT_ERRORS = new Set([
   "bad_verification_code",
   "incorrect_client_credentials",
 ]);
-const PENDING_KEYS = ["oauthState", "oauthVerifier", "oauthUser", "oauthSession", "oauthOrg", "oauthIssued"] as const;
+const PENDING_KEYS = ["oauthState", "oauthVerifier", "oauthUser", "oauthSession", "oauthOrg", "oauthStore", "oauthIssued"] as const;
 const GRANT_KEYS = ["accessToken", "accessExpiresAt", "refreshToken", "refreshExpiresAt"] as const;
 const TOKEN_ERROR_STATUS = [400, 401, 403];
 const REVOKE_ACCEPT = [400, 401, 403, 404, 422];
@@ -102,7 +102,7 @@ export function authorizeUrl(input: { target: OAuthTarget; state: string; verifi
 
 export function withPending(
   secret: SyncSecret,
-  pending: { state: string; verifier: string; userId: string; sessionId: string; orgId: string | null; issuedAt: number },
+  pending: { state: string; verifier: string; userId: string; sessionId: string; orgId: string | null; storeId: string; issuedAt: number },
 ): SyncSecret {
   return {
     ...withoutPending(secret),
@@ -111,6 +111,7 @@ export function withPending(
     oauthUser: pending.userId,
     oauthSession: pending.sessionId,
     oauthOrg: pending.orgId ?? "",
+    oauthStore: pending.storeId,
     oauthIssued: String(pending.issuedAt),
   };
 }
@@ -150,6 +151,11 @@ export function pendingMatches(
     same(secret.oauthSession ?? "", input.sessionId) &&
     (secret.oauthOrg ?? "") === (input.orgId ?? "")
   );
+}
+
+export function pendingStore(secret: SyncSecret, state: string): string | null {
+  if (!secret.oauthState || !secret.oauthStore || !same(secret.oauthState, digest(state))) return null;
+  return secret.oauthStore;
 }
 
 function seconds(value: unknown): number | null {

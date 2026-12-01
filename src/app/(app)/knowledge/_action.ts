@@ -8,6 +8,7 @@ import {
   deleteKnowledge,
   deleteKnowledgeFolder,
   deleteKnowledgeSource,
+  listKnowledgeModels,
   loadKnowledge,
   loadKnowledgeAccess,
   loadKnowledgeActivity,
@@ -36,6 +37,10 @@ import {
   updateKnowledgeConnection,
 } from "@/lib/rag/sync/connections";
 import { browseConnection, createSyncSource, updateSyncSource } from "@/lib/rag/sync/console";
+
+export async function listKnowledgeModelsAction() {
+  return runAction(() => listKnowledgeModels());
+}
 
 export async function loadKnowledgeAction(...args: Parameters<typeof loadKnowledge>) {
   return runAction(() => loadKnowledge(...args));

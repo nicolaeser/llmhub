@@ -16,6 +16,7 @@ import { descriptorFor } from "@/lib/rag/sync/oauth-providers";
 import { CONNECTION_PROVIDERS, usesSignIn as modeSignsIn } from "@/schemas/knowledge-sync";
 import type { ConnectionProvider, KnowledgeConnectionView } from "@/types/knowledge";
 import type { KnowledgeConnectionList } from "@/types/knowledge-sync";
+import type { VectorStoreView } from "@/types/rag";
 import {
   deleteKnowledgeConnectionAction,
   disconnectKnowledgeConnectionAction,
@@ -169,12 +170,12 @@ export function ProviderGallery({ onPick }: { onPick: (provider: ConnectionProvi
   );
 }
 
-export function useSignIn() {
+export function useSignIn(storeId: string) {
   const showError = useErrorToast();
   const [pending, start] = useTransition();
   const signIn = (id: string) =>
     start(async () => {
-      const result = await startKnowledgeOAuthAction(id);
+      const result = await startKnowledgeOAuthAction({ id, storeId });
       if (isActionFail(result)) {
         showError(result.error);
         return;
@@ -185,12 +186,14 @@ export function useSignIn() {
 }
 
 function ConnectionCard({
+  storeId,
   connection,
   onChange,
   onEdit,
   onDelete,
   onDisconnect,
 }: {
+  storeId: string;
   connection: KnowledgeConnectionView;
   onChange: (connection: KnowledgeConnectionView) => void;
   onEdit: () => void;
@@ -202,7 +205,7 @@ function ConnectionCard({
   const format = useFormatter();
   const showError = useErrorToast();
   const [testing, startTest] = useTransition();
-  const { signIn, pending: signingIn } = useSignIn();
+  const { signIn, pending: signingIn } = useSignIn(storeId);
   const oauth = usesSignIn(connection);
 
   function test() {
@@ -385,9 +388,9 @@ function DisconnectConfirm({
   );
 }
 
-function ConnectionsBody() {
+function ConnectionsBody({ storeId }: { storeId: string }) {
   const t = useTranslations("KnowledgeSync");
-  const load = useActionData(listKnowledgeConnectionsAction);
+  const load = useActionData(() => listKnowledgeConnectionsAction(storeId));
   const { data, setData } = load;
   const [view, setView] = useState<View>({ kind: "list" });
 
@@ -421,6 +424,7 @@ function ConnectionsBody() {
   if (view.kind === "form") {
     return (
       <ConnectionForm
+        storeId={storeId}
         provider={view.provider}
         editing={view.editing}
         meta={data}
@@ -483,6 +487,7 @@ function ConnectionsBody() {
       {data.connections.map((connection) => (
         <ConnectionCard
           key={connection.id}
+          storeId={storeId}
           connection={connection}
           onChange={upsert}
           onEdit={() => setView({ kind: "form", provider: connection.provider, editing: connection })}
@@ -510,7 +515,15 @@ function ReturnNotice() {
   return null;
 }
 
-export default function ConnectionsDialog({ isOpen, onOpenChange }: { isOpen: boolean; onOpenChange: (open: boolean) => void }) {
+export default function ConnectionsDialog({
+  store,
+  isOpen,
+  onOpenChange,
+}: {
+  store: Pick<VectorStoreView, "id" | "orgName">;
+  isOpen: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
   const t = useTranslations("KnowledgeSync");
 
   return (
@@ -525,10 +538,12 @@ export default function ConnectionsDialog({ isOpen, onOpenChange }: { isOpen: bo
                   <IconTile icon={Cable} />
                   <div className="min-w-0 flex-1">
                     <Modal.Heading>{t("connections.title")}</Modal.Heading>
-                    <p className="text-sm text-muted">{t("connections.description")}</p>
+                    <p className="text-sm text-muted">
+                      {t("connections.description", { scoped: store.orgName ? "true" : "false", company: store.orgName })}
+                    </p>
                   </div>
                 </Modal.Header>
-                <Modal.Body>{isOpen ? <ConnectionsBody /> : null}</Modal.Body>
+                <Modal.Body>{isOpen ? <ConnectionsBody storeId={store.id} /> : null}</Modal.Body>
                 <Modal.Footer>
                   <Button variant="tertiary" onPress={close}>
                     {t("close")}

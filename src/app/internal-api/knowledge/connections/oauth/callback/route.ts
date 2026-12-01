@@ -4,7 +4,7 @@ import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
 import { env } from "@/lib/env";
 import { isActionFail, runAction } from "@/lib/http/action-result";
 import { problemResponse } from "@/lib/http/problem";
-import { completeKnowledgeOAuth } from "@/lib/rag/sync/connections";
+import { completeKnowledgeOAuth, knowledgeOAuthReturn } from "@/lib/rag/sync/connections";
 
 export const dynamic = "force-dynamic";
 
@@ -13,14 +13,16 @@ export async function GET(req: NextRequest) {
   if (session.error) return problemResponse(req, "UNAUTHORIZED");
   if (!hasPerm(session.permissions, PERMISSIONS.KNOWLEDGE_MANAGE)) return problemResponse(req, "FORBIDDEN");
   const params = req.nextUrl.searchParams;
+  const state = params.get("state") ?? "";
+  const storeId = await knowledgeOAuthReturn(state).catch(() => null);
   const result = await runAction(() =>
     completeKnowledgeOAuth({
       code: params.get("code") ?? "",
-      state: params.get("state") ?? "",
+      state,
       error: params.get("error") ?? "",
     }),
   );
-  const target = new URL("/knowledge", env.NEXT_PUBLIC_APP_URL);
+  const target = new URL(storeId ? `/knowledge/${encodeURIComponent(storeId)}` : "/knowledge", env.NEXT_PUBLIC_APP_URL);
   if (isActionFail(result)) {
     target.searchParams.set("connection", "failed");
     target.searchParams.set("reason", result.error);

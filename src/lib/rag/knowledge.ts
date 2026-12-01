@@ -86,6 +86,7 @@ export async function loadKnowledge(): Promise<KnowledgeView> {
   const base = {
     canManage,
     canTestModels: canManage && !companyOf(session) && hasPerm(session.permissions, PERMISSIONS.SETTINGS_MANAGE),
+    canOpenCatalog: canManage && !companyOf(session) && hasPerm(session.permissions, PERMISSIONS.MODELS_MANAGE),
     maxUploadBytes: MAX_UPLOAD_BYTES,
     access,
     settings,
@@ -110,6 +111,11 @@ export async function loadKnowledge(): Promise<KnowledgeView> {
     storageUsage(session),
   ]);
   return { ...base, ...data, models, vectorHealth: health, usage };
+}
+
+export async function listKnowledgeModels() {
+  await requireKnowledge("manage");
+  return { models: await featureModelChoices() };
 }
 
 export async function createKnowledge(raw: unknown) {

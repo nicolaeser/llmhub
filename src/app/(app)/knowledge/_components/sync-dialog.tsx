@@ -48,10 +48,10 @@ function globText(value: unknown): string {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string").join(", ") : "";
 }
 
-function ConnectionNotice({ connection }: { connection: KnowledgeConnectionView }) {
+function ConnectionNotice({ storeId, connection }: { storeId: string; connection: KnowledgeConnectionView }) {
   const t = useTranslations("KnowledgeSync");
   const tError = useTranslations("Error");
-  const { signIn, pending } = useSignIn();
+  const { signIn, pending } = useSignIn(storeId);
   if (connection.status === "needs_auth") {
     return (
       <Alert status="warning">
@@ -197,6 +197,7 @@ function SyncFlow({ props, list }: { props: KnowledgeSourceEditProps; list: Know
     if (pane.kind === "form") {
       return (
         <ConnectionForm
+          storeId={props.storeId}
           provider={pane.provider}
           editing={null}
           meta={list}
@@ -225,7 +226,7 @@ function SyncFlow({ props, list }: { props: KnowledgeSourceEditProps; list: Know
             </Alert.Content>
           </Alert>
         )}
-        {connection ? <ConnectionNotice connection={connection} /> : null}
+        {connection ? <ConnectionNotice storeId={props.storeId} connection={connection} /> : null}
         {editing ? null : (
           <div>
             <Button size="sm" variant="secondary" onPress={() => setPane({ kind: "gallery" })} isDisabled={pending}>
@@ -347,7 +348,7 @@ function SyncFlow({ props, list }: { props: KnowledgeSourceEditProps; list: Know
 function SyncLoader(props: KnowledgeSourceEditProps) {
   const t = useTranslations("KnowledgeSync");
   const state = useOverlayState({ isOpen: props.isOpen, onOpenChange: props.onOpenChange });
-  const load = useActionData(listKnowledgeConnectionsAction);
+  const load = useActionData(() => listKnowledgeConnectionsAction(props.storeId));
   if (load.data) return <SyncFlow props={props} list={{ ...load.data, update: load.setData }} />;
   return (
     <StepDialog

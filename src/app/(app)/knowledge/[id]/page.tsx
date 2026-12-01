@@ -9,6 +9,7 @@ import PageHeader from "@/components/console/page-header";
 import PageStatus from "@/components/console/page-status";
 import { useErrorToast } from "@/components/console/use-error-toast";
 import { useActionData } from "@/lib/hooks/use-action-data";
+import { useSearchParam } from "@/lib/hooks/use-search-param";
 import { isActionFail } from "@/lib/http/action-result";
 import type { KnowledgeDocumentView, KnowledgeFolderView, KnowledgeSourceView } from "@/types/knowledge";
 import type { VectorStoreView } from "@/types/rag";
@@ -59,6 +60,12 @@ export default function KnowledgeStoreRoute({ params }: { params: Promise<{ id: 
   const [folderTask, setFolderTask] = useState<FolderTask>({ kind: "create", parentId: null });
   const [sourceDialog, setSourceDialog] = useState<SourceDialog | null>(null);
   const [connectionsOpen, setConnectionsOpen] = useState(false);
+  const connectionReturn = useSearchParam("connection");
+  const [seenReturn, setSeenReturn] = useState<string | null | undefined>(undefined);
+  if (seenReturn !== connectionReturn) {
+    setSeenReturn(connectionReturn);
+    if (connectionReturn === "connected" || connectionReturn === "failed") setConnectionsOpen(true);
+  }
   const [pendingDelete, setPendingDelete] = useState<string[]>([]);
   const [deletingFolder, setDeletingFolder] = useState<KnowledgeFolderView | null>(null);
   const [removing, startRemove] = useTransition();
@@ -400,7 +407,7 @@ export default function KnowledgeStoreRoute({ params }: { params: Promise<{ id: 
             onSourceSaved={upsertSource}
             source={sourceDialog?.kind === "sync" ? sourceDialog.source : null}
           />
-          <ConnectionsDialog isOpen={connectionsOpen} onOpenChange={setConnectionsOpen} />
+          <ConnectionsDialog store={store} isOpen={connectionsOpen} onOpenChange={setConnectionsOpen} />
           <ConfirmDialog
             state={deleteDocsState}
             title={t("documents.deleteConfirm", { count: pendingDelete.length })}

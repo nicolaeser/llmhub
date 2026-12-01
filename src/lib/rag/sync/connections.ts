@@ -26,6 +26,7 @@ import {
   knowledgeRedirectUri,
   newSignInState,
   pendingMatches,
+  pendingStore,
   pickSite,
   renewGrant,
   revocationPrefersAccess,
@@ -55,9 +56,11 @@ import {
   connectionCreateSchema,
   connectionIdSchema,
   connectionSiteSchema,
+  connectionStoreSchema,
   connectionUpdateSchema,
   modeConfig,
   oauthCallbackSchema,
+  oauthStartSchema,
   providerConfigSchemas,
   secretFieldsFor,
 } from "@/schemas/knowledge-sync";
@@ -320,6 +323,12 @@ export async function visibleKnowledgeConnection(session: AuthenticatedSession, 
   return row;
 }
 
+async function connectionScope(session: AuthenticatedSession, storeId: string): Promise<{ storeId: string; orgId: string | null }> {
+  const store = await db.orm.public.VectorStore.where({ id: storeId }).select("id", "orgId").first();
+  if (!store || !inCompany(session, store.orgId)) throw new Error("NOT_FOUND");
+  return { storeId: store.id, orgId: store.orgId };
+}
+
 export async function connectionForStore(
   session: AuthenticatedSession,
   connectionId: string,
@@ -340,44 +349,30 @@ function auditConfig(row: Pick<KnowledgeConnectionRow, "provider" | "name" | "or
   return { provider: row.provider, name: row.name, orgId: row.orgId, authMode: authModeOf(providerOf(row.provider), row.authType, config), config, status: row.status };
 }
 
-export async function listKnowledgeConnections(): Promise<KnowledgeConnectionList> {
+export async function listKnowledgeConnections(rawStoreId: unknown): Promise<KnowledgeConnectionList> {
   const session = await requireKnowledge("manage");
-  const company = companyOf(session);
-  const [rows, companies] = await Promise.all([
-    connectionsWithCount()
-      .where(company ? { orgId: company } : {})
-      .orderBy((connection) => connection.createdAt.desc())
-      .limit(MAX_CONNECTIONS)
-      .all(),
-    db.orm.public.Organization.where(company ? { id: company } : {})
-      .select("id", "alias")
-      .orderBy((org) => org.alias.asc())
-      .all(),
-  ]);
+  const scope = await connectionScope(session, parse(connectionStoreSchema, rawStoreId));
+  const rows = await connectionsWithCount()
+    .where({ orgId: scope.orgId })
+    .orderBy((connection) => connection.createdAt.desc())
+    .limit(MAX_CONNECTIONS)
+    .all();
   const names = await grantNames(rows);
   return {
     connections: rows.map((row) => connectionView(row, names)),
-    companies,
     redirectUri: knowledgeRedirectUri(),
     oauthReady: redirectAllowed(),
-    canInternal: !company,
-    company,
+    canInternal: !companyOf(session),
   };
 }
 
 export async function createKnowledgeConnection(raw: unknown): Promise<ConnectionSaved> {
   const session = await requireKnowledge("manage");
   const input = parse(connectionCreateSchema, raw);
-  const company = companyOf(session);
-  const orgId = company ?? input.orgId;
-  if (!inCompany(session, orgId)) throw new Error("FORBIDDEN");
-  if (orgId) {
-    const org = await db.orm.public.Organization.where({ id: orgId }).select("id").first();
-    if (!org) throw new Error("ORG_NOT_FOUND");
-  }
+  const { orgId } = await connectionScope(session, input.storeId);
   const provider = input.provider;
   const mode = modeFor(provider, input.authMode, PROVIDER_INFO[provider].authType, input.config);
-  const internal = !company && input.internal;
+  const internal = !companyOf(session) && input.internal;
   const config: Record<string, unknown> = { ...validConfig(provider, mode, input.config), internal };
   assertServiceUrl(provider, config, internal, mode);
   const secret = secretPatch(provider, mode, input.secret, config);
@@ -714,9 +709,12 @@ export async function testKnowledgeConnection(rawId: unknown): Promise<Connectio
   return { connection: await viewOf(row.id), check: result.check };
 }
 
-export async function startKnowledgeOAuth(rawId: unknown): Promise<OAuthStarted> {
+export async function startKnowledgeOAuth(raw: unknown): Promise<OAuthStarted> {
   const session = await requireKnowledge("manage");
-  const row = await visibleKnowledgeConnection(session, parse(connectionIdSchema, rawId));
+  const input = parse(oauthStartSchema, raw);
+  const row = await visibleKnowledgeConnection(session, input.id);
+  const scope = await connectionScope(session, input.storeId);
+  if (row.orgId !== scope.orgId) throw new Error("NOT_FOUND");
   const runtime = runtimeOf(row);
   if (!usesAuthorizationCode(runtime)) throw new Error("VALIDATION");
   if (!redirectAllowed()) throw new Error("OAUTH_APP_URL");
@@ -728,6 +726,7 @@ export async function startKnowledgeOAuth(rawId: unknown): Promise<OAuthStarted>
     userId: session.user.id,
     sessionId: session.sessionId,
     orgId: row.orgId,
+    storeId: scope.storeId,
     issuedAt: Date.now(),
   });
   const saved = await updateConnection({ id: row.id, sealedSecret: row.sealedSecret }, { sealedSecret: sealSecret(secret) });
@@ -747,6 +746,13 @@ async function siteConfig(
   const picked = pickSite(sites, textOf(runtime.config.baseUrl));
   if (picked) return { config: { ...base, cloudId: picked.id, siteUrl: picked.url, account: picked.name }, resolved: true, lastError: "" };
   return { config: { ...base, sites }, resolved: false, lastError: sites.length ? "CONNECTION_SITE_REQUIRED" : "CONNECTION_SITE_MISSING" };
+}
+
+export async function knowledgeOAuthReturn(rawState: unknown): Promise<string | null> {
+  const state = typeof rawState === "string" ? rawState : "";
+  const id = connectionOfState(state);
+  const row = id ? await db.orm.public.KnowledgeConnection.where({ id }).select("sealedSecret").first() : null;
+  return row ? pendingStore(openSecret(row.sealedSecret), state) : null;
 }
 
 export async function completeKnowledgeOAuth(raw: unknown, deps: ConnectionDeps = defaultConnectionDeps): Promise<{ connectionId: string }> {

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { generateKeyPairSync } from "node:crypto";
+import { generateKeyPairSync, randomBytes } from "node:crypto";
 import { after, before, test } from "node:test";
 import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
@@ -11,6 +11,7 @@ import {
   createKnowledgeConnection,
   deleteKnowledgeConnection,
   disconnectKnowledgeConnection,
+  knowledgeOAuthReturn,
   listKnowledgeConnections,
   openSecret,
   sealSecret,
@@ -83,14 +84,17 @@ async function companySession(orgId: string): Promise<AuthenticatedSession> {
 const as = <T>(session: AuthenticatedSession, fn: () => Promise<T>) => runAsPrincipal(session, fn);
 
 async function signIn(session: AuthenticatedSession, id: string, deps: ConnectionDeps): Promise<URL> {
-  const { url } = await as(session, () => startKnowledgeOAuth(id));
+  const { url } = await as(session, () => startKnowledgeOAuth({ id, storeId: storeA }));
   const authorize = new URL(url);
-  await as(session, () => completeKnowledgeOAuth({ code: "code-1", state: authorize.searchParams.get("state")! }, deps));
+  const state = authorize.searchParams.get("state")!;
+  assert.equal(await knowledgeOAuthReturn(state), storeA);
+  await as(session, () => completeKnowledgeOAuth({ code: "code-1", state }, deps));
+  assert.equal(await knowledgeOAuthReturn(state), null);
   return authorize;
 }
 
 async function viewOf(session: AuthenticatedSession, id: string): Promise<KnowledgeConnectionView> {
-  const list = await as(session, () => listKnowledgeConnections());
+  const list = await as(session, () => listKnowledgeConnections(storeA));
   const view = list.connections.find((item) => item.id === id);
   assert.ok(view);
   return view;
@@ -101,11 +105,13 @@ async function rowOf(id: string) {
 }
 
 let orgA = "";
+let storeA = "";
 let owner: AuthenticatedSession;
 let adminA: AuthenticatedSession;
 
 before(async () => {
   orgA = (await db.orm.public.Organization.create({ alias: uniqueName("org-oauth") })).id;
+  storeA = (await db.orm.public.VectorStore.create({ id: `vs_${randomBytes(12).toString("hex")}`, orgId: orgA, name: uniqueName("kb"), embeddingModel: "embed" })).id;
   owner = await ownerSession();
   adminA = await companySession(orgA);
 });
@@ -116,13 +122,13 @@ after(async () => {
 
 test("Confluence Cloud signs in through Atlassian, asks for the site when several are granted, and then reads through the gateway", async () => {
   const { connection } = await as(adminA, () =>
-    createKnowledgeConnection({ provider: "confluence", authMode: "oauth", name: "Wiki", config: { flavor: "cloud", clientId: "atl-client" }, secret: { clientSecret: ATL_SECRET } }),
+    createKnowledgeConnection({ storeId: storeA, provider: "confluence", authMode: "oauth", name: "Wiki", config: { flavor: "cloud", clientId: "atl-client" }, secret: { clientSecret: ATL_SECRET } }),
   );
   assert.equal(connection.status, "needs_auth");
   assert.equal(connection.authType, "oauth");
   assert.equal(connection.authMode, "oauth");
   await assert.rejects(
-    as(adminA, () => createKnowledgeConnection({ provider: "confluence", authMode: "oauth", name: "DC", config: { flavor: "datacenter", clientId: "x" }, secret: { clientSecret: ATL_SECRET } })),
+    as(adminA, () => createKnowledgeConnection({ storeId: storeA, provider: "confluence", authMode: "oauth", name: "DC", config: { flavor: "datacenter", clientId: "x" }, secret: { clientSecret: ATL_SECRET } })),
     /VALIDATION/,
   );
   const deps = fakeProvider((call) => {
@@ -173,7 +179,7 @@ test("Confluence Cloud signs in through Atlassian, asks for the site when severa
 
 test("a GitHub OAuth app token without expiry is revoked at the provider on sign-out and the audit keeps no token", async () => {
   const { connection } = await as(adminA, () =>
-    createKnowledgeConnection({ provider: "git", authMode: "oauth", name: "Docs repo", config: { flavor: "github", clientId: "gh-client", appType: "oauth_app", scopes: ["repo"] }, secret: { clientSecret: GH_SECRET } }),
+    createKnowledgeConnection({ storeId: storeA, provider: "git", authMode: "oauth", name: "Docs repo", config: { flavor: "github", clientId: "gh-client", appType: "oauth_app", scopes: ["repo"] }, secret: { clientSecret: GH_SECRET } }),
   );
   const deps = fakeProvider((call) => {
     if (call.url === "https://github.com/login/oauth/access_token") return Response.json({ access_token: GH_ACCESS, scope: "repo", token_type: "bearer" });
@@ -208,11 +214,11 @@ test("a GitHub OAuth app token without expiry is revoked at the provider on sign
 test("a self-managed GitLab on a private address refreshes through the private transport, keeps who must sign in again, and is revoked on delete", async () => {
   const base = "http://127.0.0.1:9";
   await assert.rejects(
-    as(adminA, () => createKnowledgeConnection({ provider: "git", authMode: "oauth", name: "GitLab", internal: true, config: { flavor: "gitlab", baseUrl: base, clientId: "gl" }, secret: { clientSecret: GL_SECRET } })),
+    as(adminA, () => createKnowledgeConnection({ storeId: storeA, provider: "git", authMode: "oauth", name: "GitLab", internal: true, config: { flavor: "gitlab", baseUrl: base, clientId: "gl" }, secret: { clientSecret: GL_SECRET } })),
     /CONNECTION_URL_BLOCKED/,
   );
   const { connection } = await as(owner, () =>
-    createKnowledgeConnection({ provider: "git", authMode: "oauth", orgId: orgA, name: "GitLab", internal: true, config: { flavor: "gitlab", baseUrl: base, clientId: "gl" }, secret: { clientSecret: GL_SECRET } }),
+    createKnowledgeConnection({ storeId: storeA, provider: "git", authMode: "oauth", name: "GitLab", internal: true, config: { flavor: "gitlab", baseUrl: base, clientId: "gl" }, secret: { clientSecret: GL_SECRET } }),
   );
   let refreshes = 0;
   const deps = fakeProvider((call) => {
@@ -259,7 +265,7 @@ test("a self-managed GitLab on a private address refreshes through the private t
 
 test("a GitHub App user token reports its refresh expiry and Notion shows the workspace from the token answer", async () => {
   const { connection: app } = await as(adminA, () =>
-    createKnowledgeConnection({ provider: "git", authMode: "oauth", name: "App", config: { flavor: "github", clientId: "Iv1.app", appType: "github_app", scopes: ["repo"] }, secret: { clientSecret: GH_SECRET } }),
+    createKnowledgeConnection({ storeId: storeA, provider: "git", authMode: "oauth", name: "App", config: { flavor: "github", clientId: "Iv1.app", appType: "github_app", scopes: ["repo"] }, secret: { clientSecret: GH_SECRET } }),
   );
   assert.equal(app.config.scopes, undefined);
   const refreshEnds = Date.now() + 15_811_200_000;
@@ -277,7 +283,7 @@ test("a GitHub App user token reports its refresh expiry and Notion shows the wo
   assert.ok(Math.abs(Date.parse(appView.grant!.expiresAt!) - refreshEnds) < 60_000);
 
   const { connection: notion } = await as(adminA, () =>
-    createKnowledgeConnection({ provider: "notion", authMode: "oauth", name: "Notion", config: { clientId: "ntn" }, secret: { clientSecret: NTN_SECRET } }),
+    createKnowledgeConnection({ storeId: storeA, provider: "notion", authMode: "oauth", name: "Notion", config: { clientId: "ntn" }, secret: { clientSecret: NTN_SECRET } }),
   );
   await signIn(adminA, notion.id, deps);
   const tokenCall = deps.calls.find((call) => call.url === "https://api.notion.com/v1/oauth/token")!;
@@ -289,7 +295,7 @@ test("a GitHub App user token reports its refresh expiry and Notion shows the wo
 });
 
 test("switching a static connection to OAuth needs the client secret and drops the stored token", async () => {
-  const { connection } = await as(adminA, () => createKnowledgeConnection({ provider: "notion", name: "Static", config: {}, secret: { token: NTN_STATIC } }));
+  const { connection } = await as(adminA, () => createKnowledgeConnection({ storeId: storeA, provider: "notion", name: "Static", config: {}, secret: { token: NTN_STATIC } }));
   assert.equal(connection.authMode, "static");
   assert.equal(connection.status, "unverified");
   await assert.rejects(as(adminA, () => updateKnowledgeConnection({ id: connection.id, name: "Static", authMode: "oauth", config: { clientId: "ntn" } })), /CONNECTION_SECRET_REQUIRED/);
@@ -298,14 +304,14 @@ test("switching a static connection to OAuth needs the client secret and drops t
   assert.equal(switched.connection.authMode, "oauth");
   assert.equal(switched.connection.status, "needs_auth");
   assert.deepEqual(openSecret((await rowOf(connection.id)).sealedSecret), { clientSecret: NTN_SECRET });
-  await assert.rejects(as(adminA, () => createKnowledgeConnection({ provider: "s3", authMode: "oauth", name: "S3", config: { accessKeyId: "a" }, secret: { secretAccessKey: S3_SECRET } })), /VALIDATION/);
+  await assert.rejects(as(adminA, () => createKnowledgeConnection({ storeId: storeA, provider: "s3", authMode: "oauth", name: "S3", config: { accessKeyId: "a" }, secret: { secretAccessKey: S3_SECRET } })), /VALIDATION/);
 });
 
 test("app-only certificates and Google service accounts are sealed, validated, and never returned", async () => {
   const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
   const pem = String(privateKey.export({ type: "pkcs8", format: "pem" }));
   const thumbprint = "a1:b2:c3:d4:e5:f6:07:18:29:3a:4b:5c:6d:7e:8f:90:12:34:56:78";
-  const base = { provider: "onedrive", authMode: "app_certificate", name: "SharePoint", config: { tenantId: "contoso.onmicrosoft.com", clientId: "app" } };
+  const base = { storeId: storeA, provider: "onedrive", authMode: "app_certificate", name: "SharePoint", config: { tenantId: "contoso.onmicrosoft.com", clientId: "app" } };
   await assert.rejects(as(adminA, () => createKnowledgeConnection({ ...base, secret: { privateKey: BROKEN_KEY } })), /CONNECTION_KEY_INVALID/);
   await assert.rejects(as(adminA, () => createKnowledgeConnection({ ...base, secret: { privateKey: pem } })), /CONNECTION_THUMBPRINT_REQUIRED/);
   const { connection } = await as(adminA, () => createKnowledgeConnection({ ...base, config: { ...base.config, thumbprint }, secret: { privateKey: pem } }));
@@ -326,19 +332,19 @@ test("app-only certificates and Google service accounts are sealed, validated, a
   assert.equal(assertion.get("client_assertion_type"), "urn:ietf:params:oauth:client-assertion-type:jwt-bearer");
   assert.equal(assertion.get("client_secret"), null);
   await assert.rejects(as(adminA, () => disconnectKnowledgeConnection(connection.id, deps)), /VALIDATION/);
-  await assert.rejects(as(adminA, () => startKnowledgeOAuth(connection.id)), /VALIDATION/);
+  await assert.rejects(as(adminA, () => startKnowledgeOAuth({ id: connection.id, storeId: storeA })), /VALIDATION/);
 
   const account = JSON.stringify({ type: "service_account", client_email: "sync@proj.iam.gserviceaccount.com", private_key: pem, private_key_id: "k1", project_id: "p" });
   await assert.rejects(
-    as(adminA, () => createKnowledgeConnection({ provider: "google_drive", authMode: "service_account", name: "Drive SA", config: {}, secret: { serviceAccountKey: BROKEN_ACCOUNT } })),
+    as(adminA, () => createKnowledgeConnection({ storeId: storeA, provider: "google_drive", authMode: "service_account", name: "Drive SA", config: {}, secret: { serviceAccountKey: BROKEN_ACCOUNT } })),
     /CONNECTION_KEY_INVALID/,
   );
   await assert.rejects(
-    as(adminA, () => createKnowledgeConnection({ provider: "google_drive", authMode: "service_account", name: "Drive SA", config: { subject: "not an email" }, secret: { serviceAccountKey: account } })),
+    as(adminA, () => createKnowledgeConnection({ storeId: storeA, provider: "google_drive", authMode: "service_account", name: "Drive SA", config: { subject: "not an email" }, secret: { serviceAccountKey: account } })),
     /VALIDATION/,
   );
   const { connection: drive } = await as(adminA, () =>
-    createKnowledgeConnection({ provider: "google_drive", authMode: "service_account", name: "Drive SA", config: { subject: "ops@acme.test" }, secret: { serviceAccountKey: account } }),
+    createKnowledgeConnection({ storeId: storeA, provider: "google_drive", authMode: "service_account", name: "Drive SA", config: { subject: "ops@acme.test" }, secret: { serviceAccountKey: account } }),
   );
   assert.equal(drive.authMode, "service_account");
   assert.equal(drive.config.mode, "service_account");
@@ -346,7 +352,7 @@ test("app-only certificates and Google service accounts are sealed, validated, a
   const stored = JSON.parse(openSecret((await rowOf(drive.id)).sealedSecret).serviceAccountKey!) as Record<string, unknown>;
   assert.deepEqual(Object.keys(stored).sort(), ["client_email", "private_key", "private_key_id", "type"]);
   assert.equal(await connectionAccessToken(drive.id, deps), "drive-sa");
-  const list = JSON.stringify(await as(adminA, () => listKnowledgeConnections()));
+  const list = JSON.stringify(await as(adminA, () => listKnowledgeConnections(storeA)));
   assert.ok(!list.includes("PRIVATE KEY") && !list.includes("graph-app") && !list.includes("drive-sa"));
 
   const rejected = fakeProvider(() => Response.json({ error: "invalid_client" }, { status: 401 }));

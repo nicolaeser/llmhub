@@ -20,7 +20,6 @@ import { useTranslations } from "next-intl";
 import CopyButton from "@/components/console/copy-button";
 import IconTile from "@/components/console/icon-tile";
 import ChoiceCards from "@/components/console/choice-cards";
-import SearchSelect from "@/components/console/search-select";
 import { useErrorToast } from "@/components/console/use-error-toast";
 import { isActionFail } from "@/lib/http/action-result";
 import { S3_PRESET_IDS } from "@/lib/s3/presets";
@@ -42,7 +41,6 @@ type FieldSpec = {
   when?: (config: Record<string, string>) => boolean;
 };
 
-const PLATFORM = ":platform";
 const SIGN_IN: readonly ConnectionAuthMode[] = ["oauth"];
 
 const FIELDS: Record<ConnectionProvider, readonly FieldSpec[]> = {
@@ -152,15 +150,17 @@ function OptionSelect({
 }
 
 export default function ConnectionForm({
+  storeId,
   provider,
   editing,
   meta,
   onSaved,
   onCancel,
 }: {
+  storeId: string;
   provider: ConnectionProvider;
   editing: KnowledgeConnectionView | null;
-  meta: Pick<KnowledgeConnectionList, "companies" | "company" | "canInternal" | "redirectUri" | "oauthReady">;
+  meta: Pick<KnowledgeConnectionList, "canInternal" | "redirectUri" | "oauthReady">;
   onSaved: (connection: KnowledgeConnectionView) => void;
   onCancel: () => void;
 }) {
@@ -168,7 +168,6 @@ export default function ConnectionForm({
   const showError = useErrorToast();
   const modes = AUTH_MODES[provider];
   const [name, setName] = useState(editing?.name ?? "");
-  const [orgId, setOrgId] = useState(editing?.orgId ?? meta.company ?? (meta.companies.length === 1 ? meta.companies[0]!.id : PLATFORM));
   const [mode, setMode] = useState<ConnectionAuthMode>(editing?.authMode ?? modes[0]!);
   const [config, setConfig] = useState(() => initialConfig(provider, editing));
   const [scopesText, setScopesText] = useState(() => initialScopes(editing));
@@ -190,10 +189,6 @@ export default function ConnectionForm({
     fields.some((field) => requiredField(field, mode, config) && !config[field.key]?.trim()) ||
     thumbprintMissing ||
     (!keepsSecret && secretFields.some((field) => !secret[field]?.trim()));
-  const companyItems = [
-    ...(meta.company ? [] : [{ id: PLATFORM, label: t("form.platform") }]),
-    ...meta.companies.map((company) => ({ id: company.id, label: company.alias })),
-  ];
   const modeChoices = modes.map((id) => ({ id, label: t("form.mode", { mode: id, provider }), hint: t("form.modeHint", { mode: id, provider }) }));
 
   function chooseMode(next: ConnectionAuthMode) {
@@ -206,7 +201,7 @@ export default function ConnectionForm({
       const shared = { name: name.trim(), config: { ...config, scopes: showScopes ? scopeList(scopesText) : [] }, secret, internal, authMode: mode };
       const result = editing
         ? await updateKnowledgeConnectionAction({ id: editing.id, ...shared })
-        : await createKnowledgeConnectionAction({ ...shared, provider, orgId: orgId === PLATFORM ? null : orgId });
+        : await createKnowledgeConnectionAction({ ...shared, provider, storeId });
       if (isActionFail(result)) {
         showError(result.error);
         return;
@@ -225,15 +220,10 @@ export default function ConnectionForm({
           <p className="text-xs text-muted">{t("providers.hint", { provider })}</p>
         </div>
       </Card>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <TextField fullWidth isRequired value={name} onChange={setName} isDisabled={pending} maxLength={80}>
-          <Label>{t("form.name")}</Label>
-          <Input autoComplete="off" placeholder={t("providers.name", { provider })} />
-        </TextField>
-        {!editing && companyItems.length > 1 ? (
-          <SearchSelect label={t("form.company")} items={companyItems} value={orgId} onChange={setOrgId} isDisabled={pending} />
-        ) : null}
-      </div>
+      <TextField fullWidth isRequired value={name} onChange={setName} isDisabled={pending} maxLength={80}>
+        <Label>{t("form.name")}</Label>
+        <Input autoComplete="off" placeholder={t("providers.name", { provider })} />
+      </TextField>
       {modes.length > 1 ? (
         <ChoiceCards label={t("form.authMode")} value={mode} options={modeChoices} onChange={chooseMode} isDisabled={pending} columns={modes.length === 3 ? 3 : 2} />
       ) : null}

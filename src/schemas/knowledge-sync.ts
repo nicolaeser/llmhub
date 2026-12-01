@@ -172,8 +172,12 @@ export const AUTH_MODE_VALUES = ["static", "oauth", "app_secret", "app_certifica
 
 export const secretInputSchema = z.record(z.string().min(1).max(64), z.string().max(16384)).default({});
 
+const connectionStoreIdSchema = z.string().trim().min(1).max(64);
+
+export const connectionStoreSchema = connectionStoreIdSchema;
+
 export const connectionCreateSchema = z.object({
-  orgId: z.string().trim().max(64).nullable().default(null),
+  storeId: connectionStoreIdSchema,
   provider: z.enum(CONNECTION_PROVIDERS),
   name: z.string().trim().min(1).max(80),
   config: z.record(z.string(), z.unknown()).default({}),
@@ -197,6 +201,8 @@ export const connectionSiteSchema = z.object({
   id: z.string().trim().min(1).max(64),
   siteId: z.string().trim().min(1).max(64),
 });
+
+export const oauthStartSchema = z.object({ id: connectionIdSchema, storeId: connectionStoreIdSchema });
 
 export const oauthCallbackSchema = z.object({
   code: z.string().max(4096).default(""),

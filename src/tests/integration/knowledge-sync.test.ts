@@ -12,6 +12,7 @@ import {
   connectionAccessToken,
   createKnowledgeConnection,
   deleteKnowledgeConnection,
+  knowledgeOAuthReturn,
   listKnowledgeConnections,
   openSecret,
   sealSecret,
@@ -76,7 +77,11 @@ async function store(orgId: string | null) {
 
 const as = <T>(session: AuthenticatedSession, fn: () => Promise<T>) => runAsPrincipal(session, fn);
 
+let storeOfA = "";
+let storeOfB = "";
+
 const davInput = (overrides: Record<string, unknown> = {}) => ({
+  storeId: storeOfA,
   provider: "webdav",
   name: uniqueName("dav").slice(0, 40),
   config: { flavor: "webdav", baseUrl: "https://dav.example.com/remote", username: "anna" },
@@ -108,6 +113,8 @@ before(async () => {
   owner = await ownerSession();
   adminA = await companySession(orgA);
   adminB = await companySession(orgB);
+  storeOfA = (await store(orgA)).id;
+  storeOfB = (await store(orgB)).id;
   assert.ok(permissions.includes(PERMISSIONS.KNOWLEDGE_MANAGE));
 });
 
@@ -117,6 +124,7 @@ after(async () => {
 });
 
 test("connections stay inside their company and never return or audit their secrets", async () => {
+  await assert.rejects(as(adminA, () => createKnowledgeConnection(davInput({ storeId: storeOfB }))), /NOT_FOUND/);
   const { connection } = await as(adminA, () => createKnowledgeConnection(davInput({ orgId: orgB, internal: true })));
   assert.equal(connection.orgId, orgA);
   assert.equal(connection.config.internal, false);
@@ -127,21 +135,28 @@ test("connections stay inside their company and never return or audit their secr
   assert.ok(!row.sealedSecret.includes(PASSWORD));
   assert.equal(openSecret(row.sealedSecret).password, PASSWORD);
 
-  const listA = await as(adminA, () => listKnowledgeConnections());
+  const listA = await as(adminA, () => listKnowledgeConnections(storeOfA));
   assert.ok(listA.connections.some((item) => item.id === connection.id));
   assert.ok(!JSON.stringify(listA).includes(PASSWORD));
-  const listB = await as(adminB, () => listKnowledgeConnections());
+  const listB = await as(adminB, () => listKnowledgeConnections(storeOfB));
   assert.ok(!listB.connections.some((item) => item.id === connection.id));
+  await assert.rejects(as(adminB, () => listKnowledgeConnections(storeOfA)), /NOT_FOUND/);
+  const ownerListB = await as(owner, () => listKnowledgeConnections(storeOfB));
+  assert.ok(!ownerListB.connections.some((item) => item.id === connection.id));
+  const forB = await as(owner, () => createKnowledgeConnection(davInput({ storeId: storeOfB })));
+  assert.equal(forB.connection.orgId, orgB);
+  assert.ok(!(await as(owner, () => listKnowledgeConnections(storeOfA))).connections.some((item) => item.id === forB.connection.id));
   await assert.rejects(as(adminB, () => updateKnowledgeConnection({ id: connection.id, name: "x", config: davInput().config })), /NOT_FOUND/);
   await assert.rejects(as(adminB, () => deleteKnowledgeConnection(connection.id)), /NOT_FOUND/);
   await assert.rejects(as(adminB, () => testKnowledgeConnection(connection.id)), /NOT_FOUND/);
-  await assert.rejects(as(adminB, () => startKnowledgeOAuth(connection.id)), /NOT_FOUND/);
+  await assert.rejects(as(adminB, () => startKnowledgeOAuth({ id: connection.id, storeId: storeOfB })), /NOT_FOUND/);
+  await assert.rejects(as(owner, () => startKnowledgeOAuth({ id: connection.id, storeId: storeOfB })), /NOT_FOUND/);
 
   await assert.rejects(as(adminA, () => createKnowledgeConnection(davInput({ config: { flavor: "webdav", baseUrl: `http://127.0.0.1:${dav.port}/dav`, username: "anna" } }))), /CONNECTION_URL_BLOCKED/);
   await assert.rejects(as(adminA, () => createKnowledgeConnection(davInput({ config: { flavor: "webdav", baseUrl: "https://10.0.0.8/dav", username: "anna" } }))), /CONNECTION_URL_BLOCKED/);
   await assert.rejects(as(adminA, () => createKnowledgeConnection(davInput({ secret: {} }))), /CONNECTION_SECRET_REQUIRED/);
   const viewer = await companySession(orgA, [PERMISSIONS.KNOWLEDGE_READ]);
-  await assert.rejects(as(viewer, () => listKnowledgeConnections()), /FORBIDDEN/);
+  await assert.rejects(as(viewer, () => listKnowledgeConnections(storeOfA)), /FORBIDDEN/);
 
   const audits = await db.orm.public.GatewayAuditLog.where({ objectId: connection.id }).all();
   assert.ok(audits.length >= 1);
@@ -164,7 +179,7 @@ test("editing keeps the stored secret when the field stays empty but asks for it
 test("sources only use connections of their store's company and a used connection cannot be deleted", async () => {
   const storeA = await store(orgA);
   const { connection: connA } = await as(adminA, () => createKnowledgeConnection(davInput()));
-  const { connection: connB } = await as(adminB, () => createKnowledgeConnection(davInput()));
+  const { connection: connB } = await as(adminB, () => createKnowledgeConnection(davInput({ storeId: storeOfB })));
   const base = { storeId: storeA.id, name: "Handbook", location: { path: "/Handbook" }, include: ["*.md"], runNow: false };
   await assert.rejects(as(adminA, () => createSyncSource({ ...base, connectionId: connB.id })), /NOT_FOUND/);
   await assert.rejects(as(owner, () => createSyncSource({ ...base, connectionId: connB.id })), /NOT_FOUND/);
@@ -185,11 +200,14 @@ test("sources only use connections of their store's company and a used connectio
 
 test("the OAuth callback accepts only the pending state of the same person, session, and company, once", async () => {
   const { connection } = await as(adminA, () =>
-    createKnowledgeConnection({ provider: "google_drive", name: "Drive", config: { clientId: "cid.apps.googleusercontent.com" }, secret: { clientSecret: "gcs" } }),
+    createKnowledgeConnection({ storeId: storeOfA, provider: "google_drive", name: "Drive", config: { clientId: "cid.apps.googleusercontent.com" }, secret: { clientSecret: "gcs" } }),
   );
   assert.equal(connection.status, "needs_auth");
-  const { url } = await as(adminA, () => startKnowledgeOAuth(connection.id));
+  const { url } = await as(adminA, () => startKnowledgeOAuth({ id: connection.id, storeId: storeOfA }));
   const state = new URL(url).searchParams.get("state")!;
+  assert.equal(await knowledgeOAuthReturn(state), storeOfA);
+  assert.equal(await knowledgeOAuthReturn(`${connection.id}.forged`), null);
+  assert.equal(await knowledgeOAuthReturn(""), null);
   assert.equal(new URL(url).searchParams.get("redirect_uri"), "http://localhost:3000/internal-api/knowledge/connections/oauth/callback");
   const deps = tokenDeps((_form, target) =>
     target.includes("oauth2.googleapis.com") ? Response.json({ access_token: "at-1", refresh_token: "rt-1", expires_in: 3600 }) : Response.json({ user: { emailAddress: "drive@acme.test" } }),
@@ -211,7 +229,9 @@ test("the OAuth callback accepts only the pending state of the same person, sess
   const secret = openSecret(row.sealedSecret);
   assert.equal(secret.refreshToken, "rt-1");
   assert.equal(secret.oauthState, undefined);
-  const view = (await as(adminA, () => listKnowledgeConnections())).connections.find((item) => item.id === connection.id)!;
+  assert.equal(secret.oauthStore, undefined);
+  assert.equal(await knowledgeOAuthReturn(state), null);
+  const view = (await as(adminA, () => listKnowledgeConnections(storeOfA))).connections.find((item) => item.id === connection.id)!;
   assert.ok(!JSON.stringify(view).includes("rt-1") && !JSON.stringify(view).includes("gcs"));
 });
 
@@ -255,7 +275,7 @@ test("a sync run over an internal WebDAV connection adds, skips, and removes doc
   const internalBase = `http://127.0.0.1:${dav.port}/dav`;
   await assert.rejects(as(adminA, () => createKnowledgeConnection(davInput({ config: { flavor: "webdav", baseUrl: internalBase, username: "anna" }, internal: true }))), /CONNECTION_URL_BLOCKED/);
   const { connection } = await as(owner, () =>
-    createKnowledgeConnection(davInput({ orgId: orgA, internal: true, config: { flavor: "webdav", baseUrl: internalBase, username: "anna" } })),
+    createKnowledgeConnection(davInput({ storeId: storeA.id, internal: true, config: { flavor: "webdav", baseUrl: internalBase, username: "anna" } })),
   );
   assert.equal(connection.config.internal, true);
   const tested = await as(owner, () => testKnowledgeConnection(connection.id));

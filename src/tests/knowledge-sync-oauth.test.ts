@@ -14,6 +14,7 @@ import {
   exchangeCode,
   newSignInState,
   pendingMatches,
+  pendingStore,
   pickSite,
   renewGrant,
   revokeGrant,
@@ -173,7 +174,7 @@ test("auth modes decide which connections sign in, and only self-hosted token en
 });
 
 test("a pending sign-in only matches the same state, person, session, and company within ten minutes", () => {
-  const pending = withPending({ clientSecret: "cs" }, { state: "c.abc", verifier: "v", userId: "u1", sessionId: "s1", orgId: "org1", issuedAt: NOW });
+  const pending = withPending({ clientSecret: "cs" }, { state: "c.abc", verifier: "v", userId: "u1", sessionId: "s1", orgId: "org1", storeId: "vs_1", issuedAt: NOW });
   assert.notEqual(pending.oauthState, "c.abc");
   const base = { state: "c.abc", userId: "u1", sessionId: "s1", orgId: "org1", now: NOW + 1000 };
   assert.ok(pendingMatches(pending, base));
@@ -183,9 +184,12 @@ test("a pending sign-in only matches the same state, person, session, and compan
   assert.ok(!pendingMatches(pending, { ...base, orgId: "org2" }));
   assert.ok(!pendingMatches(pending, { ...base, orgId: null }));
   assert.ok(!pendingMatches(pending, { ...base, now: NOW + OAUTH_PENDING_MS + 1 }));
+  assert.equal(pendingStore(pending, "c.abc"), "vs_1");
+  assert.equal(pendingStore(pending, "c.abd"), null);
   const consumed = withoutPending(pending);
   assert.deepEqual(consumed, { clientSecret: "cs" });
   assert.ok(!pendingMatches(consumed, base));
+  assert.equal(pendingStore(consumed, "c.abc"), null);
 });
 
 test("Google code exchange sends the verifier and client secret in the form and keeps the refresh token", async () => {
