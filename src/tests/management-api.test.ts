@@ -1,4 +1,4 @@
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb } from "./support/recorded-db";
 import { setRequest } from "./support/next-headers-stub";
 import "next/dist/server/node-environment-baseline";
 import assert from "node:assert/strict";
@@ -135,8 +135,8 @@ test("delegated principals satisfy requirePermission only within their scope", a
 test("every /api/mgmt handler refuses a console session with a bearer challenge before touching the database", async () => {
   const cookie = await signSessionToken("a".repeat(64));
   setRequest({ cookies: { [SESSION_COOKIE]: cookie } });
-  recordedPrisma.reset();
-  recordedPrisma.handlers = { session: { findUnique: () => consoleSession() } };
+  recordedDb.reset();
+  recordedDb.handlers = { Session: { first: () => consoleSession() } };
   const files = routeFiles(mgmtRoot);
   assert.ok(files.length >= 20);
   let handlers = 0;
@@ -147,7 +147,7 @@ test("every /api/mgmt handler refuses a console session with a bearer challenge 
       const handler = mod[method] as RouteHandler | undefined;
       if (!handler) continue;
       const label = `${method} ${url}`;
-      recordedPrisma.calls.length = 0;
+      recordedDb.calls.length = 0;
       const res = await handler(new Request(url, { method, headers: { cookie: `${SESSION_COOKIE}=${cookie}` } }), {
         params: Promise.resolve({}),
       });
@@ -155,7 +155,7 @@ test("every /api/mgmt handler refuses a console session with a bearer challenge 
       assert.equal(res.headers.get("content-type"), "application/problem+json", label);
       assert.match(res.headers.get("www-authenticate") ?? "", /^Bearer /, label);
       assert.equal((await res.json()).code, "UNAUTHORIZED", label);
-      assert.deepEqual(recordedPrisma.calls, [], label);
+      assert.deepEqual(recordedDb.calls, [], label);
       handlers += 1;
     }
   }

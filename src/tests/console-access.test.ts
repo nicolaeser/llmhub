@@ -1,4 +1,4 @@
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb } from "./support/recorded-db";
 import { setRequest } from "./support/next-headers-stub";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -59,7 +59,7 @@ function userRow(id: string, granted: readonly Permission[], options: { isOwner?
     spend: 5,
     budgetDuration: "30d",
     totp: { enabledAt: new Date() },
-    _count: { passkeys: 0 },
+    passkeys: 0,
     sessions: [],
     mustChangePassword: false,
     logContent: true,
@@ -207,12 +207,12 @@ test("the live stream tells the console its access key on connect and again only
 
 test("a read-only caller gets the console users without role, company, spend, or action data", async () => {
   const { usersConsole } = await import("@/lib/auth/users");
-  recordedPrisma.reset({ user: { findMany: () => USERS } });
+  recordedDb.reset({ User: { all: () => USERS } });
   const payload = await usersConsole(principal(["users:read"]));
   assert.deepEqual(payload.roles, []);
   assert.deepEqual(payload.orgs, []);
-  assert.deepEqual(recordedPrisma.called("role"), []);
-  assert.deepEqual(recordedPrisma.called("organization"), []);
+  assert.deepEqual(recordedDb.called("Role"), []);
+  assert.deepEqual(recordedDb.called("Organization"), []);
   assert.equal(payload.canManage || payload.canSecure || payload.canBudget, false);
   assert.ok(payload.users.every((user) => user.budget === null && !user.manageable));
   assert.equal(hasUserActions(payload), false);
@@ -230,14 +230,14 @@ test("partial user rights show only their own row actions and never on the owner
     ],
   ];
   for (const [granted, actions, seesSpend] of cases) {
-    recordedPrisma.reset({ user: { findMany: () => USERS } });
+    recordedDb.reset({ User: { all: () => USERS } });
     const payload = await usersConsole(principal(granted));
     const byId = new Map(payload.users.map((user) => [user.id, user]));
     assert.deepEqual(userActions(payload, byId.get("weak")!), actions, granted.join(","));
     for (const id of ["actor", "owner", "strong"]) assert.deepEqual(userActions(payload, byId.get(id)!), [], `${granted} ${id}`);
     assert.equal(hasUserActions(payload), actions.length > 0, granted.join(","));
     assert.equal(byId.get("weak")!.budget !== null, seesSpend, granted.join(","));
-    assert.equal(recordedPrisma.called("organization").length > 0, granted.includes("users:manage"), granted.join(","));
+    assert.equal(recordedDb.called("Organization").length > 0, granted.includes("users:manage"), granted.join(","));
   }
 });
 
@@ -256,7 +256,7 @@ test("usage and log links on console users follow spend:read and spend:read-all"
     ],
   ];
   for (const [granted, insights, expected] of cases) {
-    recordedPrisma.reset({ user: { findMany: () => USERS } });
+    recordedDb.reset({ User: { all: () => USERS } });
     const payload = await usersConsole(principal(granted));
     assert.equal(payload.insights, insights, granted.join(","));
     for (const user of payload.users) assert.deepEqual(userActions(payload, user), expected[user.id], `${granted} ${user.id}`);
@@ -266,9 +266,9 @@ test("usage and log links on console users follow spend:read and spend:read-all"
 
 test("the console users list links companies only for tenancy readers and filters by company access", async () => {
   const { usersConsole } = await import("@/lib/auth/users");
-  recordedPrisma.reset({ user: { findMany: () => USERS } });
+  recordedDb.reset({ User: { all: () => USERS } });
   assert.equal((await usersConsole(principal(["users:read"]))).canSeeCompanies, false);
-  recordedPrisma.reset({ user: { findMany: () => USERS } });
+  recordedDb.reset({ User: { all: () => USERS } });
   assert.equal((await usersConsole(principal(["users:read", "tenancy:read"]))).canSeeCompanies, true);
 
   const rows = [
@@ -316,19 +316,19 @@ test("user managers only get roles they may grant, and role managers only granta
   const { usersConsole } = await import("@/lib/auth/users");
   const { loadRolesConsole } = await import("@/lib/auth/roles");
   const roles = [
-    { id: "r-admin", templateKey: "admin", name: null, description: null, permissions: [...roleTemplates.admin], revision: 1, createdAt: new Date(1), _count: { users: 1 } },
-    { id: "r-viewer", templateKey: "viewer", name: null, description: null, permissions: ["keys:read"], revision: 1, createdAt: new Date(2), _count: { users: 0 } },
-    { id: "r-small", templateKey: null, name: "Small", description: null, permissions: ["keys:read"], revision: 1, createdAt: new Date(3), _count: { users: 0 } },
+    { id: "r-admin", templateKey: "admin", name: null, description: null, permissions: [...roleTemplates.admin], revision: 1, createdAt: new Date(1), users: 1 },
+    { id: "r-viewer", templateKey: "viewer", name: null, description: null, permissions: ["keys:read"], revision: 1, createdAt: new Date(2), users: 0 },
+    { id: "r-small", templateKey: null, name: "Small", description: null, permissions: ["keys:read"], revision: 1, createdAt: new Date(3), users: 0 },
   ];
   const actor = principal(["users:read", "users:manage", "roles:manage", "keys:read"]);
-  recordedPrisma.reset({ user: { findMany: () => USERS }, role: { findMany: () => roles } });
+  recordedDb.reset({ User: { all: () => USERS }, Role: { all: () => roles } });
   const payload = await usersConsole(actor);
   assert.deepEqual(
     payload.roles.map((role) => [role.id, role.assignable]),
     [["r-admin", false], ["r-viewer", true], ["r-small", true]],
   );
 
-  recordedPrisma.reset({ role: { findMany: () => roles } });
+  recordedDb.reset({ Role: { all: () => roles } });
   const rolesPage = await runAsPrincipal(actor, () => loadRolesConsole());
   assert.deepEqual(rolesPage.grantable, actor.permissions);
   assert.deepEqual(rolesPage.missingTemplates, []);
@@ -338,7 +338,7 @@ test("user managers only get roles they may grant, and role managers only granta
   );
 
   const owner = principal([], { isOwner: true });
-  recordedPrisma.reset({ role: { findMany: () => roles } });
+  recordedDb.reset({ Role: { all: () => roles } });
   const full = await runAsPrincipal(owner, () => loadRolesConsole());
   assert.deepEqual(full.missingTemplates, ["operator", "finance"]);
   assert.deepEqual(
@@ -350,17 +350,17 @@ test("user managers only get roles they may grant, and role managers only granta
 test("the users page budget action only ever sets console user budgets and needs budgets:manage", async () => {
   const { setBudgetAction } = await import("@/app/(app)/users/_action");
   const input = { kind: "org" as const, id: "orgacme0001", maxBudget: 10, budgetDuration: "30d" };
-  recordedPrisma.reset();
+  recordedDb.reset();
   assert.deepEqual(await runAsPrincipal(principal(["users:read"]), () => setBudgetAction(input)), actionFail("FORBIDDEN"));
-  assert.deepEqual(recordedPrisma.calls, []);
+  assert.deepEqual(recordedDb.calls, []);
 
-  recordedPrisma.reset();
+  recordedDb.reset();
   assert.deepEqual(
     await runAsPrincipal(principal(["users:read", "budgets:manage"]), () => setBudgetAction(input)),
     actionFail("NOT_FOUND"),
   );
-  assert.equal(recordedPrisma.called("user", "findUnique").length, 1);
-  assert.deepEqual(recordedPrisma.called("organization"), []);
+  assert.equal(recordedDb.called("User", "first").length, 1);
+  assert.deepEqual(recordedDb.called("Organization"), []);
 });
 
 test("the users and keys pages read and boost only their own budget kind", async () => {
@@ -369,8 +369,8 @@ test("the users and keys pages read and boost only their own budget kind", async
   const manager = principal(["users:read", "keys:read", "budgets:manage"]);
   const company = { kind: "org" as const, id: "orgacme0001" };
   const pages: [string, typeof users | typeof keys, string][] = [
-    ["users", users, "user"],
-    ["keys", keys, "virtualKey"],
+    ["users", users, "User"],
+    ["keys", keys, "VirtualKey"],
   ];
   for (const [name, page, holder] of pages) {
     const calls: (() => Promise<unknown>)[] = [
@@ -379,27 +379,27 @@ test("the users and keys pages read and boost only their own budget kind", async
       () => page.addBoostAction({ ...company, amount: 5, hours: 1 }),
     ];
     for (const call of calls) {
-      recordedPrisma.reset();
+      recordedDb.reset();
       assert.deepEqual(await runAsPrincipal(manager, call), actionFail("NOT_FOUND"), name);
-      assert.equal(recordedPrisma.called(holder, "findUnique").length, 1, name);
-      assert.deepEqual(recordedPrisma.called("organization"), [], name);
+      assert.equal(recordedDb.called(holder, "first").length, 1, name);
+      assert.deepEqual(recordedDb.called("Organization"), [], name);
     }
 
-    recordedPrisma.reset({
-      tempBudget: { findUnique: () => ({ id: "boost1", entityType: "org", entityId: company.id, amount: 5, until: new Date() }) },
+    recordedDb.reset({
+      TempBudget: { first: () => ({ id: "boost1", entityType: "org", entityId: company.id, amount: 5, until: new Date() }) },
     });
     assert.deepEqual(await runAsPrincipal(manager, () => page.removeBoostAction("boost1")), actionFail("NOT_FOUND"), name);
-    assert.deepEqual(recordedPrisma.called("organization"), [], name);
-    assert.deepEqual(recordedPrisma.called("tempBudget", "delete"), [], name);
+    assert.deepEqual(recordedDb.called("Organization"), [], name);
+    assert.deepEqual(recordedDb.called("TempBudget", "delete"), [], name);
   }
 });
 
 test("only settings readers are told about new releases", async () => {
   const { loadUpdateStatusAction } = await import("@/app/(app)/_action");
   setRequest({ cookies: { [SESSION_COOKIE]: await signSessionToken("b".repeat(64)) } });
-  recordedPrisma.reset({
-    session: {
-      findUnique: () => ({
+  recordedDb.reset({
+    Session: {
+      first: () => ({
         id: "s1",
         expiresAt: new Date(Date.now() + 3_600_000),
         lastActive: new Date(),
@@ -413,5 +413,5 @@ test("only settings readers are told about new releases", async () => {
   const status = await loadUpdateStatusAction();
   assert.equal(isActionFail(status), false);
   assert.equal((status as { available: boolean }).available, false);
-  assert.deepEqual(recordedPrisma.called("setting"), []);
+  assert.deepEqual(recordedDb.called("Setting"), []);
 });
