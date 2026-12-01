@@ -10,6 +10,8 @@ import {
   requestTokens,
 } from "@/lib/gateway/billing/cost-cap";
 import { GateError } from "@/lib/gateway/errors";
+import { recordedDb } from "./support/recorded-db";
+import { matchesWhere } from "./support/db-match";
 import type { BudgetLimits } from "@/types/billing";
 import type { Principal } from "@/types/gateway";
 import type { ResolvedModelGroup, ResolvedDeployment } from "@/types/routing";
@@ -186,9 +188,9 @@ const groups = new Map([
   ],
 ]);
 
-(globalThis as { prisma?: unknown }).prisma = {
-  modelGroup: {
-    findUnique: async ({ where }: { where: { alias: string } }) => groups.get(where.alias) ?? null,
+recordedDb.base = {
+  ModelGroup: {
+    first: (call) => [...groups.values()].find((group) => matchesWhere(group, call.where)) ?? null,
   },
 };
 

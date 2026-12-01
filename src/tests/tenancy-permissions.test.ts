@@ -1,4 +1,4 @@
-import { recordedDb, type DbCall } from "./support/recorded-db";
+import { recordedDb } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { setupStepsFor } from "@/app/(app)/companies/_components/tree-model";
@@ -8,7 +8,6 @@ import type { AuthenticatedSession, Permission } from "@/types/auth";
 import type { BudgetKind } from "@/types/structure";
 
 const COMPANY_ID = "orgacme0001";
-const counted = (rows: number) => (call: DbCall) => Object.fromEntries(Object.keys(call.data as object).map((key) => [key, rows]));
 
 function principal(
   options: { isOwner?: boolean; orgId?: string | null; workspaceOrgId?: string | null; permissions?: readonly Permission[] } = {},
@@ -82,7 +81,7 @@ test("MCP server changes refuse the company scope and callers without a manage p
 
 test("company access rules only touch servers the company can see", async () => {
   const { saveMcpAssignments } = await import("@/lib/mcp/servers");
-  recordedDb.reset({ McpServer: { aggregate: counted(0) } });
+  recordedDb.reset();
   await assert.rejects(
     runAsPrincipal(companyUser, () =>
       saveMcpAssignments({
@@ -93,7 +92,7 @@ test("company access rules only touch servers the company can see", async () => 
     ),
     /NOT_FOUND/,
   );
-  const [visibility] = recordedDb.called("McpServer", "aggregate");
+  const [visibility] = recordedDb.called("McpServer", "first");
   assert.equal(JSON.stringify(visibility?.where).includes(COMPANY_ID), true);
   assert.equal(recordedDb.called("McpAssignment").length, 0);
 });

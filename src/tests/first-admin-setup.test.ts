@@ -1,4 +1,5 @@
 import { recordedDb, type DbCall } from "./support/recorded-db";
+import { matchesWhere } from "./support/db-match";
 import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
@@ -87,7 +88,9 @@ test("SSO and SCIM provisioning cannot create the first user", async () => {
   const { POST } = await import("@/app/scim/v2/Users/route");
   recordedDb.reset({
     ...emptyUserTable,
-    Setting: { first: () => ({ key: "scim_token_hash", value: digest("scim_token") }) },
+    Setting: {
+      first: (call) => [{ key: "scim_token_hash", value: digest("scim_token") }].find((row) => matchesWhere(row, call.where)) ?? null,
+    },
   });
   const res = await POST(
     new Request("http://localhost:3000/scim/v2/Users", {
@@ -121,18 +124,20 @@ test("boot seeds the role templates and settings defaults without creating users
 });
 
 test("boot only ensures the catalog and the image migrates without seeding", async () => {
-  const [instrumentation, dockerfile, config, pkg] = await Promise.all([
+  const [instrumentation, dockerfile, config, legacyConfig, pkg] = await Promise.all([
     file("src/instrumentation.ts"),
     file("Dockerfile"),
     file("prisma.config.ts"),
+    file("prisma7.config.ts"),
     file("package.json"),
   ]);
   assert.match(instrumentation, /ensureSystemCatalog\(\)/);
   assert.doesNotMatch(instrumentation, /migrate/);
   assert.match(dockerfile, /^CMD \["node", "start\.mjs"\]$/m);
   assert.match(await file("scripts/start.mjs"), /\["migrate-deploy\.mjs"\]/);
-  assert.match(config, /path: "prisma\/migrations"/);
-  for (const source of [dockerfile, config]) assert.doesNotMatch(source, /seed/);
+  assert.match(config, /dir: "prisma\/contract-migrations"/);
+  assert.match(legacyConfig, /path: "prisma\/migrations"/);
+  for (const source of [dockerfile, config, legacyConfig]) assert.doesNotMatch(source, /seed/);
   const scripts = JSON.parse(pkg).scripts;
   assert.equal(scripts["seed-dev"], "node scripts/seed-dev.mjs");
   for (const name of ["dev", "build", "start", "postinstall", "db:migrate"]) {

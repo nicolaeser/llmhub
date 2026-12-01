@@ -21,8 +21,6 @@ import type { ResponsesRequest } from "@/types/responses";
 import type { JsonMap } from "@/types/gateway";
 import type { ResolvedDeployment } from "@/types/routing";
 
-(globalThis as { prisma?: unknown }).prisma = {};
-
 const EPHEMERAL = { type: "ephemeral" };
 const VERTEX_BASE = "https://aiplatform.googleapis.com/v1/projects/hub-test/locations/global";
 const SYSTEM = "You are the stream host. ".repeat(40);

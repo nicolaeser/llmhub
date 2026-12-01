@@ -1,28 +1,19 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Principal } from "@/types/gateway";
+import { recordedDb } from "./support/recorded-db";
+import db from "@/lib/db/prisma";
 
 function unavailableError(): Error {
   return new Error("database unavailable\n    at the pool");
 }
 
-const pendingQuery = () => ({
-  then: (_resolve: unknown, reject: (err: unknown) => void) => reject(unavailableError()),
-});
+const failing = () => () => {
+  throw unavailableError();
+};
 
-const unavailable = new Proxy(
-  {},
-  {
-    get: (_target, prop) =>
-      typeof prop === "string" && prop.startsWith("$")
-        ? async () => {
-            throw unavailableError();
-          }
-        : new Proxy({}, { get: () => pendingQuery }),
-  },
-);
-
-(globalThis as { prisma?: unknown }).prisma = unavailable;
+recordedDb.base = new Proxy({}, { get: () => new Proxy({}, { get: failing }) });
+Object.assign(db, { transaction: failing() });
 
 const principal = {
   actor: "key:k1",

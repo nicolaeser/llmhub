@@ -30,53 +30,36 @@ import type { Principal } from "@/types/gateway";
 import type { Deployment } from "@/types/routing";
 import type { UsageSlice } from "@/types/usage";
 import type { MarkupRule, MarkupTarget } from "@/types/pricing";
+import { recordedDb, type DbCall } from "./support/recorded-db";
+import { matchesWhere } from "./support/db-match";
 
-type PrismaCall = { model: string; method: string; args: unknown };
-type MarkupRow = { id: string; orgId: string | null; teamId: string | null; projectId: string | null; model: string; percent: number };
+type MarkupRow = { id: string; orgId: string | null; teamId: string | null; projectId: string | null; model: string; percent: string };
 
 const db = {
-  calls: [] as PrismaCall[],
   markups: [] as MarkupRow[],
   usage: [] as Record<string, unknown>[],
 };
 
-(globalThis as { prisma?: unknown }).prisma = new Proxy(
-  {},
-  {
-    get: (_client, model: string) => {
-      if (model === "$transaction") return async (writes: Promise<unknown>[]) => Promise.all(writes);
-      return new Proxy(
-        {},
-        {
-          get: (_delegate, method: string) => async (args: unknown) => {
-            db.calls.push({ model, method, args });
-            if (method === "findMany") {
-              if (model === "priceMarkup") return db.markups;
-              if (model === "usageDaily") return db.usage;
-              return [];
-            }
-            if (method === "count") return 0;
-            if (method === "groupBy") return [];
-            if (method === "create" || method === "upsert") return { id: "row-1" };
-            return null;
-          },
-        },
-      );
-    },
-  },
-);
+recordedDb.base = {
+  PriceMarkup: { all: (call) => db.markups.filter((row) => matchesWhere(row, call.where)) },
+  UsageDaily: { all: () => db.usage },
+};
 
-function recorded(model: string, method: string): unknown[] {
-  return db.calls.filter((call) => call.model === model && call.method === method).map((call) => call.args);
+function recorded(model: string, method: string): DbCall[] {
+  return recordedDb.called(model, method);
+}
+
+function plain(value: unknown): unknown {
+  return JSON.parse(JSON.stringify(value));
 }
 
 function markupRow(id: string, orgId: string | null, model: string, percent: number): MarkupRow {
-  return { id, orgId, teamId: null, projectId: null, model, percent };
+  return { id, orgId, teamId: null, projectId: null, model, percent: String(percent) };
 }
 
 function usageRow(row: Record<string, unknown>): Record<string, unknown> {
   return {
-    day: new Date("2026-10-09T00:00:00Z"),
+    day: "2026-10-09",
     keyId: "",
     teamId: "",
     orgId: "o1",
@@ -115,7 +98,7 @@ function session(permissions: Permission[]): AuthenticatedSession {
 
 async function asCaller<T>(permissions: Permission[], fn: () => Promise<T>): Promise<T> {
   const { runAsPrincipal } = await import("@/lib/auth/delegation");
-  db.calls.length = 0;
+  recordedDb.reset();
   return runAsPrincipal(session(permissions), fn);
 }
 
@@ -143,13 +126,13 @@ const customPrice: BillingGroup = {
 };
 
 type DailyWrite = {
-  create: Record<string, number | string>;
-  update: Record<string, { increment: number }>;
+  slice: Record<string, string>;
+  usage: Record<string, number>;
 };
 
 async function bill(usage: Partial<TokenUsage>): Promise<{ cost: number; daily: DailyWrite }> {
   const { recordUsage } = await import("@/lib/gateway/billing/billing");
-  db.calls.length = 0;
+  recordedDb.reset();
   const cost = await recordUsage({
     principal: tenant,
     model: "api/claude-sonnet-5",
@@ -160,8 +143,8 @@ async function bill(usage: Partial<TokenUsage>): Promise<{ cost: number; daily: 
     outcome: "ok",
     latencyMs: 5,
   });
-  const [daily] = recorded("usageDaily", "upsert") as DailyWrite[];
-  return { cost, daily: daily! };
+  const [slice, counters] = recorded("UsageDaily", "add")[0]!.args as [DailyWrite["slice"], DailyWrite["usage"]];
+  return { cost, daily: { slice, usage: counters } };
 }
 
 const rule = (id: string, scope: MarkupRule["scope"], targetId: string, model: string, percent: number): MarkupRule => ({
@@ -350,23 +333,36 @@ test("recordUsage bills the marked-up price and stores the purchase cost beside 
   db.markups = [markupRow("global", null, "", 10), markupRow("acme-claude", "o1", "claude-*", 20)];
   const { cost, daily } = await bill({ prompt_tokens: 1000, completion_tokens: 1000 });
   near(cost, 9 * 1.2);
-  assert.equal(daily.create.model, "claude-sonnet-5");
-  assert.equal(daily.create.orgId, "o1");
-  near(Number(daily.create.cost), 9 * 1.2);
-  near(Number(daily.create.purchaseCost), 3);
-  near(daily.update.cost!.increment, 9 * 1.2);
-  near(daily.update.purchaseCost!.increment, 3);
-  const [spend] = recorded("spendEvent", "create") as { data: { cost: number; model: string } }[];
-  near(spend!.data.cost, 9 * 1.2);
-  const [lookup] = recorded("priceMarkup", "findMany") as { where: { OR: object[] } }[];
-  assert.deepEqual(lookup!.where.OR, [{ orgId: null, teamId: null, projectId: null }, { orgId: "o1" }]);
+  assert.equal(daily.slice.model, "claude-sonnet-5");
+  assert.equal(daily.slice.orgId, "o1");
+  near(daily.usage.cost!, 9 * 1.2);
+  near(daily.usage.purchaseCost!, 3);
+  const [spend] = recorded("SpendEvent", "create");
+  near(Number((spend!.data as { cost: string }).cost), 9 * 1.2);
+  const [lookup] = recorded("PriceMarkup", "all");
+  assert.deepEqual(plain(lookup!.where), [
+    {
+      fn: "or",
+      args: [
+        {
+          fn: "and",
+          args: [
+            { field: "orgId", op: "isNull", args: [] },
+            { field: "teamId", op: "isNull", args: [] },
+            { field: "projectId", op: "isNull", args: [] },
+          ],
+        },
+        { field: "orgId", op: "eq", args: ["o1"] },
+      ],
+    },
+  ]);
 });
 
 test("recordUsage bills the listed price when no markup applies", async () => {
   db.markups = [];
   const { cost, daily } = await bill({ prompt_tokens: 1000, completion_tokens: 1000 });
   near(cost, 9);
-  near(Number(daily.create.purchaseCost), 3);
+  near(daily.usage.purchaseCost!, 3);
 });
 
 test("usage loads purchase cost only with the margins permission", async () => {
@@ -408,12 +404,11 @@ test("prompt cache savings follow the markup without clamping negative savings",
   db.markups = [markupRow("acme", "o1", "", 20)];
   const cached = { prompt_tokens: 1000, completion_tokens: 0, cache_read_input_tokens: 500 };
   const { daily } = await bill(cached);
-  near(Number(daily.create.cacheSavings), (3 - 1.65) * 1.2);
-  near(daily.update.cacheSavings!.increment, (3 - 1.65) * 1.2);
+  near(daily.usage.cacheSavings!, (3 - 1.65) * 1.2);
   db.markups = [markupRow("acme", "o1", "", -100)];
   const free = await bill(cached);
   near(free.cost, 0);
-  near(Number(free.daily.create.cacheSavings), 0);
+  near(free.daily.usage.cacheSavings!, 0);
 });
 
 test("chargeback CSV puts purchase cost, sale, and margin side by side only when priced", () => {
@@ -436,7 +431,7 @@ test("scheduled usage reports stay on the sale price like company users", async 
   const { buildReportMail } = await import("@/lib/reports/usage-report");
   const { lastCompletedPeriod } = await import("@/lib/reports/period");
   db.usage = [usageRow({ cost: 1.2, purchaseCost: 1 })];
-  db.calls.length = 0;
+  recordedDb.reset();
   const now = new Date("2026-10-12T12:00:00Z");
   const period = lastCompletedPeriod("monthly", now);
   const mail = await buildReportMail(
@@ -453,9 +448,21 @@ test("scheduled usage reports stay on the sale price like company users", async 
     period,
     now,
   );
-  assert.deepEqual(recorded("usageDaily", "findMany"), [
-    { where: { orgId: "o1", day: { gte: period.start, lt: period.end } } },
-  ]);
+  assert.deepEqual(
+    recorded("UsageDaily", "all").map((call) => plain(call.where)),
+    [
+      [
+        {
+          fn: "and",
+          args: [
+            { field: "day", op: "gte", args: [period.start.toISOString().slice(0, 10)] },
+            { field: "day", op: "lt", args: [period.end.toISOString().slice(0, 10)] },
+            { field: "orgId", op: "eq", args: ["o1"] },
+          ],
+        },
+      ],
+    ],
+  );
   assert.equal(mail.attachments?.length, 1);
   const [header, line] = String(mail.attachments?.[0]?.content).split("\n");
   assert.equal(header, CHARGEBACK_COLUMNS.join(","));

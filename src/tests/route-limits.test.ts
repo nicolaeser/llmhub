@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { DeploymentRule } from "@/types/model-templates";
+import { recordedDb } from "./support/recorded-db";
+import { matchesWhere } from "./support/db-match";
 
 type FakeProvider = {
   id: string;
@@ -76,12 +78,10 @@ const groups = new Map([
   ],
 ]);
 
-(globalThis as { prisma?: unknown }).prisma = {
-  modelGroup: {
-    findUnique: async ({ where }: { where: { alias: string } }) => groups.get(where.alias) ?? null,
+recordedDb.base = {
+  ModelGroup: {
+    first: (call) => [...groups.values()].find((group) => matchesWhere(group, call.where)) ?? null,
   },
-  providerConnection: { findMany: async () => [] },
-  deployment: { findMany: async () => [] },
 };
 
 const zdrOnly: DeploymentRule = { providerIds: [], regions: [], zdrOnly: true, noTrainingOnly: false, maxRetentionDays: null };
