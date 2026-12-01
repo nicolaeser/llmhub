@@ -1,8 +1,5 @@
 import "server-only";
 import { setTimeout as delay } from "node:timers/promises";
-import db from "@/lib/db/prisma";
-import { atomic } from "@/lib/db/sql";
-import type { RowInput } from "@/lib/db/types";
 import { open, seal } from "@/lib/crypto";
 import { staticAuth } from "@/lib/mcp/client";
 import { McpError } from "@/lib/mcp/errors";
@@ -10,10 +7,22 @@ import {
   MCP_OAUTH_FATAL_ERRORS,
   discoverOAuth,
   manualClient,
+  mergeScopes,
   openClient,
   sealClient,
   tokenRequest,
 } from "@/lib/mcp/oauth";
+import {
+  claimLogin,
+  loginLabel,
+  markNeedsScope,
+  readLogin,
+  releaseLogin,
+  saveRefreshedLogin,
+  storeLogin,
+  type LoginTarget,
+  type StoredLogin,
+} from "@/lib/mcp/oauth-login-store";
 import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
 import { parseJsonOrNull } from "@/lib/utils/json";
@@ -38,21 +47,12 @@ const refreshing = new Map<string, Promise<string>>();
 
 type OAuthRecord = Pick<
   McpServerRecord,
-  "id" | "url" | "internal" | "authSecret" | "oauthGrant" | "oauthClientId" | "oauthScopes"
+  "id" | "url" | "internal" | "authSecret" | "oauthGrant" | "oauthClientId" | "oauthScopes" | "installationId"
 >;
 
-type LoginRow = {
-  serverId: string;
-  issuer: string;
-  tokenEndpoint: string;
-  resource: string;
-  client: string;
-  tokens: string;
-  scope: string;
-  expiresAt: Date | null;
-  status: string;
-  version: number;
-};
+export function loginTarget(record: Pick<McpServerRecord, "id" | "installationId">): LoginTarget {
+  return record.installationId ? { serverId: record.id, installationId: record.installationId } : { serverId: record.id };
+}
 
 export function authHeaders(server: Pick<McpServerRecord, "authType" | "authHeader" | "authSecret">): Record<string, string> {
   const secret = server.authSecret ? open(server.authSecret) : "";
@@ -91,16 +91,17 @@ export function sealTokens(grant: Pick<McpTokenGrant, "access" | "refresh">): st
   return seal(JSON.stringify({ access: grant.access, refresh: grant.refresh }));
 }
 
-function loginOf(row: LoginRow): McpOAuthLoginState | null {
+export function loginOf(row: StoredLogin, target: LoginTarget): McpOAuthLoginState | null {
   const client = openClient(row.client);
   const tokens = parseJsonOrNull(open(row.tokens)) as JsonMap | null;
   if (!client || !tokens) {
-    logger.warn("mcp.oauth_login_unreadable", { serverId: row.serverId });
+    logger.warn("mcp.oauth_login_unreadable", loginLabel(target));
     return null;
   }
   return {
     issuer: row.issuer,
     tokenEndpoint: row.tokenEndpoint,
+    revocationEndpoint: row.revocationEndpoint,
     resource: row.resource,
     client,
     tokens: {
@@ -129,6 +130,7 @@ function fatal(err: unknown): boolean {
 export function loginData(input: {
   issuer: string;
   tokenEndpoint: string;
+  revocationEndpoint?: string;
   resource: string;
   client: McpOAuthClient;
   grant: McpTokenGrant;
@@ -137,6 +139,7 @@ export function loginData(input: {
   return {
     issuer: input.issuer,
     tokenEndpoint: input.tokenEndpoint,
+    revocationEndpoint: input.revocationEndpoint ?? "",
     resource: input.resource,
     client: sealClient(input.client),
     tokens: sealTokens(input.grant),
@@ -144,6 +147,7 @@ export function loginData(input: {
     expiresAt: input.grant.expiresAt,
     status: "active",
     leaseUntil: null,
+    needsScope: "",
   };
 }
 
@@ -153,6 +157,7 @@ async function requestClientCredentials(record: OAuthRecord, fetch: McpFetch, cu
     : await discoverOAuth({ url: record.url, scopes: record.oauthScopes, previousScope: "", offline: false }, fetch);
   const issuer = current?.issuer ?? discovered!.server.issuer;
   const tokenEndpoint = current?.tokenEndpoint ?? discovered!.server.tokenEndpoint;
+  const revocationEndpoint = current?.revocationEndpoint ?? discovered!.server.revocationEndpoint;
   const resource = current?.resource ?? discovered!.resource;
   const scope = record.oauthScopes || current?.scope || discovered?.scope || "";
   const client = manualClient(
@@ -166,18 +171,12 @@ async function requestClientCredentials(record: OAuthRecord, fetch: McpFetch, cu
     resource,
     scope,
   });
-  return { issuer, tokenEndpoint, resource, client, grant, scope };
+  return { issuer, tokenEndpoint, revocationEndpoint, resource, client, grant, scope };
 }
 
 async function issueClientCredentials(record: OAuthRecord, fetch: McpFetch, current: McpOAuthLoginState | null): Promise<string> {
   const issued = await requestClientCredentials(record, fetch, current);
-  const data = loginData(issued);
-  await atomic.upsertIncrement(db, "McpOAuthLogin", {
-    create: { serverId: record.id, ...data } as RowInput<"McpOAuthLogin">,
-    conflictOn: { serverId: record.id },
-    set: data,
-    add: { version: 1 },
-  });
+  await storeLogin(loginTarget(record), loginData(issued));
   return issued.grant.access;
 }
 
@@ -194,7 +193,8 @@ export function trialClientCredentials(record: OAuthRecord, fetch: McpFetch): Mc
   };
 }
 
-async function renew(record: OAuthRecord, row: LoginRow, state: McpOAuthLoginState, fetch: McpFetch, stale: string): Promise<string> {
+async function renew(record: OAuthRecord, row: StoredLogin, state: McpOAuthLoginState, fetch: McpFetch, stale: string): Promise<string> {
+  const target = loginTarget(record);
   try {
     if (!state.tokens.refresh) {
       if (record.oauthGrant !== "client_credentials") throw new McpError("MCP_OAUTH_TOKEN", "invalid_grant");
@@ -205,28 +205,19 @@ async function renew(record: OAuthRecord, row: LoginRow, state: McpOAuthLoginSta
       refresh_token: state.tokens.refresh,
       resource: state.resource,
     });
-    const saved = await atomic.increment(
-      db,
-      "McpOAuthLogin",
-      { serverId: row.serverId },
-      { version: 1 },
-      {
-        tokens: sealTokens({ access: grant.access, refresh: grant.refresh || state.tokens.refresh }),
-        scope: grant.scope || state.scope,
-        expiresAt: grant.expiresAt,
-        leaseUntil: null,
-      },
-    );
+    const saved = await saveRefreshedLogin(target, {
+      tokens: sealTokens({ access: grant.access, refresh: grant.refresh || state.tokens.refresh }),
+      scope: grant.scope || state.scope,
+      expiresAt: grant.expiresAt,
+      leaseUntil: null,
+    });
     if (!saved) throw new Error("NOT_FOUND");
     return grant.access;
   } catch (err) {
     const expired = fatal(err);
-    await db.orm.public.McpOAuthLogin.where({ serverId: row.serverId, version: row.version }).updateAndCount({
-      leaseUntil: null,
-      ...(expired ? { status: "expired" } : {}),
-    });
+    await releaseLogin(target, row.version, expired);
     logger.warn("mcp.oauth_refresh_failed", {
-      serverId: row.serverId,
+      ...loginLabel(target),
       fatal: expired,
       ...(err instanceof McpError ? { code: err.code, detail: err.detail } : errorFields(err)),
     });
@@ -235,21 +226,24 @@ async function renew(record: OAuthRecord, row: LoginRow, state: McpOAuthLoginSta
   }
 }
 
+function usesClientCredentials(record: OAuthRecord): boolean {
+  return record.oauthGrant === "client_credentials" && !record.installationId;
+}
+
 async function refreshLogin(record: OAuthRecord, fetch: McpFetch, stale: string): Promise<string> {
   const deadline = Date.now() + LEASE_WAIT_MS;
+  const target = loginTarget(record);
   for (;;) {
-    const row = await db.orm.public.McpOAuthLogin.where({ serverId: record.id }).first();
-    const state = row && row.status === "active" ? loginOf(row) : null;
+    const row = await readLogin(target);
+    const state = row && row.status === "active" ? loginOf(row, target) : null;
     if (!row || !state) {
-      if (record.oauthGrant === "client_credentials") return issueClientCredentials(record, fetch, null);
+      if (usesClientCredentials(record)) return issueClientCredentials(record, fetch, null);
       throw new McpError("MCP_AUTH_REQUIRED");
     }
     if (usable(state, stale)) return state.tokens.access;
     const now = new Date();
-    const claimed = await db.orm.public.McpOAuthLogin.where({ serverId: record.id, version: row.version, status: "active" })
-      .where((login, { fns }) => fns.or(login.leaseUntil.isNull(), login.leaseUntil.lt(now)))
-      .updateAndCount({ leaseUntil: new Date(now.getTime() + LEASE_MS) });
-    if (claimed === 1) return renew(record, row, state, fetch, stale);
+    const claimed = await claimLogin(target, row.version, now, new Date(now.getTime() + LEASE_MS));
+    if (claimed) return renew(record, row, state, fetch, stale);
     if (Date.now() > deadline) {
       if (stillValid(state, stale)) return state.tokens.access;
       throw new McpError("MCP_TIMEOUT", "token refresh");
@@ -259,12 +253,13 @@ async function refreshLogin(record: OAuthRecord, fetch: McpFetch, stale: string)
 }
 
 export async function oauthAccessToken(record: OAuthRecord, fetch: McpFetch, stale = ""): Promise<string> {
-  const row = await db.orm.public.McpOAuthLogin.where({ serverId: record.id }).first();
-  const state = row && row.status === "active" ? loginOf(row) : null;
+  const target = loginTarget(record);
+  const row = await readLogin(target);
+  const state = row && row.status === "active" ? loginOf(row, target) : null;
   if (state && usable(state, stale)) return state.tokens.access;
 
-  if (!state && record.oauthGrant !== "client_credentials") throw new McpError("MCP_AUTH_REQUIRED");
-  const key = `${record.id}:${stale}`;
+  if (!state && !usesClientCredentials(record)) throw new McpError("MCP_AUTH_REQUIRED");
+  const key = `${record.installationId ?? record.id}:${stale}`;
   const pending = refreshing.get(key);
   if (pending) return pending;
   const started = refreshLogin(record, fetch, stale).finally(() => refreshing.delete(key));
@@ -285,6 +280,9 @@ export function mcpAuthFor(record: OAuthRecord & Pick<McpServerRecord, "authType
         const stale = used;
         return (await oauthAccessToken(record, fetch, stale)) !== stale;
       },
+      async insufficientScope(scope) {
+        await recordNeededScope(loginTarget(record), scope);
+      },
     };
   }
   return staticAuth(authHeaders(record));
@@ -293,4 +291,13 @@ export function mcpAuthFor(record: OAuthRecord & Pick<McpServerRecord, "authType
 export function mcpCapabilities(record: Pick<McpServerRecord, "authType" | "oauthGrant">): JsonMap | undefined {
   if (record.authType !== "oauth" || record.oauthGrant !== "client_credentials") return undefined;
   return { extensions: { [CLIENT_CREDENTIALS_EXTENSION]: {} } };
+}
+
+export async function recordNeededScope(target: LoginTarget, scope: string): Promise<void> {
+  const row = await readLogin(target);
+  if (!row || !scope.trim()) return;
+  const needed = mergeScopes(row.scope, row.needsScope, scope);
+  if (needed === mergeScopes(row.scope) || needed === row.needsScope) return;
+  await markNeedsScope(target, needed);
+  logger.info("mcp.oauth_scope_needed", { ...loginLabel(target), scope: needed });
 }

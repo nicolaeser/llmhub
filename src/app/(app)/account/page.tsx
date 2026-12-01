@@ -19,13 +19,15 @@ import ActivityCard from "./_components/activity-card";
 import CredentialsAlert from "./_components/credentials-alert";
 import ManagementKeysCard from "./_components/management-keys-card";
 import PreferencesCard from "./_components/preferences-card";
-import { loadManagementKeysAction, loadSecurityOverviewAction } from "./_action";
+import ConnectedAppsCard from "./_components/connected-apps-card";
+import { loadConnectedAppsAction, loadManagementKeysAction, loadSecurityOverviewAction } from "./_action";
 
 export default function AccountPage() {
   const t = useTranslations("Account");
   const roleName = useRoleName();
   const page = useActionData(loadSecurityOverviewAction);
   const keys = useActionData(loadManagementKeysAction);
+  const apps = useActionData(loadConnectedAppsAction);
   const { data: overview, setData: setOverview } = page;
   const { data: managementKeys, setData: setManagementKeys } = keys;
 
@@ -50,6 +52,17 @@ export default function AccountPage() {
     <ManagementKeysCard payload={managementKeys} onChange={setManagementKeys} />
   ) : keys.error ? (
     <LoadError state={keys} />
+  ) : (
+    <div aria-busy="true">
+      <CardSkeleton lines={3} />
+    </div>
+  );
+  const appsPanel = apps.data ? (
+    <div className="max-w-3xl">
+      <ConnectedAppsCard grants={apps.data.grants} onChange={(grants) => apps.setData({ grants })} />
+    </div>
+  ) : apps.error ? (
+    <LoadError state={apps} />
   ) : (
     <div aria-busy="true">
       <CardSkeleton lines={3} />
@@ -121,6 +134,7 @@ export default function AccountPage() {
                 ),
               },
               ...(showManagement ? [{ id: "keys", label: t("tabs", { tab: "keys" }), panel: managementPanel }] : []),
+              { id: "apps", label: t("tabs", { tab: "apps" }), panel: appsPanel },
               {
                 id: "preferences",
                 label: t("tabs", { tab: "preferences" }),

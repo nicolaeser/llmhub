@@ -13,6 +13,7 @@ export const MCP_TOOLS = [
   { id: "cursor", shell: false },
   { id: "vscode", shell: false },
   { id: "claudeDesktop", shell: false },
+  { id: "chatgpt", shell: false },
   { id: "gemini", shell: false },
   { id: "other", shell: true },
 ] as const satisfies readonly { id: string; shell: boolean }[];
@@ -132,7 +133,7 @@ function cursorGuide(values: McpGuideValues, urls: McpUrls): McpGuide {
       { id: "verify" },
       { id: "check" },
     ],
-    notes: [{ id: "project" }],
+    notes: [{ id: "project" }, { id: "oauth" }],
   };
 }
 
@@ -149,7 +150,7 @@ function vscodeGuide(values: McpGuideValues, urls: McpUrls): McpGuide {
       { id: "verify" },
       { id: "check" },
     ],
-    notes: [{ id: "project" }],
+    notes: [{ id: "project" }, { id: "oauth" }],
   };
 }
 
@@ -175,13 +176,24 @@ export function claudeDesktopMcpConfig(values: McpGuideValues, urls: McpUrls): s
 function claudeDesktopGuide(values: McpGuideValues, urls: McpUrls): McpGuide {
   return {
     steps: [
-      { id: "node" },
-      { id: "open" },
+      { id: "connector", fields: [{ id: "url", value: urls.endpoint }] },
+      { id: "approve" },
       { id: "config", code: { file: "claude_desktop_config.json", text: claudeDesktopMcpConfig(values, urls) } },
-      { id: "restart" },
       { id: "check" },
     ],
-    notes: [{ id: "connectors" }, { id: "header" }],
+    notes: [{ id: "oauth" }, { id: "header" }],
+  };
+}
+
+function chatgptGuide(_values: McpGuideValues, urls: McpUrls): McpGuide {
+  return {
+    steps: [
+      { id: "developer" },
+      { id: "create", fields: [{ id: "url", value: urls.endpoint }] },
+      { id: "approve" },
+      { id: "check" },
+    ],
+    notes: [{ id: "https" }, { id: "oauth" }],
   };
 }
 
@@ -225,6 +237,7 @@ const GUIDES: Record<McpTool, (values: McpGuideValues, urls: McpUrls) => McpGuid
   cursor: cursorGuide,
   vscode: vscodeGuide,
   claudeDesktop: claudeDesktopGuide,
+  chatgpt: chatgptGuide,
   gemini: geminiGuide,
   other: otherGuide,
 };

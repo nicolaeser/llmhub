@@ -12,6 +12,7 @@ import { defaultAccessData, replaceCompanyMcpAssignments, replaceMcpAssignments,
 import { builderModels } from "@/lib/mcp/builder";
 import { managesMcpRules, mcpAccess, requireMcpManager, seesMcp, visibleToCompany } from "@/lib/mcp/scope";
 import { saveMcpInstallation } from "@/lib/mcp/catalog";
+import { revokeServerLogins } from "@/lib/mcp/oauth-revoke";
 import { toolSpecOf } from "@/lib/mcp/hosted";
 import { mcpOAuthRedirectUri } from "@/lib/mcp/oauth";
 import { assertUrl, connectionFields, parse, secretFor, secretRequired } from "@/lib/mcp/server-input";
@@ -444,6 +445,7 @@ export async function updateMcpServer(raw: { id: string } & Record<string, unkno
     before.authHeader !== fields.authHeader ||
     before.oauthScopes !== fields.oauthScopes ||
     before.internal !== input.internal;
+  if (identityChanged) await revokeServerLogins(raw.id, before.internal);
   const updated = await savedServer(() =>
     db.transaction(async (tx) => {
       if (identityChanged) await tx.orm.public.McpOAuthLogin.where({ serverId: raw.id }).deleteAndCount();
@@ -504,6 +506,7 @@ export async function deleteMcpServer(id: string) {
   const session = await requireMcpManager();
   if (!id) throw new Error("MISSING_ID");
   const before = await loadRow(id);
+  await revokeServerLogins(id, before.internal);
   const deleted = await db.orm.public.McpServer.where({ id }).delete();
   if (!deleted) throw new Error("NOT_FOUND");
   await writeAudit({

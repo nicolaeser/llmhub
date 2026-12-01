@@ -128,6 +128,7 @@ export async function writeRequestLog(entry: RequestLogEntry): Promise<void> {
     guardInput: [...(trace?.guardInput ?? [])],
     guardOutput: [...(trace?.guardOutput ?? [])],
     contentSkip: skip,
+    oauthClientId: entry.principal.oauth?.clientId ?? "",
   };
   const log = await db
     .transaction(async (tx) => {
@@ -187,6 +188,7 @@ export async function writeRequestLog(entry: RequestLogEntry): Promise<void> {
       labels: labelRecord(entry.labels ?? []),
       session_id: meta.sessionId,
       agent: meta.agent,
+      oauth_client_id: meta.oauthClientId,
       pii_mode: meta.piiMode,
       pii_input: meta.piiInput,
       pii_output: meta.piiOutput,

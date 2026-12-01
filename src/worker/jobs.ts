@@ -2,6 +2,7 @@ import "server-only";
 
 import { maintainContentStorage } from "@/lib/gateway/request-logs/content-storage";
 import { purgeAuthRecords } from "@/lib/auth/cleanup";
+import { purgeOAuthRecords } from "@/lib/oauth/cleanup";
 import { ATTEMPT_RETENTION_MS } from "@/lib/auth/throttle";
 import db from "@/lib/db/prisma";
 import { sweepExpiredHolds } from "@/lib/gateway/billing/budget-hold";
@@ -96,9 +97,11 @@ export async function runMaintenanceSweep(
       }),
     ]);
   const auth = await purgeAuthRecords(now);
+  const oauthRecords = await purgeOAuthRecords(now);
 
   const result: MaintenanceSweepResult = {
     sessions: sessions + auth.sessions,
+    oauthRecords,
     resetTokens,
     loginAttempts,
     tempBudgets,

@@ -97,7 +97,9 @@ export type SecurityEventAction =
   | "emergency_access.sign_in"
   | "sso.refused"
   | "management_key.created"
-  | "management_key.revoked";
+  | "management_key.revoked"
+  | "oauth_app.connected"
+  | "oauth_app.revoked";
 
 type SecurityEventActor = "self" | "user" | "system";
 

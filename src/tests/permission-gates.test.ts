@@ -36,6 +36,13 @@ const PUBLIC_ROUTES: Record<string, string> = {
   "sso/login": "starts OpenID Connect sign-in",
   "sso/callback": "OpenID Connect callback bound to the signed state",
   "sso/backchannel-logout": "accepts only a logout token verified against the identity provider's keys",
+  ".well-known/oauth-authorization-server": "public OAuth authorization server metadata",
+  ".well-known/oauth-protected-resource": "public OAuth protected resource metadata",
+  ".well-known/oauth-protected-resource/[...path]": "public OAuth protected resource metadata per MCP endpoint",
+  "oauth/authorize": "starts an OAuth authorization request; consent needs a console session",
+  "oauth/token": "OAuth token endpoint, checked by code, PKCE verifier, or refresh token",
+  "oauth/register": "dynamic client registration behind its setting and rate limit",
+  "oauth/revoke": "OAuth token revocation, checked by the token itself",
 };
 
 const PUBLIC_ACTION_FILES: Record<string, string> = {
@@ -49,6 +56,7 @@ const PUBLIC_ACTION_FILES: Record<string, string> = {
 
 const SELF_ACTIONS: Record<string, Record<string, string>> = {
   "(app)/account/_action.ts": { "*": "the signed-in person's own account" },
+  "oauth/consent/_action.ts": { "*": "the signed-in person's own consent to an OAuth client" },
   "(app)/_action.ts": {
     setLocaleAction: "the caller's own language",
     loadConsoleScopeAction: "the caller's own scope",

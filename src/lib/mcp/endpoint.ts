@@ -79,6 +79,7 @@ function rpcSuccess(id: string | number, result: JsonMap): JsonMap {
 }
 
 function failureOf(id: string | number, err: unknown): JsonMap {
+  if (err instanceof GateError && err.code === "insufficient_scope") throw err;
   if (err instanceof McpEndpointError) return rpcFailure(id, err.code, err.message, err.data);
   if (err instanceof GateError) return rpcFailure(id, GATEWAY_REFUSED, err.message, { status: err.status, code: err.code });
   logger.error("mcp.endpoint_failed", errorFields(err));

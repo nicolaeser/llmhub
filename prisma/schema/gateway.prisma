@@ -15,6 +15,7 @@ model Organization {
   labelKeys       String[]  @default([])
   paused          Boolean   @default(false)
   pausedUntil     DateTime?
+  oauthApps       Boolean   @default(true)
   createdAt       DateTime  @default(now())
 
   policy   PolicyOverride?
@@ -203,6 +204,8 @@ model VirtualKey {
   subAddTargets SubAddTarget[]
   mcp           McpAssignment[]
   connectShare  ConnectShare?
+  oauthRequests OAuthAuthorization[]
+  oauthGrants   OAuthGrant[]
 
   @@index([teamId])
   @@index([userId])
@@ -713,6 +716,7 @@ model RequestLog {
   guardInput       String[]           @default([])
   guardOutput      String[]           @default([])
   contentSkip      String             @default("")
+  oauthClientId    String             @default("")
   createdAt        DateTime           @default(now())
   contents         RequestLogContent[]
 
@@ -1075,6 +1079,8 @@ model McpInstallation {
   createdAt  DateTime     @default(now())
   updatedAt  DateTime     @updatedAt
 
+  oauthLogin McpInstallationLogin?
+
   @@unique([serverId, orgId])
   @@index([orgId])
 }
@@ -1092,8 +1098,30 @@ model McpOAuthLogin {
   status        String    @default("active")
   version       Int       @default(0)
   leaseUntil    DateTime?
+  revocationEndpoint String @default("")
+  needsScope    String    @default("")
   connectedAt   DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
+}
+
+model McpInstallationLogin {
+  installationId     String          @id
+  installation       McpInstallation @relation(fields: [installationId], references: [id], onDelete: Cascade)
+  issuer             String
+  tokenEndpoint      String
+  revocationEndpoint String          @default("")
+  resource           String
+  client             String
+  tokens             String
+  scope              String          @default("")
+  needsScope         String          @default("")
+  expiresAt          DateTime?
+  status             String          @default("active")
+  version            Int             @default(0)
+  leaseUntil         DateTime?
+  connectedById      String          @default("")
+  connectedAt        DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
 }
 
 model McpAssignment {

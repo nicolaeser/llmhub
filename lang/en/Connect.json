@@ -14,7 +14,7 @@
     "pick": "Not listed? Choose Other tool. Every MCP client that can send a header works.",
     "access": {
       "url": "MCP address",
-      "urlHint": "Streamable HTTP for every MCP version. The key goes in the Authorization header.",
+      "urlHint": "Streamable HTTP for every MCP version. Send the key in the Authorization header, or let the client sign in with OAuth.",
       "tools": "{manage, select, yes {Which tools you get depends on the MCP servers allowed for your key. You manage them on the <mcp>MCP servers</mcp> page.} other {Which tools you get depends on the MCP servers allowed for your key. Your admin decides that.}}"
     },
     "result": {
@@ -95,7 +95,8 @@
           "verify": "Open <b>Cursor Settings → Tools & MCP</b>. llmhub must show a green dot and its tools."
         },
         "notes": {
-          "project": "For one project only, put the same content in <code>.cursor/mcp.json</code> inside the project."
+          "project": "For one project only, put the same content in <code>.cursor/mcp.json</code> inside the project.",
+          "oauth": "Without the <code>headers</code> entry, Cursor signs in with OAuth instead: it opens the hub's sign-in, and you pick the key it acts as."
         }
       },
       "vscode": {
@@ -108,22 +109,36 @@
           "verify": "Run <b>MCP: List Servers</b>. llmhub must show as running. In Copilot Chat, switch to Agent; the tools button lists the hub's tools."
         },
         "notes": {
-          "project": "For one project only, put the same content in <code>.vscode/mcp.json</code> inside the project. Do not commit the file with your key in it."
+          "project": "For one project only, put the same content in <code>.vscode/mcp.json</code> inside the project. Do not commit the file with your key in it.",
+          "oauth": "Without the <code>headers</code> entry, VS Code signs in with OAuth instead: it opens the hub's sign-in, and you pick the key it acts as."
         }
       },
       "claudeDesktop": {
         "name": "Claude Desktop",
         "hint": "Anthropic's app for chat, Cowork, and Code",
-        "about": "Claude Desktop reaches the hub through mcp-remote, a small bridge that sends your key along.",
+        "about": "Claude Desktop connects to the hub as a custom connector and signs you in with OAuth. No key leaves the hub.",
         "steps": {
-          "node": "Install Node.js from nodejs.org if it is not installed yet. Claude Desktop starts the bridge with <code>npx</code>.",
-          "open": "In Claude Desktop, open <b>Settings → Developer</b> and click <b>Edit Config</b>. This opens <code>claude_desktop_config.json</code>.",
-          "config": "Paste this. If the file already has an <code>mcpServers</code> block, add only the <code>llmhub</code> entry.",
-          "restart": "Quit Claude Desktop completely and start it again. <b>Settings → Developer</b> then shows llmhub as running."
+          "connector": "In Claude Desktop, open <b>Settings → Connectors</b>, click <b>Add custom connector</b>, name it llmhub, and paste this address.",
+          "approve": "Click <b>Connect</b>. The hub's sign-in opens in your browser: sign in, pick the API key the connector acts as, and click <b>Allow access</b>.",
+          "config": "Only if your hub turned OAuth off or your plan has no custom connectors: install Node.js, open <b>Settings → Developer → Edit Config</b>, paste this into <code>claude_desktop_config.json</code> (add only the <code>llmhub</code> entry if an <code>mcpServers</code> block exists), and restart Claude Desktop. The mcp-remote bridge then sends your key."
         },
         "notes": {
-          "connectors": "Custom connectors under Settings → Connectors cannot send an API key, so Claude Desktop needs the bridge.",
-          "header": "The key sits in the env block because Windows breaks arguments that contain spaces. Keep <code>Authorization:</code> without a space after the colon."
+          "oauth": "The connector acts as the key you pick, with its budget, model access, and MCP rules. Disconnect it any time under <b>Account → Connected apps</b>.",
+          "header": "In the bridge config, the key sits in the env block because Windows breaks arguments that contain spaces. Keep <code>Authorization:</code> without a space after the colon."
+        }
+      },
+      "chatgpt": {
+        "name": "ChatGPT",
+        "hint": "Custom connectors in developer mode",
+        "about": "ChatGPT adds the hub as a custom connector and signs you in with OAuth.",
+        "steps": {
+          "developer": "In ChatGPT, open <b>Settings → Apps & Connectors → Advanced settings</b> and turn on <b>Developer mode</b>. Workspaces may need an admin to allow it.",
+          "create": "Back in <b>Apps & Connectors</b>, click <b>Create</b>, enter a name, paste this address as the MCP server URL, and choose <b>OAuth</b> as authentication.",
+          "approve": "Click <b>Connect</b>. Sign in to the hub, pick the API key ChatGPT acts as, and click <b>Allow access</b>."
+        },
+        "notes": {
+          "https": "ChatGPT calls the hub from OpenAI's servers, so the hub must be reachable from the internet over HTTPS.",
+          "oauth": "ChatGPT acts as the key you pick, with its budget, model access, and MCP rules. Disconnect it any time under <b>Account → Connected apps</b>."
         }
       },
       "gemini": {

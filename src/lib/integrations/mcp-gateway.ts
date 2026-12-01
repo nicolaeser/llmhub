@@ -6,6 +6,7 @@ import { executeBoundTool } from "@/lib/integrations/execution";
 import { toolCard, visibleTools, type CallableTool } from "@/lib/integrations/mcp-protocol";
 import { DEFAULT_EXECUTION_POLICY } from "@/lib/integrations/workflow";
 import { McpEndpointError, type McpEndpointTools } from "@/lib/mcp/endpoint";
+import { requireToolScope } from "@/lib/oauth/mcp-gate";
 import { executionPolicySchema, policyRuleSchema } from "@/schemas/integrations";
 import type { JsonMap, Principal } from "@/types/gateway";
 import type { PolicyRule, SideEffect } from "@/types/integrations";
@@ -58,6 +59,7 @@ export function integrationMcpTools(principal: Principal, agentSlug: string): Mc
       const { agent, orgId } = await agentOf();
       const tool = (await callableFor(agent.id, orgId)).find((item) => item.name === name);
       if (!tool) throw integrationError("TOOL_NOT_PUBLISHED");
+      requireToolScope(principal, tool.sideEffect === "read");
       try {
         const result = await executeBoundTool({
           orgId,

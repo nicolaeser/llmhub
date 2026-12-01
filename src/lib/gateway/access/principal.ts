@@ -2,6 +2,7 @@ import "server-only";
 import db from "@/lib/db/prisma";
 import { digest } from "@/lib/crypto";
 import { isConnectToken } from "@/lib/connect/protocol";
+import { isOAuthToken } from "@/lib/oauth/config";
 import { toKeyView } from "@/lib/keys/view";
 import { effectivePermissions, hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
 import { isTryBearer, verifyTryBearer } from "@/lib/gateway/access/try-bearer";
@@ -92,6 +93,9 @@ export async function authenticateBearer(token: string, pool: PublicPool = "api"
   }
   if (isConnectToken(token)) {
     throw new GateError(401, "invalid_api_key", "connect tokens only work between LLM Hub instances");
+  }
+  if (isOAuthToken(token)) {
+    throw new GateError(401, "invalid_api_key", "OAuth access tokens only work on the MCP endpoints");
   }
 
   if (isTryBearer(token)) {

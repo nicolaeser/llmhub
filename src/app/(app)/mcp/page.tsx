@@ -6,13 +6,20 @@ import { Blocks, Code2, ImagePlus, LibraryBig, Plug, Sparkles } from "lucide-rea
 import { useTranslations } from "next-intl";
 import EmptyState from "@/components/console/empty-state";
 import PageHeader from "@/components/console/page-header";
+import PageTabs from "@/components/console/page-tabs";
 import PageStatus, { LoadError } from "@/components/console/page-status";
 import InstallDialog from "@/components/mcp/install-dialog";
 import { Link } from "@/i18n/routing";
 import { useActionData } from "@/lib/hooks/use-action-data";
 import { setSearchParams, useSearchParam } from "@/lib/hooks/use-search-param";
 import type { McpServerView } from "@/types/mcp";
-import { loadMcpServersAction, saveMcpInstallationAction, setMcpTemplateAction } from "./_action";
+import {
+  disconnectInstallationOAuthAction,
+  loadMcpServersAction,
+  saveMcpInstallationAction,
+  setMcpTemplateAction,
+  startInstallationOAuthAction,
+} from "./_action";
 import AccessDialog from "./_components/access-dialog";
 import AddServerMenu, { type AddChoice } from "./_components/add-server-menu";
 import BuilderDialog from "./_components/builder-dialog";
@@ -21,6 +28,7 @@ import MediaDialog from "./_components/media-dialog";
 import PermissionsDialog from "./_components/permissions-dialog";
 import ServerDialog from "./_components/server-dialog";
 import ServerList from "./_components/server-list";
+import OAuthAppsPanel from "./_components/oauth-apps-panel";
 
 export default function McpPage() {
   const t = useTranslations("Mcp");
@@ -91,6 +99,38 @@ export default function McpPage() {
       setData((current) => ({ ...current, servers: current.servers.filter((row) => row.id !== id) })),
   };
 
+  const serversPanel = servers.length === 0 ? (
+    <EmptyState
+      icon={Blocks}
+      title={t("empty.title")}
+      description={t("empty.description")}
+      action={
+        canManage ? (
+          <>
+            <Button variant="secondary" onPress={() => add("build")}>
+              <Sparkles size={16} aria-hidden />
+              {t("addChoice", { choice: "build" })}
+            </Button>
+            <Button variant="secondary" onPress={() => add("media")}>
+              <ImagePlus size={16} aria-hidden />
+              {t("addChoice", { choice: "media" })}
+            </Button>
+            <Button variant="secondary" onPress={() => add("knowledge")}>
+              <LibraryBig size={16} aria-hidden />
+              {t("addChoice", { choice: "knowledge" })}
+            </Button>
+            <Button onPress={() => add("connect")}>
+              <Plug size={16} aria-hidden />
+              {t("addChoice", { choice: "connect" })}
+            </Button>
+          </>
+        ) : undefined
+      }
+    />
+  ) : (
+    <ServerList servers={servers} flags={{ canManage, canInstall, canAssign, companyId }} handlers={handlers} />
+  );
+
   return (
     <div className="space-y-5">
       <PageHeader
@@ -130,37 +170,13 @@ export default function McpPage() {
           </Alert.Content>
         </Alert>
       )}
-      {servers.length === 0 ? (
-        <EmptyState
-          icon={Blocks}
-          title={t("empty.title")}
-          description={t("empty.description")}
-          action={
-            canManage ? (
-              <>
-                <Button variant="secondary" onPress={() => add("build")}>
-                  <Sparkles size={16} aria-hidden />
-                  {t("addChoice", { choice: "build" })}
-                </Button>
-                <Button variant="secondary" onPress={() => add("media")}>
-                  <ImagePlus size={16} aria-hidden />
-                  {t("addChoice", { choice: "media" })}
-                </Button>
-                <Button variant="secondary" onPress={() => add("knowledge")}>
-                  <LibraryBig size={16} aria-hidden />
-                  {t("addChoice", { choice: "knowledge" })}
-                </Button>
-                <Button onPress={() => add("connect")}>
-                  <Plug size={16} aria-hidden />
-                  {t("addChoice", { choice: "connect" })}
-                </Button>
-              </>
-            ) : undefined
-          }
-        />
-      ) : (
-        <ServerList servers={servers} flags={{ canManage, canInstall, canAssign, companyId }} handlers={handlers} />
-      )}
+      <PageTabs
+        label={t("title")}
+        tabs={[
+          { id: "servers", label: t("tabs", { tab: "servers" }), panel: serversPanel },
+          ...(canInstall ? [{ id: "apps", label: t("tabs", { tab: "apps" }), panel: <OAuthAppsPanel /> }] : []),
+        ]}
+      />
       {canManage ? (
         <>
           <ServerDialog
@@ -216,6 +232,8 @@ export default function McpPage() {
           onInstall={saveMcpInstallationAction}
           onTemplate={setMcpTemplateAction}
           onSaved={replace}
+          onSignIn={startInstallationOAuthAction}
+          onSignOut={disconnectInstallationOAuthAction}
         />
       ) : null}
     </div>
