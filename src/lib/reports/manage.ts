@@ -1,6 +1,6 @@
 import "server-only";
 
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { requirePermission } from "@/lib/auth/guards";
 import { consumeQuota } from "@/lib/auth/throttle";
 import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
@@ -10,6 +10,7 @@ import { logger } from "@/lib/logging/logger";
 import { mailEnabled, mailErrorCode } from "@/lib/mail/send";
 import { lastCompletedPeriod, reportCadence } from "@/lib/reports/period";
 import { deliverUsageReport, reportView } from "@/lib/reports/usage-report";
+import { textList } from "@/lib/utils/lists";
 import { usageReportSchema } from "@/schemas/reports";
 import type { AuthenticatedSession } from "@/types/auth";
 import type { UsageReportView } from "@/types/reports";
@@ -27,11 +28,10 @@ export function canReport(session: AuthenticatedSession): boolean {
 
 export async function reportViews(session: AuthenticatedSession, now = new Date()): Promise<UsageReportView[]> {
   const company = companyOf(session);
-  const rows = await prisma.usageReport.findMany({
-    where: company ? { orgId: company } : {},
-    orderBy: { createdAt: "asc" },
-  });
-  return rows.map((row) => reportView(row, now));
+  const rows = await db.orm.public.UsageReport.where(company ? { orgId: company } : {})
+    .orderBy((report) => report.createdAt.asc())
+    .all();
+  return rows.map((row) => reportView({ ...row, recipients: textList(row.recipients) }, now));
 }
 
 async function reportSession(): Promise<AuthenticatedSession> {
@@ -43,9 +43,9 @@ async function reportSession(): Promise<AuthenticatedSession> {
 async function reportInScope(session: AuthenticatedSession, value: unknown) {
   const id = typeof value === "string" ? value.trim() : "";
   if (!id) throw new Error("MISSING_ID");
-  const row = await prisma.usageReport.findUnique({ where: { id } });
+  const row = await db.orm.public.UsageReport.where({ id }).first();
   if (!row || !inCompany(session, row.orgId)) throw new Error("NOT_FOUND");
-  return row;
+  return { ...row, recipients: textList(row.recipients) };
 }
 
 function parseReport(raw: unknown) {
@@ -77,8 +77,9 @@ export async function saveReport(raw: unknown) {
     !existing || existing.cadence !== input.cadence || (!existing.enabled && input.enabled);
   const lastPeriod = restart ? lastCompletedPeriod(input.cadence, now).key : existing.lastPeriod;
   const row = existing
-    ? await prisma.usageReport.update({ where: { id: existing.id }, data: { ...settings, lastPeriod } })
-    : await prisma.usageReport.create({ data: { ...settings, orgId, teamId, lastPeriod } });
+    ? await db.orm.public.UsageReport.where({ id: existing.id }).update({ ...settings, lastPeriod })
+    : await db.orm.public.UsageReport.create({ ...settings, orgId, teamId, lastPeriod });
+  if (!row) throw new Error("NOT_FOUND");
   await writeAudit({
     actor: session.user.id,
     action: existing ? "report.update" : "report.create",
@@ -101,7 +102,7 @@ export async function saveReport(raw: unknown) {
 export async function deleteReport(id: string) {
   const session = await reportSession();
   const row = await reportInScope(session, id);
-  await prisma.usageReport.delete({ where: { id: row.id } });
+  if (!(await db.orm.public.UsageReport.where({ id: row.id }).delete())) throw new Error("NOT_FOUND");
   await writeAudit({
     actor: session.user.id,
     action: "report.delete",
@@ -135,10 +136,9 @@ export async function sendReportNow(id: string) {
     error = mailErrorCode(err);
     logger.warn("report.send_failed", { reportId: row.id, err: error });
   }
-  await prisma.usageReport.updateMany({
-    where: { id: row.id },
-    data: error ? { lastError: error } : { lastSentAt: now, lastError: "" },
-  });
+  await db.orm.public.UsageReport.where({ id: row.id }).updateAndCount(
+    error ? { lastError: error } : { lastSentAt: now, lastError: "" },
+  );
   await writeAudit({
     actor: session.user.id,
     action: "report.send",
