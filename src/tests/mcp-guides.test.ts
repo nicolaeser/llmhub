@@ -59,7 +59,20 @@ test("JSON configs carry the endpoint and the Authorization header in each clien
   assert.deepEqual(JSON.parse(codeOf("gemini", "config")), { mcpServers: { llmhub: { httpUrl: endpoint, headers: auth } } });
 });
 
-test("Claude Desktop bridges through mcp-remote and allows plain HTTP only off localhost", () => {
+test("Claude Desktop and ChatGPT add the hub URL as a connector and sign in with OAuth", () => {
+  for (const tool of ["claudeDesktop", "chatgpt"] as const) {
+    const guide = mcpGuide(tool, values);
+    const fields = guide.steps.flatMap((step) => step.fields ?? []);
+    assert.deepEqual(fields, [{ id: "url", value: endpoint }], tool);
+    assert.ok(guide.steps.some((step) => step.id === "approve"), tool);
+    assert.ok(guide.notes.some((note) => note.id === "oauth"), tool);
+    assert.ok(!JSON.stringify(guide.steps.filter((step) => step.id !== "config")).includes("[SECRET]"), tool);
+  }
+  assert.ok(mcpGuide("cursor", values).notes.some((note) => note.id === "oauth"));
+  assert.ok(mcpGuide("vscode", values).notes.some((note) => note.id === "oauth"));
+});
+
+test("Claude Desktop keeps the mcp-remote bridge as a fallback and allows plain HTTP only off localhost", () => {
   const config = JSON.parse(codeOf("claudeDesktop", "config")).mcpServers.llmhub;
   assert.equal(config.command, "npx");
   assert.deepEqual(config.args, ["-y", "mcp-remote", endpoint, "--header", "Authorization:${LLMHUB_AUTH}"]);

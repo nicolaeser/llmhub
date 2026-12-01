@@ -14,7 +14,7 @@
     "pick": "Nicht dabei? Wähle Anderes Tool. Jeder MCP-Client, der einen Header senden kann, funktioniert.",
     "access": {
       "url": "MCP-Adresse",
-      "urlHint": "Streamable HTTP für jede MCP-Version. Der Key steht im Authorization-Header.",
+      "urlHint": "Streamable HTTP für jede MCP-Version. Schick den Key im Authorization-Header mit oder lass den Client sich per OAuth anmelden.",
       "tools": "{manage, select, yes {Welche Tools du bekommst, hängt von den MCP-Servern ab, die für deinen Key freigegeben sind. Du verwaltest sie auf der Seite <mcp>MCP-Server</mcp>.} other {Welche Tools du bekommst, hängt von den MCP-Servern ab, die für deinen Key freigegeben sind. Das legt dein Admin fest.}}"
     },
     "result": {
@@ -95,7 +95,8 @@
           "verify": "Öffne <b>Cursor Settings → Tools & MCP</b>. llmhub muss einen grünen Punkt und seine Tools zeigen."
         },
         "notes": {
-          "project": "Nur für ein Projekt? Leg denselben Inhalt in <code>.cursor/mcp.json</code> im Projekt ab."
+          "project": "Nur für ein Projekt? Leg denselben Inhalt in <code>.cursor/mcp.json</code> im Projekt ab.",
+          "oauth": "Ohne den Eintrag <code>headers</code> meldet sich Cursor stattdessen per OAuth an: Es öffnet die Anmeldung des Hubs, und du wählst den Key, als der es handelt."
         }
       },
       "vscode": {
@@ -108,22 +109,36 @@
           "verify": "Führ <b>MCP: List Servers</b> aus. llmhub muss als laufend erscheinen. Wechsle im Copilot-Chat zu Agent; der Tools-Button listet die Tools des Hubs."
         },
         "notes": {
-          "project": "Nur für ein Projekt? Leg denselben Inhalt in <code>.vscode/mcp.json</code> im Projekt ab. Committe die Datei nicht mit deinem Key."
+          "project": "Nur für ein Projekt? Leg denselben Inhalt in <code>.vscode/mcp.json</code> im Projekt ab. Committe die Datei nicht mit deinem Key.",
+          "oauth": "Ohne den Eintrag <code>headers</code> meldet sich VS Code stattdessen per OAuth an: Es öffnet die Anmeldung des Hubs, und du wählst den Key, als der es handelt."
         }
       },
       "claudeDesktop": {
         "name": "Claude Desktop",
         "hint": "App von Anthropic für Chat, Cowork und Code",
-        "about": "Claude Desktop erreicht den Hub über mcp-remote, eine kleine Brücke, die deinen Key mitschickt.",
+        "about": "Claude Desktop verbindet sich als eigener Connector mit dem Hub und meldet dich per OAuth an. Kein Key verlässt den Hub.",
         "steps": {
-          "node": "Installier Node.js von nodejs.org, falls es noch fehlt. Claude Desktop startet die Brücke mit <code>npx</code>.",
-          "open": "Öffne in Claude Desktop <b>Settings → Developer</b> und klick auf <b>Edit Config</b>. Das öffnet <code>claude_desktop_config.json</code>.",
-          "config": "Füge das ein. Hat die Datei schon einen <code>mcpServers</code>-Block, füg nur den Eintrag <code>llmhub</code> hinzu.",
-          "restart": "Beende Claude Desktop vollständig und starte es neu. Unter <b>Settings → Developer</b> erscheint llmhub dann als laufend."
+          "connector": "Öffne in Claude Desktop <b>Settings → Connectors</b>, klick auf <b>Add custom connector</b>, nenn ihn llmhub und füge diese Adresse ein.",
+          "approve": "Klick auf <b>Connect</b>. Die Anmeldung des Hubs öffnet sich im Browser: Melde dich an, wähl den API-Key, als der der Connector handelt, und klick auf <b>Zugriff erlauben</b>.",
+          "config": "Nur wenn dein Hub OAuth ausgeschaltet hat oder dein Plan keine eigenen Connectors erlaubt: Installier Node.js, öffne <b>Settings → Developer → Edit Config</b>, füg das in <code>claude_desktop_config.json</code> ein (bei vorhandenem <code>mcpServers</code>-Block nur den Eintrag <code>llmhub</code>) und starte Claude Desktop neu. Die mcp-remote-Brücke schickt dann deinen Key mit."
         },
         "notes": {
-          "connectors": "Eigene Connectors unter Settings → Connectors können keinen API-Key mitschicken, deshalb braucht Claude Desktop die Brücke.",
-          "header": "Der Key steht im env-Block, weil Windows Argumente mit Leerzeichen zerlegt. Lass nach <code>Authorization:</code> kein Leerzeichen."
+          "oauth": "Der Connector handelt als der gewählte Key, mit dessen Budget, Modellzugriff und MCP-Regeln. Trennen kannst du ihn jederzeit unter <b>Konto → Verbundene Apps</b>.",
+          "header": "In der Brücken-Konfiguration steht der Key im env-Block, weil Windows Argumente mit Leerzeichen zerlegt. Lass nach <code>Authorization:</code> kein Leerzeichen."
+        }
+      },
+      "chatgpt": {
+        "name": "ChatGPT",
+        "hint": "Eigene Connectors im Entwicklermodus",
+        "about": "ChatGPT bindet den Hub als eigenen Connector ein und meldet dich per OAuth an.",
+        "steps": {
+          "developer": "Öffne in ChatGPT <b>Settings → Apps & Connectors → Advanced settings</b> und schalte <b>Developer mode</b> ein. In Workspaces muss das eventuell ein Admin erlauben.",
+          "create": "Klick zurück unter <b>Apps & Connectors</b> auf <b>Create</b>, gib einen Namen ein, füge diese Adresse als MCP-Server-URL ein und wähl <b>OAuth</b> als Authentifizierung.",
+          "approve": "Klick auf <b>Connect</b>. Melde dich beim Hub an, wähl den API-Key, als der ChatGPT handelt, und klick auf <b>Zugriff erlauben</b>."
+        },
+        "notes": {
+          "https": "ChatGPT ruft den Hub von den Servern von OpenAI auf, daher muss der Hub aus dem Internet per HTTPS erreichbar sein.",
+          "oauth": "ChatGPT handelt als der gewählte Key, mit dessen Budget, Modellzugriff und MCP-Regeln. Trennen kannst du es jederzeit unter <b>Konto → Verbundene Apps</b>."
         }
       },
       "gemini": {
