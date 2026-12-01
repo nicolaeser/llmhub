@@ -1,4 +1,4 @@
-import type { Role, User } from "@/generated/prisma/client";
+import type { Row } from "@/lib/db/types";
 import type { SessionFactor } from "@/types/security";
 import type { KeyObject } from "node:crypto";
 import type { z } from "zod";
@@ -102,12 +102,12 @@ export type AuthErrorCode =
   | "EMERGENCY_ACCESS_LIMIT"
   | "NOT_FOUND";
 
-type SessionRole = Pick<Role, "id" | "templateKey" | "name">;
+type SessionRole = Pick<Row<"Role">, "id" | "templateKey" | "name">;
 
 export type AuthenticatedSession = {
   error: false;
   sessionId: string;
-  user: User;
+  user: Row<"User">;
   isOwner: boolean;
   role: SessionRole | null;
   permissions: Permission[];

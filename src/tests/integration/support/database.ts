@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { permissions } from "@/lib/auth/permissions";
 import type { AuthenticatedSession } from "@/types/auth";
 
@@ -9,14 +9,12 @@ export function uniqueName(prefix: string): string {
 
 export async function createUser(input: { isOwner?: boolean; orgId?: string } = {}) {
   const name = uniqueName("user");
-  return prisma.user.create({
-    data: {
-      username: name,
-      email: `${name}@example.test`,
-      password: "integration-test-not-a-hash",
-      isOwner: input.isOwner ?? false,
-      orgId: input.orgId ?? null,
-    },
+  return db.orm.public.User.create({
+    username: name,
+    email: `${name}@example.test`,
+    password: "integration-test-not-a-hash",
+    isOwner: input.isOwner ?? false,
+    orgId: input.orgId ?? null,
   });
 }
 
@@ -36,6 +34,6 @@ export async function ownerSession(): Promise<AuthenticatedSession> {
 }
 
 export async function closeDatabase(): Promise<void> {
-  await prisma.$disconnect();
+  await db.close();
   await (globalThis as { pool?: { end: () => Promise<void> } }).pool?.end();
 }

@@ -1,4 +1,3 @@
-import type { Prisma } from "@/generated/prisma/client";
 import type { PriceWindowRates } from "@/types/billing";
 import type { ConnectAccountRef } from "@/types/connect";
 import type { JsonMap } from "@/types/gateway";
@@ -43,8 +42,8 @@ export type DeploymentRow = {
   baseUrl: string;
   model: string;
   weight: number;
-  costInput: Prisma.Decimal;
-  costOutput: Prisma.Decimal;
+  costInput: string;
+  costOutput: string;
   providerId: string | null;
   provider: {
     id: string;
