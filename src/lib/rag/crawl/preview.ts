@@ -72,7 +72,7 @@ export async function previewCrawl(input: CrawlPreviewInput, deps: CrawlDeps): P
       result.startAllowed = robotsAllows(robots.policy, input.url);
     }
   } catch (err) {
-    throw new Error(failureCode(err));
+    throw new Error(failureCode(err), { cause: err });
   }
   if (input.mode !== "sitemap") {
     try {
@@ -100,7 +100,7 @@ export async function previewCrawl(input: CrawlPreviewInput, deps: CrawlDeps): P
         }
       }
     } catch (err) {
-      throw new Error(failureCode(err));
+      throw new Error(failureCode(err), { cause: err });
     }
   }
   if (input.mode === "single") return result;

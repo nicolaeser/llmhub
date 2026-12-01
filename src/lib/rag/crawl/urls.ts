@@ -68,17 +68,19 @@ export function hostKey(url: string): string {
   return `${parsed.protocol}//${parsed.host}`;
 }
 
+function decodedSegment(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+}
+
 export function documentFilename(url: string, extension: string): string {
   const parsed = new URL(url);
   const segments = parsed.pathname.split("/").filter(Boolean);
   const last = segments.at(-1) ?? "";
-  let decoded = last;
-  try {
-    decoded = decodeURIComponent(last);
-  } catch {
-    decoded = last;
-  }
-  const stem = decoded.replace(/\.[A-Za-z0-9]{1,8}$/, "").replace(/[^\p{L}\p{N}._-]+/gu, "-").replace(/^-+|-+$/g, "");
+  const stem = decodedSegment(last).replace(/\.[A-Za-z0-9]{1,8}$/, "").replace(/[^\p{L}\p{N}._-]+/gu, "-").replace(/^-+|-+$/g, "");
   const base = stem || parsed.hostname.replace(/^www\./, "");
   return `${base.slice(0, MAX_FILENAME - extension.length - 1)}.${extension}`;
 }

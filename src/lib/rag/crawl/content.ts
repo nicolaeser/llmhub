@@ -198,7 +198,7 @@ function tidy(text: string): string {
       lines.push(raw.replace(/\s+$/, ""));
       continue;
     }
-    const line = raw.replace(/[ \t\f\v\r ]+/g, " ").trim();
+    const line = raw.replace(/[ \t\f\v\r\u00a0]+/g, " ").trim();
     if (/^(?:-|#{1,6})$/.test(line)) continue;
     lines.push(line.replace(/^\|\s*|\s*\|$/g, "").trim() || "");
   }

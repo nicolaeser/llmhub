@@ -1,0 +1,79 @@
+{
+  "title": "{editing, select, true {Edit web source} other {Add a web source}}",
+  "description": "Read public web pages into this knowledge base and keep them up to date.",
+  "submit": "{mode, select, single {Add page} sitemap {Add sitemap} other {Add website}}",
+  "submitEdit": "Save",
+  "saved": "{editing, select, true {Web source saved.} other {Web source added. The first run starts now.}}",
+  "mode": {
+    "label": "What to read",
+    "option": "{mode, select, single {Single page} sitemap {Sitemap} other {Whole website}}",
+    "hint": "{mode, select, single {One page or file at this address.} sitemap {Every page listed in the sitemap of the site.} other {Follows links from a start page across the site.}}"
+  },
+  "url": {
+    "label": "{mode, select, single {Page address} sitemap {Sitemap or website address} other {Start address}}",
+    "placeholder": "https://example.com/docs",
+    "hint": "{mode, select, single {A web page, or a PDF, Word, PowerPoint, Excel, Markdown, or text file.} sitemap {The sitemap itself, or the website: LLM Hub then finds the sitemap in robots.txt or at /sitemap.xml.} other {The crawl starts here and follows links to pages on the same website.}}",
+    "invalid": "Enter a full http or https address.",
+    "check": "Check",
+    "public": "Only public pages are read. LLM Hub sends no cookies or sign-in data, so pages behind a login are skipped."
+  },
+  "recognized": {
+    "change": "Change",
+    "robots": "{state, select, found {robots.txt found} missing {No robots.txt} unreachable {robots.txt not reachable} other {robots.txt ignored}}",
+    "sitemap": "{found, select, true {Sitemap found} other {No sitemap}}",
+    "pages": "{count, plural, =0 {No matching pages listed} one {# matching page listed} other {# matching pages listed}}",
+    "links": "{count, plural, =0 {No matching links on the start page} one {# matching link on the start page} other {# matching links on the start page}}",
+    "kind": "{kind, select, html {Web page} text {Text file} document {Document} other {Unsupported file}}",
+    "matched": "{count, plural, =0 {Included} other {Included (#)}}",
+    "excluded": "{count, plural, =0 {Skipped} other {Skipped (#)}}",
+    "stale": "The settings changed since the check.",
+    "recheck": "Check again"
+  },
+  "notices": {
+    "robotsBlocked": "robots.txt does not allow LLM Hub to read this address. Turn off Respect robots.txt under Advanced only if you are allowed to read the site anyway.",
+    "loginWall": "This page shows a sign-in form. Pages behind a login cannot be read.",
+    "noindex": "This page asks search engines not to index it, so it will be skipped.",
+    "status": "The address answered with HTTP status {status}.",
+    "unsupported": "This file type cannot be read. Use a web page, PDF, Word, PowerPoint, Excel, Markdown, or text file.",
+    "noSitemap": "No sitemap was found. Enter the sitemap address directly, or read the whole website instead.",
+    "truncated": "About {found, number, integer} pages match, but the limit is {limit, number, integer}. Only the first {limit, number, integer} are read."
+  },
+  "folder": "Parent folder",
+  "folderRoot": "Top level of the knowledge base",
+  "maxUrls": "Maximum number of pages",
+  "maxUrlsHint": "{mode, select, sitemap {Reads at most this many pages from the sitemap per run. At most {max, number, integer}.} other {Stops after this many addresses per run. At most {max, number, integer}.}}",
+  "patterns": {
+    "label": "{kind, select, include {Only include} other {Skip addresses}}",
+    "hint": "{kind, select, include {Only addresses that match one of these patterns are read. Empty means all addresses on the site.} other {Addresses that match one of these patterns are skipped, even when an include pattern matches.}}",
+    "type": "Pattern type",
+    "typeOption": "{type, select, regex {Regex} other {Glob}}",
+    "value": "{kind, select, include {Include pattern {position}} other {Skip pattern {position}}}",
+    "placeholder": "{type, select, regex {^https://example\\.com/blog/\\d+} other {/blog/*}}",
+    "add": "Add pattern",
+    "remove": "Remove pattern",
+    "error": "{error, select, empty {Enter a pattern or remove the row.} too_long {Use at most 200 characters.} unsupported {Lookarounds and backreferences are not supported.} too_complex {This pattern is too complex. Use smaller repeat counts.} other {This pattern is not valid.}}"
+  },
+  "tester": {
+    "label": "Test an address",
+    "placeholder": "https://example.com/blog/first-post",
+    "hint": "Globs match the full address, or only the path and query when they start with /. * matches any text. Regexes search the full address.",
+    "result": "{verdict, select, included {Will be read} excluded {Skipped by a skip pattern} not_included {Not matched by an include pattern} out_of_scope {Outside this website} other {Not a valid address}}"
+  },
+  "autoRefresh": "Refresh automatically",
+  "autoRefreshHint": "{mode, select, single {Checks the page again on a schedule and updates the document when it changed.} other {Checks the pages again on a schedule and updates documents that changed.}}",
+  "frequency": "Frequency",
+  "schedule": "{schedule, select, daily {Daily} weekly {Weekly} monthly {Monthly} other {Manually}}",
+  "autoRemove": "Remove missing pages",
+  "autoRemoveHint": "{mode, select, single {Deletes the document when the page is gone (404 or 410).} sitemap {Deletes documents whose page is gone or no longer in the sitemap. Never after temporary errors or a run that stopped early.} other {Deletes documents whose page is gone or no longer linked. Never after temporary errors or a run that stopped early.}}",
+  "autoDiscover": "Add new pages",
+  "autoDiscoverHint": "{mode, select, sitemap {Adds pages that newly appear in the sitemap on each refresh. When off, only pages already in the knowledge base are refreshed.} other {Follows links to pages that are not in the knowledge base yet. When off, only pages already in the knowledge base are refreshed.}}",
+  "advanced": "Advanced",
+  "name": "Name",
+  "nameHint": "Shown in the list of sources. Leave empty to use the address.",
+  "respectRobots": "Respect robots.txt",
+  "respectRobotsHint": "Skips addresses that robots.txt disallows for LLMHubBot or for all crawlers, and waits the crawl delay it asks for.",
+  "subdomains": "Include subdomains",
+  "subdomainsHint": "Also reads pages on subdomains such as docs.example.com when the address is on example.com.",
+  "depth": "Link depth",
+  "depthHint": "How many links away from the start page the crawl goes."
+}

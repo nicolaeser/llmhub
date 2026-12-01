@@ -31,7 +31,7 @@ function locValue(raw: string): string {
 
 export function parseSitemap(bytes: Uint8Array): SitemapEntries | null {
   const content = isGzip(bytes) ? gunzipped(bytes) : bytes;
-  const text = Buffer.from(content.subarray(0, MAX_SITEMAP_BYTES)).toString("utf8").replace(/^﻿/, "");
+  const text = Buffer.from(content.subarray(0, MAX_SITEMAP_BYTES)).toString("utf8").replace(/^\uFEFF/, "");
   const root = ROOT.exec(text.slice(0, 4096));
   if (root) {
     const urls: string[] = [];
