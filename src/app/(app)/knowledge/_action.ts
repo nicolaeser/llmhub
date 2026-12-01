@@ -24,6 +24,7 @@ import {
   updateKnowledgePolicy,
   updateKnowledgeSettings,
 } from "@/lib/rag/knowledge";
+import { createCrawlSource, previewCrawlSource, updateCrawlSource } from "@/lib/rag/crawl/console";
 
 export async function loadKnowledgeAction(...args: Parameters<typeof loadKnowledge>) {
   return runAction(() => loadKnowledge(...args));
@@ -107,4 +108,16 @@ export async function updateKnowledgeSettingsAction(...args: Parameters<typeof u
 
 export async function updateKnowledgePolicyAction(...args: Parameters<typeof updateKnowledgePolicy>) {
   return runAction(() => updateKnowledgePolicy(...args));
+}
+
+export async function createCrawlSourceAction(...args: Parameters<typeof createCrawlSource>) {
+  return runAction(() => createCrawlSource(...args));
+}
+
+export async function updateCrawlSourceAction(...args: Parameters<typeof updateCrawlSource>) {
+  return runAction(() => updateCrawlSource(...args));
+}
+
+export async function previewCrawlSourceAction(...args: Parameters<typeof previewCrawlSource>) {
+  return runAction(() => previewCrawlSource(...args));
 }

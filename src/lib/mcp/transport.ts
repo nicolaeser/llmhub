@@ -10,7 +10,7 @@ import type { McpFetch } from "@/types/mcp";
 
 const NULL_BODY_STATUS = new Set([101, 204, 205, 304]);
 
-function pinnedLookup(internal: boolean): LookupFunction {
+export function pinnedLookup(internal: boolean): LookupFunction {
   return (hostname, options, callback) => {
     dnsLookup(hostname, { all: true, family: options.family ?? 0, hints: options.hints }, (err, found) => {
       if (err) {
@@ -28,7 +28,7 @@ function pinnedLookup(internal: boolean): LookupFunction {
   };
 }
 
-function responseHeaders(res: IncomingMessage): Headers {
+export function responseHeaders(res: IncomingMessage): Headers {
   const headers = new Headers();
   for (const [name, value] of Object.entries(res.headers)) {
     if (Array.isArray(value)) for (const item of value) headers.append(name, item);

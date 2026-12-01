@@ -1,0 +1,79 @@
+{
+  "title": "{editing, select, true {Webquelle bearbeiten} other {Webquelle hinzufügen}}",
+  "description": "Liest öffentliche Webseiten in diese Wissensbasis ein und hält sie aktuell.",
+  "submit": "{mode, select, single {Seite hinzufügen} sitemap {Sitemap hinzufügen} other {Website hinzufügen}}",
+  "submitEdit": "Speichern",
+  "saved": "{editing, select, true {Webquelle gespeichert.} other {Webquelle hinzugefügt. Der erste Durchlauf startet jetzt.}}",
+  "mode": {
+    "label": "Was gelesen wird",
+    "option": "{mode, select, single {Einzelne Seite} sitemap {Sitemap} other {Gesamte Website}}",
+    "hint": "{mode, select, single {Eine Seite oder Datei unter dieser Adresse.} sitemap {Jede Seite, die in der Sitemap der Website steht.} other {Folgt Links von einer Startseite über die Website.}}"
+  },
+  "url": {
+    "label": "{mode, select, single {Seitenadresse} sitemap {Adresse der Sitemap oder Website} other {Startadresse}}",
+    "placeholder": "https://example.com/docs",
+    "hint": "{mode, select, single {Eine Webseite oder eine PDF-, Word-, PowerPoint-, Excel-, Markdown- oder Textdatei.} sitemap {Die Sitemap selbst oder die Website: LLM Hub findet die Sitemap dann in der robots.txt oder unter /sitemap.xml.} other {Der Crawl beginnt hier und folgt Links zu Seiten derselben Website.}}",
+    "invalid": "Gib eine vollständige http- oder https-Adresse ein.",
+    "check": "Prüfen",
+    "public": "Es werden nur öffentliche Seiten gelesen. LLM Hub sendet keine Cookies oder Anmeldedaten, Seiten hinter einer Anmeldung werden übersprungen."
+  },
+  "recognized": {
+    "change": "Ändern",
+    "robots": "{state, select, found {robots.txt gefunden} missing {Keine robots.txt} unreachable {robots.txt nicht erreichbar} other {robots.txt ignoriert}}",
+    "sitemap": "{found, select, true {Sitemap gefunden} other {Keine Sitemap}}",
+    "pages": "{count, plural, =0 {Keine passenden Seiten gelistet} one {# passende Seite gelistet} other {# passende Seiten gelistet}}",
+    "links": "{count, plural, =0 {Keine passenden Links auf der Startseite} one {# passender Link auf der Startseite} other {# passende Links auf der Startseite}}",
+    "kind": "{kind, select, html {Webseite} text {Textdatei} document {Dokument} other {Nicht unterstützte Datei}}",
+    "matched": "{count, plural, =0 {Einbezogen} other {Einbezogen (#)}}",
+    "excluded": "{count, plural, =0 {Übersprungen} other {Übersprungen (#)}}",
+    "stale": "Die Einstellungen haben sich seit der Prüfung geändert.",
+    "recheck": "Erneut prüfen"
+  },
+  "notices": {
+    "robotsBlocked": "Die robots.txt erlaubt LLM Hub nicht, diese Adresse zu lesen. Schalte robots.txt beachten unter Erweitert nur aus, wenn du die Website trotzdem lesen darfst.",
+    "loginWall": "Diese Seite zeigt ein Anmeldeformular. Seiten hinter einer Anmeldung können nicht gelesen werden.",
+    "noindex": "Diese Seite bittet Suchmaschinen, sie nicht zu indexieren, deshalb wird sie übersprungen.",
+    "status": "Die Adresse antwortet mit HTTP-Status {status}.",
+    "unsupported": "Dieser Dateityp kann nicht gelesen werden. Verwende eine Webseite oder eine PDF-, Word-, PowerPoint-, Excel-, Markdown- oder Textdatei.",
+    "noSitemap": "Es wurde keine Sitemap gefunden. Gib die Adresse der Sitemap direkt ein oder lies stattdessen die gesamte Website.",
+    "truncated": "Etwa {found, number, integer} Seiten passen, aber das Limit ist {limit, number, integer}. Nur die ersten {limit, number, integer} werden gelesen."
+  },
+  "folder": "Übergeordneter Ordner",
+  "folderRoot": "Oberste Ebene der Wissensbasis",
+  "maxUrls": "Maximale Anzahl von Seiten",
+  "maxUrlsHint": "{mode, select, sitemap {Liest pro Durchlauf höchstens so viele Seiten aus der Sitemap. Höchstens {max, number, integer}.} other {Hört pro Durchlauf nach so vielen Adressen auf. Höchstens {max, number, integer}.}}",
+  "patterns": {
+    "label": "{kind, select, include {Nur einbeziehen} other {Adressen überspringen}}",
+    "hint": "{kind, select, include {Nur Adressen, die zu einem dieser Muster passen, werden gelesen. Leer bedeutet alle Adressen der Website.} other {Adressen, die zu einem dieser Muster passen, werden übersprungen, auch wenn ein Einbeziehen-Muster passt.}}",
+    "type": "Art des Musters",
+    "typeOption": "{type, select, regex {Regex} other {Glob}}",
+    "value": "{kind, select, include {Einbeziehen-Muster {position}} other {Überspringen-Muster {position}}}",
+    "placeholder": "{type, select, regex {^https://example\\.com/blog/\\d+} other {/blog/*}}",
+    "add": "Muster hinzufügen",
+    "remove": "Muster entfernen",
+    "error": "{error, select, empty {Gib ein Muster ein oder entferne die Zeile.} too_long {Verwende höchstens 200 Zeichen.} unsupported {Lookarounds und Rückverweise werden nicht unterstützt.} too_complex {Dieses Muster ist zu komplex. Verwende kleinere Wiederholungszahlen.} other {Dieses Muster ist ungültig.}}"
+  },
+  "tester": {
+    "label": "Adresse testen",
+    "placeholder": "https://example.com/blog/erster-beitrag",
+    "hint": "Globs prüfen die vollständige Adresse oder, wenn sie mit / beginnen, nur Pfad und Abfrage. * steht für beliebigen Text. Regexe durchsuchen die vollständige Adresse.",
+    "result": "{verdict, select, included {Wird gelesen} excluded {Durch ein Überspringen-Muster ausgeschlossen} not_included {Passt zu keinem Einbeziehen-Muster} out_of_scope {Außerhalb dieser Website} other {Keine gültige Adresse}}"
+  },
+  "autoRefresh": "Automatisch aktualisieren",
+  "autoRefreshHint": "{mode, select, single {Prüft die Seite regelmäßig erneut und aktualisiert das Dokument, wenn sie sich geändert hat.} other {Prüft die Seiten regelmäßig erneut und aktualisiert geänderte Dokumente.}}",
+  "frequency": "Häufigkeit",
+  "schedule": "{schedule, select, daily {Täglich} weekly {Wöchentlich} monthly {Monatlich} other {Manuell}}",
+  "autoRemove": "Fehlende Seiten entfernen",
+  "autoRemoveHint": "{mode, select, single {Löscht das Dokument, wenn die Seite nicht mehr existiert (404 oder 410).} sitemap {Löscht Dokumente, deren Seite nicht mehr existiert oder nicht mehr in der Sitemap steht. Nie nach vorübergehenden Fehlern oder einem vorzeitig beendeten Durchlauf.} other {Löscht Dokumente, deren Seite nicht mehr existiert oder nicht mehr verlinkt ist. Nie nach vorübergehenden Fehlern oder einem vorzeitig beendeten Durchlauf.}}",
+  "autoDiscover": "Neue Seiten hinzufügen",
+  "autoDiscoverHint": "{mode, select, sitemap {Fügt Seiten hinzu, die bei einer Aktualisierung neu in der Sitemap erscheinen. Ausgeschaltet werden nur Seiten aktualisiert, die schon in der Wissensbasis sind.} other {Folgt Links zu Seiten, die noch nicht in der Wissensbasis sind. Ausgeschaltet werden nur Seiten aktualisiert, die schon in der Wissensbasis sind.}}",
+  "advanced": "Erweitert",
+  "name": "Name",
+  "nameHint": "Wird in der Liste der Quellen angezeigt. Leer lassen, um die Adresse zu verwenden.",
+  "respectRobots": "robots.txt beachten",
+  "respectRobotsHint": "Überspringt Adressen, die die robots.txt für LLMHubBot oder alle Crawler sperrt, und wartet die gewünschte Crawl-Verzögerung ab.",
+  "subdomains": "Subdomains einbeziehen",
+  "subdomainsHint": "Liest auch Seiten auf Subdomains wie docs.example.com, wenn die Adresse auf example.com liegt.",
+  "depth": "Link-Tiefe",
+  "depthHint": "Wie viele Links von der Startseite entfernt der Crawl noch folgt."
+}
