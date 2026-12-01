@@ -443,7 +443,7 @@ export async function loadKeysPage() {
 async function keyActivity(keyId: string, scope: SpendScope): Promise<KeyActivity> {
   const [totals, key] = await Promise.all([
     db.orm.public.UsageDaily.where({ keyId, orgId: scope.orgId, userId: scope.userId })
-      .where((row) => row.day.gte(usageWindowStart(7).toISOString().slice(0, 10)))
+      .where((row) => row.day.gte(usageWindowStart(7)))
       .aggregate((aggregate) => ({
         cost: aggregate.sum("cost"),
         requests: aggregate.sum("requests"),
