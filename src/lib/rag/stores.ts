@@ -1,4 +1,5 @@
 import "server-only";
+import { randomInt } from "node:crypto";
 import prisma from "@/lib/db/prisma";
 import { Prisma } from "@/generated/prisma/client";
 import { asRecord, asStringMap, newId } from "@/lib/gateway/core";
@@ -13,7 +14,9 @@ import { dropFileVectors, dropStoreVectors } from "@/lib/rag/vector-index";
 import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
 import { ownsStore, readableStores, readsStore, scopeOf } from "@/lib/rag/scope";
+import { assertKnowledgeEnabled } from "@/lib/rag/access";
 import type { JsonMap, Principal } from "@/types/gateway";
+import type { VirtualKeyView } from "@/types/keys";
 import type {
   Attributes,
   ChunkSettings,
@@ -50,13 +53,13 @@ export function emptyCounts(): FileCounts {
 }
 
 export async function storeUsage(ids: string[]): Promise<Map<string, StoreUsage>> {
-  const out = new Map<string, StoreUsage>(ids.map((id) => [id, { counts: emptyCounts(), usageBytes: 0 }]));
+  const out = new Map<string, StoreUsage>(ids.map((id) => [id, { counts: emptyCounts(), usageBytes: 0, storageBytes: 0 }]));
   if (!ids.length) return out;
   const rows = await prisma.vectorStoreFile.groupBy({
     by: ["storeId", "status"],
     where: { storeId: { in: ids } },
     _count: { _all: true },
-    _sum: { usageBytes: true },
+    _sum: { usageBytes: true, bytes: true },
   });
   for (const row of rows) {
     const usage = out.get(row.storeId);
@@ -65,6 +68,7 @@ export async function storeUsage(ids: string[]): Promise<Map<string, StoreUsage>
     if (FILE_STATUSES.includes(status)) usage.counts[status] += row._count._all;
     usage.counts.total += row._count._all;
     usage.usageBytes += row._sum.usageBytes ?? 0;
+    usage.storageBytes += (row._sum.usageBytes ?? 0) + (row._sum.bytes ?? 0);
   }
   return out;
 }
@@ -132,8 +136,10 @@ function notFound(id: string): GateError {
 }
 
 export async function readableStore(principal: Principal, id: string): Promise<VectorStoreRow> {
+  await assertKnowledgeEnabled(principal.orgId || null);
   const row = await prisma.vectorStore.findUnique({ where: { id } });
   if (!row || !readsStore(principal, row)) throw notFound(id);
+  await assertKnowledgeEnabled(row.orgId);
   return row;
 }
 
@@ -164,6 +170,7 @@ export async function createVectorStore(input: {
   chunk: Pick<ChunkSettings, "maxTokens" | "overlapTokens">;
   metadata: Record<string, string>;
   expiresAfterDays: number | null;
+  storageLimitMb?: number | null;
 }): Promise<VectorStoreRow> {
   const now = new Date();
   return prisma.vectorStore.create({
@@ -183,6 +190,7 @@ export async function createVectorStore(input: {
       expiresAfterDays: input.expiresAfterDays,
       expiresAt: expiresAtOf(input.expiresAfterDays, now),
       lastActiveAt: now,
+      storageLimitMb: input.storageLimitMb ?? null,
     },
   });
 }
@@ -196,17 +204,21 @@ export async function updateVectorStore(
     expiresAfterDays?: number | null;
     rerankModel?: string;
     ocrModel?: string;
+    storageLimitMb?: number | null;
   },
+  now = new Date(),
 ): Promise<VectorStoreRow> {
   const data: Prisma.VectorStoreUpdateInput = {};
+  if (patch.storageLimitMb !== undefined) data.storageLimitMb = patch.storageLimitMb;
   if (patch.name !== undefined) data.name = patch.name;
   if (patch.description !== undefined) data.description = patch.description;
   if (patch.metadata !== undefined) data.metadata = patch.metadata;
   if (patch.rerankModel !== undefined) data.rerankModel = patch.rerankModel;
   if (patch.ocrModel !== undefined) data.ocrModel = patch.ocrModel;
-  if (patch.expiresAfterDays !== undefined) {
+  if (patch.expiresAfterDays !== undefined && patch.expiresAfterDays !== row.expiresAfterDays) {
     data.expiresAfterDays = patch.expiresAfterDays;
-    data.expiresAt = expiresAtOf(patch.expiresAfterDays, row.lastActiveAt);
+    data.expiresAt = expiresAtOf(patch.expiresAfterDays, now);
+    data.lastActiveAt = now;
   }
   return prisma.vectorStore.update({ where: { id: row.id }, data });
 }
@@ -228,6 +240,12 @@ export async function touchStores(rows: Pick<VectorStoreRow, "id" | "expiresAfte
       }),
     ),
   );
+}
+
+export async function touchStoreIds(ids: string[]): Promise<void> {
+  if (!ids.length) return;
+  const rows = await prisma.vectorStore.findMany({ where: { id: { in: ids } }, select: { id: true, expiresAfterDays: true } });
+  await touchStores(rows);
 }
 
 export function listQuery(url: URL): ListQuery {
@@ -255,6 +273,7 @@ function flip(order: "asc" | "desc"): "asc" | "desc" {
 }
 
 export async function listStores(principal: Principal, query: ListQuery): Promise<JsonMap> {
+  await assertKnowledgeEnabled(principal.orgId || null);
   const backwards = Boolean(query.before && !query.after);
   const order = backwards ? flip(query.order) : query.order;
   const cursor = query.after ?? query.before;
@@ -296,25 +315,85 @@ export function ingestSnapshot(principal: Principal): IngestSnapshot {
   return { kind: "user", userId: principal.userId, orgId: principal.orgId, actor: principal.actor };
 }
 
-export async function ingestPrincipal(raw: unknown): Promise<Principal | null> {
+type PrincipalStore = Pick<VectorStoreRow, "id" | "orgId" | "projectId" | "memberId" | "userId">;
+
+function companyStore(store: PrincipalStore): boolean {
+  return Boolean(store.orgId) && !store.memberId && !store.userId;
+}
+
+function projectKey(project: { id: string; orgId: string | null; teamId: string | null }): VirtualKeyView {
+  return {
+    token_id: "",
+    key_name: "",
+    key_alias: "",
+    user_id: "",
+    team_id: project.teamId ?? "",
+    org_id: project.orgId ?? "",
+    project_id: project.id,
+    member_id: "",
+    models: [],
+    templates: [],
+    max_budget: 0,
+    spend: 0,
+    rpm_limit: 0,
+    tpm_limit: 0,
+    max_request_cost: 0,
+    budget_duration: "",
+    expires: "",
+    allowed_ips: [],
+    allowed_endpoints: [],
+    access_windows: [],
+    access_time_zone: "",
+    blocked: false,
+    paused: false,
+    paused_until: "",
+    log_content: true,
+    account_ids: [],
+    created_at: "",
+  };
+}
+
+export async function storePrincipal(store: PrincipalStore, actor: string): Promise<Principal> {
+  const base: Principal = { ...sessionPrincipal({ id: "", orgId: store.orgId }), actor };
+  if (!store.projectId) return base;
+  const project = await prisma.project.findUnique({
+    where: { id: store.projectId },
+    select: { id: true, orgId: true, teamId: true },
+  });
+  if (!project) return base;
+  return { ...base, teamId: project.teamId ?? "", key: projectKey(project) };
+}
+
+export async function ingestPrincipal(raw: unknown, store?: PrincipalStore): Promise<Principal | null> {
   const snap = asRecord(raw);
+  const actor = typeof snap?.actor === "string" ? snap.actor : "";
   if (snap?.kind === "key" && typeof snap.keyId === "string") return keyPrincipal(snap.keyId);
   if (snap?.kind === "store" && typeof snap.storeId === "string") {
-    const store = await prisma.vectorStore.findUnique({ where: { id: snap.storeId }, select: { orgId: true } });
-    if (!store) return null;
-    return { ...sessionPrincipal({ id: "", orgId: store.orgId }), actor: typeof snap.actor === "string" ? snap.actor : "" };
+    const owner =
+      store?.id === snap.storeId
+        ? store
+        : await prisma.vectorStore.findUnique({
+            where: { id: snap.storeId },
+            select: { id: true, orgId: true, projectId: true, memberId: true, userId: true },
+          });
+    return owner ? storePrincipal(owner, actor) : null;
   }
   if (snap?.kind !== "user" || typeof snap.userId !== "string" || !snap.userId) return null;
   const user = await prisma.user.findUnique({
     where: { id: snap.userId },
     select: { id: true, orgId: true, blocked: true },
   });
-  if (!user || user.blocked) return null;
+  if (!user || user.blocked) return store && companyStore(store) ? storePrincipal(store, actor || snap.userId) : null;
   const orgId = typeof snap.orgId === "string" && snap.orgId ? snap.orgId : (user.orgId ?? "");
   return { ...sessionPrincipal(user), orgId };
 }
 
 const CONSOLE_OWNER = "vector-store:";
+const GENERATION_SPAN = 2 ** 30;
+
+export function firstGeneration(): number {
+  return randomInt(1, GENERATION_SPAN);
+}
 const ORPHAN_GRACE_MS = 60 * 60_000;
 
 export function consoleFileOwner(storeId: string): string {
@@ -337,12 +416,12 @@ export async function purgeOrphanUploads(now = new Date()): Promise<number> {
   return purged;
 }
 
-async function readableFiles(owner: string, ids: string[]): Promise<Map<string, string>> {
+async function readableFiles(owner: string, ids: string[]): Promise<Map<string, { filename: string; bytes: number }>> {
   const rows = await prisma.storedObject.findMany({
     where: { id: { in: ids }, kind: "file", owner: { in: [owner, ""] } },
-    select: { id: true, filename: true },
+    select: { id: true, filename: true, bytes: true },
   });
-  return new Map(rows.map((row) => [row.id, row.filename]));
+  return new Map(rows.map((row) => [row.id, { filename: row.filename, bytes: row.bytes }]));
 }
 
 export async function attachFiles(input: {
@@ -370,10 +449,12 @@ export async function attachFiles(input: {
   for (const file of input.files) {
     if (seen.has(file.fileId)) continue;
     seen.add(file.fileId);
+    const stored = names.get(file.fileId);
     const data = {
       batchId: input.batchId,
       status: "in_progress",
-      filename: names.get(file.fileId) ?? "",
+      filename: stored?.filename ?? "",
+      bytes: stored?.bytes ?? 0,
       attributes: file.attributes,
       chunkingType: file.chunk.type,
       chunkMaxTokens: file.chunk.maxTokens,
@@ -390,12 +471,13 @@ export async function attachFiles(input: {
     rows.push(
       await prisma.vectorStoreFile.upsert({
         where: { storeId_fileId: { storeId: input.store.id, fileId: file.fileId } },
-        create: { storeId: input.store.id, fileId: file.fileId, ...data },
-        update: data,
+        create: { storeId: input.store.id, fileId: file.fileId, ...data, generation: firstGeneration() },
+        update: { ...data, generation: { increment: 1 } },
       }),
     );
   }
   evictFiles(input.store.id, ids);
+  await touchStores([input.store]);
   return rows;
 }
 

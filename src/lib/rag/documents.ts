@@ -6,7 +6,7 @@ import { deleteObject, putObject } from "@/lib/gateway/storage/objects";
 import { chunkSettings } from "@/lib/rag/chunking";
 import { kickIngest } from "@/lib/rag/ingest";
 import { assertStorageRoom } from "@/lib/rag/limits";
-import { attachFiles, consoleFileOwner, detachFile } from "@/lib/rag/stores";
+import { attachFiles, consoleFileOwner, detachFile, touchStoreIds } from "@/lib/rag/stores";
 import type { IngestSnapshot, VectorStoreFileRow, VectorStoreRow } from "@/types/rag";
 import type {
   KnowledgeSourceRow,
@@ -31,7 +31,7 @@ async function storeDocument(input: {
   actor: string;
   document: NonNullable<Parameters<typeof attachFiles>[0]["files"][number]["document"]>;
 }): Promise<VectorStoreFileRow> {
-  await assertStorageRoom(input.store, input.payload.byteLength);
+  await assertStorageRoom(input.store, input.payload.byteLength, input.document.createdBy || input.actor);
   const owner = consoleFileOwner(input.store.id);
   const stored = await putObject({
     kind: "file",
@@ -69,6 +69,7 @@ export async function removeDocuments(storeId: string, fileIds: string[]): Promi
     await deleteObject(fileId, consoleFileOwner(storeId));
     removed += 1;
   }
+  if (removed) await touchStoreIds([storeId]);
   return removed;
 }
 

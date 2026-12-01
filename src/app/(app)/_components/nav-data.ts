@@ -79,7 +79,7 @@ export const NAV: NavSection[] = [
     labelKey: "sections.policies",
     items: [
       { href: "/guardrails", labelKey: "items.guardrails", scope: "both", icon: Shield, permission: PERMISSIONS.SETTINGS_READ },
-      { href: "/knowledge", labelKey: "items.knowledge", scope: "both", icon: Library, permission: PERMISSIONS.TENANCY_READ },
+      { href: "/knowledge", labelKey: "items.knowledge", scope: "both", icon: Library, permission: PERMISSIONS.KNOWLEDGE_READ },
       {
         href: "/mcp",
         labelKey: "items.mcp",

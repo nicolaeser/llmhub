@@ -4,6 +4,7 @@ import type { FeatureModelChoice } from "@/types/models";
 import type { chunkingStrategySchema, vectorDefaultsSchema } from "@/schemas/rag";
 import type { JsonMap, Principal } from "@/types/gateway";
 import type { OutputGuard } from "@/types/guardrails";
+import type { KnowledgeAccessState, KnowledgeSettings, StorageUsageView, VectorHealth } from "@/types/knowledge";
 
 export type VectorScope = "project" | "member" | "user" | "organization";
 
@@ -60,7 +61,7 @@ export type FileCounts = {
   total: number;
 };
 
-export type StoreUsage = { counts: FileCounts; usageBytes: number };
+export type StoreUsage = { counts: FileCounts; usageBytes: number; storageBytes: number };
 
 export type VectorStoreRow = Prisma.VectorStoreGetPayload<object>;
 
@@ -222,6 +223,10 @@ export type VectorStoreView = {
   status: VectorStoreStatus;
   fileCounts: FileCounts;
   usageBytes: number;
+  storageBytes: number;
+  storageLimitMb: number | null;
+  storageLimitBytes: number | null;
+  activeSources: number;
   expiresAfterDays: number | null;
   expiresAt: string | null;
   lastActiveAt: string;
@@ -254,6 +259,10 @@ export type KnowledgeView = {
   canManage: boolean;
   canTestModels: boolean;
   maxUploadBytes: number;
+  vectorHealth: VectorHealth | null;
+  usage: StorageUsageView;
+  access: KnowledgeAccessState;
+  settings: KnowledgeSettings;
 };
 
 export type UploadStatus = "pending" | "done" | "failed";

@@ -12,14 +12,17 @@ import {
   toast,
   type useOverlayState,
 } from "@heroui/react";
-import { useTranslations } from "next-intl";
+import { Library } from "lucide-react";
+import { useFormatter, useTranslations } from "next-intl";
 import ModelTestButton, { internalAliases, modelPickerItem } from "@/components/console/model-test";
 import SearchSelect from "@/components/console/search-select";
 import { choicesForRole, type ModelRole } from "@/lib/models/model-role";
 import { createKnowledgeAction, testFeatureModelAction, updateKnowledgeAction } from "../_action";
 import { formats } from "@/i18n/formats";
 import { isActionFail } from "@/lib/http/action-result";
-import { MAX_CHUNK_TOKENS, MIN_CHUNK_TOKENS } from "@/schemas/rag";
+import { MAX_CHUNK_TOKENS, MAX_STORAGE_LIMIT_MB, MIN_CHUNK_TOKENS } from "@/schemas/rag";
+import { useClock } from "@/lib/hooks/use-clock";
+import { expiryPreview } from "./store-expiry";
 import type { FeatureModelChoice } from "@/types/models";
 import type { KnowledgeCompany, KnowledgeProject, VectorStoreDefaults, VectorStoreView } from "@/types/rag";
 import { useErrorToast } from "@/components/console/use-error-toast";
@@ -47,6 +50,7 @@ export default function StoreDialog({
   models,
   canTestModels,
   initialCompany,
+  defaultStoreLimitMb,
   onSaved,
 }: {
   state: ReturnType<typeof useOverlayState>;
@@ -57,9 +61,12 @@ export default function StoreDialog({
   models: FeatureModelChoice[];
   canTestModels: boolean;
   initialCompany: string;
+  defaultStoreLimitMb: number | null;
   onSaved: (store: VectorStoreView) => void;
 }) {
   const t = useTranslations("Knowledge");
+  const format = useFormatter();
+  const now = useClock(60_000);
   const showError = useErrorToast();
   const [orgId, setOrgId] = useState(
     () => initialCompany || (companies.length === 1 ? companies[0].id : ""),
@@ -74,6 +81,7 @@ export default function StoreDialog({
   const [chunk, setChunk] = useState(DEFAULT_CHUNK_TOKENS);
   const [overlap, setOverlap] = useState(DEFAULT_OVERLAP_TOKENS);
   const [expiry, setExpiry] = useState(editing?.expiresAfterDays ?? Number.NaN);
+  const [storageLimit, setStorageLimit] = useState(editing?.storageLimitMb ?? Number.NaN);
   const [pending, start] = useTransition();
 
   const mode = editing ? "edit" : "create";
@@ -111,6 +119,8 @@ export default function StoreDialog({
 
   const pickModel = (key: string) => (key === DEFAULT_KEY ? "" : key);
   const expiresAfterDays = Number.isNaN(expiry) ? null : expiry;
+  const storageLimitMb = Number.isNaN(storageLimit) ? null : storageLimit;
+  const expiresOn = expiryPreview(editing, expiresAfterDays, now);
 
   function save(close: () => void) {
     start(async () => {
@@ -122,6 +132,7 @@ export default function StoreDialog({
             rerankModel,
             ocrModel,
             expiresAfterDays,
+            storageLimitMb,
           })
         : await createKnowledgeAction({
             orgId,
@@ -135,6 +146,7 @@ export default function StoreDialog({
             chunkMaxTokens: chunk,
             chunkOverlapTokens: overlap,
             expiresAfterDays,
+            storageLimitMb,
           });
       if (isActionFail(result)) {
         showError(result.error);
@@ -334,7 +346,36 @@ export default function StoreDialog({
         <NumberField.Input />
         <NumberField.IncrementButton />
       </NumberField.Group>
-      <Description>{t("dialog.expiryHint")}</Description>
+      <Description>
+        {expiresOn
+          ? t("dialog.expiresOn", { date: format.dateTime(expiresOn, "long") })
+          : t("dialog.expiryHint")}
+      </Description>
+    </NumberField>
+  );
+
+  const storageField = (
+    <NumberField
+      fullWidth
+      value={storageLimit}
+      onChange={setStorageLimit}
+      minValue={1}
+      maxValue={MAX_STORAGE_LIMIT_MB}
+      formatOptions={formats.number.integer}
+      isDisabled={pending}
+    >
+      <Label>{t("dialog.storageLimit")}</Label>
+      <NumberField.Group>
+        <NumberField.DecrementButton />
+        <NumberField.Input />
+        <NumberField.IncrementButton />
+      </NumberField.Group>
+      <Description>
+        {t("dialog.storageLimitHint", {
+          hasDefault: defaultStoreLimitMb ? "true" : "false",
+          limit: defaultStoreLimitMb ?? 0,
+        })}
+      </Description>
     </NumberField>
   );
 
@@ -343,6 +384,7 @@ export default function StoreDialog({
       <FormDialog
         state={state}
         size="lg"
+        icon={Library}
         title={t("dialog.title", { mode })}
         description={t("dialog.editHint")}
         submitLabel={t("dialog.submit", { mode })}
@@ -354,6 +396,7 @@ export default function StoreDialog({
         <Separator />
         {helperModels}
         {expiryField}
+        {storageField}
         <p className="text-xs text-muted">
           {t("dialog.fixed", {
             model: editing.embeddingModel,
@@ -412,6 +455,7 @@ export default function StoreDialog({
             <>
               {chunkFields}
               {expiryField}
+              {storageField}
             </>
           ),
         },

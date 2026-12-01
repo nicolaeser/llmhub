@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useMemo, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import { Alert, Button, SearchField, Table, toast, useOverlayState } from "@heroui/react";
-import { Library, Plus, SearchX } from "lucide-react";
+import { Library, Lock, Plus, SearchX, ShieldCheck } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import EmptyState from "@/components/console/empty-state";
 import PageHeader from "@/components/console/page-header";
@@ -11,18 +11,32 @@ import RowCard, { RowCards, TABLE_FROM_LG } from "@/components/console/row-cards
 import SearchSelect from "@/components/console/search-select";
 import { columnSort, descriptorOf, sortByColumn, type ColumnSort } from "@/components/console/table-sort";
 import { useErrorToast } from "@/components/console/use-error-toast";
-import { deleteKnowledgeAction, loadKnowledgeAction } from "./_action";
+import { deleteKnowledgeAction, loadKnowledgeAction, loadKnowledgeActivityAction } from "./_action";
 import { useActionData } from "@/lib/hooks/use-action-data";
 import { isActionFail } from "@/lib/http/action-result";
 import { formatBytes } from "@/lib/utils/bytes";
+import type { KnowledgeSettings } from "@/types/knowledge";
 import type { VectorStoreView } from "@/types/rag";
-import FilesDialog from "./_components/files-dialog";
-import { StoreActions, StoreActivity, StoreFiles, StoreName, StoreOwner, StoreStatusChip } from "./_components/store-cells";
+import AccessDialog from "./_components/access-dialog";
+import StorageMeter from "./_components/storage-meter";
+import {
+  StoreActions,
+  StoreActivity,
+  StoreFiles,
+  StoreId,
+  StoreModel,
+  StoreName,
+  StoreOwner,
+  StoreStatusChip,
+  StoreStorage,
+} from "./_components/store-cells";
 import StoreDialog from "./_components/store-dialog";
+import { busyStoreIds, mergeStores } from "./_components/store-activity";
+import VectorBanner from "./_components/vector-banner";
 
 const ALL_COMPANIES = ":all";
-
 const SEARCH_FROM = 6;
+const POLL_MS = 3000;
 
 function epoch(value: string | null | undefined): number | null {
   if (!value) return null;
@@ -34,7 +48,7 @@ function storeSortValue(store: VectorStoreView, column: string) {
   if (column === "name") return store.name;
   if (column === "status") return store.status;
   if (column === "files") return store.fileCounts.total;
-  if (column === "size") return store.usageBytes;
+  if (column === "size") return store.storageBytes;
   if (column === "lastActive") return epoch(store.lastActiveAt);
   return null;
 }
@@ -48,16 +62,17 @@ export default function KnowledgePage() {
   const [company, setCompany] = useState(ALL_COMPANIES);
   const [sort, setSort] = useState<ColumnSort | null>(null);
   const [editing, setEditing] = useState<VectorStoreView | null>(null);
-  const [filesId, setFilesId] = useState<string | null>(null);
   const [dialogKey, setDialogKey] = useState(0);
-  const [filesKey, setFilesKey] = useState(0);
+  const [accessKey, setAccessKey] = useState(0);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [, startDelete] = useTransition();
   const formState = useOverlayState();
-  const filesState = useOverlayState();
+  const accessState = useOverlayState();
   const page = useActionData(loadKnowledgeAction);
   const { data: view, setData } = page;
   const stores = view?.stores;
+  const busy = useMemo(() => busyStoreIds(stores ?? []), [stores]);
+  const busyKey = busy.join(",");
 
   const setStores = useCallback(
     (update: (current: VectorStoreView[]) => VectorStoreView[]) =>
@@ -76,11 +91,28 @@ export default function KnowledgePage() {
     [setStores],
   );
 
+  useEffect(() => {
+    if (!busyKey) return;
+    let active = true;
+    const storeIds = busyKey.split(",");
+    const timer = setInterval(() => {
+      loadKnowledgeActivityAction({ storeIds }).then((result) => {
+        if (!active || isActionFail(result)) return;
+        setData((current) => ({ ...current, stores: mergeStores(current.stores, result.stores), usage: result.usage }));
+      });
+    }, POLL_MS);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [busyKey, setData]);
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return (stores ?? []).filter(
       (store) =>
-        (company === ALL_COMPANIES || store.orgId === company) && (!q || store.name.toLowerCase().includes(q)),
+        (company === ALL_COMPANIES || store.orgId === company) &&
+        (!q || store.name.toLowerCase().includes(q) || store.id.toLowerCase().includes(q)),
     );
   }, [stores, query, company]);
   const shown = sortByColumn(filtered, sort, storeSortValue);
@@ -91,10 +123,9 @@ export default function KnowledgePage() {
     formState.open();
   }
 
-  function openFiles(store: VectorStoreView) {
-    setFilesId(store.id);
-    setFilesKey((n) => n + 1);
-    filesState.open();
+  function openAccess() {
+    setAccessKey((n) => n + 1);
+    accessState.open();
   }
 
   function remove(id: string) {
@@ -115,8 +146,17 @@ export default function KnowledgePage() {
     return <PageStatus icon={Library} title={t("title")} subtitle={t("subtitle")} state={page} />;
   }
 
+  if (!view.access.enabled) {
+    return (
+      <div className="space-y-5">
+        <PageHeader icon={Library} title={t("title")} subtitle={t("subtitle")} />
+        <EmptyState icon={Lock} title={t("disabledTitle")} description={t("disabled")} />
+      </div>
+    );
+  }
+
   const canManage = view.canManage;
-  const filesStore = filesId ? (stores.find((store) => store.id === filesId) ?? null) : null;
+  const meter = view.usage.company ?? view.usage.global;
   const createButton =
     canManage && view.companies.length ? (
       <Button onPress={() => openDialog(null)}>
@@ -124,6 +164,23 @@ export default function KnowledgePage() {
         {t("add")}
       </Button>
     ) : undefined;
+  const headerActions = (
+    <div className="flex flex-wrap items-center gap-3">
+      <StorageMeter
+        className="w-56"
+        label={t("storage.header", { scope: view.usage.company ? "company" : "global" })}
+        meter={meter}
+      />
+      {view.usage.user ? <StorageMeter className="w-56" label={t("storage.user")} meter={view.usage.user} /> : null}
+      {view.access.canGovern ? (
+        <Button variant="secondary" onPress={openAccess}>
+          <ShieldCheck size={16} aria-hidden />
+          {t("access.open")}
+        </Button>
+      ) : null}
+      {stores.length ? createButton : null}
+    </div>
+  );
 
   function actions(store: VectorStoreView) {
     return (
@@ -131,7 +188,6 @@ export default function KnowledgePage() {
         store={store}
         canManage={canManage}
         deleting={deleting === store.id}
-        onFiles={() => openFiles(store)}
         onEdit={() => openDialog(store)}
         onDelete={() => remove(store.id)}
       />
@@ -140,12 +196,9 @@ export default function KnowledgePage() {
 
   return (
     <div className="space-y-5">
-      <PageHeader
-        icon={Library}
-        title={t("title")}
-        subtitle={t("subtitle")}
-        actions={stores.length ? createButton : undefined}
-      />
+      <PageHeader icon={Library} title={t("title")} subtitle={t("subtitle")} actions={headerActions} />
+
+      <VectorBanner health={view.vectorHealth} canManage={canManage} />
 
       {canManage ? null : (
         <Alert status="accent">
@@ -199,9 +252,11 @@ export default function KnowledgePage() {
                     description={<StoreOwner store={store} />}
                     aside={<StoreStatusChip store={store} />}
                     details={[
+                      { label: t("columns.id"), value: <StoreId store={store} />, wide: true },
                       ...(store.description ? [{ label: t("dialog.description"), value: store.description, wide: true }] : []),
+                      { label: t("columns.model"), value: <StoreModel store={store} /> },
                       { label: t("columns.files"), value: <StoreFiles store={store} /> },
-                      { label: t("columns.size"), value: formatBytes(format, store.usageBytes) },
+                      { label: t("columns.size"), value: <StoreStorage store={store} />, wide: true },
                       { label: t("columns.lastActive"), value: <StoreActivity store={store} />, wide: true },
                     ]}
                     actions={actions(store)}
@@ -230,6 +285,7 @@ export default function KnowledgePage() {
                           </Table.SortableColumnHeader>
                         )}
                       </Table.Column>
+                      <Table.Column id="model">{t("columns.model")}</Table.Column>
                       <Table.Column allowsSorting id="files">
                         {({ sortDirection }) => (
                           <Table.SortableColumnHeader sortDirection={sortDirection}>
@@ -265,10 +321,17 @@ export default function KnowledgePage() {
                             <StoreStatusChip store={store} />
                           </Table.Cell>
                           <Table.Cell>
+                            <StoreModel store={store} />
+                          </Table.Cell>
+                          <Table.Cell>
                             <StoreFiles store={store} />
                           </Table.Cell>
                           <Table.Cell>
-                            <span className="text-sm tabular-nums">{formatBytes(format, store.usageBytes)}</span>
+                            {store.storageLimitBytes ? (
+                              <StoreStorage store={store} />
+                            ) : (
+                              <span className="text-sm tabular-nums">{formatBytes(format, store.storageBytes)}</span>
+                            )}
                           </Table.Cell>
                           <Table.Cell>
                             <StoreActivity store={store} />
@@ -297,18 +360,16 @@ export default function KnowledgePage() {
           models={view.models}
           canTestModels={view.canTestModels}
           initialCompany={company === ALL_COMPANIES ? "" : company}
+          defaultStoreLimitMb={view.settings.store_limit_mb}
           onSaved={upsert}
         />
       ) : null}
 
-      {filesStore ? (
-        <FilesDialog
-          key={filesKey}
-          state={filesState}
-          store={filesStore}
-          canManage={canManage}
-          maxUploadBytes={view.maxUploadBytes}
-          onStore={upsert}
+      {view.access.canGovern ? (
+        <AccessDialog
+          key={accessKey}
+          state={accessState}
+          onSettings={(settings: KnowledgeSettings) => setData((current) => ({ ...current, settings }))}
         />
       ) : null}
     </div>

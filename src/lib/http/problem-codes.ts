@@ -87,6 +87,18 @@ export const PROBLEMS = {
   ANTIGRAVITY_NOT_CONFIGURED: { status: 409, title: "Google OAuth client secret is not configured" },
   SERVICE_UNAVAILABLE: { status: 503, title: "Service unavailable" },
   MAIL_DISABLED: { status: 503, title: "Email delivery is not configured" },
+  KNOWLEDGE_DISABLED: { status: 403, title: "Knowledge bases are not enabled for this company or user" },
+  STORAGE_LIMIT_REACHED: { status: 422, title: "The knowledge base storage limit is reached" },
+  FOLDER_NOT_FOUND: { status: 422, title: "Referenced folder not found" },
+  FOLDER_EXISTS: { status: 409, title: "A folder with this name already exists here" },
+  FOLDER_CYCLE: { status: 422, title: "A folder cannot move into itself" },
+  FOLDER_TOO_DEEP: { status: 422, title: "Folders are nested too deeply" },
+  FOLDER_LIMIT_REACHED: { status: 422, title: "The knowledge base has too many folders" },
+  SOURCE_NOT_FOUND: { status: 404, title: "Knowledge source not found" },
+  SOURCE_BUSY: { status: 409, title: "The knowledge source is already running" },
+  SOURCE_LIMIT_REACHED: { status: 422, title: "The knowledge base has too many sources" },
+  NOT_TEXT_DOCUMENT: { status: 422, title: "Only text documents can be edited" },
+  USERS_REQUIRED: { status: 422, title: "Choose at least one user" },
 } as const satisfies Record<string, ProblemSpec>;
 
 const STATUS_TITLES: Record<number, string> = {

@@ -1,3 +1,4 @@
+import type { KnowledgeSettings } from "@/types/knowledge";
 import type { z } from "zod";
 import type {
   alertEmailsSchema,
@@ -180,4 +181,5 @@ export type Enterprise = {
   auto_update?: boolean;
   outbound_protocol?: OutboundProtocol;
   vector_stores?: VectorStoreDefaults;
+  knowledge?: KnowledgeSettings;
 };

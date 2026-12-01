@@ -6,6 +6,17 @@ import type { KnowledgeFolderView } from "@/types/knowledge";
 
 const ROOT = ":root";
 
+function withinFolder(folder: KnowledgeFolderView, byId: Map<string, KnowledgeFolderView>, rootId: string): boolean {
+  const seen = new Set<string>();
+  let current: KnowledgeFolderView | undefined = folder;
+  while (current && !seen.has(current.id)) {
+    if (current.id === rootId) return true;
+    seen.add(current.id);
+    current = current.parentId ? byId.get(current.parentId) : undefined;
+  }
+  return false;
+}
+
 function folderPath(folder: KnowledgeFolderView, byId: Map<string, KnowledgeFolderView>): string {
   const names: string[] = [];
   const seen = new Set<string>();
@@ -38,7 +49,7 @@ export default function FolderPicker({
   const items = useMemo(() => {
     const byId = new Map(folders.map((folder) => [folder.id, folder]));
     const paths = folders
-      .filter((folder) => folder.id !== excludeId)
+      .filter((folder) => !excludeId || !withinFolder(folder, byId, excludeId))
       .map((folder) => ({ id: folder.id, label: folderPath(folder, byId) }))
       .sort((a, b) => a.label.localeCompare(b.label));
     return [{ id: ROOT, label: rootLabel }, ...paths];

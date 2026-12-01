@@ -1,6 +1,6 @@
 import type { Prisma } from "@/generated/prisma/client";
 import type { AuthenticatedSession } from "@/types/auth";
-import type { VectorFileError, VectorFileStatus, VectorStoreRow } from "@/types/rag";
+import type { VectorFileError, VectorFileStatus, VectorStoreRow, VectorStoreView } from "@/types/rag";
 
 export type KnowledgeLevel = "read" | "manage";
 
@@ -126,6 +126,7 @@ export type KnowledgeFolderView = {
   parentId: string | null;
   name: string;
   createdAt: string;
+  documents?: number;
 };
 
 export type KnowledgeDocumentView = {
@@ -170,6 +171,75 @@ export type StorageMeter = { usedBytes: number; limitBytes: number | null };
 export type StorageUsageView = {
   global: StorageMeter;
   company: StorageMeter | null;
+  user: StorageMeter | null;
+};
+
+export type KnowledgeAccessMode = "all" | "selected";
+
+export type KnowledgeSettings = {
+  access: KnowledgeAccessMode;
+  storage_limit_mb: number | null;
+  company_limit_mb: number | null;
+  store_limit_mb: number | null;
+};
+
+export type KnowledgeAccessState = {
+  enabled: boolean;
+  canGovern: boolean;
+};
+
+export type KnowledgePolicyView = {
+  orgId: string;
+  orgName: string;
+  enabled: boolean;
+  configured: boolean;
+  storageLimitMb: number | null;
+  userLimitMb: number | null;
+  restrictUsers: boolean;
+  userIds: string[];
+  usedBytes: number;
+};
+
+export type KnowledgeAccessUser = { id: string; name: string; orgId: string };
+
+export type KnowledgeAccessView = {
+  settings: KnowledgeSettings;
+  policies: KnowledgePolicyView[];
+  users: KnowledgeAccessUser[];
+  usage: StorageUsageView;
+};
+
+export type KnowledgePolicyInput = {
+  orgId: string;
+  enabled: boolean;
+  storageLimitMb: number | null;
+  userLimitMb: number | null;
+  restrictUsers: boolean;
+  userIds: string[];
+};
+
+export type KnowledgeCreator = { id: string; name: string };
+
+export type KnowledgeStoreDetail = {
+  storeId: string;
+  folders: KnowledgeFolderView[];
+  documents: KnowledgeDocumentView[];
+  sources: KnowledgeSourceView[];
+  creators: KnowledgeCreator[];
+  truncated: boolean;
+};
+
+export type KnowledgeActivity = {
+  stores: VectorStoreView[];
+  sources: KnowledgeSourceView[];
+  usage: StorageUsageView;
+};
+
+export type TextDocumentView = {
+  fileId: string;
+  title: string;
+  folderId: string | null;
+  content: string;
 };
 
 export type VectorBackend = "pgvector" | "memory";

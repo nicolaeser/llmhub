@@ -80,6 +80,7 @@ import type {
 } from "@/types/guardrails";
 import type { SemanticCacheSettings } from "@/types/cache";
 import type { VectorStoreDefaults } from "@/types/rag";
+import type { KnowledgeSettings } from "@/types/knowledge";
 import {
   DEFAULT_CONTENT_MAX_GB,
   DEFAULT_CONTENT_RETENTION_DAYS,
@@ -119,6 +120,15 @@ const DEFAULT_SEMANTIC_CACHE: SemanticCacheSettings = {
   threshold: SEMANTIC_THRESHOLD_DEFAULT,
 };
 
+export const MAX_KNOWLEDGE_LIMIT_MB = 10_000_000;
+
+const DEFAULT_KNOWLEDGE: KnowledgeSettings = {
+  access: "all",
+  storage_limit_mb: null,
+  company_limit_mb: null,
+  store_limit_mb: null,
+};
+
 const DEFAULT_VECTOR_STORES: VectorStoreDefaults = {
   embedding_model: "",
   embedding_dimensions: 0,
@@ -151,6 +161,7 @@ const DEFAULT_ENTERPRISE: Enterprise = {
   auto_update: false,
   outbound_protocol: DEFAULT_OUTBOUND_PROTOCOL,
   vector_stores: DEFAULT_VECTOR_STORES,
+  knowledge: DEFAULT_KNOWLEDGE,
   pii: DEFAULT_PII,
   pii_detector: DEFAULT_PII_DETECTOR,
   guardrails: defaultGuardrails(),
@@ -336,6 +347,21 @@ export function normalizeVectorDefaults(raw: unknown): VectorStoreDefaults {
   };
 }
 
+function limitMb(value: unknown): number | null {
+  const number = Math.trunc(asNumber(value, 0));
+  return number > 0 ? Math.min(number, MAX_KNOWLEDGE_LIMIT_MB) : null;
+}
+
+export function normalizeKnowledgeSettings(raw: unknown): KnowledgeSettings {
+  const rec = asRecord(raw) ?? {};
+  return {
+    access: rec.access === "selected" ? "selected" : "all",
+    storage_limit_mb: limitMb(rec.storage_limit_mb),
+    company_limit_mb: limitMb(rec.company_limit_mb),
+    store_limit_mb: limitMb(rec.store_limit_mb),
+  };
+}
+
 export function catalogConfidence(value: unknown): number {
   const confidence = asNumber(value, DEFAULT_AUTO_CONFIDENCE);
   return Math.min(1, Math.max(JEV_SUGGEST_CONFIDENCE, confidence));
@@ -375,6 +401,7 @@ export function normalizeEnterprise(raw: unknown): Enterprise {
     auto_update: asBool(rec.auto_update, false),
     outbound_protocol: outboundProtocol(rec.outbound_protocol),
     vector_stores: normalizeVectorDefaults(rec.vector_stores),
+    knowledge: normalizeKnowledgeSettings(rec.knowledge),
     oidc: normalizeOidc(rec.oidc),
     pii: normalizePii(rec.pii ?? DEFAULT_PII),
     pii_detector: normalizePiiDetector(rec.pii_detector),

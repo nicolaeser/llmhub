@@ -4,19 +4,19 @@ import type { Prisma } from "@/generated/prisma/client";
 import { companyOf, inCompany } from "@/lib/auth/scope";
 import { assertModelRoles } from "@/lib/models/aliases";
 import { writeAudit } from "@/lib/audit";
-import { deleteObject, putObject } from "@/lib/gateway/storage/objects";
+import { deleteObject } from "@/lib/gateway/storage/objects";
 import { chunkSettings } from "@/lib/rag/chunking";
-import { attributesOf } from "@/lib/rag/filters";
-import { kickIngest } from "@/lib/rag/ingest";
+import { knowledgeSettings } from "@/lib/rag/access";
+import { addManualDocument } from "@/lib/rag/documents";
+import { documentView, placedFolder } from "@/lib/rag/folders";
+import { mbToBytes, storeLimitMb } from "@/lib/rag/limits";
 import { scopeOf } from "@/lib/rag/scope";
 import {
-  attachFiles,
   consoleFileOwner,
   createVectorStore,
   deleteVectorStore,
   detachFile,
   emptyCounts,
-  fileError,
   storeStatus,
   storeUsage,
   updateVectorStore,
@@ -25,7 +25,10 @@ import {
 import type { z } from "zod";
 import type { companyStoreSchema, updateCompanyStoreSchema } from "@/schemas/rag";
 import type { AuthenticatedSession } from "@/types/auth";
-import type { VectorFileStatus, VectorFileView, VectorStoreRow, VectorStoreView } from "@/types/rag";
+import type { KnowledgeDocumentView, KnowledgeSettings } from "@/types/knowledge";
+import type { VectorStoreRow, VectorStoreView } from "@/types/rag";
+
+const MAX_FILENAME = 255;
 
 const storeInclude = {
   org: { select: { alias: true } },
@@ -36,13 +39,18 @@ const storeInclude = {
 
 type StoreWithNames = Prisma.VectorStoreGetPayload<{ include: typeof storeInclude }>;
 
-function visibleStores(session: AuthenticatedSession): Prisma.VectorStoreWhereInput {
+export function visibleStores(session: AuthenticatedSession): Prisma.VectorStoreWhereInput {
   const company = companyOf(session);
   return company ? { orgId: company } : {};
 }
 
-function toView(row: StoreWithNames, usage: Awaited<ReturnType<typeof storeUsage>>): VectorStoreView {
-  const stats = usage.get(row.id) ?? { counts: emptyCounts(), usageBytes: 0 };
+function toView(
+  row: StoreWithNames,
+  usage: Awaited<ReturnType<typeof storeUsage>>,
+  settings: KnowledgeSettings,
+  active: Map<string, number>,
+): VectorStoreView {
+  const stats = usage.get(row.id) ?? { counts: emptyCounts(), usageBytes: 0, storageBytes: 0 };
   return {
     id: row.id,
     name: row.name,
@@ -65,6 +73,10 @@ function toView(row: StoreWithNames, usage: Awaited<ReturnType<typeof storeUsage
     status: storeStatus(row, stats.counts),
     fileCounts: stats.counts,
     usageBytes: stats.usageBytes,
+    storageBytes: stats.storageBytes,
+    storageLimitMb: row.storageLimitMb,
+    storageLimitBytes: mbToBytes(storeLimitMb(row, settings)),
+    activeSources: active.get(row.id) ?? 0,
     expiresAfterDays: row.expiresAfterDays,
     expiresAt: row.expiresAt?.toISOString() ?? null,
     lastActiveAt: row.lastActiveAt.toISOString(),
@@ -73,11 +85,31 @@ function toView(row: StoreWithNames, usage: Awaited<ReturnType<typeof storeUsage
 }
 
 async function views(rows: StoreWithNames[]): Promise<VectorStoreView[]> {
-  const usage = await storeUsage(rows.map((row) => row.id));
-  return rows.map((row) => toView(row, usage));
+  const ids = rows.map((row) => row.id);
+  const [usage, settings, active] = await Promise.all([storeUsage(ids), knowledgeSettings(), activeSources(ids)]);
+  return rows.map((row) => toView(row, usage, settings, active));
 }
 
-async function viewOf(id: string): Promise<VectorStoreView> {
+async function activeSources(ids: string[]): Promise<Map<string, number>> {
+  if (!ids.length) return new Map();
+  const rows = await prisma.knowledgeSource.groupBy({
+    by: ["storeId"],
+    where: { storeId: { in: ids }, status: { in: ["queued", "running"] } },
+    _count: { _all: true },
+  });
+  return new Map(rows.map((row) => [row.storeId, row._count._all]));
+}
+
+export async function storeViews(session: AuthenticatedSession, ids: string[]): Promise<VectorStoreView[]> {
+  if (!ids.length) return [];
+  const rows = await prisma.vectorStore.findMany({
+    where: { AND: [visibleStores(session), { id: { in: ids } }] },
+    include: storeInclude,
+  });
+  return views(rows);
+}
+
+export async function viewOf(id: string): Promise<VectorStoreView> {
   const row = await prisma.vectorStore.findUniqueOrThrow({ where: { id }, include: storeInclude });
   return (await views([row]))[0]!;
 }
@@ -153,6 +185,7 @@ export async function createConsoleStore(
     chunk,
     metadata: {},
     expiresAfterDays: input.expiresAfterDays,
+    storageLimitMb: input.storageLimitMb,
   });
   await writeAudit({
     actor: session.user.id,
@@ -179,13 +212,20 @@ export async function updateConsoleStore(
     rerankModel: input.rerankModel,
     ocrModel: input.ocrModel,
     expiresAfterDays: input.expiresAfterDays,
+    storageLimitMb: input.storageLimitMb,
   });
   await writeAudit({
     actor: session.user.id,
     action: "vector_store.update",
     objectType: "vector_store",
     objectId: row.id,
-    before: { name: row.name, rerankModel: row.rerankModel, ocrModel: row.ocrModel, expiresAfterDays: row.expiresAfterDays },
+    before: {
+      name: row.name,
+      rerankModel: row.rerankModel,
+      ocrModel: row.ocrModel,
+      expiresAfterDays: row.expiresAfterDays,
+      storageLimitMb: row.storageLimitMb,
+    },
     after: input,
   });
   return viewOf(row.id);
@@ -209,61 +249,32 @@ export async function deleteConsoleStore(session: AuthenticatedSession, id: stri
   return row.id;
 }
 
-export async function consoleStoreFiles(session: AuthenticatedSession, id: string): Promise<VectorFileView[]> {
-  const row = await visibleStore(session, id);
-  const files = await prisma.vectorStoreFile.findMany({
-    where: { storeId: row.id },
-    orderBy: { createdAt: "desc" },
-    take: 1000,
-  });
-  return files.map((file) => ({
-    fileId: file.fileId,
-    filename: file.filename,
-    status: file.status as VectorFileStatus,
-    error: fileError(file.lastError),
-    usageBytes: file.usageBytes,
-    chunkCount: file.chunkCount,
-    attributes: attributesOf(file.attributes),
-    createdAt: file.createdAt.toISOString(),
-  }));
-}
-
 export async function uploadConsoleFile(
   session: AuthenticatedSession,
   storeId: string,
-  upload: { filename: string; contentType: string; payload: Uint8Array },
-): Promise<{ store: VectorStoreView; files: VectorFileView[] }> {
+  upload: { filename: string; contentType: string; payload: Uint8Array; folderId?: string | null },
+): Promise<{ store: VectorStoreView; document: KnowledgeDocumentView }> {
   const row = await visibleStore(session, storeId);
-  const stored = await putObject({
-    kind: "file",
-    owner: consoleFileOwner(row.id),
-    filename: upload.filename,
-    purpose: "assistants",
+  const folderId = await placedFolder(row.id, upload.folderId ?? null);
+  const filename = upload.filename.slice(0, MAX_FILENAME);
+  const file = await addManualDocument({
+    store: row,
+    origin: "file",
+    filename,
+    title: filename,
     contentType: upload.contentType,
     payload: upload.payload,
+    folderId,
+    createdBy: session.user.id,
   });
-  await attachFiles({
-    store: row,
-    fileOwner: consoleFileOwner(row.id),
-    snapshot: { kind: "user", userId: session.user.id, orgId: row.orgId ?? "", actor: session.user.id },
-    files: [
-      {
-        fileId: stored.id,
-        chunk: chunkSettings(null, { maxTokens: row.chunkMaxTokens, overlapTokens: row.chunkOverlapTokens }),
-        attributes: {},
-      },
-    ],
-    batchId: "",
-  });
-  kickIngest();
   await writeAudit({
     actor: session.user.id,
     action: "vector_store.file_add",
     objectType: "vector_store",
     objectId: row.id,
-    after: { fileId: stored.id, filename: stored.filename, bytes: stored.bytes },
+    after: { fileId: file.fileId, filename, bytes: upload.payload.byteLength, folderId },
   });
-  return { store: await viewOf(row.id), files: await consoleStoreFiles(session, row.id) };
+  return { store: await viewOf(row.id), document: await documentView(row.id, file.fileId) };
 }
 
 export async function removeConsoleFile(

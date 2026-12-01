@@ -834,6 +834,7 @@ model VectorStoreFile {
   chunkMaxTokens     Int
   chunkOverlapTokens Int
   usageBytes         Int          @default(0)
+  bytes              Int          @default(0)
   chunkCount         Int          @default(0)
   lastError          Json?
   ingestBy           Json         @default("{}")
