@@ -1,18 +1,13 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import prisma from "@/lib/db/prisma";
+import db, { type Queryable, type Tx } from "@/lib/db/prisma";
 import { money } from "@/lib/utils/money";
-import type { Prisma } from "@/generated/prisma/client";
 import type { BudgetCeiling, HoldOutcome } from "@/types/billing";
 import type { BudgetKind } from "@/types/structure";
 
 export const HOLD_TTL_MS = 15 * 60_000;
-const HOLD_TRANSACTION = { maxWait: 5_000, timeout: 10_000 } as const;
+const HOLD_TRANSACTION = { timeout: 10_000 } as const;
 const LOCK_ORDER: readonly BudgetKind[] = ["key", "user", "member", "team", "org", "project"];
-const LOCK = { spend: { increment: 0 } } as const;
-const SPEND = { spend: true } as const;
-
-type Tx = Prisma.TransactionClient;
 
 function holderKey(kind: string, id: string): string {
   return `${kind}:${id}`;
@@ -22,30 +17,26 @@ function lockOrder(ceiling: BudgetCeiling): number {
   return LOCK_ORDER.indexOf(ceiling.kind);
 }
 
-async function lockedSpend(tx: Tx, kind: BudgetKind, id: string): Promise<number | null> {
-  const query = { where: { id }, data: LOCK, select: SPEND };
-  let rows: { spend: Prisma.Decimal }[];
+function lockedHolder(tx: Tx, kind: BudgetKind, id: string): Promise<{ spend: string } | null> {
   switch (kind) {
     case "key":
-      rows = await tx.virtualKey.updateManyAndReturn(query);
-      break;
+      return tx.orm.public.VirtualKey.select("spend").where({ id }).forNoKeyUpdate().first();
     case "user":
-      rows = await tx.user.updateManyAndReturn(query);
-      break;
+      return tx.orm.public.User.select("spend").where({ id }).forNoKeyUpdate().first();
     case "member":
-      rows = await tx.member.updateManyAndReturn(query);
-      break;
+      return tx.orm.public.Member.select("spend").where({ id }).forNoKeyUpdate().first();
     case "team":
-      rows = await tx.team.updateManyAndReturn(query);
-      break;
+      return tx.orm.public.Team.select("spend").where({ id }).forNoKeyUpdate().first();
     case "org":
-      rows = await tx.organization.updateManyAndReturn(query);
-      break;
+      return tx.orm.public.Organization.select("spend").where({ id }).forNoKeyUpdate().first();
     case "project":
-      rows = await tx.project.updateManyAndReturn(query);
-      break;
+      return tx.orm.public.Project.select("spend").where({ id }).forNoKeyUpdate().first();
   }
-  return rows[0] ? money(rows[0].spend) : null;
+}
+
+async function lockedSpend(tx: Tx, kind: BudgetKind, id: string): Promise<number | null> {
+  const row = await lockedHolder(tx, kind, id);
+  return row ? money(row.spend) : null;
 }
 
 export async function reserveBudget(
@@ -53,8 +44,8 @@ export async function reserveBudget(
   now = new Date(),
 ): Promise<HoldOutcome> {
   const ordered = [...input.ceilings].sort((a, b) => lockOrder(a) - lockOrder(b));
-  return prisma.$transaction(async (tx) => {
-    if (input.release.length) await tx.budgetHold.deleteMany({ where: { holdId: { in: input.release } } });
+  return db.transaction(async (tx): Promise<HoldOutcome> => {
+    if (input.release.length) await settleHolds(tx, input.release);
     const spends = new Map<string, number>();
     for (const ceiling of ordered) {
       const spend = await lockedSpend(tx, ceiling.kind, ceiling.id);
@@ -62,15 +53,15 @@ export async function reserveBudget(
     }
     const live = ordered.filter((ceiling) => spends.has(holderKey(ceiling.kind, ceiling.id)));
     if (!live.length) return { granted: true, holdId: "", amount: input.wanted };
-    const held = await tx.budgetHold.groupBy({
-      by: ["entityType", "entityId"],
-      where: {
-        expiresAt: { gt: now },
-        OR: live.map((ceiling) => ({ entityType: ceiling.kind, entityId: ceiling.id })),
-      },
-      _sum: { amount: true },
-    });
-    const heldBy = new Map(held.map((row) => [holderKey(row.entityType, row.entityId), money(row._sum.amount)]));
+    const held = await tx.orm.public.BudgetHold.where((hold, { fns }) =>
+      fns.and(
+        hold.expiresAt.gt(now),
+        fns.or(...live.map((ceiling) => fns.and(hold.entityType.eq(ceiling.kind), hold.entityId.eq(ceiling.id)))),
+      ),
+    )
+      .groupBy("entityType", "entityId")
+      .aggregate((aggregate) => ({ amount: aggregate.sum("amount") }));
+    const heldBy = new Map(held.map((row) => [holderKey(row.entityType, row.entityId), money(row.amount)]));
     let available = Number.POSITIVE_INFINITY;
     let binding: BudgetKind | null = null;
     for (const ceiling of live) {
@@ -87,22 +78,21 @@ export async function reserveBudget(
     }
     const holdId = randomUUID();
     const expiresAt = new Date(now.getTime() + HOLD_TTL_MS);
-    await tx.budgetHold.createMany({
-      data: live.map((ceiling) => ({ holdId, entityType: ceiling.kind, entityId: ceiling.id, amount, expiresAt })),
-    });
+    await tx.orm.public.BudgetHold.createAndCount(
+      live.map((ceiling) => ({ holdId, entityType: ceiling.kind, entityId: ceiling.id, amount: String(amount), expiresAt })),
+    );
     return { granted: true, holdId, amount };
   }, HOLD_TRANSACTION);
 }
 
-export function settleHolds(holdIds: string[]): Prisma.PrismaPromise<Prisma.BatchPayload> {
-  return prisma.budgetHold.deleteMany({ where: { holdId: { in: holdIds } } });
+export async function settleHolds(q: Queryable, holdIds: string[]): Promise<number> {
+  return q.orm.public.BudgetHold.where((hold) => hold.holdId.in(holdIds)).deleteAndCount();
 }
 
 export async function releaseHolds(holdIds: string[]): Promise<void> {
-  if (holdIds.length) await settleHolds(holdIds);
+  if (holdIds.length) await settleHolds(db, holdIds);
 }
 
 export async function sweepExpiredHolds(now: Date): Promise<number> {
-  const { count } = await prisma.budgetHold.deleteMany({ where: { expiresAt: { lt: now } } });
-  return count;
+  return db.orm.public.BudgetHold.where((hold) => hold.expiresAt.lt(now)).deleteAndCount();
 }

@@ -1,5 +1,6 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
+import { asStringArray } from "@/lib/gateway/core";
 import { bodyLabels, mergeLabels, pickLabels } from "@/lib/gateway/billing/request-labels";
 import { defaultEntityIds, redactPii } from "@/lib/gateway/safety/pii";
 import { requestEnterprise, resolvePii } from "@/lib/settings/enterprise";
@@ -14,8 +15,8 @@ const COMPANY_LABEL_KEYS_CAPACITY = 10_000;
 const companyKeys = new SizedLru<{ at: number; keys: Promise<readonly string[]> }>(COMPANY_LABEL_KEYS_CAPACITY);
 
 async function loadCompanyLabelKeys(orgId: string): Promise<readonly string[]> {
-  const row = await prisma.organization.findUnique({ where: { id: orgId }, select: { labelKeys: true } });
-  return row?.labelKeys ?? [];
+  const row = await db.orm.public.Organization.select("labelKeys").where({ id: orgId }).first();
+  return asStringArray(row?.labelKeys);
 }
 
 export function companyLabelKeys(orgId: string, now = Date.now()): Promise<readonly string[]> {
