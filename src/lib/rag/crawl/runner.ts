@@ -153,7 +153,8 @@ class CrawlRun {
   }
 
   private follows(item: QueueItem): (url: string) => boolean {
-    return (url) => crawlableLink(url) && (this.config.mode === "single" || item.depth === 0 || this.inScope(url));
+    const free = this.config.mode === "single" || (item.depth === 0 && item.url === this.config.url);
+    return (url) => crawlableLink(url) && (free || this.inScope(url));
   }
 
   async visit(item: QueueItem): Promise<void> {

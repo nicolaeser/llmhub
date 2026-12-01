@@ -495,3 +495,18 @@ test("a request that times out is retried instead of stopping the run", async ()
   assert.equal(docs.size, 1);
   assert.equal(calls, 2);
 });
+
+test("pages listed in a sitemap that redirect to another site are skipped", async () => {
+  const web = fakeWeb({
+    "https://example.com/robots.txt": { status: 404 },
+    "https://example.com/sitemap.xml": { headers: { "content-type": "application/xml" }, body: "<urlset><url><loc>https://example.com/moved</loc></url><url><loc>https://example.com/kept</loc></url></urlset>" },
+    "https://example.com/moved": { status: 301, headers: { location: "https://elsewhere.example.org/page" } },
+    "https://example.com/kept": page("Kept", "<p>Kept</p>"),
+    "https://elsewhere.example.org/page": page("Elsewhere", "<p>Other site</p>"),
+  });
+  const { ctx, docs } = fakeContext({ config: { mode: "sitemap", url: "https://example.com/sitemap.xml" } });
+  const result = await runCrawl(ctx, web.deps);
+  assert.deepEqual([...docs.keys()], ["https://example.com/kept"]);
+  assert.equal(result.stats.skipped, 1);
+  assert.equal(web.fetched("https://elsewhere.example.org/page"), 0);
+});
