@@ -156,7 +156,7 @@ async function startMock() {
 }
 
 async function migrate(databaseUrl) {
-  await run("npx", ["prisma", "migrate", "deploy"], { cwd: root, env: { ...baseEnv(), DATABASE_URL: databaseUrl }, maxBuffer: 16 * 1024 * 1024 });
+  await run(process.execPath, ["node_modules/@prisma/prisma7/build/prisma7.js", "migrate", "deploy", "--config", "prisma7.config.ts"], { cwd: root, env: { ...baseEnv(), DATABASE_URL: databaseUrl }, maxBuffer: 16 * 1024 * 1024 });
 }
 
 async function seed(databaseUrl, mockUrl) {
