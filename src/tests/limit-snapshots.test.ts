@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test, { afterEach, beforeEach } from "node:test";
+import { recordedDb, type DbCall } from "./support/recorded-db";
+import { matchesWhere } from "./support/db-match";
 import { limitSnapshotModel, seedSnapshot, snapshotRows } from "./support/limit-snapshot-fake";
 import type { GlobalWithWorkerBoot } from "@/types/jobs";
 import type { LimitPollAccount, StoredLimitSnapshot, SubscriptionLimits } from "@/types/providers";
@@ -25,36 +27,47 @@ const deploymentsByProvider = new Map<string, string[]>();
 
 const auditRows: { action: string; objectId: string; beforeJson: string; afterJson: string }[] = [];
 
-(globalThis as { prisma?: unknown }).prisma = {
-  providerLimitSnapshot: limitSnapshotModel((id) => providers.get(id) ?? null),
-  gatewayAuditLog: {
-    create: async ({ data }: { data: { action: string; objectId: string; beforeJson: string; afterJson: string } }) => {
+function providerRow(id: string) {
+  const row = providers.get(id);
+  return row ? { id, ...row, login: logins.get(id) ?? null, connect: null } : null;
+}
+
+function keyOf(call: DbCall): string {
+  return String((call.where[0] as { key?: string }).key);
+}
+
+recordedDb.base = {
+  ProviderLimitSnapshot: limitSnapshotModel(providerRow),
+  GatewayAuditLog: {
+    create: (call: DbCall) => {
+      const data = call.data as { action: string; objectId: string; beforeJson: string; afterJson: string };
       auditRows.push(data);
       return data;
     },
   },
-  deployment: {
-    findMany: async ({ where }: { where: { providerId: string } }) =>
-      (deploymentsByProvider.get(where.providerId) ?? []).map((id) => ({ id })),
+  Deployment: {
+    all: (call: DbCall) =>
+      (deploymentsByProvider.get(String((call.where[0] as { providerId: string }).providerId)) ?? []).map((id) => ({ id })),
   },
-  providerLogin: {
-    findUnique: async ({ where }: { where: { providerId: string } }) => {
-      const row = logins.get(where.providerId);
+  ProviderLogin: {
+    first: (call: DbCall) => {
+      const row = [...logins.values()].find((item) => matchesWhere(item, call.where));
       return row ? { ...row } : null;
     },
-    updateMany: async ({ where, data }: { where: { providerId: string; plan?: { not: string } }; data: { plan?: string } }) => {
-      const row = logins.get(where.providerId);
-      if (!row || where.plan === undefined || data.plan === undefined || row.plan === data.plan) return { count: 0 };
-      row.plan = data.plan;
-      return { count: 1 };
+    updateAndCount: (call: DbCall) => {
+      const data = call.data as { plan?: string };
+      const rows = [...logins.values()].filter((item) => matchesWhere(item, call.where));
+      if (data.plan === undefined) return 0;
+      for (const row of rows) row.plan = data.plan;
+      return rows.length;
     },
   },
-  providerConnection: {
-    findUnique: async ({ where }: { where: { id: string } }) => {
-      const row = providers.get(where.id);
-      return row ? { id: where.id, ...row } : null;
+  ProviderConnection: {
+    first: (call: DbCall) => {
+      const id = String((call.where[0] as { id: string }).id);
+      return providerRow(id);
     },
-    findMany: async () =>
+    all: () =>
       [...providers.entries()].map(([id, row]) => ({
         id,
         kind: row.kind,
@@ -64,23 +77,25 @@ const auditRows: { action: string; objectId: string; beforeJson: string; afterJs
         limitSnapshot: snapshotRows.get(id) ?? null,
       })),
   },
-  setting: {
-    findUnique: async ({ where }: { where: { key: string } }) => {
-      const value = settings.get(where.key);
-      return value === undefined ? null : { key: where.key, value };
+  Setting: {
+    first: (call: DbCall) => {
+      const key = keyOf(call);
+      const value = settings.get(key);
+      return value === undefined ? null : { key, value };
     },
-    findMany: async ({ where }: { where: { key: { in: string[] } } }) =>
-      where.key.in.flatMap((key) => (settings.has(key) ? [{ key, value: settings.get(key)! }] : [])),
-    createMany: async ({ data }: { data: { key: string; value: string }[]; skipDuplicates: true }) => {
-      const fresh = data.filter((row) => !settings.has(row.key));
+    all: (call: DbCall) => {
+      const keys = (call.where[0] as { args: [string[]] }).args[0];
+      return keys.flatMap((key) => (settings.has(key) ? [{ key, value: settings.get(key)! }] : []));
+    },
+    createAndCount: (call: DbCall) => {
+      const fresh = (call.args[0] as { key: string; value: string }[]).filter((row) => !settings.has(row.key));
       for (const row of fresh) settings.set(row.key, row.value);
-      return { count: fresh.length };
+      return fresh.length;
     },
-    deleteMany: async ({ where }: { where: { key: string; value?: string } }) => {
-      const value = settings.get(where.key);
-      const matches = value !== undefined && (typeof where.value !== "string" || where.value === value);
-      if (matches) settings.delete(where.key);
-      return { count: matches ? 1 : 0 };
+    deleteAndCount: (call: DbCall) => {
+      const rows = [...settings.entries()].map(([key, value]) => ({ key, value })).filter((row) => matchesWhere(row, call.where));
+      for (const row of rows) settings.delete(row.key);
+      return rows.length;
     },
   },
 };
@@ -1196,13 +1211,12 @@ test("a read whose result cannot be stored gives its claim back at once", async 
   const { refreshLimits } = await import("@/lib/gateway/upstreams/limit-store");
   const target = await account();
   respond(() => usage(33));
-  const model = (globalThis as unknown as { prisma: { providerLimitSnapshot: ReturnType<typeof limitSnapshotModel> } })
-    .prisma.providerLimitSnapshot;
-  const updateMany = model.updateMany;
+  const model = recordedDb.base.ProviderLimitSnapshot!;
+  const increment = model.increment!;
   let failing = true;
-  model.updateMany = async (args) => {
-    if (failing && "checkedAt" in args.data) throw new Error("write failed");
-    return updateMany(args);
+  model.increment = (call) => {
+    if (failing && "checkedAt" in ((call.args[2] as object | undefined) ?? {})) throw new Error("write failed");
+    return increment(call);
   };
   try {
     const now = Date.now();
@@ -1215,7 +1229,7 @@ test("a read whose result cannot be stored gives its claim back at once", async 
     assert.equal(retried.snapshot?.limits?.windows[0]?.usedPercent, 33);
     assert.equal(upstreamCalls.length, 2);
   } finally {
-    model.updateMany = updateMany;
+    model.increment = increment;
   }
 });
 

@@ -1,5 +1,5 @@
 import { gatewayRequest, resetGateway } from "./support/gateway-harness";
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb, type DbCall } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import test, { beforeEach } from "node:test";
 import { sealTokens } from "@/lib/gateway/upstreams/credentials";
@@ -106,12 +106,12 @@ function setup(...entries: Account[]) {
   for (const entry of entries) accounts.set(entry.id, entry);
   sent.length = 0;
   streams.clear();
-  recordedPrisma.handlers = {
-    modelGroup: { findUnique: ({ where }: { where: { alias: string } }) => (where.alias === alias ? groupRow() : null) },
-    providerLogin: { findUnique: ({ where }: { where: { providerId: string } }) => loginRow(where.providerId) },
-    deployment: {
-      findMany: ({ where }: { where: { providerId: string } }) =>
-        accounts.has(where.providerId) ? [{ id: routeId(where.providerId) }] : [],
+  const field = (call: DbCall, name: string) => String((call.where[0] as Record<string, unknown>)[name]);
+  recordedDb.handlers = {
+    ModelGroup: { first: (call) => (field(call, "alias") === alias ? groupRow() : null) },
+    ProviderLogin: { first: (call) => loginRow(field(call, "providerId")) },
+    Deployment: {
+      all: (call) => (accounts.has(field(call, "providerId")) ? [{ id: routeId(field(call, "providerId")) }] : []),
     },
   };
 }
@@ -209,12 +209,12 @@ test("a session leaves an account at its usage limit and new sessions return onc
   await reactivateAccount("acct-a");
   assert.equal((await route(claudeCode("limited-run", 3))).result, "acct-b");
   assert.equal((await route(claudeCode("another-run"))).result, "acct-a");
-  const backoff = recordedPrisma.called("providerLogin", "updateMany");
+  const backoff = recordedDb.called("ProviderLogin", "updateAndCount");
   assert.equal(backoff.length, 1);
-  const { where, data } = backoff[0]!.args as { where: { providerId: string; status: string }; data: Record<string, unknown> };
+  const where = backoff[0]!.where[0] as { providerId: string; status: string };
   assert.equal(where.providerId, "acct-a");
   assert.equal(where.status, "active");
-  assert.deepEqual(data, { retryAt: null, failures: 0 });
+  assert.deepEqual(backoff[0]!.data, { retryAt: null, failures: 0 });
 });
 
 test("a session whose account is gone stays on the same kind of account when the model also routes elsewhere", async () => {

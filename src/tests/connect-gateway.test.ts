@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test, { beforeEach } from "node:test";
 import { API_KEY, chatReply, gateway, groupRow, resetGateway, UPSTREAM, virtualKeyRow } from "./support/gateway-harness";
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb, type DbCall } from "./support/recorded-db";
+import { matchesWhere } from "./support/db-match";
 import { digest, seal } from "@/lib/crypto";
 import { sealTokens } from "@/lib/gateway/upstreams/credentials";
 import type { JsonMap } from "@/types/gateway";
@@ -182,54 +183,60 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   throw new Error(`unexpected upstream call to ${url}`);
 }) as typeof fetch;
 
+function shorthand(call: DbCall): Record<string, unknown> {
+  return Object.assign({}, ...call.where.filter((where) => !("op" in (where as object)) && !("fn" in (where as object))));
+}
+
+function hostProvider() {
+  return {
+    id: HOST_ACCOUNT,
+    name: "Claude Max",
+    kind: "claude",
+    enabled: true,
+    discovered: [
+      { id: UPSTREAM_MODEL, name: "Claude Sonnet 5.5", ownedBy: "anthropic", contextLength: 1_000_000 },
+      { id: "claude-unrouted", name: "Not routed here", ownedBy: "anthropic", contextLength: 200_000 },
+    ],
+    login: { account: "nico@example.test", plan: "max", status: "active" },
+    limitSnapshot: snapshots.length ? snapshots[0] : null,
+  };
+}
+
 function install(): void {
-  recordedPrisma.handlers = {
-    virtualKey: {
-      findUnique: (({ where }: { where: { id: string } }) =>
-        where.id === SHARE_KEY
+  recordedDb.handlers = {
+    VirtualKey: {
+      first: (call) =>
+        shorthand(call).id === SHARE_KEY
           ? virtualKeyRow({ id: SHARE_KEY, prefix: "lhc-test", keyAlias: "LLM Hub Connect: Robin", userId: shareKeyOwner, accountIds: [] })
-          : null) as never,
+          : null,
     },
-    connectShare: {
-      findUnique: (({ where }: { where: { secretHash?: string; tokenHash?: string } }) =>
-        where.secretHash === digest(TOKEN) || where.tokenHash === digest(INVITE) ? share : null) as never,
-      updateMany: (() => ({ count: 1 })) as never,
+    ConnectShare: {
+      first: (call) => {
+        const where = shorthand(call);
+        return where.secretHash === digest(TOKEN) || where.tokenHash === digest(INVITE) ? share : null;
+      },
+      updateAndCount: () => 1,
     },
-    connectLink: { findUnique: (() => ({ token: seal(TOKEN), status: "active" })) as never },
-    deployment: {
-      findMany: (({ where }: { where?: { providerId?: string | { in?: string[] }; model?: string } } = {}) => {
-        const wanted = where?.providerId;
-        if (wanted === HOST_ACCOUNT && where?.model === UPSTREAM_MODEL) return hostAliases;
-        if (wanted && typeof wanted === "object" && wanted.in?.includes(HOST_ACCOUNT)) {
-          return [{ providerId: HOST_ACCOUNT, model: UPSTREAM_MODEL, groupAlias: HOST_ALIAS }];
-        }
-        return [];
-      }) as never,
+    ConnectLink: { first: () => ({ token: seal(TOKEN), status: "active" }) },
+    Deployment: {
+      all: (call) => {
+        const where = shorthand(call);
+        if (where.providerId === HOST_ACCOUNT && where.model === UPSTREAM_MODEL) return hostAliases;
+        const served = { providerId: HOST_ACCOUNT, model: UPSTREAM_MODEL, groupAlias: HOST_ALIAS, group: { enabled: true } };
+        return "providerId" in where || !matchesWhere(served, call.where)
+          ? []
+          : [{ providerId: HOST_ACCOUNT, model: UPSTREAM_MODEL, groupAlias: HOST_ALIAS }];
+      },
     },
-    providerConnection: {
-      findMany: (({ where }: { where?: { id?: { in?: string[] } } } = {}) =>
-        where?.id?.in?.includes(HOST_ACCOUNT)
-          ? [
-              {
-                id: HOST_ACCOUNT,
-                name: "Claude Max",
-                kind: "claude",
-                enabled: true,
-                discovered: [
-                  { id: UPSTREAM_MODEL, name: "Claude Sonnet 5.5", ownedBy: "anthropic", contextLength: 1_000_000 },
-                  { id: "claude-unrouted", name: "Not routed here", ownedBy: "anthropic", contextLength: 200_000 },
-                ],
-                login: { account: "nico@example.test", plan: "max", status: "active" },
-                limitSnapshot: snapshots.length ? snapshots[0] : null,
-              },
-            ]
-          : []) as never,
+    ProviderConnection: {
+      all: (call) => (matchesWhere(hostProvider(), call.where) ? [hostProvider()] : []),
     },
-    providerLogin: {
-      findUnique: (({ where }: { where: { providerId: string } }) =>
-        where.providerId === HOST_ACCOUNT || where.providerId === OTHER_ACCOUNT
+    ProviderLogin: {
+      first: (call) => {
+        const providerId = shorthand(call).providerId;
+        return providerId === HOST_ACCOUNT || providerId === OTHER_ACCOUNT
           ? {
-              providerId: where.providerId,
+              providerId,
               account: "nico@example.test",
               plan: "max",
               tokens: sealTokens({ access: HOST_OAUTH, refresh: "refresh", accountId: "", residency: "" }),
@@ -240,13 +247,14 @@ function install(): void {
               retryAt: null,
               failures: 0,
             }
-          : null) as never,
+          : null;
+      },
     },
-    accountRouting: { findMany: (() => routing) as never },
-    connectAccount: {
-      findMany: (() => [{ providerId: GUEST_ACCOUNT, linkId: "link-1", remoteId: HOST_ACCOUNT, status: mirroredStatus }]) as never,
+    AccountRouting: { all: () => routing },
+    ConnectAccount: {
+      all: () => [{ providerId: GUEST_ACCOUNT, linkId: "link-1", remoteId: HOST_ACCOUNT, status: mirroredStatus }],
     },
-    providerLimitSnapshot: { findMany: (() => snapshots) as never },
+    ProviderLimitSnapshot: { all: () => snapshots },
   };
 }
 
@@ -276,9 +284,9 @@ function messages(model: string): JsonMap {
 }
 
 function logged(): { keyId: string; providerId: string; status: number; promptTokens: number; completionTokens: number }[] {
-  return recordedPrisma
-    .called("requestLog", "create")
-    .map((call) => (call.args as { data: { keyId: string; providerId: string; status: number; promptTokens: number; completionTokens: number } }).data);
+  return recordedDb
+    .called("RequestLog", "create")
+    .map((call) => call.data as { keyId: string; providerId: string; status: number; promptTokens: number; completionTokens: number });
 }
 
 async function waitForLogs(count: number): Promise<void> {
@@ -404,7 +412,7 @@ test("connect tokens do not work on the API key surfaces", async () => {
     guestRequest("/api/v1/chat/completions", { model: HOST_ALIAS, messages: [{ role: "user", content: "hi" }] }, { authorization: `Bearer ${TOKEN}` }),
   );
   assert.deepEqual([first.status, second.status], [401, 401]);
-  assert.deepEqual(recordedPrisma.called("virtualKey", "findFirst"), []);
+  assert.deepEqual(recordedDb.called("VirtualKey"), []);
   assert.deepEqual(calls, []);
 });
 
@@ -483,8 +491,8 @@ test("the state names shared accounts with a masked sign-in, their routed models
   assert.equal(account?.limits?.extraUsage, null);
   assert.equal(body.includes(HOST_OAUTH), false);
   assert.equal(body.includes("nico@"), false);
-  const seen = recordedPrisma.called("connectShare", "updateMany")[0]?.args as { data: { peerName: string; peerVersion: string } };
-  assert.deepEqual([seen.data.peerName, seen.data.peerVersion], ["hub.robin.test", "0.1.0"]);
+  const seen = recordedDb.called("ConnectShare", "updateAndCount")[0]?.data as { peerName: string; peerVersion: string };
+  assert.deepEqual([seen.peerName, seen.peerVersion], ["hub.robin.test", "0.1.0"]);
 });
 
 function claimRequest(invite: string, headers: Record<string, string> = {}): Request {
@@ -494,8 +502,12 @@ function claimRequest(invite: string, headers: Record<string, string> = {}): Req
   });
 }
 
-function shareUpdates(): { where: Record<string, unknown>; data: Record<string, unknown> }[] {
-  return recordedPrisma.called("connectShare", "updateMany").map((call) => call.args as { where: Record<string, unknown>; data: Record<string, unknown> });
+function shareUpdates(): { where: unknown[]; data: Record<string, unknown> }[] {
+  return recordedDb.called("ConnectShare", "updateAndCount").map((call) => ({ where: call.where, data: call.data as Record<string, unknown> }));
+}
+
+function updatesOnly(where: unknown[] | undefined, row: Record<string, unknown>, others: Record<string, unknown>[]): boolean {
+  return Boolean(where) && matchesWhere(row, where!) && others.every((other) => !matchesWhere({ ...row, ...other }, where!));
 }
 
 test("an unused invite is exchanged for a secret of its own, which works where the invite does not", async () => {
@@ -509,11 +521,17 @@ test("an unused invite is exchanged for a secret of its own, which works where t
   assert.match(claimed.secret, /^lhc_[A-Za-z0-9_-]{43}$/);
   assert.notEqual(claimed.secret, INVITE);
   const [exchange] = shareUpdates();
-  assert.deepEqual(exchange?.where, { id: "share-1", tokenHash: digest(INVITE), confirmedAt: null });
+  assert.ok(
+    updatesOnly(exchange?.where, { id: "share-1", tokenHash: digest(INVITE), confirmedAt: null }, [
+      { id: "share-2" },
+      { tokenHash: digest("other") },
+      { confirmedAt: new Date() },
+    ]),
+  );
   assert.equal(exchange?.data.secretHash, digest(claimed.secret));
   assert.deepEqual([exchange?.data.peerName, exchange?.data.peerVersion], ["hub.robin.test", "0.1.0"]);
-  const audit = recordedPrisma.called("gatewayAuditLog", "create")[0]?.args as { data: { action: string } } | undefined;
-  assert.equal(audit?.data.action, "connect_share.claim");
+  const audit = recordedDb.called("GatewayAuditLog", "create")[0]?.data as { action: string } | undefined;
+  assert.equal(audit?.action, "connect_share.claim");
 
   const { GET } = await import("@/app/api/connect/v1/state/route");
   assert.equal((await GET(connectRequest("/api/connect/v1/state", null, { authorization: `Bearer ${INVITE}` }))).status, 401);
@@ -524,10 +542,16 @@ test("the first request with the secret confirms the claim, and later claims of 
   const { GET } = await import("@/app/api/connect/v1/state/route");
   assert.equal((await GET(connectRequest("/api/connect/v1/state", null))).status, 200);
   const confirm = shareUpdates().find((update) => "confirmedAt" in update.data);
-  assert.deepEqual(confirm?.where, { id: "share-1", secretHash: digest(TOKEN), confirmedAt: null });
+  assert.ok(
+    updatesOnly(confirm?.where, { id: "share-1", secretHash: digest(TOKEN), confirmedAt: null }, [
+      { id: "share-2" },
+      { secretHash: digest("other") },
+      { confirmedAt: new Date() },
+    ]),
+  );
   assert.ok(confirm?.data.confirmedAt instanceof Date);
 
-  recordedPrisma.calls.length = 0;
+  recordedDb.calls.length = 0;
   share = shareRow();
   const { POST } = await import("@/app/api/connect/v1/claim/route");
   const refused = await POST(claimRequest(INVITE, { "x-llmhub-connect-hub": "hub.mallory.test" }));
@@ -536,8 +560,8 @@ test("the first request with the secret confirms the claim, and later claims of 
   const [note] = shareUpdates();
   assert.equal(note?.data.refusedPeer, "hub.mallory.test");
   assert.equal(shareUpdates().some((update) => "secretHash" in update.data), false);
-  const audit = recordedPrisma.called("gatewayAuditLog", "create")[0]?.args as { data: { action: string } } | undefined;
-  assert.equal(audit?.data.action, "connect_share.claim_refused");
+  const audit = recordedDb.called("GatewayAuditLog", "create")[0]?.data as { action: string } | undefined;
+  assert.equal(audit?.action, "connect_share.claim_refused");
 });
 
 test("a claim needs a known invite", async () => {
@@ -725,7 +749,7 @@ test("an oversized model name is refused without a lookup", async () => {
     connectRequest("/api/connect/v1/chat/completions", { model: "m".repeat(5_000), messages: [{ role: "user", content: "hi" }] }),
   );
   assert.equal(res.status, 404);
-  assert.deepEqual(recordedPrisma.called("deployment", "findMany"), []);
+  assert.deepEqual(recordedDb.called("Deployment"), []);
 });
 
 test("when the sharing hub is unreachable the request moves to an own account and the shared one rests", async () => {
@@ -757,25 +781,25 @@ test("routing reads shared accounts from a short cache, and only for accounts wi
   assert.equal(plain.status, 200);
   const { POST: host } = await import("@/app/api/connect/v1/messages/route");
   assert.equal((await host(connectRequest("/api/connect/v1/messages", messages(UPSTREAM_MODEL)))).status, 200);
-  assert.deepEqual(recordedPrisma.called("connectAccount", "findMany"), []);
+  assert.deepEqual(recordedDb.called("ConnectAccount", "all"), []);
 
   const { POST } = await import("@/app/api/subscription/v1/messages/route");
   for (let turn = 0; turn < 3; turn++) {
     const res = await POST(guestRequest("/api/subscription/v1/messages", messages(GUEST_ALIAS), { "anthropic-version": "2023-06-01" }));
     assert.equal(res.status, 200);
   }
-  assert.equal(recordedPrisma.called("connectAccount", "findMany").length, 1);
+  assert.equal(recordedDb.called("ConnectAccount", "all").length, 1);
 
   const { forgetConnectAccounts } = await import("@/lib/gateway/routing/connect-accounts");
   forgetConnectAccounts();
   await POST(guestRequest("/api/subscription/v1/messages", messages(GUEST_ALIAS), { "anthropic-version": "2023-06-01" }));
-  assert.equal(recordedPrisma.called("connectAccount", "findMany").length, 2);
+  assert.equal(recordedDb.called("ConnectAccount", "all").length, 2);
 });
 
 test("a change that lands while the shared index loads is not hidden by that load", async () => {
   const loads: ((rows: unknown[]) => void)[] = [];
-  recordedPrisma.handlers.connectAccount = {
-    findMany: (() => new Promise((resolve) => loads.push(resolve))) as never,
+  recordedDb.handlers.ConnectAccount = {
+    all: () => new Promise((resolve) => loads.push(resolve)),
   };
   const mirrored = (status: string) => [{ providerId: GUEST_ACCOUNT, linkId: "link-1", remoteId: HOST_ACCOUNT, status }];
   const { POST } = await import("@/app/api/subscription/v1/messages/route");
@@ -808,7 +832,7 @@ test("an account its hub withholds says so instead of asking for a sign-in", asy
 });
 
 test("an account missing from the shared index is never sent to its vendor", async () => {
-  recordedPrisma.handlers.connectAccount = { findMany: (() => []) as never };
+  recordedDb.handlers.ConnectAccount = { all: () => [] };
   const { POST } = await import("@/app/api/subscription/v1/messages/route");
   const res = await POST(guestRequest("/api/subscription/v1/messages", messages(GUEST_ALIAS), { "anthropic-version": "2023-06-01" }));
   assert.equal(res.status, 503);
