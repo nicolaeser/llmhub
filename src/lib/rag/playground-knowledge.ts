@@ -6,7 +6,7 @@ import { companyOf, inCompany } from "@/lib/auth/scope";
 import { GateError } from "@/lib/gateway/errors";
 import { sseData } from "@/lib/gateway/protocols/sse";
 import { chatStreamSink } from "@/lib/mcp/chat-loop";
-import { assertKnowledgeEnabled } from "@/lib/rag/access";
+import { assertKnowledgeEnabled, sessionKnowledgeAccess } from "@/lib/rag/access";
 import { searchableStore } from "@/lib/rag/api";
 import { isFileSearchBound } from "@/lib/rag/file-search-tool";
 import { PLAYGROUND_SOURCES_OBJECT } from "@/lib/rag/playground-sources";
@@ -29,7 +29,7 @@ function unexpired(now: Date) {
 
 export async function loadPlaygroundKnowledge(): Promise<{ knowledgeBases: PlaygroundKnowledgeBase[] }> {
   const session = await requirePermission(PERMISSIONS.PLAYGROUND_USE);
-  if (!seesKnowledge(session)) return { knowledgeBases: [] };
+  if (!seesKnowledge(session) || !(await sessionKnowledgeAccess(session)).enabled) return { knowledgeBases: [] };
   const company = companyOf(session);
   const rows = await prisma.vectorStore.findMany({
     where: { AND: [company ? { orgId: company } : {}, unexpired(new Date())] },
@@ -42,6 +42,9 @@ export async function loadPlaygroundKnowledge(): Promise<{ knowledgeBases: Playg
 
 export async function playgroundSearchStores(session: AuthenticatedSession, ids: readonly string[], now = new Date()): Promise<SearchableStore[]> {
   if (!seesKnowledge(session)) throw new GateError(403, "permission_denied", "knowledge bases need the knowledge read permission");
+  if (!(await sessionKnowledgeAccess(session)).enabled) {
+    throw new GateError(403, "permission_denied", "knowledge bases are not enabled for this account; ask an administrator to enable them");
+  }
   const unique = [...new Set(ids)];
   const rows = await prisma.vectorStore.findMany({ where: { AND: [{ id: { in: unique } }, unexpired(now)] } });
   const visible = rows.filter((row) => inCompany(session, row.orgId));

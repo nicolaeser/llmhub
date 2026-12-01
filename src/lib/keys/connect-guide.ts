@@ -6,6 +6,7 @@ import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
 import { listedIn } from "@/lib/gateway/routing/route-pool";
 import { companyOf, keyScope } from "@/lib/auth/scope";
 import { enabledModelChoices } from "@/lib/models/aliases";
+import { sessionKnowledgeAccess } from "@/lib/rag/access";
 import type { AuthenticatedSession } from "@/types/auth";
 import type { ConnectGuideData, ConnectKnowledgeBase } from "@/types/api-ref";
 
@@ -13,7 +14,7 @@ export const MAX_GUIDE_KNOWLEDGE_BASES = 200;
 
 async function guideKnowledgeBases(session: AuthenticatedSession): Promise<ConnectKnowledgeBase[]> {
   const sees = hasPerm(session.permissions, PERMISSIONS.KNOWLEDGE_READ) || hasPerm(session.permissions, PERMISSIONS.KNOWLEDGE_MANAGE);
-  if (!sees) return [];
+  if (!sees || !(await sessionKnowledgeAccess(session)).enabled) return [];
   const company = companyOf(session);
   return prisma.vectorStore.findMany({
     where: company ? { orgId: company } : {},
