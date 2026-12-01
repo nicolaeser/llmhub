@@ -427,3 +427,30 @@ test("client-supplied locations cannot climb out of their API path with dot segm
   assert.equal(dav.calls[0]!.url, "https://dav.example.com/root/etc/");
   assert.equal(graph.calls.length, 0);
 });
+
+test("signed-in Confluence, GitHub, GitLab, and Notion connections send the OAuth token and Confluence goes through the Atlassian gateway", async () => {
+  const cloudId = "11111111-aaaa-bbbb-cccc-000000000001";
+  const gateway = `https://api.atlassian.com/ex/confluence/${cloudId}/wiki`;
+  const confluence = contextOf("confluence", { flavor: "cloud", cloudId, siteUrl: "https://acme.atlassian.net" }, {}, [
+    (call) => (call.url.includes("cursor=abc") ? json({ results: [{ id: "12", title: "On call", version: { number: 1 } }], _links: { base: "https://acme.atlassian.net/wiki" } }) : null),
+    (call) =>
+      call.url.startsWith(`${gateway}/rest/api/content?`)
+        ? json({ results: [{ id: "11", title: "Runbook", version: { number: 4 } }], _links: { base: "https://acme.atlassian.net/wiki", next: "/rest/api/content?spaceKey=ENG&cursor=abc" } })
+        : null,
+    (call) => (call.url === `${gateway}/rest/api/user/current` ? json({ displayName: "Anna" }) : null),
+  ], { authType: "oauth" });
+  const listing = await listAll(confluenceConnector, confluence.ctx, { spaceKey: "ENG" });
+  assert.deepEqual(listing.items.map((entry) => entry.externalId), ["11", "12"]);
+  assert.ok(confluence.calls.every((call) => call.url.startsWith(gateway) && call.headers.authorization === "Bearer oauth-token"));
+  assert.equal((await confluenceConnector.test(confluence.ctx)).account, "Anna");
+
+  const github = contextOf("git", { flavor: "github" }, {}, [(call) => (call.url === "https://api.github.com/user" ? json({ login: "anna" }) : null)], { authType: "oauth" });
+  await gitConnector.test(github.ctx);
+  assert.equal(github.calls[0]!.headers.authorization, "Bearer oauth-token");
+  const gitlab = contextOf("git", { flavor: "gitlab", baseUrl: "https://git.example.com" }, {}, [(call) => (call.url === "https://git.example.com/api/v4/user" ? json({ username: "anna" }) : null)], { authType: "oauth" });
+  await gitConnector.test(gitlab.ctx);
+  assert.equal(gitlab.calls[0]!.headers.authorization, "Bearer oauth-token");
+  const notion = contextOf("notion", {}, {}, [(call) => (call.url.endsWith("/users/me") ? json({ name: "Docs", bot: { workspace_name: "Acme" } }) : null)], { authType: "oauth" });
+  assert.equal((await notionConnector.test(notion.ctx)).detail, "Acme");
+  assert.equal(notion.calls[0]!.headers.authorization, "Bearer oauth-token");
+});

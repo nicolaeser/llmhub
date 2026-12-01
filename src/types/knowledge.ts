@@ -24,6 +24,20 @@ export type ConnectionProvider =
 
 export type ConnectionAuthType = "static" | "oauth";
 
+export type ConnectionAuthMode = "static" | "oauth" | "app_secret" | "app_certificate" | "service_account";
+
+export type ConnectionSite = { id: string; name: string; url: string };
+
+export type ConnectionGrantView = {
+  scopes: string[];
+  requested: string[];
+  by: string;
+  byName: string;
+  at: string | null;
+  refreshable: boolean;
+  expiresAt: string | null;
+};
+
 export type ConnectionStatus = "unverified" | "connected" | "error" | "needs_auth";
 
 export type KnowledgeFolderRow = Row<"KnowledgeFolder">;
@@ -156,8 +170,11 @@ export type KnowledgeConnectionView = {
   provider: ConnectionProvider;
   name: string;
   authType: ConnectionAuthType;
+  authMode: ConnectionAuthMode;
   config: Record<string, unknown>;
   hasSecret: boolean;
+  grant: ConnectionGrantView | null;
+  sites: ConnectionSite[];
   status: ConnectionStatus;
   lastError: string;
   checkedAt: string | null;
