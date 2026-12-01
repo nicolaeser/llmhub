@@ -149,7 +149,7 @@ export async function writeRequestLog(entry: RequestLogEntry): Promise<void> {
       throw err;
     });
   notifyLive("requests");
-  announceRequestLog({ orgId: dims.orgId, userId: dims.userId, keyId: dims.keyId, sessionId }, trace);
+  if (!entry.principal.connect) announceRequestLog({ orgId: dims.orgId, userId: dims.userId, keyId: dims.keyId, sessionId }, trace);
 
   try {
     if (!enterprise.log_archive) return;

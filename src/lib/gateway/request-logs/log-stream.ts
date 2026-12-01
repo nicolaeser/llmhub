@@ -3,7 +3,7 @@ import prisma from "@/lib/db/prisma";
 import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
 import { spendScopeKey } from "@/lib/auth/scope";
 import { requestLogLabels, requestLogRow } from "@/lib/gateway/request-logs/request-log-detail";
-import { requestLogWhere } from "@/lib/gateway/request-logs/request-log-query";
+import { OUTSIDE_CONNECT, requestLogWhere } from "@/lib/gateway/request-logs/request-log-query";
 import { activityMatches, runningMatches } from "@/lib/gateway/request-logs/log-live";
 import {
   runningEntries,
@@ -37,7 +37,7 @@ export type LogStreamSources = {
 
 async function loadRows(filters: LogFilterValues, scope: SpendScope, afterMs: number): Promise<LogRowBatch> {
   const rows = await prisma.requestLog.findMany({
-    where: { AND: [requestLogWhere(filters, scope), { createdAt: { gt: new Date(afterMs) } }] },
+    where: { AND: [requestLogWhere(filters, scope), OUTSIDE_CONNECT, { createdAt: { gt: new Date(afterMs) } }] },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: LOG_STREAM_ROW_LIMIT,
     include: { contents: { select: { logId: true }, take: 1 } },

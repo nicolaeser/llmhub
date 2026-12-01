@@ -54,7 +54,7 @@
     "renewTitle": "Neue Einladung erstellen",
     "renewDescription": "Die bisherige Einladung für {label} gilt sofort nicht mehr, und der verbundene Hub verliert den Zugriff, bis er die neue einlöst. Gib einen Code aus deiner Authenticator-App oder einen Wiederherstellungscode ein.",
     "deleteTitle": "Teilen mit {label} beenden?",
-    "deleteDescription": "Der andere Hub verliert sofort den Zugriff auf diese Konten. Seine Nutzung bleibt in deinen Protokollen und Statistiken."
+    "deleteDescription": "Der andere Hub verliert sofort den Zugriff auf diese Konten. Seine Protokolle, Kosten und Nutzungsstatistiken werden auf diesem Hub gelöscht."
   },
   "share": {
     "title": "{mode, select, edit {Freigabe bearbeiten} other {Konten mit einem anderen Hub teilen}}",
