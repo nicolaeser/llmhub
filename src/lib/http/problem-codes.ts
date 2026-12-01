@@ -107,6 +107,19 @@ export const PROBLEMS = {
   SOURCE_LIMIT_REACHED: { status: 422, title: "The knowledge base has too many sources" },
   NOT_TEXT_DOCUMENT: { status: 422, title: "Only text documents can be edited" },
   USERS_REQUIRED: { status: 422, title: "Choose at least one user" },
+  CONNECTION_NOT_FOUND: { status: 404, title: "The knowledge connection of this source no longer exists" },
+  CONNECTION_IN_USE: { status: 409, title: "Knowledge sources still use this connection" },
+  CONNECTION_NEEDS_AUTH: { status: 409, title: "The knowledge connection must be signed in again" },
+  CONNECTION_LIMIT_REACHED: { status: 409, title: "The company has too many knowledge connections" },
+  OAUTH_APP_URL: { status: 409, title: "OAuth sign-in needs an https app URL" },
+  CONNECTION_URL_BLOCKED: { status: 422, title: "The service address of the connection is not allowed" },
+  CONNECTION_SECRET_REQUIRED: { status: 422, title: "Enter the connection secret again" },
+  CONNECTION_REJECTED: { status: 422, title: "The service rejected the connection credentials" },
+  OAUTH_STATE_INVALID: { status: 422, title: "The OAuth sign-in expired or belongs to another session" },
+  OAUTH_DENIED: { status: 422, title: "The OAuth sign-in was declined" },
+  CONNECTION_RATE_LIMITED: { status: 429, title: "The service rate-limited the connection" },
+  CONNECTION_UNREACHABLE: { status: 502, title: "The service of the connection did not answer" },
+  CONNECTION_RESPONSE_INVALID: { status: 502, title: "The service of the connection answered in an unknown format" },
 } as const satisfies Record<string, ProblemSpec>;
 
 const STATUS_TITLES: Record<number, string> = {
