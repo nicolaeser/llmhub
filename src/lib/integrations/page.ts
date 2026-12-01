@@ -1,5 +1,6 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+
+import db from "@/lib/db/prisma";
 import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
 import { companyOf } from "@/lib/auth/scope";
 import { reader } from "@/lib/integrations/guards";
@@ -22,64 +23,67 @@ export async function loadIntegrationPage(): Promise<IntegrationPage> {
   const session = await reader();
   const company = companyOf(session);
   const [organizations, blueprintRows, integrationRows] = await Promise.all([
-    prisma.organization.findMany({ select: { id: true, alias: true }, orderBy: { alias: "asc" } }),
-    prisma.integrationBlueprint.findMany({
-      include: { audiences: { select: { orgId: true } }, _count: { select: { endpoints: true, tools: true } } },
-      orderBy: { name: "asc" },
-    }),
-    prisma.companyIntegration.findMany({
-      where: company ? { orgId: company } : {},
-      include: {
-        org: { select: { alias: true } },
-        blueprint: { select: { name: true } },
-        _count: { select: { endpoints: true, tools: true, connections: true } },
-      },
-      orderBy: { updatedAt: "desc" },
-      take: 200,
-    }),
+    db.orm.public.Organization.select("id", "alias")
+      .orderBy((org) => org.alias.asc())
+      .all(),
+    db.orm.public.IntegrationBlueprint.include("audiences", (audiences) => audiences.select("orgId"))
+      .include("endpoints", (endpoints) => endpoints.count())
+      .include("tools", (tools) => tools.count())
+      .orderBy((blueprint) => blueprint.name.asc())
+      .all(),
+    db.orm.public.CompanyIntegration.where(company ? { orgId: company } : {})
+      .include("org", (org) => org.select("alias"))
+      .include("blueprint", (blueprint) => blueprint.select("name"))
+      .include("endpoints", (endpoints) => endpoints.count())
+      .include("tools", (tools) => tools.count())
+      .include("connections", (connections) => connections.count())
+      .orderBy((integration) => integration.updatedAt.desc())
+      .limit(200)
+      .all(),
   ]);
   const blueprints = blueprintRows.filter((row) => blueprintListed(visibilityOf(row.visibility), row.audiences.map((item) => item.orgId), company));
   const blueprintIds = blueprints.map((row) => row.id);
   const integrationIds = integrationRows.map((row) => row.id);
   const [endpoints, tools, connections, agents, bindings, policies, approvals, executions] = await Promise.all([
-    prisma.endpointDefinition.findMany({
-      where: { OR: [{ blueprintId: { in: blueprintIds } }, { companyIntegrationId: { in: integrationIds } }] },
-      take: 500,
-      orderBy: { operationId: "asc" },
-    }),
-    prisma.toolDefinition.findMany({
-      where: { OR: [{ blueprintId: { in: blueprintIds } }, { companyIntegrationId: { in: integrationIds } }] },
-      include: { versions: { orderBy: { version: "desc" as const }, take: 20 } },
-      take: 300,
-      orderBy: { name: "asc" },
-    }),
-    prisma.connection.findMany({
-      where: { companyIntegrationId: { in: integrationIds } },
-      include: { credential: true, companyIntegration: { select: { name: true } } },
-      take: 200,
-      orderBy: { createdAt: "desc" },
-    }),
-    prisma.hubAgent.findMany({ where: company ? { orgId: company } : {}, take: 200, orderBy: { name: "asc" } }),
-    prisma.agentBinding.findMany({
-      where: company ? { orgId: company } : {},
-      include: { agent: { select: { name: true } }, connection: { select: { name: true } }, tool: { select: { name: true } } },
-      take: 300,
-    }),
-    prisma.permissionPolicy.findMany({
-      where: company ? { OR: [{ orgId: company }, { orgId: null }] } : {},
-      take: 200,
-      orderBy: { updatedAt: "desc" },
-    }),
-    prisma.approvalRequest.findMany({
-      where: company ? { orgId: company } : {},
-      take: 50,
-      orderBy: { createdAt: "desc" },
-    }),
-    prisma.toolExecution.findMany({
-      where: company ? { orgId: company } : {},
-      take: 50,
-      orderBy: { startedAt: "desc" },
-    }),
+    db.orm.public.EndpointDefinition.where((endpoint, { fns }) =>
+      fns.or(endpoint.blueprintId.in(blueprintIds), endpoint.companyIntegrationId.in(integrationIds)),
+    )
+      .orderBy((endpoint) => endpoint.operationId.asc())
+      .limit(500)
+      .all(),
+    db.orm.public.ToolDefinition.where((tool, { fns }) => fns.or(tool.blueprintId.in(blueprintIds), tool.companyIntegrationId.in(integrationIds)))
+      .include("versions", (versions) => versions.orderBy((version) => version.version.desc()).limit(20))
+      .orderBy((tool) => tool.name.asc())
+      .limit(300)
+      .all(),
+    db.orm.public.Connection.where((connection) => connection.companyIntegrationId.in(integrationIds))
+      .include("credential")
+      .include("companyIntegration", (integration) => integration.select("name"))
+      .orderBy((connection) => connection.createdAt.desc())
+      .limit(200)
+      .all(),
+    db.orm.public.HubAgent.where(company ? { orgId: company } : {})
+      .orderBy((agent) => agent.name.asc())
+      .limit(200)
+      .all(),
+    db.orm.public.AgentBinding.where(company ? { orgId: company } : {})
+      .include("agent", (agent) => agent.select("name"))
+      .include("connection", (connection) => connection.select("name"))
+      .include("tool", (tool) => tool.select("name"))
+      .limit(300)
+      .all(),
+    db.orm.public.PermissionPolicy.where((policy, { fns }) => (company ? fns.or(policy.orgId.eq(company), policy.orgId.isNull()) : fns.and()))
+      .orderBy((policy) => policy.updatedAt.desc())
+      .limit(200)
+      .all(),
+    db.orm.public.ApprovalRequest.where(company ? { orgId: company } : {})
+      .orderBy((request) => request.createdAt.desc())
+      .limit(50)
+      .all(),
+    db.orm.public.ToolExecution.where(company ? { orgId: company } : {})
+      .orderBy((execution) => execution.startedAt.desc())
+      .limit(50)
+      .all(),
   ]);
   const dayAgo = new Date(Date.now() - 86_400_000);
   const recent = executions.filter((row) => row.startedAt >= dayAgo);
@@ -104,13 +108,13 @@ export async function loadIntegrationPage(): Promise<IntegrationPage> {
       authMethods: strings(row.authMethods).map((item) => authOf(item)),
       limitations: strings(row.limitations),
       audience: row.audiences.map((item) => item.orgId),
-      endpointCount: row._count.endpoints,
-      toolCount: row._count.tools,
+      endpointCount: row.endpoints,
+      toolCount: row.tools,
     })),
     integrations: integrationRows.map((row) => ({
       id: row.id,
       orgId: row.orgId,
-      orgAlias: row.org.alias,
+      orgAlias: row.org?.alias ?? "",
       blueprintId: row.blueprintId ?? "",
       blueprintName: row.blueprint?.name ?? "",
       slug: row.slug,
@@ -118,9 +122,9 @@ export async function loadIntegrationPage(): Promise<IntegrationPage> {
       description: row.description,
       status: statusOf(row.status),
       version: row.version,
-      endpointCount: row._count.endpoints,
-      toolCount: row._count.tools,
-      connectionCount: row._count.connections,
+      endpointCount: row.endpoints,
+      toolCount: row.tools,
+      connectionCount: row.connections,
     })),
     endpoints: endpoints.map((row) => ({
       id: row.id,
@@ -140,7 +144,7 @@ export async function loadIntegrationPage(): Promise<IntegrationPage> {
         id: row.id,
         orgId: row.orgId,
         companyIntegrationId: row.companyIntegrationId,
-        integrationName: row.companyIntegration.name,
+        integrationName: row.companyIntegration?.name ?? "",
         name: row.name,
         authMethod: authOf(row.authMethod),
         baseUrl: row.baseUrl,
@@ -159,11 +163,11 @@ export async function loadIntegrationPage(): Promise<IntegrationPage> {
       id: row.id,
       orgId: row.orgId,
       agentId: row.agentId,
-      agentName: row.agent.name,
+      agentName: row.agent?.name ?? "",
       connectionId: row.connectionId,
-      connectionName: row.connection.name,
+      connectionName: row.connection?.name ?? "",
       toolId: row.toolId,
-      toolName: row.tool.name,
+      toolName: row.tool?.name ?? "",
       policyId: row.policyId ?? "",
       status: row.status,
     })),

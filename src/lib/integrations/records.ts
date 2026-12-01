@@ -1,4 +1,4 @@
-import type { Prisma } from "@/generated/prisma/client";
+import type { JsonValue } from "@/lib/db/types";
 import { slugify } from "@/lib/integrations/sanitize";
 import { DEFAULT_EXECUTION_POLICY } from "@/lib/integrations/workflow";
 import { executionPolicySchema, policyRuleSchema, workflowGraphSchema } from "@/schemas/integrations";
@@ -26,8 +26,8 @@ export function parse<T>(schema: ZodType<T>, value: unknown): T {
   return parsed.data;
 }
 
-export function asJson(value: unknown): Prisma.InputJsonValue {
-  return JSON.parse(JSON.stringify(value ?? null)) as Prisma.InputJsonValue;
+export function asJson(value: unknown): JsonValue {
+  return JSON.parse(JSON.stringify(value ?? null)) as JsonValue;
 }
 
 export function oneOf<T extends string>(value: string, allowed: readonly T[], fallback: T): T {
@@ -118,7 +118,7 @@ export function endpointDraft(row: {
   };
 }
 
-export function endpointData(endpoint: EndpointDraft, origin: EndpointDraft["origin"]): Prisma.EndpointDefinitionCreateManyInput {
+export function endpointData(endpoint: EndpointDraft, origin: EndpointDraft["origin"]) {
   return {
     operationId: endpoint.operationId,
     method: endpoint.method,
@@ -130,7 +130,7 @@ export function endpointData(endpoint: EndpointDraft, origin: EndpointDraft["ori
     responseSchema: asJson(endpoint.responseSchema),
     authRequired: endpoint.authRequired,
     errors: asJson(endpoint.errors),
-    rateLimit: endpoint.rateLimit ? asJson(endpoint.rateLimit) : undefined,
+    rateLimit: endpoint.rateLimit ? asJson(endpoint.rateLimit) : null,
     sideEffect: endpoint.sideEffect,
     enabled: false,
     origin,
