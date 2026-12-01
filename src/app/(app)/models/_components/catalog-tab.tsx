@@ -33,6 +33,7 @@ import { useClock } from "@/lib/hooks/use-clock";
 import { isActionFail } from "@/lib/http/action-result";
 import { catalogEntryKey } from "@/lib/gateway/catalog/model-catalog";
 import { MODEL_ROLES } from "@/lib/models/model-role";
+import { useSearchParam } from "@/lib/hooks/use-search-param";
 import type { ActionFail } from "@/types/actions";
 import type { CatalogEntryView, CatalogFamilyView, CatalogGroupView, CatalogView } from "@/types/model-catalog";
 import AssignDialog from "./assign-dialog";
@@ -86,6 +87,12 @@ export default function CatalogTab() {
   const [filter, setFilter] = useState<Filter>("all");
   const [tag, setTag] = useState(ALL_TAGS);
   const [role, setRole] = useState(ALL_ROLES);
+  const requestedRole = useSearchParam("role");
+  const [seenRole, setSeenRole] = useState<string | null | undefined>(undefined);
+  if (seenRole !== requestedRole) {
+    setSeenRole(requestedRole);
+    if (requestedRole && MODEL_ROLES.some((option) => option === requestedRole)) setRole(requestedRole);
+  }
   const [limit, setLimit] = useState(PAGE_SIZE);
   const [busy, setBusy] = useState<string | null>(null);
   const [assigning, setAssigning] = useState<{ entry: CatalogEntryView; alias: string } | null>(null);
@@ -132,8 +139,9 @@ export default function CatalogTab() {
   const state = view.state;
   const hours = view.refreshMs / HOUR_MS;
   const needle = query.trim().toLowerCase();
-  const visible = visibleFamilies(view.families, filter, tag, role, needle);
   const roles = MODEL_ROLES.filter((option) => view.families.some((family) => family.role === option));
+  const shownRole = roles.some((option) => option === role) ? role : ALL_ROLES;
+  const visible = visibleFamilies(view.families, filter, tag, shownRole, needle);
   const shown = visible.slice(0, limit);
   const aliases = view.families.flatMap((family) => family.variants);
   const activeCount = aliases.filter((group) => group.state === "active").length;
@@ -312,7 +320,7 @@ export default function CatalogTab() {
               <SearchSelect
                 label={t("roleFilter")}
                 items={[ALL_ROLES, ...roles].map((option) => ({ id: option, label: t("roleOption", { role: option }) }))}
-                value={role}
+                value={shownRole}
                 onChange={(key) => {
                   setRole(key);
                   setLimit(PAGE_SIZE);

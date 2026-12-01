@@ -258,6 +258,7 @@ export type KnowledgeView = {
   models: FeatureModelChoice[];
   canManage: boolean;
   canTestModels: boolean;
+  canOpenCatalog: boolean;
   maxUploadBytes: number;
   vectorHealth: VectorHealth | null;
   usage: StorageUsageView;

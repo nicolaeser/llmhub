@@ -9,6 +9,7 @@ import {
   exchangeCode,
   newSignInState,
   pendingMatches,
+  pendingStore,
   renewGrant,
   tokenFresh,
   withGrant,
@@ -50,7 +51,7 @@ test("authorize URLs use PKCE S256, offline access, and the registered redirect 
 });
 
 test("a pending sign-in only matches the same state, person, session, and company within ten minutes", () => {
-  const pending = withPending({ clientSecret: "s" }, { state: "c.abc", verifier: "v", userId: "u1", sessionId: "s1", orgId: "org1", issuedAt: NOW });
+  const pending = withPending({ clientSecret: "s" }, { state: "c.abc", verifier: "v", userId: "u1", sessionId: "s1", orgId: "org1", storeId: "vs_1", issuedAt: NOW });
   assert.equal(pending.oauthState === "c.abc", false);
   const base = { state: "c.abc", userId: "u1", sessionId: "s1", orgId: "org1", now: NOW + 1000 };
   assert.ok(pendingMatches(pending, base));
@@ -60,9 +61,12 @@ test("a pending sign-in only matches the same state, person, session, and compan
   assert.ok(!pendingMatches(pending, { ...base, orgId: "org2" }));
   assert.ok(!pendingMatches(pending, { ...base, orgId: null }));
   assert.ok(!pendingMatches(pending, { ...base, now: NOW + OAUTH_PENDING_MS + 1 }));
+  assert.equal(pendingStore(pending, "c.abc"), "vs_1");
+  assert.equal(pendingStore(pending, "c.abd"), null);
   const consumed = withoutPending(pending);
   assert.deepEqual(consumed, { clientSecret: "s" });
   assert.ok(!pendingMatches(consumed, base));
+  assert.equal(pendingStore(consumed, "c.abc"), null);
 });
 
 test("code exchange sends the verifier and client secret and keeps the refresh token", async () => {
