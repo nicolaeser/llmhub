@@ -1,4 +1,4 @@
-import { contentTypeFor, listOf, numberOf, recordOf, textOf, withExtension } from "@/lib/rag/sync/files";
+import { contentTypeFor, listOf, numberOf, recordOf, textOf, urlSegment, withExtension } from "@/lib/rag/sync/files";
 import { SyncError, jsonOf } from "@/lib/rag/sync/http";
 import type { BrowseEntry, ConnectorContext, SyncConnector, SyncItem } from "@/types/knowledge-sync";
 
@@ -144,7 +144,7 @@ export const googleDriveConnector: SyncConnector = {
 
   async fetch(ctx, _source, item) {
     const headers = await authorized(ctx);
-    const id = encodeURIComponent(item.externalId);
+    const id = urlSegment(item.externalId);
     const url = item.ref.exportType
       ? `${DRIVE_API}/files/${id}/export?mimeType=${encodeURIComponent(item.ref.exportType)}`
       : `${DRIVE_API}/files/${id}?alt=media&supportsAllDrives=true`;

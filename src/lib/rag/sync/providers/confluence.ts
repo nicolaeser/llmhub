@@ -1,4 +1,4 @@
-import { listOf, recordOf, sanitizeName, textOf, utf8, withExtension } from "@/lib/rag/sync/files";
+import { listOf, recordOf, sanitizeName, textOf, urlSegment, utf8, withExtension } from "@/lib/rag/sync/files";
 import { SyncError, basicAuth, jsonOf } from "@/lib/rag/sync/http";
 import { confluenceHtml, htmlDocument } from "@/lib/rag/sync/markup";
 import type { BrowseEntry, ConnectorContext, SyncConnector, SyncItem } from "@/types/knowledge-sync";
@@ -98,7 +98,7 @@ export const confluenceConnector: SyncConnector = {
   },
 
   async fetch(ctx, _source, item) {
-    const url = `${confluenceApi(ctx.connection.config)}/content/${encodeURIComponent(item.externalId)}?expand=body.export_view,body.storage,version`;
+    const url = `${confluenceApi(ctx.connection.config)}/content/${urlSegment(item.externalId)}?expand=body.export_view,body.storage,version`;
     const page = jsonOf(await ctx.http.request(url, { headers: headers(ctx), maxBytes: ctx.fileBytes }));
     const body = recordOf(page.body);
     const rendered = textOf(recordOf(body.export_view).value);

@@ -1,4 +1,5 @@
 import { extensionOf } from "@/lib/rag/extract";
+import { SyncError } from "@/lib/rag/sync/http";
 
 const DOCUMENT_TYPES: Record<string, string> = {
   txt: "text/plain",
@@ -146,4 +147,14 @@ export function relativeTo(prefix: string, path: string): string {
 
 export function percentDecode(text: string): string {
   return text.replace(/(?:%[0-9A-Fa-f]{2})+/g, (run) => new TextDecoder().decode(Buffer.from(run.replace(/%/g, ""), "hex")));
+}
+
+export function pathSegments(path: string): string[] {
+  return path.split("/").filter((segment) => segment !== "" && segment !== "." && segment !== "..");
+}
+
+export function urlSegment(value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed || trimmed === "." || trimmed === "..") throw new SyncError("SYNC_NOT_FOUND");
+  return encodeURIComponent(trimmed);
 }

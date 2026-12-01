@@ -1,4 +1,4 @@
-import { contentTypeFor, numberOf, percentDecode, recordOf, stringsOf, textOf, trimSlashes } from "@/lib/rag/sync/files";
+import { contentTypeFor, numberOf, pathSegments, percentDecode, recordOf, stringsOf, textOf, trimSlashes } from "@/lib/rag/sync/files";
 import { SyncError, basicAuth } from "@/lib/rag/sync/http";
 import { parseXml, xmlChild, xmlChildren, xmlText, type XmlNode } from "@/lib/rag/sync/xml";
 import type { BrowseEntry, ConnectorContext, SyncConnector, SyncItem } from "@/types/knowledge-sync";
@@ -14,9 +14,7 @@ const PROPFIND_BODY =
 type DavEntry = { path: string; folder: boolean; etag: string; modified: string; size: number | null; contentType: string };
 
 function encodePath(path: string): string {
-  return trimSlashes(path)
-    .split("/")
-    .filter(Boolean)
+  return pathSegments(path)
     .map((segment) => encodeURIComponent(segment))
     .join("/");
 }

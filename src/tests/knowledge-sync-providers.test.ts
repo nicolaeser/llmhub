@@ -385,3 +385,20 @@ test("Confluence storage markup keeps text and drops macros and script content",
   assert.doesNotMatch(html, /ac:|ri:|style|onclick/);
   assert.match(html, /<p>A\s*<\/p>/);
 });
+
+test("client-supplied locations cannot climb out of their API path with dot segments", async () => {
+  const git = contextOf("git", { flavor: "github" }, { token: "t" }, [() => json([])]);
+  await assert.rejects(gitConnector.browse(git.ctx, { repo: "../user" }), (err) => codeOf(err) === "SYNC_NOT_FOUND");
+  await assert.rejects(gitConnector.browse(git.ctx, { repo: "acme/.." }), (err) => codeOf(err) === "SYNC_NOT_FOUND");
+  await gitConnector.browse(git.ctx, { repo: "acme/docs", path: "../../user" });
+  assert.equal(git.calls.length, 1);
+  assert.equal(new URL(git.calls[0]!.url).pathname, "/repos/acme/docs/contents/user");
+  const graph = contextOf("onedrive", { mode: "delegated" }, {}, [() => json({ value: [] })]);
+  await assert.rejects(onedriveConnector.browse(graph.ctx, { siteId: "..", driveId: "" }), (err) => codeOf(err) === "SYNC_NOT_FOUND");
+  const dav = contextOf("webdav", { flavor: "webdav", baseUrl: "https://dav.example.com/root", username: "u" }, { password: "p" }, [
+    () => new Response('<?xml version="1.0"?><d:multistatus xmlns:d="DAV:"></d:multistatus>', { status: 207 }),
+  ]);
+  await webdavConnector.browse(dav.ctx, { path: "/../../etc" });
+  assert.equal(dav.calls[0]!.url, "https://dav.example.com/root/etc/");
+  assert.equal(graph.calls.length, 0);
+});

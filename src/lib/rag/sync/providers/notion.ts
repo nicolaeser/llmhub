@@ -1,4 +1,4 @@
-import { listOf, recordOf, sanitizeName, stringsOf, textOf, utf8, withExtension } from "@/lib/rag/sync/files";
+import { listOf, recordOf, sanitizeName, stringsOf, textOf, urlSegment, utf8, withExtension } from "@/lib/rag/sync/files";
 import { SyncError, jsonOf } from "@/lib/rag/sync/http";
 import { notionMarkdown, type NotionBlock } from "@/lib/rag/sync/markup";
 import type { BrowseEntry, ConnectorContext, SyncConnector, SyncItem, SyncPage } from "@/types/knowledge-sync";
@@ -62,7 +62,7 @@ function pageItem(page: Record<string, unknown>, path: string): SyncItem | null 
 }
 
 function compactId(id: string): string {
-  return encodeURIComponent(id.replace(/-/g, ""));
+  return urlSegment(id.replace(/-/g, ""));
 }
 
 async function childBlocks(ctx: ConnectorContext, id: string, budget: { blocks: number }, depth: number): Promise<NotionBlock[]> {

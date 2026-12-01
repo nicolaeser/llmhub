@@ -1,4 +1,4 @@
-import { contentTypeFor, listOf, numberOf, percentDecode, recordOf, textOf, trimSlashes } from "@/lib/rag/sync/files";
+import { contentTypeFor, listOf, numberOf, percentDecode, recordOf, textOf, trimSlashes, urlSegment } from "@/lib/rag/sync/files";
 import { SyncError, jsonOf } from "@/lib/rag/sync/http";
 import type { BrowseEntry, ConnectorContext, JsonState, SyncConnector, SyncItem } from "@/types/knowledge-sync";
 
@@ -16,7 +16,7 @@ function appOnly(ctx: ConnectorContext): boolean {
 }
 
 function segment(value: string): string {
-  return encodeURIComponent(value);
+  return urlSegment(value);
 }
 
 export function driveBase(ctx: ConnectorContext, source: Record<string, unknown>): string {

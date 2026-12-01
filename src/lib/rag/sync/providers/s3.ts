@@ -1,7 +1,7 @@
 import { authorizationHeader, sha256Hex } from "@/lib/s3/sign";
 import { presetEndpoint, s3Preset } from "@/lib/s3/presets";
 import { defaultAwsEndpoint, objectUrl, originOf, resolveAddressing } from "@/lib/s3/url";
-import { contentTypeFor, numberOf, textOf, relativeTo } from "@/lib/rag/sync/files";
+import { contentTypeFor, numberOf, relativeTo, textOf, urlSegment } from "@/lib/rag/sync/files";
 import { SyncError } from "@/lib/rag/sync/http";
 import { parseXml, xmlChild, xmlChildren, xmlText } from "@/lib/rag/sync/xml";
 import type { S3AddressingSetting, S3AddressingStyle } from "@/types/s3";
@@ -40,7 +40,7 @@ function listUrl(target: S3Target): URL {
     url.hostname = `${target.bucket}.${url.hostname}`;
     url.pathname = "/";
   } else {
-    url.pathname = `/${encodeURIComponent(target.bucket)}`;
+    url.pathname = `/${urlSegment(target.bucket)}`;
   }
   return url;
 }
