@@ -21,7 +21,7 @@ export type SubAddLinkRecord = SubAddLinkState & {
 export type SubAddAccountRecord = {
   providerId: string;
   createdAt: Date;
-  provider: { kind: string; enabled: boolean; login: { account: string; plan: string; status: string } | null };
+  provider: { kind: string; enabled: boolean; login: { account: string; plan: string; status: string } | null } | null;
 };
 
 export type SubAddLinkInput = z.infer<typeof subAddLinkInputSchema>;

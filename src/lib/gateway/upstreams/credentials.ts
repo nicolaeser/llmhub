@@ -1,5 +1,6 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
+import { atomic } from "@/lib/db/sql";
 import { open, seal } from "@/lib/crypto";
 import { antigravityHeaders } from "@/lib/gateway/upstreams/antigravity";
 import { isSignInKind } from "@/lib/gateway/upstreams/provider-kinds";
@@ -54,18 +55,18 @@ const SCHEDULED: LoginRefreshMode = { reason: "scheduled" };
 const CODEX_ORIGINATOR = "llmhub";
 export const LOGIN_JOURNAL_TIMEOUT_MS = 5_000;
 const ORPHANED_JOURNAL_RETENTION_MS = 30 * 86_400_000;
-const LOGIN_SELECT = {
-  providerId: true,
-  account: true,
-  plan: true,
-  tokens: true,
-  expiresAt: true,
-  status: true,
-  version: true,
-  refreshedAt: true,
-  retryAt: true,
-  failures: true,
-} as const;
+const LOGIN_FIELDS = [
+  "providerId",
+  "account",
+  "plan",
+  "tokens",
+  "expiresAt",
+  "status",
+  "version",
+  "refreshedAt",
+  "retryAt",
+  "failures",
+] as const;
 
 const refreshing = new Map<string, Promise<SignInSession>>();
 const renewedAt = new Map<string, number>();
@@ -172,14 +173,13 @@ export function loginData(session: SignInSession, now = Date.now()) {
 }
 
 export async function clearRefreshBackoff(providerId: string): Promise<void> {
-  await prisma.providerLogin.updateMany({
-    where: { providerId, status: "active", OR: [{ retryAt: { not: null } }, { failures: { gt: 0 } }] },
-    data: { retryAt: null, failures: 0 },
-  });
+  await db.orm.public.ProviderLogin.where({ providerId, status: "active" })
+    .where((login, { fns }) => fns.or(login.retryAt.isNotNull(), login.failures.gt(0)))
+    .updateAndCount({ retryAt: null, failures: 0 });
 }
 
 async function loadLogin(providerId: string): Promise<LoginRow> {
-  const row = await prisma.providerLogin.findUnique({ where: { providerId }, select: LOGIN_SELECT });
+  const row = await db.orm.public.ProviderLogin.where({ providerId }).select(...LOGIN_FIELDS).first();
   if (!row || row.status !== "active") throw signInRequired();
   return row;
 }
@@ -227,9 +227,12 @@ async function newerJournalLogin(row: Pick<LoginRow, "providerId" | "account" | 
 
 async function restoreJournalLogin(row: Pick<LoginRow, "providerId" | "version">, entry: LoginJournalEntry): Promise<boolean> {
   const { session } = entry;
-  const restored = await prisma.providerLogin.updateMany({
-    where: { providerId: row.providerId, version: row.version },
-    data: {
+  const restored = await atomic.increment(
+    db,
+    "ProviderLogin",
+    { providerId: row.providerId, version: row.version },
+    { version: 1 },
+    {
       account: session.account,
       plan: session.plan,
       tokens: sealTokens(session.tokens),
@@ -238,10 +241,9 @@ async function restoreJournalLogin(row: Pick<LoginRow, "providerId" | "version">
       refreshedAt: new Date(entry.refreshedAt),
       retryAt: null,
       failures: 0,
-      version: { increment: 1 },
     },
-  });
-  if (restored.count !== 1) return false;
+  );
+  if (restored !== 1) return false;
   logger.warn("provider.sign_in_tokens_restored", { provider: row.providerId, kind: entry.kind });
   notifyLive("limits");
   return true;
@@ -265,11 +267,14 @@ async function saveRefreshed(
   now: number,
   startPlan: string | null = null,
 ): Promise<boolean> {
-  const saved = await prisma.providerLogin.updateMany({
-    where: { providerId, version },
-    data: { ...refreshedData(session, now, startPlan), version: { increment: 1 } },
-  });
-  return saved.count === 1;
+  const saved = await atomic.increment(
+    db,
+    "ProviderLogin",
+    { providerId, version },
+    { version: 1 },
+    refreshedData(session, now, startPlan),
+  );
+  return saved === 1;
 }
 
 async function flushUnsaved(providerId: string): Promise<boolean> {
@@ -345,14 +350,11 @@ async function renew(row: LoginRow, current: SignInSession, kind: SignInKind, mo
   const failures = row.failures + 1;
   const keep = mode.reason !== "rejected" && usable(current, now);
   const dead = outcome.fatal && !keep;
-  const saved = await prisma.providerLogin.updateMany({
-    where,
-    data: {
-      leaseUntil: null,
-      failures,
-      retryAt: new Date(now + retryDelay(failures, outcome.retryAfterMs)),
-      ...(dead ? { status: "expired" } : {}),
-    },
+  const saved = await db.orm.public.ProviderLogin.where(where).updateAndCount({
+    leaseUntil: null,
+    failures,
+    retryAt: new Date(now + retryDelay(failures, outcome.retryAfterMs)),
+    ...(dead ? { status: "expired" } : {}),
   });
   logger.warn("provider.sign_in_refresh_failed", {
     provider: row.providerId,
@@ -362,7 +364,7 @@ async function renew(row: LoginRow, current: SignInSession, kind: SignInKind, mo
     failures,
     expired: dead,
   });
-  if (saved.count !== 1) return latestUsable(row.providerId);
+  if (saved !== 1) return latestUsable(row.providerId);
   if (dead) notifyLive("limits");
   if (keep) return current;
   throw signInRequired();
@@ -389,16 +391,10 @@ async function refreshLogin(providerId: string, kind: SignInKind, mode: LoginRef
       throw signInRequired();
     }
     seenFailures ??= row.failures;
-    const claimed = await prisma.providerLogin.updateMany({
-      where: {
-        providerId,
-        version: row.version,
-        status: "active",
-        OR: [{ leaseUntil: null }, { leaseUntil: { lt: new Date(now) } }],
-      },
-      data: { leaseUntil: new Date(now + LEASE_MS) },
-    });
-    if (claimed.count === 1) return renew(row, session, kind, mode);
+    const claimed = await db.orm.public.ProviderLogin.where({ providerId, version: row.version, status: "active" })
+      .where((login, { fns }) => fns.or(login.leaseUntil.isNull(), login.leaseUntil.lt(new Date(now))))
+      .updateAndCount({ leaseUntil: new Date(now + LEASE_MS) });
+    if (claimed === 1) return renew(row, session, kind, mode);
     if (mode.reason === "scheduled" && usable(session, now)) return session;
     if (Date.now() > deadline) {
       if (usable(session)) return session;
@@ -451,14 +447,15 @@ async function refreshScheduled(providerId: string, kind: SignInKind, expiresAt:
 
 export async function refreshDueLogins(now = Date.now()): Promise<number> {
   await flushUnsavedLogins();
-  const rows = await prisma.providerLogin.findMany({
-    where: { status: "active", expiresAt: { lte: new Date(now + MAX_REFRESH_LEAD_MS) } },
-    select: { providerId: true, expiresAt: true, refreshedAt: true, retryAt: true, provider: { select: { kind: true } } },
-    orderBy: { expiresAt: "asc" },
-  });
+  const rows = await db.orm.public.ProviderLogin.where({ status: "active" })
+    .where((login) => login.expiresAt.lte(new Date(now + MAX_REFRESH_LEAD_MS)))
+    .select("providerId", "expiresAt", "refreshedAt", "retryAt")
+    .include("provider", (provider) => provider.select("kind"))
+    .orderBy((login) => login.expiresAt.asc())
+    .all();
   const due = rows
     .flatMap((row) => {
-      const kind = row.provider.kind;
+      const kind = row.provider?.kind ?? "";
       return isSignInKind(kind) && refreshDueAt(kind, row) <= now ? [{ ...row, kind }] : [];
     })
     .slice(0, SCHEDULED_BATCH);
@@ -486,12 +483,13 @@ async function syncJournalLogin(row: LoginRow & { kind: SignInKind }): Promise<b
 
 export async function syncLoginJournal(now = Date.now()): Promise<number> {
   if (!(await loginJournal.available())) return 0;
-  const rows = await prisma.providerLogin.findMany({
-    select: { ...LOGIN_SELECT, provider: { select: { kind: true } } },
-  });
+  const rows = await db.orm.public.ProviderLogin.select(...LOGIN_FIELDS)
+    .include("provider", (provider) => provider.select("kind"))
+    .all();
   let changed = 0;
   for (const { provider, ...row } of rows) {
-    if (!isSignInKind(provider.kind)) continue;
+    if (!provider || !isSignInKind(provider.kind)) continue;
+
     try {
       if (await syncJournalLogin({ ...row, kind: provider.kind })) changed += 1;
     } catch (err) {

@@ -1,61 +1,58 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db, { type Queryable } from "@/lib/db/prisma";
+import type { ResultType } from "@/lib/db/types";
 import { companyOf } from "@/lib/auth/scope";
-import { assignmentViews, mcpAssignmentSelect } from "@/lib/mcp/assignments";
+import { asStringArray } from "@/lib/gateway/core";
+import { assignmentViews, mcpAssignmentRules } from "@/lib/mcp/assignments";
 import { mcpAccess } from "@/lib/mcp/scope";
 import { installationViews } from "@/lib/mcp/catalog";
 import { eraOf, toolSpecs } from "@/lib/mcp/client";
 import { defaultAccessOf, toolActionsOf } from "@/lib/mcp/resolve";
 import { serverKindOf, serverRecord } from "@/lib/mcp/toolset";
-import type { Prisma } from "@/generated/prisma/client";
+
 import type { AuthenticatedSession } from "@/types/auth";
 import type { McpKnowledgeSpec, McpKnowledgeView, McpOAuthView, McpServerStatus, McpServerView } from "@/types/mcp";
 
-export const serverSelect = {
-  id: true,
-  name: true,
-  description: true,
-  url: true,
-  transport: true,
-  protocolVersion: true,
-  kind: true,
-  spec: true,
-  authType: true,
-  authHeader: true,
-  authSecret: true,
-  oauthGrant: true,
-  oauthClientId: true,
-  oauthScopes: true,
-  internal: true,
-  enabled: true,
-  global: true,
-  globalAccess: true,
-  template: true,
-  toolsRestricted: true,
-  allowedTools: true,
-  tools: true,
-  toolActions: true,
-  refreshedAt: true,
-  lastError: true,
-  updatedAt: true,
-  assignments: mcpAssignmentSelect,
-  installations: {
-    select: {
-      id: true,
-      orgId: true,
-      enabled: true,
-      baseUrl: true,
-      authType: true,
-      authHeader: true,
-      authSecret: true,
-      org: { select: { alias: true } },
-    },
-    orderBy: { org: { alias: "asc" } },
-  },
-  oauthLogin: { select: { status: true, scope: true, expiresAt: true, connectedAt: true, issuer: true, client: true } },
-} as const satisfies Prisma.McpServerSelect;
+export function serverRows(q: Queryable = db) {
+  return q.orm.public.McpServer.select(
+    "id",
+    "name",
+    "description",
+    "url",
+    "transport",
+    "protocolVersion",
+    "kind",
+    "spec",
+    "authType",
+    "authHeader",
+    "authSecret",
+    "oauthGrant",
+    "oauthClientId",
+    "oauthScopes",
+    "internal",
+    "enabled",
+    "global",
+    "globalAccess",
+    "template",
+    "toolsRestricted",
+    "allowedTools",
+    "tools",
+    "toolActions",
+    "refreshedAt",
+    "lastError",
+    "updatedAt",
+  )
+    .include("assignments", (assignments) => assignments.with(mcpAssignmentRules))
+    .include("installations", (installations) =>
+      installations
+        .select("id", "orgId", "enabled", "baseUrl", "authType", "authHeader", "authSecret")
+        .include("org", (org) => org.select("alias"))
+        .orderBy((installation) => installation.org.alias.asc()),
+    )
+    .include("oauthLogin", (login) => login.select("status", "scope", "expiresAt", "connectedAt", "issuer", "client"));
+}
 
-export type ServerRow = Prisma.McpServerGetPayload<{ select: typeof serverSelect }>;
+export type ServerRow = ResultType<ReturnType<typeof serverRows>>;
 
 function needsSignIn(row: Pick<ServerRow, "authType" | "oauthGrant" | "lastError" | "oauthLogin">): boolean {
   if (row.authType !== "oauth") return false;
@@ -118,7 +115,7 @@ export function viewOf(row: ServerRow, canManage = true, companyId: string | nul
     defaultAccess: defaultAccessOf(row),
     template: row.template,
     toolsRestricted: row.toolsRestricted,
-    allowedTools: row.allowedTools,
+    allowedTools: asStringArray(row.allowedTools),
     tools: toolSpecs(row.tools),
     toolActions: toolActionsOf(row.toolActions),
     installations: installationViews(row.installations, companyId),
@@ -150,7 +147,8 @@ export function scopedView(row: ServerRow, session: AuthenticatedSession): McpSe
 }
 
 export async function loadRow(id: string): Promise<ServerRow> {
-  const row = await prisma.mcpServer.findUnique({ where: { id }, select: serverSelect });
+  const row = await serverRows().where({ id }).first();
+
   if (!row) throw new Error("NOT_FOUND");
   return row;
 }

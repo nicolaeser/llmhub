@@ -1,6 +1,6 @@
 import "server-only";
 
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { requirePlatformPermission } from "@/lib/auth/guards";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { isResetKind } from "@/lib/gateway/routing/auto-reset-policy";
@@ -19,10 +19,11 @@ export async function redeemProviderReset(input: { id: string; choice?: string }
   if (typeof input?.id !== "string" || !input.id) throw new Error("MISSING_ID");
   const choice = input.choice ?? "";
   if (typeof choice !== "string" || choice.length > RESET_CHOICE_MAX) throw new Error("VALIDATION");
-  const row = await prisma.providerConnection.findUnique({
-    where: { id: input.id },
-    select: { id: true, kind: true, apiKey: true, enabled: true, login: { select: { status: true, version: true } } },
-  });
+  const row = await db.orm.public.ProviderConnection.where({ id: input.id })
+    .select("id", "kind", "apiKey", "enabled")
+    .include("login", (login) => login.select("status", "version"))
+    .first();
+
   if (!row) throw new Error("NOT_FOUND");
   if (!isResetKind(row.kind)) throw new Error("RESET_UNSUPPORTED");
   if (row.login?.status !== "active") throw new Error("SIGN_IN_EXPIRED");

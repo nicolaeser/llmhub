@@ -1,5 +1,5 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { systemPrincipal } from "@/lib/gateway/access/system-principal";
 import { usageFromUnknown } from "@/lib/gateway/billing/billing";
 import { meter } from "@/lib/gateway/billing/meter";
@@ -208,11 +208,12 @@ export async function setBuilderModel(raw: unknown): Promise<{ model: string }> 
   await requireMcpManager();
   const alias = modelAlias(parse(builderModelSchema, raw));
   if (alias && !(await builderModels()).some((model) => model.alias === alias)) throw new Error("MCP_BUILDER_MODEL");
-  await prisma.setting.upsert({
-    where: { key: BUILDER_MODEL_KEY },
-    update: { value: alias },
+  await db.orm.public.Setting.upsert({
     create: { key: BUILDER_MODEL_KEY, value: alias },
+    update: { value: alias },
+    conflictOn: { key: BUILDER_MODEL_KEY },
   });
+
   return { model: alias };
 }
 

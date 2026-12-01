@@ -1,6 +1,7 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
+import type { ResultType } from "@/lib/db/types";
 import { writeAudit } from "@/lib/audit";
 import { requirePlatformPermission } from "@/lib/auth/guards";
 import { PERMISSIONS } from "@/lib/auth/permissions";
@@ -21,35 +22,41 @@ import type { ConnectShareAccountView, ConnectShareCreated, ConnectShareView, Co
 
 const LIST_LIMIT = 200;
 
-const ACCOUNT_SELECT = {
-  id: true,
-  name: true,
-  kind: true,
-  enabled: true,
-  login: { select: { account: true, plan: true, status: true } },
-} as const;
+function shares() {
+  return db.orm.public.ConnectShare.select(
+    "id",
+    "label",
+    "enabled",
+    "usageCeiling",
+    "keyId",
+    "peerName",
+    "peerVersion",
+    "lastSeenAt",
+    "confirmedAt",
+    "refusedAt",
+    "refusedPeer",
+    "createdAt",
+    "createdById",
+  ).include("accounts", (accounts) =>
+    accounts
+      .select("providerId")
+      .include("provider", (provider) =>
+        provider.select("id", "name", "kind", "enabled").include("login", (login) => login.select("account", "plan", "status")),
+      )
+      .orderBy((account) => account.createdAt.asc()),
+  );
+}
 
-const SHARE_SELECT = {
-  id: true,
-  label: true,
-  enabled: true,
-  usageCeiling: true,
-  keyId: true,
-  peerName: true,
-  peerVersion: true,
-  lastSeenAt: true,
-  confirmedAt: true,
-  refusedAt: true,
-  refusedPeer: true,
-  createdAt: true,
-  createdById: true,
-  accounts: { select: { provider: { select: ACCOUNT_SELECT } }, orderBy: { createdAt: "asc" } },
-} as const;
-
-type ShareRow = NonNullable<Awaited<ReturnType<typeof findShare>>>;
+type ShareRow = ResultType<ReturnType<typeof shares>>;
 
 function findShare(id: string) {
-  return prisma.connectShare.findUnique({ where: { id }, select: SHARE_SELECT });
+  return shares().where({ id }).first();
+}
+
+async function loadShare(id: string): Promise<ShareRow> {
+  const row = await findShare(id);
+  if (!row) throw new Error("NOT_FOUND");
+  return row;
 }
 
 function keyAlias(label: string): string {
@@ -62,7 +69,7 @@ function shareAudit(row: ShareRow) {
     enabled: row.enabled,
     usageCeiling: row.usageCeiling,
     keyId: row.keyId,
-    accounts: row.accounts.map((account) => account.provider.id),
+    accounts: row.accounts.map((account) => account.providerId),
   };
 }
 
@@ -71,7 +78,7 @@ function accountViews(
   usageOf: (keyId: string, providerId: string) => ConnectUsage,
 ): ConnectShareAccountView[] {
   return row.accounts.flatMap(({ provider }) => {
-    if (!isSignInKind(provider.kind) || !provider.login) return [];
+    if (!provider || !isSignInKind(provider.kind) || !provider.login) return [];
     return [
       {
         providerId: provider.id,
@@ -114,7 +121,7 @@ function shareView(
 async function creatorNames(ids: string[]): Promise<Map<string, string>> {
   const known = [...new Set(ids.filter(Boolean))];
   if (!known.length) return new Map();
-  const users = await prisma.user.findMany({ where: { id: { in: known } }, select: { id: true, username: true } });
+  const users = await db.orm.public.User.where((user) => user.id.in(known)).select("id", "username").all();
   return new Map(users.map((user) => [user.id, user.username]));
 }
 
@@ -124,7 +131,10 @@ async function viewOf(row: ShareRow): Promise<ConnectShareView> {
 }
 
 export async function connectShareViews(): Promise<ConnectShareView[]> {
-  const rows = await prisma.connectShare.findMany({ select: SHARE_SELECT, orderBy: { createdAt: "desc" }, take: LIST_LIMIT });
+  const rows = await shares()
+    .orderBy((share) => share.createdAt.desc())
+    .limit(LIST_LIMIT)
+    .all();
   const [names, usageOf] = await Promise.all([
     creatorNames(rows.map((row) => row.createdById)),
     keyAccountUsage(rows.map((row) => row.keyId), usageSince()),
@@ -133,11 +143,13 @@ export async function connectShareViews(): Promise<ConnectShareView[]> {
 }
 
 export async function shareableAccounts(): Promise<ShareableAccount[]> {
-  const rows = await prisma.providerConnection.findMany({
-    where: { login: { isNot: null }, connect: { is: null } },
-    select: ACCOUNT_SELECT,
-    orderBy: { createdAt: "asc" },
-  });
+  const rows = await db.orm.public.ProviderConnection.where((provider, { fns }) =>
+    fns.and(provider.login.some(), provider.connect.none()),
+  )
+    .select("id", "name", "kind", "enabled")
+    .include("login", (login) => login.select("account", "plan", "status"))
+    .orderBy((provider) => provider.createdAt.asc())
+    .all();
   return rows.flatMap((provider) => {
     if (!isSignInKind(provider.kind) || !provider.login) return [];
     return [
@@ -155,10 +167,13 @@ export async function shareableAccounts(): Promise<ShareableAccount[]> {
 
 async function ownAccounts(ids: string[]): Promise<string[]> {
   const wanted = [...new Set(ids)];
-  const rows = await prisma.providerConnection.findMany({
-    where: { id: { in: wanted }, login: { isNot: null }, connect: { is: null } },
-    select: { id: true, kind: true },
-  });
+  const rows = wanted.length
+    ? await db.orm.public.ProviderConnection.where((provider, { fns }) =>
+        fns.and(provider.id.in(wanted), provider.login.some(), provider.connect.none()),
+      )
+        .select("id", "kind")
+        .all()
+    : [];
   if (rows.length !== wanted.length || !rows.every((row) => isSignInKind(row.kind))) throw new Error("ACCOUNT_NOT_FOUND");
   return wanted;
 }
@@ -171,24 +186,26 @@ export async function createConnectShare(raw: unknown): Promise<ConnectShareCrea
   const accountIds = await ownAccounts(input.accountIds);
   await requireStepUp(session.user.id, input.code);
   const { token, hash } = newConnectToken();
-  const row = await prisma.connectShare.create({
-    data: {
+  const id = await db.transaction(async (tx) => {
+    const key = await tx.orm.public.VirtualKey.create({
+      hash: digest(randomToken()),
+      prefix: `lhc-${randomBytes(4).toString("hex")}`,
+      keyAlias: keyAlias(input.label),
+      logContent: false,
+    });
+    const share = await tx.orm.public.ConnectShare.create({
       label: input.label,
       tokenHash: hash,
       usageCeiling: input.usageCeiling,
       createdById: session.user.id,
-      key: {
-        create: {
-          hash: digest(randomToken()),
-          prefix: `lhc-${randomBytes(4).toString("hex")}`,
-          keyAlias: keyAlias(input.label),
-          logContent: false,
-        },
-      },
-      accounts: { create: accountIds.map((providerId) => ({ providerId })) },
-    },
-    select: SHARE_SELECT,
+      keyId: key.id,
+    });
+    if (accountIds.length) {
+      await tx.orm.public.ConnectShareAccount.createAndCount(accountIds.map((providerId) => ({ shareId: share.id, providerId })));
+    }
+    return share.id;
   });
+  const row = await loadShare(id);
   await writeAudit({
     actor: session.user.id,
     action: "connect_share.create",
@@ -207,20 +224,24 @@ export async function updateConnectShare(raw: unknown): Promise<ConnectShareView
   const existing = await findShare(input.id);
   if (!existing) throw new Error("NOT_FOUND");
   const accountIds = await ownAccounts(input.accountIds);
-  const row = await prisma.connectShare.update({
-    where: { id: existing.id },
-    data: {
+  await db.transaction(async (tx) => {
+    const updated = await tx.orm.public.ConnectShare.where({ id: existing.id }).update({
       label: input.label,
       enabled: input.enabled,
       usageCeiling: input.usageCeiling,
-      key: { update: { keyAlias: keyAlias(input.label) } },
-      accounts: {
-        deleteMany: { providerId: { notIn: accountIds } },
-        createMany: { data: accountIds.map((providerId) => ({ providerId })), skipDuplicates: true },
-      },
-    },
-    select: SHARE_SELECT,
+    });
+    if (!updated) throw new Error("NOT_FOUND");
+    await tx.orm.public.VirtualKey.where({ id: updated.keyId }).update({ keyAlias: keyAlias(input.label) });
+    const linked = tx.orm.public.ConnectShareAccount.where({ shareId: existing.id });
+    await (accountIds.length ? linked.where((account) => account.providerId.notIn(accountIds)) : linked).deleteAndCount();
+    if (accountIds.length) {
+      await tx.orm.public.ConnectShareAccount.createAndCount(
+        accountIds.map((providerId) => ({ shareId: existing.id, providerId })),
+        { onConflict: "skip" },
+      );
+    }
   });
+  const row = await loadShare(existing.id);
   forgetConnectShares();
   await writeAudit({
     actor: session.user.id,
@@ -241,11 +262,16 @@ export async function renewConnectShareToken(raw: unknown): Promise<ConnectShare
   if (!existing) throw new Error("NOT_FOUND");
   await requireStepUp(session.user.id, parsed.data.code);
   const { token, hash } = newConnectToken();
-  const row = await prisma.connectShare.update({
-    where: { id: existing.id },
-    data: { tokenHash: hash, secretHash: null, claimedAt: null, confirmedAt: null, refusedAt: null, refusedPeer: "" },
-    select: SHARE_SELECT,
+  const renewed = await db.orm.public.ConnectShare.where({ id: existing.id }).update({
+    tokenHash: hash,
+    secretHash: null,
+    claimedAt: null,
+    confirmedAt: null,
+    refusedAt: null,
+    refusedPeer: "",
   });
+  if (!renewed) throw new Error("NOT_FOUND");
+  const row = await loadShare(existing.id);
   forgetConnectShares();
   await writeAudit({
     actor: session.user.id,
@@ -262,7 +288,9 @@ export async function deleteConnectShare(id: string): Promise<{ id: string }> {
   if (!id) throw new Error("MISSING_ID");
   const existing = await findShare(id);
   if (!existing) throw new Error("NOT_FOUND");
-  await prisma.virtualKey.delete({ where: { id: existing.keyId } });
+  const deleted = await db.orm.public.VirtualKey.where({ id: existing.keyId }).delete();
+  if (!deleted) throw new Error("NOT_FOUND");
+
   forgetConnectShares();
   await writeAudit({
     actor: session.user.id,
