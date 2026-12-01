@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { AuthError } from "@/lib/auth/errors";
 import { permissions } from "@/lib/auth/permissions";
@@ -27,7 +27,7 @@ test("SCIM tokens need settings:manage, every permission, and a step-up code", a
   const data = new TestData();
   const restore = await preserveSetting("scim_token_hash");
   try {
-    const before = await prisma.setting.findUnique({ where: { key: "scim_token_hash" } });
+    const before = await db.orm.public.Setting.where({ key: "scim_token_hash" }).first();
     const reader = sessionOf(await data.user(), { permissions: ["settings:read"] });
     const settingsOnly = sessionOf(await data.user(), { permissions: ["settings:read", "settings:manage"] });
     const adminUser = await data.user();
@@ -43,10 +43,10 @@ test("SCIM tokens need settings:manage, every permission, and a step-up code", a
       runAsPrincipal(admin, async () => issueScimToken({ code: await wrongTotpCode(secret) })),
       authError("INVALID_SECOND_FACTOR"),
     );
-    assert.deepEqual(await prisma.setting.findUnique({ where: { key: "scim_token_hash" } }), before);
+    assert.deepEqual(await db.orm.public.Setting.where({ key: "scim_token_hash" }).first(), before);
 
     const { scimToken } = await runAsPrincipal(admin, async () => issueScimToken({ code: await totpCode(secret) }));
-    assert.equal((await prisma.setting.findUniqueOrThrow({ where: { key: "scim_token_hash" } })).value, digest(scimToken));
+    assert.equal((await db.orm.public.Setting.where({ key: "scim_token_hash" }).firstOrThrow()).value, digest(scimToken));
     assert.equal(await scimStatus(scimToken), 200);
 
     await assert.rejects(
@@ -66,7 +66,7 @@ test("general settings are validated and need settings:manage", async () => {
   const data = new TestData();
   const restore = await preserveSetting("enterprise");
   try {
-    const before = await prisma.setting.findUnique({ where: { key: "enterprise" } });
+    const before = await db.orm.public.Setting.where({ key: "enterprise" }).first();
     const reader = sessionOf(await data.user(), { permissions: ["settings:read"] });
     const admin = sessionOf(await data.user(), { permissions: ["settings:read", "settings:manage"] });
     await assert.rejects(runAsPrincipal(reader, () => saveGeneralSettings({})), authError("FORBIDDEN"));
@@ -74,7 +74,7 @@ test("general settings are validated and need settings:manage", async () => {
       runAsPrincipal(admin, () => saveGeneralSettings({ registration_enabled: "yes" })),
       (err: unknown) => err instanceof Error && err.message === "VALIDATION",
     );
-    assert.deepEqual(await prisma.setting.findUnique({ where: { key: "enterprise" } }), before);
+    assert.deepEqual(await db.orm.public.Setting.where({ key: "enterprise" }).first(), before);
   } finally {
     await restore();
     await data.cleanup();

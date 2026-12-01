@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, afterEach, beforeEach, test } from "node:test";
 import { cookies } from "next/headers";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { env } from "@/lib/env";
 import { SESSION_COOKIE } from "@/lib/auth/cookie";
 import { createSession } from "@/lib/auth/session";
@@ -41,11 +41,9 @@ afterEach(() => {
 });
 
 async function signedIn(data: TestData, permissions: Permission[]) {
-  const role = await prisma.role.create({
-    data: { name: uniqueName("role"), permissions },
-  });
+  const role = await db.orm.public.Role.create({ name: uniqueName("role"), permissions });
   const user = await data.user();
-  await prisma.user.update({ where: { id: user.id }, data: { roleId: role.id } });
+  await db.orm.public.User.where({ id: user.id }).update({ roleId: role.id });
   const { cookie } = await createSession(user.id, "TOTP", { ipAddress: null, userAgent: null });
   setRequestHeaders({});
   (await cookies()).set(SESSION_COOKIE, cookie);
@@ -61,11 +59,11 @@ function post(path: string, body: unknown) {
 }
 
 async function cleanup(data: TestData, roleIds: string[], userIds: string[]) {
-  await prisma.requestLog.deleteMany({ where: { userId: { in: userIds } } });
-  await prisma.spendEvent.deleteMany({ where: { userId: { in: userIds } } });
-  await prisma.usageDaily.deleteMany({ where: { userId: { in: userIds } } });
+  await db.orm.public.RequestLog.where((row) => row.userId.in(userIds)).deleteAndCount();
+  await db.orm.public.SpendEvent.where((row) => row.userId.in(userIds)).deleteAndCount();
+  await db.orm.public.UsageDaily.where((row) => row.userId.in(userIds)).deleteAndCount();
   await data.cleanup();
-  await prisma.role.deleteMany({ where: { id: { in: roleIds } } });
+  await db.orm.public.Role.where((row) => row.id.in(roleIds)).deleteAndCount();
 }
 
 test("the API reference try route needs playground access and calls only catalog gateway paths", async () => {
@@ -124,7 +122,7 @@ test("a console user without a key reaches subscription accounts only with provi
     assert.equal((await authenticateBearer(mintTryBearer(operator.user.id), "subscription")).userId, operator.user.id);
 
     const company = await data.org();
-    await prisma.user.update({ where: { id: operator.user.id }, data: { orgId: company.id } });
+    await db.orm.public.User.where({ id: operator.user.id }).update({ orgId: company.id });
     assert.equal((await authenticateBearer(mintTryBearer(operator.user.id))).orgId, company.id);
     await assert.rejects(authenticateBearer(mintTryBearer(operator.user.id), "subscription"), refused);
   } finally {

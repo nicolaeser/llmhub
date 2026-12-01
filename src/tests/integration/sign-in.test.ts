@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { cookies } from "next/headers";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { AuthError } from "@/lib/auth/errors";
 import { CHALLENGE_COOKIE, PASSKEY_COOKIE, SESSION_COOKIE } from "@/lib/auth/cookie";
 import { verifySecondFactor } from "@/lib/auth/second-factor";
@@ -48,20 +48,20 @@ test("the password step only issues a challenge and the second factor starts the
 
     const step = await passwordSignIn({ email: user.email, password });
     assert.equal(step.step, "verify");
-    assert.equal(await prisma.session.count({ where: { userId: user.id } }), 0);
+    assert.equal((await db.orm.public.Session.where({ userId: user.id }).all()).length, 0);
     assert.equal(await cookie(SESSION_COOKIE), "");
     assert.notEqual(await cookie(CHALLENGE_COOKIE), "");
-    assert.equal(await prisma.loginChallenge.count({ where: { userId: user.id, purpose: "VERIFY" } }), 1);
+    assert.equal((await db.orm.public.LoginChallenge.where({ userId: user.id, purpose: "VERIFY" }).all()).length, 1);
     assert.equal((await getSession()).error, true);
 
     const code = await totpCode(secret);
     const done = await verifyLoginSecondFactor({ method: "totp", code });
     assert.deepEqual(done, { step: "done", method: "TOTP", recoveryCodesRemaining: null });
-    const sessions = await prisma.session.findMany({ where: { userId: user.id } });
+    const sessions = await db.orm.public.Session.where({ userId: user.id }).all();
     assert.equal(sessions.length, 1);
     assert.equal(sessions[0].secondFactor, "TOTP");
     assert.equal(sessions[0].userAgent, "integration-test");
-    assert.equal(await prisma.loginChallenge.count({ where: { userId: user.id } }), 0);
+    assert.equal((await db.orm.public.LoginChallenge.where({ userId: user.id }).all()).length, 0);
     const session = await getSession();
     assert.equal(session.error, false);
     assert.equal(!session.error && session.user.id, user.id);
@@ -69,7 +69,7 @@ test("the password step only issues a challenge and the second factor starts the
     fromClient();
     await passwordSignIn({ email: user.email, password });
     await assert.rejects(verifyLoginSecondFactor({ method: "totp", code }), authError("INVALID_SECOND_FACTOR"));
-    assert.equal(await prisma.session.count({ where: { userId: user.id } }), 1);
+    assert.equal((await db.orm.public.Session.where({ userId: user.id }).all()).length, 1);
   } finally {
     await data.cleanup();
   }
@@ -91,7 +91,7 @@ test("a sign-in challenge allows five second-factor attempts", async () => {
       verifyLoginSecondFactor({ method: "totp", code: await totpCode(secret) }),
       authError("LOGIN_CHALLENGE_EXPIRED"),
     );
-    assert.equal(await prisma.session.count({ where: { userId: user.id } }), 0);
+    assert.equal((await db.orm.public.Session.where({ userId: user.id }).all()).length, 0);
   } finally {
     await data.cleanup();
   }
@@ -104,7 +104,7 @@ test("accounts without an authenticator enroll before any session exists", async
     fromClient();
 
     assert.equal((await passwordSignIn({ email: user.email, password })).step, "enroll");
-    assert.equal(await prisma.loginChallenge.count({ where: { userId: user.id, purpose: "ENROLL" } }), 1);
+    assert.equal((await db.orm.public.LoginChallenge.where({ userId: user.id, purpose: "ENROLL" }).all()).length, 1);
     await assert.rejects(verifyLoginSecondFactor({ method: "totp", code: "123456" }), authError("LOGIN_CHALLENGE_EXPIRED"));
 
     const enrollment = await startEnrollment();
@@ -112,15 +112,15 @@ test("accounts without an authenticator enroll before any session exists", async
       confirmEnrollment({ code: await wrongTotpCode(enrollment.secret) }),
       authError("INVALID_SECOND_FACTOR"),
     );
-    assert.equal(await prisma.loginAttempt.count({ where: { key: `2fa:${user.id}` } }), 1);
-    assert.equal(await prisma.session.count({ where: { userId: user.id } }), 0);
+    assert.equal((await db.orm.public.LoginAttempt.where({ key: `2fa:${user.id}` }).all()).length, 1);
+    assert.equal((await db.orm.public.Session.where({ userId: user.id }).all()).length, 0);
 
     const confirmed = await confirmEnrollment({ code: await totpCode(enrollment.secret) });
     assert.equal(confirmed.recoveryCodes.length, 10);
     assert.deepEqual(confirmed.next, { step: "done", method: "TOTP", recoveryCodesRemaining: null });
-    const sessions = await prisma.session.findMany({ where: { userId: user.id } });
+    const sessions = await db.orm.public.Session.where({ userId: user.id }).all();
     assert.deepEqual(sessions.map((row) => row.secondFactor), ["TOTP"]);
-    assert.ok((await prisma.userTotp.findUniqueOrThrow({ where: { userId: user.id } })).enabledAt);
+    assert.ok((await db.orm.public.UserTotp.where({ userId: user.id }).firstOrThrow()).enabledAt);
   } finally {
     await data.cleanup();
   }
@@ -135,9 +135,9 @@ test("wrong passwords, unknown accounts, and blocked users get the same answer",
     const nobody = `${uniqueName("nobody")}@example.test`;
     data.ownSignInAttempts(nobody);
     await assert.rejects(passwordSignIn({ email: nobody, password }), authError("INVALID_CREDENTIALS"));
-    await prisma.user.update({ where: { id: user.id }, data: { blocked: true } });
+    await db.orm.public.User.where({ id: user.id }).update({ blocked: true });
     await assert.rejects(passwordSignIn({ email: user.email, password }), authError("INVALID_CREDENTIALS"));
-    assert.equal(await prisma.loginChallenge.count({ where: { userId: user.id } }), 0);
+    assert.equal((await db.orm.public.LoginChallenge.where({ userId: user.id }).all()).length, 0);
   } finally {
     await data.cleanup();
   }
@@ -154,14 +154,14 @@ test("ten failures from one client block that client before the password is chec
       await assert.rejects(passwordSignIn(wrong), authError("INVALID_CREDENTIALS"));
     }
     assert.equal((await passwordSignIn({ email: user.email, password })).step, "verify");
-    const issued = await prisma.loginChallenge.findMany({ where: { userId: user.id }, select: { id: true } });
+    const issued = await db.orm.public.LoginChallenge.where({ userId: user.id }).select("id").all();
     for (let attempt = 0; attempt < 10; attempt += 1) {
       fromClient(ip);
       await assert.rejects(passwordSignIn(wrong), authError("INVALID_CREDENTIALS"));
     }
     fromClient(ip);
     await assert.rejects(passwordSignIn({ email: user.email, password }), authError("RATE_LIMITED"));
-    assert.deepEqual(await prisma.loginChallenge.findMany({ where: { userId: user.id }, select: { id: true } }), issued);
+    assert.deepEqual(await db.orm.public.LoginChallenge.where({ userId: user.id }).select("id").all(), issued);
 
     fromClient();
     assert.equal((await passwordSignIn({ email: user.email, password })).step, "verify");
@@ -184,7 +184,7 @@ test("fifty failures across clients block the account everywhere", async () => {
     }
     fromClient();
     await assert.rejects(passwordSignIn({ email: user.email, password }), authError("RATE_LIMITED"));
-    assert.equal(await prisma.loginChallenge.count({ where: { userId: user.id } }), 0);
+    assert.equal((await db.orm.public.LoginChallenge.where({ userId: user.id }).all()).length, 0);
   } finally {
     await data.cleanup();
   }
@@ -219,7 +219,7 @@ test("a locked second factor stops the password step", async () => {
     }
     fromClient();
     await assert.rejects(passwordSignIn({ email: user.email, password }), authError("SECOND_FACTOR_LOCKED"));
-    assert.equal(await prisma.loginChallenge.count({ where: { userId: user.id } }), 0);
+    assert.equal((await db.orm.public.LoginChallenge.where({ userId: user.id }).all()).length, 0);
   } finally {
     await data.cleanup();
   }
@@ -229,12 +229,12 @@ test("a required password change checks the account's identifiers before the ses
   const data = new TestData();
   try {
     const { user, password, secret } = await accountWithPassword(data);
-    await prisma.user.update({ where: { id: user.id }, data: { mustChangePassword: true } });
+    await db.orm.public.User.where({ id: user.id }).update({ mustChangePassword: true });
     fromClient();
     await passwordSignIn({ email: user.email, password });
 
     assert.equal((await verifyLoginSecondFactor({ method: "totp", code: await totpCode(secret) })).step, "password");
-    assert.equal(await prisma.session.count({ where: { userId: user.id } }), 0);
+    assert.equal((await db.orm.public.Session.where({ userId: user.id }).all()).length, 0);
 
     const hexName = user.username.split("-").at(-1);
     await assert.rejects(completePasswordChange({ password: `${hexName}Kx7` }), authError("PASSWORD_GUESSABLE"));
@@ -244,9 +244,9 @@ test("a required password change checks the account's identifiers before the ses
       method: "TOTP",
       recoveryCodesRemaining: null,
     });
-    const sessions = await prisma.session.findMany({ where: { userId: user.id } });
+    const sessions = await db.orm.public.Session.where({ userId: user.id }).all();
     assert.deepEqual(sessions.map((row) => row.secondFactor), ["TOTP"]);
-    assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).mustChangePassword, false);
+    assert.equal((await db.orm.public.User.where({ id: user.id }).firstOrThrow()).mustChangePassword, false);
   } finally {
     await data.cleanup();
   }
@@ -264,8 +264,8 @@ test("passwordless sign-in is rate limited per client and overall before a cerem
     await assert.rejects(passwordlessOptions(), authError("RATE_LIMITED"));
     await assert.rejects(verifyPasswordless({ response: {} }), authError("RATE_LIMITED"));
     assert.equal(await cookie(PASSKEY_COOKIE), ceremony);
-    assert.equal(await prisma.authCeremony.count({ where: { challenge: challenges.at(-1) } }), 1);
-    assert.equal(await prisma.authCeremony.count({ where: { challenge: { in: challenges.slice(0, -1) } } }), 0);
+    assert.equal((await db.orm.public.AuthCeremony.where({ challenge: challenges.at(-1) }).all()).length, 1);
+    assert.equal((await db.orm.public.AuthCeremony.where((row) => row.challenge.in(challenges.slice(0, -1))).all()).length, 0);
 
     for (let client = 0; client < 5; client += 1) {
       fromClient();
@@ -276,6 +276,6 @@ test("passwordless sign-in is rate limited per client and overall before a cerem
     fromClient();
     await assert.rejects(passwordlessOptions(), authError("RATE_LIMITED"));
   } finally {
-    await prisma.authCeremony.deleteMany({ where: { challenge: { in: challenges } } });
+    await db.orm.public.AuthCeremony.where((row) => row.challenge.in(challenges)).deleteAndCount();
   }
 });
