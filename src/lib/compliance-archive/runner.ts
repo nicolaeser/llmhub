@@ -1,7 +1,8 @@
 import "server-only";
 
 import { createHash } from "node:crypto";
-import prisma from "@/lib/db/prisma";
+
+import db from "@/lib/db/prisma";
 import { fireAlert } from "@/lib/alerts/notify";
 import { ARCHIVE_SOURCES } from "@/lib/compliance-archive/datasets";
 import { archiveEncoding } from "@/lib/compliance-archive/encoders";
@@ -11,6 +12,7 @@ import {
   addDays,
   archiveBaseKey,
   archiveObjectLock,
+  dayFromKey,
   dayKey,
   lastClosedDay,
   lastExpiredDay,
@@ -39,6 +41,7 @@ import type {
   ArchiveTick,
   ComplianceArchiveSettings,
 } from "@/types/archive";
+import type { RowInput } from "@/lib/db/types";
 import type { S3Runtime } from "@/types/s3";
 import type { Enterprise } from "@/types/settings";
 
@@ -48,7 +51,6 @@ const ARCHIVE_RENEW_MS = 60_000;
 const ARCHIVE_TICK_BUDGET_MS = 10 * 60_000;
 const ARCHIVE_DUE_BATCH = 50;
 const ARCHIVE_EXPIRE_BATCH = 200;
-const RUN_SELECT = { id: true, dataset: true, day: true, status: true, attempts: true, startedAt: true } as const;
 
 class LeaseLostError extends Error {
   constructor() {
@@ -75,6 +77,11 @@ class ArchiveLease {
   }
 }
 
+async function updateRun(id: string, data: Partial<RowInput<"ComplianceArchiveRun">>): Promise<void> {
+  const updated = await db.orm.public.ComplianceArchiveRun.where({ id }).update(data);
+  if (!updated) throw new Error("ARCHIVE_RUN_MISSING");
+}
+
 function archiveSettings(enterprise: Enterprise): ComplianceArchiveSettings {
   return enterprise.compliance_archive ?? DEFAULT_COMPLIANCE_ARCHIVE;
 }
@@ -98,20 +105,18 @@ export async function planArchiveRuns(datasets: readonly ArchiveDataset[], now: 
   const last = lastClosedDay(now);
   let planned = 0;
   for (const dataset of datasets) {
-    const latest = await prisma.complianceArchiveRun.findFirst({
-      where: { dataset },
-      orderBy: { day: "desc" },
-      select: { day: true },
-    });
+    const latest = await db.orm.public.ComplianceArchiveRun.where({ dataset })
+      .orderBy((run) => run.day.desc())
+      .select("day")
+      .first();
     const oldest = latest ? null : await ARCHIVE_SOURCES[dataset].oldest();
-    const first = latest ? addDays(utcDay(latest.day), 1) : oldest ? utcDay(oldest) : last;
+    const first = latest ? addDays(dayFromKey(latest.day), 1) : oldest ? utcDay(oldest) : last;
     const days = planDays(first, last);
     if (!days.length) continue;
-    const created = await prisma.complianceArchiveRun.createMany({
-      data: days.map((day) => ({ dataset, day, status: "pending", nextAttemptAt: now })),
-      skipDuplicates: true,
-    });
-    planned += created.count;
+    planned += await db.orm.public.ComplianceArchiveRun.createAndCount(
+      days.map((day) => ({ dataset, day: dayKey(day), status: "pending", nextAttemptAt: now })),
+      { onConflict: "skip" },
+    );
   }
   return planned;
 }
@@ -185,34 +190,30 @@ async function exportRun(
 ): Promise<boolean> {
   const attempts = run.attempts + 1;
   const day = dayKey(run.day);
-  await prisma.complianceArchiveRun.update({
-    where: { id: run.id },
-    data: { status: "running", attempts, startedAt: new Date(), error: "", format: settings.format, bucket: runtime.bucket },
-  });
+  await updateRun(run.id, { status: "running", attempts, startedAt: new Date(), error: "", format: settings.format, bucket: runtime.bucket });
   try {
     const result = await exportDay(run, settings, runtime, lease);
-    await prisma.complianceArchiveRun.update({
-      where: { id: run.id },
-      data: {
-        status: "done",
-        rows: result.rows,
-        bytes: BigInt(result.bytes),
-        sha256: result.sha256,
-        objectKey: result.objectKey,
-        manifestKey: result.manifestKey,
-        retainUntil: result.retainUntil,
-        finishedAt: new Date(),
-        error: "",
-      },
+    await updateRun(run.id, {
+      status: "done",
+      rows: result.rows,
+      bytes: BigInt(result.bytes),
+      sha256: result.sha256,
+      objectKey: result.objectKey,
+      manifestKey: result.manifestKey,
+      retainUntil: result.retainUntil,
+      finishedAt: new Date(),
+      error: "",
     });
     logger.info("compliance_archive.exported", { dataset: run.dataset, day, rows: result.rows, bytes: result.bytes, attempts });
     return true;
   } catch (err) {
     const code = archiveErrorCode(err, settings.lock_mode !== "none");
     const failedAt = new Date();
-    await prisma.complianceArchiveRun.update({
-      where: { id: run.id },
-      data: { status: "failed", error: code, finishedAt: failedAt, nextAttemptAt: new Date(failedAt.getTime() + retryDelayMs(attempts)) },
+    await updateRun(run.id, {
+      status: "failed",
+      error: code,
+      finishedAt: failedAt,
+      nextAttemptAt: new Date(failedAt.getTime() + retryDelayMs(attempts)),
     });
     logger.error("compliance_archive.failed", { dataset: run.dataset, day, code, attempts, ...errorFields(err) });
     if (attempts === ARCHIVE_ALERT_AFTER_ATTEMPTS) {
@@ -230,15 +231,19 @@ async function exportDueRuns(
   lease: ArchiveLease,
   deadline: number,
 ): Promise<{ exported: number; failed: number }> {
-  const due = await prisma.complianceArchiveRun.findMany({
-    where: {
-      dataset: { in: settings.datasets },
-      OR: [{ status: { in: ["pending", "failed"] }, nextAttemptAt: { lte: now } }, { status: "running" }],
-    },
-    orderBy: [{ day: "asc" }, { dataset: "asc" }],
-    take: ARCHIVE_DUE_BATCH,
-    select: RUN_SELECT,
-  });
+  const datasets = [...settings.datasets];
+  const due = (
+    await db.orm.public.ComplianceArchiveRun.where((run, { fns }) =>
+      fns.and(
+        run.dataset.in(datasets),
+        fns.or(fns.and(run.status.in(["pending", "failed"]), run.nextAttemptAt.lte(now)), run.status.eq("running")),
+      ),
+    )
+      .orderBy([(run) => run.day.asc(), (run) => run.dataset.asc()])
+      .limit(ARCHIVE_DUE_BATCH)
+      .select("id", "dataset", "day", "status", "attempts", "startedAt")
+      .all()
+  ).map((run) => ({ ...run, day: dayFromKey(run.day) }));
   let exported = 0;
   let failed = 0;
   for (const run of due) {
@@ -254,12 +259,17 @@ export async function expireArchiveObjects(enterprise: Enterprise, now: Date): P
   const settings = archiveSettings(enterprise);
   const lastDay = lastExpiredDay(now, settings.retention_days);
   if (!lastDay) return 0;
-  const runs = await prisma.complianceArchiveRun.findMany({
-    where: { status: "done", day: { lte: lastDay }, OR: [{ retainUntil: null }, { retainUntil: { lte: now } }] },
-    orderBy: { day: "asc" },
-    take: ARCHIVE_EXPIRE_BATCH,
-    select: { id: true, dataset: true, day: true, bucket: true, objectKey: true, manifestKey: true },
-  });
+  const runs = await db.orm.public.ComplianceArchiveRun.where((run, { fns }) =>
+    fns.and(
+      run.status.eq("done"),
+      run.day.lte(dayKey(lastDay)),
+      fns.or(run.retainUntil.isNull(), run.retainUntil.lte(now)),
+    ),
+  )
+    .orderBy((run) => run.day.asc())
+    .limit(ARCHIVE_EXPIRE_BATCH)
+    .select("id", "dataset", "day", "bucket", "objectKey", "manifestKey")
+    .all();
   let expired = 0;
   for (const run of runs) {
     try {
@@ -269,10 +279,10 @@ export async function expireArchiveObjects(enterprise: Enterprise, now: Date): P
         if (run.objectKey) await s3Delete(runtime, run.objectKey, AbortSignal.timeout(30_000));
         if (run.manifestKey) await s3Delete(runtime, run.manifestKey, AbortSignal.timeout(30_000));
       }
-      await prisma.complianceArchiveRun.update({ where: { id: run.id }, data: { status: "expired", expiredAt: new Date() } });
+      await updateRun(run.id, { status: "expired", expiredAt: new Date() });
       expired += 1;
     } catch (err) {
-      logger.warn("compliance_archive.expire_failed", { dataset: run.dataset, day: dayKey(run.day), ...errorFields(err) });
+      logger.warn("compliance_archive.expire_failed", { dataset: run.dataset, day: run.day, ...errorFields(err) });
     }
   }
   return expired;
