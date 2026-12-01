@@ -1,17 +1,19 @@
 import "server-only";
 
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 
 async function insertLeaseIfAbsent(key: string, value: string): Promise<boolean> {
-  const { count } = await prisma.setting.createMany({ data: [{ key, value }], skipDuplicates: true });
+  const count = await db.orm.public.Setting.createAndCount([{ key, value }], { onConflict: "skip" });
   return count > 0;
 }
 
 export async function acquireLease(key: string, ttlMs: number, now = Date.now()): Promise<string | null> {
   const value = String(now + ttlMs);
   if (await insertLeaseIfAbsent(key, value)) return value;
-  const expired = await prisma.setting.deleteMany({ where: { key, value: { lt: String(now) } } });
-  return expired.count > 0 && (await insertLeaseIfAbsent(key, value)) ? value : null;
+  const expired = await db.orm.public.Setting.where({ key })
+    .where((setting) => setting.value.lt(String(now)))
+    .deleteAndCount();
+  return expired > 0 && (await insertLeaseIfAbsent(key, value)) ? value : null;
 }
 
 export async function claimLease(key: string, ttlMs: number, now = Date.now()): Promise<boolean> {
@@ -19,12 +21,12 @@ export async function claimLease(key: string, ttlMs: number, now = Date.now()): 
 }
 
 export async function releaseLease(key: string, token: string): Promise<void> {
-  await prisma.setting.deleteMany({ where: { key, value: token } });
+  await db.orm.public.Setting.where({ key, value: token }).deleteAndCount();
 }
 
 export async function renewLease(key: string, token: string, ttlMs: number, now = Date.now()): Promise<string | null> {
   const value = String(now + ttlMs);
   if (value === token) return token;
-  const renewed = await prisma.setting.updateMany({ where: { key, value: token }, data: { value } });
-  return renewed.count > 0 ? value : null;
+  const renewed = await db.orm.public.Setting.where({ key, value: token }).updateAndCount({ value });
+  return renewed > 0 ? value : null;
 }
