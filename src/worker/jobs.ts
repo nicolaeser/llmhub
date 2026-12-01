@@ -20,6 +20,7 @@ import { purgeIdempotencyKeys } from "@/lib/gateway/storage/idempotency";
 import { runPendingIngests } from "@/lib/rag/ingest";
 import { expireVectorStores, purgeOrphanUploads } from "@/lib/rag/stores";
 import { runDueSources } from "@/lib/rag/sources";
+import { syncVectorIndex } from "@/lib/rag/vector-index";
 import { getAlertState, getEnterprise, saveAlertState } from "@/lib/settings/enterprise";
 import { DEFAULT_OBJECT_RETENTION_DAYS } from "@/lib/settings/retention-defaults";
 import { errorFields } from "@/lib/logging/format";
@@ -158,6 +159,7 @@ export async function runMaintenanceSweep(
   result.storedObjects += await runSweepJob("orphan_uploads", () => purgeOrphanUploads(now));
   result.storedObjects += await runSweepJob("log_attachments", () => pruneOrphanAttachments(now));
   result.vectorFiles = await runSweepJob("vector_ingests", () => runPendingIngests());
+  result.vectorFiles += await runSweepJob("vector_index", () => syncVectorIndex(now));
   result.knowledgeSources = await runSweepJob("knowledge_sources", () => runDueSources(now));
   await runSweepJob("spend_resets", () => runSpendResets(now));
   await runSweepJob("budget_alerts", () => runBudgetAlerts());

@@ -14,6 +14,7 @@ import { useConsoleScope } from "./console-scope";
 import { homePath, visibleNav } from "./nav-data";
 import ScopeSwitcher from "./scope-switcher";
 import UserMenu, { type ConsoleUser } from "./user-menu";
+import { useNavAlert } from "./vector-status";
 
 type ConsoleNavState = { open: () => void; collapsed: boolean; toggleCollapsed: () => void };
 
@@ -34,6 +35,7 @@ function NavLink({ item, collapsed, onNavigate }: { item: NavItem; collapsed: bo
   const Icon = item.icon;
   const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
   const label = t(item.labelKey);
+  const alert = useNavAlert(item.href);
   const tone = active ? ITEM_TONE.active : ITEM_TONE.idle;
   const icon = <Icon size={16} aria-hidden className={active ? "shrink-0 text-accent" : "shrink-0"} />;
 
@@ -41,10 +43,17 @@ function NavLink({ item, collapsed, onNavigate }: { item: NavItem; collapsed: bo
     return (
       <Tooltip delay={0} closeDelay={0}>
         <Tooltip.Trigger<"a">
-          className={`flex size-9 items-center justify-center rounded-xl motion-safe:transition-colors ${tone}`}
+          className={`relative flex size-9 items-center justify-center rounded-xl motion-safe:transition-colors ${tone}`}
           render={(props) => (
-            <Link {...props} role={undefined} href={item.href} aria-current={active ? "page" : undefined} aria-label={label}>
+            <Link
+              {...props}
+              role={undefined}
+              href={item.href}
+              aria-current={active ? "page" : undefined}
+              aria-label={alert ? `${label}, ${alert}` : label}
+            >
               {icon}
+              {alert ? <span aria-hidden className="absolute top-1.5 right-1.5 size-2 rounded-full bg-danger" /> : null}
             </Link>
           )}
         />
@@ -62,6 +71,12 @@ function NavLink({ item, collapsed, onNavigate }: { item: NavItem; collapsed: bo
     >
       {icon}
       <span className="truncate">{label}</span>
+      {alert ? (
+        <>
+          <span className="sr-only">{alert}</span>
+          <span aria-hidden className="ml-auto size-2 shrink-0 rounded-full bg-danger" />
+        </>
+      ) : null}
     </Link>
   );
 }

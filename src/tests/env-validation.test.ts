@@ -59,6 +59,17 @@ test("REDIS_URL is optional", () => {
   assert.equal(parseEnvironment({ ...valid, REDIS_URL: "" }).REDIS_URL, undefined);
 });
 
+test("VECTOR_DATABASE_URL is an optional postgres URL", () => {
+  assert.equal(parseEnvironment(valid).VECTOR_DATABASE_URL, undefined);
+  assert.equal(parseEnvironment({ ...valid, VECTOR_DATABASE_URL: " " }).VECTOR_DATABASE_URL, undefined);
+  for (const value of ["postgresql://llmhub:pw@vector:5432/llmhub", "postgres://llmhub@127.0.0.1:5434/llmhub"]) {
+    assert.equal(parseEnvironment({ ...valid, VECTOR_DATABASE_URL: ` ${value} ` }).VECTOR_DATABASE_URL, value);
+  }
+  for (const value of ["vector:5432", "http://vector:5432", "redis://vector:6379", "not a url"]) {
+    assert.throws(() => parseEnvironment({ ...valid, VECTOR_DATABASE_URL: value }), /VECTOR_DATABASE_URL/, value);
+  }
+});
+
 test("IP_MODE defaults to proxy and accepts only proxy, cloudflare, or direct", () => {
   assert.equal(parseEnvironment(valid).IP_MODE, "proxy");
   assert.equal(parseEnvironment({ ...valid, IP_MODE: "" }).IP_MODE, "proxy");

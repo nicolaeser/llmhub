@@ -4,6 +4,7 @@ import { setConsoleLocale } from "@/lib/auth/console-locale";
 import { loadConsoleAccess, loadConsoleScope } from "@/lib/auth/console-scope";
 import { setWorkspace } from "@/lib/auth/workspace";
 import { runAction } from "@/lib/http/action-result";
+import { loadVectorStatus } from "@/lib/rag/vector-index";
 import { loadUpdateStatus } from "@/lib/updates/update-check";
 import { requestUpdaterCommand, setAutoUpdate } from "@/lib/updates/updater";
 
@@ -33,4 +34,8 @@ export async function setAutoUpdateAction(...args: Parameters<typeof setAutoUpda
 
 export async function requestUpdaterAction(...args: Parameters<typeof requestUpdaterCommand>) {
   return runAction(() => requestUpdaterCommand(...args));
+}
+
+export async function loadVectorStatusAction() {
+  return runAction(() => loadVectorStatus());
 }
