@@ -35,8 +35,6 @@ import {
 } from "@/lib/rag/sync/connections";
 import { browseConnection, createSyncSource, updateSyncSource } from "@/lib/rag/sync/console";
 
-}
-
 export async function loadKnowledgeAction(...args: Parameters<typeof loadKnowledge>) {
   return runAction(() => loadKnowledge(...args));
 }
