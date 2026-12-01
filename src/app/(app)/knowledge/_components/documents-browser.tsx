@@ -34,6 +34,8 @@ import {
   typeOptions,
 } from "./documents-view";
 
+type TableSelection = "all" | Set<string | number>;
+
 const ROOT = ":root";
 
 const FILE_COLOR = {
@@ -97,7 +99,6 @@ export default function DocumentsBrowser({
 
   const visibleIds = rows.flatMap((row) => (row.kind === "document" ? [row.document.fileId] : []));
   const chosen = visibleIds.filter((id) => selected.has(id));
-  const allChosen = visibleIds.length > 0 && chosen.length === visibleIds.length;
   const trail = folderTrail(folders, folderId);
 
   function toggle(fileId: string, on: boolean) {
@@ -109,8 +110,20 @@ export default function DocumentsBrowser({
     });
   }
 
-  function toggleAll(on: boolean) {
-    setSelected(on ? new Set(visibleIds) : new Set());
+  function onTableSelection(keys: TableSelection) {
+    const picked = keys === "all"
+      ? visibleIds
+      : [...keys].flatMap((key) => {
+          const value = String(key);
+          return value.startsWith("document:") ? [value.slice("document:".length)] : [];
+        });
+    const visible = new Set(visibleIds);
+    setSelected((current) => {
+      const next = new Set(current);
+      for (const id of visible) next.delete(id);
+      for (const id of picked) if (visible.has(id)) next.add(id);
+      return next;
+    });
   }
 
   function statusChip(document: KnowledgeDocumentView) {
@@ -238,19 +251,26 @@ export default function DocumentsBrowser({
     return row.kind === "folder" ? folderMenu(row.folder) : documentMenu(row.document);
   }
 
-  function selectBox(row: Row) {
-    if (!canManage || row.kind !== "document") return null;
+  function checkbox(label: string, table: boolean, fileId?: string) {
     return (
       <Checkbox
-        aria-label={t("select", { name: row.document.title })}
-        isSelected={selected.has(row.document.fileId)}
-        onChange={(on) => toggle(row.document.fileId, on)}
+        aria-label={label}
+        slot={table ? "selection" : undefined}
+        isSelected={table || !fileId ? undefined : selected.has(fileId)}
+        onChange={table || !fileId ? undefined : (on) => toggle(fileId, on)}
       >
-        <Checkbox.Control>
-          <Checkbox.Indicator />
-        </Checkbox.Control>
+        <Checkbox.Content>
+          <Checkbox.Control>
+            <Checkbox.Indicator />
+          </Checkbox.Control>
+        </Checkbox.Content>
       </Checkbox>
     );
+  }
+
+  function selectBox(row: Row, table: boolean) {
+    if (!canManage || row.kind !== "document") return null;
+    return checkbox(t("select", { name: row.document.title }), table, row.document.fileId);
   }
 
   function rowKey(row: Row): string {
@@ -341,7 +361,7 @@ export default function DocumentsBrowser({
                   title={nameCell(row)}
                   aside={
                     <div className="flex items-center gap-1">
-                      {selectBox(row)}
+                      {selectBox(row, false)}
                       {rowActions(row)}
                     </div>
                   }
@@ -361,15 +381,18 @@ export default function DocumentsBrowser({
             </RowCards>
             <Table aria-label={t("title")} className={TABLE_FROM_LG}>
               <Table.ScrollContainer>
-                <Table.Content aria-label={t("title")} className="min-w-[48rem]">
+                <Table.Content
+                  aria-label={t("title")}
+                  className="min-w-[48rem]"
+                  selectionMode={canManage ? "multiple" : "none"}
+                  selectedKeys={new Set(visibleIds.filter((id) => selected.has(id)).map((id) => `document:${id}`))}
+                  disabledKeys={rows.flatMap((row) => (row.kind === "folder" ? [`folder:${row.folder.id}`] : []))}
+                  onSelectionChange={onTableSelection}
+                >
                   <Table.Header>
                     <Table.Column id="select">
                       {canManage && visibleIds.length ? (
-                        <Checkbox aria-label={t("selectAll")} isSelected={allChosen} onChange={toggleAll}>
-                          <Checkbox.Control>
-                            <Checkbox.Indicator />
-                          </Checkbox.Control>
-                        </Checkbox>
+                        checkbox(t("selectAll"), true)
                       ) : (
                         <span className="sr-only">{t("selectAll")}</span>
                       )}
@@ -389,7 +412,7 @@ export default function DocumentsBrowser({
                   <Table.Body>
                     {rows.map((row) => (
                       <Table.Row key={rowKey(row)} id={rowKey(row)}>
-                        <Table.Cell>{selectBox(row)}</Table.Cell>
+                        <Table.Cell>{selectBox(row, true)}</Table.Cell>
                         <Table.Cell>{nameCell(row)}</Table.Cell>
                         <Table.Cell>{row.kind === "document" ? typeLabel(row.document) : t("folder")}</Table.Cell>
                         <Table.Cell>{row.kind === "document" ? statusChip(row.document) : null}</Table.Cell>

@@ -366,7 +366,7 @@ export default function KnowledgePage() {
 
       {canManage ? (
         <StoreDialog
-          key={dialogKey}
+          key={`store-${dialogKey}`}
           state={formState}
           editing={editing}
           companies={view.companies}
@@ -386,7 +386,7 @@ export default function KnowledgePage() {
 
       {view.access.canGovern ? (
         <AccessDialog
-          key={accessKey}
+          key={`access-${accessKey}`}
           state={accessState}
           onSettings={(settings: KnowledgeSettings) => setData((current) => ({ ...current, settings }))}
         />
