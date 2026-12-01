@@ -1,7 +1,8 @@
 import "server-only";
 
 import type { ZodType } from "zod";
-import prisma from "@/lib/db/prisma";
+import db, { type Tx } from "@/lib/db/prisma";
+import { escapeLike } from "@/lib/db/like";
 import { requirePermission } from "@/lib/auth/guards";
 import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
 import { assertPlatform, companyOf, inCompany, keyScope } from "@/lib/auth/scope";
@@ -9,6 +10,7 @@ import { writeAudit } from "@/lib/audit";
 import { getEnterprise } from "@/lib/settings/enterprise";
 import { mailEnabled } from "@/lib/mail/send";
 import { money } from "@/lib/utils/money";
+import { textList } from "@/lib/utils/lists";
 import type { AuthenticatedSession, Permission } from "@/types/auth";
 import type {
   BudgetKind,
@@ -27,7 +29,7 @@ import {
   companyFor,
   departmentFor,
 } from "@/lib/tenancy/guards";
-import { HOLDER, budgetView } from "@/lib/tenancy/budgets";
+import { HOLDER_FIELDS, budgetView } from "@/lib/tenancy/budgets";
 import { canReport, reportViews } from "@/lib/reports/manage";
 import { forgetCompanyLabelKeys } from "@/lib/gateway/billing/label-keys";
 import { cleanLabelKeys } from "@/lib/usage/labels";
@@ -50,19 +52,30 @@ async function structurePayload(session: AuthenticatedSession, only?: string): P
   const managesKeys = hasPerm(session.permissions, PERMISSIONS.KEYS_MANAGE);
   const seesReports = hasPerm(session.permissions, PERMISSIONS.SPEND_READ_ALL);
   const [orgs, teams, projects, members, users, keys, temps, enterprise, reports] = await Promise.all([
-    prisma.organization.findMany({ where: orgId ? { id: orgId } : {}, orderBy: { alias: "asc" } }),
-    prisma.team.findMany({ where: inScope, orderBy: { alias: "asc" } }),
-    prisma.project.findMany({ where: inScope, orderBy: { alias: "asc" } }),
-    prisma.member.findMany({ where: inScope, orderBy: { name: "asc" } }),
-    prisma.user.findMany({
-      where: inScope,
-      orderBy: { username: "asc" },
-      select: { ...HOLDER, username: true, orgId: true },
-    }),
+    db.orm.public.Organization.where(orgId ? { id: orgId } : {})
+      .orderBy((row) => row.alias.asc())
+      .all(),
+    db.orm.public.Team.where(inScope)
+      .orderBy((row) => row.alias.asc())
+      .all(),
+    db.orm.public.Project.where(inScope)
+      .orderBy((row) => row.alias.asc())
+      .all(),
+    db.orm.public.Member.where(inScope)
+      .orderBy((row) => row.name.asc())
+      .all(),
+    db.orm.public.User.where(inScope)
+      .orderBy((row) => row.username.asc())
+      .select(...HOLDER_FIELDS, "username", "orgId")
+      .all(),
     seesKeys
-      ? prisma.virtualKey.findMany({ where: { ...keyScope(session), ...inScope }, orderBy: { keyAlias: "asc" } })
+      ? db.orm.public.VirtualKey.where({ ...keyScope(session), ...inScope })
+          .orderBy((row) => row.keyAlias.asc())
+          .all()
       : Promise.resolve([]),
-    prisma.tempBudget.findMany({ where: { until: { gt: now } }, orderBy: { until: "asc" } }),
+    db.orm.public.TempBudget.where((row) => row.until.gt(now))
+      .orderBy((row) => row.until.asc())
+      .all(),
     getEnterprise(),
     seesReports
       ? reportViews(session, now).then((rows) => (orgId ? rows.filter((row) => row.orgId === orgId) : rows))
@@ -79,7 +92,7 @@ async function structurePayload(session: AuthenticatedSession, only?: string): P
       alias: row.alias,
       ...pauseView(row, now),
       budget: budgetView(row, boosts("org", row.id), now),
-      labelKeys: row.labelKeys,
+      labelKeys: textList(row.labelKeys),
     })),
     teams: teams.map((row) => ({
       id: row.id,
@@ -159,17 +172,34 @@ async function mutate(
 }
 
 async function assertUniqueAlias(kind: TenancyKind, alias: string, id: string | null, orgId: string | null) {
-  const where = {
-    ...(id ? { id: { not: id } } : {}),
-  };
-  const named = { equals: alias, mode: "insensitive" as const };
+  const pattern = escapeLike(alias);
   const clash =
     kind === "org"
-      ? await prisma.organization.findFirst({ where: { ...where, alias: named }, select: { id: true } })
+      ? await db.orm.public.Organization.where((row, { fns }) =>
+          fns.and(row.alias.ilike(pattern), ...(id ? [row.id.neq(id)] : [])),
+        )
+          .select("id")
+          .first()
       : kind === "team"
-        ? await prisma.team.findFirst({ where: { ...where, alias: named, orgId }, select: { id: true } })
+        ? await db.orm.public.Team.where((row, { fns }) =>
+            fns.and(
+              row.alias.ilike(pattern),
+              orgId === null ? row.orgId.isNull() : row.orgId.eq(orgId),
+              ...(id ? [row.id.neq(id)] : []),
+            ),
+          )
+            .select("id")
+            .first()
         : kind === "project"
-          ? await prisma.project.findFirst({ where: { ...where, alias: named, orgId }, select: { id: true } })
+          ? await db.orm.public.Project.where((row, { fns }) =>
+              fns.and(
+              row.alias.ilike(pattern),
+              orgId === null ? row.orgId.isNull() : row.orgId.eq(orgId),
+              ...(id ? [row.id.neq(id)] : []),
+            ),
+            )
+              .select("id")
+              .first()
           : null;
   if (clash) throw new Error("ALIAS_EXISTS");
 }
@@ -194,17 +224,21 @@ export async function loadCompanyDirectory(): Promise<CompanyDirectory> {
   if (companyOf(session)) return { rows: [], ...flags };
   const now = new Date();
   const [orgs, teams, projects, members, keys, temps] = await Promise.all([
-    prisma.organization.findMany({ orderBy: { alias: "asc" } }),
-    prisma.team.groupBy({ by: ["orgId"], _count: { _all: true } }),
-    prisma.project.groupBy({ by: ["orgId"], _count: { _all: true } }),
-    prisma.member.groupBy({ by: ["orgId"], _count: { _all: true } }),
+    db.orm.public.Organization.orderBy((row) => row.alias.asc()).all(),
+    db.orm.public.Team.groupBy("orgId").aggregate((aggregate) => ({ count: aggregate.count() })),
+    db.orm.public.Project.groupBy("orgId").aggregate((aggregate) => ({ count: aggregate.count() })),
+    db.orm.public.Member.groupBy("orgId").aggregate((aggregate) => ({ count: aggregate.count() })),
     canSeeKeys
-      ? prisma.virtualKey.groupBy({ by: ["orgId"], where: keyScope(session), _count: { _all: true } })
+      ? db.orm.public.VirtualKey.where(keyScope(session))
+          .groupBy("orgId")
+          .aggregate((aggregate) => ({ count: aggregate.count() }))
       : Promise.resolve([]),
-    prisma.tempBudget.findMany({ where: { entityType: "org", until: { gt: now } }, orderBy: { until: "asc" } }),
+    db.orm.public.TempBudget.where({ entityType: "org" })
+      .where((row) => row.until.gt(now))
+      .orderBy((row) => row.until.asc())
+      .all(),
   ]);
-  const tally = (rows: { orgId: string | null; _count: { _all: number } }[]) =>
-    new Map(rows.map((row) => [row.orgId ?? "", row._count._all]));
+  const tally = (rows: { orgId: string | null; count: number }[]) => new Map(rows.map((row) => [row.orgId ?? "", row.count]));
   const [teamCount, projectCount, memberCount, keyCount] = [tally(teams), tally(projects), tally(members), tally(keys)];
   return {
     rows: orgs.map((row) => ({
@@ -232,15 +266,17 @@ export async function locateNode(input: { kind: TenancyKind; id: string }): Prom
   if (!isNodeKind(input?.kind)) throw new Error("UNKNOWN_ENTITY_TYPE");
   const id = typeof input.id === "string" ? input.id.trim() : "";
   if (!id) throw new Error("MISSING_ID");
-  const where = { where: { id }, select: { orgId: true } } as const;
   const row =
     input.kind === "org"
-      ? await prisma.organization.findUnique({ where: { id }, select: { id: true } }).then((org) => (org ? { orgId: org.id } : null))
+      ? await db.orm.public.Organization.where({ id })
+          .select("id")
+          .first()
+          .then((org) => (org ? { orgId: org.id } : null))
       : input.kind === "team"
-        ? await prisma.team.findUnique(where)
+        ? await db.orm.public.Team.where({ id }).select("orgId").first()
         : input.kind === "project"
-          ? await prisma.project.findUnique(where)
-          : await prisma.member.findUnique(where);
+          ? await db.orm.public.Project.where({ id }).select("orgId").first()
+          : await db.orm.public.Member.where({ id }).select("orgId").first();
   if (!row?.orgId || !inCompany(session, row.orgId)) throw new Error("NOT_FOUND");
   return { orgId: row.orgId };
 }
@@ -249,12 +285,12 @@ async function writeOrg(session: AuthenticatedSession, input: { id?: string; ali
   assertPlatform(session);
   const alias = cleanAlias(input.alias);
   const id = input.id?.trim() || null;
-  const existing = id ? await prisma.organization.findUnique({ where: { id } }) : null;
+  const existing = id ? await db.orm.public.Organization.where({ id }).first() : null;
   if (id && !existing) throw new Error("NOT_FOUND");
   await assertUniqueAlias("org", alias, id, null);
   const row = existing
-    ? await prisma.organization.update({ where: { id: existing.id }, data: { alias } })
-    : await prisma.organization.create({ data: { alias } });
+    ? found(await db.orm.public.Organization.where({ id: existing.id }).update({ alias }))
+    : await db.orm.public.Organization.create({ alias });
   await writeAudit({
     actor: session.user.id,
     action: existing ? "org.update" : "org.create",
@@ -281,8 +317,8 @@ export async function saveCompanyLabelKeys(input: { orgId: string; keys: string[
   return mutate(PERMISSIONS.TENANCY_MANAGE, async (session) => {
     const orgId = await companyFor(session, input.orgId);
     const labelKeys = cleanLabelKeys(input.keys);
-    const before = await prisma.organization.findUnique({ where: { id: orgId }, select: { labelKeys: true } });
-    await prisma.organization.update({ where: { id: orgId }, data: { labelKeys } });
+    const before = await db.orm.public.Organization.where({ id: orgId }).select("labelKeys").first();
+    found(await db.orm.public.Organization.where({ id: orgId }).select("id").update({ labelKeys }));
     forgetCompanyLabelKeys(orgId);
     await writeAudit({
       actor: session.user.id,
@@ -306,7 +342,7 @@ export async function saveTeam(input: {
       const alias = cleanAlias(input.alias);
       const id = input.id?.trim() || null;
       const orgId = await companyFor(session, input.orgId);
-      const existing = id ? await prisma.team.findUnique({ where: { id } }) : null;
+      const existing = id ? await db.orm.public.Team.where({ id }).first() : null;
       if (id && (!existing || !inCompany(session, existing.orgId))) throw new Error("NOT_FOUND");
       if (existing && existing.orgId !== orgId) throw new Error("ORG_LOCKED");
       await assertUniqueAlias("team", alias, id, orgId);
@@ -317,8 +353,8 @@ export async function saveTeam(input: {
         tpmLimit: cleanLimit(input.tpm, 1_000_000_000),
       };
       const row = existing
-        ? await prisma.team.update({ where: { id: existing.id }, data })
-        : await prisma.team.create({ data });
+        ? found(await db.orm.public.Team.where({ id: existing.id }).update(data))
+        : await db.orm.public.Team.create(data);
       await writeAudit({
         actor: session.user.id,
         action: existing ? "team.update" : "team.create",
@@ -342,7 +378,7 @@ export async function saveProject(input: ProjectInput) {
       const alias = cleanAlias(input.alias);
       const id = input.id?.trim() || null;
       const orgId = await companyFor(session, input.orgId);
-      const existing = id ? await prisma.project.findUnique({ where: { id } }) : null;
+      const existing = id ? await db.orm.public.Project.where({ id }).first() : null;
       if (id && (!existing || !inCompany(session, existing.orgId))) throw new Error("NOT_FOUND");
       if (existing && existing.orgId !== orgId) throw new Error("ORG_LOCKED");
       const teamId = await departmentFor(input.teamId, orgId);
@@ -350,13 +386,12 @@ export async function saveProject(input: ProjectInput) {
       await assertUniqueAlias("project", alias, id, orgId);
       const data = { alias, orgId, teamId, owner };
       const row = existing
-        ? (
-            await prisma.$transaction([
-              prisma.project.update({ where: { id: existing.id }, data }),
-              prisma.virtualKey.updateMany({ where: { projectId: existing.id }, data: { teamId, orgId } }),
-            ])
-          )[0]
-        : await prisma.project.create({ data });
+        ? await db.transaction(async (tx) => {
+            const updated = found(await tx.orm.public.Project.where({ id: existing.id }).update(data));
+            await tx.orm.public.VirtualKey.where({ projectId: existing.id }).updateAndCount({ teamId, orgId });
+            return updated;
+          })
+        : await db.orm.public.Project.create(data);
       await writeAudit({
         actor: session.user.id,
         action: existing ? "project.update" : "project.create",
@@ -376,15 +411,16 @@ export async function saveMember(input: MemberInput) {
       const email = cleanEmail(input.email);
       const id = input.id?.trim() || null;
       const orgId = await companyFor(session, input.orgId);
-      const existing = id ? await prisma.member.findUnique({ where: { id } }) : null;
+      const existing = id ? await db.orm.public.Member.where({ id }).first() : null;
       if (id && (!existing || !inCompany(session, existing.orgId))) throw new Error("NOT_FOUND");
       if (existing && existing.orgId !== orgId) throw new Error("ORG_LOCKED");
       const teamId = await departmentFor(input.teamId, orgId);
       if (email) {
-        const clash = await prisma.member.findFirst({
-          where: { orgId, email, ...(id ? { id: { not: id } } : {}) },
-          select: { id: true },
-        });
+        const clash = await db.orm.public.Member.where((row, { fns }) =>
+          fns.and(row.orgId.eq(orgId), row.email.eq(email), ...(id ? [row.id.neq(id)] : [])),
+        )
+          .select("id")
+          .first();
         if (clash) throw new Error("MEMBER_EXISTS");
       }
       const data = {
@@ -396,13 +432,12 @@ export async function saveMember(input: MemberInput) {
         logContent: input.logContent !== false,
       };
       const row = existing
-        ? (
-            await prisma.$transaction([
-              prisma.member.update({ where: { id: existing.id }, data }),
-              prisma.virtualKey.updateMany({ where: { memberId: existing.id }, data: { teamId, orgId } }),
-            ])
-          )[0]
-        : await prisma.member.create({ data });
+        ? await db.transaction(async (tx) => {
+            const updated = found(await tx.orm.public.Member.where({ id: existing.id }).update(data));
+            await tx.orm.public.VirtualKey.where({ memberId: existing.id }).updateAndCount({ teamId, orgId });
+            return updated;
+          })
+        : await db.orm.public.Member.create(data);
       await writeAudit({
         actor: session.user.id,
         action: existing ? "member.update" : "member.create",
@@ -424,7 +459,6 @@ export async function saveMember(input: MemberInput) {
 
 type PauseFields = { paused: boolean; pausedUntil: Date | null };
 
-const PAUSE_FIELDS = { paused: true, pausedUntil: true } as const;
 
 function parseInput<T>(schema: ZodType<T>, raw: unknown): T {
   const parsed = schema.safeParse(raw);
@@ -435,27 +469,30 @@ function parseInput<T>(schema: ZodType<T>, raw: unknown): T {
 async function pausable(session: AuthenticatedSession, kind: TenancyKind, id: string): Promise<PauseFields> {
   if (kind === "org") {
     assertPlatform(session);
-    const org = await prisma.organization.findUnique({ where: { id }, select: PAUSE_FIELDS });
+    const org = await db.orm.public.Organization.where({ id }).select("paused", "pausedUntil").first();
     if (!org) throw new Error("NOT_FOUND");
     return org;
   }
-  const select = { orgId: true, ...PAUSE_FIELDS } as const;
   const row =
     kind === "team"
-      ? await prisma.team.findUnique({ where: { id }, select })
+      ? await db.orm.public.Team.where({ id }).select("orgId", "paused", "pausedUntil").first()
       : kind === "project"
-        ? await prisma.project.findUnique({ where: { id }, select })
-        : await prisma.member.findUnique({ where: { id }, select });
+        ? await db.orm.public.Project.where({ id }).select("orgId", "paused", "pausedUntil").first()
+        : await db.orm.public.Member.where({ id }).select("orgId", "paused", "pausedUntil").first();
   if (!row || !inCompany(session, row.orgId)) throw new Error("NOT_FOUND");
   return row;
 }
 
-function writePause(kind: TenancyKind, id: string, data: PauseFields): Promise<PauseFields> {
-  const query = { where: { id }, data, select: PAUSE_FIELDS };
-  if (kind === "org") return prisma.organization.update(query);
-  if (kind === "team") return prisma.team.update(query);
-  if (kind === "project") return prisma.project.update(query);
-  return prisma.member.update(query);
+async function writePause(kind: TenancyKind, id: string, data: PauseFields): Promise<PauseFields> {
+  const row =
+    kind === "org"
+      ? await db.orm.public.Organization.where({ id }).select("paused", "pausedUntil").update(data)
+      : kind === "team"
+        ? await db.orm.public.Team.where({ id }).select("paused", "pausedUntil").update(data)
+        : kind === "project"
+          ? await db.orm.public.Project.where({ id }).select("paused", "pausedUntil").update(data)
+          : await db.orm.public.Member.where({ id }).select("paused", "pausedUntil").update(data);
+  return found(row);
 }
 
 async function changePause(
@@ -490,15 +527,27 @@ export async function resumeNode(raw: unknown) {
 }
 
 async function revokeKeys(where: { projectId: string } | { memberId: string }) {
-  const keys = await prisma.virtualKey.findMany({ where, select: { id: true } });
+  const keys = await db.orm.public.VirtualKey.where(where).select("id").all();
   const ids = keys.map((key) => key.id);
   return {
     count: ids.length,
-    writes: [
-      prisma.tempBudget.deleteMany({ where: { entityType: "key", entityId: { in: ids } } }),
-      prisma.virtualKey.deleteMany({ where: { id: { in: ids } } }),
-    ],
+    write: async (tx: Tx) => {
+      if (!ids.length) return;
+      await tx.orm.public.TempBudget.where({ entityType: "key" })
+        .where((row) => row.entityId.in(ids))
+        .deleteAndCount();
+      await tx.orm.public.VirtualKey.where((row) => row.id.in(ids)).deleteAndCount();
+    },
   };
+}
+
+function found<T>(row: T | null): T {
+  if (!row) throw new Error("NOT_FOUND");
+  return row;
+}
+
+async function childCount(count: Promise<{ rows: number }>): Promise<number> {
+  return (await count).rows;
 }
 
 export async function deleteNode(input: { kind: TenancyKind; id: string }) {
@@ -506,20 +555,24 @@ export async function deleteNode(input: { kind: TenancyKind; id: string }) {
       if (!isNodeKind(input.kind)) throw new Error("UNKNOWN_ENTITY_TYPE");
       const id = input.id?.trim();
       if (!id) throw new Error("MISSING_ID");
-      const boosts = prisma.tempBudget.deleteMany({ where: { entityType: input.kind, entityId: id } });
+      const kind = input.kind;
+      const boosts = (tx: Tx) => tx.orm.public.TempBudget.where({ entityType: kind, entityId: id }).deleteAndCount();
       if (input.kind === "org") {
         assertPlatform(session);
-        const row = await prisma.organization.findUnique({ where: { id } });
+        const row = await db.orm.public.Organization.where({ id }).first();
         if (!row) throw new Error("NOT_FOUND");
         const children = await Promise.all([
-          prisma.team.count({ where: { orgId: id } }),
-          prisma.project.count({ where: { orgId: id } }),
-          prisma.member.count({ where: { orgId: id } }),
-          prisma.user.count({ where: { orgId: id } }),
-          prisma.virtualKey.count({ where: { orgId: id } }),
+          childCount(db.orm.public.Team.where({ orgId: id }).aggregate((aggregate) => ({ rows: aggregate.count() }))),
+          childCount(db.orm.public.Project.where({ orgId: id }).aggregate((aggregate) => ({ rows: aggregate.count() }))),
+          childCount(db.orm.public.Member.where({ orgId: id }).aggregate((aggregate) => ({ rows: aggregate.count() }))),
+          childCount(db.orm.public.User.where({ orgId: id }).aggregate((aggregate) => ({ rows: aggregate.count() }))),
+          childCount(db.orm.public.VirtualKey.where({ orgId: id }).aggregate((aggregate) => ({ rows: aggregate.count() }))),
         ]);
         if (children.some(Boolean)) throw new Error("HAS_CHILDREN");
-        await prisma.$transaction([prisma.organization.delete({ where: { id } }), boosts]);
+        await db.transaction(async (tx) => {
+          found(await tx.orm.public.Organization.where({ id }).select("id").delete());
+          await boosts(tx);
+        });
         await writeAudit({
           actor: session.user.id,
           action: "org.delete",
@@ -530,15 +583,15 @@ export async function deleteNode(input: { kind: TenancyKind; id: string }) {
         return;
       }
       if (input.kind === "team") {
-        const row = await prisma.team.findUnique({ where: { id } });
+        const row = await db.orm.public.Team.where({ id }).first();
         if (!row || !inCompany(session, row.orgId)) throw new Error("NOT_FOUND");
-        await prisma.$transaction([
-          prisma.project.updateMany({ where: { teamId: id }, data: { teamId: null } }),
-          prisma.member.updateMany({ where: { teamId: id }, data: { teamId: null } }),
-          prisma.virtualKey.updateMany({ where: { teamId: id }, data: { teamId: null } }),
-          prisma.team.delete({ where: { id } }),
-          boosts,
-        ]);
+        await db.transaction(async (tx) => {
+          await tx.orm.public.Project.where({ teamId: id }).updateAndCount({ teamId: null });
+          await tx.orm.public.Member.where({ teamId: id }).updateAndCount({ teamId: null });
+          await tx.orm.public.VirtualKey.where({ teamId: id }).updateAndCount({ teamId: null });
+          found(await tx.orm.public.Team.where({ id }).select("id").delete());
+          await boosts(tx);
+        });
         await writeAudit({
           actor: session.user.id,
           action: "team.delete",
@@ -549,10 +602,14 @@ export async function deleteNode(input: { kind: TenancyKind; id: string }) {
         return;
       }
       if (input.kind === "project") {
-        const row = await prisma.project.findUnique({ where: { id } });
+        const row = await db.orm.public.Project.where({ id }).first();
         if (!row || !inCompany(session, row.orgId)) throw new Error("NOT_FOUND");
         const revoked = await revokeKeys({ projectId: id });
-        await prisma.$transaction([...revoked.writes, prisma.project.delete({ where: { id } }), boosts]);
+        await db.transaction(async (tx) => {
+          await revoked.write(tx);
+          found(await tx.orm.public.Project.where({ id }).select("id").delete());
+          await boosts(tx);
+        });
         await writeAudit({
           actor: session.user.id,
           action: "project.delete",
@@ -563,11 +620,15 @@ export async function deleteNode(input: { kind: TenancyKind; id: string }) {
         });
         return;
       }
-      const row = await prisma.member.findUnique({ where: { id } });
+      const row = await db.orm.public.Member.where({ id }).first();
       if (!row) throw new Error("NOT_FOUND");
       assertInCompany(session, row.orgId);
       const revoked = await revokeKeys({ memberId: id });
-      await prisma.$transaction([...revoked.writes, prisma.member.delete({ where: { id } }), boosts]);
+      await db.transaction(async (tx) => {
+        await revoked.write(tx);
+        found(await tx.orm.public.Member.where({ id }).select("id").delete());
+        await boosts(tx);
+      });
       await writeAudit({
         actor: session.user.id,
         action: "member.delete",

@@ -1,6 +1,5 @@
 import "server-only";
-import type { Prisma } from "@/generated/prisma/client";
-import prisma from "@/lib/db/prisma";
+import db, { type Queryable } from "@/lib/db/prisma";
 import {
   DEFAULT_OBJECT_RETENTION_DAYS,
   DEFAULT_SECURITY_RETENTION_DAYS,
@@ -57,28 +56,20 @@ function parsed(value: string): unknown {
   }
 }
 
-async function markAdopted(db: Prisma.TransactionClient): Promise<void> {
-  await db.setting.upsert({
-    where: { key: RETENTION_DEFAULTS_ADOPTED },
-    update: {},
-    create: { key: RETENTION_DEFAULTS_ADOPTED, value: "1" },
-  });
+async function markAdopted(q: Queryable): Promise<void> {
+  await q.orm.public.Setting.createAndCount([{ key: RETENTION_DEFAULTS_ADOPTED, value: "1" }], { onConflict: "skip" });
 }
 
-export async function adoptRetentionDefaults(db: Prisma.TransactionClient = prisma): Promise<void> {
-  if (await db.setting.findUnique({ where: { key: RETENTION_DEFAULTS_ADOPTED } })) return;
-  const loggingSaved = await db.gatewayAuditLog.findFirst({
-    where: { action: "settings.logging" },
-    select: { id: true },
-  });
-  const row = await db.setting.findUnique({ where: { key: SETTING_ENTERPRISE } });
+export async function adoptRetentionDefaults(q: Queryable = db): Promise<void> {
+  if (await q.orm.public.Setting.where({ key: RETENTION_DEFAULTS_ADOPTED }).first()) return;
+  const loggingSaved = await q.orm.public.GatewayAuditLog.where({ action: "settings.logging" }).select("id").first();
+  const row = await q.orm.public.Setting.where({ key: SETTING_ENTERPRISE }).first();
   const next = loggingSaved || !row ? null : withAdoptedRetentionDefaults(parsed(row.value));
   if (row && next) {
-    const { count } = await db.setting.updateMany({
-      where: { key: SETTING_ENTERPRISE, value: row.value },
-      data: { value: JSON.stringify(next) },
+    const count = await q.orm.public.Setting.where({ key: SETTING_ENTERPRISE, value: row.value }).updateAndCount({
+      value: JSON.stringify(next),
     });
     if (!count) return;
   }
-  await markAdopted(db);
+  await markAdopted(q);
 }

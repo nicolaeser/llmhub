@@ -1,7 +1,7 @@
 import "server-only";
 
-import prisma from "@/lib/db/prisma";
-import { Prisma } from "@/generated/prisma/client";
+import db from "@/lib/db/prisma";
+import type { JsonValue } from "@/lib/db/types";
 import { requirePermission } from "@/lib/auth/guards";
 import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
 import { assertPlatform, companyOf, inCompany, keyScope, keyVisibleTo } from "@/lib/auth/scope";
@@ -23,7 +23,7 @@ import {
   getPlatformPolicies,
   normalizePiiDetector,
   patchEnterprise,
-  POLICY_OVERRIDE_SELECT,
+  POLICY_OVERRIDE_FIELDS,
   policyLayer,
   policyRefOf,
   policyWhere,
@@ -52,22 +52,13 @@ import type { z } from "zod";
 
 type Session = Awaited<ReturnType<typeof requirePermission>>;
 
-type JsonColumn = Prisma.NullableJsonNullValueInput | Prisma.InputJsonValue;
-
 const PATTERN_ISSUES = new Set(["invalid", "nested_quantifier", "matches_empty"]);
 
-const TENANCY_SELECT = { teamId: true, orgId: true } as const;
-
-const KEY_SELECT = {
-  id: true,
-  keyAlias: true,
-  prefix: true,
-  orgId: true,
-  userId: true,
-  projectId: true,
-  project: { select: TENANCY_SELECT },
-  member: { select: TENANCY_SELECT },
-} as const;
+function keyTargets() {
+  return db.orm.public.VirtualKey.select("id", "keyAlias", "prefix", "orgId", "userId", "projectId")
+    .include("project", (project) => project.select("teamId", "orgId"))
+    .include("member", (member) => member.select("teamId", "orgId"));
+}
 
 type KeyTargetRow = {
   id: string;
@@ -112,18 +103,22 @@ async function loadDirectory(session: Session): Promise<TargetDirectory> {
   const company = companyOf(session);
   const tenancy = company ? { orgId: company } : {};
   const [orgs, teams, projects, keys] = await Promise.all([
-    prisma.organization.findMany({
-      where: company ? { id: company } : {},
-      select: { id: true, alias: true },
-      orderBy: { alias: "asc" },
-    }),
-    prisma.team.findMany({ where: tenancy, select: { id: true, alias: true, orgId: true }, orderBy: { alias: "asc" } }),
-    prisma.project.findMany({
-      where: tenancy,
-      select: { id: true, alias: true, orgId: true, teamId: true },
-      orderBy: { alias: "asc" },
-    }),
-    prisma.virtualKey.findMany({ where: keyScope(session), select: KEY_SELECT, orderBy: { keyAlias: "asc" } }),
+    db.orm.public.Organization.where(company ? { id: company } : {})
+      .select("id", "alias")
+      .orderBy((org) => org.alias.asc())
+      .all(),
+    db.orm.public.Team.where(tenancy)
+      .select("id", "alias", "orgId")
+      .orderBy((team) => team.alias.asc())
+      .all(),
+    db.orm.public.Project.where(tenancy)
+      .select("id", "alias", "orgId", "teamId")
+      .orderBy((project) => project.alias.asc())
+      .all(),
+    keyTargets()
+      .where(keyScope(session))
+      .orderBy((key) => key.keyAlias.asc())
+      .all(),
   ]);
   const orgNames = names(orgs);
   const teamNames = names(teams);
@@ -177,24 +172,20 @@ function overrideView(target: PolicyTarget, layer: PolicyLayer, updatedAt: Date)
 
 async function loadOverrides(session: Session, directory: TargetDirectory): Promise<PolicyOverrideView[]> {
   const company = companyOf(session);
-  const rows = await prisma.policyOverride.findMany({
-    where: company
-      ? {
-          OR: [
-            { orgId: company },
-            { team: { orgId: company } },
-            { project: { orgId: company } },
-            { key: { orgId: company } },
-          ],
-        }
-      : {},
-    select: { ...POLICY_OVERRIDE_SELECT, updatedAt: true },
-  });
+  const rows = await (company ? companyOverrides(company) : db.orm.public.PolicyOverride)
+    .select(...POLICY_OVERRIDE_FIELDS, "updatedAt")
+    .all();
   return rows.flatMap((row) => {
     const ref = policyRefOf(row);
     const target = ref ? directory.find(ref) : undefined;
     return target ? [overrideView(target, policyLayer(row), row.updatedAt)] : [];
   });
+}
+
+function companyOverrides(orgId: string) {
+  return db.orm.public.PolicyOverride.where((row, { fns }) =>
+    fns.or(row.orgId.eq(orgId), row.team.some({ orgId }), row.project.some({ orgId }), row.key.some({ orgId })),
+  );
 }
 
 function referencedTargets(directory: TargetDirectory, overrides: readonly PolicyOverrideView[]): PolicyTarget[] {
@@ -232,15 +223,15 @@ export async function loadGuardrails() {
 
 async function findTarget(session: Session, ref: PolicyRef): Promise<PolicyTarget | null> {
   if (ref.scope === "org") {
-    const row = await prisma.organization.findUnique({ where: { id: ref.id }, select: { id: true, alias: true } });
+    const row = await db.orm.public.Organization.where({ id: ref.id }).select("id", "alias").first();
     if (!row || !inCompany(session, row.id)) return null;
     return { scope: "org", id: row.id, alias: row.alias, orgId: row.id, teamId: "", projectId: "", path: [] };
   }
   if (ref.scope === "team") {
-    const row = await prisma.team.findUnique({
-      where: { id: ref.id },
-      select: { id: true, alias: true, orgId: true, org: { select: { alias: true } } },
-    });
+    const row = await db.orm.public.Team.where({ id: ref.id })
+      .select("id", "alias", "orgId")
+      .include("org", (org) => org.select("alias"))
+      .first();
     if (!row || !inCompany(session, row.orgId)) return null;
     return {
       scope: "team",
@@ -253,17 +244,11 @@ async function findTarget(session: Session, ref: PolicyRef): Promise<PolicyTarge
     };
   }
   if (ref.scope === "project") {
-    const row = await prisma.project.findUnique({
-      where: { id: ref.id },
-      select: {
-        id: true,
-        alias: true,
-        orgId: true,
-        teamId: true,
-        org: { select: { alias: true } },
-        team: { select: { alias: true } },
-      },
-    });
+    const row = await db.orm.public.Project.where({ id: ref.id })
+      .select("id", "alias", "orgId", "teamId")
+      .include("org", (org) => org.select("alias"))
+      .include("team", (team) => team.select("alias"))
+      .first();
     if (!row || !inCompany(session, row.orgId)) return null;
     return {
       scope: "project",
@@ -275,13 +260,13 @@ async function findTarget(session: Session, ref: PolicyRef): Promise<PolicyTarge
       path: pathOf(row.org?.alias, row.team?.alias),
     };
   }
-  const row = await prisma.virtualKey.findUnique({ where: { id: ref.id }, select: KEY_SELECT });
+  const row = await keyTargets().where({ id: ref.id }).first();
   if (!row || !keyVisibleTo(session, row)) return null;
   const owner = keyTenancy(row);
   const parents = await Promise.all([
-    owner.orgId ? prisma.organization.findUnique({ where: { id: owner.orgId }, select: { alias: true } }) : null,
-    owner.teamId ? prisma.team.findUnique({ where: { id: owner.teamId }, select: { alias: true } }) : null,
-    owner.projectId ? prisma.project.findUnique({ where: { id: owner.projectId }, select: { alias: true } }) : null,
+    owner.orgId ? db.orm.public.Organization.where({ id: owner.orgId }).select("alias").first() : null,
+    owner.teamId ? db.orm.public.Team.where({ id: owner.teamId }).select("alias").first() : null,
+    owner.projectId ? db.orm.public.Project.where({ id: owner.projectId }).select("alias").first() : null,
   ]);
   return {
     scope: "key",
@@ -293,12 +278,12 @@ async function findTarget(session: Session, ref: PolicyRef): Promise<PolicyTarge
 }
 
 async function clearOverride(ref: PolicyRef): Promise<null> {
-  await prisma.policyOverride.deleteMany({ where: policyWhere(ref) });
+  await db.orm.public.PolicyOverride.where(policyWhere(ref)).deleteAndCount();
   return null;
 }
 
-function jsonColumn(value: unknown): JsonColumn {
-  return value === null ? Prisma.DbNull : (value as Prisma.InputJsonValue);
+function jsonColumn(value: unknown): JsonValue {
+  return value === null ? null : (value as JsonValue);
 }
 
 export async function loadCompanyPolicies(orgId: string): Promise<CompanyPolicies> {
@@ -306,21 +291,25 @@ export async function loadCompanyPolicies(orgId: string): Promise<CompanyPolicie
   const id = typeof orgId === "string" ? orgId.trim() : "";
   if (!id) throw new Error("MISSING_ID");
   if (!inCompany(session, id)) throw new Error("NOT_FOUND");
-  const org = await prisma.organization.findUnique({ where: { id }, select: { id: true } });
+  const org = await db.orm.public.Organization.where({ id }).select("id").first();
   if (!org) throw new Error("NOT_FOUND");
   const [platform, rows, teams, projects, keys] = await Promise.all([
     getPlatformPolicies(),
-    prisma.policyOverride.findMany({
-      where: { OR: [{ orgId: id }, { team: { orgId: id } }, { project: { orgId: id } }, { key: { orgId: id } }] },
-      select: POLICY_OVERRIDE_SELECT,
-    }),
-    prisma.team.findMany({ where: { orgId: id }, select: { id: true, alias: true }, orderBy: { alias: "asc" } }),
-    prisma.project.findMany({ where: { orgId: id }, select: { id: true, alias: true }, orderBy: { alias: "asc" } }),
-    prisma.virtualKey.findMany({
-      where: { ...keyScope(session), orgId: id },
-      select: { id: true, keyAlias: true, prefix: true },
-      orderBy: { keyAlias: "asc" },
-    }),
+    companyOverrides(id)
+      .select(...POLICY_OVERRIDE_FIELDS)
+      .all(),
+    db.orm.public.Team.where({ orgId: id })
+      .select("id", "alias")
+      .orderBy((team) => team.alias.asc())
+      .all(),
+    db.orm.public.Project.where({ orgId: id })
+      .select("id", "alias")
+      .orderBy((project) => project.alias.asc())
+      .all(),
+    db.orm.public.VirtualKey.where({ ...keyScope(session), orgId: id })
+      .select("id", "keyAlias", "prefix")
+      .orderBy((key) => key.keyAlias.asc())
+      .all(),
   ]);
   const layers = new Map(
     rows.flatMap((row) => {
@@ -396,7 +385,9 @@ export async function savePolicyOverride(raw: unknown) {
   const target = await findTarget(session, ref);
   if (!target) throw new Error("NOT_FOUND");
   const where = policyWhere(ref);
-  const existing = await prisma.policyOverride.findUnique({ where, select: POLICY_OVERRIDE_SELECT });
+  const existing = await db.orm.public.PolicyOverride.where(where)
+    .select(...POLICY_OVERRIDE_FIELDS)
+    .first();
   const layer = policyLayer(sections);
   if (!existing && isInheritAll(layer)) return { ref, override: null };
   const data = {
@@ -407,11 +398,11 @@ export async function savePolicyOverride(raw: unknown) {
   };
   const saved = isInheritAll(layer)
     ? await clearOverride(ref)
-    : await prisma.policyOverride.upsert({
-        where,
-        create: { ...where, ...data },
-        update: data,
-        select: { updatedAt: true },
+    : await db.transaction(async (tx) => {
+        const current = await tx.orm.public.PolicyOverride.where(where).select("id").forUpdate().first();
+        return current
+          ? tx.orm.public.PolicyOverride.where({ id: current.id }).select("updatedAt").update(data)
+          : tx.orm.public.PolicyOverride.select("updatedAt").create({ ...where, ...data });
       });
   await writeAudit({
     actor: session.user.id,

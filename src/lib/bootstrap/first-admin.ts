@@ -1,7 +1,7 @@
 import "server-only";
 
 import { headers } from "next/headers";
-import prisma from "@/lib/db/prisma";
+import { isUniqueViolation } from "@/lib/db/errors";
 import { withSerializableRetry } from "@/lib/db/serializable";
 import { hashPassword } from "@/lib/auth/password";
 import { templateRoleId } from "@/lib/auth/roles";
@@ -14,7 +14,7 @@ import {
 } from "@/lib/auth/throttle";
 import { ensureSystemCatalog } from "@/lib/bootstrap/system-catalog";
 import { writeAudit } from "@/lib/audit";
-import { SetupAlreadyCompleteError } from "@/lib/bootstrap/operators";
+import { operatorCount, SetupAlreadyCompleteError } from "@/lib/bootstrap/operators";
 import { clientBucket, clientIp } from "@/lib/http/client-ip";
 import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
@@ -41,7 +41,7 @@ export async function createFirstAdmin(
     return { ok: false, error: inputErrorCode(parsed.error) };
   }
 
-  if ((await prisma.user.count()) > 0) return { ok: false, error: "SETUP_ALREADY_COMPLETE" };
+  if ((await operatorCount()) > 0) return { ok: false, error: "SETUP_ALREADY_COMPLETE" };
   await ensureSystemCatalog();
   const adminRoleId = await templateRoleId("admin");
   const email = parsed.data.email;
@@ -49,25 +49,22 @@ export async function createFirstAdmin(
 
   try {
     const created = await withSerializableRetry(async (tx) => {
-      if ((await tx.user.count()) > 0) {
+      if ((await operatorCount(tx)) > 0) {
         throw new SetupAlreadyCompleteError();
       }
-      const taken = await tx.user.findFirst({
-        where: {
-          OR: [{ email }, { username: parsed.data.username }],
-        },
-        select: { id: true },
-      });
+      const taken = await tx.orm.public.User.where((user, { fns }) =>
+        fns.or(user.email.eq(email), user.username.eq(parsed.data.username)),
+      )
+        .select("id")
+        .first();
       if (taken) throw new Error("VALIDATION");
-      return tx.user.create({
-        data: {
-          username: parsed.data.username,
-          email,
-          password: passwordHash,
-          isOwner: true,
-          roleId: adminRoleId,
-          passwordChangedAt: new Date(),
-        },
+      return tx.orm.public.User.create({
+        username: parsed.data.username,
+        email,
+        password: passwordHash,
+        isOwner: true,
+        roleId: adminRoleId,
+        passwordChangedAt: new Date(),
       });
     });
 
@@ -89,12 +86,7 @@ export async function createFirstAdmin(
     if (error instanceof Error && error.message === "VALIDATION") {
       return { ok: false, error: "VALIDATION" };
     }
-    if (
-      error &&
-      typeof error === "object" &&
-      "code" in error &&
-      error.code === "P2002"
-    ) {
+    if (isUniqueViolation(error)) {
       return { ok: false, error: "SETUP_ALREADY_COMPLETE" };
     }
     logger.error("auth.setup_failed", errorFields(error));
