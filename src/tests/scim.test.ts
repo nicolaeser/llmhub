@@ -149,7 +149,7 @@ test("SCIM group resources need a display name", () => {
     externalId: null,
     createdAt: new Date(0),
     updatedAt: new Date(0),
-    members: [{ user: { id: "u1", email: "ada@ex.com" } }],
+    members: [{ user: { id: "u1", email: "ada@ex.com", orgId: null } }],
   });
   assert.deepEqual(group.members, [{ value: "u1", display: "ada@ex.com", type: "User" }]);
   assert.equal(group.meta.resourceType, "Group");

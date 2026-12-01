@@ -4,15 +4,10 @@ import { isUniqueViolation } from "@/lib/db/errors";
 import { atomic, type Assignments } from "@/lib/db/sql";
 import { SESSION_IDLE_TTL_MS } from "@/lib/auth/cookie";
 import { restoreCredentials } from "@/lib/auth/credentials";
-import { appRoleManagedUserIds, roleProvider } from "@/lib/auth/directory-roles";
+import { directoryManagement } from "@/lib/auth/directory-roles";
 import { AuthError, parseAuthInput } from "@/lib/auth/errors";
 import { assertCanGrant, assertCanManage, canManage, grantActor } from "@/lib/auth/grants";
-import {
-  EMERGENCY_ACCESS_LIMIT,
-  hasEmergencyAccess,
-  localSignInPolicy,
-  providerLinkedUserIds,
-} from "@/lib/auth/local-sign-in";
+import { EMERGENCY_ACCESS_LIMIT, hasEmergencyAccess } from "@/lib/auth/local-sign-in";
 import {
   effectivePermissions,
   hasPerm,
@@ -30,7 +25,6 @@ import { securityEvent, userActor } from "@/lib/auth/security-events";
 import { clearSecondFactorFailures } from "@/lib/auth/throttle";
 import { removeUserWithInternalKeys } from "@/lib/auth/user-removal";
 import { writeAudit } from "@/lib/audit";
-import { getEnterprise, normalizeOidc } from "@/lib/settings/enterprise";
 import { money } from "@/lib/utils/money";
 import {
   emergencyAccessSchema,
@@ -109,16 +103,6 @@ export function usersConsoleAccess(session: AuthenticatedSession) {
   };
 }
 
-async function roleManagement(userIds?: readonly string[]) {
-  const oidc = normalizeOidc((await getEnterprise()).oidc);
-  const policy = localSignInPolicy(oidc);
-  const [managed, linked] = await Promise.all([
-    appRoleManagedUserIds(oidc, userIds),
-    providerLinkedUserIds(policy, userIds),
-  ]);
-  return { provider: roleProvider(oidc), managed, policy, linked };
-}
-
 export async function usersConsole(session: AuthenticatedSession): Promise<UsersConsolePayload> {
   const actor = grantActor(session);
   const access = usersConsoleAccess(session);
@@ -142,7 +126,7 @@ export async function usersConsole(session: AuthenticatedSession): Promise<Users
     access.canManage
       ? db.orm.public.Organization.orderBy((org) => org.alias.asc()).select("id", "alias").all()
       : [],
-    roleManagement(),
+    directoryManagement(),
   ]);
   return {
     users: users.map(
@@ -153,7 +137,7 @@ export async function usersConsole(session: AuthenticatedSession): Promise<Users
         roleId: user.roleId,
         roleName: user.role?.name ?? null,
         roleTemplateKey: isRoleTemplateKey(user.role?.templateKey) ? user.role.templateKey : null,
-        managedBy: !user.isOwner && management.managed.has(user.id) ? management.provider : null,
+        managedBy: user.isOwner ? null : (management.managedBy.get(user.id) ?? null),
         isOwner: user.isOwner,
         blocked: user.blocked,
         credentialsSuspended: Boolean(user.credentialsSuspendedAt),
@@ -359,7 +343,7 @@ export async function assignUserAccess(session: AuthenticatedSession, raw: unkno
   const target = await loadTarget(input.userId);
   assertManageable(session, target);
   const role = await assignableRole(grantActor(session), input.roleId);
-  if (role.id !== target.roleId && (await roleManagement([target.id])).managed.has(target.id)) {
+  if (role.id !== target.roleId && (await directoryManagement([target.id])).managedBy.has(target.id)) {
     throw new AuthError("ROLE_MANAGED");
   }
   const orgId = await resolveCompany(input.orgId);

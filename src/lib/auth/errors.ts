@@ -12,15 +12,6 @@ export class AuthError extends Error {
   }
 }
 
-export function isPrismaCode(error: unknown, code: string): boolean {
-  return Boolean(
-    error &&
-      typeof error === "object" &&
-      "code" in error &&
-      (error as { code: unknown }).code === code,
-  );
-}
-
 export function inputErrorCode(error: ZodError): AuthErrorCode {
   const policy = error.issues.find((issue) => isPasswordPolicyCode(issue.message));
   return policy && isPasswordPolicyCode(policy.message) ? policy.message : "VALIDATION";

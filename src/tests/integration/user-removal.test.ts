@@ -71,7 +71,7 @@ test("deleting a console user revokes their internal keys and boosts and keeps p
 
     const audit = await db.orm.public.GatewayAuditLog.where({ action: "user.delete", objectId: data.user.id }).firstOrThrow();
     assert.equal(audit.actor, session.user.id);
-    assert.deepEqual(JSON.parse(audit.afterJson), { revokedKeys: 1 });
+    assert.deepEqual(JSON.parse(audit.afterJson), { revokedKeys: 1, providerId: null });
     assert.equal(JSON.parse(audit.beforeJson).username, data.user.username);
   } finally {
     await cleanup(data, [session.user.id]);
@@ -81,12 +81,12 @@ test("deleting a console user revokes their internal keys and boosts and keeps p
 test("SCIM deprovisioning revokes internal keys the same way", async () => {
   const data = await fixture();
   try {
-    await deleteScimUser(data.user.id);
+    await deleteScimUser(data.user.id, { providerId: null, orgId: null, settings: null });
 
     const keys = await remainingKeys(data);
     assert.deepEqual([...keys.keys()].sort(), [data.projectKey.id, data.memberKey.id].sort());
     const audit = await db.orm.public.GatewayAuditLog.where({ action: "scim.user.delete", objectId: data.user.id }).firstOrThrow();
-    assert.deepEqual(JSON.parse(audit.afterJson), { revokedKeys: 1 });
+    assert.deepEqual(JSON.parse(audit.afterJson), { revokedKeys: 1, providerId: null });
   } finally {
     await cleanup(data);
   }
