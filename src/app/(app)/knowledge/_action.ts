@@ -38,3 +38,17 @@ export async function removeKnowledgeFileAction(...args: Parameters<typeof remov
 export async function testFeatureModelAction(...args: Parameters<typeof testFeatureModel>) {
   return runAction(() => testFeatureModel(...args));
 }
+
+import { createCrawlSource, previewCrawlSource, updateCrawlSource } from "@/lib/rag/crawl/console";
+
+export async function createCrawlSourceAction(...args: Parameters<typeof createCrawlSource>) {
+  return runAction(() => createCrawlSource(...args));
+}
+
+export async function updateCrawlSourceAction(...args: Parameters<typeof updateCrawlSource>) {
+  return runAction(() => updateCrawlSource(...args));
+}
+
+export async function previewCrawlSourceAction(...args: Parameters<typeof previewCrawlSource>) {
+  return runAction(() => previewCrawlSource(...args));
+}
