@@ -2,7 +2,7 @@
 
 Load when debugging surprises, adapter errors, or conflicting docs.
 
-- Prisma pg adapter cannot deserialize void from `SELECT pg_advisory_xact_lock(...)`. Exclusive first-row writes must use `prisma.$transaction(..., { isolationLevel: "Serializable" })`, not `$queryRaw` / `$executeRaw`.
+- Exclusive first-row writes must use `db.transaction(..., SERIALIZABLE)` (or `withSerializableRetry`), not advisory locks through raw SQL. Prisma 8 has no atomic `increment`, no list filters, no nested `upsert`, no `maxWait`, and no `P2002`-style codes: use `atomic`, `arrays`, and `@/lib/db/errors` instead of reading and writing back.
 - `localePrefix: "never"` must not rewrite paths to `/en/...`. The app has no `[locale]` segment. `src/proxy.ts` copies intl cookies and continues.
 - `/internal-api/setup` is public on purpose. Must not redirect `/`, login, or register there when the user table is empty.
 - `cookies().delete()` omits `Secure`, so browsers ignore it for `__Host-` cookies. Clear them with `set` and the full cookie options.
