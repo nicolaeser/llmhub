@@ -113,7 +113,7 @@ export async function browseConnection(raw: unknown): Promise<BrowseResult> {
     return { entries: entries.slice(0, BROWSE_ENTRIES), truncated: entries.length > BROWSE_ENTRIES };
   } catch (err) {
     const code = syncCodeOf(err);
-    if (code) throw new Error(publicSyncCode(code));
+    if (code) throw new Error(publicSyncCode(code), { cause: err });
     throw err;
   }
 }

@@ -12,7 +12,7 @@ import { guardedFetch } from "@/lib/mcp/transport";
 import { checkServerUrl } from "@/lib/mcp/url-guard";
 import { requireKnowledge } from "@/lib/rag/access";
 import { connectorFor } from "@/lib/rag/sync/connectors";
-import { recordOf, textOf } from "@/lib/rag/sync/files";
+import { recordOf } from "@/lib/rag/sync/files";
 import { SyncError, createSyncHttp, publicSyncCode, sleep, syncCodeOf } from "@/lib/rag/sync/http";
 import {
   authorizeUrl,
@@ -562,7 +562,7 @@ export async function completeKnowledgeOAuth(raw: unknown, deps: ConnectionDeps 
   } catch (err) {
     const code = syncCodeOf(err) ?? "CONNECTION_UNREACHABLE";
     await markConnection(row.id, code === "CONNECTION_NEEDS_AUTH" ? "needs_auth" : "error", code);
-    throw new Error(code === "CONNECTION_NEEDS_AUTH" ? "CONNECTION_REJECTED" : code);
+    throw new Error(code === "CONNECTION_NEEDS_AUTH" ? "CONNECTION_REJECTED" : code, { cause: err });
   }
   if (!grant.refreshToken) throw new Error("CONNECTION_NEEDS_AUTH");
   const sealedSecret = sealSecret(withGrant(cleared, grant));

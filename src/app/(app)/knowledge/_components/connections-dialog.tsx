@@ -85,7 +85,6 @@ function ConnectionCard({
   const showError = useErrorToast();
   const [testing, startTest] = useTransition();
   const { signIn, pending: signingIn } = useSignIn();
-  const account = typeof connection.config.account === "string" ? connection.config.account : "";
   const oauth = usesSignIn(connection);
 
   function test() {

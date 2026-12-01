@@ -102,7 +102,7 @@ export async function runConnector(input: {
     throw err;
   };
 
-  let nextDelta: string | null = null;
+  let nextDelta: string | null;
   for (;;) {
     if (!(await alive())) return checkpoint(state, false);
     if (overBudget()) return checkpoint(state, true);
