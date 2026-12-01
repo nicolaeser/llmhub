@@ -439,7 +439,7 @@ The result: each agent conversation stays on its replica, new conversations go t
 
 Knowledge base search compares the embedding of a question with the embeddings of every stored chunk. LLM Hub keeps those embeddings in PostgreSQL. A separate PostgreSQL database with the [pgvector](https://github.com/pgvector/pgvector) extension (`pgvector/pgvector:pg18`, the `vector` service of the compose files) also indexes them, so a search reads only the nearest chunks instead of loading whole knowledge bases into the app's memory.
 
-The vector database is optional. Without `VECTOR_DATABASE_URL`, while it can't be reached, or before a knowledge base is fully indexed there, search runs in the app's memory with the same results. After a few failed connections the app stops trying for 30 seconds, so a stopped vector database doesn't slow down searches. **Knowledge bases** shows a notice and the sidebar shows a red dot while the vector database is missing or unreachable.
+The vector database is optional. Without `VECTOR_DATABASE_URL`, while it can't be reached, or before a knowledge base is fully indexed there, search runs in the app's memory with the same results. After a failed connection (or three failed queries in a row) the app stops trying for 30 seconds, so a stopped vector database doesn't slow down searches. **Knowledge bases** shows a notice and the sidebar shows a red dot while the vector database is missing or unreachable.
 
 The app creates the extension, its tables, and its indexes on first use. A worker job copies existing knowledge bases in small batches every minute and removes entries of deleted files; the page shows the progress. The data in `./vector-data` is only a copy: to rebuild it, stop the service, delete the folder, and start it again.
 

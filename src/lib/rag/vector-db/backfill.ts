@@ -6,7 +6,10 @@ import { classifyVectorError, VectorAbort } from "@/lib/rag/vector-db/errors";
 import { forgetVectorHealth, indexedMainChunks } from "@/lib/rag/vector-db/health";
 import { ensureSchema } from "@/lib/rag/vector-db/schema";
 import {
+  CLEAR_DIRTY_SQL,
+  DIRTY_PREFIX,
   CONFIRMED_CHUNKS_SQL,
+  DIRTY_STORES_SQL,
   KEYED_FILE_STATES_SQL,
   META_READ_SQL,
   META_WRITE_SQL,
@@ -23,11 +26,13 @@ const FILES_PER_PAGE = 100;
 const ORPHAN_PAGE = 500;
 const ORPHAN_STALE_MS = 30 * 60_000;
 const FULL_PASS_INTERVAL_MS = 60 * 60_000;
-const MISMATCH_PASS_INTERVAL_MS = 5 * 60_000;
 const CONFIRM_PAGE = 200;
 const BACKFILL_CURSOR = "backfill_cursor";
 const ORPHAN_CURSOR = "orphan_cursor";
 const FULL_PASS_AT = "backfill_full_pass_at";
+const PASS_WORK = "backfill_pass_work";
+const IDLE_GAP = "backfill_idle_gap";
+const DIRTY_STORES_PER_TICK = 5;
 
 type Cursor = { storeId: string; fileId: string } | null;
 
@@ -93,10 +98,11 @@ export async function sweepOrphans(runtime: VectorRuntime, now: Date): Promise<n
   return orphans.length;
 }
 
-async function mainPage(cursor: Cursor): Promise<MainFile[]> {
+async function mainPage(cursor: Cursor, storeId: string | null): Promise<MainFile[]> {
   const rows = await prisma.vectorStoreFile.findMany({
     where: {
       status: "completed",
+      ...(storeId ? { storeId } : {}),
       ...(cursor
         ? { OR: [{ storeId: { gt: cursor.storeId } }, { storeId: cursor.storeId, fileId: { gt: cursor.fileId } }] }
         : {}),
@@ -150,26 +156,32 @@ async function pageWork(runtime: VectorRuntime, page: MainFile[], progress: Back
   return mirror;
 }
 
-export async function backfillVectors(runtime: VectorRuntime, deadline: number): Promise<BackfillProgress> {
-  const progress: BackfillProgress = { mirrored: 0, confirmed: 0, removed: 0 };
-  let cursor = parseCursor(await readMeta(runtime, BACKFILL_CURSOR));
-  let chunks = 0;
-  let wrapped = false;
-  while (!wrapped && Date.now() < deadline && chunks < CHUNKS_PER_TICK) {
-    const page = await mainPage(cursor);
-    if (!page.length) {
-      cursor = null;
-      wrapped = true;
-      break;
-    }
+type ScanBudget = { deadline: number; chunks: number };
+
+type ScanResult = { cursor: Cursor; wrapped: boolean };
+
+function spent(budget: ScanBudget): boolean {
+  return Date.now() >= budget.deadline || budget.chunks >= CHUNKS_PER_TICK;
+}
+
+async function scanFiles(
+  runtime: VectorRuntime,
+  scope: { storeId: string | null; cursor: Cursor },
+  budget: ScanBudget,
+  progress: BackfillProgress,
+): Promise<ScanResult> {
+  let cursor = scope.cursor;
+  while (!spent(budget)) {
+    const page = await mainPage(cursor, scope.storeId);
+    if (!page.length) return { cursor: null, wrapped: true };
     const mirror = await pageWork(runtime, page, progress);
     let handled = -1;
     for (let i = 0; i < page.length; i++) {
       const row = page[i]!;
       if (mirror.has(fileKey(row.storeId, row.fileId))) {
-        if (Date.now() >= deadline || chunks >= CHUNKS_PER_TICK) break;
+        if (spent(budget)) break;
         try {
-          chunks += await mirrorFile(runtime, row, row.dims, { stamp: row.stamp, chunkCount: row.chunkCount });
+          budget.chunks += await mirrorFile(runtime, row, row.dims, { stamp: row.stamp, chunkCount: row.chunkCount });
           progress.mirrored += 1;
         } catch (err) {
           if (!(err instanceof VectorAbort)) throw err;
@@ -178,14 +190,42 @@ export async function backfillVectors(runtime: VectorRuntime, deadline: number):
       handled = i;
     }
     if (handled >= 0) cursor = { storeId: page[handled]!.storeId, fileId: page[handled]!.fileId };
-    if (handled === page.length - 1 && page.length < FILES_PER_PAGE) {
-      cursor = null;
-      wrapped = true;
-    }
-    if (handled < page.length - 1) break;
+    if (handled < page.length - 1) return { cursor, wrapped: false };
+    if (page.length < FILES_PER_PAGE) return { cursor: null, wrapped: true };
   }
-  await writeMeta(runtime, BACKFILL_CURSOR, cursor ? JSON.stringify(cursor) : "");
-  if (wrapped) await writeMeta(runtime, FULL_PASS_AT, String(Date.now()));
+  return { cursor, wrapped: false };
+}
+
+async function reconcileDirtyStores(runtime: VectorRuntime, budget: ScanBudget, progress: BackfillProgress): Promise<void> {
+  const dirty = await runtime.db.query(DIRTY_STORES_SQL, [`${DIRTY_PREFIX}%`, DIRTY_STORES_PER_TICK]);
+  for (const row of dirty.rows) {
+    if (spent(budget)) return;
+    const key = String(row.key);
+    const result = await scanFiles(runtime, { storeId: key.slice(DIRTY_PREFIX.length), cursor: null }, budget, progress);
+    if (result.wrapped) await runtime.db.query(CLEAR_DIRTY_SQL, [key, String(row.value)]);
+  }
+}
+
+async function indexGap(runtime: VectorRuntime): Promise<number> {
+  const confirmed = await runtime.db.query(CONFIRMED_CHUNKS_SQL);
+  return (await indexedMainChunks()) - Number(confirmed.rows[0]?.chunks ?? 0);
+}
+
+export async function backfillVectors(runtime: VectorRuntime, budget: ScanBudget): Promise<BackfillProgress> {
+  const progress: BackfillProgress = { mirrored: 0, confirmed: 0, removed: 0 };
+  const result = await scanFiles(
+    runtime,
+    { storeId: null, cursor: parseCursor(await readMeta(runtime, BACKFILL_CURSOR)) },
+    budget,
+    progress,
+  );
+  const work = (Number(await readMeta(runtime, PASS_WORK)) || 0) + progress.mirrored + progress.confirmed;
+  await writeMeta(runtime, BACKFILL_CURSOR, result.cursor ? JSON.stringify(result.cursor) : "");
+  await writeMeta(runtime, PASS_WORK, result.wrapped ? "0" : String(work));
+  if (result.wrapped) {
+    await writeMeta(runtime, FULL_PASS_AT, String(Date.now()));
+    await writeMeta(runtime, IDLE_GAP, work ? "" : String(await indexGap(runtime)));
+  }
   return progress;
 }
 
@@ -212,24 +252,27 @@ export async function confirmPending(runtime: VectorRuntime): Promise<number> {
 }
 
 async function backfillDue(runtime: VectorRuntime, now: Date): Promise<boolean> {
+  if (await readMeta(runtime, BACKFILL_CURSOR)) return true;
   const sincePass = now.getTime() - (Number(await readMeta(runtime, FULL_PASS_AT)) || 0);
   if (sincePass >= FULL_PASS_INTERVAL_MS) return true;
-  if (sincePass < MISMATCH_PASS_INTERVAL_MS) return false;
-  const confirmed = await runtime.db.query(CONFIRMED_CHUNKS_SQL);
-  return (await indexedMainChunks()) !== Number(confirmed.rows[0]?.chunks ?? 0);
+  const gap = await indexGap(runtime);
+  return gap !== 0 && String(gap) !== (await readMeta(runtime, IDLE_GAP));
 }
 
 export async function syncVectorIndex(runtime: VectorRuntime | null, now: Date = new Date()): Promise<number> {
   if (!runtime || runtime.breaker.open) return 0;
   try {
     await ensureSchema(runtime);
-    const deadline = Date.now() + TICK_BUDGET_MS;
+    const budget: ScanBudget = { deadline: Date.now() + TICK_BUDGET_MS, chunks: 0 };
     const removed = await sweepOrphans(runtime, now);
     const confirmed = await confirmPending(runtime);
+    const repaired: BackfillProgress = { mirrored: 0, confirmed: 0, removed: 0 };
+    await reconcileDirtyStores(runtime, budget, repaired);
     const progress = (await backfillDue(runtime, now))
-      ? await backfillVectors(runtime, deadline)
+      ? await backfillVectors(runtime, budget)
       : { mirrored: 0, confirmed: 0, removed: 0 };
-    const changed = removed + confirmed + progress.mirrored + progress.confirmed;
+    const changed =
+      removed + confirmed + repaired.mirrored + repaired.confirmed + progress.mirrored + progress.confirmed;
     if (changed) forgetVectorHealth();
     return changed;
   } catch (err) {

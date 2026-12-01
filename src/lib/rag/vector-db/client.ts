@@ -103,6 +103,7 @@ function openPool(url: string): Pool {
     idleTimeoutMillis: IDLE_TIMEOUT_MS,
     query_timeout: QUERY_TIMEOUT_MS,
     application_name: "llmhub-vector",
+    allowExitOnIdle: true,
   });
   pool.on("error", (err) => logger.warn("rag.vector_pool_error", { code: classifyVectorError(err).code }));
   return pool;

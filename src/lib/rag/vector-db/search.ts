@@ -16,7 +16,7 @@ import {
   termInts,
   vectorLiteral,
 } from "@/lib/rag/vector-db/sql";
-import { confirmFiles } from "@/lib/rag/vector-db/writer";
+import { confirmFiles, markStoreDirty } from "@/lib/rag/vector-db/writer";
 import type {
   AllowedFile,
   ChunkSimilarity,
@@ -136,7 +136,10 @@ export async function searchStoreVectors(runtime: VectorRuntime, query: VectorSt
   if (vectors.some((vector) => vector.length !== dims)) return null;
   await ensureDims(runtime, dims);
   const ready = await readiness(runtime, query);
-  if (!ready.ready) return null;
+  if (!ready.ready) {
+    await markStoreDirty(runtime, store.id);
+    return null;
+  }
   const plan = planScan({ dims, storeChunks: ready.docs, tableChunks: await tableChunks(runtime, dims), candidates });
   const literals = vectors.map(vectorLiteral);
   const lexicalOn = lexicalEnabled(ranking, terms);

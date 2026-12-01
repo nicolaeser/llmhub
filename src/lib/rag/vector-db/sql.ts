@@ -204,3 +204,9 @@ export const ORPHAN_PAGE_SQL =
   "SELECT store_id, file_id, stamp, updated_at FROM kb_files WHERE (store_id, file_id) > ($1, $2) ORDER BY store_id, file_id LIMIT $3";
 
 export const UNCONFIRMED_FILES_SQL = "SELECT store_id, file_id FROM kb_files WHERE stamp = 0 ORDER BY updated_at LIMIT $1";
+
+export const DIRTY_PREFIX = "dirty_store:";
+export const MARK_DIRTY_SQL =
+  "INSERT INTO kb_meta (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value";
+export const DIRTY_STORES_SQL = "SELECT key, value FROM kb_meta WHERE key LIKE $1 ORDER BY value LIMIT $2";
+export const CLEAR_DIRTY_SQL = "DELETE FROM kb_meta WHERE key = $1 AND value = $2";

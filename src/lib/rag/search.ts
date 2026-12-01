@@ -19,7 +19,7 @@ const RERANK_POOL = 50;
 const MIN_RERANK_POOL = 20;
 const MIN_VECTOR_CANDIDATES = 100;
 
-async function allowedFiles(store: SearchableStore, request: SearchRequest): Promise<AllowedFile[]> {
+export async function allowedFiles(store: SearchableStore, request: SearchRequest): Promise<AllowedFile[]> {
   if (!store.dimensions) return [];
   const rows = await prisma.vectorStoreFile.findMany({
     where: { storeId: store.id, status: "completed" },

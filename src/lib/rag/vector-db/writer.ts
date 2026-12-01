@@ -11,6 +11,7 @@ import {
   DELETE_LEXICAL_FILES_SQL,
   DELETE_LEXICAL_STORE_SQL,
   DELETE_STORE_FILES_SQL,
+  DIRTY_PREFIX,
   deleteFileRowsSql,
   deleteStoreRowsSql,
   FILE_DIMS_SQL,
@@ -18,6 +19,7 @@ import {
   insertChunksSql,
   insertLexicalSql,
   LEXICAL_IDS_SQL,
+  MARK_DIRTY_SQL,
   servableDims,
   STORE_DIMS_SQL,
   termInts,
@@ -113,10 +115,11 @@ async function mainFileMatches(key: FileKey, expected: MirrorExpectation, writte
 
 export async function mirrorFile(
   runtime: VectorRuntime,
-  key: FileKey,
+  file: FileKey,
   dims: number,
   expected: MirrorExpectation | null,
 ): Promise<number> {
+  const key = { storeId: file.storeId, fileId: file.fileId };
   await ensureDims(runtime, dims);
   return runtime.db.transaction(async (session) => {
     await lockFiles(session, key.storeId, [key.fileId]);
@@ -203,4 +206,8 @@ export async function dropStore(runtime: VectorRuntime, storeId: string): Promis
     await session.query(DELETE_LEXICAL_STORE_SQL, [storeId]);
     await session.query(DELETE_STORE_FILES_SQL, [storeId]);
   });
+}
+
+export async function markStoreDirty(runtime: VectorRuntime, storeId: string): Promise<void> {
+  await runtime.db.query(MARK_DIRTY_SQL, [`${DIRTY_PREFIX}${storeId}`, new Date().toISOString()]);
 }
