@@ -180,11 +180,7 @@ async function commitChunks(claim: Claim, chunks: TextChunk[], vectors: Float32A
         data: { leaseUntil: new Date(Date.now() + LEASE_MS) },
       });
       if (held.count !== 1) return null;
-      const bytes = await writeChunks(tx, claim.key, chunks, vectors);
-      await indexFileVectors(claim.key, chunks, vectors).catch((err) => {
-        logger.warn("rag.vector_index_failed", { ...claim.key, ...errorFields(err) });
-      });
-      return bytes;
+      return writeChunks(tx, claim.key, chunks, vectors);
     },
     { maxWait: COMMIT_WAIT_MS, timeout: COMMIT_TIMEOUT_MS },
   );
@@ -225,6 +221,9 @@ async function ingest(claim: Claim): Promise<void> {
     await settleDimensions(row.storeId, vectors[0]!.length);
     const usageBytes = await commitChunks(claim, chunks, vectors);
     if (usageBytes === null) return;
+    await indexFileVectors(claim.key, chunks, vectors).catch((err) => {
+      logger.warn("rag.vector_index_failed", { ...claim.key, ...errorFields(err) });
+    });
     const done = await finish(claim, {
       status: "completed",
       usageBytes,
