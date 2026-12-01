@@ -54,7 +54,7 @@
     "renewTitle": "Create a new invite",
     "renewDescription": "The current invite for {label} stops working at once, and the connected hub loses access until it uses the new one. Enter a code from your authenticator app or a recovery code.",
     "deleteTitle": "Stop sharing with {label}?",
-    "deleteDescription": "The other hub loses access to these accounts at once. Its usage stays in your logs and statistics."
+    "deleteDescription": "The other hub loses access to these accounts at once. Its request logs, spend, and usage statistics are deleted from this hub."
   },
   "share": {
     "title": "{mode, select, edit {Edit share} other {Share accounts with another hub}}",

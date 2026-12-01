@@ -492,6 +492,42 @@ test("live output honors content logging opt-outs and masks PII entities", async
   }
 });
 
+test("requests of a connected hub never show up as running requests or stream their output", async () => {
+  const { finishRequest, noteRequestOutput, runningEntries, trackRequest, watchRequestActivity } = await import(
+    "@/lib/gateway/request-logs/request-activity"
+  );
+  const trace = { endpoint: "/api/connect/v1/messages" } as RequestTrace;
+  const principal = {
+    orgId: "",
+    userId: "",
+    key: { token_id: "key-connect-share", log_content: true },
+    client: { session: "sess-connect", agent: "" },
+    connect: { shareId: "share-1", accountId: "acct-1", usageCeiling: 100 },
+    trace,
+  } as unknown as Principal;
+  const seen: string[] = [];
+  const unwatch = watchRequestActivity((activity) => {
+    if (activity.keyId === "key-connect-share") seen.push(activity.kind);
+  });
+  try {
+    trackRequest(principal, { model: "claude-sonnet-5-5", stream: true }, Date.now());
+    noteRequestOutput(trace, { choices: [{ message: { role: "assistant", content: "CONNECT_REPLY" } }] });
+    assert.equal(
+      runningEntries().some((entry) => entry.keyId === "key-connect-share"),
+      false,
+    );
+    assert.deepEqual(seen, []);
+  } finally {
+    finishRequest(trace);
+    unwatch();
+  }
+});
+
+test("live rows and the pulse leave out requests served to connected hubs", async () => {
+  const { OUTSIDE_CONNECT } = await import("@/lib/gateway/request-logs/request-log-query");
+  assert.deepEqual(OUTSIDE_CONNECT, { NOT: { endpoint: { startsWith: "/api/connect/" } } });
+});
+
 test("logStream sends live output only to a viewer who can read that org", async () => {
   const { liveAccess } = await import("@/lib/updates/live-stream");
   const { logStream } = await import("@/lib/gateway/request-logs/log-stream");

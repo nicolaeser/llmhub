@@ -1,4 +1,5 @@
 import { parseDate, parseDateTime } from "@internationalized/date";
+import { CONNECT_PREFIX } from "@/lib/gateway/api-paths";
 import { parseLabelFilter, storedLabel } from "@/lib/usage/labels";
 import type { Prisma } from "@/generated/prisma/client";
 import type { LogFilterValues } from "@/types/logs";
@@ -110,6 +111,8 @@ function scoped(filters: LogFilterValues, scope: SpendScope) {
   };
   return { AND: [requested, scope] };
 }
+
+export const OUTSIDE_CONNECT: Prisma.RequestLogWhereInput = { NOT: { endpoint: { startsWith: `${CONNECT_PREFIX}/` } } };
 
 export function requestLogWhere(filters: LogFilterValues, scope: SpendScope): Prisma.RequestLogWhereInput {
   const status = filters.status ? Number(filters.status) : Number.NaN;

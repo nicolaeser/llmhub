@@ -7,12 +7,15 @@ import { PERMISSIONS } from "@/lib/auth/permissions";
 import { requireStepUp } from "@/lib/auth/second-factor";
 import { connectInvite } from "@/lib/connect/protocol";
 import { newConnectToken } from "@/lib/connect/share-claim";
+import { purgeShareActivity, SHARE_DELETE_ACTION } from "@/lib/connect/share-purge";
 import { sharedStatus } from "@/lib/connect/share-state";
 import { keyAccountUsage, totalUsage, usageSince } from "@/lib/connect/usage";
 import { digest, randomToken } from "@/lib/crypto";
 import { env } from "@/lib/env";
 import { forgetConnectShares } from "@/lib/gateway/access/connect-gate";
 import { isSignInKind } from "@/lib/gateway/upstreams/provider-kinds";
+import { errorFields } from "@/lib/logging/format";
+import { logger } from "@/lib/logging/logger";
 import { connectShareCreateSchema, connectShareTokenSchema, connectShareUpdateSchema } from "@/schemas/connect";
 import type { ConnectShareAccountView, ConnectShareCreated, ConnectShareView, ConnectUsage, ShareableAccount } from "@/types/connect";
 
@@ -263,10 +266,13 @@ export async function deleteConnectShare(id: string): Promise<{ id: string }> {
   forgetConnectShares();
   await writeAudit({
     actor: session.user.id,
-    action: "connect_share.delete",
+    action: SHARE_DELETE_ACTION,
     objectType: "connect_share",
     objectId: existing.id,
     before: shareAudit(existing),
+  });
+  await purgeShareActivity([existing.keyId]).catch((err: unknown) => {
+    logger.warn("connect.share_purge_failed", { share: existing.id, ...errorFields(err) });
   });
   return { id: existing.id };
 }
