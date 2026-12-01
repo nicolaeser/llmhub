@@ -12,6 +12,7 @@ export type DbCall = {
 };
 export type DbHandler = (call: DbCall) => unknown;
 type Handlers = Record<string, Record<string, DbHandler>>;
+type Fragment = (collection: unknown) => unknown;
 
 export const recordedDb = {
   calls: [] as DbCall[],
@@ -40,6 +41,16 @@ function expression(node: Record<string, unknown>): unknown {
   });
 }
 
+function memberRef(field: string, op: string): unknown {
+  return new Proxy((...args: unknown[]) => expression({ field, op, args: args.map(evaluate) }), {
+    get(target, key) {
+      if (typeof key === "symbol") return Reflect.get(target, key);
+      if (PASSIVE_KEYS.has(key)) return undefined;
+      return Reflect.get(fieldRef(`${field}.${op}`) as object, key);
+    },
+  });
+}
+
 function fieldRef(field: string): unknown {
   return new Proxy(
     { field },
@@ -47,7 +58,7 @@ function fieldRef(field: string): unknown {
       get(target, key) {
         if (typeof key === "symbol" || key in target) return Reflect.get(target, key);
         if (PASSIVE_KEYS.has(key)) return undefined;
-        return (...args: unknown[]) => expression({ field, op: key, args: args.map(evaluate) });
+        return memberRef(field, key);
       },
     },
   );
@@ -82,6 +93,7 @@ function relationRecorder(steps: DbStep[] = []): unknown {
       get(target, key) {
         if (typeof key === "symbol" || key === "steps") return Reflect.get(target, key);
         if (PASSIVE_KEYS.has(key)) return undefined;
+        if (key === "with") return (fragment: Fragment) => fragment(relationRecorder(target.steps));
         return (...args: unknown[]) => relationRecorder([...target.steps, { method: key, args: stepArgs(key, args) }]);
       },
     },
@@ -198,6 +210,8 @@ function collection(model: string, steps: DbStep[] = []): unknown {
       get(_target, key) {
         if (typeof key === "symbol" || PASSIVE_KEYS.has(key)) return undefined;
         if (TERMINALS.has(key)) return (...args: unknown[]) => record(model, key, args, steps);
+        if (key === "fragment") return (body: Fragment) => body;
+        if (key === "with") return (fragment: Fragment) => fragment(collection(model, steps));
         return (...args: unknown[]) => collection(model, [...steps, { method: key, args: stepArgs(key, args) }]);
       },
     },
@@ -267,15 +281,18 @@ Object.assign(arrays, {
   isNotEmpty: (_fns: unknown, field: unknown) => ({ ...(field as object), op: "isNotEmpty", args: [] }),
 });
 
+function rollupRecorder(model: string) {
+  return (_q: unknown, slice: unknown, usage: unknown) => {
+    const call: DbCall = { model, method: "add", args: [slice, usage], steps: [], where: [slice], data: usage };
+    recordedDb.calls.push(call);
+    const handler = recordedDb.handlers[model]?.add ?? recordedDb.base[model]?.add;
+    return Promise.resolve().then(() => (handler ? handler(call) : undefined));
+  };
+}
+
 Object.assign(rollups, {
-  addUsageDaily: (_q: unknown, slice: unknown, usage: unknown) => {
-    recordedDb.calls.push({ model: "UsageDaily", method: "add", args: [slice, usage], steps: [], where: [slice], data: usage });
-    return Promise.resolve();
-  },
-  addUsageLabelDaily: (_q: unknown, slice: unknown, usage: unknown) => {
-    recordedDb.calls.push({ model: "UsageLabelDaily", method: "add", args: [slice, usage], steps: [], where: [slice], data: usage });
-    return Promise.resolve();
-  },
+  addUsageDaily: rollupRecorder("UsageDaily"),
+  addUsageLabelDaily: rollupRecorder("UsageLabelDaily"),
 });
 
 (globalThis as { db?: unknown }).db = client;
