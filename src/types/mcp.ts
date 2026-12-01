@@ -28,6 +28,7 @@ export type McpChallenge = {
 export type McpAuth = {
   headers(signal?: AbortSignal): Promise<Record<string, string>>;
   rejected(challenge: McpChallenge | null, signal?: AbortSignal): Promise<boolean>;
+  insufficientScope?(scope: string): Promise<void>;
 };
 
 export type McpConnection = {
@@ -321,6 +322,7 @@ export type McpServerRecord = {
   spec: HostedSpec;
   media: McpMediaSpec;
   knowledge: McpKnowledgeSpec;
+  installationId?: string;
 };
 
 export type McpAccessGrant = {
@@ -335,9 +337,10 @@ export type McpInstallationView = {
   orgLabel: string;
   enabled: boolean;
   baseUrl: string;
-  authType: McpStaticAuthType;
+  authType: McpAuthType;
   authHeader: string;
   hasSecret: boolean;
+  oauth: McpOAuthView | null;
 };
 
 export type McpAssignmentRule = {
@@ -469,6 +472,7 @@ export type McpServerView = {
 export type McpOAuthView = {
   status: "active" | "expired";
   scope: string;
+  needsScope: string;
   expiresAt: string | null;
   connectedAt: string;
 };
@@ -630,6 +634,7 @@ export type McpAuthServer = {
   authorizationEndpoint: string;
   tokenEndpoint: string;
   registrationEndpoint: string;
+  revocationEndpoint: string;
   scopesSupported: string[];
   codeChallengeMethods: string[];
   tokenAuthMethods: string[];
@@ -652,6 +657,7 @@ export type McpTokenGrant = {
 
 export type McpOAuthPending = {
   serverId: string;
+  installationId: string;
   userId: string;
   url: string;
   state: string;
@@ -659,6 +665,7 @@ export type McpOAuthPending = {
   issuer: string;
   issParameter: boolean;
   tokenEndpoint: string;
+  revocationEndpoint: string;
   resource: string;
   scope: string;
   client: McpOAuthClient;
@@ -668,6 +675,7 @@ export type McpOAuthPending = {
 export type McpOAuthLoginState = {
   issuer: string;
   tokenEndpoint: string;
+  revocationEndpoint: string;
   resource: string;
   client: McpOAuthClient;
   tokens: { access: string; refresh: string };

@@ -30,6 +30,7 @@ const AS: McpAuthServer = {
   authorizationEndpoint: "https://auth.test/tenant/authorize?prompt=consent",
   tokenEndpoint: "https://auth.test/tenant/token",
   registrationEndpoint: "https://auth.test/tenant/register",
+  revocationEndpoint: "https://auth.test/tenant/revoke",
   scopesSupported: ["files:read", "offline_access"],
   codeChallengeMethods: ["S256"],
   tokenAuthMethods: ["client_secret_post", "none"],
@@ -216,11 +217,13 @@ test("the authorization URL carries PKCE, state, resource, and scope", () => {
   assert.equal(client.clientSecret, "secret");
   const pending = newPending({
     serverId: "srv",
+    installationId: "",
     userId: "u1",
     url: "https://mcp.test/mcp",
     issuer: AS.issuer,
     issParameter: true,
     tokenEndpoint: AS.tokenEndpoint,
+    revocationEndpoint: AS.revocationEndpoint,
     resource: "https://mcp.test/mcp",
     scope: "files:read",
     client,
@@ -244,11 +247,13 @@ test("the pending sign-in is sealed, expires, and rejects tampering", () => {
   const pending = newPending(
     {
       serverId: "srv",
+      installationId: "",
       userId: "u1",
       url: "https://mcp.test/mcp",
       issuer: AS.issuer,
       issParameter: false,
       tokenEndpoint: AS.tokenEndpoint,
+      revocationEndpoint: AS.revocationEndpoint,
       resource: "https://mcp.test/mcp",
       scope: "",
       client,

@@ -5,7 +5,7 @@ import { companyOf } from "@/lib/auth/scope";
 import { asStringArray } from "@/lib/gateway/core";
 import { assignmentViews, mcpAssignmentRules } from "@/lib/mcp/assignments";
 import { mcpAccess } from "@/lib/mcp/scope";
-import { installationViews } from "@/lib/mcp/catalog";
+import { installationViews, loginView } from "@/lib/mcp/catalog";
 import { eraOf, toolSpecs } from "@/lib/mcp/client";
 import { defaultAccessOf, toolActionsOf } from "@/lib/mcp/resolve";
 import { serverKindOf, serverRecord } from "@/lib/mcp/toolset";
@@ -47,9 +47,10 @@ export function serverRows(q: Queryable = db) {
       installations
         .select("id", "orgId", "enabled", "baseUrl", "authType", "authHeader", "authSecret")
         .include("org", (org) => org.select("alias"))
+        .include("oauthLogin", (login) => login.select("status", "scope", "needsScope", "expiresAt", "connectedAt", "issuer", "client"))
         .orderBy((installation) => installation.org.alias.asc()),
     )
-    .include("oauthLogin", (login) => login.select("status", "scope", "expiresAt", "connectedAt", "issuer", "client"));
+    .include("oauthLogin", (login) => login.select("status", "scope", "needsScope", "expiresAt", "connectedAt", "issuer", "client"));
 }
 
 export type ServerRow = ResultType<ReturnType<typeof serverRows>>;
@@ -60,9 +61,16 @@ function needsSignIn(row: Pick<ServerRow, "authType" | "oauthGrant" | "lastError
   return row.oauthGrant !== "client_credentials" && row.oauthLogin?.status !== "active";
 }
 
-function statusOf(row: Pick<ServerRow, "enabled" | "lastError" | "refreshedAt" | "authType" | "oauthGrant" | "oauthLogin">): McpServerStatus {
+function companyLogin(row: ServerRow, companyId: string | null) {
+  if (!companyId || !row.template) return null;
+  const installation = row.installations.find((item) => item.orgId === companyId);
+  return installation?.authType === "oauth" ? { status: installation.oauthLogin?.status ?? "" } : null;
+}
+
+function statusOf(row: ServerRow, companyId: string | null = null): McpServerStatus {
   if (!row.enabled) return "disabled";
-  if (needsSignIn(row)) return "signin";
+  const company = companyLogin(row, companyId);
+  if (company ? company.status !== "active" : needsSignIn(row)) return "signin";
   if (row.lastError) return "error";
   return row.refreshedAt ? "connected" : "unchecked";
 }
@@ -73,13 +81,8 @@ function shownUrl(url: string): string {
 }
 
 function oauthView(row: ServerRow): McpOAuthView | null {
-  if (row.authType !== "oauth" || !row.oauthLogin) return null;
-  return {
-    status: row.oauthLogin.status === "active" ? "active" : "expired",
-    scope: row.oauthLogin.scope,
-    expiresAt: row.oauthLogin.expiresAt?.toISOString() ?? null,
-    connectedAt: row.oauthLogin.connectedAt.toISOString(),
-  };
+  if (row.authType !== "oauth") return null;
+  return loginView(row.oauthLogin);
 }
 
 function knowledgeView(spec: McpKnowledgeSpec, canManage: boolean): McpKnowledgeView {
@@ -124,7 +127,7 @@ export function viewOf(row: ServerRow, canManage = true, companyId: string | nul
     era: eraOf(record),
     refreshedAt: row.refreshedAt?.toISOString() ?? null,
     lastError: row.lastError,
-    status: statusOf(row),
+    status: statusOf(row, companyId),
     assignments: assignmentViews(
       companyId
         ? row.assignments.filter(

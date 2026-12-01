@@ -394,7 +394,7 @@ export const mcpInstallationSchema = z
     orgId: z.string().min(1).max(64),
     enabled: z.boolean(),
     baseUrl: z.string().trim().max(2048).default("").transform(normalizeBaseUrl),
-    authType: z.enum(MCP_STATIC_AUTH_TYPES),
+    authType: z.enum(MCP_AUTH_TYPES),
     authHeader: z.string().trim().max(64).default(""),
     secret: z
       .string()
@@ -419,6 +419,11 @@ export const mcpTemplateSchema = z.object({
 });
 
 export const mcpServerIdSchema = z.string().min(1).max(64);
+
+export const mcpInstallationTargetSchema = z.object({
+  serverId: z.string().min(1).max(64),
+  orgId: z.string().min(1).max(64),
+});
 
 export const mcpOAuthCallbackSchema = z.object({
   code: z.string().max(4096).default(""),

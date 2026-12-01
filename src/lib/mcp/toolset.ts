@@ -46,6 +46,14 @@ export function installedAuthType(value: string): McpStaticAuthType {
   return isStaticAuthType(value) ? value : "bearer";
 }
 
+export function installAuthTypeOf(value: string): McpAuthType {
+  return value === "oauth" ? "oauth" : installedAuthType(value);
+}
+
+export function installationOAuthAllowed(server: { kind?: string; authType: string; oauthGrant: string }): boolean {
+  return serverKindOf(server.kind) === "remote" && server.authType === "oauth" && server.oauthGrant === "authorization_code";
+}
+
 export function isAuthType(value: string): value is McpAuthType {
   return isStaticAuthType(value) || value === "oauth";
 }
@@ -149,8 +157,26 @@ function offeredTo(conditions: [ChainColumn, string][]) {
     conditions.length ? fns.or(server.global.eq(true), server.assignments.some(inChainOf(conditions))) : server.global.eq(true);
 }
 
-function signedIn(row: { authType: string; oauthGrant: string; oauthLogin?: { status: string } | null }): boolean {
+type InstallationLoginRow = { id: string; authType: string; oauthLogin: { status: string } | null };
+
+function usesInstallationLogin(
+  row: { kind: string; template: boolean; authType: string; oauthGrant: string },
+  installation: InstallationLoginRow | undefined,
+): installation is InstallationLoginRow {
+  return Boolean(row.template && installation?.authType === "oauth" && installationOAuthAllowed(row));
+}
+
+function signedIn(row: {
+  kind: string;
+  template: boolean;
+  authType: string;
+  oauthGrant: string;
+  oauthLogin?: { status: string } | null;
+  installations: InstallationLoginRow[];
+}): boolean {
   if (row.authType !== "oauth" || row.oauthGrant === "client_credentials") return true;
+  const installation = row.installations[0];
+  if (usesInstallationLogin(row, installation)) return installation.oauthLogin?.status === "active";
   return row.oauthLogin?.status === "active";
 }
 
@@ -188,7 +214,8 @@ export async function loadMcpServers(chain: McpChain) {
     .include("installations", (installations) =>
       installations
         .where({ orgId: chain.orgId || "__none__", enabled: true })
-        .select("baseUrl", "authType", "authHeader", "authSecret"),
+        .select("id", "baseUrl", "authType", "authHeader", "authSecret")
+        .include("oauthLogin", (login) => login.select("status")),
     )
     .include("assignments", (assignments) =>
       (conditions.length ? assignments.where(inChainOf(conditions)) : assignments.where({ id: "__none__" })).select(
@@ -235,7 +262,10 @@ export async function loadMcpServers(chain: McpChain) {
     if (!row || !record || !row.template) return true;
     const installation = row.installations[0];
     if (!installation) return false;
-    if (record.kind !== "hosted") return true;
+    if (record.kind !== "hosted") {
+      if (usesInstallationLogin(row, installation)) records.set(server.serverId, { ...record, installationId: installation.id });
+      return true;
+    }
     const authType = installedAuthType(installation.authType);
     if (authType !== "none" && !installation.authSecret) return false;
     records.set(server.serverId, {
