@@ -38,9 +38,12 @@ export type TryTarget =
 
 export type ConnectRoute = "api" | "subscription";
 
+export type ConnectKnowledgeBase = { id: string; name: string };
+
 export type ConnectGuideData = {
   keyCount: number;
   models: Record<ConnectRoute, string[]>;
   canCreateKey: boolean;
   canSeeLogs: boolean;
+  knowledgeBases: ConnectKnowledgeBase[];
 };

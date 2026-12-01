@@ -3,6 +3,7 @@ import prisma from "@/lib/db/prisma";
 import { hostedAuth, mcpAuthFor, mcpCapabilities, withQueryAuth } from "@/lib/mcp/auth";
 import { MCP_REQUEST_TIMEOUT_MS, McpClient, toolSpecs } from "@/lib/mcp/client";
 import { callHosted, hostedSpec } from "@/lib/mcp/hosted";
+import { callKnowledge, KNOWLEDGE_TOOL_TIMEOUT_MS, knowledgeSpec } from "@/lib/mcp/knowledge-tools";
 import { callMedia, MEDIA_TOOL_TIMEOUT_MS, mediaSpec } from "@/lib/mcp/media";
 import { chainOf, classifyTools, defaultAccessOf, effectiveServers, ruleAccessOf, toolActionsOf } from "@/lib/mcp/resolve";
 import { HUB_TOOL_PREFIX, bindTools } from "@/lib/mcp/tool-names";
@@ -56,7 +57,7 @@ export function isTransport(value: string): value is McpTransport {
 
 
 export function serverKindOf(kind: string | undefined): McpServerKind {
-  return kind === "hosted" || kind === "media" ? kind : "remote";
+  return kind === "hosted" || kind === "media" || kind === "knowledge" ? kind : "remote";
 }
 
 export function serverRecord(row: {
@@ -91,6 +92,7 @@ export function serverRecord(row: {
     kind: serverKindOf(row.kind),
     spec: hostedSpec(row.spec),
     media: mediaSpec(row.spec),
+    knowledge: knowledgeSpec(row.spec),
   };
 }
 
@@ -249,13 +251,16 @@ export function createExecutor(
       const record = records.get(bound.serverId);
       if (!record) return { text: "This tool is no longer available.", isError: true };
       if (record.kind === "media") return callMedia(record.media, bound.tool.name, args, principal, fetchFor(false), signal);
+      if (record.kind === "knowledge") return callKnowledge(record.knowledge, bound.tool.name, args, principal, signal);
       if (record.kind === "hosted") {
         return callHosted(record.url, record.internal, record.spec, bound.tool.name, args, signal, fetchFor(record.internal), hostedAuth(record));
       }
       return session(record).callTool(bound.tool.name, args, signal, bound.tool.inputSchema);
     },
     timeoutMs(bound) {
-      return records.get(bound.serverId)?.kind === "media" ? MEDIA_TOOL_TIMEOUT_MS : MCP_REQUEST_TIMEOUT_MS;
+      const kind = records.get(bound.serverId)?.kind;
+      if (kind === "media") return MEDIA_TOOL_TIMEOUT_MS;
+      return kind === "knowledge" ? KNOWLEDGE_TOOL_TIMEOUT_MS : MCP_REQUEST_TIMEOUT_MS;
     },
     async close() {
       const open = [...sessions.entries()];

@@ -73,7 +73,7 @@ export async function setMcpTemplate(raw: unknown) {
   const input = parse(mcpTemplateSchema, raw);
   const server = await prisma.mcpServer.findUnique({ where: { id: input.id }, select: { id: true, template: true, kind: true } });
   if (!server) throw new Error("NOT_FOUND");
-  if (input.template && server.kind === "media") throw new Error("VALIDATION");
+  if (input.template && (server.kind === "media" || server.kind === "knowledge")) throw new Error("VALIDATION");
   await prisma.mcpServer.update({ where: { id: server.id }, data: { template: input.template } });
   await writeAudit({
     actor: session.user.id,
@@ -97,7 +97,7 @@ export async function saveMcpInstallation(raw: unknown) {
     select: { id: true, template: true, internal: true, kind: true, authType: true, authHeader: true },
   });
   if (!server) throw new Error("NOT_FOUND");
-  if (!server.template || server.kind === "media") throw new Error("VALIDATION");
+  if (!server.template || server.kind === "media" || server.kind === "knowledge") throw new Error("VALIDATION");
   if (input.baseUrl) {
     const verdict = checkServerUrl(input.baseUrl, server.internal);
     if (!verdict.ok) throw new Error(verdict.code);

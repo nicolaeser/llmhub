@@ -16,6 +16,9 @@ import {
   withTrace,
 } from "@/lib/gateway/access/gate";
 import { sessionPrincipal } from "@/lib/gateway/access/principal";
+import { streamMcpChat } from "@/lib/mcp/chat-loop";
+import { FILE_SEARCH_RESULTS, takeFileSearchTool, withFileSearch, withFileSearchToolset } from "@/lib/rag/file-search-tool";
+import { playgroundSearchStores, playgroundSink } from "@/lib/rag/playground-knowledge";
 import type { JsonMap } from "@/types/gateway";
 
 export const maxDuration = 300;
@@ -35,7 +38,23 @@ export async function POST(req: Request) {
     const principal = withTrace(sessionPrincipal(session.user), requestPath(req));
     allowModel(principal, model);
     await admit(principal);
-    const { body: clean, output } = await applyGuardrails(body, principal);
+    const { body: screened, output } = await applyGuardrails(body, principal);
+    const { body: clean, tool: searchTool } = takeFileSearchTool(screened);
+    const aliases = modelChain(principal, model, clean);
+    if (searchTool) {
+      const search = {
+        principal,
+        model,
+        aliases,
+        outputGuard: output,
+        tool: searchTool,
+        stores: await playgroundSearchStores(session, searchTool.vectorStoreIds),
+        include: [FILE_SEARCH_RESULTS],
+      };
+      const ctx = { principal, model, aliases, outputGuard: output, toolset: withFileSearchToolset(search, null), maxCost: null, signal: req.signal };
+      const searchBody = withFileSearch({ ...clean, stream: true }, screened.tool_choice, clean.parallel_tool_calls);
+      return restoreClientChatStream(principal.trace, await streamMcpChat({ req, ctx, body: searchBody, sink: async () => playgroundSink() }));
+    }
     return restoreClientChatStream(
       principal.trace,
       await streamChat({
@@ -43,7 +62,7 @@ export async function POST(req: Request) {
         principal,
         model,
         body: { ...clean, stream: true },
-        aliases: modelChain(principal, model, clean),
+        aliases,
         outputGuard: output,
       }),
     );

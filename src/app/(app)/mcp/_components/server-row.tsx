@@ -64,6 +64,11 @@ export function ServerKindChips({ server }: { server: McpServerView }) {
           {t("media.badge")}
         </Chip>
       ) : null}
+      {server.kind === "knowledge" ? (
+        <Chip size="sm" variant="soft">
+          {t("knowledge.badge")}
+        </Chip>
+      ) : null}
       {server.template ? (
         <Chip size="sm" variant="soft">
           {t("card.template")}

@@ -2,8 +2,8 @@
   "intro": "Jedes Tool braucht dieselben drei Angaben: die Adresse des Hubs, einen API-Key und einen Modellnamen. Wähle dein Tool und folge den Schritten. Die Werte sind schon eingesetzt.",
   "mode": {
     "label": "Was möchtest du verbinden?",
-    "option": "{mode, select, mcp {MCP-Tools} other {Modelle}}",
-    "hint": "{mode, select, mcp {Gib deinen Tools die MCP-Server des Hubs über eine einzige Adresse.} other {Nutze die Modelle des Hubs in deinen Tools: Adresse, Key und Modellname.}}"
+    "option": "{mode, select, knowledge {Wissensdatenbanken} mcp {MCP-Tools} other {Modelle}}",
+    "hint": "{mode, select, knowledge {Lass Agenten deine Wissensdatenbanken über MCP oder OpenAI file_search durchsuchen.} mcp {Gib deinen Tools die MCP-Server des Hubs über eine einzige Adresse.} other {Nutze die Modelle des Hubs in deinen Tools: Adresse, Key und Modellname.}}"
   },
   "mcp": {
     "intro": "Der Hub bündelt alle MCP-Server, die dein Key nutzen darf, hinter einer MCP-Adresse. Dein Tool meldet sich mit deinem API-Key des Hubs an, der Hub führt jeden Tool-Aufruf mit den Rechten dieses Keys aus, und die Zugangsdaten der Server verlassen den Hub nie.",
@@ -442,6 +442,83 @@
         "title": "Immer noch Probleme?",
         "body": "{withLogs, select, yes {Jede Fehlerantwort trägt einen x-request-id-Header. Unter <logs>Protokolle</logs> findest du die Anfrage mit dem genauen Fehler.} other {Jede Fehlerantwort trägt einen x-request-id-Header. Schick ihn deinem Admin; er führt zur genauen Anfrage.}}"
       }
+    }
+  },
+  "knowledge": {
+    "intro": "Agenten erreichen Wissensdatenbanken auf zwei Standardwegen: als MCP-Tools eines Wissens-Servers, der ihrem Key zugewiesen ist, oder über OpenAIs file_search-Tool und die /v1/vector_stores-API mit der ID der Wissensdatenbank. Beide prüfen jeden Aufruf gegen die Firma des Keys.",
+    "prepare": {
+      "title": "Zugriff vorbereiten",
+      "description": "Lege unter <knowledge>Wissen</knowledge> eine Wissensdatenbank an und wähle dann, wie Agenten sie erreichen.",
+      "path": "{path, select, mcp {MCP-Tools} other {OpenAI file_search}}",
+      "pathBody": "{path, select, mcp {{manage, select, yes {Füge unter <mcp>MCP</mcp> Wissens-Tools hinzu, wähle Wissensdatenbanken und weise den Server einer Firma, einem Team, einem Projekt, einer Person oder einem Key zu.} other {Ein Administrator fügt unter MCP einen Wissens-Server hinzu und weist ihn deiner Firma, deinem Team, Projekt oder Key zu.}} Funktioniert in Claude Code, Codex, Cursor und jedem MCP-Client.} other {Übergib die ID der Wissensdatenbank als <code>vector_store_ids</code>. Der Key liest Firmen-Wissensdatenbanken seiner Firma und die seines eigenen Projekts oder seiner Person.}}",
+      "stores": "Wissensdatenbanken für die Beispiele",
+      "storesHint": "Die Beispiele unten nutzen diese IDs.",
+      "storesPlaceholder": "Wissensdatenbanken suchen",
+      "storesEmpty": "Keine passende Wissensdatenbank",
+      "storeId": "ID der Wissensdatenbank",
+      "none": "Wähle eine Wissensdatenbank oder öffne sie unter <knowledge>Wissen</knowledge> und kopiere ihre ID (beginnt mit <code>vs_</code>)."
+    },
+    "pick": "Wähle den Agenten oder das SDK, das du nutzt.",
+    "replaceStore": "Ersetze {placeholder} durch die ID deiner Wissensdatenbank.",
+    "result": "{servers, plural, =0 {Diesem Key ist kein Wissens-Server zugewiesen.} one {Diesem Key ist ein Wissens-Server zugewiesen.} other {Diesem Key sind # Wissens-Server zugewiesen.}} {total, plural, =0 {} other {{readable} von {total} gewählten Wissensdatenbanken sind mit file_search lesbar.}}",
+    "resultFail": "Der Hub hat diesen Key nicht angenommen. Prüfe den Key und versuche es erneut.",
+    "clients": {
+      "claudeCode": {
+        "name": "Claude Code",
+        "hint": "Der Coding-Agent von Anthropic",
+        "about": "Claude Code bekommt die Wissens-Tools entweder automatisch vom Hub oder als MCP-Server.",
+        "steps": {
+          "gateway": "Läuft Claude Code schon über den Hub (siehe <models>Modelle</models>)? Dann ist nichts weiter nötig: Wissens-Server, die seinem Key zugewiesen sind, laufen auf dem Hub in jeder <code>/v1/messages</code>-Anfrage.",
+          "mcp": "Nutzt du Claude Code mit einem anderen Anbieter? Dann füge den Hub stattdessen als MCP-Server hinzu:",
+          "ask": "Frag nach etwas, das die Wissensdatenbank abdeckt. Claude ruft <code>search_knowledge</code> auf und nennt die Quellen:"
+        }
+      },
+      "codex": {
+        "name": "Codex CLI",
+        "hint": "Der Coding-Agent von OpenAI im Terminal",
+        "about": "Codex liest die MCP-Adresse aus seiner Konfigurationsdatei und den Key aus einer Umgebungsvariable.",
+        "steps": {
+          "config": "Füge den MCP-Server des Hubs am Ende von <code>~/.codex/config.toml</code> hinzu:",
+          "key": "Speichere deinen API-Key als <code>LLMHUB_API_KEY</code>:",
+          "ask": "Frag nach etwas, das die Wissensdatenbank abdeckt:"
+        }
+      },
+      "openaiPython": {
+        "name": "OpenAI SDK (Python)",
+        "hint": "Responses mit file_search, Vector-Store-Suche",
+        "about": "Das offizielle OpenAI SDK funktioniert unverändert; nur Basis-URL und Key zeigen auf den Hub.",
+        "steps": {
+          "install": "Installiere das SDK:",
+          "responses": "Lass das Modell die Wissensdatenbank mit dem gehosteten <code>file_search</code>-Tool durchsuchen. Mit <code>include</code> listet die Antwort die genutzten Passagen:",
+          "search": "Oder suche direkt, ohne Modell, für dein eigenes Retrieval:"
+        }
+      },
+      "openaiNode": {
+        "name": "OpenAI SDK (TypeScript)",
+        "hint": "Responses mit file_search, Vector-Store-Suche",
+        "about": "Das offizielle OpenAI SDK funktioniert unverändert; nur Basis-URL und Key zeigen auf den Hub.",
+        "steps": {
+          "install": "Installiere das SDK:",
+          "responses": "Lass das Modell die Wissensdatenbank mit dem gehosteten <code>file_search</code>-Tool durchsuchen. Mit <code>include</code> listet die Antwort die genutzten Passagen:",
+          "search": "Oder suche direkt, ohne Modell, für dein eigenes Retrieval:"
+        }
+      },
+      "mcpClient": {
+        "name": "Anderer MCP-Client",
+        "hint": "Streamable HTTP mit Bearer-Key",
+        "about": "Jeder MCP-Client, der Streamable HTTP oder SSE spricht, verbindet sich mit diesen Werten.",
+        "steps": {
+          "fields": "Trag diese Werte in deinem Client ein:",
+          "call": "Teste eine Suche im Terminal. Ersetze den Tool-Namen durch einen aus <code>tools/list</code>:"
+        }
+      }
+    },
+    "notes": {
+      "either": "Nutze einen der beiden Wege. Mit beiden werden die Wissens-Tools doppelt angeboten.",
+      "names": "Tool-Namen enthalten den Servernamen, zum Beispiel <code>search_knowledge</code> eines Servers namens product_docs. Mehrere Wissens-Server kollidieren nie.",
+      "readable": "<code>file_search</code> nimmt bis zu 10 IDs pro Anfrage; jede muss für den Key lesbar sein, sonst scheitert die Anfrage mit 404.",
+      "chat": "Chat Completions hat in OpenAIs API kein file_search. Der Hub akzeptiert dort dasselbe Tool-Objekt als Erweiterung: <code>{example}</code> in <code>tools</code>.",
+      "structured": "Clients mit Protokoll 2025-06-18 oder neuer bekommen die Ergebnisse zusätzlich als <code>structuredContent</code>."
     }
   }
 }

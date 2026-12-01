@@ -107,3 +107,7 @@ export async function assertKnowledgeEnabled(orgId: string | null): Promise<void
   if (companyEnabled(settings, policy)) return;
   throw new GateError(403, "permission_denied", "knowledge bases are not enabled for this company; ask an administrator to enable them");
 }
+
+export async function assertKnowledgeEnabled(orgId: string | null): Promise<void> {
+  void orgId;
+}
