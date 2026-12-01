@@ -19,8 +19,8 @@ export function gitApiBase(config: Record<string, unknown>): string {
   return base ? (base.endsWith("/api/v3") ? base : `${base}/api/v3`) : "https://api.github.com";
 }
 
-function headers(ctx: ConnectorContext, accept?: string): Record<string, string> {
-  const token = ctx.connection.secret.token ?? "";
+async function headers(ctx: ConnectorContext, accept?: string): Promise<Record<string, string>> {
+  const token = ctx.connection.authType === "oauth" ? await ctx.accessToken() : (ctx.connection.secret.token ?? "");
   if (flavorOf(ctx) === "gitlab") return { authorization: `Bearer ${token}`, accept: accept ?? "application/json" };
   return {
     authorization: `Bearer ${token}`,
@@ -42,7 +42,7 @@ function projectPath(repo: string): string {
 }
 
 async function getJson(ctx: ConnectorContext, url: string): Promise<unknown> {
-  const response = await ctx.http.request(url, { headers: headers(ctx) });
+  const response = await ctx.http.request(url, { headers: await headers(ctx) });
   const parsed = response.json();
   if (parsed === null) throw new SyncError("CONNECTION_RESPONSE_INVALID", response.status);
   return parsed;
@@ -86,7 +86,7 @@ async function githubPage(ctx: ConnectorContext, source: Record<string, unknown>
   const items: SyncItem[] = [];
   if (state === null) {
     const commit = await githubCommit(ctx, repo, textOf(source.ref));
-    const tree = jsonOf(await ctx.http.request(`${base}/repos/${repoPath(repo)}/git/trees/${urlSegment(commit.tree)}?recursive=1`, { headers: headers(ctx), maxBytes: 64 * 1024 * 1024 }));
+    const tree = jsonOf(await ctx.http.request(`${base}/repos/${repoPath(repo)}/git/trees/${urlSegment(commit.tree)}?recursive=1`, { headers: await headers(ctx), maxBytes: 64 * 1024 * 1024 }));
     if (tree.truncated !== true) {
       for (const entry of listOf(tree.tree)) {
         const item = githubItem(entry, textOf(entry.path), prefix);
@@ -100,7 +100,7 @@ async function githubPage(ctx: ConnectorContext, source: Record<string, unknown>
   const scope = trimSlashes(prefix);
   for (let n = 0; n < TREES_PER_PAGE && queue.length; n++) {
     const next = queue.shift()!;
-    const tree = jsonOf(await ctx.http.request(`${base}/repos/${repoPath(repo)}/git/trees/${urlSegment(next.sha)}`, { headers: headers(ctx) }));
+    const tree = jsonOf(await ctx.http.request(`${base}/repos/${repoPath(repo)}/git/trees/${urlSegment(next.sha)}`, { headers: await headers(ctx) }));
     for (const entry of listOf(tree.tree)) {
       const fullPath = next.path ? `${next.path}/${textOf(entry.path)}` : textOf(entry.path);
       if (textOf(entry.type) === "tree") {
@@ -134,7 +134,7 @@ async function gitlabPage(ctx: ConnectorContext, source: Record<string, unknown>
   url.searchParams.set("page", String(page));
   url.searchParams.set("ref", ref);
   if (prefix) url.searchParams.set("path", prefix);
-  const response = await ctx.http.request(url.toString(), { headers: headers(ctx) });
+  const response = await ctx.http.request(url.toString(), { headers: await headers(ctx) });
   const entries = listOf(response.json());
   const items = entries
     .filter((entry) => textOf(entry.type) === "blob")
@@ -215,7 +215,7 @@ export const gitConnector: SyncConnector = {
       flavorOf(ctx) === "gitlab"
         ? `${base}/projects/${projectPath(repo)}/repository/blobs/${sha}/raw`
         : `${base}/repos/${repoPath(repo)}/git/blobs/${sha}`;
-    const response = await ctx.http.request(url, { headers: headers(ctx, flavorOf(ctx) === "gitlab" ? "*/*" : "application/vnd.github.raw+json"), maxBytes: ctx.fileBytes });
+    const response = await ctx.http.request(url, { headers: await headers(ctx, flavorOf(ctx) === "gitlab" ? "*/*" : "application/vnd.github.raw+json"), maxBytes: ctx.fileBytes });
     return { payload: response.bytes, filename: item.name, contentType: item.contentType, title: item.title };
   },
 };

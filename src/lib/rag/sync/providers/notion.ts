@@ -12,9 +12,10 @@ const MAX_DEPTH = 4;
 const MAX_BLOCKS = 1500;
 const MAX_PAGES = 5000;
 
-function headers(ctx: ConnectorContext): Record<string, string> {
+async function headers(ctx: ConnectorContext): Promise<Record<string, string>> {
+  const token = ctx.connection.authType === "oauth" ? await ctx.accessToken() : (ctx.connection.secret.token ?? "");
   return {
-    authorization: `Bearer ${ctx.connection.secret.token ?? ""}`,
+    authorization: `Bearer ${token}`,
     "notion-version": NOTION_VERSION,
     "content-type": "application/json",
     accept: "application/json",
@@ -22,11 +23,11 @@ function headers(ctx: ConnectorContext): Record<string, string> {
 }
 
 async function post(ctx: ConnectorContext, path: string, body: Record<string, unknown>) {
-  return jsonOf(await ctx.http.request(`${NOTION_API}${path}`, { method: "POST", headers: headers(ctx), body: JSON.stringify(body) }));
+  return jsonOf(await ctx.http.request(`${NOTION_API}${path}`, { method: "POST", headers: await headers(ctx), body: JSON.stringify(body) }));
 }
 
 async function get(ctx: ConnectorContext, path: string) {
-  return jsonOf(await ctx.http.request(`${NOTION_API}${path}`, { headers: headers(ctx) }));
+  return jsonOf(await ctx.http.request(`${NOTION_API}${path}`, { headers: await headers(ctx) }));
 }
 
 function plain(value: unknown): string {
