@@ -1,5 +1,5 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { contextIndex, resolveContextWindow } from "@/lib/gateway/routing/context-sources";
 import { discoveredOf } from "@/lib/gateway/upstreams/provider-prices";
 import type { ContextIndex, FactTarget, ModelFacts } from "@/types/routing";
@@ -40,11 +40,10 @@ export function factsByModel(discovered: unknown): ReadonlyMap<string, ModelFact
 async function loadIndex(wanted: string[]): Promise<FactIndex> {
   const at = Date.now();
   const [providers, routes] = await Promise.all([
-    prisma.providerConnection.findMany({ select: { id: true, name: true, kind: true, discovered: true } }),
-    prisma.deployment.findMany({
-      where: { providerId: { not: null } },
-      select: { groupAlias: true, providerId: true, model: true },
-    }),
+    db.orm.public.ProviderConnection.select("id", "name", "kind", "discovered").all(),
+    db.orm.public.Deployment.select("groupAlias", "providerId", "model")
+      .where((route) => route.providerId.isNotNull())
+      .all(),
   ]);
   return {
     at,

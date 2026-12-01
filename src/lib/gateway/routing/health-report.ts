@@ -1,6 +1,6 @@
 import "server-only";
 
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { requirePlatformPermission } from "@/lib/auth/guards";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import {
@@ -31,15 +31,9 @@ function byUrgency(a: DeploymentHealthView, b: DeploymentHealthView): number {
 export async function loadProviderHealth(minutes = 15): Promise<HealthReport> {
   await requirePlatformPermission(PERMISSIONS.PROVIDERS_READ);
   const span = Math.min(HEALTH_RETENTION_MINUTES, Math.max(1, Math.trunc(Number(minutes)) || 15));
-  const rows = await prisma.deployment.findMany({
-    select: {
-      id: true,
-      groupAlias: true,
-      kind: true,
-      model: true,
-      provider: { select: { name: true } },
-    },
-  });
+  const rows = await db.orm.public.Deployment.select("id", "groupAlias", "kind", "model")
+    .include("provider", (provider) => provider.select("name"))
+    .all();
   const now = Date.now();
   const { backend, states } = await deploymentHealth(
     rows.map((row) => row.id),

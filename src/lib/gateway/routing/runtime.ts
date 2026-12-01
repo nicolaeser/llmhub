@@ -1,5 +1,5 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { accountAllowed, DEFAULT_ACCOUNT_STRATEGY } from "@/lib/gateway/routing/account-access";
 import { PIN_HOLD_MS, pinsAccounts, readPin } from "@/lib/gateway/routing/account-affinity";
 import { accountPolicies, keyConcurrencyLimits } from "@/lib/gateway/routing/account-routing";
@@ -49,7 +49,7 @@ import { modelAlias } from "@/lib/gateway/catalog/model-alias";
 import { canonicalModel } from "@/lib/gateway/routing/name-route";
 import { hiddenFrom } from "@/lib/gateway/routing/route-pool";
 import { routePermitted } from "@/lib/gateway/access/model-policy";
-import { priceWindowQuery, priceWindowRates } from "@/lib/gateway/billing/price-schedule";
+import { PRICE_WINDOW_FIELDS, priceWindowRates } from "@/lib/gateway/billing/price-schedule";
 import { costRejection } from "@/lib/gateway/billing/cost-cap";
 import { holdRequestBudget } from "@/lib/gateway/billing/hold-request";
 import {
@@ -102,25 +102,23 @@ function mapDeployment(row: DeploymentRow): ResolvedDeployment {
   };
 }
 
-const providerSelect = {
-  select: {
-    id: true,
-    kind: true,
-    baseUrl: true,
-    apiKey: true,
-    zdr: true,
-    retentionDays: true,
-    region: true,
-    noTraining: true,
-    enabled: true,
-    restricted: true,
-    internal: true,
-    maxConcurrency: true,
-    adaptiveConcurrency: true,
-    assignments: { select: { orgId: true, teamId: true, projectId: true, memberId: true, keyId: true } },
-    login: { select: { status: true } },
-  },
-} as const;
+const ROUTED_PROVIDER_FIELDS = [
+  "id",
+  "kind",
+  "baseUrl",
+  "apiKey",
+  "zdr",
+  "retentionDays",
+  "region",
+  "noTraining",
+  "enabled",
+  "restricted",
+  "internal",
+  "maxConcurrency",
+  "adaptiveConcurrency",
+] as const;
+
+const ASSIGNMENT_FIELDS = ["orgId", "teamId", "projectId", "memberId", "keyId"] as const;
 
 function routeOf(dep: ResolvedDeployment): RoutePolicy {
   const provider = dep.provider;
@@ -144,11 +142,16 @@ export function permittedDeployments(
 export async function loadGroup(requested: string): Promise<ResolvedModelGroup> {
   const alias = modelAlias(requested);
   if (alias === "auto") {
-    const rows = await prisma.deployment.findMany({
-      where: { group: { enabled: true } },
-      include: { provider: providerSelect, group: { select: { mergeSystemMessages: true } } },
-    });
-    const mapped = rows.map((row) => ({ ...mapDeployment(row), merge_system_messages: row.group.mergeSystemMessages }));
+    const rows = await db.orm.public.Deployment.include("provider", (provider) =>
+      provider
+        .select(...ROUTED_PROVIDER_FIELDS)
+        .include("assignments", (assignments) => assignments.select(...ASSIGNMENT_FIELDS))
+        .include("login", (login) => login.select("status")),
+    )
+      .include("group", (group) => group.select("mergeSystemMessages"))
+      .where((route) => route.group.some((group) => group.enabled.eq(true)))
+      .all();
+    const mapped = rows.map((row) => ({ ...mapDeployment(row), merge_system_messages: row.group?.mergeSystemMessages ?? false }));
     await attachModelFacts(mapped);
     await attachConnectAccounts(mapped);
     return {
@@ -169,13 +172,17 @@ export async function loadGroup(requested: string): Promise<ResolvedModelGroup> 
   }
 
   const findGroup = (where: string) =>
-    prisma.modelGroup.findUnique({
-      where: { alias: where },
-      include: {
-        deployments: { include: { provider: providerSelect } },
-        priceWindows: priceWindowQuery,
-      },
-    });
+    db.orm.public.ModelGroup.include("deployments", (deployments) =>
+      deployments.include("provider", (provider) =>
+        provider
+          .select(...ROUTED_PROVIDER_FIELDS)
+          .include("assignments", (assignments) => assignments.select(...ASSIGNMENT_FIELDS))
+          .include("login", (login) => login.select("status")),
+      ),
+    )
+      .include("priceWindows", (windows) => windows.select(...PRICE_WINDOW_FIELDS).orderBy((window) => window.startMinute.asc()))
+      .where({ alias: where })
+      .first();
   const direct = await findGroup(alias);
   const resolved = direct ? alias : await canonicalModel(alias);
   const group = direct ?? (resolved !== alias ? await findGroup(resolved) : null);
@@ -201,10 +208,12 @@ export async function loadGroup(requested: string): Promise<ResolvedModelGroup> 
 }
 
 export async function servedOnlyInternally(model: string): Promise<boolean> {
-  const group = await prisma.modelGroup.findUnique({
-    where: { alias: modelAlias(model) },
-    select: { enabled: true, deployments: { select: { kind: true, provider: { select: { kind: true, internal: true } } } } },
-  });
+  const group = await db.orm.public.ModelGroup.select("enabled")
+    .include("deployments", (deployments) =>
+      deployments.select("kind").include("provider", (provider) => provider.select("kind", "internal")),
+    )
+    .where({ alias: modelAlias(model) })
+    .first();
   return Boolean(group?.enabled) && hiddenFrom("api", group?.deployments ?? []);
 }
 
