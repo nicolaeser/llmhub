@@ -22,6 +22,7 @@ import {
   newSignInState,
   oauthProvider,
   pendingMatches,
+  pendingStore,
   renewGrant,
   tokenFresh,
   usesAuthorizationCode,
@@ -40,8 +41,10 @@ import {
   SECRET_FIELDS,
   connectionCreateSchema,
   connectionIdSchema,
+  connectionStoreSchema,
   connectionUpdateSchema,
   oauthCallbackSchema,
+  oauthStartSchema,
   providerConfigSchemas,
 } from "@/schemas/knowledge-sync";
 import type { ZodType } from "zod";
@@ -202,6 +205,12 @@ export async function visibleKnowledgeConnection(session: AuthenticatedSession, 
   return row;
 }
 
+async function connectionScope(session: AuthenticatedSession, storeId: string): Promise<{ storeId: string; orgId: string | null }> {
+  const store = await prisma.vectorStore.findUnique({ where: { id: storeId }, select: { id: true, orgId: true } });
+  if (!store || !inCompany(session, store.orgId)) throw new Error("NOT_FOUND");
+  return { storeId: store.id, orgId: store.orgId };
+}
+
 export async function connectionForStore(
   session: AuthenticatedSession,
   connectionId: string,
@@ -220,44 +229,29 @@ function auditConfig(row: Pick<KnowledgeConnectionRow, "provider" | "name" | "or
   return { provider: row.provider, name: row.name, orgId: row.orgId, config: recordOf(row.config), status: row.status };
 }
 
-export async function listKnowledgeConnections(): Promise<KnowledgeConnectionList> {
+export async function listKnowledgeConnections(rawStoreId: unknown): Promise<KnowledgeConnectionList> {
   const session = await requireKnowledge("manage");
-  const company = companyOf(session);
-  const [rows, companies] = await Promise.all([
-    prisma.knowledgeConnection.findMany({
-      where: company ? { orgId: company } : {},
-      include: connectionInclude,
-      orderBy: { createdAt: "desc" },
-      take: MAX_CONNECTIONS,
-    }),
-    prisma.organization.findMany({
-      where: company ? { id: company } : {},
-      select: { id: true, alias: true },
-      orderBy: { alias: "asc" },
-    }),
-  ]);
+  const scope = await connectionScope(session, parse(connectionStoreSchema, rawStoreId));
+  const rows = await prisma.knowledgeConnection.findMany({
+    where: { orgId: scope.orgId },
+    include: connectionInclude,
+    orderBy: { createdAt: "desc" },
+    take: MAX_CONNECTIONS,
+  });
   return {
     connections: rows.map(connectionView),
-    companies,
     redirectUri: knowledgeRedirectUri(),
     oauthReady: redirectAllowed(),
-    canInternal: !company,
-    company,
+    canInternal: !companyOf(session),
   };
 }
 
 export async function createKnowledgeConnection(raw: unknown): Promise<ConnectionSaved> {
   const session = await requireKnowledge("manage");
   const input = parse(connectionCreateSchema, raw);
-  const company = companyOf(session);
-  const orgId = company ?? input.orgId;
-  if (!inCompany(session, orgId)) throw new Error("FORBIDDEN");
-  if (orgId) {
-    const org = await prisma.organization.findUnique({ where: { id: orgId }, select: { id: true } });
-    if (!org) throw new Error("ORG_NOT_FOUND");
-  }
+  const { orgId } = await connectionScope(session, input.storeId);
   const provider = input.provider;
-  const internal = !company && input.internal;
+  const internal = !companyOf(session) && input.internal;
   const config = { ...validConfig(provider, input.config), internal };
   assertServiceUrl(provider, config, internal);
   const secret = secretPatch(provider, input.secret);
@@ -498,9 +492,12 @@ export async function testKnowledgeConnection(rawId: unknown): Promise<Connectio
   return { connection: await viewOf(row.id), check: result.check };
 }
 
-export async function startKnowledgeOAuth(rawId: unknown): Promise<OAuthStarted> {
+export async function startKnowledgeOAuth(raw: unknown): Promise<OAuthStarted> {
   const session = await requireKnowledge("manage");
-  const row = await visibleKnowledgeConnection(session, parse(connectionIdSchema, rawId));
+  const input = parse(oauthStartSchema, raw);
+  const row = await visibleKnowledgeConnection(session, input.id);
+  const scope = await connectionScope(session, input.storeId);
+  if (row.orgId !== scope.orgId) throw new Error("NOT_FOUND");
   const runtime = runtimeOf(row);
   if (!usesAuthorizationCode(runtime.provider, runtime.config)) throw new Error("VALIDATION");
   if (!redirectAllowed()) throw new Error("OAUTH_APP_URL");
@@ -512,6 +509,7 @@ export async function startKnowledgeOAuth(rawId: unknown): Promise<OAuthStarted>
     userId: session.user.id,
     sessionId: session.sessionId,
     orgId: row.orgId,
+    storeId: scope.storeId,
     issuedAt: Date.now(),
   });
   const saved = await prisma.knowledgeConnection.updateMany({
@@ -520,6 +518,13 @@ export async function startKnowledgeOAuth(rawId: unknown): Promise<OAuthStarted>
   });
   if (saved.count !== 1) throw new Error("CONFLICT");
   return { url: authorizeUrl({ provider: runtime.provider, config: runtime.config, state, verifier, redirectUri: knowledgeRedirectUri() }) };
+}
+
+export async function knowledgeOAuthReturn(rawState: unknown): Promise<string | null> {
+  const state = typeof rawState === "string" ? rawState : "";
+  const id = connectionOfState(state);
+  const row = id ? await prisma.knowledgeConnection.findUnique({ where: { id }, select: { sealedSecret: true } }) : null;
+  return row ? pendingStore(openSecret(row.sealedSecret), state) : null;
 }
 
 export async function completeKnowledgeOAuth(raw: unknown, deps: ConnectionDeps = defaultConnectionDeps): Promise<{ connectionId: string }> {

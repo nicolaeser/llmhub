@@ -117,11 +117,9 @@ export type ProviderInfo = {
 
 export type KnowledgeConnectionList = {
   connections: KnowledgeConnectionView[];
-  companies: { id: string; alias: string }[];
   redirectUri: string;
   oauthReady: boolean;
   canInternal: boolean;
-  company: string | null;
 };
 
 export type ConnectionSaved = { connection: KnowledgeConnectionView };

@@ -14,7 +14,7 @@ export const MICROSOFT_DELEGATED_SCOPES = ["offline_access", "User.Read", "Files
 export const MICROSOFT_APP_SCOPES = ["https://graph.microsoft.com/.default"];
 
 const FATAL_GRANT_ERRORS = new Set(["invalid_grant", "invalid_client", "unauthorized_client", "invalid_scope", "interaction_required", "consent_required"]);
-const PENDING_KEYS = ["oauthState", "oauthVerifier", "oauthUser", "oauthSession", "oauthOrg", "oauthIssued"] as const;
+const PENDING_KEYS = ["oauthState", "oauthVerifier", "oauthUser", "oauthSession", "oauthOrg", "oauthStore", "oauthIssued"] as const;
 
 export type TokenGrant = { accessToken: string; refreshToken: string; expiresAt: number };
 
@@ -84,7 +84,7 @@ export function authorizeUrl(input: {
 
 export function withPending(
   secret: SyncSecret,
-  pending: { state: string; verifier: string; userId: string; sessionId: string; orgId: string | null; issuedAt: number },
+  pending: { state: string; verifier: string; userId: string; sessionId: string; orgId: string | null; storeId: string; issuedAt: number },
 ): SyncSecret {
   return {
     ...withoutPending(secret),
@@ -93,6 +93,7 @@ export function withPending(
     oauthUser: pending.userId,
     oauthSession: pending.sessionId,
     oauthOrg: pending.orgId ?? "",
+    oauthStore: pending.storeId,
     oauthIssued: String(pending.issuedAt),
   };
 }
@@ -122,6 +123,11 @@ export function pendingMatches(
     same(secret.oauthSession ?? "", input.sessionId) &&
     (secret.oauthOrg ?? "") === (input.orgId ?? "")
   );
+}
+
+export function pendingStore(secret: SyncSecret, state: string): string | null {
+  if (!secret.oauthState || !secret.oauthStore || !same(secret.oauthState, digest(state))) return null;
+  return secret.oauthStore;
 }
 
 async function tokenRequest(http: SyncHttp, url: string, fields: Record<string, string>, now: number): Promise<TokenGrant> {

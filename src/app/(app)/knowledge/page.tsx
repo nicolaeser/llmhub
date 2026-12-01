@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import { Alert, Button, SearchField, Table, toast, useOverlayState } from "@heroui/react";
-import { Library, Lock, Plus, PlugZap, SearchX, ShieldCheck } from "lucide-react";
+import { Library, Lock, Plus, SearchX, ShieldCheck } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import EmptyState from "@/components/console/empty-state";
 import PageHeader from "@/components/console/page-header";
@@ -13,13 +13,11 @@ import { columnSort, descriptorOf, sortByColumn, type ColumnSort } from "@/compo
 import { useErrorToast } from "@/components/console/use-error-toast";
 import { deleteKnowledgeAction, loadKnowledgeAction, loadKnowledgeActivityAction } from "./_action";
 import { useActionData } from "@/lib/hooks/use-action-data";
-import { useSearchParam } from "@/lib/hooks/use-search-param";
 import { isActionFail } from "@/lib/http/action-result";
 import { formatBytes } from "@/lib/utils/bytes";
 import type { KnowledgeSettings } from "@/types/knowledge";
 import type { VectorStoreView } from "@/types/rag";
 import AccessDialog from "./_components/access-dialog";
-import ConnectionsDialog from "./_components/connections-dialog";
 import StorageMeter from "./_components/storage-meter";
 import {
   StoreActions,
@@ -60,13 +58,6 @@ export default function KnowledgePage() {
   const showError = useErrorToast();
   const tCommon = useTranslations("Common");
   const format = useFormatter();
-  const connectionReturn = useSearchParam("connection");
-  const [connectionsOpen, setConnectionsOpen] = useState(false);
-  const [seenReturn, setSeenReturn] = useState<string | null | undefined>(undefined);
-  if (seenReturn !== connectionReturn) {
-    setSeenReturn(connectionReturn);
-    if (connectionReturn === "connected" || connectionReturn === "failed") setConnectionsOpen(true);
-  }
   const [query, setQuery] = useState("");
   const [company, setCompany] = useState(ALL_COMPANIES);
   const [sort, setSort] = useState<ColumnSort | null>(null);
@@ -181,12 +172,6 @@ export default function KnowledgePage() {
         meter={meter}
       />
       {view.usage.user ? <StorageMeter className="w-56" label={t("storage.user")} meter={view.usage.user} /> : null}
-      {canManage ? (
-        <Button variant="secondary" onPress={() => setConnectionsOpen(true)}>
-          <PlugZap size={16} aria-hidden />
-          {t("connections")}
-        </Button>
-      ) : null}
       {view.access.canGovern ? (
         <Button variant="secondary" onPress={openAccess}>
           <ShieldCheck size={16} aria-hidden />
@@ -374,14 +359,11 @@ export default function KnowledgePage() {
           defaults={view.defaults}
           models={view.models}
           canTestModels={view.canTestModels}
+          canOpenCatalog={view.canOpenCatalog}
           initialCompany={company === ALL_COMPANIES ? "" : company}
           defaultStoreLimitMb={view.settings.store_limit_mb}
           onSaved={upsert}
         />
-      ) : null}
-
-      {canManage ? (
-        <ConnectionsDialog isOpen={connectionsOpen} onOpenChange={setConnectionsOpen} />
       ) : null}
 
       {view.access.canGovern ? (

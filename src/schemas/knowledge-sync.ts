@@ -90,8 +90,12 @@ export const providerConfigSchemas = {
 
 export const secretInputSchema = z.record(z.string().min(1).max(64), z.string().max(8192)).default({});
 
+const connectionStoreIdSchema = z.string().trim().min(1).max(64);
+
+export const connectionStoreSchema = connectionStoreIdSchema;
+
 export const connectionCreateSchema = z.object({
-  orgId: z.string().trim().max(64).nullable().default(null),
+  storeId: connectionStoreIdSchema,
   provider: z.enum(CONNECTION_PROVIDERS),
   name: z.string().trim().min(1).max(80),
   config: z.record(z.string(), z.unknown()).default({}),
@@ -108,6 +112,8 @@ export const connectionUpdateSchema = z.object({
 });
 
 export const connectionIdSchema = z.string().trim().min(1).max(64);
+
+export const oauthStartSchema = z.object({ id: connectionIdSchema, storeId: connectionStoreIdSchema });
 
 export const oauthCallbackSchema = z.object({
   code: z.string().max(4096).default(""),

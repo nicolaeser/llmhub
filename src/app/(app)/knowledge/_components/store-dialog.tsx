@@ -2,6 +2,9 @@
 
 import { useState, useTransition } from "react";
 import {
+  Alert,
+  buttonVariants,
+  Button,
   Description,
   FieldError,
   Input,
@@ -12,12 +15,13 @@ import {
   toast,
   type useOverlayState,
 } from "@heroui/react";
-import { Library } from "lucide-react";
+import { ArrowUpRight, Library, RefreshCw } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import ModelTestButton, { internalAliases, modelPickerItem } from "@/components/console/model-test";
 import SearchSelect from "@/components/console/search-select";
 import { choicesForRole, type ModelRole } from "@/lib/models/model-role";
-import { createKnowledgeAction, testFeatureModelAction, updateKnowledgeAction } from "../_action";
+import { createKnowledgeAction, listKnowledgeModelsAction, testFeatureModelAction, updateKnowledgeAction } from "../_action";
+import { Link } from "@/i18n/routing";
 import { formats } from "@/i18n/formats";
 import { isActionFail } from "@/lib/http/action-result";
 import { MAX_CHUNK_TOKENS, MAX_STORAGE_LIMIT_MB, MIN_CHUNK_TOKENS } from "@/schemas/rag";
@@ -49,6 +53,7 @@ export default function StoreDialog({
   defaults,
   models,
   canTestModels,
+  canOpenCatalog = false,
   initialCompany,
   defaultStoreLimitMb,
   onSaved,
@@ -60,6 +65,7 @@ export default function StoreDialog({
   defaults: VectorStoreDefaults;
   models: FeatureModelChoice[];
   canTestModels: boolean;
+  canOpenCatalog?: boolean;
   initialCompany: string;
   defaultStoreLimitMb: number | null;
   onSaved: (store: VectorStoreView) => void;
@@ -83,6 +89,8 @@ export default function StoreDialog({
   const [expiry, setExpiry] = useState(editing?.expiresAfterDays ?? Number.NaN);
   const [storageLimit, setStorageLimit] = useState(editing?.storageLimitMb ?? Number.NaN);
   const [pending, start] = useTransition();
+  const [choices, setChoices] = useState(models);
+  const [rechecking, startRecheck] = useTransition();
 
   const mode = editing ? "edit" : "create";
   const maxOverlap = Math.floor((Number.isFinite(chunk) ? chunk : DEFAULT_CHUNK_TOKENS) / 2);
@@ -93,7 +101,21 @@ export default function StoreDialog({
   const valid = nameValid && (editing !== null || (Boolean(orgId) && embeddingValid && chunkValid && overlapValid));
   const companyProjects = projects.filter((project) => project.orgId === orgId);
 
-  const internal = internalAliases(models);
+  const internal = internalAliases(choices);
+  const embeddingChoices = choicesForRole(choices, "embedding", embeddingModel);
+  const noEmbedding = !editing && !defaults.embedding_model && embeddingChoices.length === 0;
+
+  function recheckModels() {
+    startRecheck(async () => {
+      const result = await listKnowledgeModelsAction();
+      if (isActionFail(result)) {
+        showError(result.error);
+        return;
+      }
+      setChoices(result.models);
+      if (!choicesForRole(result.models, "embedding").length) toast(t("dialog.stillNoEmbedding"));
+    });
+  }
 
   function modelItems(role: ModelRole, current: string, fallback: string) {
     return [
@@ -102,7 +124,7 @@ export default function StoreDialog({
         label: t("dialog.modelDefault", { hasDefault: fallback ? "true" : "false", alias: fallback }),
         badge: internal.has(fallback) ? <InternalBadge /> : undefined,
       },
-      ...choicesForRole(models, role, current).map((model) => modelPickerItem(model, internal)),
+      ...choicesForRole(choices, role, current).map((model) => modelPickerItem(model, internal)),
     ];
   }
 
@@ -219,7 +241,7 @@ export default function StoreDialog({
           items={
             defaults.embedding_model
               ? modelItems("embedding", embeddingModel, defaults.embedding_model)
-              : choicesForRole(models, "embedding", embeddingModel).map((model) => modelPickerItem(model, internal))
+              : embeddingChoices.map((model) => modelPickerItem(model, internal))
           }
           value={embeddingModel || (defaults.embedding_model ? DEFAULT_KEY : "")}
           onChange={(key) => setEmbeddingModel(pickModel(key))}
@@ -229,6 +251,34 @@ export default function StoreDialog({
           })}
         />
         {testButton("embedding", embeddingModel, defaults.embedding_model)}
+        {noEmbedding ? (
+          <Alert status="warning">
+            <Alert.Indicator />
+            <Alert.Content className="min-w-0 gap-3">
+              <div>
+                <Alert.Title>{t("dialog.noEmbeddingTitle")}</Alert.Title>
+                <Alert.Description>{t("dialog.noEmbedding", { canOpen: canOpenCatalog ? "true" : "false" })}</Alert.Description>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {canOpenCatalog ? (
+                  <Link
+                    href="/models?role=embedding"
+                    target="_blank"
+                    rel="noopener"
+                    className={buttonVariants({ size: "sm", variant: "secondary" })}
+                  >
+                    {t("dialog.openCatalog")}
+                    <ArrowUpRight size={14} aria-hidden />
+                  </Link>
+                ) : null}
+                <Button size="sm" variant="secondary" onPress={recheckModels} isPending={rechecking}>
+                  <RefreshCw size={14} aria-hidden />
+                  {t("dialog.recheckModels")}
+                </Button>
+              </div>
+            </Alert.Content>
+          </Alert>
+        ) : null}
       </div>
       <NumberField
         fullWidth

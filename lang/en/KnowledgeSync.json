@@ -8,7 +8,7 @@
   },
   "connections": {
     "title": "Connections",
-    "description": "Credentials for the services that knowledge bases sync documents from.",
+    "description": "{scoped, select, true {Credentials of {company}. Every knowledge base of this company can use them; other companies never see them.} other {Credentials for knowledge bases without a company.}}",
     "add": "New connection",
     "empty": "No connections yet",
     "emptyHint": "Add a connection to sync documents from a storage service, repository, or wiki.",
@@ -33,8 +33,6 @@
   },
   "form": {
     "name": "Name",
-    "company": "Company",
-    "platform": "Platform (no company)",
     "field": "{field, select, preset {Provider} endpoint {Endpoint} region {Region} addressing {Addressing} accessKeyId {Access key ID} secretAccessKey {Secret access key} flavor {Type} baseUrl {Address} username {User name} password {Password} token {Token} clientId {Client ID} clientSecret {Client secret} mode {Access} tenantId {Tenant} email {Email} apiKey {API key} other {Value}}",
     "fieldHint": "{field, select, preset {Fills the endpoint and addressing for known providers.} endpoint {Leave empty to use the provider default.} region {The bucket region, for example eu-central-1.} addressing {Automatic picks path style for custom endpoints.} accessKeyId {A key with read access to the bucket is enough.} secretAccessKey {Stored encrypted and never shown again.} flavor {Choose the product behind the address.} baseUrl {{provider, select, webdav {The server address. For Nextcloud the hub adds the files path of the user.} git {Leave empty for github.com or gitlab.com, or enter your server address.} confluence {Cloud: https://your-site.atlassian.net. Data Center: the server address.} wikijs {The address of the Wiki.js site.} other {The address of the service.}}} username {The account that owns the files.} password {{provider, select, webdav {Use an app password with read access.} other {Stored encrypted and never shown again.}}} token {{provider, select, git {A personal access token with read access to the repositories.} confluence {Cloud: an API token of the account. Data Center: a personal access token.} notion {The secret of an internal integration. Share the pages with the integration in Notion.} other {Stored encrypted and never shown again.}}} clientId {{provider, select, google_drive {From the OAuth client of your Google Cloud project.} other {The application (client) ID of your app registration.}}} clientSecret {Stored encrypted and never shown again.} mode {Delegated signs in as a person. App only reads SharePoint sites with application permissions.} tenantId {The directory (tenant) ID or a verified domain.} email {Only needed for Confluence Cloud.} apiKey {An API key with read access to pages.} other {}}",
     "option": "{value, select, aws {Amazon S3} r2 {Cloudflare R2} minio {MinIO} rustfs {RustFS} hetzner {Hetzner} b2 {Backblaze B2} wasabi {Wasabi} spaces {DigitalOcean Spaces} scaleway {Scaleway} ionos {IONOS} custom {Other S3-compatible} auto {Automatic} path {Path style} virtual_hosted {Virtual-hosted style} nextcloud {Nextcloud} webdav {WebDAV} github {GitHub} gitlab {GitLab} cloud {Cloud} datacenter {Data Center} delegated {Delegated (sign in)} app {App only (client credentials)} other {{value}}}",
