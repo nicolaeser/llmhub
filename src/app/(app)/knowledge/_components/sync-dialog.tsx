@@ -242,6 +242,7 @@ function SyncFlow({ props, list }: { props: KnowledgeSourceEditProps; list: Know
       state={state}
       title={editing ? t("sync.editTitle", { name: editing.name }) : t("sync.title")}
       description={t("sync.description")}
+      icon={FolderSync}
       size="xl"
       submitLabel={editing ? t("sync.save") : t("sync.submit")}
       submitIcon={<FolderSync size={16} aria-hidden />}
@@ -352,6 +353,7 @@ function SyncLoader(props: KnowledgeSourceEditProps) {
       state={state}
       title={t("sync.title")}
       description={t("sync.description")}
+      icon={FolderSync}
       size="xl"
       submitLabel={t("sync.submit")}
       isSubmitDisabled

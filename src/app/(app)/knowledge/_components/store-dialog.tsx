@@ -413,6 +413,7 @@ export default function StoreDialog({
     <StepDialog
       state={state}
       size="lg"
+      icon={Library}
       title={t("dialog.title", { mode })}
       description={t("dialog.createHint")}
       submitLabel={t("dialog.submit", { mode })}
