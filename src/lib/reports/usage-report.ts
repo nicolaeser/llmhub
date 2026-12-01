@@ -1,7 +1,8 @@
 import "server-only";
 
 import { createFormatter, createTranslator, type Messages } from "next-intl";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
+import { arrays } from "@/lib/db/sql";
 import { formats } from "@/i18n/formats";
 import { loadLocaleMessages } from "@/i18n/messages";
 import { routing } from "@/i18n/routing";
@@ -17,6 +18,7 @@ import {
   summarizeUsage,
   usageDays,
 } from "@/lib/usage/usage-stats";
+import { utcDay } from "@/lib/usage/bounds";
 import { p95Latency, usageLabelGroups, usageNames, usageSlices } from "@/lib/usage/usage-totals";
 import { toCsv } from "@/lib/export/csv";
 import { exportIdentity } from "@/lib/export/identity";
@@ -26,6 +28,7 @@ import { logger } from "@/lib/logging/logger";
 import { env } from "@/lib/env";
 import { renderMailHtml } from "@/lib/mail/html";
 import { mailEnabled, mailErrorCode, sendMail } from "@/lib/mail/send";
+import { textList } from "@/lib/utils/lists";
 import { lastCompletedPeriod, nextReportAt, REPORT_FORMATS, reportCadence } from "@/lib/reports/period";
 import type { MailAttachment, MailInput } from "@/types/mail";
 import type { ReportPeriod, UsageReportRow, UsageReportTarget, UsageReportView } from "@/types/reports";
@@ -36,17 +39,6 @@ const DAY_MS = 86_400_000;
 const REPORT_LABEL_KEYS = 8;
 const PDF_MODELS = 12;
 const MAIL_MODELS = 8;
-
-const targetSelect = {
-  id: true,
-  orgId: true,
-  teamId: true,
-  format: true,
-  locale: true,
-  recipients: true,
-  org: { select: { alias: true } },
-  team: { select: { alias: true } },
-} as const;
 
 function mailError(code: string): Error {
   return Object.assign(new Error(code), { code });
@@ -92,12 +84,12 @@ export async function buildReportMail(
   const t = createTranslator({ ...intl, namespace: "Usage" });
   const tCommon = createTranslator({ ...intl, namespace: "Common" });
   const format = createFormatter({ locale, formats, timeZone: "UTC", now });
-  const scope = { orgId: report.orgId, ...(report.teamId ? { teamId: report.teamId } : {}) };
-  const day = { gte: period.start, lt: period.end };
+  const match = [{ orgId: report.orgId, ...(report.teamId ? { teamId: report.teamId } : {}) }];
+  const day = { gte: utcDay(period.start), lt: utcDay(period.end) };
   const [rows, p95, labelGroups] = await Promise.all([
-    usageSlices({ ...scope, day }),
-    p95Latency({ ...scope, createdAt: day }),
-    usageLabelGroups({ ...scope, day }),
+    usageSlices({ match, day }),
+    p95Latency({ match, createdAt: { gte: period.start, lt: period.end } }),
+    usageLabelGroups({ match, day }),
   ]);
   const summary = summarizeUsage(rows, usageDays(period.start, period.days));
   const chargeback = chargebackRows(rows);
@@ -200,8 +192,13 @@ export async function buildReportMail(
 }
 
 export async function deliverUsageReport(id: string, period: ReportPeriod, now = new Date()): Promise<void> {
-  const report = await prisma.usageReport.findUnique({ where: { id }, select: targetSelect });
-  if (!report) throw mailError("NOT_FOUND");
+  const row = await db.orm.public.UsageReport.where({ id })
+    .select("id", "orgId", "teamId", "format", "locale", "recipients")
+    .include("org", (org) => org.select("alias"))
+    .include("team", (team) => team.select("alias"))
+    .first();
+  if (!row?.org) throw mailError("NOT_FOUND");
+  const report: UsageReportTarget = { ...row, recipients: textList(row.recipients), org: row.org };
   if (!report.recipients.length) throw mailError("RECIPIENTS_REQUIRED");
   const result = await sendMail(await buildReportMail(report, period, now));
   if (!result.sent) throw mailError("MAIL_DISABLED");
@@ -209,41 +206,42 @@ export async function deliverUsageReport(id: string, period: ReportPeriod, now =
 
 export async function runUsageReports(now = new Date()): Promise<number> {
   if (!mailEnabled()) return 0;
-  const unclaimed = [{ claimedUntil: null }, { claimedUntil: { lt: now } }];
-  const due = await prisma.usageReport.findMany({
-    where: { enabled: true, recipients: { isEmpty: false }, OR: unclaimed },
-    select: { id: true, cadence: true, lastPeriod: true },
-  });
+  const due = await db.orm.public.UsageReport.where((report, { fns }) =>
+    fns.and(
+      report.enabled.eq(true),
+      arrays.isNotEmpty(fns, report.recipients),
+      fns.or(report.claimedUntil.isNull(), report.claimedUntil.lt(now)),
+    ),
+  )
+    .select("id", "cadence", "lastPeriod")
+    .all();
   let sent = 0;
   for (const report of due) {
     const period = lastCompletedPeriod(reportCadence(report.cadence), now);
     if (report.lastPeriod === period.key) continue;
-    const claimed = await prisma.usageReport.updateMany({
-      where: {
-        id: report.id,
-        enabled: true,
-        cadence: report.cadence,
-        lastPeriod: report.lastPeriod,
-        OR: unclaimed,
-      },
-      data: { claimedUntil: new Date(now.getTime() + CLAIM_MS) },
-    });
-    if (claimed.count !== 1) continue;
+    const claimed = await db.orm.public.UsageReport.where({
+      id: report.id,
+      enabled: true,
+      cadence: report.cadence,
+      lastPeriod: report.lastPeriod,
+    })
+      .where((row, { fns }) => fns.or(row.claimedUntil.isNull(), row.claimedUntil.lt(now)))
+      .updateAndCount({ claimedUntil: new Date(now.getTime() + CLAIM_MS) });
+    if (claimed !== 1) continue;
     try {
       await deliverUsageReport(report.id, period, now);
-      await prisma.usageReport.updateMany({
-        where: { id: report.id, cadence: report.cadence },
-        data: { lastPeriod: period.key, lastSentAt: now, lastError: "", claimedUntil: null },
+      await db.orm.public.UsageReport.where({ id: report.id, cadence: report.cadence }).updateAndCount({
+        lastPeriod: period.key,
+        lastSentAt: now,
+        lastError: "",
+        claimedUntil: null,
       });
       sent += 1;
     } catch (err) {
       const code = mailErrorCode(err);
       logger.warn("report.send_failed", { reportId: report.id, err: code });
-      await prisma.usageReport
-        .updateMany({
-          where: { id: report.id },
-          data: { lastError: code, claimedUntil: new Date(now.getTime() + RETRY_MS) },
-        })
+      await db.orm.public.UsageReport.where({ id: report.id })
+        .updateAndCount({ lastError: code, claimedUntil: new Date(now.getTime() + RETRY_MS) })
         .catch((stateErr) => {
           logger.error("report.state_update_failed", { reportId: report.id, ...errorFields(stateErr) });
         });

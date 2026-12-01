@@ -1,5 +1,5 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { GateError } from "@/lib/gateway/errors";
 import { featureModelPermitted } from "@/lib/gateway/access/gate";
 import { attributesOf, matchesFilter } from "@/lib/rag/filters";
@@ -21,10 +21,9 @@ const MIN_VECTOR_CANDIDATES = 100;
 
 export async function allowedFiles(store: SearchableStore, request: SearchRequest): Promise<AllowedFile[]> {
   if (!store.dimensions) return [];
-  const rows = await prisma.vectorStoreFile.findMany({
-    where: { storeId: store.id, status: "completed" },
-    select: { fileId: true, filename: true, attributes: true, indexedAt: true, chunkCount: true },
-  });
+  const rows = await db.orm.public.VectorStoreFile.where({ storeId: store.id, status: "completed" })
+    .select("fileId", "filename", "attributes", "indexedAt", "chunkCount")
+    .all();
   return rows
     .map((row) => ({
       fileId: row.fileId,
@@ -125,7 +124,7 @@ async function rerankModel(
 
 async function chunkTexts(ids: string[]): Promise<Map<string, string>> {
   if (!ids.length) return new Map();
-  const rows = await prisma.vectorChunk.findMany({ where: { id: { in: ids } }, select: { id: true, text: true } });
+  const rows = await db.orm.public.VectorChunk.where((chunk) => chunk.id.in(ids)).select("id", "text").all();
   return new Map(rows.map((row) => [row.id, row.text]));
 }
 

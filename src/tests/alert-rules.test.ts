@@ -1,3 +1,4 @@
+import { recordedDb, type DbCall } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import test, { afterEach, beforeEach } from "node:test";
 import {
@@ -19,16 +20,15 @@ import {
   trafficAlertRule,
   trafficScopes,
 } from "@/lib/alerts/rules";
+import { conditionOn, matchesWhere } from "./support/recorded-conditions";
 import type { TrafficAlertRule } from "@/types/alerts";
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 const NOW = new Date("2026-10-09T12:00:00.000Z");
 
-type Range = { gte?: Date; gt?: Date; lte?: Date; lt?: Date };
 type Event = { keyId: string; projectId: string; cost: number; createdAt: Date };
 type Log = { model: string; status: number; latencyMs: number; createdAt: Date };
-type LogWhere = { createdAt?: Range; status?: { not?: number }; model?: string };
 
 const db = {
   settings: new Map<string, string>(),
@@ -39,96 +39,57 @@ const db = {
   logs: [] as Log[],
 };
 
-function inRange(at: Date, range: Range): boolean {
-  const t = at.getTime();
-  return (
-    (!range.gte || t >= range.gte.getTime()) &&
-    (!range.gt || t > range.gt.getTime()) &&
-    (!range.lte || t <= range.lte.getTime()) &&
-    (!range.lt || t < range.lt.getTime())
-  );
+function stepArg(call: DbCall, method: string): unknown {
+  return call.steps.find((step) => step.method === method)?.args[0];
 }
 
-function logsWhere(where: LogWhere): Log[] {
-  return db.logs.filter(
-    (log) =>
-      (!where.createdAt || inRange(log.createdAt, where.createdAt)) &&
-      (where.status?.not === undefined || log.status !== where.status.not) &&
-      (where.model === undefined || log.model === where.model),
-  );
+function logsWhere(call: DbCall): Log[] {
+  return db.logs.filter((log) => matchesWhere(log, call.where));
 }
 
-function matchesId(value: string, cond?: { not?: string; in?: string[] }): boolean {
-  if (!cond) return true;
-  if (cond.not !== undefined && value === cond.not) return false;
-  if (cond.in && !cond.in.includes(value)) return false;
-  return true;
-}
-
-(globalThis as { prisma?: unknown }).prisma = {
-  setting: {
-    findUnique: async ({ where }: { where: { key: string } }) => {
-      const value = db.settings.get(where.key);
-      return value === undefined ? null : { key: where.key, value };
+recordedDb.base = {
+  Setting: {
+    first: (call) => {
+      const key = String(conditionOn(call.where, "key", "eq")?.value);
+      const value = db.settings.get(key);
+      return value === undefined ? null : { key, value };
     },
-    upsert: async ({ where, update }: { where: { key: string }; update: { value: string } }) => {
-      db.settings.set(where.key, update.value);
+    upsert: (call) => {
+      const input = call.data as { create: { key: string; value: string }; update: { value: string } };
+      db.settings.set(input.create.key, input.update.value ?? input.create.value);
+      return { key: input.create.key, value: db.settings.get(input.create.key) };
     },
   },
-  spendEvent: {
-    groupBy: async ({
-      by,
-      where,
-    }: {
-      by: ["keyId" | "projectId"];
-      where: {
-        keyId?: { not?: string; in?: string[] };
-        projectId?: { not?: string; in?: string[] };
-        createdAt?: Range;
-        OR?: { createdAt: Range }[];
-      };
-    }) => {
-      const field = by[0];
+  SpendEvent: {
+    groupBy: (call) => {
+      const field = stepArg(call, "groupBy") as "keyId" | "projectId";
       const sums = new Map<string, number>();
       for (const event of db.events) {
-        if (!matchesId(event.keyId, where.keyId) || !matchesId(event.projectId, where.projectId)) continue;
-        if (where.createdAt && !inRange(event.createdAt, where.createdAt)) continue;
-        if (where.OR && !where.OR.some((or) => inRange(event.createdAt, or.createdAt))) continue;
+        if (!matchesWhere(event, call.where)) continue;
         sums.set(event[field], (sums.get(event[field]) ?? 0) + event.cost);
       }
-      return [...sums].map(([id, cost]) => ({ [field]: id, _sum: { cost } }));
+      return [...sums].map(([id, cost]) => ({ [field]: id, cost: String(cost) }));
     },
   },
-  virtualKey: {
-    findMany: async ({ where }: { where: { id?: { in: string[] }; blocked?: boolean; expiresAt?: Range } }) =>
-      db.keys.filter(
-        (key) =>
-          (!where.id || where.id.in.includes(key.id)) &&
-          (where.blocked === undefined || key.blocked === where.blocked) &&
-          (!where.expiresAt || (key.expiresAt !== null && inRange(key.expiresAt, where.expiresAt))),
-      ),
-  },
-  project: {
-    findMany: async ({ where }: { where: { id: { in: string[] } } }) =>
-      db.projects.filter((project) => where.id.in.includes(project.id)),
-  },
-  requestLog: {
-    groupBy: async ({ where }: { by: ["model", "status"]; where: LogWhere }) => {
-      const groups = new Map<string, { model: string; status: number; _count: { _all: number } }>();
-      for (const log of logsWhere(where)) {
+  VirtualKey: { all: (call) => db.keys.filter((key) => matchesWhere(key, call.where)) },
+  Project: { all: (call) => db.projects.filter((project) => matchesWhere(project, call.where)) },
+  RequestLog: {
+    groupBy: (call) => {
+      const groups = new Map<string, { model: string; status: number; count: number }>();
+      for (const log of logsWhere(call)) {
         const key = `${log.model}|${log.status}`;
-        const group = groups.get(key) ?? { model: log.model, status: log.status, _count: { _all: 0 } };
-        group._count._all += 1;
+        const group = groups.get(key) ?? { model: log.model, status: log.status, count: 0 };
+        group.count += 1;
         groups.set(key, group);
       }
       return [...groups.values()];
     },
-    count: async ({ where }: { where: LogWhere }) => logsWhere(where).length,
-    findFirst: async ({ where, skip }: { where: LogWhere; skip: number }) =>
-      logsWhere(where).sort((a, b) => a.latencyMs - b.latencyMs)[skip] ?? null,
+    aggregate: (call) => ({ rows: logsWhere(call).length }),
+    first: (call) => logsWhere(call).sort((a, b) => a.latencyMs - b.latencyMs)[Number(stepArg(call, "offset") ?? 0)] ?? null,
   },
-  gatewayAuditLog: {
-    create: async ({ data }: { data: { action: string; objectId: string } }) => {
+  GatewayAuditLog: {
+    create: (call) => {
+      const data = call.data as { action: string; objectId: string };
       db.audit.push(data);
       return data;
     },

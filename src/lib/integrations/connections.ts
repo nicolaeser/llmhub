@@ -1,5 +1,5 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { companyOf } from "@/lib/auth/scope";
 import { metadataOf, openEnvelope, sealEnvelope } from "@/lib/integrations/credentials";
 import { assertCompany, audit, credentialUser } from "@/lib/integrations/guards";
@@ -16,10 +16,9 @@ import type { IntegrationPage } from "@/types/integrations";
 export async function saveConnection(raw: unknown): Promise<IntegrationPage> {
   const session = await credentialUser();
   const input = parse(connectionSchema, raw);
-  const integration = await prisma.companyIntegration.findUnique({
-    where: { id: input.companyIntegrationId },
-    include: { blueprint: { select: { baseUrl: true } } },
-  });
+  const integration = await db.orm.public.CompanyIntegration.where({ id: input.companyIntegrationId })
+    .include("blueprint", (blueprint) => blueprint.select("baseUrl"))
+    .first();
   if (!integration) fail("INTEGRATION_NOT_FOUND");
   assertCompany(session, integration.orgId);
   if (input.internal && companyOf(session)) fail("PLATFORM_ONLY");
@@ -53,14 +52,18 @@ export async function saveConnection(raw: unknown): Promise<IntegrationPage> {
     providerScopes: asJson(input.scopes ?? []),
   };
   const connection = input.id
-    ? await prisma.connection.update({ where: { id: input.id }, data })
-    : await prisma.connection.create({
-        data: { ...data, orgId: integration.orgId, companyIntegrationId: integration.id, createdById: session.user.id },
+    ? await db.orm.public.Connection.where({ id: input.id }).update(data)
+    : await db.orm.public.Connection.create({
+        ...data,
+        orgId: integration.orgId,
+        companyIntegrationId: integration.id,
+        createdById: session.user.id,
       });
+  if (!connection) fail("INTEGRATION_NOT_FOUND");
   if (connection.orgId !== integration.orgId) fail("FORBIDDEN");
   if (secretData) {
-    await prisma.credentialReference.upsert({
-      where: { connectionId: connection.id },
+    await db.orm.public.CredentialReference.upsert({
+      conflictOn: { connectionId: connection.id } as never,
       create: {
         orgId: integration.orgId,
         connectionId: connection.id,
@@ -78,7 +81,7 @@ export async function saveConnection(raw: unknown): Promise<IntegrationPage> {
 
 export async function beginOauth(connectionId: string): Promise<{ authorizeUrl: string; state: string; page: IntegrationPage }> {
   const session = await credentialUser();
-  const connection = await prisma.connection.findUnique({ where: { id: connectionId }, include: { credential: true } });
+  const connection = await db.orm.public.Connection.where({ id: connectionId }).include("credential").first();
   if (!connection) fail("INTEGRATION_NOT_FOUND");
   assertCompany(session, connection.orgId);
   const metadata = metadataOf(connection.credential?.metadata);
@@ -87,8 +90,8 @@ export async function beginOauth(connectionId: string): Promise<{ authorizeUrl: 
   const state = oauthState();
   const current = openEnvelope(connection.credential?.sealedSecret ?? "");
   const sealed = sealEnvelope({ ...current, verifier: pair.verifier });
-  await prisma.credentialReference.upsert({
-    where: { connectionId: connection.id },
+  await db.orm.public.CredentialReference.upsert({
+    conflictOn: { connectionId: connection.id } as never,
     create: {
       orgId: connection.orgId,
       connectionId: connection.id,
@@ -114,7 +117,7 @@ export async function beginOauth(connectionId: string): Promise<{ authorizeUrl: 
 export async function completeOauth(raw: unknown): Promise<IntegrationPage> {
   const session = await credentialUser();
   const input = parse(oauthCompleteSchema, raw);
-  const connection = await prisma.connection.findUnique({ where: { id: input.connectionId }, include: { credential: true } });
+  const connection = await db.orm.public.Connection.where({ id: input.connectionId }).include("credential").first();
   if (!connection?.credential) fail("CREDENTIAL_REQUIRED");
   assertCompany(session, connection.orgId);
   const metadata = metadataOf(connection.credential.metadata);
@@ -131,25 +134,24 @@ export async function completeOauth(raw: unknown): Promise<IntegrationPage> {
     },
     tokenFetch(connection.internal),
   );
-  await prisma.credentialReference.update({
-    where: { connectionId: connection.id },
-    data: {
-      sealedSecret: sealEnvelope({ ...current, ...fetched.envelope, verifier: undefined }),
-      expiresAt: fetched.expiresAt ? new Date(fetched.expiresAt) : null,
-      metadata: asJson({ ...metadata, state: "" }),
-    },
+  const stored = await db.orm.public.CredentialReference.where({ connectionId: connection.id }).update({
+    sealedSecret: sealEnvelope({ ...current, ...fetched.envelope, verifier: undefined }),
+    expiresAt: fetched.expiresAt ? new Date(fetched.expiresAt) : null,
+    metadata: asJson({ ...metadata, state: "" }),
   });
-  await prisma.connection.update({
-    where: { id: connection.id },
-    data: { status: "configured", providerScopes: asJson(fetched.scopes.length ? fetched.scopes : strings(connection.providerScopes)) },
+  if (!stored) fail("CREDENTIAL_REQUIRED");
+  const configured = await db.orm.public.Connection.where({ id: connection.id }).update({
+    status: "configured",
+    providerScopes: asJson(fetched.scopes.length ? fetched.scopes : strings(connection.providerScopes)),
   });
+  if (!configured) fail("INTEGRATION_NOT_FOUND");
   await audit(session, "integration.oauth_complete", connection.id, { hasSecret: true });
   return loadIntegrationPage();
 }
 
 export async function checkConnection(connectionId: string): Promise<IntegrationPage> {
   const session = await credentialUser();
-  const connection = await prisma.connection.findUnique({ where: { id: connectionId } });
+  const connection = await db.orm.public.Connection.where({ id: connectionId }).first();
   if (!connection) fail("INTEGRATION_NOT_FOUND");
   assertCompany(session, connection.orgId);
   let status = "unconfigured";
@@ -166,31 +168,29 @@ export async function checkConnection(connectionId: string): Promise<Integration
       healthError = err instanceof McpError ? err.code : "MCP_UNREACHABLE";
     }
   }
-  await prisma.connection.update({
-    where: { id: connection.id },
-    data: { status, healthError, healthCheckedAt: new Date() },
-  });
+  if (!(await db.orm.public.Connection.where({ id: connection.id }).update({ status, healthError, healthCheckedAt: new Date() }))) {
+    fail("INTEGRATION_NOT_FOUND");
+  }
   await audit(session, "integration.connection_health", connection.id, { status, healthError });
   return loadIntegrationPage();
 }
 
 export async function revokeCredential(connectionId: string): Promise<IntegrationPage> {
   const session = await credentialUser();
-  const connection = await prisma.connection.findUnique({ where: { id: connectionId }, include: { credential: true } });
+  const connection = await db.orm.public.Connection.where({ id: connectionId }).include("credential").first();
   if (!connection?.credential) fail("CREDENTIAL_REQUIRED");
   assertCompany(session, connection.orgId);
-  await prisma.credentialReference.update({
-    where: { id: connection.credential.id },
-    data: { sealedSecret: "", revokedAt: new Date() },
-  });
-  await prisma.connection.update({ where: { id: connection.id }, data: { status: "revoked" } });
+  if (!(await db.orm.public.CredentialReference.where({ id: connection.credential.id }).update({ sealedSecret: "", revokedAt: new Date() }))) {
+    fail("CREDENTIAL_REQUIRED");
+  }
+  if (!(await db.orm.public.Connection.where({ id: connection.id }).update({ status: "revoked" }))) fail("INTEGRATION_NOT_FOUND");
   await audit(session, "integration.credential_revoke", connection.id, { revoked: true });
   return loadIntegrationPage();
 }
 
 export async function clientCredentials(connectionId: string): Promise<IntegrationPage> {
   const session = await credentialUser();
-  const connection = await prisma.connection.findUnique({ where: { id: connectionId }, include: { credential: true } });
+  const connection = await db.orm.public.Connection.where({ id: connectionId }).include("credential").first();
   if (!connection?.credential) fail("CREDENTIAL_REQUIRED");
   assertCompany(session, connection.orgId);
   const metadata = metadataOf(connection.credential.metadata);
@@ -200,14 +200,12 @@ export async function clientCredentials(connectionId: string): Promise<Integrati
     { tokenUrl: metadata.tokenUrl, clientId: metadata.clientId, clientSecret: envelope.clientSecret, scopes: metadata.scopes ?? [] },
     tokenFetch(connection.internal),
   );
-  await prisma.credentialReference.update({
-    where: { id: connection.credential.id },
-    data: {
-      sealedSecret: sealEnvelope({ ...envelope, ...fetched.envelope }),
-      expiresAt: fetched.expiresAt ? new Date(fetched.expiresAt) : null,
-      rotatedAt: new Date(),
-    },
+  const rotated = await db.orm.public.CredentialReference.where({ id: connection.credential.id }).update({
+    sealedSecret: sealEnvelope({ ...envelope, ...fetched.envelope }),
+    expiresAt: fetched.expiresAt ? new Date(fetched.expiresAt) : null,
+    rotatedAt: new Date(),
   });
+  if (!rotated) fail("CREDENTIAL_REQUIRED");
   await audit(session, "integration.client_credentials", connection.id, { hasSecret: true });
   return loadIntegrationPage();
 }

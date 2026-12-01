@@ -1,6 +1,8 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
-import { isPrismaCode } from "@/lib/auth/errors";
+
+import db from "@/lib/db/prisma";
+import { isUniqueViolation } from "@/lib/db/errors";
+import { atomic } from "@/lib/db/sql";
 import { companyOf } from "@/lib/auth/scope";
 import { endpointsOf } from "@/lib/integrations/execution";
 import { assertCompany, assertPlatform, audit, manager, orgFor, publisher, reader } from "@/lib/integrations/guards";
@@ -18,7 +20,7 @@ export async function savePolicy(raw: unknown): Promise<IntegrationPage> {
   const orgId = input.orgId || companyOf(session) || null;
   if (orgId) assertCompany(session, orgId);
   if (input.companyIntegrationId) {
-    const row = await prisma.companyIntegration.findUnique({ where: { id: input.companyIntegrationId }, select: { orgId: true } });
+    const row = await db.orm.public.CompanyIntegration.where({ id: input.companyIntegrationId }).select("orgId").first();
     if (!row) fail("INTEGRATION_NOT_FOUND");
     assertCompany(session, row.orgId);
   }
@@ -31,10 +33,12 @@ export async function savePolicy(raw: unknown): Promise<IntegrationPage> {
     agentId: input.agentId || null,
     rules: asJson(input.rules),
   };
-  const saved = input.id
-    ? await prisma.permissionPolicy.update({ where: { id: input.id }, data: { ...data, version: { increment: 1 } } })
-    : await prisma.permissionPolicy.create({ data });
-  await audit(session, "integration.policy_save", saved.id, { scope: input.scope, rules: input.rules.length });
+  const savedId = input.id
+    ? (await atomic.increment(db, "PermissionPolicy", { id: input.id }, { version: 1 }, data)) === 1
+      ? input.id
+      : fail("INTEGRATION_NOT_FOUND")
+    : (await db.orm.public.PermissionPolicy.create(data)).id;
+  await audit(session, "integration.policy_save", savedId, { scope: input.scope, rules: input.rules.length });
   return loadIntegrationPage();
 }
 
@@ -44,19 +48,20 @@ export async function saveAgent(raw: unknown): Promise<IntegrationPage> {
   const orgId = orgFor(session, input.orgId);
   const slug = input.slug || slugify(input.name);
   if (input.id) {
-    const existing = await prisma.hubAgent.findUnique({ where: { id: input.id }, select: { orgId: true } });
+    const existing = await db.orm.public.HubAgent.where({ id: input.id }).select("orgId").first();
     if (!existing) fail("INTEGRATION_NOT_FOUND");
     assertCompany(session, existing.orgId);
     if (existing.orgId !== orgId) fail("FORBIDDEN");
   }
   try {
     const saved = input.id
-      ? await prisma.hubAgent.update({ where: { id: input.id }, data: { name: input.name, slug, description: input.description ?? "" } })
-      : await prisma.hubAgent.create({ data: { orgId, slug, name: input.name, description: input.description ?? "", createdById: session.user.id } });
+      ? await db.orm.public.HubAgent.where({ id: input.id }).update({ name: input.name, slug, description: input.description ?? "" })
+      : await db.orm.public.HubAgent.create({ orgId, slug, name: input.name, description: input.description ?? "", createdById: session.user.id });
+    if (!saved) fail("INTEGRATION_NOT_FOUND");
     if (saved.orgId !== orgId) fail("FORBIDDEN");
     await audit(session, "integration.agent_save", saved.id, { orgId, slug });
   } catch (err) {
-    if (isPrismaCode(err, "P2002")) fail("NAME_EXISTS");
+    if (isUniqueViolation(err)) fail("NAME_EXISTS");
     throw err;
   }
   return loadIntegrationPage();
@@ -66,17 +71,17 @@ export async function saveBinding(raw: unknown): Promise<IntegrationPage> {
   const session = await publisher();
   const input = parse(bindingSchema, raw);
   const [agent, connection, tool] = await Promise.all([
-    prisma.hubAgent.findUnique({ where: { id: input.agentId } }),
-    prisma.connection.findUnique({ where: { id: input.connectionId } }),
-    prisma.toolDefinition.findUnique({ where: { id: input.toolId } }),
+    db.orm.public.HubAgent.where({ id: input.agentId }).first(),
+    db.orm.public.Connection.where({ id: input.connectionId }).first(),
+    db.orm.public.ToolDefinition.where({ id: input.toolId }).first(),
   ]);
   if (!agent || !connection || !tool) fail("INTEGRATION_NOT_FOUND");
   if (agent.orgId !== connection.orgId) fail("FORBIDDEN");
   assertCompany(session, agent.orgId);
   if (tool.status !== "published" && tool.publishedVersion === 0) fail("TOOL_NOT_PUBLISHED");
   if (tool.companyIntegrationId && tool.companyIntegrationId !== connection.companyIntegrationId) fail("FORBIDDEN");
-  const saved = await prisma.agentBinding.upsert({
-    where: { agentId_connectionId_toolId: { agentId: agent.id, connectionId: connection.id, toolId: tool.id } },
+  const saved = await db.orm.public.AgentBinding.upsert({
+    conflictOn: { agentId: agent.id, connectionId: connection.id, toolId: tool.id } as never,
     create: {
       orgId: agent.orgId,
       agentId: agent.id,
@@ -93,13 +98,15 @@ export async function saveBinding(raw: unknown): Promise<IntegrationPage> {
 
 export async function previewAccess(agentId: string, toolId: string): Promise<EffectivePreview> {
   const session = await reader();
-  const agent = await prisma.hubAgent.findUnique({ where: { id: agentId } });
-  const tool = await prisma.toolDefinition.findUnique({ where: { id: toolId }, include: { versions: { orderBy: { version: "desc" }, take: 1 } } });
+  const agent = await db.orm.public.HubAgent.where({ id: agentId }).first();
+  const tool = await db.orm.public.ToolDefinition.where({ id: toolId })
+    .include("versions", (versions) => versions.orderBy((version) => version.version.desc()).limit(1))
+    .first();
   if (!agent || !tool) fail("INTEGRATION_NOT_FOUND");
   assertCompany(session, agent.orgId);
-  const layers = await prisma.permissionPolicy.findMany({
-    where: { OR: [{ agentId: agent.id }, { toolId: tool.id }, { orgId: agent.orgId }, { scope: "platform" }] },
-  });
+  const layers = await db.orm.public.PermissionPolicy.where((policy, { fns }) =>
+    fns.or(policy.agentId.eq(agent.id), policy.toolId.eq(tool.id), policy.orgId.eq(agent.orgId), policy.scope.eq("platform")),
+  ).all();
   const rules = layers.flatMap((layer) => rulesOf(layer.rules));
   const version = tool.versions[0];
   const graph = version ? graphOf(version.graph) : { start: "", nodes: [] };

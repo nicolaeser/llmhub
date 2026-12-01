@@ -1,6 +1,6 @@
 import "server-only";
 
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { writeAudit } from "@/lib/audit";
 import { requireKnowledge } from "@/lib/rag/access";
 import { visibleStore } from "@/lib/rag/console";
@@ -15,7 +15,7 @@ import {
   syncSourceUpdateSchema,
 } from "@/schemas/knowledge-sync";
 import type { ZodType } from "zod";
-import type { Prisma } from "@/generated/prisma/client";
+import type { JsonObject } from "@/lib/db/types";
 import type { ConnectionProvider } from "@/types/knowledge";
 import type { BrowseResult, SyncSourceSaved } from "@/types/knowledge-sync";
 
@@ -32,9 +32,9 @@ function parse<T>(schema: ZodType<T>, raw: unknown): T {
 function sourceConfig(
   provider: ConnectionProvider,
   input: { location: Record<string, unknown>; include: string[]; exclude: string[]; maxFileMb: number },
-): Prisma.InputJsonObject {
+): JsonObject {
   const location = parse(sourceLocationSchemas[provider] as ZodType<Record<string, unknown>>, input.location);
-  return JSON.parse(JSON.stringify({ ...location, include: input.include, exclude: input.exclude, maxFileMb: input.maxFileMb })) as Prisma.InputJsonObject;
+  return JSON.parse(JSON.stringify({ ...location, include: input.include, exclude: input.exclude, maxFileMb: input.maxFileMb })) as JsonObject;
 }
 
 export async function createSyncSource(raw: unknown): Promise<SyncSourceSaved> {
@@ -70,7 +70,7 @@ export async function createSyncSource(raw: unknown): Promise<SyncSourceSaved> {
 export async function updateSyncSource(raw: unknown): Promise<SyncSourceSaved> {
   const session = await requireKnowledge("manage");
   const input = parse(syncSourceUpdateSchema, raw);
-  const row = await prisma.knowledgeSource.findUnique({ where: { id: input.id } });
+  const row = await db.orm.public.KnowledgeSource.where({ id: input.id }).first();
   if (!row || row.kind !== "sync") throw new Error("NOT_FOUND");
   const store = await visibleStore(session, row.storeId);
   const connection = await connectionForStore(session, row.connectionId ?? "", store.orgId);
@@ -84,7 +84,7 @@ export async function updateSyncSource(raw: unknown): Promise<SyncSourceSaved> {
     schedule: input.schedule,
     autoRemove: input.autoRemove,
   });
-  if (configChanged) await prisma.knowledgeSource.updateMany({ where: { id: row.id }, data: { cursor: {} } });
+  if (configChanged) await db.orm.public.KnowledgeSource.where({ id: row.id }).updateAndCount({ cursor: {} });
   await writeAudit({
     actor: session.user.id,
     action: "knowledge_source.update",

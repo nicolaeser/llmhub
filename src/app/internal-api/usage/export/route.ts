@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { loadUsageFor } from "@/lib/usage/dashboard";
 import { getFormatter, getNow, getTranslations } from "next-intl/server";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { requirePermission } from "@/lib/auth/guards";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { spendScope } from "@/lib/auth/scope";
@@ -16,7 +16,7 @@ const toDate = (day: string) => new Date(`${day}T00:00:00Z`);
 async function viewerScope(session: AuthenticatedSession) {
   const scope = spendScope(session);
   const company = scope.orgId
-    ? await prisma.organization.findUnique({ where: { id: scope.orgId }, select: { alias: true } })
+    ? await db.orm.public.Organization.where({ id: scope.orgId }).select("alias").first()
     : null;
   return {
     hasCompany: scope.orgId ? "yes" : "no",

@@ -1,65 +1,101 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+
+import db from "@/lib/db/prisma";
+import { arrays } from "@/lib/db/sql";
+import { type Bounds, utcDay, within } from "@/lib/usage/bounds";
 import { percentileIndex } from "@/lib/usage/usage-stats";
 import { money } from "@/lib/utils/money";
-import type { Prisma } from "@/generated/prisma/client";
+import type { Row } from "@/lib/db/types";
 import type { ResponseCacheStats } from "@/types/cache";
 import type { UsageSlice } from "@/types/usage";
 import type { MarginTotals } from "@/types/pricing";
 import type { SpendScope } from "@/types/structure";
 
-export function usageWindowStart(days: number, now = new Date()): Date {
+export function usageWindowStart(days: number, now = new Date()): string {
   const today = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-  return new Date(today - (days - 1) * 86400000);
+  return utcDay(new Date(today - (days - 1) * 86400000));
 }
 
 const LABEL_OPTION_LIMIT = 500;
 
-type SliceColumns = Prisma.UsageDailyGetPayload<{
-  select: {
-    day: true;
-    keyId: true;
-    teamId: true;
-    orgId: true;
-    projectId: true;
-    memberId: true;
-    userId: true;
-    model: true;
-    requests: true;
-    errors: true;
-    rateLimited: true;
-    latencyMs: true;
-    promptTokens: true;
-    completionTokens: true;
-    cacheReadTokens: true;
-    cacheWriteTokens: true;
-    cost: true;
-    cacheSavings: true;
-    purchaseCost: true;
-  };
-}>;
+export type UsageMatch = Partial<Record<"keyId" | "teamId" | "orgId" | "projectId" | "memberId" | "userId" | "model", string>>;
+export type UsageFilter = { match: UsageMatch[]; day: Bounds<string> };
+export type UsageLabelFilter = UsageFilter & { label?: string; value?: string };
+export type RequestLogFilter = { match: UsageMatch[]; createdAt: Bounds<Date>; label?: string; excludeStatus?: number };
 
-export async function usageSlices(
-  where: Prisma.UsageDailyWhereInput,
-  options: { purchase?: boolean } = {},
-): Promise<UsageSlice[]> {
-  const rows = await prisma.usageDaily.findMany({ where });
+type SliceColumns = Pick<
+  Row<"UsageDaily">,
+  | "day"
+  | "keyId"
+  | "teamId"
+  | "orgId"
+  | "projectId"
+  | "memberId"
+  | "userId"
+  | "model"
+  | "requests"
+  | "errors"
+  | "rateLimited"
+  | "latencyMs"
+  | "promptTokens"
+  | "completionTokens"
+  | "cacheReadTokens"
+  | "cacheWriteTokens"
+  | "cost"
+  | "cacheSavings"
+  | "purchaseCost"
+>;
+
+type MatchField<C> = { eq(value: string): C };
+
+function matching<C>(row: Record<keyof UsageMatch, MatchField<C>>, match: UsageMatch[]): C[] {
+  return match.flatMap((entry) =>
+    (Object.entries(entry) as [keyof UsageMatch, string | undefined][]).flatMap(([field, value]) =>
+      value === undefined ? [] : [row[field].eq(value)],
+    ),
+  );
+}
+
+function usageDaily(filter: UsageFilter) {
+  return db.orm.public.UsageDaily.where((row, { fns }) => fns.and(...within(row.day, filter.day), ...matching(row, filter.match)));
+}
+
+function usageLabelDaily(filter: UsageLabelFilter) {
+  return db.orm.public.UsageLabelDaily.where((row, { fns }) =>
+    fns.and(
+      ...within(row.day, filter.day),
+      ...matching(row, filter.match),
+      ...(filter.label === undefined ? [] : [row.label.eq(filter.label)]),
+      ...(filter.value === undefined ? [] : [row.value.eq(filter.value)]),
+    ),
+  );
+}
+
+function requestLogs(filter: RequestLogFilter) {
+  return db.orm.public.RequestLog.where((row, { fns }) =>
+    fns.and(
+      ...within(row.createdAt, filter.createdAt),
+      ...matching(row, filter.match),
+      ...(filter.excludeStatus === undefined ? [] : [row.status.neq(filter.excludeStatus)]),
+      ...(filter.label === undefined ? [] : [arrays.has(fns, row.labels, filter.label)]),
+    ),
+  );
+}
+
+export async function usageSlices(where: UsageFilter, options: { purchase?: boolean } = {}): Promise<UsageSlice[]> {
+  const rows = await usageDaily(where).all();
   return rows.map((row) => sliceOf(row, options));
 }
 
-export async function usageLabelSlices(
-  where: Prisma.UsageLabelDailyWhereInput,
-  options: { purchase?: boolean } = {},
-): Promise<UsageSlice[]> {
-  const rows = await prisma.usageLabelDaily.findMany({ where });
+export async function usageLabelSlices(where: UsageLabelFilter, options: { purchase?: boolean } = {}): Promise<UsageSlice[]> {
+  const rows = await usageLabelDaily(where).all();
   return rows.map((row) => ({ ...sliceOf(row, options), label: row.value }));
 }
 
-export async function usageLabelGroups(
-  where: Prisma.UsageLabelDailyWhereInput,
-  options: { purchase?: boolean } = {},
-): Promise<Map<string, UsageSlice[]>> {
-  const rows = await prisma.usageLabelDaily.findMany({ where, orderBy: { label: "asc" } });
+export async function usageLabelGroups(where: UsageLabelFilter, options: { purchase?: boolean } = {}): Promise<Map<string, UsageSlice[]>> {
+  const rows = await usageLabelDaily(where)
+    .orderBy((row) => row.label.asc())
+    .all();
   const groups = new Map<string, UsageSlice[]>();
   for (const row of rows) {
     groups.set(row.label, [...(groups.get(row.label) ?? []), { ...sliceOf(row, options), label: row.value }]);
@@ -67,29 +103,27 @@ export async function usageLabelGroups(
   return groups;
 }
 
-export async function usageLabelKeys(where: Prisma.UsageLabelDailyWhereInput): Promise<string[]> {
-  const rows = await prisma.usageLabelDaily.groupBy({
-    by: ["label"],
-    where,
-    orderBy: { label: "asc" },
-    take: LABEL_OPTION_LIMIT,
-  });
+export async function usageLabelKeys(where: UsageLabelFilter): Promise<string[]> {
+  const rows = await usageLabelDaily(where)
+    .groupBy("label")
+    .orderBy((row) => row.label.asc())
+    .limit(LABEL_OPTION_LIMIT)
+    .aggregate((aggregate) => ({ rows: aggregate.count() }));
   return rows.map((row) => row.label);
 }
 
-export async function usageLabelValues(where: Prisma.UsageLabelDailyWhereInput): Promise<string[]> {
-  const rows = await prisma.usageLabelDaily.groupBy({
-    by: ["value"],
-    where,
-    orderBy: { value: "asc" },
-    take: LABEL_OPTION_LIMIT,
-  });
+export async function usageLabelValues(where: UsageLabelFilter): Promise<string[]> {
+  const rows = await usageLabelDaily(where)
+    .groupBy("value")
+    .orderBy((row) => row.value.asc())
+    .limit(LABEL_OPTION_LIMIT)
+    .aggregate((aggregate) => ({ rows: aggregate.count() }));
   return rows.map((row) => row.value);
 }
 
 function sliceOf(row: SliceColumns, options: { purchase?: boolean }): UsageSlice {
   return {
-    day: row.day.toISOString().slice(0, 10),
+    day: row.day,
     keyId: row.keyId,
     teamId: row.teamId,
     orgId: row.orgId,
@@ -112,37 +146,41 @@ function sliceOf(row: SliceColumns, options: { purchase?: boolean }): UsageSlice
 }
 
 export async function marginTotals(days: number): Promise<MarginTotals> {
-  const totals = await prisma.usageDaily.aggregate({
-    where: { day: { gte: usageWindowStart(days) } },
-    _sum: { cost: true, purchaseCost: true },
-  });
-  return { purchase: money(totals._sum.purchaseCost), sale: money(totals._sum.cost) };
+  const totals = await usageDaily({ match: [], day: { gte: usageWindowStart(days) } }).aggregate((aggregate) => ({
+    cost: aggregate.sum("cost"),
+    purchaseCost: aggregate.sum("purchaseCost"),
+  }));
+  return { purchase: money(totals.purchaseCost), sale: money(totals.cost) };
 }
 
 export async function usageTotals(days: number, scope: SpendScope = {}) {
-  const totals = await prisma.usageDaily.aggregate({
-    where: { day: { gte: usageWindowStart(days) }, ...scope },
-    _sum: { cost: true, requests: true, errors: true },
-  });
+  const totals = await usageDaily({ match: [scope], day: { gte: usageWindowStart(days) } }).aggregate((aggregate) => ({
+    cost: aggregate.sum("cost"),
+    requests: aggregate.sum("requests"),
+    errors: aggregate.sum("errors"),
+  }));
   return {
-    spend7d: money(totals._sum.cost),
-    requests7d: totals._sum.requests ?? 0,
-    errors7d: totals._sum.errors ?? 0,
+    spend7d: money(totals.cost),
+    requests7d: totals.requests ?? 0,
+    errors7d: totals.errors ?? 0,
   };
 }
 
 export async function usageNames(rows: UsageSlice[]): Promise<Record<string, string>> {
   const ids = (pick: (row: UsageSlice) => string) => [...new Set(rows.map(pick).filter(Boolean))];
+  const orgIds = ids((row) => row.orgId);
+  const teamIds = ids((row) => row.teamId);
+  const projectIds = ids((row) => row.projectId);
+  const memberIds = ids((row) => row.memberId);
+  const keyIds = ids((row) => row.keyId);
+  const userIds = ids((row) => row.userId);
   const [orgs, teams, projects, members, keys, users] = await Promise.all([
-    prisma.organization.findMany({ where: { id: { in: ids((row) => row.orgId) } }, select: { id: true, alias: true } }),
-    prisma.team.findMany({ where: { id: { in: ids((row) => row.teamId) } }, select: { id: true, alias: true } }),
-    prisma.project.findMany({ where: { id: { in: ids((row) => row.projectId) } }, select: { id: true, alias: true } }),
-    prisma.member.findMany({ where: { id: { in: ids((row) => row.memberId) } }, select: { id: true, name: true } }),
-    prisma.virtualKey.findMany({
-      where: { id: { in: ids((row) => row.keyId) } },
-      select: { id: true, keyAlias: true, prefix: true },
-    }),
-    prisma.user.findMany({ where: { id: { in: ids((row) => row.userId) } }, select: { id: true, username: true } }),
+    orgIds.length ? db.orm.public.Organization.where((row) => row.id.in(orgIds)).select("id", "alias").all() : [],
+    teamIds.length ? db.orm.public.Team.where((row) => row.id.in(teamIds)).select("id", "alias").all() : [],
+    projectIds.length ? db.orm.public.Project.where((row) => row.id.in(projectIds)).select("id", "alias").all() : [],
+    memberIds.length ? db.orm.public.Member.where((row) => row.id.in(memberIds)).select("id", "name").all() : [],
+    keyIds.length ? db.orm.public.VirtualKey.where((row) => row.id.in(keyIds)).select("id", "keyAlias", "prefix").all() : [],
+    userIds.length ? db.orm.public.User.where((row) => row.id.in(userIds)).select("id", "username").all() : [],
   ]);
   return Object.fromEntries([
     ...orgs.map((row) => [row.id, row.alias]),
@@ -154,15 +192,19 @@ export async function usageNames(rows: UsageSlice[]): Promise<Record<string, str
   ]);
 }
 
-export async function p95Latency(where: Prisma.RequestLogWhereInput): Promise<number> {
-  const logged = await prisma.requestLog.count({ where });
+export async function requestLogCount(where: RequestLogFilter): Promise<number> {
+  const counted = await requestLogs(where).aggregate((aggregate) => ({ rows: aggregate.count() }));
+  return counted.rows;
+}
+
+export async function p95Latency(where: RequestLogFilter): Promise<number> {
+  const logged = await requestLogCount(where);
   if (!logged) return 0;
-  const row = await prisma.requestLog.findFirst({
-    where,
-    orderBy: { latencyMs: "asc" },
-    skip: percentileIndex(logged, 95),
-    select: { latencyMs: true },
-  });
+  const row = await requestLogs(where)
+    .orderBy((log) => log.latencyMs.asc())
+    .offset(percentileIndex(logged, 95))
+    .select("latencyMs")
+    .first();
   return row?.latencyMs ?? 0;
 }
 
@@ -180,23 +222,20 @@ export function responseCacheStats(
 }
 
 export async function responseCacheTotals(days: number): Promise<ResponseCacheStats> {
-  const totals = await prisma.usageDaily.aggregate({
-    where: { day: { gte: usageWindowStart(days) } },
-    _sum: {
-      responseCacheHits: true,
-      responseCacheSemanticHits: true,
-      responseCacheMisses: true,
-      responseCacheSavedTokens: true,
-      responseCacheSavedCost: true,
-      responseCacheLookupCost: true,
-    },
-  });
+  const totals = await usageDaily({ match: [], day: { gte: usageWindowStart(days) } }).aggregate((aggregate) => ({
+    hits: aggregate.sum("responseCacheHits"),
+    semanticHits: aggregate.sum("responseCacheSemanticHits"),
+    misses: aggregate.sum("responseCacheMisses"),
+    savedTokens: aggregate.sum("responseCacheSavedTokens"),
+    savedCost: aggregate.sum("responseCacheSavedCost"),
+    lookupCost: aggregate.sum("responseCacheLookupCost"),
+  }));
   return responseCacheStats(days, {
-    hits: totals._sum.responseCacheHits ?? 0,
-    semanticHits: totals._sum.responseCacheSemanticHits ?? 0,
-    misses: totals._sum.responseCacheMisses ?? 0,
-    savedTokens: Number(totals._sum.responseCacheSavedTokens ?? 0),
-    savedCost: money(totals._sum.responseCacheSavedCost),
-    lookupCost: money(totals._sum.responseCacheLookupCost),
+    hits: totals.hits ?? 0,
+    semanticHits: totals.semanticHits ?? 0,
+    misses: totals.misses ?? 0,
+    savedTokens: Number(totals.savedTokens ?? 0),
+    savedCost: money(totals.savedCost),
+    lookupCost: money(totals.lookupCost),
   });
 }

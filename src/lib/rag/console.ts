@@ -1,6 +1,6 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
-import type { Prisma } from "@/generated/prisma/client";
+import db from "@/lib/db/prisma";
+import type { ResultType } from "@/lib/db/types";
 import { companyOf, inCompany } from "@/lib/auth/scope";
 import { assertModelRoles } from "@/lib/models/aliases";
 import { writeAudit } from "@/lib/audit";
@@ -30,16 +30,16 @@ import type { VectorStoreRow, VectorStoreView } from "@/types/rag";
 
 const MAX_FILENAME = 255;
 
-const storeInclude = {
-  org: { select: { alias: true } },
-  project: { select: { alias: true } },
-  member: { select: { name: true } },
-  user: { select: { username: true } },
-} as const;
+function storesWithNames() {
+  return db.orm.public.VectorStore.include("org", (org) => org.select("alias"))
+    .include("project", (project) => project.select("alias"))
+    .include("member", (member) => member.select("name"))
+    .include("user", (user) => user.select("username"));
+}
 
-type StoreWithNames = Prisma.VectorStoreGetPayload<{ include: typeof storeInclude }>;
+type StoreWithNames = ResultType<ReturnType<typeof storesWithNames>>;
 
-export function visibleStores(session: AuthenticatedSession): Prisma.VectorStoreWhereInput {
+export function visibleStores(session: AuthenticatedSession): { orgId?: string } {
   const company = companyOf(session);
   return company ? { orgId: company } : {};
 }
@@ -92,30 +92,29 @@ async function views(rows: StoreWithNames[]): Promise<VectorStoreView[]> {
 
 async function activeSources(ids: string[]): Promise<Map<string, number>> {
   if (!ids.length) return new Map();
-  const rows = await prisma.knowledgeSource.groupBy({
-    by: ["storeId"],
-    where: { storeId: { in: ids }, status: { in: ["queued", "running"] } },
-    _count: { _all: true },
-  });
-  return new Map(rows.map((row) => [row.storeId, row._count._all]));
+  const rows = await db.orm.public.KnowledgeSource.where((source) => source.storeId.in(ids))
+    .where((source) => source.status.in(["queued", "running"]))
+    .groupBy("storeId")
+    .aggregate((aggregate) => ({ count: aggregate.count() }));
+  return new Map(rows.map((row) => [row.storeId, row.count]));
 }
 
 export async function storeViews(session: AuthenticatedSession, ids: string[]): Promise<VectorStoreView[]> {
   if (!ids.length) return [];
-  const rows = await prisma.vectorStore.findMany({
-    where: { AND: [visibleStores(session), { id: { in: ids } }] },
-    include: storeInclude,
-  });
+  const rows = await storesWithNames()
+    .where(visibleStores(session))
+    .where((store) => store.id.in(ids))
+    .all();
   return views(rows);
 }
 
 export async function viewOf(id: string): Promise<VectorStoreView> {
-  const row = await prisma.vectorStore.findUniqueOrThrow({ where: { id }, include: storeInclude });
+  const row = await storesWithNames().where({ id }).firstOrThrow();
   return (await views([row]))[0]!;
 }
 
 export async function visibleStore(session: AuthenticatedSession, id: string): Promise<VectorStoreRow> {
-  const row = id ? await prisma.vectorStore.findUnique({ where: { id } }) : null;
+  const row = id ? await db.orm.public.VectorStore.where({ id }).first() : null;
   if (!row || !inCompany(session, row.orgId)) throw new Error("NOT_FOUND");
   return row;
 }
@@ -127,22 +126,19 @@ export async function consoleStoreView(session: AuthenticatedSession, id: string
 export async function listConsoleStores(session: AuthenticatedSession) {
   const company = companyOf(session);
   const [rows, companies, projects, defaults] = await Promise.all([
-    prisma.vectorStore.findMany({
-      where: visibleStores(session),
-      include: storeInclude,
-      orderBy: [{ createdAt: "desc" }],
-      take: 1000,
-    }),
-    prisma.organization.findMany({
-      where: company ? { id: company } : {},
-      select: { id: true, alias: true },
-      orderBy: { alias: "asc" },
-    }),
-    prisma.project.findMany({
-      where: company ? { orgId: company } : { orgId: { not: null } },
-      select: { id: true, alias: true, orgId: true },
-      orderBy: { alias: "asc" },
-    }),
+    storesWithNames()
+      .where(visibleStores(session))
+      .orderBy((store) => store.createdAt.desc())
+      .limit(1000)
+      .all(),
+    db.orm.public.Organization.where(company ? { id: company } : {})
+      .select("id", "alias")
+      .orderBy((org) => org.alias.asc())
+      .all(),
+    db.orm.public.Project.where((project) => (company ? project.orgId.eq(company) : project.orgId.isNotNull()))
+      .select("id", "alias", "orgId")
+      .orderBy((project) => project.alias.asc())
+      .all(),
     vectorDefaults(),
   ]);
   return {
@@ -158,10 +154,10 @@ export async function createConsoleStore(
   input: z.infer<typeof companyStoreSchema> & { projectId: string | null },
 ): Promise<VectorStoreView> {
   if (!inCompany(session, input.orgId)) throw new Error("FORBIDDEN");
-  const org = await prisma.organization.findUnique({ where: { id: input.orgId }, select: { id: true } });
+  const org = await db.orm.public.Organization.where({ id: input.orgId }).select("id").first();
   if (!org) throw new Error("ORG_NOT_FOUND");
   if (input.projectId) {
-    const project = await prisma.project.findUnique({ where: { id: input.projectId }, select: { orgId: true } });
+    const project = await db.orm.public.Project.where({ id: input.projectId }).select("orgId").first();
     if (!project || project.orgId !== input.orgId) throw new Error("PROJECT_NOT_FOUND");
   }
   const defaults = await vectorDefaults();
@@ -233,10 +229,7 @@ export async function updateConsoleStore(
 
 export async function deleteConsoleStore(session: AuthenticatedSession, id: string): Promise<string> {
   const row = await visibleStore(session, id);
-  const uploads = await prisma.storedObject.findMany({
-    where: { owner: consoleFileOwner(row.id) },
-    select: { id: true },
-  });
+  const uploads = await db.orm.public.StoredObject.where({ owner: consoleFileOwner(row.id) }).select("id").all();
   await deleteVectorStore(row.id);
   for (const upload of uploads) await deleteObject(upload.id, consoleFileOwner(row.id));
   await writeAudit({

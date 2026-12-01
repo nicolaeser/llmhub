@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, test } from "node:test";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { permissions, PERMISSIONS } from "@/lib/auth/permissions";
 import { acquireLease, releaseLease } from "@/lib/jobs/lease";
@@ -71,7 +71,7 @@ async function companySession(orgId: string, granted = [PERMISSIONS.KNOWLEDGE_MA
 }
 
 async function store(orgId: string | null) {
-  return prisma.vectorStore.create({ data: { id: `vs_${randomBytes(12).toString("hex")}`, orgId, name: uniqueName("kb"), embeddingModel: "embed" } });
+  return db.orm.public.VectorStore.create({ id: `vs_${randomBytes(12).toString("hex")}`, orgId, name: uniqueName("kb"), embeddingModel: "embed" });
 }
 
 const as = <T>(session: AuthenticatedSession, fn: () => Promise<T>) => runAsPrincipal(session, fn);
@@ -103,8 +103,8 @@ let adminB: AuthenticatedSession;
 before(async () => {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   dav.port = (server.address() as AddressInfo).port;
-  orgA = (await prisma.organization.create({ data: { alias: uniqueName("org-a") } })).id;
-  orgB = (await prisma.organization.create({ data: { alias: uniqueName("org-b") } })).id;
+  orgA = (await db.orm.public.Organization.create({ alias: uniqueName("org-a") })).id;
+  orgB = (await db.orm.public.Organization.create({ alias: uniqueName("org-b") })).id;
   owner = await ownerSession();
   adminA = await companySession(orgA);
   adminB = await companySession(orgB);
@@ -122,7 +122,7 @@ test("connections stay inside their company and never return or audit their secr
   assert.equal(connection.config.internal, false);
   assert.equal(connection.hasSecret, true);
   assert.ok(!JSON.stringify(connection).includes(PASSWORD));
-  const row = await prisma.knowledgeConnection.findUniqueOrThrow({ where: { id: connection.id } });
+  const row = await db.orm.public.KnowledgeConnection.where({ id: connection.id }).firstOrThrow();
   assert.ok(row.sealedSecret.startsWith("enc1:"));
   assert.ok(!row.sealedSecret.includes(PASSWORD));
   assert.equal(openSecret(row.sealedSecret).password, PASSWORD);
@@ -143,7 +143,7 @@ test("connections stay inside their company and never return or audit their secr
   const viewer = await companySession(orgA, [PERMISSIONS.KNOWLEDGE_READ]);
   await assert.rejects(as(viewer, () => listKnowledgeConnections()), /FORBIDDEN/);
 
-  const audits = await prisma.gatewayAuditLog.findMany({ where: { objectId: connection.id } });
+  const audits = await db.orm.public.GatewayAuditLog.where({ objectId: connection.id }).all();
   assert.ok(audits.length >= 1);
   assert.ok(!JSON.stringify(audits).includes(PASSWORD));
 });
@@ -152,13 +152,13 @@ test("editing keeps the stored secret when the field stays empty but asks for it
   const { connection } = await as(adminA, () => createKnowledgeConnection(davInput()));
   const renamed = await as(adminA, () => updateKnowledgeConnection({ id: connection.id, name: "Renamed", config: davInput().config, secret: { password: "" } }));
   assert.equal(renamed.connection.name, "Renamed");
-  const row = await prisma.knowledgeConnection.findUniqueOrThrow({ where: { id: connection.id } });
+  const row = await db.orm.public.KnowledgeConnection.where({ id: connection.id }).firstOrThrow();
   assert.equal(openSecret(row.sealedSecret).password, PASSWORD);
   const moved = { flavor: "webdav", baseUrl: "https://attacker.example.net/dav", username: "anna" };
   await assert.rejects(as(adminA, () => updateKnowledgeConnection({ id: connection.id, name: "Renamed", config: moved })), /CONNECTION_SECRET_REQUIRED/);
   const rebound = await as(adminA, () => updateKnowledgeConnection({ id: connection.id, name: "Renamed", config: moved, secret: { password: "new-pass" } }));
   assert.equal(rebound.connection.status, "unverified");
-  assert.equal(openSecret((await prisma.knowledgeConnection.findUniqueOrThrow({ where: { id: connection.id } })).sealedSecret).password, "new-pass");
+  assert.equal(openSecret((await db.orm.public.KnowledgeConnection.where({ id: connection.id }).firstOrThrow()).sealedSecret).password, "new-pass");
 });
 
 test("sources only use connections of their store's company and a used connection cannot be deleted", async () => {
@@ -173,13 +173,13 @@ test("sources only use connections of their store's company and a used connectio
   const { source } = await as(adminA, () => createSyncSource({ ...base, connectionId: connA.id }));
   assert.equal(source.kind, "sync");
   assert.deepEqual(source.config, { path: "/Handbook", include: ["*.md"], exclude: [], maxFileMb: 25 });
-  await prisma.knowledgeSource.update({ where: { id: source.id }, data: { cursor: { mode: "full", list: { queue: ["x"] }, seen: [], delta: null } } });
+  await db.orm.public.KnowledgeSource.where({ id: source.id }).update({ cursor: { mode: "full", list: { queue: ["x"] }, seen: [], delta: null } });
   const updated = await as(adminA, () => updateSyncSource({ id: source.id, name: "Handbook 2", location: { path: "/Other" }, include: [], exclude: ["drafts/**"] }));
   assert.equal(updated.source.name, "Handbook 2");
-  assert.deepEqual((await prisma.knowledgeSource.findUniqueOrThrow({ where: { id: source.id } })).cursor, {});
+  assert.deepEqual((await db.orm.public.KnowledgeSource.where({ id: source.id }).firstOrThrow()).cursor, {});
   await assert.rejects(as(adminB, () => updateSyncSource({ id: source.id, name: "x", location: { path: "/" } })), /NOT_FOUND/);
   await assert.rejects(as(adminA, () => deleteKnowledgeConnection(connA.id)), /CONNECTION_IN_USE/);
-  await prisma.knowledgeSource.delete({ where: { id: source.id } });
+  await db.orm.public.KnowledgeSource.where({ id: source.id }).delete();
   assert.deepEqual(await as(adminA, () => deleteKnowledgeConnection(connA.id)), { id: connA.id });
 });
 
@@ -205,7 +205,7 @@ test("the OAuth callback accepts only the pending state of the same person, sess
   assert.equal(deps.calls[0]!.form.get("code"), "code-1");
   assert.ok(deps.calls[0]!.form.get("code_verifier"));
   await assert.rejects(as(adminA, () => completeKnowledgeOAuth({ code: "code-1", state }, deps)), /OAUTH_STATE_INVALID/);
-  const row = await prisma.knowledgeConnection.findUniqueOrThrow({ where: { id: connection.id } });
+  const row = await db.orm.public.KnowledgeConnection.where({ id: connection.id }).firstOrThrow();
   assert.equal(row.status, "connected");
   assert.equal((row.config as Record<string, unknown>).account, "drive@acme.test");
   const secret = openSecret(row.sealedSecret);
@@ -216,16 +216,14 @@ test("the OAuth callback accepts only the pending state of the same person, sess
 });
 
 test("token refresh waits for another holder of the lock, rotates the refresh token once, and marks revoked grants", async () => {
-  const row = await prisma.knowledgeConnection.create({
-    data: {
-      orgId: orgA,
-      provider: "google_drive",
-      name: "Drive",
-      authType: "oauth",
-      config: { clientId: "cid" },
-      status: "connected",
-      sealedSecret: sealSecret({ clientSecret: "cs", refreshToken: "rt-old", accessToken: "stale", accessExpiresAt: String(Date.now() - 1000) }),
-    },
+  const row = await db.orm.public.KnowledgeConnection.create({
+    orgId: orgA,
+    provider: "google_drive",
+    name: "Drive",
+    authType: "oauth",
+    config: { clientId: "cid" },
+    status: "connected",
+    sealedSecret: sealSecret({ clientSecret: "cs", refreshToken: "rt-old", accessToken: "stale", accessExpiresAt: String(Date.now() - 1000) }),
   });
   const deps = tokenDeps(() => Response.json({ access_token: "at-new", refresh_token: "rt-new", expires_in: 3600 }));
   const key = `knowledge_connection_token:${row.id}`;
@@ -233,32 +231,23 @@ test("token refresh waits for another holder of the lock, rotates the refresh to
   assert.ok(lease);
   const waiting = connectionAccessToken(row.id, deps);
   await new Promise((resolve) => setTimeout(resolve, 300));
-  await prisma.knowledgeConnection.update({
-    where: { id: row.id },
-    data: { sealedSecret: sealSecret({ clientSecret: "cs", refreshToken: "rt-other", accessToken: "from-other", accessExpiresAt: String(Date.now() + 3_600_000) }) },
-  });
+  await db.orm.public.KnowledgeConnection.where({ id: row.id }).update({ sealedSecret: sealSecret({ clientSecret: "cs", refreshToken: "rt-other", accessToken: "from-other", accessExpiresAt: String(Date.now() + 3_600_000) }) });
   await releaseLease(key, lease);
   assert.equal(await waiting, "from-other");
   assert.equal(deps.calls.length, 0);
 
-  await prisma.knowledgeConnection.update({
-    where: { id: row.id },
-    data: { sealedSecret: sealSecret({ clientSecret: "cs", refreshToken: "rt-other", accessToken: "stale", accessExpiresAt: String(Date.now() - 1000) }) },
-  });
+  await db.orm.public.KnowledgeConnection.where({ id: row.id }).update({ sealedSecret: sealSecret({ clientSecret: "cs", refreshToken: "rt-other", accessToken: "stale", accessExpiresAt: String(Date.now() - 1000) }) });
   const [first, second] = await Promise.all([connectionAccessToken(row.id, deps), connectionAccessToken(row.id, deps)]);
   assert.equal(first, "at-new");
   assert.equal(second, "at-new");
   assert.equal(deps.calls.length, 1);
   assert.equal(deps.calls[0]!.form.get("refresh_token"), "rt-other");
-  assert.equal(openSecret((await prisma.knowledgeConnection.findUniqueOrThrow({ where: { id: row.id } })).sealedSecret).refreshToken, "rt-new");
+  assert.equal(openSecret((await db.orm.public.KnowledgeConnection.where({ id: row.id }).firstOrThrow()).sealedSecret).refreshToken, "rt-new");
 
-  await prisma.knowledgeConnection.update({
-    where: { id: row.id },
-    data: { sealedSecret: sealSecret({ clientSecret: "cs", refreshToken: "rt-new", accessToken: "stale", accessExpiresAt: String(Date.now() - 1000) }) },
-  });
+  await db.orm.public.KnowledgeConnection.where({ id: row.id }).update({ sealedSecret: sealSecret({ clientSecret: "cs", refreshToken: "rt-new", accessToken: "stale", accessExpiresAt: String(Date.now() - 1000) }) });
   const revoked = tokenDeps(() => Response.json({ error: "invalid_grant" }, { status: 400 }));
   await assert.rejects(connectionAccessToken(row.id, revoked), /CONNECTION_NEEDS_AUTH/);
-  assert.equal((await prisma.knowledgeConnection.findUniqueOrThrow({ where: { id: row.id } })).status, "needs_auth");
+  assert.equal((await db.orm.public.KnowledgeConnection.where({ id: row.id }).firstOrThrow()).status, "needs_auth");
 });
 
 test("a sync run over an internal WebDAV connection adds, skips, and removes documents through the guarded transport", async () => {
@@ -284,7 +273,7 @@ test("a sync run over an internal WebDAV connection adds, skips, and removes doc
   );
   const docs = new Map<string, { remoteVersion: string; body: string }>();
   const runOnce = async () => {
-    const row = await prisma.knowledgeSource.findUniqueOrThrow({ where: { id: source.id } });
+    const row = await db.orm.public.KnowledgeSource.where({ id: source.id }).firstOrThrow();
     const context: SourceRunContext = {
       source: row,
       store: storeA,
@@ -314,9 +303,9 @@ test("a sync run over an internal WebDAV connection adds, skips, and removes doc
   assert.deepEqual({ updated: second.stats.updated, unchanged: second.stats.unchanged, removed: second.stats.removed }, { updated: 1, unchanged: 0, removed: 1 });
   assert.equal(docs.get("Handbook/a.md")!.body, "# A2");
 
-  await prisma.knowledgeConnection.update({ where: { id: connection.id }, data: { sealedSecret: sealSecret({ password: "wrong" }) } });
+  await db.orm.public.KnowledgeConnection.where({ id: connection.id }).update({ sealedSecret: sealSecret({ password: "wrong" }) });
   await assert.rejects(runOnce(), /CONNECTION_REJECTED/);
-  assert.equal((await prisma.knowledgeConnection.findUniqueOrThrow({ where: { id: connection.id } })).status, "error");
-  await prisma.knowledgeConnection.update({ where: { id: connection.id }, data: { status: "needs_auth" } });
+  assert.equal((await db.orm.public.KnowledgeConnection.where({ id: connection.id }).firstOrThrow()).status, "error");
+  await db.orm.public.KnowledgeConnection.where({ id: connection.id }).update({ status: "needs_auth" });
   await assert.rejects(runOnce(), /CONNECTION_NEEDS_AUTH/);
 });

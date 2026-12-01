@@ -1,5 +1,5 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { writeAudit } from "@/lib/audit";
 import { requirePermission } from "@/lib/auth/guards";
 import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
@@ -47,17 +47,17 @@ export async function assertOwner(session: AuthenticatedSession, owner: "bluepri
   if (owner === "blueprint") {
     assertPlatform(session);
     if (!hasPerm(session.permissions, PERMISSIONS.INTEGRATIONS_PUBLISH)) fail("FORBIDDEN");
-    const row = await prisma.integrationBlueprint.findUnique({ where: { id: ownerId }, select: { id: true } });
+    const row = await db.orm.public.IntegrationBlueprint.where({ id: ownerId }).select("id").first();
     if (!row) fail("INTEGRATION_NOT_FOUND");
     return;
   }
-  const row = await prisma.companyIntegration.findUnique({ where: { id: ownerId }, select: { orgId: true } });
+  const row = await db.orm.public.CompanyIntegration.where({ id: ownerId }).select("orgId").first();
   if (!row) fail("INTEGRATION_NOT_FOUND");
   assertCompany(session, row.orgId);
 }
 
 export async function ownedTool(session: AuthenticatedSession, toolId: string) {
-  const tool = await prisma.toolDefinition.findUnique({ where: { id: toolId }, include: { companyIntegration: true } });
+  const tool = await db.orm.public.ToolDefinition.where({ id: toolId }).include("companyIntegration").first();
   if (!tool) fail("INTEGRATION_NOT_FOUND");
   if (tool.companyIntegration) assertCompany(session, tool.companyIntegration.orgId);
   else assertPlatform(session);

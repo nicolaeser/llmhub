@@ -1,5 +1,5 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { planIntegration, type KnownIntegration } from "@/lib/integrations/agent-plan";
 import { assertPlatform, audit, manager, orgFor, publisher } from "@/lib/integrations/guards";
 import { loadIntegrationPage } from "@/lib/integrations/page";
@@ -14,10 +14,8 @@ export async function askIntegrationAgent(raw: unknown): Promise<{ turn: AgentTu
   if (input.scope === "global") assertPlatform(session);
   const orgId = input.scope === "global" ? null : orgFor(session, input.orgId);
   const [blueprints, integrations] = await Promise.all([
-    prisma.integrationBlueprint.findMany({ select: { id: true, name: true, slug: true, visibility: true }, take: 100 }),
-    orgId
-      ? prisma.companyIntegration.findMany({ where: { orgId }, select: { id: true, name: true, slug: true }, take: 100 })
-      : Promise.resolve([]),
+    db.orm.public.IntegrationBlueprint.select("id", "name", "slug", "visibility").limit(100).all(),
+    orgId ? db.orm.public.CompanyIntegration.where({ orgId }).select("id", "name", "slug").limit(100).all() : [],
   ]);
   const existing: KnownIntegration[] = [
     ...blueprints.map((row) => ({ id: row.id, name: row.name, slug: row.slug, scope: "global" as const })),
@@ -27,46 +25,40 @@ export async function askIntegrationAgent(raw: unknown): Promise<{ turn: AgentTu
   if (turn.reused || !turn.tools.length) return { turn, page: await loadIntegrationPage() };
   if (input.scope === "global") {
     const slug = await uniqueSlug(turn.tools[0]?.slug || "draft", async (value) =>
-      Boolean(await prisma.integrationBlueprint.findUnique({ where: { slug: value }, select: { id: true } })),
+      Boolean(await db.orm.public.IntegrationBlueprint.where({ slug: value }).select("id").first()),
     );
-    const created = await prisma.integrationBlueprint.create({
-      data: {
-        slug,
-        name: slug,
-        description: turn.explanation,
-        visibility: "internal",
-        limitations: asJson(turn.limitations),
-        status: "draft",
-        createdById: session.user.id,
-        endpoints: { create: turn.endpoints.map((endpoint) => endpointData(endpoint, "global")) },
-      },
+    const endpoints = turn.endpoints.map((endpoint) => endpointData(endpoint, "global"));
+    const created = await db.orm.public.IntegrationBlueprint.create({
+      slug,
+      name: slug,
+      description: turn.explanation,
+      visibility: "internal",
+      limitations: asJson(turn.limitations),
+      status: "draft",
+      createdById: session.user.id,
+      ...(endpoints.length ? { endpoints: (relation) => relation.create(endpoints) } : {}),
     });
     await persistDraftTools(session, "blueprint", created.id, turn);
-    await prisma.permissionPolicy.create({
-      data: { scope: "integration", blueprintId: created.id, rules: asJson(turn.rules) },
-    });
+    await db.orm.public.PermissionPolicy.create({ scope: "integration", blueprintId: created.id, rules: asJson(turn.rules) });
     turn.created = true;
     turn.integrationId = created.id;
     await audit(session, "integration.agent_draft", created.id, { modelCalled: false, tools: turn.tools.length });
   } else if (orgId) {
     const slug = await uniqueSlug(turn.tools[0]?.slug || "draft", async (value) =>
-      Boolean(await prisma.companyIntegration.findUnique({ where: { orgId_slug: { orgId, slug: value } }, select: { id: true } })),
+      Boolean(await db.orm.public.CompanyIntegration.where({ orgId, slug: value }).select("id").first()),
     );
-    const created = await prisma.companyIntegration.create({
-      data: {
-        orgId,
-        slug,
-        name: slug,
-        description: turn.explanation,
-        status: "draft",
-        createdById: session.user.id,
-        endpoints: { create: turn.endpoints.map((endpoint) => endpointData(endpoint, "local")) },
-      },
+    const endpoints = turn.endpoints.map((endpoint) => endpointData(endpoint, "local"));
+    const created = await db.orm.public.CompanyIntegration.create({
+      orgId,
+      slug,
+      name: slug,
+      description: turn.explanation,
+      status: "draft",
+      createdById: session.user.id,
+      ...(endpoints.length ? { endpoints: (relation) => relation.create(endpoints) } : {}),
     });
     await persistDraftTools(session, "company", created.id, turn);
-    await prisma.permissionPolicy.create({
-      data: { scope: "company", orgId, companyIntegrationId: created.id, rules: asJson(turn.rules) },
-    });
+    await db.orm.public.PermissionPolicy.create({ scope: "company", orgId, companyIntegrationId: created.id, rules: asJson(turn.rules) });
     turn.created = true;
     turn.integrationId = created.id;
     await audit(session, "integration.agent_draft", created.id, { modelCalled: false, tools: turn.tools.length });
@@ -81,20 +73,20 @@ async function persistDraftTools(
   turn: AgentTurn,
 ): Promise<void> {
   for (const tool of turn.tools) {
-    await prisma.toolDefinition.create({
-      data: {
-        ...(owner === "blueprint" ? { blueprintId: ownerId } : { companyIntegrationId: ownerId }),
-        slug: tool.slug,
-        name: tool.name,
-        description: tool.description,
-        kind: tool.kind,
-        inputSchema: asJson(tool.inputSchema),
-        outputSchema: asJson(tool.outputSchema),
-        executionPolicy: asJson(tool.executionPolicy),
-        status: "draft",
-        createdById: session.user.id,
-        versions: {
-          create: {
+    await db.orm.public.ToolDefinition.create({
+      ...(owner === "blueprint" ? { blueprintId: ownerId } : { companyIntegrationId: ownerId }),
+      slug: tool.slug,
+      name: tool.name,
+      description: tool.description,
+      kind: tool.kind,
+      inputSchema: asJson(tool.inputSchema),
+      outputSchema: asJson(tool.outputSchema),
+      executionPolicy: asJson(tool.executionPolicy),
+      status: "draft",
+      createdById: session.user.id,
+      versions: (relation) =>
+        relation.create([
+          {
             version: 1,
             status: "draft",
             graph: asJson(tool.graph),
@@ -104,8 +96,7 @@ async function persistDraftTools(
             notes: "agent_draft",
             createdById: session.user.id,
           },
-        },
-      },
+        ]),
     });
   }
 }

@@ -1,6 +1,7 @@
 import "server-only";
 
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
+import { textList } from "@/lib/utils/lists";
 import { writeAudit } from "@/lib/audit";
 import { forgetKnowledgeAccess, knowledgeSettings } from "@/lib/rag/access";
 import { companyStorageBytes, storageUsage } from "@/lib/rag/limits";
@@ -19,14 +20,17 @@ const MAX_USERS = 5000;
 export async function knowledgeAccessView(session: AuthenticatedSession): Promise<KnowledgeAccessView> {
   const [settings, companies, rows, users, usage] = await Promise.all([
     knowledgeSettings(true),
-    prisma.organization.findMany({ select: { id: true, alias: true }, orderBy: { alias: "asc" }, take: MAX_COMPANIES }),
-    prisma.knowledgePolicy.findMany({ take: MAX_COMPANIES }),
-    prisma.user.findMany({
-      where: { orgId: { not: null }, blocked: false },
-      select: { id: true, username: true, orgId: true },
-      orderBy: { username: "asc" },
-      take: MAX_USERS,
-    }),
+    db.orm.public.Organization.select("id", "alias")
+      .orderBy((org) => org.alias.asc())
+      .limit(MAX_COMPANIES)
+      .all(),
+    db.orm.public.KnowledgePolicy.limit(MAX_COMPANIES).all(),
+    db.orm.public.User.where((user) => user.orgId.isNotNull())
+      .where({ blocked: false })
+      .select("id", "username", "orgId")
+      .orderBy((user) => user.username.asc())
+      .limit(MAX_USERS)
+      .all(),
     storageUsage(session),
   ]);
   const policies = new Map(rows.map((row) => [row.orgId, row]));
@@ -45,7 +49,7 @@ export async function knowledgeAccessView(session: AuthenticatedSession): Promis
         storageLimitMb: policy?.storageLimitMb ?? null,
         userLimitMb: policy?.userLimitMb ?? null,
         restrictUsers: policy?.restrictUsers ?? false,
-        userIds: policy?.userIds ?? [],
+        userIds: textList(policy?.userIds),
         usedBytes: used.get(company.id) ?? 0,
       };
     }),
@@ -69,12 +73,13 @@ export async function saveKnowledgeSettings(actor: string, input: KnowledgeSetti
 }
 
 export async function saveKnowledgePolicy(actor: string, input: KnowledgePolicyInput): Promise<KnowledgePolicyView> {
-  const org = await prisma.organization.findUnique({ where: { id: input.orgId }, select: { id: true, alias: true } });
+  const org = await db.orm.public.Organization.where({ id: input.orgId }).select("id", "alias").first();
   if (!org) throw new Error("ORG_NOT_FOUND");
-  const members = await prisma.user.findMany({
-    where: { id: { in: [...new Set(input.userIds)] }, orgId: org.id },
-    select: { id: true },
-  });
+  const wanted = [...new Set(input.userIds)];
+  const members = await db.orm.public.User.where({ orgId: org.id })
+    .where((user) => user.id.in(wanted))
+    .select("id")
+    .all();
   const userIds = members.map((user) => user.id);
   if (input.restrictUsers && !userIds.length) throw new Error("USERS_REQUIRED");
   const data = {
@@ -84,9 +89,9 @@ export async function saveKnowledgePolicy(actor: string, input: KnowledgePolicyI
     restrictUsers: input.restrictUsers,
     userIds: input.restrictUsers ? userIds : [],
   };
-  const before = await prisma.knowledgePolicy.findUnique({ where: { orgId: org.id } });
-  const row = await prisma.knowledgePolicy.upsert({
-    where: { orgId: org.id },
+  const before = await db.orm.public.KnowledgePolicy.where({ orgId: org.id }).first();
+  const row = await db.orm.public.KnowledgePolicy.upsert({
+    conflictOn: { orgId: org.id },
     create: { orgId: org.id, ...data },
     update: data,
   });
@@ -102,7 +107,7 @@ export async function saveKnowledgePolicy(actor: string, input: KnowledgePolicyI
           storageLimitMb: before.storageLimitMb,
           userLimitMb: before.userLimitMb,
           restrictUsers: before.restrictUsers,
-          users: before.userIds.length,
+          users: textList(before.userIds).length,
         }
       : null,
     after: { ...data, userIds: undefined, users: data.userIds.length },
@@ -116,7 +121,7 @@ export async function saveKnowledgePolicy(actor: string, input: KnowledgePolicyI
     storageLimitMb: row.storageLimitMb,
     userLimitMb: row.userLimitMb,
     restrictUsers: row.restrictUsers,
-    userIds: row.userIds,
+    userIds: textList(row.userIds),
     usedBytes: used.get(org.id) ?? 0,
   };
 }

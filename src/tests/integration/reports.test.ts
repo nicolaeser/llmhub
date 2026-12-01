@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { AuthError } from "@/lib/auth/errors";
 import { deleteReport, saveReport, sendReportNow } from "@/lib/reports/manage";
@@ -27,7 +27,7 @@ test("report actions need budgets:manage and spend:read-all", async () => {
   const data = new TestData();
   try {
     const org = await data.org();
-    const report = await prisma.usageReport.create({ data: { orgId: org.id, recipients: ["a@example.test"] } });
+    const report = await db.orm.public.UsageReport.create({ orgId: org.id, recipients: ["a@example.test"] });
     const spendOnly = sessionOf(await data.user(), { permissions: ["spend:read-all", "tenancy:read"] });
     const budgetOnly = sessionOf(await data.user(), { permissions: ["budgets:manage", "tenancy:read"] });
 
@@ -39,7 +39,7 @@ test("report actions need budgets:manage and spend:read-all", async () => {
       await assert.rejects(runAsPrincipal(spendOnly, call), (err: unknown) => err instanceof AuthError && err.code === "FORBIDDEN");
       await assert.rejects(runAsPrincipal(budgetOnly, call), failsWith("FORBIDDEN"));
     }
-    assert.equal(await prisma.usageReport.count({ where: { orgId: org.id } }), 1);
+    assert.equal((await db.orm.public.UsageReport.where({ orgId: org.id }).aggregate((aggregate) => ({ rows: aggregate.count() }))).rows, 1);
 
     const reporter = sessionOf(await data.user(), { permissions: REPORTER });
     const saved = await runAsPrincipal(reporter, () => saveReport(reportInput(org.id)));
@@ -56,7 +56,7 @@ test("reports stay inside the caller's company and its departments", async () =>
     const home = await data.org();
     const away = await data.org();
     const awayTeam = await data.team(away.id);
-    const awayReport = await prisma.usageReport.create({ data: { orgId: away.id, recipients: ["a@example.test"] } });
+    const awayReport = await db.orm.public.UsageReport.create({ orgId: away.id, recipients: ["a@example.test"] });
     const manager = sessionOf(await data.user({ orgId: home.id }), { permissions: REPORTER });
     const as = <T>(fn: () => Promise<T>) => runAsPrincipal(manager, fn);
 
@@ -65,7 +65,7 @@ test("reports stay inside the caller's company and its departments", async () =>
     await assert.rejects(as(() => saveReport(reportInput(home.id, { id: awayReport.id }))), failsWith("NOT_FOUND"));
     await assert.rejects(as(() => deleteReport(awayReport.id)), failsWith("NOT_FOUND"));
     await assert.rejects(as(() => sendReportNow(awayReport.id)), failsWith("NOT_FOUND"));
-    assert.equal(await prisma.usageReport.count({ where: { id: awayReport.id } }), 1);
+    assert.equal((await db.orm.public.UsageReport.where({ id: awayReport.id }).aggregate((aggregate) => ({ rows: aggregate.count() }))).rows, 1);
 
     const saved = await as(() => saveReport(reportInput(home.id)));
     assert.deepEqual([...new Set(saved.reports.map((row) => row.orgId))], [home.id]);
@@ -81,7 +81,7 @@ test("the structure lists reports only for users who see all spend", async () =>
   const data = new TestData();
   try {
     const org = await data.org();
-    await prisma.usageReport.create({ data: { orgId: org.id, recipients: ["a@example.test"] } });
+    await db.orm.public.UsageReport.create({ orgId: org.id, recipients: ["a@example.test"] });
     const viewer = sessionOf(await data.user({ orgId: org.id }), { permissions: ["tenancy:read", "budgets:manage", "spend:read"] });
     const finance = sessionOf(await data.user({ orgId: org.id }), { permissions: ["tenancy:read", "spend:read-all"] });
 

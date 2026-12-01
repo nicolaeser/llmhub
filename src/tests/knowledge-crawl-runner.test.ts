@@ -6,7 +6,7 @@ import { gzipSync } from "node:zlib";
 import { after, test } from "node:test";
 import { checkCrawlUrl, crawlTransport } from "@/lib/rag/crawl/fetch";
 import { RUN_BUDGET_MS, runCrawl } from "@/lib/rag/crawl/runner";
-import type { Prisma } from "@/generated/prisma/client";
+import type { JsonValue } from "@/lib/db/types";
 import type { CrawlDeps, CrawlFetched, CrawlRequest, CrawlTransport } from "@/types/knowledge-crawl";
 import type { KnowledgeSourceRow, SourceDocumentInput, SourceRunContext } from "@/types/knowledge";
 import type { VectorStoreRow } from "@/types/rag";
@@ -54,7 +54,7 @@ function fakeWeb(site: Site) {
 function fakeContext(input: {
   config: Record<string, unknown>;
   docs?: Map<string, StoredDoc>;
-  cursor?: Prisma.JsonValue;
+  cursor?: JsonValue;
   autoRemove?: boolean;
   autoDiscover?: boolean;
   lastSuccessAt?: Date | null;
@@ -63,7 +63,7 @@ function fakeContext(input: {
   signal?: AbortSignal;
 }) {
   const docs = input.docs ?? new Map<string, StoredDoc>();
-  const saved: Prisma.InputJsonValue[] = [];
+  const saved: JsonValue[] = [];
   let ids = docs.size;
   const source = {
     id: "source-1",
@@ -358,7 +358,7 @@ test("long crawls checkpoint the frontier in the cursor and resume where they st
   let rounds = 1;
   let result = first;
   while (result.more) {
-    const next = fakeContext({ config, docs, cursor: result.cursor as Prisma.JsonValue, autoRemove: true });
+    const next = fakeContext({ config, docs, cursor: result.cursor as JsonValue, autoRemove: true });
     result = await runCrawl(next.ctx, web.deps);
     rounds += 1;
     assert.ok(rounds < 10);
