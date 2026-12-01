@@ -47,7 +47,7 @@ test("global policies, markups, settings, and console users refuse the company s
   const { saveCache } = await import("@/lib/settings/caching");
   const { saveCatalogSettings } = await import("@/lib/settings/catalog");
   const { saveStorageSettings } = await import("@/lib/settings/storage");
-  const { saveSignInSettings } = await import("@/lib/settings/sign-in");
+  const { createIdentityProvider, deleteIdentityProvider } = await import("@/lib/settings/sign-in");
   const { changeUsers, loadUsersConsole } = await import("@/lib/auth/users");
   const { changeRole, loadRolesConsole } = await import("@/lib/auth/roles");
   const { saveBudgetAlerts } = await import("@/lib/tenancy/budgets");
@@ -62,7 +62,8 @@ test("global policies, markups, settings, and console users refuse the company s
     ["saveCache", () => saveCache({} as Parameters<typeof saveCache>[0])],
     ["saveCatalogSettings", () => saveCatalogSettings({})],
     ["saveStorageSettings", () => saveStorageSettings({})],
-    ["saveSignInSettings", () => saveSignInSettings({})],
+    ["createIdentityProvider", () => createIdentityProvider({})],
+    ["deleteIdentityProvider", () => deleteIdentityProvider({ id: "idp-1" })],
     ["loadUsersConsole", () => loadUsersConsole()],
     ["changeUsers", () => changeUsers("users:manage", async () => null)],
     ["loadRolesConsole", () => loadRolesConsole()],

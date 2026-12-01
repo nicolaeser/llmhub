@@ -114,17 +114,20 @@ async function settingsReads(): Promise<Call[]> {
 
 async function settingsChanges(): Promise<Call[]> {
   const { saveGeneralSettings } = await import("@/lib/settings/general");
-  const { checkOidcIssuer, issueScimToken, revokeScimToken, saveSignInSettings } = await import("@/lib/settings/sign-in");
+  const { checkOidcIssuer, createIdentityProvider, issueScimToken, revokeScimToken, updateIdentityProvider } = await import(
+    "@/lib/settings/sign-in"
+  );
   const { saveStorageSettings, testStorageSettings } = await import("@/lib/settings/storage");
   const { saveLogging } = await import("@/lib/settings/logging-alerts");
   const { saveCache } = await import("@/lib/settings/caching");
   const { saveCatalogSettings } = await import("@/lib/settings/catalog");
   return [
     ["saveGeneralSettings", () => saveGeneralSettings({})],
-    ["saveSignInSettings", () => saveSignInSettings({})],
+    ["createIdentityProvider", () => createIdentityProvider({})],
+    ["updateIdentityProvider", () => updateIdentityProvider({ id: "idp-1" })],
     ["checkOidcIssuer", () => checkOidcIssuer({ issuer: "https://login.example.com" })],
-    ["issueScimToken", () => issueScimToken({ code: "123456" })],
-    ["revokeScimToken", () => revokeScimToken({ code: "123456" })],
+    ["issueScimToken", () => issueScimToken({ id: "idp-1", code: "123456" })],
+    ["revokeScimToken", () => revokeScimToken({ id: "idp-1", code: "123456" })],
     ["saveStorageSettings", () => saveStorageSettings({})],
     ["testStorageSettings", () => testStorageSettings({})],
     ["saveLogging", () => saveLogging({} as Parameters<typeof saveLogging>[0])],
