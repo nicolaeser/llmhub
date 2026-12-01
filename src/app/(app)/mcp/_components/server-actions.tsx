@@ -1,7 +1,7 @@
 "use client";
 
 import { useTransition } from "react";
-import { Button, Dropdown, Spinner, toast, useOverlayState } from "@heroui/react";
+import { Button, Dropdown, Spinner, toast, useOverlayState, Tooltip } from "@heroui/react";
 import {
   KeyRound,
   LogIn,
@@ -80,6 +80,7 @@ export default function ServerActions({
   const signedIn = server.oauth?.status === "active";
   const canConnect = canInstall && server.kind !== "media" && server.kind !== "knowledge" && (server.template || canManage);
   const needsSignIn = canManage && browserSignIn && !signedIn;
+  const needsScope = canManage && browserSignIn && signedIn && Boolean(server.oauth?.needsScope);
   const needsKey = Boolean(canConnect && companyId && server.template && !companyConnected(server, companyId));
 
   const actions: MenuAction[] = [
@@ -182,6 +183,19 @@ export default function ServerActions({
             </>
           )}
         </Button>
+      ) : null}
+      {needsScope ? (
+        <Tooltip delay={0} closeDelay={0}>
+          <Button size="sm" variant="secondary" isPending={signingIn} isDisabled={!server.enabled} onPress={signIn}>
+            {({ isPending }) => (
+              <>
+                {isPending ? <Spinner color="current" size="sm" /> : <LogIn size={14} aria-hidden />}
+                {t("oauth.signIn", { again: "more" })}
+              </>
+            )}
+          </Button>
+          <Tooltip.Content>{t("oauth.needsScope", { scope: server.oauth?.needsScope ?? "" })}</Tooltip.Content>
+        </Tooltip>
       ) : null}
       {needsKey ? (
         <Button size="sm" variant="secondary" onPress={() => handlers.onInstall(server)}>
