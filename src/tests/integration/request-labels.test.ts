@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { withTrace } from "@/lib/gateway/access/gate";
 import { keyPrincipal } from "@/lib/gateway/access/principal";
@@ -41,7 +41,7 @@ test("labels are booked once per request into the log, the label rollup, usage, 
     const key = await data.key({ projectId: project.id, orgId: org.id });
     await patchEnterprise({ label_keys: ["env"] });
     await runAsPrincipal(owner, () => saveCompanyLabelKeys({ orgId: org.id, keys: ["Cost-Center"] }));
-    assert.deepEqual((await prisma.organization.findUnique({ where: { id: org.id } }))?.labelKeys, ["cost_center"]);
+    assert.deepEqual((await db.orm.public.Organization.where({ id: org.id }).first())?.labelKeys, ["cost_center"]);
     await assert.rejects(
       runAsPrincipal(owner, () => saveCompanyLabelKeys({ orgId: org.id, keys: ["no spaces"] })),
       /LABEL_KEY_INVALID/,
@@ -67,7 +67,7 @@ test("labels are booked once per request into the log, the label rollup, usage, 
     await send({}, { tags: ["env:dev"] });
     await send({}, {});
 
-    const rollup = await prisma.usageLabelDaily.findMany({ where: { model }, orderBy: [{ label: "asc" }, { value: "asc" }] });
+    const rollup = await db.orm.public.UsageLabelDaily.where({ model }).orderBy([(row) => row.label.asc(), (row) => row.value.asc()]).all();
     assert.deepEqual(
       rollup.map((row) => [row.label, row.value, row.requests, row.orgId, row.projectId, row.keyId]),
       [
@@ -76,7 +76,7 @@ test("labels are booked once per request into the log, the label rollup, usage, 
         ["env", "prod", 1, org.id, project.id, key.id],
       ],
     );
-    const logs = await prisma.requestLog.findMany({ where: { model }, orderBy: { createdAt: "asc" } });
+    const logs = await db.orm.public.RequestLog.where({ model }).orderBy((row) => row.createdAt.asc()).all();
     assert.deepEqual(
       logs.map((row) => row.labels),
       [["cost_center:4711", "env:prod"], ["env:dev"], []],
@@ -106,13 +106,13 @@ test("labels are booked once per request into the log, the label rollup, usage, 
 
     await runAsPrincipal(owner, () => savePlatformLabelKeys(["feature"]));
     await send({ "x-llmhub-labels": "env=prod,feature=search" }, {});
-    const [latest] = await prisma.requestLog.findMany({ where: { model }, orderBy: { createdAt: "desc" }, take: 1 });
+    const [latest] = await db.orm.public.RequestLog.where({ model }).orderBy((row) => row.createdAt.desc()).limit(1).all();
     assert.deepEqual(latest?.labels, ["feature:search"]);
   } finally {
-    await prisma.usageLabelDaily.deleteMany({ where: { model } });
-    await prisma.usageDaily.deleteMany({ where: { model } });
-    await prisma.spendEvent.deleteMany({ where: { model } });
-    await prisma.requestLog.deleteMany({ where: { model } });
+    await db.orm.public.UsageLabelDaily.where({ model }).deleteAndCount();
+    await db.orm.public.UsageDaily.where({ model }).deleteAndCount();
+    await db.orm.public.SpendEvent.where({ model }).deleteAndCount();
+    await db.orm.public.RequestLog.where({ model }).deleteAndCount();
     await restore();
     await data.cleanup();
   }
