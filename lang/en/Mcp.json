@@ -290,8 +290,8 @@
     "tools": "{count, plural, =0 {No tools} one {# tool} other {# tools}}",
     "action": "{state, select, connected {Edit connection} paused {Edit connection} other {Connect}}"
   },
-  "addChoice": "{choice, select, build {Build from API docs} media {Add media tools} other {Connect a server}}",
-  "addChoiceHint": "{choice, select, build {MCP Anything reads the documentation of any HTTP API and turns its calls into tools.} media {Lets chat models create images, speech, and videos and transcribe audio with models on this gateway.} other {Add an MCP server that already runs, by its address.}}",
+  "addChoice": "{choice, select, build {Build from API docs} knowledge {Add knowledge tools} media {Add media tools} other {Connect a server}}",
+  "addChoiceHint": "{choice, select, build {MCP Anything reads the documentation of any HTTP API and turns its calls into tools.} knowledge {Lets agents search and read knowledge bases through MCP, assignable like any server.} media {Lets chat models create images, speech, and videos and transcribe audio with models on this gateway.} other {Add an MCP server that already runs, by its address.}}",
   "list": {
     "search": "Search servers",
     "filter": "Show",
@@ -322,5 +322,39 @@
     "unavailableModel": "Disabled or removed; pick another model or None",
     "voice": "Default voice",
     "voiceHint": "Used when the model does not name a voice. Leave empty for alloy."
+  },
+  "knowledge": {
+    "title": "{mode, select, edit {Edit {name}} other {Add knowledge tools}}",
+    "description": "Lets agents search and read knowledge bases through MCP. Assign the server like any other to a company, team, project, person, or key.",
+    "badge": "Knowledge",
+    "nameHint": "Becomes part of the tool names, for example hub__product_docs__search_knowledge. Use a short name per topic.",
+    "descriptionPlaceholder": "For example: product manuals and release notes",
+    "coverage": "Knowledge bases",
+    "coverageChoice": "{coverage, select, all {Everything the caller can read} other {Selected knowledge bases}}",
+    "coverageHint": "{coverage, select, all {Company knowledge bases of the caller's company plus the caller's own project or personal ones.} other {Only the knowledge bases picked below, and only for callers who may read them.}}",
+    "stores": "Pick knowledge bases",
+    "storesHint": "Up to {max}. Several servers can bind different knowledge bases, for example one for product docs and one for the HR handbook.",
+    "storesPlaceholder": "Search knowledge bases",
+    "storesSearch": "Search knowledge bases",
+    "storesEmpty": "No matching knowledge base",
+    "storeDetail": "{scope, select, organization {Company} project {Project} member {Person} other {User}} · {company}",
+    "noStores": "No knowledge base is visible to you. Create one under Knowledge, or ask for the knowledge read permission.",
+    "dropped": "{count, plural, one {One previously bound knowledge base no longer exists and is removed when you save.} other {# previously bound knowledge bases no longer exist and are removed when you save.}}",
+    "isolation": "{coverage, select, all {Each caller only ever sees knowledge bases of their own company, checked on every call.} other {These knowledge bases belong to several companies. Each caller only sees the ones of their own company, checked on every call.}}",
+    "maxResults": "Passages per search",
+    "maxResultsHint": "The model may ask for fewer. At most {max}.",
+    "allowRead": "Allow reading whole documents",
+    "allowReadHint": "Adds read_document and list_documents.",
+    "tools": "{count, plural, one {Offers one tool} other {Offers # tools}}",
+    "everyone": "{access, select, none {Without a rule under Who can use it, nobody gets these tools.} other {Everyone gets {tools}. Rules under Who can use it can narrow this.}}"
+  },
+  "agentAccess": {
+    "title": "Use with agents",
+    "description": "Agents reach {name} as MCP tools or with OpenAI's file_search. Every call is checked against the caller's company.",
+    "id": "Knowledge base id",
+    "copyId": "Copy knowledge base id",
+    "path": "{path, select, mcp {MCP tools} other {OpenAI file_search}}",
+    "pathBody": "{path, select, mcp {Add knowledge tools under MCP, bind this knowledge base, and assign the server to a company, team, project, person, or key. Works in Claude Code, Codex, and any MCP client.} other {Pass the id as vector_store_ids in the Responses API or search it with /v1/vector_stores. Keys of this company can read it.}}",
+    "pathAction": "{path, select, mcp {Open MCP} other {Open the guide}}"
   }
 }

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Alert, Button, buttonVariants, CloseButton, useOverlayState } from "@heroui/react";
-import { Blocks, Code2, ImagePlus, Plug, Sparkles } from "lucide-react";
+import { Blocks, Code2, ImagePlus, LibraryBig, Plug, Sparkles } from "lucide-react";
 import { useTranslations } from "next-intl";
 import EmptyState from "@/components/console/empty-state";
 import PageHeader from "@/components/console/page-header";
@@ -16,6 +16,7 @@ import { loadMcpServersAction, saveMcpInstallationAction, setMcpTemplateAction }
 import AccessDialog from "./_components/access-dialog";
 import AddServerMenu, { type AddChoice } from "./_components/add-server-menu";
 import BuilderDialog from "./_components/builder-dialog";
+import KnowledgeDialog from "./_components/knowledge-dialog";
 import MediaDialog from "./_components/media-dialog";
 import PermissionsDialog from "./_components/permissions-dialog";
 import ServerDialog from "./_components/server-dialog";
@@ -40,6 +41,7 @@ export default function McpPage() {
   const installState = useOverlayState();
   const builderState = useOverlayState();
   const mediaState = useOverlayState();
+  const knowledgeState = useOverlayState();
 
   if (!data) {
     return <PageStatus icon={Blocks} title={t("title")} subtitle={t("subtitle")} state={page} filters={1} />;
@@ -67,14 +69,20 @@ export default function McpPage() {
     state.open();
   }
 
+  function dialogFor(server: McpServerView) {
+    if (server.kind === "media") return mediaState;
+    return server.kind === "knowledge" ? knowledgeState : formState;
+  }
+
   function add(choice: AddChoice) {
     if (choice === "build") openWith(builderState, () => {});
     else if (choice === "media") openWith(mediaState, () => setEditing(null));
+    else if (choice === "knowledge") openWith(knowledgeState, () => setEditing(null));
     else openWith(formState, () => setEditing(null));
   }
 
   const handlers = {
-    onEdit: (server: McpServerView) => openWith(server.kind === "media" ? mediaState : formState, () => setEditing(server)),
+    onEdit: (server: McpServerView) => openWith(dialogFor(server), () => setEditing(server)),
     onAccess: (server: McpServerView) => openWith(accessState, () => setAccess(server)),
     onPermissions: (server: McpServerView) => openWith(permissionsState, () => setPermissions(server)),
     onInstall: (server: McpServerView) => openWith(installState, () => setInstall(server)),
@@ -138,6 +146,10 @@ export default function McpPage() {
                   <ImagePlus size={16} aria-hidden />
                   {t("addChoice", { choice: "media" })}
                 </Button>
+                <Button variant="secondary" onPress={() => add("knowledge")}>
+                  <LibraryBig size={16} aria-hidden />
+                  {t("addChoice", { choice: "knowledge" })}
+                </Button>
                 <Button onPress={() => add("connect")}>
                   <Plug size={16} aria-hidden />
                   {t("addChoice", { choice: "connect" })}
@@ -154,7 +166,7 @@ export default function McpPage() {
           <ServerDialog
             key={`form-${dialogKey}`}
             state={formState}
-            editing={editing?.kind === "media" ? null : editing}
+            editing={editing?.kind === "media" || editing?.kind === "knowledge" ? null : editing}
             redirectUri={redirectUri}
             onSaved={replace}
           />
@@ -163,6 +175,13 @@ export default function McpPage() {
             state={mediaState}
             editing={editing?.kind === "media" ? editing : null}
             models={data.mediaModels}
+            onSaved={replace}
+          />
+          <KnowledgeDialog
+            key={`knowledge-${dialogKey}`}
+            state={knowledgeState}
+            editing={editing?.kind === "knowledge" ? editing : null}
+            stores={data.knowledgeStores}
             onSaved={replace}
           />
           <PermissionsDialog key={`permissions-${dialogKey}`} state={permissionsState} server={permissions} onSaved={replace} />

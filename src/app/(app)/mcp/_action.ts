@@ -11,6 +11,7 @@ import { disconnectMcpOAuth, startMcpOAuth } from "@/lib/mcp/server-oauth";
 import { probeMcpServer, refreshMcpServer } from "@/lib/mcp/server-probe";
 import {
   createHostedMcpServer,
+  createKnowledgeMcpServer,
   createMcpServer,
   createMediaMcpServer,
   deleteMcpServer,
@@ -18,6 +19,7 @@ import {
   loadMcpTargets,
   saveMcpAssignments,
   setMcpServerEnabled,
+  updateKnowledgeMcpServer,
   updateMcpServer,
   updateMediaMcpServer,
 } from "@/lib/mcp/servers";
@@ -81,6 +83,14 @@ export async function createMediaMcpServerAction(input: unknown) {
 
 export async function updateMediaMcpServerAction(input: { id: string } & Record<string, unknown>) {
   return runAction(() => updateMediaMcpServer(input));
+}
+
+export async function createKnowledgeMcpServerAction(input: unknown) {
+  return runAction(() => createKnowledgeMcpServer(input));
+}
+
+export async function updateKnowledgeMcpServerAction(input: { id: string } & Record<string, unknown>) {
+  return runAction(() => updateKnowledgeMcpServer(input));
 }
 
 export async function saveMcpPermissionsAction(...args: Parameters<typeof saveServerPermissions>) {

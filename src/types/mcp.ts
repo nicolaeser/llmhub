@@ -1,6 +1,7 @@
 import type { AssignmentScope, AssignmentSource } from "@/types/providers";
 import type { JsonMap, Principal } from "@/types/gateway";
 import type { OutputGuard } from "@/types/guardrails";
+import type { VectorScope } from "@/types/rag";
 
 export type McpStaticAuthType = "none" | "bearer" | "basic" | "header" | "query";
 
@@ -41,7 +42,7 @@ export type McpHeaderParam = {
 
 export type McpToolAction = "read" | "write" | "delete";
 
-export type McpServerKind = "remote" | "hosted" | "media";
+export type McpServerKind = "remote" | "hosted" | "media" | "knowledge";
 
 export type McpMediaKind = "image" | "speech" | "video" | "transcription";
 
@@ -50,6 +51,26 @@ export type McpMediaSpec = {
   speech: { model: string; voice: string };
   video: { model: string };
   transcription: { model: string };
+};
+
+export type McpKnowledgeSpec = {
+  storeIds: string[] | "all";
+  maxResults: number;
+  allowRead: boolean;
+};
+
+export type McpKnowledgeView = {
+  allStores: boolean;
+  storeIds: string[];
+  maxResults: number;
+  allowRead: boolean;
+};
+
+export type McpKnowledgeStoreChoice = {
+  id: string;
+  name: string;
+  orgName: string;
+  scope: VectorScope;
 };
 
 export type McpToolSpec = {
@@ -299,6 +320,7 @@ export type McpServerRecord = {
   kind: McpServerKind;
   spec: HostedSpec;
   media: McpMediaSpec;
+  knowledge: McpKnowledgeSpec;
 };
 
 export type McpAccessGrant = {
@@ -366,6 +388,8 @@ export type McpHostedAuth = {
 export type McpToolOutcome = {
   text: string;
   isError: boolean;
+  structured?: JsonMap;
+  item?: JsonMap;
 };
 
 export type McpToolCall = {
@@ -422,6 +446,7 @@ export type McpServerView = {
   internal: boolean;
   kind: McpServerKind;
   media: McpMediaSpec | null;
+  knowledge: McpKnowledgeView | null;
   enabled: boolean;
   global: boolean;
   defaultAccess: McpAccessLevel;

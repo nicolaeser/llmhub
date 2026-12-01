@@ -290,8 +290,8 @@
     "tools": "{count, plural, =0 {Keine Tools} one {# Tool} other {# Tools}}",
     "action": "{state, select, connected {Verbindung bearbeiten} paused {Verbindung bearbeiten} other {Verbinden}}"
   },
-  "addChoice": "{choice, select, build {Aus API-Doku bauen} media {Medien-Tools hinzufügen} other {Server verbinden}}",
-  "addChoiceHint": "{choice, select, build {MCP Anything liest die Dokumentation einer HTTP-API und macht aus ihren Aufrufen Tools.} media {Lässt Chat-Modelle mit Modellen dieses Gateways Bilder, Sprache und Videos erzeugen und Audio transkribieren.} other {Füge einen laufenden MCP-Server über seine Adresse hinzu.}}",
+  "addChoice": "{choice, select, build {Aus API-Doku bauen} knowledge {Wissens-Tools hinzufügen} media {Medien-Tools hinzufügen} other {Server verbinden}}",
+  "addChoiceHint": "{choice, select, build {MCP Anything liest die Dokumentation einer HTTP-API und macht aus ihren Aufrufen Tools.} knowledge {Lässt Agenten Wissensdatenbanken über MCP durchsuchen und lesen, zuweisbar wie jeder Server.} media {Lässt Chat-Modelle mit Modellen dieses Gateways Bilder, Sprache und Videos erzeugen und Audio transkribieren.} other {Füge einen laufenden MCP-Server über seine Adresse hinzu.}}",
   "list": {
     "search": "Server durchsuchen",
     "filter": "Anzeigen",
@@ -322,5 +322,39 @@
     "unavailableModel": "Deaktiviert oder entfernt; wähle ein anderes Modell oder Keins",
     "voice": "Standardstimme",
     "voiceHint": "Gilt, wenn das Modell keine Stimme nennt. Leer lassen für alloy."
+  },
+  "knowledge": {
+    "title": "{mode, select, edit {{name} bearbeiten} other {Wissens-Tools hinzufügen}}",
+    "description": "Lässt Agenten Wissensdatenbanken über MCP durchsuchen und lesen. Weise den Server wie jeden anderen einer Firma, einem Team, einem Projekt, einer Person oder einem Key zu.",
+    "badge": "Wissen",
+    "nameHint": "Wird Teil der Tool-Namen, zum Beispiel hub__product_docs__search_knowledge. Nutze pro Thema einen kurzen Namen.",
+    "descriptionPlaceholder": "Zum Beispiel: Produkthandbücher und Release Notes",
+    "coverage": "Wissensdatenbanken",
+    "coverageChoice": "{coverage, select, all {Alles, was der Aufrufer lesen darf} other {Ausgewählte Wissensdatenbanken}}",
+    "coverageHint": "{coverage, select, all {Firmen-Wissensdatenbanken der Firma des Aufrufers plus seine eigenen Projekt- oder persönlichen.} other {Nur die unten gewählten Wissensdatenbanken und nur für Aufrufer, die sie lesen dürfen.}}",
+    "stores": "Wissensdatenbanken wählen",
+    "storesHint": "Bis zu {max}. Mehrere Server können verschiedene Wissensdatenbanken binden, zum Beispiel einer für Produktdoku und einer für das HR-Handbuch.",
+    "storesPlaceholder": "Wissensdatenbanken suchen",
+    "storesSearch": "Wissensdatenbanken suchen",
+    "storesEmpty": "Keine passende Wissensdatenbank",
+    "storeDetail": "{scope, select, organization {Firma} project {Projekt} member {Person} other {Benutzer}} · {company}",
+    "noStores": "Für dich ist keine Wissensdatenbank sichtbar. Lege unter Wissen eine an oder lass dir die Leseberechtigung für Wissen geben.",
+    "dropped": "{count, plural, one {Eine früher gebundene Wissensdatenbank existiert nicht mehr und wird beim Speichern entfernt.} other {# früher gebundene Wissensdatenbanken existieren nicht mehr und werden beim Speichern entfernt.}}",
+    "isolation": "{coverage, select, all {Jeder Aufrufer sieht nur Wissensdatenbanken seiner eigenen Firma; das wird bei jedem Aufruf geprüft.} other {Diese Wissensdatenbanken gehören zu mehreren Firmen. Jeder Aufrufer sieht nur die seiner eigenen Firma; das wird bei jedem Aufruf geprüft.}}",
+    "maxResults": "Passagen pro Suche",
+    "maxResultsHint": "Das Modell kann weniger anfordern. Höchstens {max}.",
+    "allowRead": "Ganze Dokumente lesen erlauben",
+    "allowReadHint": "Fügt read_document und list_documents hinzu.",
+    "tools": "{count, plural, one {Bietet ein Tool} other {Bietet # Tools}}",
+    "everyone": "{access, select, none {Ohne Regel unter „Wer ihn nutzen darf“ bekommt niemand diese Tools.} other {Alle bekommen {tools}. Regeln unter „Wer ihn nutzen darf“ können das einschränken.}}"
+  },
+  "agentAccess": {
+    "title": "Mit Agenten nutzen",
+    "description": "Agenten erreichen {name} als MCP-Tools oder mit OpenAIs file_search. Jeder Aufruf wird gegen die Firma des Aufrufers geprüft.",
+    "id": "ID der Wissensdatenbank",
+    "copyId": "ID der Wissensdatenbank kopieren",
+    "path": "{path, select, mcp {MCP-Tools} other {OpenAI file_search}}",
+    "pathBody": "{path, select, mcp {Füge unter MCP Wissens-Tools hinzu, binde diese Wissensdatenbank und weise den Server einer Firma, einem Team, einem Projekt, einer Person oder einem Key zu. Funktioniert in Claude Code, Codex und jedem MCP-Client.} other {Übergib die ID als vector_store_ids in der Responses-API oder durchsuche sie mit /v1/vector_stores. Keys dieser Firma können sie lesen.}}",
+    "pathAction": "{path, select, mcp {MCP öffnen} other {Anleitung öffnen}}"
   }
 }

@@ -13,22 +13,32 @@ import { resolvePolicies } from "@/lib/settings/enterprise";
 import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
 import { cancelQuietly } from "@/lib/utils/streams";
+import { assertKnowledgeEnabled } from "@/lib/rag/access";
 import { searchableStore } from "@/lib/rag/api";
 import { rankingOptions } from "@/lib/rag/rank";
 import { searchStores } from "@/lib/rag/search";
 import { readableStore, usableStore } from "@/lib/rag/stores";
 import { fileSearchToolSchema } from "@/schemas/rag";
 import type { JsonMap, Principal } from "@/types/gateway";
+import type { McpBoundTool, McpExecutor, McpToolOutcome, McpToolset } from "@/types/mcp";
 import type { FileSearchContext, FileSearchRun, FileSearchTool, SearchHit, SearchableStore } from "@/types/rag";
 
 export const FILE_SEARCH = "file_search";
 export const FILE_SEARCH_RESULTS = "file_search_call.results";
+export const FILE_SEARCH_SERVER = "llmhub:file_search";
+export const FILE_SEARCH_TIMEOUT_MS = 120_000;
 const MAX_SEARCH_ROUNDS = 3;
 const DEFAULT_TOOL_RESULTS = 10;
 const MAX_QUERIES = 5;
 
 function isFileSearch(tool: unknown): boolean {
   return asRecord(tool)?.type === FILE_SEARCH;
+}
+
+function declaredName(tool: unknown): string {
+  const rec = asRecord(tool);
+  const name = rec?.name ?? asRecord(rec?.function)?.name;
+  return typeof name === "string" ? name : "";
 }
 
 export function takeFileSearchTool(body: JsonMap): { body: JsonMap; tool: FileSearchTool | null } {
@@ -46,7 +56,7 @@ export function takeFileSearchTool(body: JsonMap): { body: JsonMap; tool: FileSe
     });
   }
   const rest = tools.filter((tool) => !isFileSearch(tool));
-  if (rest.some((tool) => asRecord(tool)?.name === FILE_SEARCH)) {
+  if (rest.some((tool) => declaredName(tool) === FILE_SEARCH)) {
     throw new GateError(400, "invalid_request", "a function tool must not be named file_search", { param: "tools" });
   }
   const next: JsonMap = { ...body, tools: rest };
@@ -66,32 +76,30 @@ export function takeFileSearchTool(body: JsonMap): { body: JsonMap; tool: FileSe
 
 export async function fileSearchStores(principal: Principal, tool: FileSearchTool): Promise<SearchableStore[]> {
   allowEndpoint(principal, "/v1/vector_stores", "tools");
+  await assertKnowledgeEnabled(principal.orgId || null);
   const rows = [];
   for (const id of tool.vectorStoreIds) rows.push(usableStore(await readableStore(principal, id)));
   return rows.map(searchableStore);
 }
 
-function searchFunction(): JsonMap {
-  return {
-    type: "function",
-    function: {
-      name: FILE_SEARCH,
-      description:
-        "Search the user's uploaded files and knowledge base. Use it whenever the answer may be in those documents. " +
-        "Pass one or more short, self-contained search queries.",
-      parameters: {
-        type: "object",
-        properties: {
-          queries: {
-            type: "array",
-            items: { type: "string" },
-            description: "Search queries; rephrase the question with the key terms.",
-          },
-        },
-        required: ["queries"],
-      },
+const SEARCH_DESCRIPTION =
+  "Search the user's uploaded files and knowledge base. Use it whenever the answer may be in those documents. " +
+  "Pass one or more short, self-contained search queries.";
+
+const SEARCH_PARAMETERS: JsonMap = {
+  type: "object",
+  properties: {
+    queries: {
+      type: "array",
+      items: { type: "string" },
+      description: "Search queries; rephrase the question with the key terms.",
     },
-  };
+  },
+  required: ["queries"],
+};
+
+function searchFunction(): JsonMap {
+  return { type: "function", function: { name: FILE_SEARCH, description: SEARCH_DESCRIPTION, parameters: SEARCH_PARAMETERS } };
 }
 
 function choiceName(choice: unknown): string {
@@ -254,31 +262,36 @@ async function screenRetrieved(principal: Principal, text: string): Promise<stri
   return redacted;
 }
 
-async function runSearch(ctx: FileSearchContext, call: JsonMap): Promise<{ item: JsonMap; message: JsonMap }> {
-  const fn = asRecord(call.function) ?? {};
-  const queries = searchQueries(fn.arguments);
-  const hits = queries.length
-    ? await searchStores({
-        principal: ctx.principal,
-        endpoint: ctx.principal.trace?.endpoint ?? "/v1/responses",
-        stores: ctx.stores,
-        request: {
-          queries,
-          filters: ctx.tool.filters,
-          maxResults: ctx.tool.maxResults,
-          ranking: ctx.tool.ranking,
-          rerankModel: null,
-        },
-      })
-    : [];
-  const withResults = ctx.include?.includes(FILE_SEARCH_RESULTS) ?? false;
-  return {
-    item: {
-      id: `fs_${newId()}`,
-      type: "file_search_call",
-      status: "completed",
+async function searchHits(ctx: FileSearchContext, queries: string[]): Promise<SearchHit[]> {
+  if (!queries.length) return [];
+  return searchStores({
+    principal: ctx.principal,
+    endpoint: ctx.principal.trace?.endpoint ?? "/v1/responses",
+    stores: ctx.stores,
+    request: {
       queries,
-      results: withResults
+      filters: ctx.tool.filters,
+      maxResults: ctx.tool.maxResults,
+      ranking: ctx.tool.ranking,
+      rerankModel: null,
+    },
+  });
+}
+
+export function fileSearchItem(
+  queries: string[],
+  hits: SearchHit[] | null,
+  include: string[] | null,
+  status: "completed" | "failed" = "completed",
+): JsonMap {
+  const withResults = include?.includes(FILE_SEARCH_RESULTS) ?? false;
+  return {
+    id: `fs_${newId()}`,
+    type: "file_search_call",
+    status,
+    queries,
+    results:
+      withResults && hits
         ? hits.map((hit) => ({
             file_id: hit.fileId,
             filename: hit.filename,
@@ -287,11 +300,57 @@ async function runSearch(ctx: FileSearchContext, call: JsonMap): Promise<{ item:
             attributes: hit.attributes,
           }))
         : null,
-    },
+  };
+}
+
+async function runSearch(ctx: FileSearchContext, call: JsonMap): Promise<{ item: JsonMap; message: JsonMap }> {
+  const fn = asRecord(call.function) ?? {};
+  const queries = searchQueries(fn.arguments);
+  const hits = await searchHits(ctx, queries);
+  return {
+    item: fileSearchItem(queries, hits, ctx.include),
     message: {
       role: "tool",
       tool_call_id: typeof call.id === "string" ? call.id : "",
       content: await screenRetrieved(ctx.principal, searchResultText(hits)),
+    },
+  };
+}
+
+export const FILE_SEARCH_BOUND: McpBoundTool = {
+  name: FILE_SEARCH,
+  serverId: FILE_SEARCH_SERVER,
+  serverName: FILE_SEARCH,
+  tool: { name: FILE_SEARCH, title: "File search", description: SEARCH_DESCRIPTION, inputSchema: SEARCH_PARAMETERS, action: "read" },
+};
+
+export function isFileSearchBound(bound: Pick<McpBoundTool, "serverId">): boolean {
+  return bound.serverId === FILE_SEARCH_SERVER;
+}
+
+async function searchOutcome(ctx: FileSearchContext, args: JsonMap): Promise<McpToolOutcome> {
+  const queries = searchQueries(args);
+  try {
+    const hits = await searchHits(ctx, queries);
+    return { text: searchResultText(hits), isError: false, item: fileSearchItem(queries, hits, ctx.include) };
+  } catch (err) {
+    if (!(err instanceof GateError)) throw err;
+    return { text: `file_search failed: ${err.message}`, isError: true, item: fileSearchItem(queries, null, ctx.include, "failed") };
+  }
+}
+
+const NO_TOOLS: McpExecutor = { call: async () => ({ text: "This tool is not available.", isError: true }), timeoutMs: () => 0, close: async () => {} };
+
+export function withFileSearchToolset(ctx: FileSearchContext, toolset: McpToolset | null): McpToolset {
+  const inner = toolset?.executor ?? NO_TOOLS;
+  const tools = [...(toolset?.tools ?? []), FILE_SEARCH_BOUND];
+  return {
+    tools,
+    byName: new Map(tools.map((tool) => [tool.name, tool])),
+    executor: {
+      call: (bound, args, signal) => (isFileSearchBound(bound) ? searchOutcome(ctx, args) : inner.call(bound, args, signal)),
+      timeoutMs: (bound) => (isFileSearchBound(bound) ? FILE_SEARCH_TIMEOUT_MS : inner.timeoutMs(bound)),
+      close: () => inner.close(),
     },
   };
 }

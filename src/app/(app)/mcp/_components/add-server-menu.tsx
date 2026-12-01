@@ -1,15 +1,16 @@
 "use client";
 
 import { Button, Description, Dropdown, Label } from "@heroui/react";
-import { ChevronDown, ImagePlus, Plug, Plus, Sparkles, type LucideIcon } from "lucide-react";
+import { ChevronDown, ImagePlus, LibraryBig, Plug, Plus, Sparkles, type LucideIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 
-export type AddChoice = "connect" | "build" | "media";
+export type AddChoice = "connect" | "build" | "media" | "knowledge";
 
 const CHOICES: readonly { id: AddChoice; icon: LucideIcon }[] = [
   { id: "connect", icon: Plug },
   { id: "build", icon: Sparkles },
   { id: "media", icon: ImagePlus },
+  { id: "knowledge", icon: LibraryBig },
 ];
 
 export default function AddServerMenu({ onChoose }: { onChoose: (choice: AddChoice) => void }) {

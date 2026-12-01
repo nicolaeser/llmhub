@@ -10,6 +10,11 @@ import type { JsonMap, Principal } from "@/types/gateway";
 import type { McpBoundTool } from "@/types/mcp";
 
 export const HUB_MCP_INFO = { name: "llmhub", version: "1.0.0" };
+export const STRUCTURED_CONTENT_SINCE = "2025-06-18";
+
+export function carriesStructuredContent(protocolVersion: string): boolean {
+  return protocolVersion >= STRUCTURED_CONTENT_SINCE;
+}
 
 function toolCard(tool: McpBoundTool): JsonMap {
   const action = tool.tool.action;
@@ -37,7 +42,7 @@ export function hubMcpTools(principal: Principal): McpEndpointTools {
     async list() {
       return (await boundTools(principal)).tools.map(toolCard);
     },
-    async call(name, args, signal) {
+    async call(name, args, signal, protocolVersion) {
       const { tools, records } = await boundTools(principal);
       const bound = tools.find((tool) => tool.name === name);
       if (!bound) throw new McpEndpointError(INVALID_PARAMS, `Unknown tool: ${name}`);
@@ -47,7 +52,8 @@ export function hubMcpTools(principal: Principal): McpEndpointTools {
       try {
         const outcome = await executor.call(bound, args, AbortSignal.any([signal, AbortSignal.timeout(executor.timeoutMs(bound))]));
         logger.info("mcp.tool_call", { ...trace, ms: Date.now() - started, ok: !outcome.isError });
-        return { content: [{ type: "text", text: outcome.text }], isError: outcome.isError };
+        const structured = outcome.structured && carriesStructuredContent(protocolVersion) ? { structuredContent: outcome.structured } : {};
+        return { content: [{ type: "text", text: outcome.text }], ...structured, isError: outcome.isError };
       } catch (err) {
         const code = mcpErrorCode(err);
         logger.warn("mcp.tool_call", { ...trace, ms: Date.now() - started, ok: false, code });

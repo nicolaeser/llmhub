@@ -9,7 +9,7 @@ import { defaultAccessOf, toolActionsOf } from "@/lib/mcp/resolve";
 import { serverKindOf, serverRecord } from "@/lib/mcp/toolset";
 import type { Prisma } from "@/generated/prisma/client";
 import type { AuthenticatedSession } from "@/types/auth";
-import type { McpOAuthView, McpServerStatus, McpServerView } from "@/types/mcp";
+import type { McpKnowledgeSpec, McpKnowledgeView, McpOAuthView, McpServerStatus, McpServerView } from "@/types/mcp";
 
 export const serverSelect = {
   id: true,
@@ -85,13 +85,23 @@ function oauthView(row: ServerRow): McpOAuthView | null {
   };
 }
 
+function knowledgeView(spec: McpKnowledgeSpec, canManage: boolean): McpKnowledgeView {
+  const allStores = spec.storeIds === "all";
+  return {
+    allStores,
+    storeIds: allStores || !canManage ? [] : [...spec.storeIds],
+    maxResults: spec.maxResults,
+    allowRead: spec.allowRead,
+  };
+}
+
 export function viewOf(row: ServerRow, canManage = true, companyId: string | null = null): McpServerView {
   const record = serverRecord(row);
   return {
     id: row.id,
     name: row.name,
     description: row.description,
-    url: record.kind === "media" ? "" : canManage ? row.url : shownUrl(row.url),
+    url: record.kind === "media" || record.kind === "knowledge" ? "" : canManage ? row.url : shownUrl(row.url),
     authType: record.authType,
     authHeader: row.authHeader,
     hasSecret: Boolean(row.authSecret),
@@ -102,6 +112,7 @@ export function viewOf(row: ServerRow, canManage = true, companyId: string | nul
     internal: row.internal,
     kind: serverKindOf(row.kind),
     media: record.kind === "media" ? record.media : null,
+    knowledge: record.kind === "knowledge" ? knowledgeView(record.knowledge, canManage) : null,
     enabled: row.enabled,
     global: row.global,
     defaultAccess: defaultAccessOf(row),
