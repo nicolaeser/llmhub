@@ -1,68 +1,37 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
-import {
-  Alert,
-  Button,
-  Card,
-  Chip,
-  Description,
-  Disclosure,
-  Input,
-  Label,
-  Separator,
-  Spinner,
-  TextField,
-  toast,
-} from "@heroui/react";
-import { useTranslations } from "next-intl";
+import { useState, useTransition } from "react";
+import { Alert, Button, Card, Chip, Disclosure, Dropdown, Surface, Table, toast, useOverlayState } from "@heroui/react";
+import { KeyRound, MoreHorizontal, Plus } from "lucide-react";
+import { useFormatter, useTranslations } from "next-intl";
+import ConfirmDialog from "@/components/console/confirm-dialog";
 import CopyButton from "@/components/console/copy-button";
-import { SettingSection, SettingSwitch, SettingText } from "./setting-fields";
-import { useErrorToast } from "@/components/console/use-error-toast";
-import {
-  entraV2Issuer,
-  issuerHasPlaceholder,
-  issuerHost,
-  OIDC_PRESETS,
-  OIDC_PROVIDER_IDS,
-  providerName,
-  suggestedIssuer,
-} from "@/lib/auth/oidc-presets";
+import EmptyState from "@/components/console/empty-state";
+import RowCard, { RowCards, TABLE_FROM_LG } from "@/components/console/row-cards";
+import { StepUpDialog } from "@/components/security/step-up-dialog";
+import { issuerHost } from "@/lib/auth/oidc-presets";
 import { useActionData } from "@/lib/hooks/use-action-data";
 import { isActionFail } from "@/lib/http/action-result";
-import type { OidcProviderId, OidcSettings } from "@/types/auth";
-import type { IssuerCheck, SignInSettingsView } from "@/types/settings";
-import { checkOidcIssuerAction, loadSignInSettingsAction, saveSignInSettingsAction } from "../_action";
-import OptionSelect from "./option-select";
-import ProviderRoles, { type Detection } from "./provider-roles";
-import RoleMappings, { type MappingRow } from "./role-mappings";
-import SaveBar, { SettingsLead } from "./save-bar";
-import ScimSection from "./scim-section";
+import type { IdentityProviderView } from "@/types/identity-providers";
+import {
+  deleteIdentityProviderAction,
+  issueScimTokenAction,
+  loadSignInSettingsAction,
+  revokeLegacyScimAction,
+  revokeScimTokenAction,
+  setIdentityProviderEnabledAction,
+} from "../_action";
+import IdentityProviderDialog from "./identity-provider-dialog";
+import ProviderRolesDialog from "./provider-roles";
+import { companyName, providerStatus, providerSummary } from "./provider-summary";
+import { SettingsLead } from "./save-bar";
+import { SettingSection } from "./setting-fields";
+import { useSignInError } from "./sign-in-errors";
 import TabState from "./tab-state";
 
-type Draft = { oidc: OidcSettings; rows: MappingRow[]; domains: string };
+const STATUS_COLOR = { active: "success", disabled: "default", incomplete: "warning" } as const;
 
-const NONE = "none";
-
-const DETECT_DELAY_MS = 700;
-
-function draftOf(view: SignInSettingsView): Draft {
-  return {
-    oidc: view.oidc,
-    rows: view.oidc.role_mappings.map((mapping, index) => ({ ...mapping, key: `saved-${index}` })),
-    domains: view.oidc.allowed_domains.join(", "),
-  };
-}
-
-function checkState(check: IssuerCheck) {
-  if (check.ok) return check.supported ? "ok" : "unsupported";
-  if (check.reason === "issuer_mismatch" && check.issuer && entraV2Issuer(check.issuer)) return "entra_v1";
-  return check.reason;
-}
-
-function detectable(issuer: string) {
-  return URL.canParse(issuer) && /^https?:/i.test(issuer) && !issuerHasPlaceholder(issuer);
-}
+type IssuedToken = { providerId: string; name: string; token: string };
 
 function CopyUrl({ url, label }: { url: string; label: string }) {
   return (
@@ -77,359 +46,282 @@ function CopyUrl({ url, label }: { url: string; label: string }) {
   );
 }
 
-function checkSuggestion(check: IssuerCheck) {
-  if (check.ok) return check.usesTenantId ? check.issuer : null;
-  return check.reason === "issuer_mismatch" && check.issuer ? suggestedIssuer(check.issuer) : null;
-}
-
 export default function SignInTab() {
   const t = useTranslations("Settings.signIn");
-  const tSettings = useTranslations("Settings");
-  const tRoles = useTranslations("Roles");
-  const showError = useErrorToast();
-  const [draft, setDraft] = useState<Draft | null>(null);
-  const [check, setCheck] = useState<IssuerCheck | null>(null);
-  const [pending, start] = useTransition();
-  const [checking, startCheck] = useTransition();
-  const ticket = useRef(0);
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [roleFieldsTouched, setRoleFieldsTouched] = useState(false);
-
-  function detect(issuer: string, quiet: boolean) {
-    const run = ++ticket.current;
-    startCheck(async () => {
-      const result = await checkOidcIssuerAction({ issuer });
-      if (run !== ticket.current) return;
-      if (isActionFail(result)) {
-        if (!quiet) showError(result.error);
-        return;
-      }
-      setCheck(result);
-    });
-  }
-
-  const page = useActionData(loadSignInSettingsAction, (loaded) => {
-    if (detectable(loaded.oidc.issuer)) detect(loaded.oidc.issuer, true);
-  });
+  const format = useFormatter();
+  const showError = useSignInError();
+  const page = useActionData(loadSignInSettingsAction);
   const { data: view, setData } = page;
+  const [pending, start] = useTransition();
+  const [selected, setSelected] = useState<IdentityProviderView | null>(null);
+  const [editorKey, setEditorKey] = useState(0);
+  const [issued, setIssued] = useState<IssuedToken | null>(null);
+  const editor = useOverlayState();
+  const rolesDialog = useOverlayState();
+  const removal = useOverlayState();
+  const issueStepUp = useOverlayState();
+  const revokeStepUp = useOverlayState();
+  const legacyStepUp = useOverlayState();
 
   if (!view) return <TabState state={page} />;
 
-  const current = draft ?? draftOf(view);
-  const oidc = current.oidc;
-  const disabled = !view.canManage || pending;
-  const update = (patch: Partial<Draft>) => setDraft({ ...current, ...patch });
-  const setOidc = (patch: Partial<OidcSettings>) => update({ oidc: { ...oidc, ...patch } });
-  const touchRoles = () => setRoleFieldsTouched(true);
-  const preset = OIDC_PRESETS[oidc.provider];
-  const ready = oidc.enabled && Boolean(oidc.issuer && oidc.client_id) && view.secretSet;
-  const roleLabel = (role: SignInSettingsView["roles"][number]) =>
-    role.templateKey ? tRoles("templateName", { key: role.templateKey }) : (role.name ?? role.id);
-  const used = new Set([...current.rows.map((row) => row.role_id), oidc.default_role_id]);
-  const roles = view.roles
-    .filter((role) => role.assignable || used.has(role.id))
-    .map((role) => ({ id: role.id, label: roleLabel(role) }));
-  const appRoles = view.oidc.app_roles;
-  const detection: Detection = checking ? "checking" : check?.ok ? (check.appRoles ? "offered" : "absent") : "unknown";
+  const current = selected ? (view.providers.find((provider) => provider.id === selected.id) ?? selected) : null;
+  const company = (provider: IdentityProviderView) => companyName(provider, view.orgs);
 
-  function scheduleDetect(issuer: string) {
-    if (timer.current) clearTimeout(timer.current);
-    ticket.current += 1;
-    if (!detectable(issuer)) return;
-    timer.current = setTimeout(() => detect(issuer, true), DETECT_DELAY_MS);
+  function openEditor(provider: IdentityProviderView | null) {
+    setSelected(provider);
+    setEditorKey((key) => key + 1);
+    editor.open();
   }
 
-  function changeIssuer(issuer: string, patch: Partial<OidcSettings> = {}) {
-    setOidc({ ...patch, issuer });
-    setCheck(null);
-    scheduleDetect(issuer);
+  function act(provider: IdentityProviderView, action: string) {
+    setSelected(provider);
+    if (action === "edit") openEditor(provider);
+    if (action === "roles") rolesDialog.open();
+    if (action === "scim") issueStepUp.open();
+    if (action === "revokeScim") revokeStepUp.open();
+    if (action === "delete") removal.open();
+    if (action === "toggle") toggle(provider);
   }
 
-  function pickProvider(provider: OidcProviderId) {
-    const next = OIDC_PRESETS[provider];
-    const fixedIssuer = next.issuer && !issuerHasPlaceholder(next.issuer) ? next.issuer : "";
-    const keptIssuer = oidc.issuer === preset.issuer ? "" : oidc.issuer;
-    changeIssuer(fixedIssuer || keptIssuer, { provider, scopes: next.scopes, groups_claim: next.groupsClaim });
-  }
-
-  function runCheck(issuer = oidc.issuer) {
-    if (timer.current) clearTimeout(timer.current);
-    detect(issuer, false);
-  }
-
-  function save() {
+  function toggle(provider: IdentityProviderView) {
     start(async () => {
-      const result = await saveSignInSettingsAction({
-        ...oidc,
-        role_mappings: current.rows.map(({ group, role_id }) => ({ group, role_id })),
-        allowed_domains: current.domains.split(/[\s,;]+/).filter(Boolean),
-        role_fields_touched: roleFieldsTouched,
-      });
+      const result = await setIdentityProviderEnabledAction({ id: provider.id, enabled: !provider.enabled });
       if (isActionFail(result)) {
         showError(result.error);
         return;
       }
       setData(result);
-      setDraft(null);
-      toast(tSettings("saved"), { variant: "success" });
+      toast(t("providers.toggled", { enabled: provider.enabled ? "false" : "true", name: provider.name }), { variant: "success" });
     });
   }
 
-  function applyIssuer(issuer: string) {
-    setOidc({ issuer });
-    setCheck(null);
-    runCheck(issuer);
+  function remove() {
+    if (!current) return;
+    start(async () => {
+      const result = await deleteIdentityProviderAction({ id: current.id });
+      if (isActionFail(result)) {
+        showError(result.error);
+        return;
+      }
+      setData(result);
+      if (issued?.providerId === current.id) setIssued(null);
+      toast(t("delete.done", { name: current.name }), { variant: "success" });
+    });
   }
 
-  const suggestion = check ? checkSuggestion(check) : null;
-  const checklist = [
-    { key: "callback", ok: null },
-    { key: "logout", ok: null },
-    { key: "secret", ok: view.secretSet },
-    { key: "client", ok: Boolean(oidc.issuer && oidc.client_id) },
-    { key: "issuer", ok: check ? check.ok && check.supported : null },
-    { key: "enabled", ok: oidc.enabled },
-  ] as const;
+  function chips(provider: IdentityProviderView) {
+    const status = providerStatus(provider);
+    return (
+      <>
+        <Chip size="sm" variant="soft" color={STATUS_COLOR[status]}>
+          {t("providers.status", { status })}
+        </Chip>
+        {provider.ssoOnly ? (
+          <Chip size="sm" variant="soft" color="accent">
+            {t("providers.ssoOnly")}
+          </Chip>
+        ) : null}
+        {provider.appRoles ? (
+          <Chip size="sm" variant="soft">
+            {t("providers.appRoles")}
+          </Chip>
+        ) : null}
+        {provider.scimTokenSet ? (
+          <Chip size="sm" variant="soft">
+            {t("providers.scim")}
+          </Chip>
+        ) : null}
+      </>
+    );
+  }
+
+  function actions(provider: IdentityProviderView) {
+    if (!view?.canManage) return null;
+    const label = t("providers.actions", { name: provider.name });
+    return (
+      <Dropdown>
+        <Button isIconOnly size="sm" variant="ghost" aria-label={label} isDisabled={pending}>
+          <MoreHorizontal size={14} aria-hidden />
+        </Button>
+        <Dropdown.Popover>
+          <Dropdown.Menu aria-label={label} onAction={(key) => act(provider, String(key))}>
+            <Dropdown.Item id="edit" textValue={t("providers.edit")}>
+              {t("providers.edit")}
+            </Dropdown.Item>
+            <Dropdown.Item id="roles" textValue={t("providers.roles")}>
+              {t("providers.roles")}
+            </Dropdown.Item>
+            <Dropdown.Item id="toggle" textValue={t("providers.toggle", { enabled: provider.enabled ? "true" : "false" })}>
+              {t("providers.toggle", { enabled: provider.enabled ? "true" : "false" })}
+            </Dropdown.Item>
+            {view.canManageScim ? (
+              <Dropdown.Item id="scim" textValue={t("scim.issue", { set: provider.scimTokenSet ? "true" : "false" })}>
+                {t("scim.issue", { set: provider.scimTokenSet ? "true" : "false" })}
+              </Dropdown.Item>
+            ) : null}
+            {view.canManageScim && provider.scimTokenSet ? (
+              <Dropdown.Item id="revokeScim" textValue={t("scim.revoke")} variant="danger">
+                {t("scim.revoke")}
+              </Dropdown.Item>
+            ) : null}
+            <Dropdown.Item id="delete" textValue={t("delete.action")} variant="danger">
+              {t("delete.action")}
+            </Dropdown.Item>
+          </Dropdown.Menu>
+        </Dropdown.Popover>
+      </Dropdown>
+    );
+  }
+
+  function scimDetail(provider: IdentityProviderView) {
+    if (!provider.scimTokenAt) return t("scim.state", { set: "false" });
+    return t("scim.since", { at: format.dateTime(new Date(provider.scimTokenAt), "medium") });
+  }
+
+  const list = view.providers.length ? (
+    <>
+      <RowCards label={t("providers.title")}>
+        {view.providers.map((provider) => (
+          <RowCard
+            key={provider.id}
+            variant="secondary"
+            title={provider.name}
+            description={t("providers.summary", providerSummary(provider, view.orgs))}
+            aside={actions(provider)}
+            chips={chips(provider)}
+            details={[
+              { label: t("providers.columns.company"), value: company(provider) || t("dialog.platform") },
+              { label: t("providers.columns.issuer"), value: issuerHost(provider.issuer) },
+              { label: t("providers.columns.domains"), value: provider.domains.join(", ") || t("providers.anyDomain"), wide: true },
+              { label: t("scim.token"), value: scimDetail(provider), wide: true },
+            ]}
+          />
+        ))}
+      </RowCards>
+      <Table className={TABLE_FROM_LG}>
+        <Table.ScrollContainer>
+          <Table.Content aria-label={t("providers.title")}>
+            <Table.Header>
+              <Table.Column isRowHeader>{t("providers.columns.provider")}</Table.Column>
+              <Table.Column>{t("providers.columns.company")}</Table.Column>
+              <Table.Column>{t("providers.columns.domains")}</Table.Column>
+              <Table.Column>{t("providers.columns.status")}</Table.Column>
+              <Table.Column className="text-end">{t("providers.columns.actions")}</Table.Column>
+            </Table.Header>
+            <Table.Body>
+              {view.providers.map((provider) => (
+                <Table.Row key={provider.id} id={provider.id}>
+                  <Table.Cell>
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium break-words">{provider.name}</p>
+                      <p className="text-xs text-muted break-words">{t("providers.summary", providerSummary(provider, view.orgs))}</p>
+                    </div>
+                  </Table.Cell>
+                  <Table.Cell>
+                    <span className="text-sm">{company(provider) || t("dialog.platform")}</span>
+                  </Table.Cell>
+                  <Table.Cell>
+                    <span className="text-sm break-words">{provider.domains.join(", ") || t("providers.anyDomain")}</span>
+                  </Table.Cell>
+                  <Table.Cell>
+                    <div className="flex flex-wrap gap-1">{chips(provider)}</div>
+                  </Table.Cell>
+                  <Table.Cell>
+                    <div className="flex justify-end">{actions(provider)}</div>
+                  </Table.Cell>
+                </Table.Row>
+              ))}
+            </Table.Body>
+          </Table.Content>
+        </Table.ScrollContainer>
+      </Table>
+    </>
+  ) : (
+    <EmptyState
+      icon={KeyRound}
+      title={t("providers.emptyTitle")}
+      description={t("providers.emptyBody")}
+      action={
+        view.canManage ? (
+          <Button onPress={() => openEditor(null)}>
+            <Plus size={16} aria-hidden />
+            {t("providers.add")}
+          </Button>
+        ) : null
+      }
+    />
+  );
 
   return (
     <div className="space-y-8">
       <SettingsLead description={t("description")} canManage={view.canManage} />
 
-      <SettingSection title={t("sso.title")} subtitle={t("sso.subtitle")}>
-        <div className="flex flex-col gap-3">
-          <SettingSwitch
-            label={t("sso.enabled")}
-            isSelected={oidc.enabled}
-            onChange={(enabled) => setOidc({ enabled })}
-            isDisabled={disabled}
-            hint={t("sso.enabledHint", { ready: view.secretSet ? "true" : "false" })}
-          />
-        </div>
-        <div className="grid gap-4 md:grid-cols-2 md:items-start">
-          <OptionSelect
-            label={t("sso.provider")}
-            value={oidc.provider}
-            options={OIDC_PROVIDER_IDS.map((id) => ({
-              id,
-              label: t("presets.name", { id }),
-              description: t("presets.note", { id }),
-            }))}
-            onChange={pickProvider}
-            isDisabled={disabled}
-            description={t("presets.note", { id: oidc.provider })}
-          />
-          <div className="space-y-2">
-            <SettingText
-              label={t("sso.issuer")}
-              value={oidc.issuer}
-              onChange={(issuer) => changeIssuer(issuer)}
-              isDisabled={disabled}
-              placeholder={preset.issuer || "https://login.example.com/realms/acme"}
-              hint={t("sso.issuerHint")}
-            />
-            {view.canManage ? (
-              <Button
-                size="sm"
-                variant="secondary"
-                isPending={checking}
-                isDisabled={!oidc.issuer || issuerHasPlaceholder(oidc.issuer)}
-                onPress={() => runCheck()}
-              >
-                {({ isPending }) => (
-                  <>
-                    {isPending ? <Spinner color="current" size="sm" /> : null}
-                    {t("sso.check")}
-                  </>
-                )}
-              </Button>
-            ) : null}
-          </div>
-          <SettingText
-            label={t("sso.clientId")}
-            value={oidc.client_id}
-            onChange={(client_id) => setOidc({ client_id })}
-            isDisabled={disabled}
-          />
-          <SettingText
-            label={t("sso.displayName")}
-            value={oidc.display_name}
-            onChange={(display_name) => setOidc({ display_name })}
-            isDisabled={disabled}
-            placeholder={issuerHost(oidc.issuer) || t("sso.displayNamePlaceholder")}
-            hint={t("sso.displayNameHint")}
-          />
-          <SettingText
-            label={t("sso.scopes")}
-            value={oidc.scopes}
-            onChange={(scopes) => setOidc({ scopes })}
-            isDisabled={disabled}
-            hint={t("sso.scopesHint")}
-          />
-        </div>
-        {check ? (
-          <Alert status={check.ok ? (check.supported ? "success" : "warning") : "danger"}>
-            <Alert.Indicator />
-            <Alert.Content className="min-w-0">
-              <Alert.Title>{t("check.title", { state: checkState(check) })}</Alert.Title>
-              <Alert.Description className="break-words">
-                {check.ok
-                  ? t("check.found", {
-                      issuer: check.issuer,
-                      method: check.tokenAuth,
-                      algorithms: check.algorithms.join(", ") || "RS256",
-                    })
-                  : t("check.failed", {
-                      reason: checkState(check),
-                      status: check.status ?? 0,
-                      issuer: check.issuer ?? "",
-                      suggestion: suggestion ?? "",
-                    })}
-                {check.ok && check.usesTenantId ? ` ${t("check.tenantId", { issuer: check.issuer })}` : null}
-              </Alert.Description>
-            </Alert.Content>
-            {suggestion && view.canManage ? (
-              <Button size="sm" variant="secondary" isDisabled={disabled || checking} onPress={() => applyIssuer(suggestion)}>
-                {t("check.useIssuer")}
-              </Button>
-            ) : null}
-          </Alert>
-        ) : null}
-        {preset.docs ? (
-          <a href={preset.docs} target="_blank" rel="noreferrer noopener" className="text-sm font-medium text-accent">
-            {t("presets.docs", { id: oidc.provider })}
-          </a>
-        ) : null}
-      </SettingSection>
-
-      {oidc.issuer ? (
-        <ProviderRoles
-          view={view}
-          provider={providerName(oidc)}
-          detection={detection}
-          dirty={draft !== null}
-          turnsOnWhenSaved={view.firstSetup && !roleFieldsTouched}
-          onSaved={setData}
-        />
+      {issued ? (
+        <Alert status="warning">
+          <Alert.Indicator />
+          <Alert.Content className="min-w-0">
+            <Alert.Title>{t("scim.tokenTitle", { name: issued.name })}</Alert.Title>
+            <Alert.Description>{t("scim.tokenHint")}</Alert.Description>
+            <div className="mt-2 flex min-w-0 items-start gap-2">
+              <Surface variant="secondary" className="min-w-0 flex-1 rounded-lg px-3 py-2">
+                <code className="font-mono text-sm break-all">{issued.token}</code>
+              </Surface>
+              <CopyButton text={issued.token} label={t("scim.copy")} variant="secondary" />
+            </div>
+          </Alert.Content>
+          <Button size="sm" variant="secondary" onPress={() => setIssued(null)}>
+            {t("scim.dismiss")}
+          </Button>
+        </Alert>
       ) : null}
 
-      <SettingSection title={t("checklist.title")} subtitle={t("checklist.subtitle")}>
-        <div className="flex flex-col gap-3">
-          <ol className="min-w-0 flex-1 divide-y divide-border">
-            {checklist.map((item, index) => (
-              <li key={item.key} className="space-y-2 py-3 first:pt-0 last:pb-0">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                  <span className="min-w-0">
-                    {t("checklist.step", { step: item.key, position: index + 1 })}
-                  </span>
-                  {item.ok === null ? null : (
-                    <Chip size="sm" variant="soft" color={item.ok ? "success" : "warning"}>
-                      {t("checklist.state", { ok: item.ok ? "true" : "false" })}
-                    </Chip>
-                  )}
-                </div>
-                {item.key === "callback" ? <CopyUrl url={view.callbackUrl} label={t("checklist.copyCallback")} /> : null}
-                {item.key === "logout" ? (
-                  <>
-                    <CopyUrl url={view.backchannelLogoutUrl} label={t("checklist.copyLogout")} />
-                    <p className="text-xs text-muted">{t("checklist.logoutHint")}</p>
-                  </>
-                ) : null}
-                {item.key === "secret" ? (
-                  <p className="text-xs text-muted">{t("checklist.secretHint")}</p>
-                ) : null}
-              </li>
-            ))}
-          </ol>
-        </div>
+      {view.legacyScimToken ? (
+        <Alert status="warning">
+          <Alert.Indicator />
+          <Alert.Content className="min-w-0">
+            <Alert.Title>{t("scim.legacyTitle")}</Alert.Title>
+            <Alert.Description>{t("scim.legacyBody")}</Alert.Description>
+          </Alert.Content>
+          {view.canManageScim ? (
+            <Button size="sm" variant="danger-soft" onPress={legacyStepUp.open}>
+              {t("scim.revoke")}
+            </Button>
+          ) : null}
+        </Alert>
+      ) : null}
+
+      <SettingSection title={t("providers.title")} subtitle={t("providers.subtitle")}>
+        {view.providers.length && view.canManage ? (
+          <div className="flex justify-end">
+            <Button onPress={() => openEditor(null)}>
+              <Plus size={16} aria-hidden />
+              {t("providers.add")}
+            </Button>
+          </div>
+        ) : null}
+        {list}
       </SettingSection>
 
-      <SettingSection title={t("accounts.title")} subtitle={t("accounts.subtitle")}>
-        <div className="flex flex-col gap-3">
-          <div className="grid min-w-0 flex-1 gap-4 md:grid-cols-2 md:items-start">
-            <OptionSelect
-              label={t("accounts.defaultRole")}
-              value={oidc.default_role_id || NONE}
-              options={[{ id: NONE, label: t("accounts.noDefault", { appRoles: appRoles ? "true" : "false" }) }, ...roles]}
-              onChange={(id) => {
-                touchRoles();
-                setOidc({ default_role_id: id === NONE ? "" : id });
-              }}
-              isDisabled={disabled}
-              description={t("accounts.defaultRoleHint", { appRoles: appRoles ? "true" : "false" })}
-            />
-            <OptionSelect
-              label={t("accounts.defaultCompany")}
-              value={oidc.default_org_id || NONE}
-              options={[
-                { id: NONE, label: t("accounts.platform") },
-                ...view.orgs.map((org) => ({ id: org.id, label: org.alias })),
-              ]}
-              onChange={(id) => setOidc({ default_org_id: id === NONE ? "" : id })}
-              isDisabled={disabled}
-              description={t("accounts.defaultCompanyHint")}
-            />
-            <TextField
-              fullWidth
-              value={current.domains}
-              onChange={(domains) => update({ domains })}
-              isDisabled={disabled}
-              className="md:col-span-2"
-            >
-              <Label>{t("accounts.domains")}</Label>
-              <Input placeholder="example.com, example.org" />
-              <Description>{t("accounts.domainsHint")}</Description>
-            </TextField>
-          </div>
-        </div>
-        <Separator />
+      <SettingSection title={t("endpoints.title")} subtitle={t("endpoints.subtitle")}>
         <div className="space-y-4">
-          <div>
-            <h3 className="text-sm font-medium">{t("mapping.title")}</h3>
-            <p className="text-sm text-muted">{t("mapping.subtitle")}</p>
+          <div className="space-y-2">
+            <p className="text-sm font-medium">{t("endpoints.callback")}</p>
+            <CopyUrl url={view.callbackUrl} label={t("checklist.copyCallback")} />
           </div>
-          <SettingText
-            label={t("mapping.claim")}
-            value={oidc.groups_claim}
-            onChange={(groups_claim) => {
-              touchRoles();
-              setOidc({ groups_claim });
-            }}
-            isDisabled={disabled}
-            placeholder={preset.groupsClaim || "groups"}
-            hint={t("mapping.claimHint")}
-          />
-          <RoleMappings
-            rows={current.rows}
-            roles={roles}
-            appRoles={appRoles}
-            canEdit={view.canManage}
-            isDisabled={disabled}
-            onChange={(rows) => {
-              touchRoles();
-              update({ rows });
-            }}
-          />
+          <div className="space-y-2">
+            <p className="text-sm font-medium">{t("endpoints.logout")}</p>
+            <CopyUrl url={view.backchannelLogoutUrl} label={t("checklist.copyLogout")} />
+            <p className="text-xs text-muted">{t("checklist.logoutHint")}</p>
+          </div>
+          <div className="space-y-2">
+            <p className="text-sm font-medium">{t("scim.endpoint")}</p>
+            <CopyUrl url={view.scimUrl} label={t("scim.copyEndpoint")} />
+            <p className="text-xs text-muted">{t("scim.mappingHint")}</p>
+          </div>
+          {!view.canManageScim ? <p className="text-xs text-muted">{t("scim.manageHint")}</p> : null}
         </div>
       </SettingSection>
-
-      <SettingSection title={t("ssoOnly.title")} subtitle={t("ssoOnly.subtitle")}>
-        <div className="flex flex-col gap-3">
-          <SettingSwitch
-            label={t("ssoOnly.enabled")}
-            isSelected={oidc.sso_only}
-            onChange={(sso_only) => setOidc({ sso_only })}
-            isDisabled={disabled || (!oidc.sso_only && !ready)}
-            hint={t("ssoOnly.hint", { ready: ready ? "true" : "false" })}
-          />
-        </div>
-      </SettingSection>
-
-      <ScimSection
-        initiallySet={view.scimTokenSet}
-        canManage={view.canManageScim}
-        groups={view.scimGroups}
-        baseUrl={view.scimUrl}
-      />
 
       <Disclosure>
         <Disclosure.Heading>
@@ -442,7 +334,97 @@ export default function SignInTab() {
           <Disclosure.Body className="pt-3 text-sm text-muted">{t("matching.body")}</Disclosure.Body>
         </Disclosure.Content>
       </Disclosure>
-      <SaveBar canManage={view.canManage} pending={pending} onSave={save} />
+
+      <IdentityProviderDialog key={editorKey} state={editor} view={view} provider={selected} onSaved={setData} />
+      <ProviderRolesDialog state={rolesDialog} provider={current} view={view} onSaved={setData} />
+      <ConfirmDialog
+        state={removal}
+        title={t("delete.title", { name: current?.name ?? "" })}
+        description={t("delete.description")}
+        confirmLabel={t("delete.action")}
+        cancelLabel={t("delete.cancel")}
+        pending={pending}
+        onConfirm={remove}
+        body={
+          current ? (
+            <div className="space-y-3">
+              <Card variant="secondary">
+                <Card.Header className="flex-row items-start gap-3">
+                  <KeyRound size={16} aria-hidden className="mt-0.5 shrink-0 text-accent" />
+                  <div className="min-w-0">
+                    <Card.Title className="break-words">{current.name}</Card.Title>
+                    <Card.Description className="break-words">{t("providers.summary", providerSummary(current, view.orgs))}</Card.Description>
+                  </div>
+                </Card.Header>
+              </Card>
+              {current.sessions ? (
+                <Alert status="warning">
+                  <Alert.Indicator />
+                  <Alert.Content className="min-w-0">
+                    <Alert.Description>{t("delete.sessions", { count: current.sessions })}</Alert.Description>
+                  </Alert.Content>
+                </Alert>
+              ) : null}
+              {current.scimGroups ? (
+                <Alert status="warning">
+                  <Alert.Indicator />
+                  <Alert.Content className="min-w-0">
+                    <Alert.Description>{t("delete.groups", { count: current.scimGroups })}</Alert.Description>
+                  </Alert.Content>
+                </Alert>
+              ) : null}
+              {current.identities ? (
+                <p className="text-sm text-muted">{t("delete.identities", { count: current.identities })}</p>
+              ) : null}
+            </div>
+          ) : null
+        }
+      />
+      <StepUpDialog
+        state={issueStepUp}
+        title={t("scim.issueFor", { set: current?.scimTokenSet ? "true" : "false", name: current?.name ?? "" })}
+        description={t("scim.issueDescription", { set: current?.scimTokenSet ? "true" : "false" })}
+        confirmLabel={t("scim.issue", { set: current?.scimTokenSet ? "true" : "false" })}
+        onConfirm={async (code) => {
+          if (!current) return null;
+          const result = await issueScimTokenAction({ id: current.id, code });
+          if (isActionFail(result)) return result.error;
+          setData(result.view);
+          setIssued({ providerId: current.id, name: current.name, token: result.scimToken });
+          toast(t("scim.issued"), { variant: "success" });
+          return null;
+        }}
+      />
+      <StepUpDialog
+        state={revokeStepUp}
+        danger
+        title={t("scim.revokeFor", { name: current?.name ?? "" })}
+        description={t("scim.revokeDescription")}
+        confirmLabel={t("scim.revoke")}
+        onConfirm={async (code) => {
+          if (!current) return null;
+          const result = await revokeScimTokenAction({ id: current.id, code });
+          if (isActionFail(result)) return result.error;
+          setData(result);
+          if (issued?.providerId === current.id) setIssued(null);
+          toast(t("scim.revoked"), { variant: "success" });
+          return null;
+        }}
+      />
+      <StepUpDialog
+        state={legacyStepUp}
+        danger
+        title={t("scim.legacyTitle")}
+        description={t("scim.revokeDescription")}
+        confirmLabel={t("scim.revoke")}
+        onConfirm={async (code) => {
+          const result = await revokeLegacyScimAction({ code });
+          if (isActionFail(result)) return result.error;
+          setData(result);
+          toast(t("scim.revoked"), { variant: "success" });
+          return null;
+        }}
+      />
     </div>
   );
 }
