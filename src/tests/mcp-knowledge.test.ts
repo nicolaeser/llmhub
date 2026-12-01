@@ -188,7 +188,7 @@ test("structured content goes only to protocol eras that know it", async () => {
   const tools: McpEndpointTools = {
     info: { name: "t", version: "1" },
     list: async () => [],
-    call: async (_name, _args, _signal, version) => {
+    call: async (_name, _args, _signal, version = "") => {
       seen.push(version);
       return { content: [] };
     },
