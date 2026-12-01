@@ -1,6 +1,7 @@
 import "server-only";
 import { cookies } from "next/headers";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
+import { atomic } from "@/lib/db/sql";
 import { AuthError } from "@/lib/auth/errors";
 import { CHALLENGE_COOKIE, ceremonyCookieOptions } from "@/lib/auth/cookie";
 import { digest, randomToken } from "@/lib/crypto";
@@ -28,15 +29,13 @@ export async function issueLoginChallenge(
 ) {
   const token = randomToken();
   const expiresAt = new Date(Date.now() + CHALLENGE_TTL_MS[purpose]);
-  await prisma.loginChallenge.deleteMany({ where: { userId, consumedAt: null } });
-  await prisma.loginChallenge.create({
-    data: {
-      userId,
-      tokenHash: digest(token),
-      purpose,
-      factor: factor ?? null,
-      expiresAt,
-    },
+  await db.orm.public.LoginChallenge.where({ userId, consumedAt: null }).deleteAndCount();
+  await db.orm.public.LoginChallenge.create({
+    userId,
+    tokenHash: digest(token),
+    purpose,
+    factor: factor ?? null,
+    expiresAt,
   });
   await setChallengeCookie(token, expiresAt);
   return { expiresAt };
@@ -47,54 +46,42 @@ export async function currentLoginChallenge(
 ): Promise<LoginChallengeRecord> {
   const token = (await cookies()).get(CHALLENGE_COOKIE)?.value;
   if (!token) throw challengeExpired();
-  const challenge = await prisma.loginChallenge.findUnique({
-    where: { tokenHash: digest(token) },
-    include: {
-      user: {
-        select: {
-          id: true,
-          email: true,
-          username: true,
-          blocked: true,
-          mustChangePassword: true,
-          isOwner: true,
-          emergencyAccess: true,
-          externalId: true,
-        },
-      },
-    },
-  });
+  const challenge = await db.orm.public.LoginChallenge.where({ tokenHash: digest(token) })
+    .include("user", (user) =>
+      user.select("id", "email", "username", "blocked", "mustChangePassword", "isOwner", "emergencyAccess", "externalId"),
+    )
+    .first();
+  const user = challenge?.user;
   if (
     !challenge ||
+    !user ||
     challenge.consumedAt ||
     challenge.expiresAt <= new Date() ||
     challenge.attempts >= MAX_CHALLENGE_ATTEMPTS ||
-    challenge.user.blocked ||
+    user.blocked ||
     (purpose && challenge.purpose !== purpose)
   ) {
     throw challengeExpired();
   }
-  return challenge;
+  return { ...challenge, user };
 }
 
 export async function reserveChallengeAttempt(id: string) {
-  const { count } = await prisma.loginChallenge.updateMany({
-    where: {
-      id,
-      consumedAt: null,
-      expiresAt: { gt: new Date() },
-      attempts: { lt: MAX_CHALLENGE_ATTEMPTS },
-    },
-    data: { attempts: { increment: 1 } },
+  const reserved = await db.transaction(async (tx) => {
+    const open = await tx.orm.public.LoginChallenge.where({ id, consumedAt: null })
+      .where((challenge, { fns }) => fns.and(challenge.expiresAt.gt(new Date()), challenge.attempts.lt(MAX_CHALLENGE_ATTEMPTS)))
+      .select("id")
+      .forUpdate()
+      .first();
+    return open ? atomic.increment(tx, "LoginChallenge", { id }, { attempts: 1 }) : 0;
   });
-  if (count !== 1) throw challengeExpired();
+  if (reserved !== 1) throw challengeExpired();
 }
 
 export async function consumeLoginChallenge(id: string) {
-  const { count } = await prisma.loginChallenge.updateMany({
-    where: { id, consumedAt: null, expiresAt: { gt: new Date() } },
-    data: { consumedAt: new Date() },
-  });
+  const count = await db.orm.public.LoginChallenge.where({ id, consumedAt: null })
+    .where((challenge) => challenge.expiresAt.gt(new Date()))
+    .updateAndCount({ consumedAt: new Date() });
   if (count !== 1) throw challengeExpired();
 }
 
@@ -104,16 +91,15 @@ export async function advanceToPasswordStep(
   factor: SecondFactorMethod,
 ) {
   const expiresAt = new Date(Date.now() + CHALLENGE_TTL_MS.PASSWORD);
-  const { count } = await prisma.loginChallenge.updateMany({
-    where: { id, purpose: from, consumedAt: null, expiresAt: { gt: new Date() } },
-    data: {
+  const count = await db.orm.public.LoginChallenge.where({ id, purpose: from, consumedAt: null })
+    .where((challenge) => challenge.expiresAt.gt(new Date()))
+    .updateAndCount({
       purpose: "PASSWORD",
       factor,
       attempts: 0,
       webauthnChallenge: null,
       expiresAt,
-    },
-  });
+    });
   if (count !== 1) throw challengeExpired();
   const token = (await cookies()).get(CHALLENGE_COOKIE)?.value;
   if (token) await setChallengeCookie(token, expiresAt);
@@ -124,7 +110,7 @@ export async function clearLoginChallenge() {
   const store = await cookies();
   const token = store.get(CHALLENGE_COOKIE)?.value;
   if (token) {
-    await prisma.loginChallenge.deleteMany({ where: { tokenHash: digest(token) } });
+    await db.orm.public.LoginChallenge.where({ tokenHash: digest(token) }).deleteAndCount();
   }
   store.set({ ...ceremonyCookieOptions(CHALLENGE_COOKIE, new Date(0)), value: "" });
 }

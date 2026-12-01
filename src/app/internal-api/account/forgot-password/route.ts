@@ -1,5 +1,5 @@
 import { after, NextRequest, NextResponse } from "next/server";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { isSameOriginRequest } from "@/lib/auth/request-origin";
 import { passwordResetEnabled } from "@/lib/auth/self-service";
 import { consumeQuota } from "@/lib/auth/throttle";
@@ -24,18 +24,17 @@ const errorLabel = (err: unknown) =>
     : "unknown";
 
 async function sendResetLink(email: string) {
-  const user = await prisma.user.findUnique({
-    where: { email },
-    select: { id: true, email: true, blocked: true },
-  });
+  const user = await db.orm.public.User.where({ email }).select("id", "email", "blocked").first();
   if (!user || user.blocked) return;
   const token = randomToken();
-  await prisma.$transaction([
-    prisma.passwordResetToken.deleteMany({ where: { userId: user.id } }),
-    prisma.passwordResetToken.create({
-      data: { userId: user.id, hash: digest(token), expiresAt: new Date(Date.now() + TOKEN_TTL_MS) },
-    }),
-  ]);
+  await db.transaction(async (tx) => {
+    await tx.orm.public.PasswordResetToken.where({ userId: user.id }).deleteAndCount();
+    await tx.orm.public.PasswordResetToken.create({
+      userId: user.id,
+      hash: digest(token),
+      expiresAt: new Date(Date.now() + TOKEN_TTL_MS),
+    });
+  });
   const url = new URL(`/account/reset-password?token=${token}`, env.NEXT_PUBLIC_APP_URL);
   try {
     const result = await sendMail({

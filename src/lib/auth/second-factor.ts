@@ -1,5 +1,5 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { AuthError } from "@/lib/auth/errors";
 import { matchTotp, openTotpSecret } from "@/lib/auth/totp";
 import {
@@ -18,13 +18,10 @@ import type { SecondFactorProof } from "@/types/security";
 const invalidSecondFactor = () => new AuthError("INVALID_SECOND_FACTOR");
 
 async function lockOut(userId: string): Promise<never> {
-  await prisma.user.update({
-    where: { id: userId },
-    data: {
-      loginChallenges: { deleteMany: {} },
-      securityEvents: { create: securityEvent(SYSTEM_ACTOR, "2fa.locked") },
-    },
-    select: { id: true },
+  await db.transaction(async (tx) => {
+    await tx.orm.public.User.where({ id: userId }).select("id").firstOrThrow();
+    await tx.orm.public.LoginChallenge.where({ userId }).deleteAndCount();
+    await tx.orm.public.UserSecurityEvent.create({ userId, ...securityEvent(SYSTEM_ACTOR, "2fa.locked") });
   });
   throw new AuthError("SECOND_FACTOR_LOCKED");
 }
@@ -57,28 +54,20 @@ async function consumeTotp(
 ): Promise<boolean> {
   const step = await matchTotp(openTotpSecret(userId, row.secret), code.trim(), row.lastTimeStep);
   if (step === null) return false;
-  const { count } = await prisma.userTotp.updateMany({
-    where: {
-      userId,
-      secret: row.secret,
-      OR: [{ lastTimeStep: null }, { lastTimeStep: { lt: step } }],
-    },
-    data: { lastTimeStep: step },
-  });
+  const count = await db.orm.public.UserTotp.where({ userId, secret: row.secret })
+    .where((totp, { fns }) => fns.or(totp.lastTimeStep.isNull(), totp.lastTimeStep.lt(step)))
+    .updateAndCount({ lastTimeStep: step });
   return count === 1;
 }
 
 async function consumeRecoveryCode(userId: string, code: string): Promise<boolean> {
   const normalized = normalizeRecoveryCode(code);
   if (!normalized) return false;
-  const { count } = await prisma.recoveryCode.updateMany({
-    where: {
-      userId,
-      codeHash: recoveryCodeHash(normalized),
-      usedAt: null,
-    },
-    data: { usedAt: new Date() },
-  });
+  const count = await db.orm.public.RecoveryCode.where({
+    userId,
+    codeHash: recoveryCodeHash(normalized),
+    usedAt: null,
+  }).updateAndCount({ usedAt: new Date() });
   if (count !== 1) return false;
   await recordSecurityEvent(userId, userActor(userId), "2fa.recovery_used");
   return true;
@@ -88,10 +77,7 @@ export async function verifySecondFactor(
   userId: string,
   proof: SecondFactorProof,
 ): Promise<"TOTP" | "RECOVERY"> {
-  const row = await prisma.userTotp.findUnique({
-    where: { userId },
-    select: { secret: true, enabledAt: true, lastTimeStep: true },
-  });
+  const row = await db.orm.public.UserTotp.where({ userId }).select("secret", "enabledAt", "lastTimeStep").first();
   if (!row?.enabledAt || !row.secret) throw new AuthError("TWO_FACTOR_ENROLLMENT_REQUIRED");
   const totp = { secret: row.secret, lastTimeStep: row.lastTimeStep };
   return guardSecondFactor(userId, async () => {
@@ -112,5 +98,8 @@ export async function requireStepUp(userId: string, rawCode: unknown) {
 }
 
 export async function remainingRecoveryCodes(userId: string) {
-  return prisma.recoveryCode.count({ where: { userId, usedAt: null } });
+  const { remaining } = await db.orm.public.RecoveryCode.where({ userId, usedAt: null }).aggregate((aggregate) => ({
+    remaining: aggregate.count(),
+  }));
+  return remaining;
 }

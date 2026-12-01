@@ -1,6 +1,6 @@
 import "server-only";
 import { cookies, headers } from "next/headers";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { effectivePermissions } from "@/lib/auth/permissions";
 import { digest, randomToken } from "@/lib/crypto";
 import { clientIp } from "@/lib/http/client-ip";
@@ -36,14 +36,14 @@ export async function requestMeta(): Promise<RequestMeta> {
 }
 
 export async function pruneSessions(userId: string): Promise<void> {
-  const rows = await prisma.session.findMany({
-    where: { userId },
-    orderBy: { createdAt: "desc" },
-    select: { id: true },
-    skip: MAX_SESSIONS - 1,
-  });
+  const rows = await db.orm.public.Session.where({ userId })
+    .orderBy((session) => session.createdAt.desc())
+    .select("id")
+    .offset(MAX_SESSIONS - 1)
+    .all();
   if (rows.length) {
-    await prisma.session.deleteMany({ where: { id: { in: rows.map((row) => row.id) } } });
+    const ids = rows.map((row) => row.id);
+    await db.orm.public.Session.where((session) => session.id.in(ids)).deleteAndCount();
   }
 }
 
@@ -54,15 +54,13 @@ export async function createSession(
 ): Promise<{ id: string; cookie: string; expiresAt: Date }> {
   await pruneSessions(userId);
   const session = newSessionToken();
-  const row = await prisma.session.create({
-    data: {
-      userId,
-      tokenHash: session.tokenHash,
-      expiresAt: session.expiresAt,
-      secondFactor,
-      ipAddress: meta.ipAddress,
-      userAgent: meta.userAgent,
-    },
+  const row = await db.orm.public.Session.create({
+    userId,
+    tokenHash: session.tokenHash,
+    expiresAt: session.expiresAt,
+    secondFactor,
+    ipAddress: meta.ipAddress,
+    userAgent: meta.userAgent,
   });
   return { id: row.id, cookie: await signSessionToken(session.token), expiresAt: session.expiresAt };
 }
@@ -75,12 +73,12 @@ export async function currentSessionToken(): Promise<string | null> {
 export async function sessionUserId(value: string | null | undefined): Promise<string | null> {
   const token = value ? await verifySessionCookie(value) : null;
   if (!token) return null;
-  const row = await prisma.session.findUnique({ where: { tokenHash: digest(token) }, select: { userId: true } });
+  const row = await db.orm.public.Session.where({ tokenHash: digest(token) }).select("userId").first();
   return row?.userId ?? null;
 }
 
 export async function revokeSessionByToken(token: string) {
-  await prisma.session.deleteMany({ where: { tokenHash: digest(token) } });
+  await db.orm.public.Session.where({ tokenHash: digest(token) }).deleteAndCount();
 }
 
 export async function revokeSessionCookie(value: string | null | undefined) {
@@ -117,22 +115,19 @@ function ssoRecheckDue(sso: { refreshToken: string | null; validatedAt: Date } |
 export async function getSession(): Promise<SessionResult> {
   const token = await currentSessionToken();
   if (!token) return { error: true, message: "Unauthorized" };
-  const row = await prisma.session.findUnique({
-    where: { tokenHash: digest(token) },
-    include: {
-      sso: { select: { refreshToken: true, validatedAt: true } },
-      user: {
-        include: {
-          role: { select: { id: true, templateKey: true, name: true, permissions: true } },
-          identities: { select: { issuer: true } },
-        },
-      },
-    },
-  });
+  const row = await db.orm.public.Session.where({ tokenHash: digest(token) })
+    .include("sso", (sso) => sso.select("refreshToken", "validatedAt"))
+    .include("user", (owner) =>
+      owner
+        .include("role", (role) => role.select("id", "templateKey", "name", "permissions"))
+        .include("identities", (identity) => identity.select("issuer")),
+    )
+    .first();
   const now = Date.now();
   const factor = SESSION_FACTORS.find((value) => value === row?.secondFactor);
   if (
     !row ||
+    !row.user ||
     !factor ||
     row.expiresAt.getTime() <= now ||
     now - row.lastActive.getTime() > SESSION_IDLE_TTL_MS ||
@@ -147,10 +142,8 @@ export async function getSession(): Promise<SessionResult> {
   }
 
   if (now - row.lastActive.getTime() > ACTIVITY_WRITE_INTERVAL_MS) {
-    await prisma.session.update({
-      where: { id: row.id },
-      data: { lastActive: new Date(now) },
-    });
+    const touched = await db.orm.public.Session.where({ id: row.id }).select("id").update({ lastActive: new Date(now) });
+    if (!touched) return { error: true, message: "Unauthorized" };
   }
 
   return {

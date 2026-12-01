@@ -1,9 +1,11 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db, { type Queryable } from "@/lib/db/prisma";
+import { isUniqueViolation } from "@/lib/db/errors";
+import { atomic, type Assignments } from "@/lib/db/sql";
 import { SESSION_IDLE_TTL_MS } from "@/lib/auth/cookie";
 import { restoreCredentials } from "@/lib/auth/credentials";
 import { appRoleManagedUserIds, roleProvider } from "@/lib/auth/directory-roles";
-import { AuthError, isPrismaCode, parseAuthInput } from "@/lib/auth/errors";
+import { AuthError, parseAuthInput } from "@/lib/auth/errors";
 import { assertCanGrant, assertCanManage, canManage, grantActor } from "@/lib/auth/grants";
 import {
   EMERGENCY_ACCESS_LIMIT,
@@ -51,12 +53,15 @@ function targetPermissions(target: TargetRow) {
 
 async function loadTarget(userId: unknown) {
   const id = parseAuthInput(idSchema, userId);
-  const target = await prisma.user.findUnique({
-    where: { id },
-    include: { role: { select: { permissions: true } } },
-  });
+  const target = await db.orm.public.User.where({ id })
+    .include("role", (role) => role.select("permissions"))
+    .first();
   if (!target) throw new AuthError("USER_NOT_FOUND");
   return target;
+}
+
+async function reviseUser(q: Queryable, id: string, set: Assignments<"User">): Promise<void> {
+  if (!(await atomic.increment(q, "User", { id }, { revision: 1 }, set))) throw new AuthError("USER_NOT_FOUND");
 }
 
 function assertManageable(
@@ -71,14 +76,14 @@ function assertManageable(
 
 async function resolveCompany(orgId?: string): Promise<string | null> {
   const id = orgId?.trim() || null;
-  if (id && !(await prisma.organization.findUnique({ where: { id }, select: { id: true } }))) {
+  if (id && !(await db.orm.public.Organization.where({ id }).select("id").first())) {
     throw new AuthError("VALIDATION");
   }
   return id;
 }
 
 async function assignableRole(actor: GrantActor, roleId: string) {
-  const role = await prisma.role.findUnique({ where: { id: roleId } });
+  const role = await db.orm.public.Role.where({ id: roleId }).first();
   if (!role) throw new AuthError("ROLE_NOT_FOUND");
   assertCanGrant(actor, permissionList(role.permissions));
   return role;
@@ -119,26 +124,23 @@ export async function usersConsole(session: AuthenticatedSession): Promise<Users
   const access = usersConsoleAccess(session);
   const now = new Date();
   const [users, roles, orgs, management] = await Promise.all([
-    prisma.user.findMany({
-      orderBy: { email: "asc" },
-      include: {
-        role: { select: { id: true, name: true, templateKey: true, permissions: true } },
-        org: { select: { alias: true } },
-        totp: { select: { enabledAt: true } },
-        _count: { select: { passkeys: true } },
-        sessions: {
-          where: {
-            expiresAt: { gt: now },
-            lastActive: { gt: new Date(now.getTime() - SESSION_IDLE_TTL_MS) },
-          },
-          select: { lastActive: true },
-          orderBy: { lastActive: "desc" },
-        },
-      },
-    }),
+    db.orm.public.User.orderBy((user) => user.email.asc())
+      .include("role", (role) => role.select("id", "name", "templateKey", "permissions"))
+      .include("org", (org) => org.select("alias"))
+      .include("totp", (totp) => totp.select("enabledAt"))
+      .include("passkeys", (passkeys) => passkeys.count())
+      .include("sessions", (sessions) =>
+        sessions
+          .where((row, { fns }) =>
+            fns.and(row.expiresAt.gt(now), row.lastActive.gt(new Date(now.getTime() - SESSION_IDLE_TTL_MS))),
+          )
+          .select("lastActive")
+          .orderBy((row) => row.lastActive.desc()),
+      )
+      .all(),
     access.canManage ? roleOptions(actor) : [],
     access.canManage
-      ? prisma.organization.findMany({ orderBy: { alias: "asc" }, select: { id: true, alias: true } })
+      ? db.orm.public.Organization.orderBy((org) => org.alias.asc()).select("id", "alias").all()
       : [],
     roleManagement(),
   ]);
@@ -164,7 +166,7 @@ export async function usersConsole(session: AuthenticatedSession): Promise<Users
           ? { maxBudget: money(user.maxBudget), spend: money(user.spend), budgetDuration: user.budgetDuration }
           : null,
         twoFactorEnabled: Boolean(user.totp?.enabledAt),
-        passkeys: user._count.passkeys,
+        passkeys: user.passkeys,
         activeSessions: user.sessions.length,
         lastActive: user.sessions[0]?.lastActive.toISOString() ?? null,
         mustChangePassword: user.mustChangePassword,
@@ -192,22 +194,20 @@ export async function createUser(session: AuthenticatedSession, raw: unknown) {
   const input = parseAuthInput(userCreateSchema, raw);
   const role = await assignableRole(grantActor(session), input.roleId);
   const orgId = await resolveCompany(input.orgId);
-  const exists = await prisma.user.findFirst({
-    where: { OR: [{ email: input.email }, { username: input.username }] },
-    select: { id: true },
-  });
+  const exists = await db.orm.public.User.where((user, { fns }) =>
+    fns.or(user.email.eq(input.email), user.username.eq(input.username)),
+  )
+    .select("id")
+    .first();
   if (exists) throw new AuthError("USER_EXISTS");
   try {
-    const user = await prisma.user.create({
-      data: {
-        username: input.username,
-        email: input.email,
-        password: await hashPassword(input.password),
-        mustChangePassword: true,
-        roleId: role.id,
-        orgId,
-      },
-      select: { id: true },
+    const user = await db.orm.public.User.select("id").create({
+      username: input.username,
+      email: input.email,
+      password: await hashPassword(input.password),
+      mustChangePassword: true,
+      roleId: role.id,
+      orgId,
     });
     await writeAudit({
       actor: session.user.id,
@@ -218,7 +218,7 @@ export async function createUser(session: AuthenticatedSession, raw: unknown) {
     });
     return user;
   } catch (error) {
-    if (isPrismaCode(error, "P2002")) throw new AuthError("USER_EXISTS");
+    if (isUniqueViolation(error)) throw new AuthError("USER_EXISTS");
     throw error;
   }
 }
@@ -231,21 +231,16 @@ export async function setUserBlocked(
   const target = await loadTarget(userId);
   assertManageable(session, target);
   const meta = await requestMeta();
-  await prisma.user.update({
-    where: { id: target.id },
-    data: {
-      blocked,
-      revision: { increment: 1 },
-      ...(blocked ? { sessions: { deleteMany: {} }, loginChallenges: { deleteMany: {} } } : {}),
-      securityEvents: {
-        create: securityEvent(
-          userActor(session.user.id),
-          blocked ? "account.blocked" : "account.unblocked",
-          meta.ipAddress,
-        ),
-      },
-    },
-    select: { id: true },
+  await db.transaction(async (tx) => {
+    await reviseUser(tx, target.id, { blocked });
+    if (blocked) {
+      await tx.orm.public.Session.where({ userId: target.id }).deleteAndCount();
+      await tx.orm.public.LoginChallenge.where({ userId: target.id }).deleteAndCount();
+    }
+    await tx.orm.public.UserSecurityEvent.create({
+      userId: target.id,
+      ...securityEvent(userActor(session.user.id), blocked ? "account.blocked" : "account.unblocked", meta.ipAddress),
+    });
   });
   await writeAudit({
     actor: session.user.id,
@@ -268,24 +263,23 @@ export async function setEmergencyAccess(session: AuthenticatedSession, raw: unk
   assertManageable(session, target);
   await requireStepUp(session.user.id, input.code);
   if (target.emergencyAccess === input.enabled) return;
-  if (input.enabled && (await prisma.user.count({ where: { emergencyAccess: true } })) >= EMERGENCY_ACCESS_LIMIT) {
-    throw new AuthError("EMERGENCY_ACCESS_LIMIT");
+  if (input.enabled) {
+    const { marked } = await db.orm.public.User.where({ emergencyAccess: true }).aggregate((aggregate) => ({
+      marked: aggregate.count(),
+    }));
+    if (marked >= EMERGENCY_ACCESS_LIMIT) throw new AuthError("EMERGENCY_ACCESS_LIMIT");
   }
   const meta = await requestMeta();
-  await prisma.user.update({
-    where: { id: target.id },
-    data: {
-      emergencyAccess: input.enabled,
-      revision: { increment: 1 },
-      securityEvents: {
-        create: securityEvent(
-          userActor(session.user.id),
-          input.enabled ? "emergency_access.granted" : "emergency_access.removed",
-          meta.ipAddress,
-        ),
-      },
-    },
-    select: { id: true },
+  await db.transaction(async (tx) => {
+    await reviseUser(tx, target.id, { emergencyAccess: input.enabled });
+    await tx.orm.public.UserSecurityEvent.create({
+      userId: target.id,
+      ...securityEvent(
+        userActor(session.user.id),
+        input.enabled ? "emergency_access.granted" : "emergency_access.removed",
+        meta.ipAddress,
+      ),
+    });
   });
   await writeAudit({
     actor: session.user.id,
@@ -304,11 +298,7 @@ export async function setUserContentLogging(
 ) {
   const target = await loadTarget(userId);
   assertManageable(session, target);
-  await prisma.user.update({
-    where: { id: target.id },
-    data: { logContent: enabled, revision: { increment: 1 } },
-    select: { id: true },
-  });
+  await reviseUser(db, target.id, { logContent: enabled });
   await writeAudit({
     actor: session.user.id,
     action: "user.content_logging",
@@ -345,20 +335,15 @@ export async function setUserPassword(session: AuthenticatedSession, raw: unknow
   assertPasswordPolicy(input.password, [target.email, target.username]);
   await requireStepUp(session.user.id, input.code);
   const meta = await requestMeta();
-  await prisma.user.update({
-    where: { id: target.id },
-    data: {
-      password: await hashPassword(input.password),
-      mustChangePassword: input.requireChange,
-      passwordChangedAt: new Date(),
-      revision: { increment: 1 },
-      sessions: { deleteMany: {} },
-      loginChallenges: { deleteMany: {} },
-      securityEvents: {
-        create: securityEvent(userActor(session.user.id), "password.reset", meta.ipAddress),
-      },
-    },
-    select: { id: true },
+  const password = await hashPassword(input.password);
+  await db.transaction(async (tx) => {
+    await reviseUser(tx, target.id, { password, mustChangePassword: input.requireChange, passwordChangedAt: new Date() });
+    await tx.orm.public.Session.where({ userId: target.id }).deleteAndCount();
+    await tx.orm.public.LoginChallenge.where({ userId: target.id }).deleteAndCount();
+    await tx.orm.public.UserSecurityEvent.create({
+      userId: target.id,
+      ...securityEvent(userActor(session.user.id), "password.reset", meta.ipAddress),
+    });
   });
   await writeAudit({
     actor: session.user.id,
@@ -379,22 +364,14 @@ export async function assignUserAccess(session: AuthenticatedSession, raw: unkno
   }
   const orgId = await resolveCompany(input.orgId);
   const meta = await requestMeta();
-  await prisma.$transaction(async (tx) => {
-    const { count } = await tx.user.updateMany({
-      where: { id: target.id, revision: input.revision },
-      data: { roleId: role.id, orgId, revision: { increment: 1 } },
-    });
+  await db.transaction(async (tx) => {
+    const count = await atomic.increment(tx, "User", { id: target.id, revision: input.revision }, { revision: 1 }, { roleId: role.id, orgId });
     if (!count) throw new AuthError("USER_CHANGED");
-    await tx.virtualKey.updateMany({
-      where: { userId: target.id, projectId: null, memberId: null },
-      data: { orgId },
-    });
+    await tx.orm.public.VirtualKey.where({ userId: target.id, projectId: null, memberId: null }).updateAndCount({ orgId });
   });
-  await prisma.userSecurityEvent.create({
-    data: {
-      userId: target.id,
-      ...securityEvent(userActor(session.user.id), "role.changed", meta.ipAddress),
-    },
+  await db.orm.public.UserSecurityEvent.create({
+    userId: target.id,
+    ...securityEvent(userActor(session.user.id), "role.changed", meta.ipAddress),
   });
   await writeAudit({
     actor: session.user.id,
@@ -412,22 +389,17 @@ export async function resetUserTwoFactor(session: AuthenticatedSession, raw: unk
   assertManageable(session, target);
   await requireStepUp(session.user.id, input.code);
   const meta = await requestMeta();
-  await prisma.$transaction([
-    prisma.userTotp.deleteMany({ where: { userId: target.id } }),
-    prisma.user.update({
-      where: { id: target.id },
-      data: {
-        revision: { increment: 1 },
-        passkeys: { deleteMany: {} },
-        sessions: { deleteMany: {} },
-        loginChallenges: { deleteMany: {} },
-        securityEvents: {
-          create: securityEvent(userActor(session.user.id), "2fa.reset", meta.ipAddress),
-        },
-      },
-      select: { id: true },
-    }),
-  ]);
+  await db.transaction(async (tx) => {
+    await tx.orm.public.UserTotp.where({ userId: target.id }).deleteAndCount();
+    await reviseUser(tx, target.id, {});
+    await tx.orm.public.UserPasskey.where({ userId: target.id }).deleteAndCount();
+    await tx.orm.public.Session.where({ userId: target.id }).deleteAndCount();
+    await tx.orm.public.LoginChallenge.where({ userId: target.id }).deleteAndCount();
+    await tx.orm.public.UserSecurityEvent.create({
+      userId: target.id,
+      ...securityEvent(userActor(session.user.id), "2fa.reset", meta.ipAddress),
+    });
+  });
   await clearSecondFactorFailures(target.id);
   await writeAudit({
     actor: session.user.id,
@@ -441,13 +413,11 @@ export async function revokeUserSessions(session: AuthenticatedSession, userId: 
   const target = await loadTarget(userId);
   assertManageable(session, target);
   const meta = await requestMeta();
-  const { count } = await prisma.session.deleteMany({ where: { userId: target.id } });
+  const count = await db.orm.public.Session.where({ userId: target.id }).deleteAndCount();
   if (count) {
-    await prisma.userSecurityEvent.create({
-      data: {
-        userId: target.id,
-        ...securityEvent(userActor(session.user.id), "sessions.revoked", meta.ipAddress),
-      },
+    await db.orm.public.UserSecurityEvent.create({
+      userId: target.id,
+      ...securityEvent(userActor(session.user.id), "sessions.revoked", meta.ipAddress),
     });
   }
   await writeAudit({

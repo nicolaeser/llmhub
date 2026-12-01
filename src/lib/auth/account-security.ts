@@ -1,7 +1,8 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db, { type Queryable } from "@/lib/db/prisma";
+import { atomic } from "@/lib/db/sql";
 import { canRestoreOwnCredentials } from "@/lib/auth/credentials";
-import { AuthError, isPrismaCode, parseAuthInput } from "@/lib/auth/errors";
+import { AuthError, parseAuthInput } from "@/lib/auth/errors";
 import { assertPasswordPolicy, hashPassword, verifyPassword } from "@/lib/auth/password";
 import { SESSION_IDLE_TTL_MS } from "@/lib/auth/cookie";
 import { SESSION_FACTORS, requestMeta } from "@/lib/auth/session";
@@ -50,18 +51,17 @@ import type { PasskeyView, SecurityOverview, SessionView, TotpEnrollment } from 
 const REPLACEMENT_WINDOW_MS = 15 * 60 * 1000;
 const PASSWORD_CHANGE_FAILURES = 5;
 
+function revokeOtherSessionsIn(q: Queryable, userId: string, keepId: string): Promise<number> {
+  return q.orm.public.Session.where({ userId })
+    .where((row) => row.id.neq(keepId))
+    .deleteAndCount();
+}
+
 async function passkeyViews(userId: string): Promise<PasskeyView[]> {
-  const rows = await prisma.userPasskey.findMany({
-    where: { userId },
-    orderBy: { createdAt: "asc" },
-    select: {
-      id: true,
-      name: true,
-      backedUp: true,
-      createdAt: true,
-      lastUsedAt: true,
-    },
-  });
+  const rows = await db.orm.public.UserPasskey.where({ userId })
+    .orderBy((passkey) => passkey.createdAt.asc())
+    .select("id", "name", "backedUp", "createdAt", "lastUsedAt")
+    .all();
   return rows.map((row) => ({
     ...row,
     createdAt: row.createdAt.toISOString(),
@@ -70,24 +70,14 @@ async function passkeyViews(userId: string): Promise<PasskeyView[]> {
 }
 
 async function sessionViews(userId: string, currentId: string): Promise<SessionView[]> {
-  const rows = await prisma.session.findMany({
-    where: {
-      userId,
-      expiresAt: { gt: new Date() },
-      lastActive: { gt: new Date(Date.now() - SESSION_IDLE_TTL_MS) },
-    },
-    orderBy: { lastActive: "desc" },
-    take: 20,
-    select: {
-      id: true,
-      secondFactor: true,
-      ipAddress: true,
-      userAgent: true,
-      createdAt: true,
-      lastActive: true,
-      expiresAt: true,
-    },
-  });
+  const rows = await db.orm.public.Session.where({ userId })
+    .where((session, { fns }) =>
+      fns.and(session.expiresAt.gt(new Date()), session.lastActive.gt(new Date(Date.now() - SESSION_IDLE_TTL_MS))),
+    )
+    .orderBy((session) => session.lastActive.desc())
+    .limit(20)
+    .select("id", "secondFactor", "ipAddress", "userAgent", "createdAt", "lastActive", "expiresAt")
+    .all();
   return rows.map((row) => ({
     id: row.id,
     current: row.id === currentId,
@@ -103,7 +93,7 @@ async function sessionViews(userId: string, currentId: string): Promise<SessionV
 export async function securityOverview(session: AuthenticatedSession): Promise<SecurityOverview> {
   const userId = session.user.id;
   const [totp, recoveryCodesRemaining, passkeys, sessions, events, canRestore] = await Promise.all([
-    prisma.userTotp.findUnique({ where: { userId }, select: { enabledAt: true } }),
+    db.orm.public.UserTotp.where({ userId }).select("enabledAt").first(),
     remainingRecoveryCodes(userId),
     passkeyViews(userId),
     sessionViews(userId, session.sessionId),
@@ -146,25 +136,21 @@ export async function changeOwnPassword(session: AuthenticatedSession, raw: unkn
   await releaseAttempts(reservation);
   if (await verifyPassword(current, input.newPassword)) throw new AuthError("PASSWORD_REUSED");
   const meta = await requestMeta();
-  try {
-    await prisma.user.update({
-      where: { id: userId, password: current },
-      data: {
-        password: await hashPassword(input.newPassword),
-        passwordChangedAt: new Date(),
-        mustChangePassword: false,
-        revision: { increment: 1 },
-        sessions: { deleteMany: { id: { not: session.sessionId } } },
-        securityEvents: {
-          create: securityEvent(userActor(userId), "password.changed", meta.ipAddress),
-        },
-      },
-      select: { id: true },
-    });
-  } catch (error) {
-    if (isPrismaCode(error, "P2025")) throw new AuthError("PASSWORD_CHANGED");
-    throw error;
-  }
+  const password = await hashPassword(input.newPassword);
+  const changed = await db.transaction(async (tx) => {
+    const updated = await atomic.increment(
+      tx,
+      "User",
+      { id: userId, password: current },
+      { revision: 1 },
+      { password, passwordChangedAt: new Date(), mustChangePassword: false },
+    );
+    if (!updated) return false;
+    await revokeOtherSessionsIn(tx, userId, session.sessionId);
+    await tx.orm.public.UserSecurityEvent.create({ userId, ...securityEvent(userActor(userId), "password.changed", meta.ipAddress) });
+    return true;
+  });
+  if (!changed) throw new AuthError("PASSWORD_CHANGED");
   await clearFailedAttempts(throttleKey);
   return { changed: true as const };
 }
@@ -178,10 +164,9 @@ export async function startTotpReplacement(
   await requireStepUp(userId, code);
   const secret = newTotpSecret();
   const pendingAt = new Date();
-  const { count } = await prisma.userTotp.updateMany({
-    where: { userId, enabledAt: { not: null } },
-    data: { pendingSecret: sealTotpSecret(userId, secret), pendingAt },
-  });
+  const count = await db.orm.public.UserTotp.where({ userId })
+    .where((totp) => totp.enabledAt.isNotNull())
+    .updateAndCount({ pendingSecret: sealTotpSecret(userId, secret), pendingAt });
   if (count !== 1) throw new AuthError("TWO_FACTOR_CHANGED");
   return {
     ...(await totpEnrollment(session.user.email, secret)),
@@ -192,10 +177,7 @@ export async function startTotpReplacement(
 export async function confirmTotpReplacement(session: AuthenticatedSession, raw: unknown) {
   const { code } = parseAuthInput(totpCodeSchema, raw);
   const userId = session.user.id;
-  const row = await prisma.userTotp.findUnique({
-    where: { userId },
-    select: { pendingSecret: true, pendingAt: true, enabledAt: true },
-  });
+  const row = await db.orm.public.UserTotp.where({ userId }).select("pendingSecret", "pendingAt", "enabledAt").first();
   if (
     !row?.enabledAt ||
     !row.pendingSecret ||
@@ -209,38 +191,27 @@ export async function confirmTotpReplacement(session: AuthenticatedSession, raw:
     matchTotp(openTotpSecret(userId, pendingSecret), code, null),
   );
   const meta = await requestMeta();
-  try {
-    await prisma.userTotp.update({
-      where: { userId, pendingSecret: row.pendingSecret },
-      data: {
-        secret: row.pendingSecret,
-        enabledAt: new Date(),
-        lastTimeStep: step,
-        pendingSecret: null,
-        pendingAt: null,
-        user: {
-          update: {
-            sessions: { deleteMany: { id: { not: session.sessionId } } },
-            securityEvents: {
-              create: securityEvent(userActor(userId), "2fa.replaced", meta.ipAddress),
-            },
-          },
-        },
-      },
-      select: { userId: true },
+  const replaced = await db.transaction(async (tx) => {
+    const updated = await tx.orm.public.UserTotp.where({ userId, pendingSecret }).updateAndCount({
+      secret: pendingSecret,
+      enabledAt: new Date(),
+      lastTimeStep: step,
+      pendingSecret: null,
+      pendingAt: null,
     });
-  } catch (error) {
-    if (isPrismaCode(error, "P2025")) throw new AuthError("TWO_FACTOR_CHANGED");
-    throw error;
-  }
+    if (!updated) return false;
+    await revokeOtherSessionsIn(tx, userId, session.sessionId);
+    await tx.orm.public.UserSecurityEvent.create({ userId, ...securityEvent(userActor(userId), "2fa.replaced", meta.ipAddress) });
+    return true;
+  });
+  if (!replaced) throw new AuthError("TWO_FACTOR_CHANGED");
   return { replaced: true as const };
 }
 
 export async function cancelTotpReplacement(session: AuthenticatedSession) {
-  await prisma.userTotp.updateMany({
-    where: { userId: session.user.id, enabledAt: { not: null } },
-    data: { pendingSecret: null, pendingAt: null },
-  });
+  await db.orm.public.UserTotp.where({ userId: session.user.id })
+    .where((totp) => totp.enabledAt.isNotNull())
+    .updateAndCount({ pendingSecret: null, pendingAt: null });
   return { cancelled: true as const };
 }
 
@@ -250,28 +221,22 @@ export async function regenerateRecoveryCodes(session: AuthenticatedSession, raw
   await requireStepUp(userId, code);
   const { codes, hashes } = newRecoveryCodes();
   const meta = await requestMeta();
-  try {
-    await prisma.userTotp.update({
-      where: { userId, enabledAt: { not: null } },
-      data: {
-        recoveryCodes: {
-          deleteMany: {},
-          createMany: { data: hashes.map((codeHash) => ({ codeHash })) },
-        },
-        user: {
-          update: {
-            securityEvents: {
-              create: securityEvent(userActor(userId), "2fa.recovery_regenerated", meta.ipAddress),
-            },
-          },
-        },
-      },
-      select: { userId: true },
+  const regenerated = await db.transaction(async (tx) => {
+    const totp = await tx.orm.public.UserTotp.where({ userId })
+      .where((row) => row.enabledAt.isNotNull())
+      .select("userId")
+      .forUpdate()
+      .first();
+    if (!totp) return false;
+    await tx.orm.public.RecoveryCode.where({ userId }).deleteAndCount();
+    await tx.orm.public.RecoveryCode.createAndCount(hashes.map((codeHash) => ({ userId, codeHash })));
+    await tx.orm.public.UserSecurityEvent.create({
+      userId,
+      ...securityEvent(userActor(userId), "2fa.recovery_regenerated", meta.ipAddress),
     });
-  } catch (error) {
-    if (isPrismaCode(error, "P2025")) throw new AuthError("TWO_FACTOR_CHANGED");
-    throw error;
-  }
+    return true;
+  });
+  if (!regenerated) throw new AuthError("TWO_FACTOR_CHANGED");
   return { recoveryCodes: codes };
 }
 
@@ -279,7 +244,7 @@ export async function revokeOwnSession(session: AuthenticatedSession, raw: unkno
   const { id } = parseAuthInput(sessionRevokeSchema, raw);
   if (id === session.sessionId) throw new AuthError("CURRENT_SESSION");
   const userId = session.user.id;
-  const { count } = await prisma.session.deleteMany({ where: { id, userId } });
+  const count = await db.orm.public.Session.where({ id, userId }).deleteAndCount();
   if (count) {
     await recordSecurityEvent(userId, userActor(userId), "sessions.revoked", (await requestMeta()).ipAddress);
   }
@@ -288,9 +253,7 @@ export async function revokeOwnSession(session: AuthenticatedSession, raw: unkno
 
 export async function revokeOtherSessions(session: AuthenticatedSession) {
   const userId = session.user.id;
-  const { count } = await prisma.session.deleteMany({
-    where: { userId, id: { not: session.sessionId } },
-  });
+  const count = await revokeOtherSessionsIn(db, userId, session.sessionId);
   if (count) {
     await recordSecurityEvent(userId, userActor(userId), "sessions.revoked", (await requestMeta()).ipAddress);
   }
@@ -315,10 +278,7 @@ export async function finishPasskeyRegistration(session: AuthenticatedSession, r
 
 export async function renameOwnPasskey(session: AuthenticatedSession, raw: unknown) {
   const input = parseAuthInput(passkeyRenameSchema, raw);
-  const { count } = await prisma.userPasskey.updateMany({
-    where: { id: input.id, userId: session.user.id },
-    data: { name: input.name },
-  });
+  const count = await db.orm.public.UserPasskey.where({ id: input.id, userId: session.user.id }).updateAndCount({ name: input.name });
   if (!count) throw new AuthError("PASSKEY_NOT_FOUND");
   return { renamed: true as const };
 }
@@ -327,7 +287,7 @@ export async function removeOwnPasskey(session: AuthenticatedSession, raw: unkno
   const input = parseAuthInput(passkeyRemoveSchema, raw);
   const userId = session.user.id;
   await requireStepUp(userId, input.code);
-  const { count } = await prisma.userPasskey.deleteMany({ where: { id: input.id, userId } });
+  const count = await db.orm.public.UserPasskey.where({ id: input.id, userId }).deleteAndCount();
   if (!count) throw new AuthError("PASSKEY_NOT_FOUND");
   await recordSecurityEvent(userId, userActor(userId), "passkey.removed", (await requestMeta()).ipAddress);
   return { removed: true as const };

@@ -1,5 +1,5 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { AuthError } from "@/lib/auth/errors";
 import { allowRequest } from "@/lib/rate-limit/window";
 import type { AttemptLimit } from "@/types/security";
@@ -15,13 +15,14 @@ const SECOND_FACTOR_WINDOWS = [
 const secondFactorKey = (userId: string) => `2fa:${userId}`;
 
 async function attemptsSince(key: string, windowMs: number, now = Date.now()) {
-  return prisma.loginAttempt.count({
-    where: { key, createdAt: { gte: new Date(now - windowMs) } },
-  });
+  const { attempts } = await db.orm.public.LoginAttempt.where({ key })
+    .where((attempt) => attempt.createdAt.gte(new Date(now - windowMs)))
+    .aggregate((aggregate) => ({ attempts: aggregate.count() }));
+  return attempts;
 }
 
 export async function releaseAttempts(ids: readonly string[]) {
-  if (ids.length) await prisma.loginAttempt.deleteMany({ where: { id: { in: [...ids] } } });
+  if (ids.length) await db.orm.public.LoginAttempt.where((attempt) => attempt.id.in([...ids])).deleteAndCount();
 }
 
 export async function reserveAttempts(
@@ -31,7 +32,7 @@ export async function reserveAttempts(
   const ids: string[] = [];
   try {
     for (const { key, limit, windowMs } of limits) {
-      const row = await prisma.loginAttempt.create({ data: { key }, select: { id: true } });
+      const row = await db.orm.public.LoginAttempt.select("id").create({ key });
       ids.push(row.id);
       if ((await attemptsSince(key, windowMs)) > limit) throw new AuthError(code);
     }
@@ -57,7 +58,7 @@ export async function consumeQuota(key: string, limit: number, windowMs: number)
 }
 
 export async function clearFailedAttempts(key: string) {
-  await prisma.loginAttempt.deleteMany({ where: { key } });
+  await db.orm.public.LoginAttempt.where({ key }).deleteAndCount();
 }
 
 export async function secondFactorThrottle(
@@ -67,12 +68,12 @@ export async function secondFactorThrottle(
   let retryAfterSeconds = 0;
   for (const window of SECOND_FACTOR_WINDOWS) {
     const since = new Date(now - window.ms);
-    const failures = await prisma.loginAttempt.findMany({
-      where: { key: secondFactorKey(userId), createdAt: { gte: since } },
-      orderBy: { createdAt: "desc" },
-      take: window.limit,
-      select: { createdAt: true },
-    });
+    const failures = await db.orm.public.LoginAttempt.where({ key: secondFactorKey(userId) })
+      .where((attempt) => attempt.createdAt.gte(since))
+      .orderBy((attempt) => attempt.createdAt.desc())
+      .limit(window.limit)
+      .select("createdAt")
+      .all();
     if (failures.length >= window.limit) {
       const oldest = failures[failures.length - 1].createdAt.getTime();
       retryAfterSeconds = Math.max(
@@ -108,5 +109,5 @@ export async function secondFactorLockReached(userId: string): Promise<boolean> 
 }
 
 export async function clearSecondFactorFailures(userId: string) {
-  await prisma.loginAttempt.deleteMany({ where: { key: secondFactorKey(userId) } });
+  await db.orm.public.LoginAttempt.where({ key: secondFactorKey(userId) }).deleteAndCount();
 }

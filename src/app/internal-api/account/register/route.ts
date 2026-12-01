@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import prisma from "@/lib/db/prisma";
-import { AuthError, inputErrorCode, isPrismaCode } from "@/lib/auth/errors";
+import db from "@/lib/db/prisma";
+import { isUniqueViolation } from "@/lib/db/errors";
+import { operatorCount } from "@/lib/bootstrap/operators";
+import { AuthError, inputErrorCode } from "@/lib/auth/errors";
 import { hashPassword } from "@/lib/auth/password";
 import { isSameOriginRequest } from "@/lib/auth/request-origin";
 import { registrationEnabled } from "@/lib/auth/self-service";
@@ -35,32 +37,28 @@ export async function POST(req: NextRequest) {
     return problemResponse(req, inputErrorCode(body.error), { errors: fieldErrors(body.error) });
   }
 
-  if ((await prisma.user.count()) === 0) {
+  if ((await operatorCount()) === 0) {
     await releaseAttempts(reservation);
     return problemResponse(req, "SETUP_REQUIRED");
   }
 
   const { username, email, password } = body.data;
-  const existing = await prisma.user.findFirst({
-    where: { OR: [{ email }, { username }] },
-    select: { id: true },
-  });
+  const existing = await db.orm.public.User.where((user, { fns }) => fns.or(user.email.eq(email), user.username.eq(username)))
+    .select("id")
+    .first();
   if (existing) return problemResponse(req, "USER_EXISTS");
 
   try {
-    const user = await prisma.user.create({
-      data: {
-        username,
-        email,
-        password: await hashPassword(password),
-        passwordChangedAt: new Date(),
-        roleId: await templateRoleId("viewer"),
-      },
-      select: { id: true },
+    const user = await db.orm.public.User.select("id").create({
+      username,
+      email,
+      password: await hashPassword(password),
+      passwordChangedAt: new Date(),
+      roleId: await templateRoleId("viewer"),
     });
     await issueEnrollmentChallenge(user.id);
   } catch (error) {
-    if (isPrismaCode(error, "P2002")) return problemResponse(req, "USER_EXISTS");
+    if (isUniqueViolation(error)) return problemResponse(req, "USER_EXISTS");
     throw error;
   }
   return NextResponse.json({ redirect: "/account/login" });
