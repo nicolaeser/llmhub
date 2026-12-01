@@ -7,6 +7,8 @@ import { loadGroup } from "@/lib/gateway/routing/runtime";
 import { parseRequest } from "@/lib/gateway/protocols/parse-request";
 import { chunkSettings } from "@/lib/rag/chunking";
 import { kickIngest } from "@/lib/rag/ingest";
+import { assertKnowledgeEnabled } from "@/lib/rag/access";
+import { assertApiStorageRoom, pendingAttachBytes } from "@/lib/rag/limits";
 import { rankingOptions } from "@/lib/rag/rank";
 import { storeOwner } from "@/lib/rag/scope";
 import {
@@ -84,6 +86,7 @@ export async function createStoreFor(
   principal: Principal,
   body: z.infer<typeof createVectorStoreSchema>,
 ): Promise<JsonMap> {
+  await assertKnowledgeEnabled(principal.orgId || null);
   const defaults = await vectorDefaults();
   const embeddingModel = body.embedding_model || defaults.embedding_model;
   if (!embeddingModel) {
@@ -128,6 +131,7 @@ export async function createStoreFor(
 }
 
 export async function attachFor(principal: Principal, store: VectorStoreRow, files: FileAttachRequest[], batchId: string) {
+  await assertApiStorageRoom(store, await pendingAttachBytes(store.id, files.map((file) => file.fileId)));
   const rows = await attachFiles({
     store,
     fileOwner: ownerId(principal),

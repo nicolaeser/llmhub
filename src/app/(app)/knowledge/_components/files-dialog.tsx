@@ -1,35 +1,17 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
-import {
-  Alert,
-  Button,
-  Card,
-  Chip,
-  Modal,
-  Separator,
-  Spinner,
-  Table,
-  toast,
-  type useOverlayState,
-} from "@heroui/react";
-import { RefreshCw, Trash2, Upload } from "lucide-react";
+import { useRef, useState } from "react";
+import { Button, Card, Chip, Modal, Separator, Spinner, type useOverlayState } from "@heroui/react";
+import { FileUp, Upload } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
-import { useClock } from "@/lib/hooks/use-clock";
-import ConfirmDialog from "@/components/console/confirm-dialog";
-import RowCard, { RowCards, TABLE_FROM_LG } from "@/components/console/row-cards";
-import { columnSort, descriptorOf, sortByColumn, type ColumnSort } from "@/components/console/table-sort";
-import { listKnowledgeFilesAction, removeKnowledgeFileAction } from "../_action";
-import { isActionFail } from "@/lib/http/action-result";
+import IconTile from "@/components/console/icon-tile";
 import { formatBytes } from "@/lib/utils/bytes";
-import type { UploadItem, UploadStatus, VectorFileStatus, VectorFileView, VectorStoreView } from "@/types/rag";
-import { SectionLoading } from "@/components/console/page-status";
-import { useErrorToast } from "@/components/console/use-error-toast";
-
-const POLL_MS = 3000;
+import type { KnowledgeDocumentView, KnowledgeFolderView } from "@/types/knowledge";
+import type { UploadItem, UploadStatus, VectorStoreView } from "@/types/rag";
+import FolderPicker from "./folder-picker";
 
 const ACCEPT = [
-  ".pdf", ".docx", ".pptx", ".xlsx", ".txt", ".md", ".markdown", ".mdx", ".rst", ".adoc", ".tex", ".log",
+  ".epub", ".pdf", ".docx", ".pptx", ".xlsx", ".txt", ".md", ".markdown", ".mdx", ".rst", ".adoc", ".tex", ".log",
   ".csv", ".tsv", ".json", ".jsonl", ".ndjson", ".yaml", ".yml", ".toml", ".ini", ".xml", ".rtf",
   ".html", ".htm", ".xhtml", ".c", ".h", ".cc", ".cpp", ".hpp", ".cs", ".go", ".java", ".kt", ".kts",
   ".scala", ".swift", ".rs", ".rb", ".php", ".py", ".r", ".lua", ".pl", ".sh", ".bash", ".ps1", ".sql",
@@ -38,33 +20,13 @@ const ACCEPT = [
   ".png", ".jpg", ".jpeg", ".webp", ".gif", ".tif", ".tiff", ".bmp", ".avif",
 ].join(",");
 
-const FILE_COLOR = {
-  in_progress: "warning",
-  completed: "success",
-  failed: "danger",
-  cancelled: "default",
-} as const satisfies Record<VectorFileStatus, "warning" | "success" | "danger" | "default">;
+const SHOWN_TYPES = ["epub", "pdf", "docx", "txt", "html", "md"] as const;
 
 const UPLOAD_COLOR = {
   pending: "accent",
   done: "success",
   failed: "danger",
 } as const satisfies Record<UploadStatus, "accent" | "success" | "danger">;
-
-function epoch(value: string | null | undefined): number | null {
-  if (!value) return null;
-  const ms = Date.parse(value);
-  return Number.isNaN(ms) ? null : ms;
-}
-
-function fileSortValue(file: VectorFileView, column: string) {
-  if (column === "name") return file.filename;
-  if (column === "status") return file.status;
-  if (column === "chunks") return file.chunkCount;
-  if (column === "size") return file.usageBytes;
-  if (column === "created") return epoch(file.createdAt);
-  return null;
-}
 
 function problemCode(body: unknown): string {
   const code = body && typeof body === "object" ? (body as { code?: unknown }).code : undefined;
@@ -74,96 +36,43 @@ function problemCode(body: unknown): string {
 export default function FilesDialog({
   state,
   store,
-  canManage,
+  folders,
+  folderId,
   maxUploadBytes,
-  onStore,
+  onUploaded,
 }: {
   state: ReturnType<typeof useOverlayState>;
   store: VectorStoreView;
-  canManage: boolean;
+  folders: KnowledgeFolderView[];
+  folderId: string | null;
   maxUploadBytes: number;
-  onStore: (store: VectorStoreView) => void;
+  onUploaded: (result: { store: VectorStoreView; document: KnowledgeDocumentView }) => void;
 }) {
   const t = useTranslations("Knowledge");
   const tCommon = useTranslations("Common");
-  const showError = useErrorToast();
   const format = useFormatter();
-  const now = useClock(30_000);
-  const [files, setFiles] = useState<VectorFileView[]>([]);
-  const [sort, setSort] = useState<ColumnSort | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadFailed, setLoadFailed] = useState(false);
+  const [target, setTarget] = useState<string | null>(folderId);
   const [uploads, setUploads] = useState<UploadItem[]>([]);
-  const [removing, setRemoving] = useState<string | null>(null);
-  const [refreshing, startRefresh] = useTransition();
-  const [, startRemove] = useTransition();
   const picker = useRef<HTMLInputElement>(null);
   const sequence = useRef(0);
-  const storeId = store.id;
-  const open = state.isOpen;
-  const processing = files.some((file) => file.status === "in_progress");
   const limit = formatBytes(format, maxUploadBytes);
-  const shown = sortByColumn(files, sort, fileSortValue);
-
-  useEffect(() => {
-    let active = true;
-    listKnowledgeFilesAction(storeId).then((res) => {
-      if (!active) return;
-      setLoading(false);
-      if (isActionFail(res)) {
-        setLoadFailed(true);
-        return;
-      }
-      setFiles(res.files);
-      if (res.store) onStore(res.store);
-    });
-    return () => {
-      active = false;
-    };
-  }, [storeId, onStore]);
-
-  useEffect(() => {
-    if (!open || !processing) return;
-    let active = true;
-    const timer = setInterval(() => {
-      listKnowledgeFilesAction(storeId).then((res) => {
-        if (!active || isActionFail(res)) return;
-        setFiles(res.files);
-        if (res.store) onStore(res.store);
-      });
-    }, POLL_MS);
-    return () => {
-      active = false;
-      clearInterval(timer);
-    };
-  }, [open, processing, storeId, onStore]);
-
-  function refresh() {
-    startRefresh(async () => {
-      const res = await listKnowledgeFilesAction(storeId);
-      if (isActionFail(res)) {
-        showError(res.error);
-        return;
-      }
-      setLoadFailed(false);
-      setFiles(res.files);
-      if (res.store) onStore(res.store);
-    });
-  }
+  const uploading = uploads.some((item) => item.status === "pending");
+  const needsOcr = !store.ocrModel;
 
   function mark(key: string, status: UploadStatus, error: string) {
     setUploads((current) => current.map((item) => (item.key === key ? { ...item, status, error } : item)));
   }
 
-  async function uploadOne(key: string, file: File) {
+  async function uploadOne(key: string, file: File, folder: string | null) {
     if (file.size > maxUploadBytes) {
       mark(key, "failed", "TOO_LARGE");
       return;
     }
     const body = new FormData();
     body.append("file", file);
+    if (folder) body.append("folderId", folder);
     try {
-      const res = await fetch(`/internal-api/knowledge/${encodeURIComponent(storeId)}/files`, {
+      const res = await fetch(`/internal-api/knowledge/${encodeURIComponent(store.id)}/files`, {
         method: "POST",
         body,
       });
@@ -172,9 +81,7 @@ export default function FilesDialog({
         mark(key, "failed", problemCode(json));
         return;
       }
-      const result = json as { store: VectorStoreView; files: VectorFileView[] };
-      setFiles(result.files);
-      onStore(result.store);
+      onUploaded(json as { store: VectorStoreView; document: KnowledgeDocumentView });
       mark(key, "done", "");
     } catch {
       mark(key, "failed", "NETWORK");
@@ -184,126 +91,84 @@ export default function FilesDialog({
   function addFiles(list: FileList | null) {
     const picked = Array.from(list ?? []);
     if (!picked.length) return;
+    const folder = target;
     const items: UploadItem[] = picked.map((file) => {
       sequence.current += 1;
       return { key: `upload-${sequence.current}`, name: file.name, status: "pending", error: "" };
     });
     setUploads((current) => [...items, ...current]);
     void (async () => {
-      for (const [index, file] of picked.entries()) await uploadOne(items[index].key, file);
+      for (const [index, file] of picked.entries()) await uploadOne(items[index].key, file, folder);
     })();
-  }
-
-  function remove(file: VectorFileView) {
-    setRemoving(file.fileId);
-    startRemove(async () => {
-      const res = await removeKnowledgeFileAction(storeId, file.fileId);
-      setRemoving(null);
-      if (isActionFail(res)) {
-        showError(res.error);
-        return;
-      }
-      setFiles((current) => current.filter((row) => row.fileId !== res.fileId));
-      onStore(res.store);
-      toast(t("toasts.fileRemoved"), { variant: "success" });
-    });
-  }
-
-  function fileStatus(file: VectorFileView) {
-    return (
-      <Chip size="sm" variant="soft" color={FILE_COLOR[file.status]}>
-        {t("files.status", { status: file.status })}
-      </Chip>
-    );
-  }
-
-  function fileError(file: VectorFileView) {
-    if (!file.error) return null;
-    return (
-      <div className="space-y-0.5">
-        <p className="text-xs text-danger">{t("files.error", { code: file.error.code })}</p>
-        <p className="break-words text-xs text-muted">{file.error.message}</p>
-      </div>
-    );
-  }
-
-  function removeButton(file: VectorFileView) {
-    return (
-      <ConfirmDialog
-        title={t("files.removeConfirm", { name: file.filename })}
-        description={t("files.removeHint")}
-        confirmLabel={t("files.remove")}
-        cancelLabel={tCommon("cancel")}
-        pending={removing === file.fileId}
-        onConfirm={() => remove(file)}
-      >
-        <Button
-          isIconOnly
-          size="sm"
-          variant="danger-soft"
-          aria-label={t("files.remove")}
-          isPending={removing === file.fileId}
-        >
-          <Trash2 size={14} aria-hidden />
-        </Button>
-      </ConfirmDialog>
-    );
   }
 
   return (
     <Modal.Backdrop variant="blur" isOpen={state.isOpen} onOpenChange={state.setOpen}>
       <Modal.Container>
-        <Modal.Dialog className="max-w-3xl">
+        <Modal.Dialog className="max-w-2xl">
           {({ close }) => (
             <>
-              <Modal.Header>
-                <Modal.Heading>{t("files.title", { name: store.name })}</Modal.Heading>
-                <p className="text-sm text-muted">
-                  {t("files.summary", {
-                    total: store.fileCounts.total,
-                    size: formatBytes(format, store.usageBytes),
-                  })}
-                </p>
+              <Modal.Header className="flex-row items-start gap-3">
+                <IconTile icon={FileUp} />
+                <div className="min-w-0 flex-1">
+                  <Modal.Heading>{t("upload.title")}</Modal.Heading>
+                  <p className="text-sm text-muted">{t("upload.subtitle", { name: store.name })}</p>
+                </div>
               </Modal.Header>
               <Modal.Body className="max-h-[70vh] space-y-4 overflow-y-auto">
-                {canManage ? (
-                  <Card
-                    variant="secondary"
-                    onDragOver={(event) => event.preventDefault()}
-                    onDrop={(event) => {
-                      event.preventDefault();
-                      addFiles(event.dataTransfer.files);
-                    }}
-                  >
-                    <Card.Header>
-                      <Card.Title>{t("upload.title")}</Card.Title>
-                      <Card.Description>{t("upload.hint", { limit })}</Card.Description>
-                    </Card.Header>
-                    <Card.Footer>
-                      <input
-                        ref={picker}
-                        type="file"
-                        multiple
-                        accept={ACCEPT}
-                        tabIndex={-1}
-                        aria-hidden
-                        className="sr-only"
-                        onChange={(event) => {
-                          const picked = event.currentTarget.files;
-                          addFiles(picked);
-                          event.currentTarget.value = "";
-                        }}
-                      />
-                      <Button variant="secondary" onPress={() => picker.current?.click()}>
-                        <Upload size={16} aria-hidden />
-                        {t("upload.choose")}
-                      </Button>
-                    </Card.Footer>
-                  </Card>
-                ) : null}
+                <FolderPicker
+                  label={t("folders.parent")}
+                  rootLabel={store.name}
+                  folders={folders}
+                  value={target}
+                  onChange={setTarget}
+                  isDisabled={uploading}
+                />
+                <Card
+                  variant="secondary"
+                  onDragOver={(event) => event.preventDefault()}
+                  onDrop={(event) => {
+                    event.preventDefault();
+                    addFiles(event.dataTransfer.files);
+                  }}
+                >
+                  <Card.Header className="items-center text-center">
+                    <Card.Title>{t("upload.drop")}</Card.Title>
+                    <Card.Description>{t("upload.hint", { limit })}</Card.Description>
+                  </Card.Header>
+                  <Card.Content className="flex flex-wrap justify-center gap-1">
+                    {SHOWN_TYPES.map((type) => (
+                      <Chip key={type} size="sm" variant="soft">
+                        {type}
+                      </Chip>
+                    ))}
+                  </Card.Content>
+                  <Card.Footer className="justify-center">
+                    <input
+                      ref={picker}
+                      type="file"
+                      multiple
+                      accept={ACCEPT}
+                      tabIndex={-1}
+                      aria-hidden
+                      className="sr-only"
+                      onChange={(event) => {
+                        const picked = event.currentTarget.files;
+                        addFiles(picked);
+                        event.currentTarget.value = "";
+                      }}
+                    />
+                    <Button variant="secondary" onPress={() => picker.current?.click()}>
+                      <Upload size={16} aria-hidden />
+                      {t("upload.choose")}
+                    </Button>
+                  </Card.Footer>
+                </Card>
+                {needsOcr ? <p className="text-xs text-muted">{t("upload.ocrNotice")}</p> : null}
 
                 {uploads.length ? (
                   <section aria-label={t("upload.queue")} className="space-y-2">
+                    <Separator />
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="text-sm font-medium text-foreground">{t("upload.queue")}</p>
                       <Button
@@ -331,127 +196,10 @@ export default function FilesDialog({
                         </li>
                       ))}
                     </ul>
-                    <Separator />
                   </section>
                 ) : null}
-
-                {processing ? (
-                  <p className="flex items-center gap-2 text-sm text-muted" aria-live="polite">
-                    <Spinner size="sm" color="current" />
-                    {t("files.processing")}
-                  </p>
-                ) : null}
-
-                {loading ? (
-                  <SectionLoading rows={4} />
-                ) : loadFailed ? (
-                  <Alert status="danger">
-                    <Alert.Content>
-                      <Alert.Description>{t("files.loadFailed")}</Alert.Description>
-                    </Alert.Content>
-                  </Alert>
-                ) : files.length === 0 ? (
-                  <p className="py-6 text-center text-sm text-muted">{t("files.empty")}</p>
-                ) : (
-                  <>
-                    <RowCards label={t("files.title", { name: store.name })}>
-                      {shown.map((file) => (
-                        <RowCard
-                          key={file.fileId}
-                          variant="secondary"
-                          title={<span className="break-all">{file.filename}</span>}
-                          aside={canManage ? removeButton(file) : undefined}
-                          chips={fileStatus(file)}
-                          details={[
-                            ...(file.error
-                              ? [{ label: t("files.columns.status"), value: fileError(file), wide: true }]
-                              : []),
-                            { label: t("files.columns.chunks"), value: format.number(file.chunkCount, "integer") },
-                            { label: t("files.columns.size"), value: formatBytes(format, file.usageBytes) },
-                            {
-                              label: t("files.columns.created"),
-                              value: format.relativeTime(new Date(file.createdAt), now),
-                            },
-                          ]}
-                        />
-                      ))}
-                    </RowCards>
-                    <Table aria-label={t("files.title", { name: store.name })} className={TABLE_FROM_LG}>
-                      <Table.ScrollContainer>
-                        <Table.Content
-                          aria-label={t("files.title", { name: store.name })}
-                          className="min-w-[40rem]"
-                          sortDescriptor={sort ? descriptorOf(sort) : undefined}
-                          onSortChange={(descriptor) => setSort(columnSort(descriptor, sort))}
-                        >
-                          <Table.Header>
-                            <Table.Column isRowHeader allowsSorting id="name">
-                              {({ sortDirection }) => (
-                                <Table.SortableColumnHeader sortDirection={sortDirection}>
-                                  {t("files.columns.name")}
-                                </Table.SortableColumnHeader>
-                              )}
-                            </Table.Column>
-                            <Table.Column allowsSorting id="status">
-                              {({ sortDirection }) => (
-                                <Table.SortableColumnHeader sortDirection={sortDirection}>
-                                  {t("files.columns.status")}
-                                </Table.SortableColumnHeader>
-                              )}
-                            </Table.Column>
-                            <Table.Column allowsSorting id="chunks">
-                              {({ sortDirection }) => (
-                                <Table.SortableColumnHeader sortDirection={sortDirection}>
-                                  {t("files.columns.chunks")}
-                                </Table.SortableColumnHeader>
-                              )}
-                            </Table.Column>
-                            <Table.Column allowsSorting id="size">
-                              {({ sortDirection }) => (
-                                <Table.SortableColumnHeader sortDirection={sortDirection}>
-                                  {t("files.columns.size")}
-                                </Table.SortableColumnHeader>
-                              )}
-                            </Table.Column>
-                            <Table.Column allowsSorting id="created">
-                              {({ sortDirection }) => (
-                                <Table.SortableColumnHeader sortDirection={sortDirection}>
-                                  {t("files.columns.created")}
-                                </Table.SortableColumnHeader>
-                              )}
-                            </Table.Column>
-                            <Table.Column>{tCommon("actions")}</Table.Column>
-                          </Table.Header>
-                          <Table.Body>
-                            {shown.map((file) => (
-                              <Table.Row key={file.fileId} id={file.fileId}>
-                                <Table.Cell>
-                                  <div className="break-all font-medium">{file.filename}</div>
-                                  {fileError(file)}
-                                </Table.Cell>
-                                <Table.Cell>{fileStatus(file)}</Table.Cell>
-                                <Table.Cell>{format.number(file.chunkCount, "integer")}</Table.Cell>
-                                <Table.Cell>{formatBytes(format, file.usageBytes)}</Table.Cell>
-                                <Table.Cell>{format.relativeTime(new Date(file.createdAt), now)}</Table.Cell>
-                                <Table.Cell>{canManage ? removeButton(file) : null}</Table.Cell>
-                              </Table.Row>
-                            ))}
-                          </Table.Body>
-                        </Table.Content>
-                      </Table.ScrollContainer>
-                    </Table>
-                  </>
-                )}
               </Modal.Body>
               <Modal.Footer>
-                <Button variant="secondary" isPending={refreshing} onPress={refresh}>
-                  {({ isPending }) => (
-                    <>
-                      {isPending ? <Spinner color="current" size="sm" /> : <RefreshCw size={16} aria-hidden />}
-                      {t("files.refresh")}
-                    </>
-                  )}
-                </Button>
                 <Button variant="tertiary" onPress={close}>
                   {tCommon("close")}
                 </Button>

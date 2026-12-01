@@ -10,8 +10,8 @@ import { Link } from "@/i18n/routing";
 import { useActionData } from "@/lib/hooks/use-action-data";
 import { setSearchParams } from "@/lib/hooks/use-search-param";
 import { isActionFail } from "@/lib/http/action-result";
-import type { PlaygroundMessage, PlaygroundSession } from "@/types/playground";
-import { loadAliasesAction, loadReplayAction } from "../_action";
+import type { PlaygroundMessage, PlaygroundSession, PlaygroundSource } from "@/types/playground";
+import { loadAliasesAction, loadPlaygroundKnowledgeAction, loadReplayAction } from "../_action";
 import {
   STORAGE_KEY,
   makeSession,
@@ -21,7 +21,9 @@ import {
   parseTools,
   readAssistantStream,
   replaySession,
+  requestMessages,
   titleFrom,
+  withKnowledgeTool,
 } from "./chat-session";
 import SessionSidebar, { SessionPicker } from "./session-nav";
 import ChatSettings from "./chat-settings";
@@ -49,6 +51,8 @@ export default function PlaygroundTab() {
   const [toolsJson, setToolsJson] = useState("");
   const [images, setImages] = useState<string[]>([]);
   const [replay, setReplay] = useState<ReplayNotice | null>(null);
+  const [useKnowledge, setUseKnowledge] = useState(false);
+  const [knowledgeIds, setKnowledgeIds] = useState<string[]>([]);
   const [ready, setReady] = useState(false);
   const [pending, start] = useTransition();
   const bottom = useRef<HTMLDivElement>(null);
@@ -108,6 +112,9 @@ export default function PlaygroundTab() {
   }
 
   const page = useActionData(loadAliasesAction, hydrate);
+  const knowledge = useActionData(loadPlaygroundKnowledgeAction);
+  const knowledgeBases = knowledge.data?.knowledgeBases ?? [];
+  const activeKnowledge = useKnowledge ? knowledgeIds.filter((id) => knowledgeBases.some((base) => base.id === id)) : [];
   const models = page.data?.models ?? [];
   const providerCount = page.data?.providers ?? 0;
 
@@ -166,11 +173,16 @@ export default function PlaygroundTab() {
   function send() {
     const text = input.trim();
     if ((!text && images.length === 0) || !model || !current || pending) return;
-    const tools = parseTools(toolsJson);
-    if (tools === "error") {
+    const parsedTools = parseTools(toolsJson);
+    if (parsedTools === "error") {
       toast.danger(t("toolsError"));
       return;
     }
+    if (useKnowledge && !activeKnowledge.length) {
+      toast.danger(t("knowledge.pickFirst"));
+      return;
+    }
+    const tools = withKnowledgeTool(parsedTools, activeKnowledge);
     const content: PlaygroundMessage["content"] =
       images.length === 0
         ? text
@@ -191,6 +203,8 @@ export default function PlaygroundTab() {
     setInput("");
     setImages([]);
     start(async () => {
+      let sources: PlaygroundSource[] = [];
+      const answer = (text: string): PlaygroundMessage => ({ role: "assistant", content: text, ...(sources.length ? { sources } : {}) });
       try {
         const res = await fetch("/internal-api/playground/chat", {
           method: "POST",
@@ -198,8 +212,8 @@ export default function PlaygroundTab() {
           body: JSON.stringify({
             model,
             messages: current.system.trim()
-              ? [{ role: "system", content: current.system }, ...next]
-              : next,
+              ? [{ role: "system", content: current.system }, ...requestMessages(next)]
+              : requestMessages(next),
             stream: true,
             ...(tools ? { tools } : {}),
           }),
@@ -208,23 +222,20 @@ export default function PlaygroundTab() {
           const problem = (await res.json().catch(() => ({}))) as { detail?: string };
           throw new Error(problem.detail || t("error"));
         }
-        const assistant = await readAssistantStream(res, (textSoFar) => {
-          patchSession(sessionId, {
-            title,
-            messages: [...next, { role: "assistant", content: textSoFar }],
-          });
-          bottom.current?.scrollIntoView({ behavior: "smooth" });
-        });
-        patchSession(sessionId, {
-          title,
-          messages: [
-            ...next,
-            {
-              role: "assistant",
-              content: assistant || t("emptyResponse"),
-            },
-          ],
-        });
+        let latest = "";
+        const assistant = await readAssistantStream(
+          res,
+          (textSoFar) => {
+            latest = textSoFar;
+            patchSession(sessionId, { title, messages: [...next, answer(textSoFar)] });
+            bottom.current?.scrollIntoView({ behavior: "smooth" });
+          },
+          (found) => {
+            sources = found;
+            patchSession(sessionId, { title, messages: [...next, answer(latest)] });
+          },
+        );
+        patchSession(sessionId, { title, messages: [...next, answer(assistant || t("emptyResponse"))] });
       } catch (err) {
         toast.danger(err instanceof Error ? err.message : t("error"));
         patchSession(sessionId, { title, messages: next });
@@ -302,6 +313,13 @@ export default function PlaygroundTab() {
               if (current) patchSession(current.id, { system: next });
             }}
             onToolsChange={setToolsJson}
+            knowledge={{
+              bases: knowledgeBases,
+              enabled: useKnowledge,
+              selected: knowledgeIds,
+              onEnabledChange: setUseKnowledge,
+              onSelectedChange: setKnowledgeIds,
+            }}
             onClear={() => current && patchSession(current.id, { messages: [], title: "" })}
           />
           {replay && replay.sessionId === current?.id ? (

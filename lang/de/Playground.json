@@ -35,5 +35,16 @@
   "replayLoaded": "Anfrage {id} geladen, ursprünglich an {model} gesendet. Prüfe Prompt und Modell und sende dann.",
   "replayDropped": "Tool-Aufrufe, Tool-Ergebnisse und Anhänge, die die Spielwiese nicht senden kann, wurden weggelassen.",
   "replayTruncated": "Lange Werte wurden beim Protokollieren gekürzt, daher kann die Wiederholung abweichen.",
-  "replayMasked": "Personenbezogene Daten wurden im gespeicherten Prompt maskiert. Die Platzhalter werden unverändert gesendet."
+  "replayMasked": "Personenbezogene Daten wurden im gespeicherten Prompt maskiert. Die Platzhalter werden unverändert gesendet.",
+  "knowledge": {
+    "title": "Wissensdatenbank",
+    "active": "{count, plural, one {# gewählt} other {# gewählt}}",
+    "toggle": "Wissensdatenbank nutzen",
+    "toggleHint": "Das Modell durchsucht die gewählten Wissensdatenbanken mit file_search, und die Antwort nennt ihre Quellen.",
+    "bases": "Wissensdatenbanken",
+    "basesPlaceholder": "Wissensdatenbanken suchen",
+    "basesEmpty": "Keine passende Wissensdatenbank",
+    "pickFirst": "Wähle mindestens eine Wissensdatenbank oder schalte die Wissensdatenbank aus.",
+    "sources": "{count, plural, one {# Quelle} other {# Quellen}}"
+  }
 }

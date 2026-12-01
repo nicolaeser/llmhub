@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { normalizeBaseUrl } from "@/lib/mcp/base-url";
+import { attributeFilterSchema } from "@/schemas/rag";
 
 export const BUILDER_MODEL_KEY = "mcp_builder_model";
 export const MCP_SCOPES = ["org", "team", "project", "member", "key"] as const;
@@ -230,6 +231,54 @@ export const mediaServerSchema = z
   })
   .strict()
   .refine((input) => Boolean(input.imageModel || input.speechModel || input.videoModel || input.transcriptionModel));
+
+export const MAX_KNOWLEDGE_SERVER_STORES = 50;
+export const MAX_KNOWLEDGE_RESULTS = 20;
+export const DEFAULT_KNOWLEDGE_RESULTS = 8;
+export const MAX_KNOWLEDGE_QUERIES = 5;
+export const MAX_KNOWLEDGE_READ_CHUNKS = 50;
+export const MAX_KNOWLEDGE_LIST_DOCUMENTS = 100;
+
+export const knowledgeServerSchema = z
+  .object({
+    name: z.string().trim().min(1).max(48),
+    description: z.string().trim().max(500).default(""),
+    allStores: z.boolean(),
+    storeIds: z.array(z.string().trim().min(1).max(64)).max(MAX_KNOWLEDGE_SERVER_STORES).default([]),
+    maxResults: z.number().int().min(1).max(MAX_KNOWLEDGE_RESULTS).default(DEFAULT_KNOWLEDGE_RESULTS),
+    allowRead: z.boolean().default(true),
+    enabled: z.boolean().default(true),
+    defaultAccess: z.enum(MCP_ACCESS_LEVELS).default("none"),
+  })
+  .strict()
+  .refine((input) => input.allStores || input.storeIds.length > 0, { path: ["storeIds"] });
+
+const knowledgeQuery = z.string().trim().min(1).max(4096);
+const knowledgeBaseIds = z.array(z.string().trim().min(1).max(64)).max(MAX_KNOWLEDGE_SERVER_STORES);
+const chunkOffset = z.number().int().min(0).max(1_000_000);
+
+export const searchKnowledgeArgsSchema = z
+  .looseObject({
+    query: knowledgeQuery.optional(),
+    queries: z.array(knowledgeQuery).min(1).max(MAX_KNOWLEDGE_QUERIES).optional(),
+    knowledge_base_ids: knowledgeBaseIds.optional(),
+    max_results: z.number().int().min(1).max(MAX_KNOWLEDGE_RESULTS).optional(),
+    filters: attributeFilterSchema.nullish(),
+  })
+  .refine((args) => Boolean(args.query || args.queries?.length), { message: "pass query or queries", path: ["query"] });
+
+export const readDocumentArgsSchema = z.looseObject({
+  knowledge_base_id: z.string().trim().min(1).max(64),
+  document_id: z.string().trim().min(1).max(128),
+  offset: chunkOffset.optional(),
+  limit: z.number().int().min(1).max(MAX_KNOWLEDGE_READ_CHUNKS).optional(),
+});
+
+export const listDocumentsArgsSchema = z.looseObject({
+  knowledge_base_id: z.string().trim().min(1).max(64),
+  offset: chunkOffset.optional(),
+  limit: z.number().int().min(1).max(MAX_KNOWLEDGE_LIST_DOCUMENTS).optional(),
+});
 
 export const hostedServerSchema = z
   .object({

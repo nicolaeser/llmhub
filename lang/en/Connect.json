@@ -2,8 +2,8 @@
   "intro": "Every tool needs the same three things: the hub address, an API key, and a model name. Pick your tool and follow the steps. The values are already filled in.",
   "mode": {
     "label": "What do you want to connect?",
-    "option": "{mode, select, mcp {MCP tools} other {Models}}",
-    "hint": "{mode, select, mcp {Give your tools the hub's MCP servers through one address.} other {Use the hub's models in your tools: address, key, and model name.}}"
+    "option": "{mode, select, knowledge {Knowledge bases} mcp {MCP tools} other {Models}}",
+    "hint": "{mode, select, knowledge {Let agents search your knowledge bases through MCP or OpenAI file_search.} mcp {Give your tools the hub's MCP servers through one address.} other {Use the hub's models in your tools: address, key, and model name.}}"
   },
   "mcp": {
     "intro": "The hub bundles every MCP server your key may use behind one MCP address. Your tool signs in with your hub API key, the hub runs each tool call with that key's access, and the servers' own credentials never leave the hub.",
@@ -442,6 +442,83 @@
         "title": "Still stuck?",
         "body": "{withLogs, select, yes {Every error answer carries an x-request-id header. Open <logs>Logs</logs> to see the request with its exact error.} other {Every error answer carries an x-request-id header. Send it to your admin; it points to the exact request.}}"
       }
+    }
+  },
+  "knowledge": {
+    "intro": "Agents reach knowledge bases in two standard ways: as MCP tools from a knowledge server assigned to their key, or through OpenAI's file_search tool and the /v1/vector_stores API with the knowledge base id. Both check every call against the key's company.",
+    "prepare": {
+      "title": "Prepare access",
+      "description": "Create a knowledge base under <knowledge>Knowledge</knowledge>, then choose how agents reach it.",
+      "path": "{path, select, mcp {MCP tools} other {OpenAI file_search}}",
+      "pathBody": "{path, select, mcp {{manage, select, yes {Under <mcp>MCP</mcp>, add knowledge tools, pick knowledge bases, and assign the server to a company, team, project, person, or key.} other {An administrator adds a knowledge server under MCP and assigns it to your company, team, project, or key.}} Works in Claude Code, Codex, Cursor, and any MCP client.} other {Pass the knowledge base id as <code>vector_store_ids</code>. The key reads company knowledge bases of its company and the ones of its own project or person.}}",
+      "stores": "Knowledge bases for the examples",
+      "storesHint": "The examples below use these ids.",
+      "storesPlaceholder": "Search knowledge bases",
+      "storesEmpty": "No matching knowledge base",
+      "storeId": "Knowledge base id",
+      "none": "Pick a knowledge base, or open it under <knowledge>Knowledge</knowledge> and copy its id (starts with <code>vs_</code>)."
+    },
+    "pick": "Pick the agent or SDK you use.",
+    "replaceStore": "Replace {placeholder} with your knowledge base id.",
+    "result": "{servers, plural, =0 {No knowledge server is assigned to this key.} one {One knowledge server is assigned to this key.} other {# knowledge servers are assigned to this key.}} {total, plural, =0 {} other {{readable} of {total} picked knowledge bases are readable with file_search.}}",
+    "resultFail": "The hub did not accept this key. Check the key and try again.",
+    "clients": {
+      "claudeCode": {
+        "name": "Claude Code",
+        "hint": "Anthropic's coding agent",
+        "about": "Claude Code gets the knowledge tools either from the hub automatically or as an MCP server.",
+        "steps": {
+          "gateway": "Already running Claude Code through the hub (see <models>Models</models>)? Then nothing else is needed: knowledge servers assigned to its key run on the hub inside every <code>/v1/messages</code> request.",
+          "mcp": "Using Claude Code with another provider? Add the hub as an MCP server instead:",
+          "ask": "Ask for something the knowledge base covers. Claude calls <code>search_knowledge</code> and cites the sources:"
+        }
+      },
+      "codex": {
+        "name": "Codex CLI",
+        "hint": "OpenAI's coding agent in the terminal",
+        "about": "Codex reads the MCP address from its config file and the key from an environment variable.",
+        "steps": {
+          "config": "Add the hub's MCP server at the end of <code>~/.codex/config.toml</code>:",
+          "key": "Save your API key as <code>LLMHUB_API_KEY</code>:",
+          "ask": "Ask for something the knowledge base covers:"
+        }
+      },
+      "openaiPython": {
+        "name": "OpenAI SDK (Python)",
+        "hint": "Responses with file_search, vector store search",
+        "about": "The official OpenAI SDK works unchanged; only the base URL and key point to the hub.",
+        "steps": {
+          "install": "Install the SDK:",
+          "responses": "Let the model search the knowledge base with the hosted <code>file_search</code> tool. With <code>include</code>, the response lists the passages it used:",
+          "search": "Or search directly, without a model, for your own retrieval:"
+        }
+      },
+      "openaiNode": {
+        "name": "OpenAI SDK (TypeScript)",
+        "hint": "Responses with file_search, vector store search",
+        "about": "The official OpenAI SDK works unchanged; only the base URL and key point to the hub.",
+        "steps": {
+          "install": "Install the SDK:",
+          "responses": "Let the model search the knowledge base with the hosted <code>file_search</code> tool. With <code>include</code>, the response lists the passages it used:",
+          "search": "Or search directly, without a model, for your own retrieval:"
+        }
+      },
+      "mcpClient": {
+        "name": "Other MCP client",
+        "hint": "Streamable HTTP with a bearer key",
+        "about": "Any MCP client that speaks Streamable HTTP or SSE connects with these values.",
+        "steps": {
+          "fields": "Enter these values in your client:",
+          "call": "Test a search from the terminal. Replace the tool name with one from <code>tools/list</code>:"
+        }
+      }
+    },
+    "notes": {
+      "either": "Use one of the two ways. With both, the knowledge tools are offered twice.",
+      "names": "Tool names carry the server name, for example <code>search_knowledge</code> of a server named product_docs. Several knowledge servers never collide.",
+      "readable": "<code>file_search</code> takes up to 10 ids per request; every one must be readable by the key, otherwise the request fails with 404.",
+      "chat": "Chat Completions has no file_search in OpenAI's API. The hub accepts the same tool object there as an extension: <code>{example}</code> in <code>tools</code>.",
+      "structured": "Clients on protocol 2025-06-18 or newer also get the results as <code>structuredContent</code>."
     }
   }
 }

@@ -23,11 +23,13 @@ import { clientTools, withToolNamespaces } from "@/lib/gateway/protocols/respons
 import { newId, ownerId } from "@/lib/gateway/core";
 import { cancelQuietly } from "@/lib/utils/streams";
 import {
+  FILE_SEARCH,
   fileSearchStores,
   runFileSearch,
   streamFileSearch,
   takeFileSearchTool,
   withFileSearch,
+  withFileSearchToolset,
   withoutFileSearchHistory,
 } from "@/lib/rag/file-search-tool";
 import { maxCostHeader } from "@/lib/gateway/billing/cost-cap";
@@ -78,8 +80,8 @@ async function respond(
     ? await previousConversation(request.previous_response_id, principal)
     : [];
   const callerTools = (request.tools ?? []).map((tool) => tool.name);
-  const toolset = searchTool ? null : await mcpToolsetFor(req, principal, callerTools);
-  const kept = new Set([...callerTools, ...(toolset?.tools.map((tool) => tool.name) ?? [])]);
+  const mcpTools = await mcpToolsetFor(req, principal, searchTool ? [...callerTools, FILE_SEARCH] : callerTools);
+  const kept = new Set([...callerTools, ...(mcpTools?.tools.map((tool) => tool.name) ?? [])]);
   const { body: convertedChat, conversation } = responsesToChat(
     request,
     withoutMcpHistory(searchTool ? history : withoutFileSearchHistory(history), kept),
@@ -104,11 +106,9 @@ async function respond(
         include: request.include ?? null,
       }
     : null;
-  const chatBody = search
-    ? withFileSearch(baseChat, clean.tool_choice, request.parallel_tool_calls)
-    : toolset
-      ? withMcpTools(baseChat, toolset)
-      : baseChat;
+  const toolset = search && mcpTools ? withFileSearchToolset(search, mcpTools) : mcpTools;
+  const withMcp = mcpTools ? withMcpTools(baseChat, mcpTools) : baseChat;
+  const chatBody = search ? withFileSearch(withMcp, clean.tool_choice, request.parallel_tool_calls) : withMcp;
   const mcp = toolset
     ? { principal, model, aliases, outputGuard: output, toolset, maxCost: maxCostHeader(req.headers), signal: req.signal }
     : null;
@@ -126,13 +126,13 @@ async function respond(
             kind: "response",
             owner,
             contentType: "application/json",
-            payload: storedPayload(responseSkeleton(request, "", createdAt), conversation, items),
+            payload: storedPayload(skeleton(""), conversation, items),
             meta: { model },
           });
           storedId = stored.id;
           id = responseId(stored.id);
         }
-        const encoder = new ResponsesStreamEncoder(responseSkeleton(request, id, createdAt), request.include ?? null);
+        const encoder = new ResponsesStreamEncoder(skeleton(id), request.include ?? null);
         return responsesSink(encoder, async (transcript) => {
           if (!storedId) return;
           await updateObjectPayload(
@@ -148,7 +148,7 @@ async function respond(
 
   if (mcp) {
     const run = await runMcpChat(mcp, chatBody);
-    const response = mcpResponse(run, responseSkeleton(request, "", createdAt));
+    const response = mcpResponse(run, skeleton(""));
     const include = request.include ?? null;
     if (!store) return NextResponse.json(restoreClientJson(principal.trace, visibleResponse({ ...response, id: responseId(newId()) }, include)));
     const stored = await putObject({

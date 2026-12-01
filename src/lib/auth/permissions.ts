@@ -11,6 +11,7 @@ const permissionDomains = [
   "tools",
   "integrations",
   "mcp",
+  "knowledge",
 ] as const satisfies readonly PermissionDomain[];
 const meta = (domain: PermissionDomain, level: PermissionLevel): PermissionMeta => ({
   domain,
@@ -47,6 +48,8 @@ export const permissionCatalog = {
   "mcp:read": meta("mcp", "view"),
   "mcp:install": meta("mcp", "work"),
   "mcp:manage": meta("mcp", "sensitive"),
+  "knowledge:read": meta("knowledge", "view"),
+  "knowledge:manage": meta("knowledge", "work"),
 } as const satisfies Record<Permission, PermissionMeta>;
 
 export const permissions = Object.keys(permissionCatalog) as Permission[];
@@ -81,6 +84,8 @@ export const PERMISSIONS = {
   MCP_READ: "mcp:read",
   MCP_INSTALL: "mcp:install",
   MCP_MANAGE: "mcp:manage",
+  KNOWLEDGE_READ: "knowledge:read",
+  KNOWLEDGE_MANAGE: "knowledge:manage",
 } as const satisfies Record<string, Permission>;
 
 export const roleTemplateKeys = ["admin", "operator", "finance", "viewer"] as const satisfies readonly RoleTemplateKey[];
@@ -113,6 +118,7 @@ export const roleTemplates: Readonly<Record<RoleTemplateKey, readonly Permission
     "settings:read",
     "integrations:read",
     "mcp:read",
+    "knowledge:read",
   ]),
   viewer: template([
     "keys:read",
@@ -125,6 +131,7 @@ export const roleTemplates: Readonly<Record<RoleTemplateKey, readonly Permission
     "playground:use",
     "integrations:read",
     "mcp:read",
+    "knowledge:read",
   ]),
 };
 
@@ -145,6 +152,8 @@ export const COMPANY_PERMISSIONS = [
   "integrations:credentials",
   "mcp:read",
   "mcp:install",
+  "knowledge:read",
+  "knowledge:manage",
 ] as const satisfies readonly Permission[];
 
 export function isRoleTemplateKey(value: unknown): value is RoleTemplateKey {

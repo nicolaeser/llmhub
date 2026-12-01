@@ -4,7 +4,7 @@ import { useLayoutEffect, useRef } from "react";
 import { Card } from "@heroui/react";
 import { useTranslations } from "next-intl";
 import type { LiveOutput, TranscriptEntry } from "@/types/logs";
-import { PiiCode, PiiParts } from "./pii-placeholder";
+import { PiiCode, PiiParts } from "../../_components/pii-placeholder";
 import { isNearBottom } from "./window-range";
 
 const STICK_SLACK_PX = 24;

@@ -101,7 +101,7 @@ test("boot seeds the role templates and settings defaults without creating users
   }
   assert.deepEqual(
     recordedPrisma.called("setting", "upsert").map((call) => (call.args as { where: { key: string } }).where.key),
-    ["role_templates_seeded", "enterprise", "retention_defaults_7d_5gb"],
+    ["role_templates_seeded", "enterprise", "retention_defaults_7d_5gb", "knowledge_permissions_adopted"],
   );
   assert.deepEqual(recordedPrisma.called("user"), []);
 });

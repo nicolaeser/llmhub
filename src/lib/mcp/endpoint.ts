@@ -34,7 +34,7 @@ export type McpEndpointTools = {
   info: { name: string; version: string };
   instructions?: string;
   list(signal: AbortSignal): Promise<JsonMap[]>;
-  call(name: string, args: JsonMap, signal: AbortSignal): Promise<JsonMap>;
+  call(name: string, args: JsonMap, signal: AbortSignal, protocolVersion?: string): Promise<JsonMap>;
 };
 
 export type McpReply = { status: number; body: JsonMap | JsonMap[] | null };
@@ -90,10 +90,10 @@ function argumentsOf(value: unknown): JsonMap {
   return asMap(value) ?? {};
 }
 
-async function callTool(tools: McpEndpointTools, params: JsonMap, signal: AbortSignal): Promise<JsonMap> {
+async function callTool(tools: McpEndpointTools, params: JsonMap, signal: AbortSignal, protocolVersion: string): Promise<JsonMap> {
   const name = typeof params.name === "string" ? params.name : "";
   if (!name) throw new McpEndpointError(INVALID_PARAMS, "Missing tool name");
-  return tools.call(name, argumentsOf(params.arguments), signal);
+  return tools.call(name, argumentsOf(params.arguments), signal, protocolVersion);
 }
 
 function unsupportedVersion(id: unknown, requested: string): McpReply {
@@ -117,7 +117,7 @@ function initializeResult(tools: McpEndpointTools, params: JsonMap): JsonMap {
   };
 }
 
-export async function answerLegacy(raw: unknown, tools: McpEndpointTools, signal: AbortSignal): Promise<JsonMap | null> {
+export async function answerLegacy(raw: unknown, tools: McpEndpointTools, signal: AbortSignal, protocolVersion = ""): Promise<JsonMap | null> {
   const message = asMap(raw) as Message | null;
   if (!message || (message as JsonMap).jsonrpc !== "2.0") return rpcFailure(null, INVALID_REQUEST, "Invalid Request");
   if (message.method === undefined) {
@@ -132,20 +132,20 @@ export async function answerLegacy(raw: unknown, tools: McpEndpointTools, signal
     if (message.method === "initialize") return rpcSuccess(id, initializeResult(tools, params));
     if (message.method === "ping") return rpcSuccess(id, {});
     if (message.method === "tools/list") return rpcSuccess(id, { tools: await tools.list(signal) });
-    if (message.method === "tools/call") return rpcSuccess(id, await callTool(tools, params, signal));
+    if (message.method === "tools/call") return rpcSuccess(id, await callTool(tools, params, signal, protocolVersion));
     return rpcFailure(id, METHOD_NOT_FOUND, `Method not found: ${message.method}`);
   } catch (err) {
     return failureOf(id, err);
   }
 }
 
-export async function answerLegacyBatch(raw: unknown, tools: McpEndpointTools, signal: AbortSignal): Promise<JsonMap[]> {
+export async function answerLegacyBatch(raw: unknown, tools: McpEndpointTools, signal: AbortSignal, protocolVersion = ""): Promise<JsonMap[]> {
   if (!Array.isArray(raw)) {
-    const reply = await answerLegacy(raw, tools, signal);
+    const reply = await answerLegacy(raw, tools, signal, protocolVersion);
     return reply ? [reply] : [];
   }
   if (!raw.length || raw.length > MCP_ENDPOINT_MAX_BATCH) return [rpcFailure(null, INVALID_REQUEST, "Invalid batch")];
-  const replies = await Promise.all(raw.map((item) => answerLegacy(item, tools, signal)));
+  const replies = await Promise.all(raw.map((item) => answerLegacy(item, tools, signal, protocolVersion)));
   return replies.filter((reply): reply is JsonMap => reply !== null);
 }
 
@@ -172,7 +172,7 @@ async function modernResult(method: string, params: JsonMap, tools: McpEndpointT
     };
   }
   if (method === "tools/list") return { tools: await tools.list(signal), ttlMs: MCP_TOOLS_TTL_MS, cacheScope: "private" };
-  if (method === "tools/call") return callTool(tools, params, signal);
+  if (method === "tools/call") return callTool(tools, params, signal, MCP_PROTOCOL_VERSION);
   return null;
 }
 
@@ -208,8 +208,9 @@ function legacyHeaderProblem(headers: Headers, method: unknown): McpReply | null
 }
 
 export async function answerMcp(raw: unknown, headers: Headers, tools: McpEndpointTools, signal: AbortSignal): Promise<McpReply> {
+  const legacyVersion = headers.get("mcp-protocol-version") ?? "";
   if (Array.isArray(raw)) {
-    const replies = await answerLegacyBatch(raw, tools, signal);
+    const replies = await answerLegacyBatch(raw, tools, signal, legacyVersion);
     return replies.length ? { status: 200, body: replies } : { status: 202, body: null };
   }
   const message = asMap(raw) as Message | null;
@@ -220,7 +221,7 @@ export async function answerMcp(raw: unknown, headers: Headers, tools: McpEndpoi
   }
   const problem = legacyHeaderProblem(headers, message.method);
   if (problem) return problem;
-  const reply = await answerLegacy(message, tools, signal);
+  const reply = await answerLegacy(message, tools, signal, legacyVersion);
   if (!reply) return { status: 202, body: null };
   const invalid = asMap(reply.error)?.code === INVALID_REQUEST;
   return { status: invalid ? 400 : 200, body: reply };

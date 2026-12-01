@@ -18,7 +18,7 @@ import { Braces, ChevronDown, Download, FileCode, FileText, Play, Route, type Lu
 import { useFormatter, useTranslations } from "next-intl";
 import { loadAliasesAction } from "../_action";
 import AttachmentTile from "./attachment-tile";
-import Markdown from "./markdown";
+import Markdown from "../../_components/markdown";
 import CopyButton from "@/components/console/copy-button";
 import SearchSelect from "@/components/console/search-select";
 import { SectionLoading } from "@/components/console/page-status";
@@ -30,7 +30,7 @@ import type { RequestLogDetail, RequestLogExportFormat, TranscriptEntry } from "
 import GuardrailChip from "./guardrail-chip";
 import LabelChips from "./label-chips";
 import PiiChip from "./pii-chip";
-import { PiiCode, PiiPlaceholder } from "./pii-placeholder";
+import { PiiCode, PiiPlaceholder } from "../../_components/pii-placeholder";
 import PiiRestore from "./pii-restore";
 import { shortId } from "./session-cells";
 import StatusChip from "./status-chip";

@@ -21,6 +21,11 @@ const optionalHttpUrl = optionalTrimmedString.refine(
   "must be an http or https URL",
 );
 
+const optionalPostgresUrl = optionalTrimmedString.refine(
+  (v) => v === undefined || (URL.canParse(v) && /^postgres(?:ql)?:$/.test(new URL(v).protocol)),
+  "must be a postgres or postgresql URL",
+);
+
 const optionalSampleRate = optionalTrimmedString.refine(
   (v) => v === undefined || (Number.isFinite(Number(v)) && Number(v) >= 0 && Number(v) <= 1),
   "must be a number from 0 to 1",
@@ -45,6 +50,7 @@ export const envSchema = z.object({
   SMTP_FROM: optionalString,
   OIDC_CLIENT_SECRET: optionalString,
   REDIS_URL: optionalTrimmedString,
+  VECTOR_DATABASE_URL: optionalPostgresUrl,
   IP_MODE: z.preprocess(
     (v) => (typeof v === "string" ? v.trim() || undefined : v),
     z.enum(IP_MODES).default("proxy"),

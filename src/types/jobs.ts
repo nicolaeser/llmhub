@@ -41,6 +41,7 @@ export type MaintenanceSweepResult = {
   batches: number;
   vectorFiles: number;
   vectorStores: number;
+  knowledgeSources: number;
   reports: number;
   loginJournal: number;
   signIns: number;

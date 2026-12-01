@@ -35,5 +35,16 @@
   "replayLoaded": "Loaded request {id}, originally sent to {model}. Check the prompt and model, then send.",
   "replayDropped": "Tool calls, tool results, and attachments that the Playground cannot send were left out.",
   "replayTruncated": "Long values were shortened when the request was logged, so the replay can differ.",
-  "replayMasked": "Personal data was masked in the stored prompt. The placeholders are sent as they are."
+  "replayMasked": "Personal data was masked in the stored prompt. The placeholders are sent as they are.",
+  "knowledge": {
+    "title": "Knowledge base",
+    "active": "{count, plural, one {# selected} other {# selected}}",
+    "toggle": "Use knowledge base",
+    "toggleHint": "The model searches the picked knowledge bases with file_search and the answer lists its sources.",
+    "bases": "Knowledge bases",
+    "basesPlaceholder": "Search knowledge bases",
+    "basesEmpty": "No matching knowledge base",
+    "pickFirst": "Pick at least one knowledge base or turn the knowledge base off.",
+    "sources": "{count, plural, one {# source} other {# sources}}"
+  }
 }

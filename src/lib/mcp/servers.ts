@@ -17,19 +17,31 @@ import { probe, storeProbe } from "@/lib/mcp/server-probe";
 import { auditShape, loadRow, scopedView, serverSelect, viewOf, type ServerRow } from "@/lib/mcp/server-view";
 import { serverRecord } from "@/lib/mcp/toolset";
 import { MEDIA_SERVER_URL, mediaKindsOf, mediaToolSpecs } from "@/lib/mcp/media";
+import { KNOWLEDGE_SERVER_URL, knowledgeToolSpecs } from "@/lib/mcp/knowledge-tools";
+import { scopeOf } from "@/lib/rag/scope";
 import { routePool } from "@/lib/gateway/routing/route-pool";
 import { rebaseTools } from "@/lib/mcp/base-url";
 import { defaultAccessOf } from "@/lib/mcp/resolve";
-import { BUILDER_MODEL_KEY, authUsesName, hostedServerSchema, mcpAssignmentsSchema, mcpServerInputSchema, mediaServerSchema } from "@/schemas/mcp";
+import {
+  BUILDER_MODEL_KEY,
+  authUsesName,
+  hostedServerSchema,
+  knowledgeServerSchema,
+  mcpAssignmentsSchema,
+  mcpServerInputSchema,
+  mediaServerSchema,
+} from "@/schemas/mcp";
 import type { Prisma } from "@/generated/prisma/client";
-import type { McpMediaModel, McpMediaSpec } from "@/types/mcp";
+import type { z } from "zod";
+import type { AuthenticatedSession } from "@/types/auth";
+import type { McpKnowledgeSpec, McpKnowledgeStoreChoice, McpMediaModel, McpMediaSpec } from "@/types/mcp";
 
 export async function loadMcpServerList() {
   const session = await requireActor();
   if (!seesMcp(session)) throw new AuthError("FORBIDDEN");
   const company = companyOf(session);
   const access = mcpAccess(session, company);
-  const [rows, setting, models, mediaModels, companies] = await Promise.all([
+  const [rows, setting, models, mediaModels, knowledgeStores, companies] = await Promise.all([
     prisma.mcpServer.findMany({
       where: company ? visibleToCompany(company) : undefined,
       select: serverSelect,
@@ -38,6 +50,7 @@ export async function loadMcpServerList() {
     access.canManage ? prisma.setting.findUnique({ where: { key: BUILDER_MODEL_KEY } }) : null,
     access.canManage ? builderModels() : [],
     access.canManage ? mediaModelChoices() : [],
+    access.canManage ? knowledgeStoreChoices(session) : [],
     access.canInstall
       ? prisma.organization.findMany({
           where: company ? { id: company } : undefined,
@@ -55,6 +68,7 @@ export async function loadMcpServerList() {
     builderModel: setting?.value ?? "",
     models,
     mediaModels,
+    knowledgeStores,
     canTestModels: access.canManage && hasPerm(session.permissions, PERMISSIONS.SETTINGS_MANAGE),
   };
 }
@@ -68,7 +82,7 @@ export async function loadCompanyMcpServers(rawOrgId: unknown) {
   const org = await prisma.organization.findUnique({ where: { id: orgId }, select: { id: true, alias: true } });
   if (!org) throw new Error("ORG_NOT_FOUND");
   const rows = await prisma.mcpServer.findMany({
-    where: { template: true, kind: { not: "media" } },
+    where: { template: true, kind: { notIn: ["media", "knowledge"] } },
     select: serverSelect,
     orderBy: { name: "asc" },
   });
@@ -301,11 +315,120 @@ export async function updateMediaMcpServer(raw: { id: string } & Record<string, 
   return { server: scopedView(updated, session) };
 }
 
+function seesKnowledge(session: Pick<AuthenticatedSession, "permissions">): boolean {
+  return hasPerm(session.permissions, PERMISSIONS.KNOWLEDGE_READ) || hasPerm(session.permissions, PERMISSIONS.KNOWLEDGE_MANAGE);
+}
+
+async function knowledgeStoreChoices(session: AuthenticatedSession): Promise<McpKnowledgeStoreChoice[]> {
+  if (!seesKnowledge(session)) return [];
+  const company = companyOf(session);
+  const rows = await prisma.vectorStore.findMany({
+    where: company ? { orgId: company } : {},
+    select: { id: true, name: true, orgId: true, projectId: true, memberId: true, userId: true, org: { select: { alias: true } } },
+    orderBy: [{ name: "asc" }, { id: "asc" }],
+    take: 1000,
+  });
+  return rows.map((row) => ({ id: row.id, name: row.name, orgName: row.org?.alias ?? "", scope: scopeOf(row) }));
+}
+
+async function knowledgeSpecOf(session: AuthenticatedSession, input: z.infer<typeof knowledgeServerSchema>): Promise<McpKnowledgeSpec> {
+  const base = { maxResults: input.maxResults, allowRead: input.allowRead };
+  if (input.allStores) return { storeIds: "all", ...base };
+  if (!seesKnowledge(session)) throw new AuthError("FORBIDDEN");
+  const storeIds = [...new Set(input.storeIds)];
+  const company = companyOf(session);
+  const found = await prisma.vectorStore.count({ where: { id: { in: storeIds }, ...(company ? { orgId: company } : {}) } });
+  if (found !== storeIds.length) throw new Error("VALIDATION");
+  return { storeIds, ...base };
+}
+
+function knowledgeFields(spec: McpKnowledgeSpec) {
+  return {
+    spec: spec as Prisma.InputJsonValue,
+    tools: knowledgeToolSpecs(spec) as unknown as Prisma.InputJsonValue,
+    refreshedAt: new Date(),
+  };
+}
+
+function knowledgeAudit(spec: McpKnowledgeSpec) {
+  return { storeIds: spec.storeIds, maxResults: spec.maxResults, allowRead: spec.allowRead };
+}
+
+export async function createKnowledgeMcpServer(raw: unknown) {
+  const session = await requireMcpManager();
+  const input = parse(knowledgeServerSchema, raw);
+  const spec = await knowledgeSpecOf(session, input);
+  let created: ServerRow;
+  try {
+    created = await prisma.mcpServer.create({
+      data: {
+        name: input.name,
+        description: input.description,
+        url: KNOWLEDGE_SERVER_URL,
+        kind: "knowledge",
+        internal: false,
+        enabled: input.enabled,
+        ...defaultAccessData(input.defaultAccess),
+        ...knowledgeFields(spec),
+      },
+      select: serverSelect,
+    });
+  } catch (err) {
+    if (isPrismaCode(err, "P2002")) throw new Error("NAME_EXISTS", { cause: err });
+    throw err;
+  }
+  await writeAudit({
+    actor: session.user.id,
+    action: "mcp_server.create",
+    objectType: "mcp_server",
+    objectId: created.id,
+    after: { ...auditShape(created), kind: "knowledge", knowledge: knowledgeAudit(spec) },
+  });
+  return { server: scopedView(await loadRow(created.id), session) };
+}
+
+export async function updateKnowledgeMcpServer(raw: { id: string } & Record<string, unknown>) {
+  const session = await requireMcpManager();
+  if (!raw?.id || typeof raw.id !== "string") throw new Error("MISSING_ID");
+  const { id, ...fields } = raw;
+  const input = parse(knowledgeServerSchema, fields);
+  const before = await loadRow(id);
+  if (before.kind !== "knowledge") throw new Error("VALIDATION");
+  const spec = await knowledgeSpecOf(session, input);
+  let updated: ServerRow;
+  try {
+    updated = await prisma.mcpServer.update({
+      where: { id },
+      data: {
+        name: input.name,
+        description: input.description,
+        enabled: input.enabled,
+        ...defaultAccessData(input.defaultAccess),
+        ...knowledgeFields(spec),
+      },
+      select: serverSelect,
+    });
+  } catch (err) {
+    if (isPrismaCode(err, "P2002")) throw new Error("NAME_EXISTS", { cause: err });
+    if (isPrismaCode(err, "P2025")) throw new Error("NOT_FOUND", { cause: err });
+    throw err;
+  }
+  await writeAudit({
+    actor: session.user.id,
+    action: "mcp_server.update",
+    objectType: "mcp_server",
+    objectId: id,
+    before: auditShape(before),
+    after: { ...auditShape(updated), knowledge: knowledgeAudit(spec) },
+  });
+  return { server: scopedView(updated, session) };
+}
+
 export async function updateMcpServer(raw: { id: string } & Record<string, unknown>) {
   const session = await requireMcpManager();
   if (!raw?.id || typeof raw.id !== "string") throw new Error("MISSING_ID");
   const before = await loadRow(raw.id);
-  if (before.kind === "media") throw new Error("VALIDATION");
+  if (before.kind === "media" || before.kind === "knowledge") throw new Error("VALIDATION");
   const input = parse(mcpServerInputSchema, raw);
   assertUrl(input.url, input.internal);
   if (before.kind === "hosted") {

@@ -15,7 +15,7 @@
   "members": "{count, plural, =0 {No members} one {# member} other {# members}}",
   "permissionCount": "{count, plural, one {# permission} other {# permissions}}",
   "level": "{level, select, view {View} work {Work} sensitive {Sensitive} other {}}",
-  "domain": "{domain, select, keys {API keys} providers {Providers} models {Models} tenancy {Tenancy} spend {Usage and budgets} access {Users and roles} settings {Settings} tools {Tools} integrations {Integrations} mcp {MCP} other {Other}}",
+  "domain": "{domain, select, keys {API keys} providers {Providers} models {Models} tenancy {Tenancy} spend {Usage and budgets} access {Users and roles} settings {Settings} tools {Tools} integrations {Integrations} mcp {MCP} knowledge {Knowledge bases} other {Other}}",
   "columns": {
     "role": "Role",
     "members": "Members",
@@ -151,6 +151,14 @@
     "mcpManage": {
       "label": "Manage MCP",
       "description": "Build servers, offer templates, and change a server's roles."
+    },
+    "knowledgeRead": {
+      "label": "View knowledge bases",
+      "description": "See knowledge bases, their documents, sources, and storage use."
+    },
+    "knowledgeManage": {
+      "label": "Manage knowledge bases",
+      "description": "Create knowledge bases, add documents, crawl websites, and connect sync sources."
     }
   },
   "templateBased": "Based on the built-in role {template}. Its permissions may have been changed.",

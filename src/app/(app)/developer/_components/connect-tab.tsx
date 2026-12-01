@@ -34,10 +34,11 @@ import {
   type GuideStep,
 } from "./connect-guides";
 import { CodeBlock, KeyField, Section, ShellTabs, StepItem, ToolCard, useDetectedShell, ValueRow } from "./connect-parts";
+import KnowledgeConnect from "./knowledge-connect";
 import McpConnect from "./mcp-connect";
 import { useStoredKey } from "./stored-key";
 
-const CONNECT_MODES = ["models", "mcp"] as const;
+const CONNECT_MODES = ["models", "mcp", "knowledge"] as const;
 
 type ConnectMode = (typeof CONNECT_MODES)[number];
 
@@ -75,7 +76,8 @@ export default function ConnectTab({ canSeeMcp }: { canSeeMcp: boolean }) {
   const tCommon = useTranslations("Common");
   const origin = useOrigin();
   const page = useActionData(loadConnectGuideAction);
-  const mode: ConnectMode = useSearchParam("mode") === "mcp" ? "mcp" : "models";
+  const requestedMode = useSearchParam("mode");
+  const mode: ConnectMode = CONNECT_MODES.find((id) => id === requestedMode) ?? "models";
   const tool = connectTool(useSearchParam("tool"));
   const detectedShell = useDetectedShell();
   const [shellChoice, setShellChoice] = useState<ConnectShell | null>(null);
@@ -93,11 +95,20 @@ export default function ConnectTab({ canSeeMcp }: { canSeeMcp: boolean }) {
     <ChoiceCards
       label={t("mode.label")}
       value={mode}
-      columns={2}
+      columns={3}
       options={CONNECT_MODES.map((id) => ({ id, label: t("mode.option", { mode: id }), hint: t("mode.hint", { mode: id }) }))}
-      onChange={(next) => setSearchParams({ mode: next === "mcp" ? "mcp" : null })}
+      onChange={(next) => setSearchParams({ mode: next === "models" ? null : next, tool: null })}
     />
   );
+
+  if (mode === "knowledge") {
+    return (
+      <div className="space-y-6">
+        {modePicker}
+        <KnowledgeConnect data={data} canSeeMcp={canSeeMcp} />
+      </div>
+    );
+  }
 
   if (mode === "mcp") {
     return (
