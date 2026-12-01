@@ -1,14 +1,12 @@
+import { recordedDb } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { conditionOn, equalities } from "./support/recorded-conditions";
 import type { AuthenticatedSession, Permission } from "@/types/auth";
-
-type Call = { model: string; method: string; args: { where?: Record<string, unknown> } };
-
-const calls: Call[] = [];
 
 const usageRows = [
   {
-    day: new Date("2026-10-10T00:00:00.000Z"),
+    day: "2026-10-10",
     orgId: "o1",
     teamId: "t1",
     projectId: "p1",
@@ -24,12 +22,12 @@ const usageRows = [
     completionTokens: 50,
     cacheReadTokens: 0,
     cacheWriteTokens: 0,
-    cost: 3,
-    cacheSavings: 0,
-    purchaseCost: 2,
+    cost: "3.0000000000",
+    cacheSavings: "0.0000000000",
+    purchaseCost: "2.0000000000",
   },
   {
-    day: new Date("2026-10-11T00:00:00.000Z"),
+    day: "2026-10-11",
     orgId: "o2",
     teamId: "t2",
     projectId: "",
@@ -45,39 +43,22 @@ const usageRows = [
     completionTokens: 10,
     cacheReadTokens: 0,
     cacheWriteTokens: 0,
-    cost: 1,
-    cacheSavings: 0,
-    purchaseCost: 0.5,
+    cost: "1.0000000000",
+    cacheSavings: "0.0000000000",
+    purchaseCost: "0.5000000000",
   },
 ];
 
-const lookups: Record<string, unknown[]> = {
-  "usageDaily.findMany": usageRows,
-  "organization.findMany": [{ id: "o1", alias: "Acme" }, { id: "o2", alias: "Globex" }],
-  "team.findMany": [{ id: "t1", alias: "Research" }],
-  "project.findMany": [{ id: "p1", alias: "Search" }],
-  "member.findMany": [{ id: "m1", name: "Ada" }],
-  "virtualKey.findMany": [{ id: "k1", keyAlias: "", prefix: "sk-hub-k1" }],
-  "user.findMany": [{ id: "u1", username: "ops" }],
+const lookups = {
+  UsageDaily: { all: () => usageRows },
+  Organization: { all: () => [{ id: "o1", alias: "Acme" }, { id: "o2", alias: "Globex" }] },
+  Team: { all: () => [{ id: "t1", alias: "Research" }] },
+  Project: { all: () => [{ id: "p1", alias: "Search" }] },
+  Member: { all: () => [{ id: "m1", name: "Ada" }] },
+  VirtualKey: { all: () => [{ id: "k1", keyAlias: "", prefix: "sk-hub-k1" }] },
+  User: { all: () => [{ id: "u1", username: "ops" }] },
+  RequestLog: { aggregate: () => ({ rows: 20 }), first: () => ({ latencyMs: 900 }) },
 };
-
-(globalThis as { prisma?: unknown }).prisma = new Proxy(
-  {},
-  {
-    get: (_target, model: string) =>
-      new Proxy(
-        {},
-        {
-          get: (_inner, method: string) => async (args: Call["args"]) => {
-            calls.push({ model, method, args });
-            if (model === "requestLog" && method === "count") return 20;
-            if (model === "requestLog" && method === "findFirst") return { latencyMs: 900 };
-            return lookups[`${model}.${method}`] ?? [];
-          },
-        },
-      ),
-  },
-);
 
 function principal(permissions: Permission[], orgId: string | null = null): AuthenticatedSession {
   return {
@@ -96,20 +77,20 @@ function principal(permissions: Permission[], orgId: string | null = null): Auth
 async function loadAs(session: AuthenticatedSession, input: Parameters<typeof import("@/lib/usage/dashboard").loadUsage>[0]) {
   const { runAsPrincipal } = await import("@/lib/auth/delegation");
   const { loadUsage } = await import("@/lib/usage/dashboard");
-  calls.length = 0;
+  recordedDb.reset(lookups);
   const usage = await runAsPrincipal(session, () => loadUsage(input));
   const whereOf = (model: string, method: string, window: string) => {
-    const call = calls.find((row) => row.model === model && row.method === method);
+    const call = recordedDb.called(model, method)[0];
     assert.ok(call, `${model}.${method}`);
-    const { [window]: range, ...filters } = call.args.where ?? {};
-    assert.ok((range as { gte?: unknown }).gte instanceof Date, window);
-    return filters;
+    const range = conditionOn(call.where, window, "gte");
+    assert.ok(range, window);
+    return { range: range.value, filters: equalities(call.where) };
   };
-  return {
-    usage,
-    usageWhere: whereOf("usageDaily", "findMany", "day"),
-    latencyWhere: whereOf("requestLog", "count", "createdAt"),
-  };
+  const usageWhere = whereOf("UsageDaily", "all", "day");
+  const latencyWhere = whereOf("RequestLog", "aggregate", "createdAt");
+  assert.match(String(usageWhere.range), /^\d{4}-\d{2}-\d{2}$/);
+  assert.ok(latencyWhere.range instanceof Date);
+  return { usage, usageWhere: usageWhere.filters, latencyWhere: latencyWhere.filters };
 }
 
 test("loadUsage narrows the usage and latency queries to every tenant filter and drops blank ones", async () => {
@@ -124,29 +105,47 @@ test("loadUsage narrows the usage and latency queries to every tenant filter and
     keyId: "k1",
     userId: "u9",
   });
-  const filters = { model: "model-a", teamId: "t1", orgId: "o1", projectId: "p1", memberId: "m1", keyId: "k1", userId: "u9" };
-  assert.deepEqual(usageWhere, { AND: [filters, {}] });
-  assert.deepEqual(latencyWhere, { AND: [filters, {}] });
+  const filters = [
+    ["model", "model-a"],
+    ["teamId", "t1"],
+    ["orgId", "o1"],
+    ["projectId", "p1"],
+    ["memberId", "m1"],
+    ["keyId", "k1"],
+    ["userId", "u9"],
+  ];
+  assert.deepEqual(usageWhere, filters);
+  assert.deepEqual(latencyWhere, filters);
   assert.equal(usage.teamId, "t1");
 
   const blank = await loadAs(reader, { teamId: "  ", keyId: "" });
-  assert.deepEqual(blank.usageWhere, { AND: [{}, {}] });
+  assert.deepEqual(blank.usageWhere, []);
 });
 
 test("loadUsage intersects the requested filters with the caller's spend scope instead of replacing them", async () => {
   const scoped = principal(["spend:read"], "o-own");
-  const scope = { orgId: "o-own", userId: "u-self" };
+  const scope = [
+    ["orgId", "o-own"],
+    ["userId", "u-self"],
+  ];
   const outside = await loadAs(scoped, { orgId: "o-other", userId: "u-other", teamId: "t1" });
-  const requested = { teamId: "t1", orgId: "o-other", userId: "u-other" };
-  assert.deepEqual(outside.usageWhere, { AND: [requested, scope] });
-  assert.deepEqual(outside.latencyWhere, { AND: [requested, scope] });
+  const requested = [
+    ["teamId", "t1"],
+    ["orgId", "o-other"],
+    ["userId", "u-other"],
+  ];
+  assert.deepEqual(outside.usageWhere, [...requested, ...scope]);
+  assert.deepEqual(outside.latencyWhere, [...requested, ...scope]);
 
   const inside = await loadAs(scoped, { orgId: "o-own", keyId: "k1" });
-  assert.deepEqual(inside.usageWhere, { AND: [{ orgId: "o-own", keyId: "k1" }, scope] });
+  assert.deepEqual(inside.usageWhere, [["orgId", "o-own"], ["keyId", "k1"], ...scope]);
 
   const platformReader = principal(["spend:read"]);
   const own = await loadAs(platformReader, { userId: "u-other" });
-  assert.deepEqual(own.usageWhere, { AND: [{ userId: "u-other" }, { userId: "u-self" }] });
+  assert.deepEqual(own.usageWhere, [
+    ["userId", "u-other"],
+    ["userId", "u-self"],
+  ]);
 });
 
 test("loadUsage returns tenant rollups, request health, chargeback rows, names, p95 latency, and 429s", async () => {

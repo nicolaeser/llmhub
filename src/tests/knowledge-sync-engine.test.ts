@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { parseCursor, runConnector, type SyncFilters } from "@/lib/rag/sync/engine";
 import { SyncError } from "@/lib/rag/sync/http";
-import type { Prisma } from "@/generated/prisma/client";
+import type { JsonValue } from "@/lib/db/types";
 import type { KnowledgeSourceRow, SourceDocumentInput, SourceRunContext } from "@/types/knowledge";
 import type { ConnectorContext, JsonState, SyncConnector, SyncItem, SyncPage } from "@/types/knowledge-sync";
 import type { VectorStoreRow } from "@/types/rag";
@@ -43,10 +43,10 @@ function connectorOf(pages: SyncPage[], options: { delta?: boolean; fail?: Set<s
 function runOf(input: { known?: Known; cursor?: unknown; heartbeat?: () => boolean; upsert?: (doc: SourceDocumentInput) => "added" | "updated" | "unchanged" }) {
   const upserted: SourceDocumentInput[] = [];
   const removed: string[][] = [];
-  const cursors: Prisma.InputJsonValue[] = [];
+  const cursors: JsonValue[] = [];
   const known: Known = input.known ?? new Map();
   const run: SourceRunContext = {
-    source: { id: "src", cursor: (input.cursor ?? {}) as Prisma.JsonValue, autoRemove: true } as KnowledgeSourceRow,
+    source: { id: "src", cursor: (input.cursor ?? {}) as JsonValue, autoRemove: true } as KnowledgeSourceRow,
     store: { id: "store", orgId: "org" } as VectorStoreRow,
     signal: new AbortController().signal,
     heartbeat: async () => input.heartbeat?.() ?? true,

@@ -1,3 +1,4 @@
+import { recordedDb, type DbCall } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createFormatter, createTranslator, type Messages } from "next-intl";
@@ -19,34 +20,13 @@ import {
 } from "@/lib/usage/usage-stats";
 import { logsQuerySchema, usageQuerySchema } from "@/schemas/management";
 import { readPdf } from "./support/pdf-text";
+import { conditionOn, equalities } from "./support/recorded-conditions";
 import type { AuthenticatedSession, Permission } from "@/types/auth";
 import type { RequestLogRow } from "@/types/logs";
 import type { UsageSource } from "@/types/management";
 import type { UsageSlice } from "@/types/usage";
 
-type Call = { model: string; method: string; args: { where?: Record<string, unknown>; by?: string[] } };
-
-const calls: Call[] = [];
-const lookups: Record<string, unknown> = {};
-
-(globalThis as { prisma?: unknown }).prisma = new Proxy(
-  {},
-  {
-    get: (_target, model: string) =>
-      new Proxy(
-        {},
-        {
-          get: (_inner, method: string) => async (args: Call["args"]) => {
-            calls.push({ model, method, args });
-            if (model === "requestLog" && method === "count") return 4;
-            if (model === "requestLog" && method === "findFirst") return { latencyMs: 700 };
-            const found = lookups[`${model}.${method}`];
-            return typeof found === "function" ? found(args) : (found ?? []);
-          },
-        },
-      ),
-  },
-);
+recordedDb.base = { RequestLog: { aggregate: () => ({ rows: 4 }), first: () => ({ latencyMs: 700 }) } };
 
 const slice = (row: Partial<UsageSlice>): UsageSlice => ({
   day: "2026-10-05",
@@ -235,18 +215,28 @@ function reader(permissions: Permission[]): AuthenticatedSession {
 
 const dbRow = (row: UsageSlice) => {
   const { label, day, ...rest } = row;
-  return { ...rest, day: new Date(`${day}T00:00:00Z`), purchaseCost: 0, ...(label === undefined ? {} : { label: "env", value: label }) };
+  return { ...rest, day, purchaseCost: "0", ...(label === undefined ? {} : { label: "env", value: label }) };
 };
 
 async function load(input: Parameters<typeof import("@/lib/usage/dashboard").loadUsage>[0]) {
   const { runAsPrincipal } = await import("@/lib/auth/delegation");
   const { loadUsage } = await import("@/lib/usage/dashboard");
-  calls.length = 0;
-  lookups["usageDaily.findMany"] = daily.map(dbRow);
-  lookups["usageLabelDaily.findMany"] = (args: Call["args"]) =>
-    labeled.filter((row) => !args.where?.value || row.label === args.where.value).map(dbRow);
-  lookups["usageLabelDaily.groupBy"] = (args: Call["args"]) =>
-    args.by?.[0] === "label" ? [{ label: "env" }] : [{ value: "dev" }, { value: "prod" }];
+  recordedDb.reset({
+    UsageDaily: { all: () => daily.map(dbRow) },
+    UsageLabelDaily: {
+      all: (call: DbCall) => {
+        const value = conditionOn(call.where, "value", "eq")?.value;
+        return labeled.filter((row) => !value || row.label === value).map(dbRow);
+      },
+      groupBy: (call: DbCall) =>
+        call.steps.find((step) => step.method === "groupBy")?.args[0] === "label"
+          ? [{ label: "env", rows: 1 }]
+          : [
+              { value: "dev", rows: 1 },
+              { value: "prod", rows: 1 },
+            ],
+    },
+  });
   return runAsPrincipal(reader(["spend:read", "spend:read-all"]), () => loadUsage(input));
 }
 
@@ -265,9 +255,9 @@ test("loadUsage groups by a label key without changing the totals", async () => 
     ],
   );
   assert.ok(usage.chargeback.every((row) => chargebackParts(row.name).label !== undefined));
-  const labelQuery = calls.find((call) => call.model === "usageLabelDaily" && call.method === "findMany");
-  assert.equal(labelQuery?.args.where?.label, "env");
-  assert.equal("value" in (labelQuery?.args.where ?? {}), false);
+  const [labelQuery] = recordedDb.called("UsageLabelDaily", "all");
+  assert.equal(conditionOn(labelQuery?.where ?? [], "label", "eq")?.value, "env");
+  assert.equal(equalities(labelQuery?.where ?? []).some(([field]) => field === "value"), false);
 });
 
 test("loadUsage filters by a label value through the label rollup and the log index", async () => {
@@ -275,9 +265,9 @@ test("loadUsage filters by a label value through the label rollup and the log in
   assert.equal(usage.labelValue, "prod");
   assert.equal(usage.count, 10);
   assert.deepEqual(usage.byLabel.map((row) => row.name), ["prod"]);
-  assert.equal(calls.some((call) => call.model === "usageDaily" && call.method === "findMany"), false);
-  const latency = calls.find((call) => call.model === "requestLog" && call.method === "count");
-  assert.deepEqual(latency?.args.where?.labels, { has: "env:prod" });
+  assert.equal(recordedDb.called("UsageDaily", "all").length, 0);
+  const [latency] = recordedDb.called("RequestLog", "aggregate");
+  assert.equal(conditionOn(latency?.where ?? [], "labels", "has")?.value, "env:prod");
   const ignored = await load({ days: 7, labelValue: "prod" });
   assert.equal(ignored.labelValue, "");
   assert.equal(ignored.count, 14);
@@ -317,8 +307,10 @@ test("usage PDFs add the spend per label value below the model table, named No l
 test("scheduled report mails summarise every label key in the PDF and a labels CSV", async () => {
   const { buildReportMail } = await import("@/lib/reports/usage-report");
   const { lastCompletedPeriod } = await import("@/lib/reports/period");
-  lookups["usageDaily.findMany"] = daily.map(dbRow);
-  lookups["usageLabelDaily.findMany"] = labeled.map(dbRow);
+  recordedDb.reset({
+    UsageDaily: { all: () => daily.map(dbRow) },
+    UsageLabelDaily: { all: () => labeled.map(dbRow) },
+  });
   const mail = await buildReportMail(
     { id: "r1", orgId: "o1", teamId: null, format: "both", locale: "en", recipients: ["a@example.com"], org: { alias: "Acme" }, team: null },
     lastCompletedPeriod("monthly", new Date("2026-10-07T12:00:00Z")),

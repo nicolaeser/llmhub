@@ -1,3 +1,4 @@
+import { recordedDb } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import path from "node:path";
@@ -6,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { NextRequest } from "next/server";
 import { toCsv } from "@/lib/export/csv";
 import { CHARGEBACK_COLUMNS } from "@/lib/usage/usage-stats";
+import { conditionOn, equalities } from "./support/recorded-conditions";
 import type { AuthenticatedSession, Permission } from "@/types/auth";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
@@ -13,11 +15,8 @@ const route = path.join(root, "src/app/internal-api/usage/chargeback/route.ts");
 const misplaced = path.join(root, "src/app/api/mgmt/usage/chargeback/route.ts");
 const DAY_MS = 86_400_000;
 
-type Call = { model: string; method: string; args: unknown };
-const calls: Call[] = [];
-
 const usageRow = {
-  day: new Date("2026-10-10T00:00:00Z"),
+  day: "2026-10-10",
   keyId: "k1",
   teamId: "t1",
   orgId: "o1",
@@ -28,40 +27,21 @@ const usageRow = {
   requests: 2,
   errors: 0,
   rateLimited: 0,
-  latencyMs: 10,
-  promptTokens: 10,
-  completionTokens: 5,
-  cacheReadTokens: 0,
-  cacheWriteTokens: 0,
-  cost: 1.5,
-  cacheSavings: 0,
-  purchaseCost: 1,
+  latencyMs: BigInt(10),
+  promptTokens: BigInt(10),
+  completionTokens: BigInt(5),
+  cacheReadTokens: BigInt(0),
+  cacheWriteTokens: BigInt(0),
+  cost: "1.5000000000",
+  cacheSavings: "0.0000000000",
+  purchaseCost: "1.0000000000",
 };
 
-const names: Record<string, unknown[]> = {
-  organization: [{ id: "o1", alias: "Acme" }],
-  team: [{ id: "t1", alias: "IT" }],
+recordedDb.base = {
+  UsageDaily: { all: () => [usageRow] },
+  Organization: { all: () => [{ id: "o1", alias: "Acme" }] },
+  Team: { all: () => [{ id: "t1", alias: "IT" }] },
 };
-
-(globalThis as { prisma?: unknown }).prisma = new Proxy(
-  {},
-  {
-    get: (_client, model: string) =>
-      new Proxy(
-        {},
-        {
-          get: (_delegate, method: string) => async (args: unknown) => {
-            calls.push({ model, method, args });
-            if (method === "count") return 0;
-            if (method === "groupBy") return [];
-            if (method !== "findMany") return null;
-            if (model === "usageDaily") return [usageRow];
-            return names[model] ?? [];
-          },
-        },
-      ),
-  },
-);
 
 function principal(permissions: Permission[]): AuthenticatedSession {
   return {
@@ -80,7 +60,7 @@ function principal(permissions: Permission[]): AuthenticatedSession {
 async function exportAs(permissions: Permission[], query: string): Promise<Response> {
   const { runAsPrincipal } = await import("@/lib/auth/delegation");
   const { GET } = await import("@/app/internal-api/usage/chargeback/route");
-  calls.length = 0;
+  recordedDb.reset();
   return runAsPrincipal(principal(permissions), () =>
     GET(new NextRequest(`http://hub.local/internal-api/usage/chargeback${query}`)),
   );
@@ -103,11 +83,14 @@ test("the chargeback export downloads the caller's filtered usage as a CSV attac
   const [header, row] = (await res.text()).split("\n");
   assert.equal(header, CHARGEBACK_COLUMNS.join(","));
   assert.equal(row, "o1,Acme,t1,IT,p1,,,,k1,u1,gpt,1.5,10,5");
-  const query = calls.find((call) => call.model === "usageDaily" && call.method === "findMany");
-  const where = (query?.args as { where: { AND: Record<string, string>[]; day: { gte: Date } } }).where;
-  assert.deepEqual(where.AND, [{ teamId: "t1" }, { userId: "u1" }]);
-  const windowMs = Date.now() - where.day.gte.getTime();
-  assert.ok(windowMs >= 6 * DAY_MS && windowMs < 7 * DAY_MS + 60_000, `${windowMs}`);
+  const [query] = recordedDb.called("UsageDaily", "all");
+  assert.deepEqual(equalities(query.where), [
+    ["teamId", "t1"],
+    ["userId", "u1"],
+  ]);
+  const since = conditionOn(query.where, "day", "gte")?.value;
+  const windowMs = Date.now() - new Date(`${String(since)}T00:00:00Z`).getTime();
+  assert.ok(windowMs >= 6 * DAY_MS && windowMs < 7 * DAY_MS, `${windowMs}`);
 });
 
 test("the chargeback export answers 403 without spend access and reads no usage", async () => {
@@ -115,7 +98,7 @@ test("the chargeback export answers 403 without spend access and reads no usage"
   assert.equal(res.status, 403);
   assert.equal(res.headers.get("content-type"), "application/problem+json");
   assert.equal((await res.json()).code, "FORBIDDEN");
-  assert.deepEqual(calls, []);
+  assert.deepEqual(recordedDb.calls, []);
 });
 
 test("toCsv writes a chargeback row", () => {

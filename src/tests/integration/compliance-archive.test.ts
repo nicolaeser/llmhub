@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { after, afterEach, test } from "node:test";
 import { gunzipSync } from "node:zlib";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { AuthError } from "@/lib/auth/errors";
 import { archiveRetentionHolds } from "@/lib/compliance-archive/holds";
@@ -80,14 +80,19 @@ function fakeS3(): FakeS3 {
 
 async function auditRows(actor: string, times: string[]) {
   for (const at of times) {
-    await prisma.gatewayAuditLog.create({
-      data: { actor, action: "it.archive", objectType: "test", objectId: uniqueName("object"), afterJson: '{"n":1}', createdAt: new Date(at) },
+    await db.orm.public.GatewayAuditLog.create({
+      actor,
+      action: "it.archive",
+      objectType: "test",
+      objectId: uniqueName("object"),
+      afterJson: '{"n":1}',
+      createdAt: new Date(at),
     });
   }
 }
 
 async function cleanupRuns() {
-  await prisma.complianceArchiveRun.deleteMany({ where: { day: { lt: day("2001-01-01") } } });
+  await db.orm.public.ComplianceArchiveRun.where((run) => run.day.lt("2001-01-01")).deleteAndCount();
 }
 
 test("the daily archive exports closed days, holds database retention, retries failures, and expires old archives", async () => {
@@ -115,20 +120,23 @@ test("the daily archive exports closed days, holds database retention, retries f
       "2000-02-29T10:00:00Z",
       "2000-03-01T09:00:00Z",
     ]);
-    await prisma.complianceArchiveRun.create({ data: { dataset: "audit", day: day("2000-02-27"), status: "done" } });
+    await db.orm.public.ComplianceArchiveRun.create({ dataset: "audit", day: "2000-02-27", status: "done" });
 
     assert.deepEqual(await archiveRetentionHolds(await getEnterprise()), { auditLogs: day("2000-02-28") });
     await runRetentionSweep(await getEnterprise(), NOW, {
       leaseKey: uniqueName("lease"),
       holds: await archiveRetentionHolds(await getEnterprise()),
     });
-    assert.equal(await prisma.gatewayAuditLog.count({ where: { actor } }), 6, "retention waits for the archive");
+    assert.equal((await db.orm.public.GatewayAuditLog.where({ actor }).aggregate((aggregate) => ({ rows: aggregate.count() }))).rows, 6, "retention waits for the archive");
 
     const tick = await runComplianceArchive(NOW);
     assert.equal(tick.planned, 2);
     assert.equal(tick.exported, 2);
     assert.equal(tick.failed, 0);
-    const runs = await prisma.complianceArchiveRun.findMany({ where: { dataset: "audit", day: { gte: day("2000-02-28"), lt: day("2000-03-01") } }, orderBy: { day: "asc" } });
+    const runs = await db.orm.public.ComplianceArchiveRun.where({ dataset: "audit" })
+      .where((run, { fns }) => fns.and(run.day.gte("2000-02-28"), run.day.lt("2000-03-01")))
+      .orderBy((run) => run.day.asc())
+      .all();
     assert.deepEqual(runs.map((run) => [run.status, run.format]), [["done", "jsonl_gzip"], ["done", "jsonl_gzip"]]);
     assert.equal(runs[0].objectKey, "llmhub/it-archive/audit/2000/02/audit-2000-02-28.jsonl.gz");
     assert.equal(runs[0].manifestKey, "llmhub/it-archive/audit/2000/02/audit-2000-02-28.manifest.json");
@@ -158,11 +166,11 @@ test("the daily archive exports closed days, holds database retention, retries f
       await releaseLease(ARCHIVE_LEASE, token);
     }
 
-    await prisma.complianceArchiveRun.update({ where: { id: runs[1].id }, data: { status: "pending", nextAttemptAt: NOW } });
+    await db.orm.public.ComplianceArchiveRun.where({ id: runs[1].id }).update({ status: "pending", nextAttemptAt: NOW });
     s3.deny.on = true;
     const failing = await runComplianceArchive(NOW);
     assert.equal(failing.failed, 1);
-    const failed = await prisma.complianceArchiveRun.findUniqueOrThrow({ where: { id: runs[1].id } });
+    const failed = await db.orm.public.ComplianceArchiveRun.where({ id: runs[1].id }).firstOrThrow();
     assert.deepEqual([failed.status, failed.error, failed.attempts], ["failed", "DENIED", 2]);
     assert.ok(failed.nextAttemptAt > new Date());
     assert.deepEqual(await archiveRetentionHolds(await getEnterprise()), { auditLogs: day("2000-02-29") });
@@ -171,14 +179,14 @@ test("the daily archive exports closed days, holds database retention, retries f
     await patchEnterprise({ compliance_archive: { ...(await getEnterprise()).compliance_archive!, retention_days: 1 } });
     const later = await runComplianceArchive(new Date("2000-03-10T12:00:00Z"));
     assert.ok(later.expired >= 2);
-    const expired = await prisma.complianceArchiveRun.findUniqueOrThrow({ where: { id: runs[0].id } });
+    const expired = await db.orm.public.ComplianceArchiveRun.where({ id: runs[0].id }).firstOrThrow();
     assert.equal(expired.status, "expired");
     assert.ok(expired.expiredAt);
     assert.equal(s3.objects.has(runs[0].objectKey), false);
     assert.ok(s3.deletes.includes(runs[0].manifestKey));
-    assert.equal((await prisma.complianceArchiveRun.findUniqueOrThrow({ where: { id: runs[1].id } })).status, "failed");
+    assert.equal((await db.orm.public.ComplianceArchiveRun.where({ id: runs[1].id }).firstOrThrow()).status, "failed");
   } finally {
-    await prisma.gatewayAuditLog.deleteMany({ where: { actor } });
+    await db.orm.public.GatewayAuditLog.where({ actor }).deleteAndCount();
     await cleanupRuns();
     await restore();
   }
@@ -214,14 +222,13 @@ test("archive settings need settings:manage, keep the password sealed, and requi
     assert.equal(saved.passwordSet, true);
     assert.equal("password" in saved.settings, false);
     assert.equal(saved.settings.prefix, "audits/llmhub");
-    const stored = (await prisma.setting.findUniqueOrThrow({ where: { key: "enterprise" } })).value;
+    const stored = (await db.orm.public.Setting.where({ key: "enterprise" }).firstOrThrow()).value;
     assert.equal(stored.includes("a very long archive password"), false);
     assert.match(JSON.parse(stored).compliance_archive.password, /^enc1:/);
     assert.equal((await getEnterprise()).compliance_archive?.password, "a very long archive password");
-    const audit = await prisma.gatewayAuditLog.findFirstOrThrow({
-      where: { actor: manager.user.id, action: "settings.compliance_archive" },
-      orderBy: { createdAt: "desc" },
-    });
+    const audit = await db.orm.public.GatewayAuditLog.where({ actor: manager.user.id, action: "settings.compliance_archive" })
+      .orderBy((row) => row.createdAt.desc())
+      .firstOrThrow();
     assert.equal(audit.afterJson.includes("a very long archive password"), false);
     assert.equal(JSON.parse(audit.afterJson).passwordChanged, true);
 

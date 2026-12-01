@@ -92,8 +92,9 @@ test("Prisma filters mirror the in-memory access rules", () => {
     projectId: null,
     memberId: null,
   });
-  assert.deepEqual(readableStores(principal({ orgId: "acme", memberId: "m1" })), {
-    OR: [{ orgId: "acme", memberId: "m1" }, companyStores("acme")],
-  });
-  assert.deepEqual(readableStores(principal({ userId: "u1" })), ownedStores(principal({ userId: "u1" })));
+  assert.deepEqual(readableStores(principal({ orgId: "acme", memberId: "m1" })), [
+    { orgId: "acme", memberId: "m1" },
+    companyStores("acme"),
+  ]);
+  assert.deepEqual(readableStores(principal({ userId: "u1" })), [ownedStores(principal({ userId: "u1" }))]);
 });
