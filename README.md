@@ -17,6 +17,7 @@ LLM Hub runs as one Docker image with PostgreSQL. Redis and S3-compatible storag
 - [Subscription sign-ins](#subscription-sign-ins)
 - [LLM Hub Connect](#llm-hub-connect)
 - [Session affinity](#session-affinity)
+- [Vector database](#vector-database)
 - [Backup and restore](#backup-and-restore)
 - [Upgrading](#upgrading)
 - [Automatic updates](#automatic-updates)
@@ -80,9 +81,9 @@ More options:
 docker compose up -d
 ```
 
-This starts four containers: the app, PostgreSQL, Redis, and the keeper (it keeps subscription sign-ins alive, see [Subscription sign-ins](#subscription-sign-ins)). The app sets up the database on every start, so the first start can take a moment. `docker compose ps` shows `healthy` for each container when it is ready.
+This starts five containers: the app, PostgreSQL, Redis, the vector database (see [Vector database](#vector-database)), and the keeper (it keeps subscription sign-ins alive, see [Subscription sign-ins](#subscription-sign-ins)). The app sets up the database on every start, so the first start can take a moment. `docker compose ps` shows `healthy` for each container when it is ready.
 
-The app listens only on `127.0.0.1:3000`, so it can't be reached from the internet directly. PostgreSQL and Redis are not published on any host port. Their data is stored in `./postgres-data` and `./redis-data` next to `docker-compose.yml`.
+The app listens only on `127.0.0.1:3000`, so it can't be reached from the internet directly. PostgreSQL, the vector database, and Redis are not published on any host port. Their data is stored in `./postgres-data`, `./vector-data`, and `./redis-data` next to `docker-compose.yml`.
 
 ### 4. Set up the reverse proxy
 
@@ -173,6 +174,7 @@ Default retention: request logs and stored prompts and responses are deleted aft
 | `APP_SECRET` | yes | none | At least 32 characters. Encrypts provider keys, secret settings, and two-factor secrets, and signs sessions and sign-in state. Changing it makes all of them unreadable. |
 | `NEXT_PUBLIC_APP_URL` | no | `http://localhost:3000` | Public address of the console. Used for same-origin checks, redirects, password reset links, the OIDC callback, and passkeys. Passkeys need HTTPS with a domain, or `localhost`. |
 | `REDIS_URL` | no | unset | Redis connection URL. With Redis, background jobs run on BullMQ queues, and replicas share rate limits, the response cache, and provider cooldowns. Without it, each process runs the jobs on timers and keeps limits and cache in memory. The compose files set it from `REDIS_PASSWORD`. |
+| `VECTOR_DATABASE_URL` | no | unset | PostgreSQL connection string of the separate pgvector database that serves knowledge base search. Without it, or while it can't be reached, search runs in the app's memory. The compose files set it from the `POSTGRES_*` values to the `vector` service. See [Vector database](#vector-database). |
 | `IP_MODE` | no | `proxy` | Where the client address comes from. `proxy`: the last `X-Forwarded-For` entry, added by a reverse proxy that is the only way to reach the app. `cloudflare`: the `CF-Connecting-IP` header; the server must accept traffic only from Cloudflare (its IP ranges or a Cloudflare Tunnel). `direct`: the address of the TCP connection, for an app port that clients reach without a proxy; all forwarding headers are ignored. No other header ever counts. An address that can't be read counts as unknown. Any other value stops the start. |
 | `S3_ACCESS_KEY_ID` | no | unset | Access key for S3-compatible storage. Provider, bucket, region, endpoint, and addressing are set in **Settings → Storage**, which can also test the connection. |
 | `S3_SECRET_ACCESS_KEY` | no | unset | Secret key for S3-compatible storage. |
@@ -214,10 +216,11 @@ The compose files limit the memory of each container. `generate-env.sh` doesn't 
 | `LLMHUB_MEMORY_LIMIT` | `4g` | Memory limit of the app. Node uses about half of it for its heap, so a lower limit also means a smaller heap. |
 | `POSTGRES_MEMORY_LIMIT` | `2g` | Memory limit of PostgreSQL. |
 | `REDIS_MEMORY_LIMIT` | `1g` | Memory limit of Redis. |
+| `VECTOR_MEMORY_LIMIT` | `384m` | Memory limit of the vector database. |
 
 The keeper and the updater are limited to 256 MB each. The limits are maximums, not reserved memory. Keep their sum below the memory of the server. When the server itself runs out of memory, the kernel stops a process of its choice, and that can interrupt a database migration or a Redis write.
 
-Example for a server with 2 GB: set `LLMHUB_MEMORY_LIMIT=1g`, `POSTGRES_MEMORY_LIMIT=512m`, and `REDIS_MEMORY_LIMIT=256m`, and add swap. `free -h` shows the memory, and `journalctl -k | grep -i oom` shows whether the kernel stopped a process.
+Example for a server with 2 GB: set `LLMHUB_MEMORY_LIMIT=1g`, `POSTGRES_MEMORY_LIMIT=512m`, `REDIS_MEMORY_LIMIT=256m`, and `VECTOR_MEMORY_LIMIT=256m`, and add swap. `free -h` shows the memory, and `journalctl -k | grep -i oom` shows whether the kernel stopped a process.
 
 Container logs rotate automatically: five files of 10 MB per container (`json-file`).
 
@@ -279,7 +282,7 @@ The updater needs 2 GB of free disk space before each update, and the console sh
 ```bash
 df -h /
 docker system df
-sudo du -sh postgres-data redis-data /var/lib/docker /var/lib/containerd 2>/dev/null
+sudo du -sh postgres-data vector-data redis-data /var/lib/docker /var/lib/containerd 2>/dev/null
 docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT relname, pg_size_pretty(pg_total_relation_size(relid)) AS size FROM pg_statio_user_tables ORDER BY pg_total_relation_size(relid) DESC LIMIT 15"'
 ```
 
@@ -432,12 +435,37 @@ The result: each agent conversation stays on its replica, new conversations go t
 - Load is spread per conversation, not per request. A few very large conversations can make one replica busier than the other until they spill.
 - Without Redis, each LLM Hub process has its own assignments. With more than one LLM Hub replica, use Redis so they share them.
 
+## Vector database
+
+Knowledge base search compares the embedding of a question with the embeddings of every stored chunk. LLM Hub keeps those embeddings in PostgreSQL. A separate PostgreSQL database with the [pgvector](https://github.com/pgvector/pgvector) extension (`pgvector/pgvector:pg18`, the `vector` service of the compose files) also indexes them, so a search reads only the nearest chunks instead of loading whole knowledge bases into the app's memory.
+
+The vector database is optional. Without `VECTOR_DATABASE_URL`, while it can't be reached, or before a knowledge base is fully indexed there, search runs in the app's memory with the same results. After a few failed connections the app stops trying for 30 seconds, so a stopped vector database doesn't slow down searches. **Knowledge bases** shows a notice and the sidebar shows a red dot while the vector database is missing or unreachable.
+
+The app creates the extension, its tables, and its indexes on first use. A worker job copies existing knowledge bases in small batches every minute and removes entries of deleted files; the page shows the progress. The data in `./vector-data` is only a copy: to rebuild it, stop the service, delete the folder, and start it again.
+
+### Add it to an existing installation
+
+Installations from before the vector database get the service with the current compose files. `generate-env.sh` keeps your `.env` values and needs no new ones:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/nicolaeser/llmhub/main/generate-env.sh
+./generate-env.sh --force
+docker compose up -d
+```
+
+If you maintain your own `docker-compose.yml`, add the `vector` service from the current file, add `VECTOR_DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@vector:5432/${POSTGRES_DB}` to the `environment` of `app`, and run `docker compose up -d`. Docker creates `./vector-data` on the first start. The updater only replaces containers that already exist, so it never adds this service by itself.
+
+### Memory
+
+The service runs with `shared_buffers=64MB`, `work_mem=8MB`, and `maintenance_work_mem=128MB` and is limited to `VECTOR_MEMORY_LIMIT` (384 MB by default). That fits a few hundred thousand chunks. Each chunk takes about twice its dimensions in bytes (for example 3 KB for 1536 dimensions) plus its search terms. Embeddings up to 4000 dimensions get an HNSW index; larger ones are compared exactly within their knowledge base.
+
 ## Backup and restore
 
 Everything that matters is stored in PostgreSQL, in S3 (if you use it), and in `.env`.
 
 - Back up `.env` together with the database. Without the same `APP_SECRET`, encrypted provider keys and two-factor secrets can't be read.
 - The login journal is not a backup. It only holds the newest sign-in tokens.
+- The vector database needs no backup. It only holds a copy of the knowledge base embeddings, which the app rebuilds from PostgreSQL (see [Vector database](#vector-database)).
 - Redis needs no backup. It only holds queues, counters, and caches. It saves a snapshot at most once a minute instead of an append-only file. A crash loses at most a minute of queue and counter changes, but never leaves a broken file that stops Redis from starting. A failed snapshot (for example on a full disk) doesn't stop Redis from accepting writes.
 
 Create a backup in the folder with `docker-compose.yml`:

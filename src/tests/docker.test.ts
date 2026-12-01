@@ -334,6 +334,44 @@ test("compose keeps postgres and redis data in bind mounts next to the compose f
   }
 });
 
+test("compose runs the optional pgvector database next to the main database without making the app wait for it", async () => {
+  const [deploy, dev, envExample, gitignore, dockerignore, eslint] = await Promise.all([
+    file("docker-compose.yml"),
+    file("docker-compose.dev.yml"),
+    file(".env.example"),
+    file(".gitignore"),
+    file(".dockerignore"),
+    file("eslint.config.mjs"),
+  ]);
+  for (const source of [deploy, dev]) {
+    const services = composeServices(source);
+    const vector = services.get("vector") ?? "";
+    const app = services.get("app") ?? "";
+    assert.match(vector, /^ {4}image: pgvector\/pgvector:pg18$/m);
+    assert.match(vector, /^ {6}- \.\/vector-data:\/var\/lib\/postgresql$/m);
+    for (const name of ["POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB"]) {
+      assert.match(vector, new RegExp(`${name}: \\$\\{${name}\\}`), name);
+    }
+    assert.match(vector, /pg_isready -U \$\{POSTGRES_USER\} -d \$\{POSTGRES_DB\}/);
+    assert.match(vector, /"shared_buffers=\d+MB"/);
+    assert.match(vector, /"maintenance_work_mem=\d+MB"/);
+    assert.match(
+      app,
+      /^ {6}VECTOR_DATABASE_URL: postgresql:\/\/\$\{POSTGRES_USER\}:\$\{POSTGRES_PASSWORD\}@vector:5432\/\$\{POSTGRES_DB\}$/m,
+    );
+    assert.doesNotMatch(app, /^ {6}vector:$/m);
+  }
+  const deployVector = composeServices(deploy).get("vector") ?? "";
+  assert.doesNotMatch(deployVector, /ports:/);
+  assert.match(deployVector, /^ {4}mem_limit: \$\{VECTOR_MEMORY_LIMIT:-(\d+)m\}$/m);
+  assert.ok(Number(/VECTOR_MEMORY_LIMIT:-(\d+)m/.exec(deployVector)?.[1]) <= 512);
+  assert.match(composeServices(dev).get("vector") ?? "", /^ {6}- "127\.0\.0\.1:5434:5432"$/m);
+  assert.match(envExample, /^VECTOR_DATABASE_URL=postgresql:\/\/[^@\s]+@127\.0\.0\.1:5434\/\w+$/m);
+  assert.ok(gitignore.split("\n").includes("/vector-data/"));
+  assert.ok(dockerignore.split("\n").includes("vector-data"));
+  assert.match(eslint, /"vector-data\/\*\*"/);
+});
+
 test("production compose drains requests on stop, rotates logs, and caps memory", async () => {
   const [deploy, au] = await Promise.all([file("docker-compose.yml"), file("docker-compose.au.yml")]);
   const durations = await Promise.all(

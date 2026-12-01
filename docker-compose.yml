@@ -19,6 +19,7 @@ services:
       NODE_ENV: production
       DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
+      VECTOR_DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@vector:5432/${POSTGRES_DB}
       LLMHUB_KEEPER: separate
     ports:
       - "127.0.0.1:${LLMHUB_PORT:-3000}:3000"
@@ -43,6 +44,24 @@ services:
       timeout: 5s
       retries: 10
     mem_limit: ${POSTGRES_MEMORY_LIMIT:-2g}
+    logging: *logging
+
+  vector:
+    image: pgvector/pgvector:pg18
+    restart: unless-stopped
+    command: ["postgres", "-c", "shared_buffers=64MB", "-c", "effective_cache_size=192MB", "-c", "work_mem=8MB", "-c", "maintenance_work_mem=128MB", "-c", "max_connections=40"]
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - ./vector-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    mem_limit: ${VECTOR_MEMORY_LIMIT:-384m}
     logging: *logging
 
   redis:

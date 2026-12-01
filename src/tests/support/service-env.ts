@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 export const SERVICE_ENV = [
   "DATABASE_URL",
   "REDIS_URL",
+  "VECTOR_DATABASE_URL",
   "SMTP_URL",
   "SMTP_FROM",
   "S3_ACCESS_KEY_ID",

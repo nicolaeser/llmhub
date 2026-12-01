@@ -4,6 +4,7 @@
 /rustfs-data/
 /postgres-data/
 /redis-data/
+/vector-data/
 
 .env*
 !.env.example

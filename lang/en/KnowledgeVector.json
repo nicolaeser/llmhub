@@ -1,0 +1,29 @@
+{
+  "navAlert": "Vector database needs attention",
+  "title": {
+    "unconfigured": "Vector database not set up",
+    "unreachable": "Vector database unreachable",
+    "extension_missing": "pgvector extension missing",
+    "backfilling": "Building the vector index"
+  },
+  "body": {
+    "unconfigured": "Search works, but every search loads whole knowledge bases into the app's memory. A pgvector database makes search faster and lighter.",
+    "unreachable": "Search falls back to the app's memory until the vector database answers again.",
+    "extension_missing": "The vector database runs without pgvector 0.8 or newer. Search falls back to the app's memory until the extension is available.",
+    "backfilling": "{count, plural, =1 {# chunk is} other {# chunks are}} still being copied to the vector database. Search uses the app's memory for knowledge bases that aren't copied yet."
+  },
+  "member": "An administrator can set it up. Results stay the same.",
+  "detail": "Reported error: {code}",
+  "setup": "Setup instructions",
+  "steps": {
+    "fetch": "Fetch the current compose files. Your .env values are kept, nothing new is needed.",
+    "service": "Or add this service to your own docker-compose.yml:",
+    "env": "And this line to the environment of the app service:",
+    "start": "Start it. The app creates the extension and tables and copies existing knowledge bases on its own.",
+    "status": "Check the container and its log:",
+    "restart": "Start it again:",
+    "image": "Use the image pgvector/pgvector:pg18 for the vector service, then recreate it:",
+    "update": "If the extension is installed in an older version, update it:"
+  },
+  "copy": "Copy command"
+}

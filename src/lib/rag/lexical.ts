@@ -5,8 +5,8 @@ const DIGIT = /\p{N}/u;
 const MAX_TERM_LENGTH = 64;
 const MAX_QUERY_TERMS = 32;
 const MAX_FREQ = 0xffff;
-const K1 = 1.2;
-const B = 0.75;
+export const BM25_K1 = 1.2;
+export const BM25_B = 0.75;
 
 export function tokenize(text: string): string[] {
   const folded = text.normalize("NFKD").replace(/\p{M}+/gu, "").toLowerCase();
@@ -96,5 +96,5 @@ export function bm25(tf: number, df: number, docs: number, length: number, avgLe
   if (!tf || !df || !docs) return 0;
   const idf = Math.log(1 + (docs - df + 0.5) / (df + 0.5));
   const norm = avgLength > 0 ? length / avgLength : 1;
-  return (idf * tf * (K1 + 1)) / (tf + K1 * (1 - B + B * norm));
+  return (idf * tf * (BM25_K1 + 1)) / (tf + BM25_K1 * (1 - BM25_B + BM25_B * norm));
 }
