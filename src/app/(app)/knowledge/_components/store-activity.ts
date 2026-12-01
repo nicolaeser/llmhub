@@ -9,9 +9,10 @@ export function busyStoreIds(stores: Pick<VectorStoreView, "id" | "status" | "ac
   return stores.filter(storeBusy).map((store) => store.id);
 }
 
-export function mergeStores(current: VectorStoreView[], fresh: VectorStoreView[]): VectorStoreView[] {
+export function mergeStores(current: VectorStoreView[], fresh: VectorStoreView[], requested: string[] = []): VectorStoreView[] {
   const byId = new Map(fresh.map((store) => [store.id, store]));
-  return current.map((store) => byId.get(store.id) ?? store);
+  const gone = new Set(requested.filter((id) => !byId.has(id)));
+  return current.filter((store) => !gone.has(store.id)).map((store) => byId.get(store.id) ?? store);
 }
 
 export function detailBusy(

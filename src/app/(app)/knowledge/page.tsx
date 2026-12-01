@@ -98,7 +98,7 @@ export default function KnowledgePage() {
     const timer = setInterval(() => {
       loadKnowledgeActivityAction({ storeIds }).then((result) => {
         if (!active || isActionFail(result)) return;
-        setData((current) => ({ ...current, stores: mergeStores(current.stores, result.stores), usage: result.usage }));
+        setData((current) => ({ ...current, stores: mergeStores(current.stores, result.stores, storeIds), usage: result.usage }));
       });
     }, POLL_MS);
     return () => {
