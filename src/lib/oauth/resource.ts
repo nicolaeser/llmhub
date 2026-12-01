@@ -46,5 +46,5 @@ export async function authenticateAccessToken(token: string, resource: OAuthReso
   const principal = await keyPrincipal(grant.keyId);
   if (!principal) throw invalidToken("the key behind this token is no longer active");
   await touch(grant.id, grant.clientId, grant.lastUsedAt, now);
-  return { ...principal, oauth: { clientId: grant.clientId, grantId: grant.id, scopes: scopesOf(grant.scope) } };
+  return { ...principal, connectedApp: { clientId: grant.clientId, grantId: grant.id, scopes: scopesOf(grant.scope) } };
 }

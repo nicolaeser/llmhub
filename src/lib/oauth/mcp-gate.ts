@@ -69,6 +69,6 @@ export function mcpRoute(resource: OAuthResource, handle: (req: Request) => Prom
 }
 
 export function requireToolScope(principal: Principal, readOnly: boolean): void {
-  if (!principal.oauth || readOnly || principal.oauth.scopes.includes(WRITE_SCOPE)) return;
+  if (!principal.connectedApp || readOnly || principal.connectedApp.scopes.includes(WRITE_SCOPE)) return;
   throw new GateError(403, "insufficient_scope", "this tool needs the mcp:write scope");
 }

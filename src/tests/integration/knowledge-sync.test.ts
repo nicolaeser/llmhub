@@ -210,7 +210,7 @@ test("the OAuth callback accepts only the pending state of the same person, sess
   assert.equal(await knowledgeOAuthReturn(""), null);
   assert.equal(new URL(url).searchParams.get("redirect_uri"), "http://localhost:3000/internal-api/knowledge/connections/oauth/callback");
   const deps = tokenDeps((_form, target) =>
-    target.includes("oauth2.googleapis.com") ? Response.json({ access_token: "at-1", refresh_token: "rt-1", expires_in: 3600 }) : Response.json({ user: { emailAddress: "drive@acme.test" } }),
+    new URL(target).hostname === "oauth2.googleapis.com" ? Response.json({ access_token: "at-1", refresh_token: "rt-1", expires_in: 3600 }) : Response.json({ user: { emailAddress: "drive@acme.test" } }),
   );
   const otherSession = { ...adminA, sessionId: uniqueName("session") };
   await assert.rejects(as(otherSession, () => completeKnowledgeOAuth({ code: "c", state }, deps)), /OAUTH_STATE_INVALID/);

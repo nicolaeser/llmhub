@@ -53,7 +53,7 @@ export function hubMcpTools(principal: Principal): McpEndpointTools {
       const trace = {
         serverId: bound.serverId,
         tool: bound.tool.name,
-        ...(principal.oauth ? { oauthClient: principal.oauth.clientId } : {}),
+        ...(principal.connectedApp ? { appClient: principal.connectedApp.clientId } : {}),
       };
       try {
         const outcome = await executor.call(bound, args, AbortSignal.any([signal, AbortSignal.timeout(executor.timeoutMs(bound))]));

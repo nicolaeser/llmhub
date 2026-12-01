@@ -23,7 +23,7 @@ export type Principal = {
   pool?: RoutePool;
   system?: SystemFeature;
   connect?: ConnectScope;
-  oauth?: OAuthPrincipal;
+  connectedApp?: OAuthPrincipal;
   client?: RequestClient;
   trace?: RequestTrace;
 };

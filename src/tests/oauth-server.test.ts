@@ -198,7 +198,7 @@ test("write tools need the mcp:write scope only for OAuth callers", () => {
     memberId: "",
     models: [],
     routeLimits: {},
-    ...(scopes ? { oauth: { clientId: "c", grantId: "g", scopes } } : {}),
+    ...(scopes ? { connectedApp: { clientId: "c", grantId: "g", scopes } } : {}),
   });
   assert.doesNotThrow(() => requireToolScope(principal(null), false));
   assert.doesNotThrow(() => requireToolScope(principal(["mcp:read"]), true));
