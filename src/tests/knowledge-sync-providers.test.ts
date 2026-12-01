@@ -384,6 +384,31 @@ test("Confluence storage markup keeps text and drops macros and script content",
   const html = confluenceHtml('<p>A<ac:emoticon ac:name="smile"/></p><ri:user ri:account-id="1"/><style>p{}</style><p onclick="x()">B</p>');
   assert.doesNotMatch(html, /ac:|ri:|style|onclick/);
   assert.match(html, /<p>A\s*<\/p>/);
+  assert.match(html, /<p>B<\/p>/);
+});
+
+test("Confluence markup removes active content that one replacement would reassemble", () => {
+  const html = confluenceHtml('<p onclick=alert(1) class="ok">A</p><script<script>hidden</script>>alert(2)</script><img src="x" onerror="y">');
+  assert.equal(html.includes("onclick"), false);
+  assert.equal(html.includes("onerror"), false);
+  assert.equal(html.includes("<script"), false);
+  assert.equal(html.includes("alert(2)"), false);
+  assert.equal(html.includes("hidden"), false);
+  assert.match(html, /<p class="ok">A<\/p>/);
+  assert.match(html, /<img src="x">/);
+  const split = confluenceHtml("<scr<script>hidden</script>ipt>alert(2)</script>");
+  assert.equal(split.includes("<script"), false);
+  assert.equal(split.includes("hidden"), false);
+  assert.equal(confluenceHtml("a < b and <p onclick=alert(1)<b>c</b>"), "a &lt; b and &lt;p onclick=alert(1)<b>c</b>");
+});
+
+test("Notion table cells escape backslashes before pipes", () => {
+  const cell = (content: string) => [{ plain_text: content, annotations: {}, href: null }];
+  const row = (content: string) => ({ type: "table_row", data: { cells: [cell(content)] }, children: [] });
+  assert.equal(
+    blocksMarkdown([{ type: "table", data: {}, children: [row("a\\|b"), row("IT | Ops")] }]),
+    "| a\\\\\\|b |\n| --- |\n| IT \\| Ops |",
+  );
 });
 
 test("client-supplied locations cannot climb out of their API path with dot segments", async () => {
