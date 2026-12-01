@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { execFile } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -12,12 +13,16 @@ import pg from "pg";
 import { COMPATIBILITY_MIGRATION, CONTENT_SIZE_MIGRATION, LEGACY_MIGRATIONS } from "../support/migration-history";
 import { assertDisposableDatabaseUrl, TEST_APP_SECRET } from "../support/service-env";
 import { PRISMA_MIGRATION_LOCK } from "../../../scripts/recover-compatibility.mjs";
+import { BOOT_MIGRATION_LOCK } from "../../../scripts/migrate-deploy.mjs";
 
 const execute = promisify(execFile);
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const migrations = path.join(root, "prisma/migrations");
 const legacy = Object.keys(LEGACY_MIGRATIONS).sort();
-const cli = path.join(root, "node_modules/prisma/build/index.js");
+const cli = path.join(root, "node_modules/@prisma/prisma7/build/prisma7.js");
+const ormCli = path.join(root, "node_modules/prisma/dist/prisma.js");
+const legacyConfig = path.join(root, "prisma7.config.ts");
+const contract = JSON.parse(readFileSync(path.join(root, "src/generated/prisma/contract.json"), "utf8")) as { storage: { storageHash: string } };
 const bridgePath = path.join(migrations, COMPATIBILITY_MIGRATION, "migration.sql");
 const timeout = 1_200_000;
 const identifier = (value: string) => `"${value.replaceAll('"', '""')}"`;
@@ -69,8 +74,13 @@ async function harness(t: test.TestContext) {
     return { ...process.env, NODE_ENV: "development" as const, DATABASE_URL: database.url,
       APP_SECRET: TEST_APP_SECRET };
   }
-  async function prisma(database: Database, args: string[], config?: string) {
-    return execute(process.execPath, [cli, ...args, ...(config ? ["--config", config] : [])], {
+  async function prisma(database: Database, args: string[], config = legacyConfig) {
+    return execute(process.execPath, [cli, ...args, "--config", config], {
+      cwd: root, env: environment(database), maxBuffer: 8 * 1024 ** 2,
+    });
+  }
+  async function orm(database: Database, args: string[]) {
+    return execute(process.execPath, [ormCli, ...args], {
       cwd: root, env: environment(database), maxBuffer: 8 * 1024 ** 2,
     });
   }
@@ -91,10 +101,10 @@ async function harness(t: test.TestContext) {
     await cp(path.join(migrations, "migration_lock.toml"), path.join(migrationPath, "migration_lock.toml"));
     for (const name of names) await cp(path.join(migrations, name), path.join(migrationPath, name), { recursive: true });
     const file = path.join(folder, "prisma.config.ts");
-    await writeFile(file, `import { defineConfig } from ${JSON.stringify(path.join(root, "node_modules/prisma/config.js"))};\nexport default defineConfig({schema:${JSON.stringify(path.join(root, "prisma/schema"))},migrations:{path:${JSON.stringify(migrationPath)}},datasource:{url:process.env.DATABASE_URL}});\n`);
+    await writeFile(file, `import { defineConfig } from ${JSON.stringify(path.join(root, "node_modules/@prisma/prisma7/config.js"))};\nexport default defineConfig({schema:${JSON.stringify(path.join(root, "prisma/schema"))},migrations:{path:${JSON.stringify(migrationPath)}},datasource:{url:process.env.DATABASE_URL}});\n`);
     return { file, migrationPath };
   }
-  return { create, drop, query, prisma, boot, recover, config, reader };
+  return { create, drop, query, prisma, orm, boot, recover, config, reader };
 }
 
 type Harness = Awaited<ReturnType<typeof harness>>;
@@ -151,6 +161,12 @@ async function snapshot(h: Harness, database: Database) {
   return { core: core.rows[0], contents };
 }
 
+async function assertSigned(h: Harness, database: Database) {
+  const marker = await h.query(database, `SELECT core_hash FROM prisma_contract.marker WHERE space = 'app'`);
+  assert.equal(marker.rows[0]?.core_hash, contract.storage.storageHash);
+  await h.orm(database, ["db", "verify", "--strict"]);
+}
+
 async function assertCurrent(h: Harness, database: Database) {
   assert.equal((await h.query(database, `SELECT relkind FROM pg_class WHERE oid = '"RequestLogContent"'::regclass`)).rows[0].relkind, "r");
   assert.equal((await h.query(database, `SELECT count(*)::int AS n FROM pg_inherits WHERE inhparent = '"RequestLogContent"'::regclass`)).rows[0].n, 0);
@@ -162,6 +178,7 @@ async function assertCurrent(h: Harness, database: Database) {
   for (const row of history.rows.filter((row) => row.migration_name in LEGACY_MIGRATIONS)) {
     assert.equal(row.checksum, LEGACY_MIGRATIONS[row.migration_name]);
   }
+  await assertSigned(h, database);
 }
 
 test("every published migration prefix upgrades without changing operators, credentials, settings, usage, or content", { timeout, concurrency: 3 }, async (t) => {
@@ -200,17 +217,77 @@ test("every published migration prefix upgrades without changing operators, cred
   await Promise.all(pending);
 });
 
-test("fresh and non-public schemas migrate concurrently and repeated starts have no drift", { timeout }, async (t) => {
+async function markers(h: Harness, database: Database) {
+  return (await h.query(database, `SELECT space, core_hash, profile_hash FROM prisma_contract.marker ORDER BY space`)).rows;
+}
+
+async function catalog(h: Harness, database: Database) {
+  const rows = (await h.query(database, `
+    SELECT 'column' AS kind, table_name AS owner, column_name AS name,
+      concat_ws(' ', udt_name, is_nullable, column_default) AS definition
+    FROM information_schema.columns WHERE table_schema = 'public' AND table_name <> '_prisma_migrations'
+    UNION ALL SELECT 'index', tablename, indexname, indexdef FROM pg_indexes
+    WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'
+    UNION ALL SELECT 'constraint', conrelid::regclass::text, conname, pg_get_constraintdef(oid) FROM pg_constraint
+    WHERE connamespace = 'public'::regnamespace AND contype <> 'n' AND conrelid <> coalesce(to_regclass('"_prisma_migrations"'), 0)
+    ORDER BY 1, 2, 3`)).rows as { kind: string; owner: string; name: string; definition: string }[];
+  return rows.map((row) => ({
+    ...row,
+    definition: row.definition
+      .replace(/ARRAY\[\]::text\[\]/g, "'{}'::text[]")
+      .replace(/CURRENT_TIMESTAMP/g, "now()")
+      .replace(/'(-?\d+)'::bigint/g, "$1")
+      .replace(/(?<![\d.])0(?:\.0+)?(?:::numeric\(20,10\))?$/g, "0"),
+  }));
+}
+
+test("fresh databases migrate concurrently from the Prisma 8 baseline and repeated starts change nothing", { timeout }, async (t) => {
   const h = await harness(t);
-  for (const schema of ["public", "hub"]) {
-    const database = await h.create(undefined, schema);
-    await Promise.all([h.boot(database), h.boot(database)]);
-    await assertCurrent(h, database);
-    const before = (await h.query(database, `SELECT * FROM "_prisma_migrations" ORDER BY migration_name`)).rows;
-    await h.boot(database);
-    assert.deepEqual((await h.query(database, `SELECT * FROM "_prisma_migrations" ORDER BY migration_name`)).rows, before);
-    await h.prisma(database, ["migrate", "diff", "--from-config-datasource", "--to-schema", "prisma/schema", "--exit-code"]);
+  const database = await h.create();
+  await Promise.all([h.boot(database), h.boot(database)]);
+  await assertSigned(h, database);
+  assert.equal((await h.query(database, `SELECT to_regclass('"_prisma_migrations"') AS relation`)).rows[0].relation, null);
+  const before = await markers(h, database);
+  await h.boot(database);
+  assert.deepEqual(await markers(h, database), before);
+  const free = new pg.Client({ connectionString: database.url });
+  await free.connect();
+  try {
+    assert.equal((await free.query("SELECT pg_try_advisory_lock($1) AS locked", [BOOT_MIGRATION_LOCK])).rows[0].locked, true);
+  } finally {
+    await free.end();
   }
+});
+
+test("an upgraded Prisma 7 database matches a fresh Prisma 8 database and repeated starts change nothing", { timeout }, async (t) => {
+  const h = await harness(t);
+  const upgraded = await h.create();
+  await h.prisma(upgraded, ["migrate", "deploy"]);
+  await coreFixture(h, upgraded);
+  const before = await snapshot(h, upgraded);
+  await Promise.all([h.boot(upgraded), h.boot(upgraded)]);
+  await assertCurrent(h, upgraded);
+  assert.deepEqual(await snapshot(h, upgraded), before);
+  const history = (await h.query(upgraded, `SELECT * FROM "_prisma_migrations" ORDER BY migration_name`)).rows;
+  const signed = await markers(h, upgraded);
+  await h.boot(upgraded);
+  assert.deepEqual((await h.query(upgraded, `SELECT * FROM "_prisma_migrations" ORDER BY migration_name`)).rows, history);
+  assert.deepEqual(await markers(h, upgraded), signed);
+  const fresh = await h.create();
+  await h.boot(fresh);
+  assert.deepEqual(await catalog(h, upgraded), await catalog(h, fresh));
+});
+
+test("a non-public schema is refused before anything is created", { timeout }, async (t) => {
+  const h = await harness(t);
+  const database = await h.create(undefined, "hub");
+  await assert.rejects(h.boot(database), (error: unknown) => {
+    assert.match(String((error as { stderr?: string }).stderr), /public schema/);
+    return true;
+  });
+  const tables = await h.query(database, `SELECT count(*)::int AS n FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE c.relkind = 'r' AND n.nspname NOT IN ('pg_catalog', 'information_schema')`);
+  assert.equal(tables.rows[0].n, 0);
 });
 
 test("the regular migration is exactly Prisma output from the compatibility schema", { timeout }, async (t) => {
@@ -228,7 +305,7 @@ test("the regular migration is exactly Prisma output from the compatibility sche
 
 test("a failed compatibility copy rolls back all data and requires explicit Prisma recovery", { timeout }, async (t) => {
   const h = await harness(t);
-  const database = await h.create(undefined, "hub");
+  const database = await h.create();
   const old = await h.config(legacy, "old");
   await h.prisma(database, ["migrate", "deploy"], old.file);
   await coreFixture(h, database);
@@ -261,7 +338,7 @@ test("a failed compatibility copy rolls back all data and requires explicit Pris
 test("normal concurrent boots recover an interrupted published migration and preserve all data", { timeout }, async (t) => {
   const h = await harness(t);
   const old = await h.config(legacy, "before-interruption");
-  for (const schema of ["public", "hub"]) {
+  for (const schema of ["public"]) {
     const database = await h.create(undefined, schema);
     await h.prisma(database, ["migrate", "deploy"], old.file);
     await coreFixture(h, database);

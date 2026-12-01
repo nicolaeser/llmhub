@@ -21,7 +21,8 @@ const registry = `${project}-registry`;
 const oldTag = `${project}:old`;
 const labels = { [ownerKey]: project };
 const password = randomBytes(16).toString("hex");
-const cli = path.join(root, "node_modules/prisma/build/index.js");
+const cli = path.join(root, "node_modules/@prisma/prisma7/build/prisma7.js");
+const legacyConfig = path.join(root, "prisma7.config.ts");
 let reference;
 let composeReady = false;
 let client;
@@ -84,7 +85,7 @@ try {
   assert.equal(names.length, 63);
   for (const name of names) await cp(path.join(migrations, name), path.join(copied, name), { recursive: true });
   const config = path.join(directory, "prisma.config.ts");
-  await writeFile(config, `import { defineConfig } from ${JSON.stringify(path.join(root, "node_modules/prisma/config.js"))};\nexport default defineConfig({schema:${JSON.stringify(path.join(root, "prisma/schema"))},migrations:{path:${JSON.stringify(copied)}},datasource:{url:process.env.DATABASE_URL}});\n`);
+  await writeFile(config, `import { defineConfig } from ${JSON.stringify(path.join(root, "node_modules/@prisma/prisma7/config.js"))};\nexport default defineConfig({schema:${JSON.stringify(path.join(root, "prisma/schema"))},migrations:{path:${JSON.stringify(copied)}},datasource:{url:process.env.DATABASE_URL}});\n`);
   const env = { ...process.env, NODE_ENV: "development", DATABASE_URL: url, APP_SECRET: "test-app-secret-aaaaaaaaaaaaaaaaaaaa" };
   const prisma = (args) => execute(process.execPath, [cli, ...args], { cwd: root, env, timeout: 180_000, maxBuffer: 8 * 1024 ** 2 });
   await prisma(["migrate", "deploy", "--config", config]);
@@ -99,7 +100,7 @@ try {
   await blocker.connect();
   try {
     await blocker.query('BEGIN; LOCK TABLE "RequestLog" IN ACCESS EXCLUSIVE MODE');
-    const migration = prisma(["migrate", "deploy"]).then(() => null, (error) => error);
+    const migration = prisma(["migrate", "deploy", "--config", legacyConfig]).then(() => null, (error) => error);
     let pid;
     await eventually(async () => {
       pid = (await client.query(`SELECT pid FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()

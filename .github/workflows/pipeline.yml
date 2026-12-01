@@ -100,8 +100,10 @@ jobs:
           npm run migrations:check -- "${base}"
       - name: Apply migrations
         run: node scripts/migrate-deploy.mjs
+      - name: Check migration packages
+        run: npx prisma migration check
       - name: Check schema drift
-        run: npx prisma migrate diff --from-config-datasource --to-schema prisma/schema --exit-code
+        run: npx prisma db verify --strict
       - run: npm run test:migrations
       - run: npm test
         env:
