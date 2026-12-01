@@ -7,6 +7,7 @@ import { syncScimRoles } from "@/lib/auth/directory-roles";
 import { parseScimFilter, scimFailure, scimMeta } from "@/lib/auth/scim";
 import { asRecord } from "@/lib/gateway/core";
 import { scimGroupResourceSchema, scimMembersSchema, scimPatchSchema, scimUserNameSchema } from "@/schemas/scim";
+import type { ScimScope } from "@/types/identity-providers";
 import type { ScimGroup, ScimGroupInput, ScimGroupOperation, ScimPage } from "@/types/scim";
 
 export const SCIM_GROUP_SCHEMA = "urn:ietf:params:scim:schemas:core:2.0:Group";
@@ -14,7 +15,7 @@ const SCIM_GROUP_PATH_PREFIX = `${SCIM_GROUP_SCHEMA}:`.toLowerCase();
 const SCIM_ACTOR = "scim";
 const GROUP_FILTERS = ["displayName", "externalId", "id"] as const;
 
-type GroupMember = { user: { id: string; email: string } | null };
+type GroupMember = { user: { id: string; email: string; orgId: string | null } | null };
 type GroupRecord = {
   id: string;
   displayName: string;
@@ -146,9 +147,11 @@ function groupWhere(filter: ReturnType<typeof parseScimFilter>): GroupWhere {
   return { displayName: filter.value };
 }
 
-function scimGroups(where: GroupWhere) {
+function scimGroups(where: GroupWhere, scope: ScimScope) {
   const { displayName, ...exact } = where;
-  const groups = db.orm.public.ScimGroup.where(exact);
+  const groups = db.orm.public.ScimGroup.where(
+    scope.orgId && scope.providerId ? { ...exact, providerId: scope.providerId } : exact,
+  );
   return displayName === undefined
     ? groups
     : groups.where((group) => group.displayName.ilike(escapeLike(displayName)));
@@ -158,9 +161,18 @@ function withGroupMembers(groups: ReturnType<typeof scimGroups>) {
   return groups.include("members", (members) =>
     members
       .select("createdAt")
-      .include("user", (user) => user.select("id", "email"))
+      .include("user", (user) => user.select("id", "email", "orgId"))
       .orderBy((member) => member.createdAt.asc()),
   );
+}
+
+function visibleMembers<G extends { members?: GroupMember[] }>(group: G, scope: ScimScope): G {
+  if (!scope.orgId || !group.members) return group;
+  return { ...group, members: group.members.filter(({ user }) => user?.orgId === scope.orgId) };
+}
+
+function memberIdsOf(group: { members?: GroupMember[] }): string[] {
+  return (group.members ?? []).flatMap(({ user }) => (user ? [user.id] : []));
 }
 
 function uniqueness(err: unknown): never {
@@ -169,14 +181,15 @@ function uniqueness(err: unknown): never {
   throw err;
 }
 
-async function knownUsers(ids: readonly string[]): Promise<string[]> {
+async function knownUsers(ids: readonly string[], scope: ScimScope): Promise<string[]> {
   if (!ids.length) return [];
-  const rows = await db.orm.public.User.where((user) => user.id.in([...ids])).select("id").all();
+  const candidates = db.orm.public.User.where((user) => user.id.in([...ids]));
+  const rows = await (scope.orgId ? candidates.where({ orgId: scope.orgId }) : candidates).select("id").all();
   const known = new Set(rows.map((row) => row.id));
   return ids.filter((id) => known.has(id));
 }
 
-export async function listScimGroups(filterParam: string | null, page: ScimPage, withMembers: boolean) {
+export async function listScimGroups(filterParam: string | null, page: ScimPage, withMembers: boolean, scope: ScimScope) {
   const where = groupWhere(parseScimFilter(filterParam, GROUP_FILTERS));
   const ordered = (groups: ReturnType<typeof scimGroups>) =>
     groups
@@ -184,58 +197,70 @@ export async function listScimGroups(filterParam: string | null, page: ScimPage,
       .offset(page.startIndex - 1)
       .limit(page.count);
   const [counted, groups] = await Promise.all([
-    scimGroups(where).aggregate((group) => ({ total: group.count() })),
+    scimGroups(where, scope).aggregate((group) => ({ total: group.count() })),
     page.count
       ? withMembers
-        ? ordered(withGroupMembers(scimGroups(where))).all()
-        : ordered(scimGroups(where)).all()
+        ? ordered(withGroupMembers(scimGroups(where, scope))).all()
+        : ordered(scimGroups(where, scope)).all()
       : [],
   ]);
-  return { total: counted.total, groups: groups as GroupRecord[] };
+  return { total: counted.total, groups: (groups as GroupRecord[]).map((group) => visibleMembers(group, scope)) };
 }
 
-export async function getScimGroup(id: string, withMembers = true): Promise<GroupRecord | null> {
-  return withMembers ? withGroupMembers(scimGroups({ id })).first() : scimGroups({ id }).first();
+export async function getScimGroup(id: string, scope: ScimScope, withMembers = true): Promise<GroupRecord | null> {
+  const group: GroupRecord | null = withMembers
+    ? await withGroupMembers(scimGroups({ id }, scope)).first()
+    : await scimGroups({ id }, scope).first();
+  return group ? visibleMembers(group, scope) : null;
 }
 
-async function readGroup(id: string): Promise<GroupRecord & { members: GroupMember[] }> {
-  const group = await withGroupMembers(scimGroups({ id })).first();
+async function readGroup(id: string, scope: ScimScope): Promise<GroupRecord & { members: GroupMember[] }> {
+  const group = await withGroupMembers(scimGroups({ id }, scope)).first();
   if (!group) throw scimFailure(404, "not found");
-  return group;
+  return visibleMembers(group, scope);
 }
 
-export async function createScimGroup(input: ScimGroupInput, ipAddress: string | null) {
-  const members = await knownUsers(input.members);
+export async function createScimGroup(input: ScimGroupInput, ipAddress: string | null, scope: ScimScope) {
+  const members = await knownUsers(input.members, scope);
   const created = await db
     .transaction(async (tx) => {
-      const row = await tx.orm.public.ScimGroup.create({ displayName: input.displayName, externalId: input.externalId });
+      const row = await tx.orm.public.ScimGroup.create({
+        displayName: input.displayName,
+        externalId: input.externalId,
+        providerId: scope.providerId,
+      });
       if (members.length) {
         await tx.orm.public.ScimGroupMember.createAll(members.map((userId) => ({ groupId: row.id, userId })));
       }
       return row;
     })
     .catch(uniqueness);
-  const group = await readGroup(created.id);
+  const group = await readGroup(created.id, scope);
   await writeAudit({
     actor: SCIM_ACTOR,
     action: "scim.group.create",
     objectType: "scim_group",
     objectId: group.id,
-    after: { displayName: group.displayName, externalId: group.externalId, members: members.length },
+    after: {
+      displayName: group.displayName,
+      externalId: group.externalId,
+      members: members.length,
+      providerId: scope.providerId,
+    },
   });
-  await syncScimRoles(members, ipAddress);
+  await syncScimRoles(members, ipAddress, scope);
   return group;
 }
 
 async function writeGroup(
-  id: string,
+  current: GroupRecord & { members: GroupMember[] },
   next: { displayName?: string; externalId?: string | null; members: string[] },
   ipAddress: string | null,
+  scope: ScimScope,
 ) {
-  const current = await getScimGroup(id);
-  if (!current?.members) throw scimFailure(404, "not found");
-  const before = current.members.flatMap(({ user }) => (user ? [user.id] : []));
-  const members = await knownUsers(next.members);
+  const id = current.id;
+  const before = memberIdsOf(current);
+  const members = await knownUsers(next.members, scope);
   const added = members.filter((userId) => !before.includes(userId));
   const removed = before.filter((userId) => !members.includes(userId));
   await db
@@ -259,7 +284,7 @@ async function writeGroup(
       if (!updated) throw scimFailure(404, "not found");
     })
     .catch(uniqueness);
-  const group = await readGroup(id);
+  const group = await readGroup(id, scope);
   await writeAudit({
     actor: SCIM_ACTOR,
     action: "scim.group.update",
@@ -268,29 +293,35 @@ async function writeGroup(
     before: { displayName: current.displayName, externalId: current.externalId },
     after: { displayName: group.displayName, externalId: group.externalId, added, removed },
   });
-  await syncScimRoles([...added, ...removed], ipAddress);
+  await syncScimRoles([...added, ...removed], ipAddress, scope);
   return group;
 }
 
-export async function replaceScimGroup(id: string, input: ScimGroupInput, ipAddress: string | null) {
-  return writeGroup(id, input, ipAddress);
+async function currentGroup(id: string, scope: ScimScope) {
+  const current = await getScimGroup(id, scope);
+  if (!current?.members) throw scimFailure(404, "not found");
+  return { ...current, members: current.members };
 }
 
-export async function patchScimGroup(id: string, operations: ScimGroupOperation[], ipAddress: string | null) {
-  const current = await db.orm.public.ScimGroupMember.where({ groupId: id }).select("userId").all();
-  const next = applyGroupOperations(
-    current.map((row) => row.userId),
-    operations,
-  );
-  return writeGroup(id, next, ipAddress);
+export async function replaceScimGroup(id: string, input: ScimGroupInput, ipAddress: string | null, scope: ScimScope) {
+  return writeGroup(await currentGroup(id, scope), input, ipAddress, scope);
 }
 
-export async function deleteScimGroup(id: string, ipAddress: string | null) {
-  const group = await getScimGroup(id);
-  if (!group?.members) throw scimFailure(404, "not found");
+export async function patchScimGroup(
+  id: string,
+  operations: ScimGroupOperation[],
+  ipAddress: string | null,
+  scope: ScimScope,
+) {
+  const current = await currentGroup(id, scope);
+  return writeGroup(current, applyGroupOperations(memberIdsOf(current), operations), ipAddress, scope);
+}
+
+export async function deleteScimGroup(id: string, ipAddress: string | null, scope: ScimScope) {
+  const group = await currentGroup(id, scope);
   const deleted = await db.orm.public.ScimGroup.where({ id }).deleteAndCount().catch(uniqueness);
   if (!deleted) throw scimFailure(404, "not found");
-  const members = group.members.flatMap(({ user }) => (user ? [user.id] : []));
+  const members = memberIdsOf(group);
   await writeAudit({
     actor: SCIM_ACTOR,
     action: "scim.group.delete",
@@ -298,5 +329,5 @@ export async function deleteScimGroup(id: string, ipAddress: string | null) {
     objectId: id,
     before: { displayName: group.displayName, externalId: group.externalId, members: members.length },
   });
-  await syncScimRoles(members, ipAddress);
+  await syncScimRoles(members, ipAddress, scope);
 }

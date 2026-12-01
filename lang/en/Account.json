@@ -133,6 +133,7 @@
       "emergencyGranted": "Emergency access granted",
       "emergencyRemoved": "Emergency access removed",
       "emergencySignIn": "Signed in locally with emergency access",
+      "ssoRefused": "Sign-in through an identity provider of another company was refused",
       "managementKeyCreated": "Management API key created",
       "managementKeyRevoked": "Management API key revoked"
     }

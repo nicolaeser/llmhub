@@ -14,11 +14,20 @@ import {
 } from "@/lib/auth/directory-roles";
 import { securityEvent } from "@/lib/auth/security-events";
 import { refuseIfNoOperators } from "@/lib/bootstrap/operators";
-import type { OidcIdentity, OidcSettings, SsoFailure } from "@/types/auth";
+import { logger } from "@/lib/logging/logger";
+import type { OidcIdentity, SsoFailure } from "@/types/auth";
+import type { ProviderSettings } from "@/types/identity-providers";
 
-const USER_FIELDS = ["id", "email", "blocked", "isOwner", "roleId"] as const;
+const USER_FIELDS = ["id", "email", "blocked", "isOwner", "roleId", "orgId"] as const;
 
-type SsoAccount = { id: string; email: string; blocked: boolean; isOwner: boolean; roleId: string | null };
+type SsoAccount = {
+  id: string;
+  email: string;
+  blocked: boolean;
+  isOwner: boolean;
+  roleId: string | null;
+  orgId: string | null;
+};
 
 export class SsoError extends Error {
   constructor(readonly reason: SsoFailure) {
@@ -64,15 +73,21 @@ async function matchUser(identity: OidcIdentity): Promise<{ user: SsoAccount | n
   return { user: byEmail, identityId: null };
 }
 
-async function createSsoUser(email: string, oidc: OidcSettings, roleId: string | null): Promise<SsoAccount> {
+async function createSsoUser(email: string, provider: ProviderSettings, roleId: string | null): Promise<SsoAccount> {
   await refuseIfNoOperators();
   return db.orm.public.User.select(...USER_FIELDS).create({
     username: await uniqueUsername(email.split("@")[0] ?? "user"),
     email,
     password: await unusablePassword(),
     roleId,
-    orgId: await directoryOrgId(oidc),
+    orgId: provider.orgId ?? (await directoryOrgId(provider)),
   });
+}
+
+async function refuseOtherCompany(user: SsoAccount, provider: ProviderSettings, ipAddress: string | null): Promise<never> {
+  await db.orm.public.UserSecurityEvent.create({ userId: user.id, ...securityEvent("sso", "sso.refused", ipAddress) });
+  logger.warn("sso.company_refused", { providerId: provider.id, userId: user.id });
+  throw new SsoError("company");
 }
 
 async function refuseWithoutRole(userId: string | null, ipAddress: string | null): Promise<never> {
@@ -86,21 +101,29 @@ async function refuseWithoutRole(userId: string | null, ipAddress: string | null
   throw new SsoError("no_role");
 }
 
-async function linkSsoUser(identity: OidcIdentity, oidc: OidcSettings, ipAddress: string | null) {
+async function linkSsoUser(identity: OidcIdentity, provider: ProviderSettings, ipAddress: string | null) {
   const match = await matchUser(identity);
   if (match.user?.isOwner) throw new SsoError("owner");
+  if (match.user && provider.orgId !== null && match.user.orgId !== provider.orgId) {
+    await refuseOtherCompany(match.user, provider, ipAddress);
+  }
   const email = match.user?.email ?? identity.email;
   if (!email) throw new SsoError("email");
-  if (!emailDomainAllowed(email, oidc.allowed_domains)) throw new SsoError("domain");
-  const appRoles = oidc.app_roles ? (identity.appRoles ?? []) : null;
+  if (!emailDomainAllowed(email, provider.allowed_domains)) throw new SsoError("domain");
+  const appRoles = provider.app_roles ? (identity.appRoles ?? []) : null;
   const claimed = [...identity.groups, ...(appRoles ?? [])];
-  const values = match.user ? [...claimed, ...(await scimGroupValues(match.user.id))] : claimed;
-  const roleId = await directoryRoleId(oidc, values, appRoles);
+  const source = { id: provider.id, orgId: provider.orgId };
+  const values = match.user ? [...claimed, ...(await scimGroupValues(match.user.id, source))] : claimed;
+  const roleId = await directoryRoleId(provider, values, appRoles);
   if (appRoles && !roleId) await refuseWithoutRole(match.user?.id ?? null, ipAddress);
-  const user = match.user ?? (await createSsoUser(email, oidc, roleId));
+  const user = match.user ?? (await createSsoUser(email, provider, roleId));
   const managed = appRoles !== null;
   if (match.identityId) {
-    await db.orm.public.UserIdentity.where({ id: match.identityId }).update({ appRoles: managed, lastLoginAt: new Date() });
+    await db.orm.public.UserIdentity.where({ id: match.identityId }).update({
+      appRoles: managed,
+      lastLoginAt: new Date(),
+      providerId: provider.id,
+    });
   } else {
     const other = await db.orm.public.UserIdentity.where({ userId: user.id, issuer: identity.issuer }).select("id").first();
     if (other) throw new SsoError("conflict");
@@ -110,9 +133,10 @@ async function linkSsoUser(identity: OidcIdentity, oidc: OidcSettings, ipAddress
       subject: identity.subject,
       appRoles: managed,
       lastLoginAt: new Date(),
+      providerId: provider.id,
     });
   }
-  if (oidc.role_mappings.length || managed) await applyDirectoryRole(user, roleId, "sso", ipAddress);
+  if (provider.role_mappings.length || managed) await applyDirectoryRole(user, roleId, "sso", ipAddress);
   return { id: user.id, blocked: user.blocked };
 }
 
@@ -127,13 +151,13 @@ export async function sessionHeldBy(sessionCookie: string | undefined, identity:
 
 export async function signInWithSso(
   identity: OidcIdentity,
-  oidc: OidcSettings,
+  provider: ProviderSettings,
   ipAddress: string | null,
 ): Promise<{ id: string; blocked: boolean }> {
   try {
-    return await linkSsoUser(identity, oidc, ipAddress);
+    return await linkSsoUser(identity, provider, ipAddress);
   } catch (err) {
     if (!isUniqueViolation(err)) throw err;
-    return linkSsoUser(identity, oidc, ipAddress);
+    return linkSsoUser(identity, provider, ipAddress);
   }
 }

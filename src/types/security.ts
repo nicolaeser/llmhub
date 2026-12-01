@@ -1,3 +1,4 @@
+import type { SsoProviderOption } from "@/types/identity-providers";
 import type { z } from "zod";
 import type { secondFactorProofSchema } from "@/schemas/auth";
 
@@ -52,6 +53,8 @@ export type LoginContext = {
   step: LoginStep;
   ssoEnabled: boolean;
   ssoProvider: string;
+  ssoProviders: SsoProviderOption[];
+  ssoDiscovery: boolean;
   ssoOnly: boolean;
   passkeysEnabled: boolean;
   registrationEnabled: boolean;
@@ -92,6 +95,7 @@ export type SecurityEventAction =
   | "emergency_access.granted"
   | "emergency_access.removed"
   | "emergency_access.sign_in"
+  | "sso.refused"
   | "management_key.created"
   | "management_key.revoked";
 
