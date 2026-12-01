@@ -1,36 +1,50 @@
 import "server-only";
 
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
+import { isForeignKeyViolation, isUniqueViolation } from "@/lib/db/errors";
 import { requirePlatformPermission } from "@/lib/auth/guards";
-import { isPrismaCode } from "@/lib/auth/errors";
 import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
 import { companyOf } from "@/lib/auth/scope";
 import { writeAudit } from "@/lib/audit";
-import { loadModelPolicies, templateRuleSelect } from "@/lib/gateway/access/model-access";
+import { loadModelPolicies } from "@/lib/gateway/access/model-access";
 import { hasRules, templateRulesOf } from "@/lib/gateway/access/model-policy";
 import { createTemplateSchema, updateTemplateSchema } from "@/schemas/model-templates";
 import type { ZodType } from "zod";
 import type { AuthenticatedSession } from "@/types/auth";
 import type { ModelTemplateView, TemplateRules } from "@/types/model-templates";
 
-const templateSelect = {
-  ...templateRuleSelect,
-  name: true,
-  description: true,
-  _count: { select: { keys: true } },
-} as const;
+function templateRows() {
+  return db.orm.public.ModelTemplate.select(
+    "id",
+    "models",
+    "patterns",
+    "providerIds",
+    "regions",
+    "zdrOnly",
+    "noTrainingOnly",
+    "maxRetentionDays",
+    "name",
+    "description",
+  ).include("keys", (keys) => keys.count());
+}
+
+async function loadTemplate(id: string) {
+  const row = await templateRows().where({ id }).first();
+  if (!row) throw new Error("NOT_FOUND");
+  return row;
+}
 
 function toTemplateView(row: Parameters<typeof templateRulesOf>[0] & {
   id: string;
   name: string;
   description: string;
-  _count: { keys: number };
+  keys: number;
 }): ModelTemplateView {
   return {
     id: row.id,
     name: row.name,
     description: row.description,
-    keyCount: row._count.keys,
+    keyCount: row.keys,
     ...templateRulesOf(row),
   };
 }
@@ -52,8 +66,8 @@ function parseTemplate<T extends TemplateRules>(schema: ZodType<T>, raw: unknown
 async function assertProviders(ids: string[], stored: readonly string[] = []) {
   const added = ids.filter((id) => !stored.includes(id));
   if (!added.length) return;
-  const found = await prisma.providerConnection.count({ where: { id: { in: added } } });
-  if (found !== added.length) throw new Error("NOT_FOUND");
+  const found = await db.orm.public.ProviderConnection.where((provider) => provider.id.in(added)).select("id").all();
+  if (found.length !== added.length) throw new Error("NOT_FOUND");
 }
 
 function templateData(input: TemplateRules & { name: string; description: string }) {
@@ -74,7 +88,7 @@ async function saveTemplate<T>(write: () => Promise<T>): Promise<T> {
   try {
     return await write();
   } catch (error) {
-    if (isPrismaCode(error, "P2002")) throw new Error("NAME_EXISTS", { cause: error });
+    if (isUniqueViolation(error)) throw new Error("NAME_EXISTS", { cause: error });
     throw error;
   }
 }
@@ -86,12 +100,13 @@ export function readsTemplates(session: AuthenticatedSession): boolean {
 export async function loadTemplates() {
   const session = await requirePlatformPermission(PERMISSIONS.MODELS_READ);
   const [templates, policies, providers] = await Promise.all([
-    prisma.modelTemplate.findMany({ orderBy: { name: "asc" }, select: templateSelect }),
+    templateRows()
+      .orderBy((template) => template.name.asc())
+      .all(),
     loadModelPolicies(),
-    prisma.providerConnection.findMany({
-      orderBy: { name: "asc" },
-      select: { id: true, name: true, kind: true },
-    }),
+    db.orm.public.ProviderConnection.select("id", "name", "kind")
+      .orderBy((provider) => provider.name.asc())
+      .all(),
   ]);
   return {
     templates: templates.map(toTemplateView),
@@ -105,9 +120,8 @@ export async function createTemplate(raw: unknown) {
   const session = await requirePlatformPermission(PERMISSIONS.MODELS_MANAGE);
   const input = parseTemplate(createTemplateSchema, raw);
   await assertProviders(input.providerIds);
-  const row = await saveTemplate(() =>
-    prisma.modelTemplate.create({ data: templateData(input), select: templateSelect }),
-  );
+  const created = await saveTemplate(() => db.orm.public.ModelTemplate.select("id").create(templateData(input)));
+  const row = await loadTemplate(created.id);
   await writeAudit({
     actor: session.user.id,
     action: "template.create",
@@ -121,16 +135,13 @@ export async function createTemplate(raw: unknown) {
 export async function updateTemplate(raw: unknown) {
   const session = await requirePlatformPermission(PERMISSIONS.MODELS_MANAGE);
   const input = parseTemplate(updateTemplateSchema, raw);
-  const existing = await prisma.modelTemplate.findUnique({ where: { id: input.id }, select: templateSelect });
-  if (!existing) throw new Error("NOT_FOUND");
+  const existing = await loadTemplate(input.id);
   await assertProviders(input.providerIds, templateRulesOf(existing).providerIds);
-  const row = await saveTemplate(() =>
-    prisma.modelTemplate.update({
-      where: { id: input.id },
-      data: templateData(input),
-      select: templateSelect,
-    }),
+  const updated = await saveTemplate(() =>
+    db.orm.public.ModelTemplate.where({ id: input.id }).select("id").update(templateData(input)),
   );
+  if (!updated) throw new Error("NOT_FOUND");
+  const row = await loadTemplate(input.id);
   await writeAudit({
     actor: session.user.id,
     action: "template.update",
@@ -145,15 +156,17 @@ export async function updateTemplate(raw: unknown) {
 export async function deleteTemplate(id: string) {
   const session = await requirePlatformPermission(PERMISSIONS.MODELS_MANAGE);
   if (!id) throw new Error("MISSING_ID");
-  const existing = await prisma.modelTemplate.findUnique({ where: { id }, select: templateSelect });
+  const existing = await templateRows().where({ id }).first();
   if (!existing) throw new Error("NOT_FOUND");
-  if (existing._count.keys > 0) throw new Error("TEMPLATE_IN_USE");
+  if (existing.keys > 0) throw new Error("TEMPLATE_IN_USE");
   try {
-    await prisma.modelTemplate.delete({ where: { id } });
+    const deleted = await db.orm.public.ModelTemplate.where({ id }).delete();
+    if (!deleted) throw new Error("NOT_FOUND");
   } catch (error) {
-    if (isPrismaCode(error, "P2003")) throw new Error("TEMPLATE_IN_USE", { cause: error });
+    if (isForeignKeyViolation(error)) throw new Error("TEMPLATE_IN_USE", { cause: error });
     throw error;
   }
+
   await writeAudit({
     actor: session.user.id,
     action: "template.delete",

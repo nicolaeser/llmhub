@@ -1,3 +1,4 @@
+import { recordedDb, type DbCall } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -11,15 +12,17 @@ const SAVED = "fake-saved-client-value";
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const settings = new Map<string, string>();
 
-(globalThis as { prisma?: unknown }).prisma = {
-  setting: {
-    findUnique: async ({ where }: { where: { key: string } }) => {
-      const value = settings.get(where.key);
-      return value === undefined ? null : { key: where.key, value };
+recordedDb.base = {
+  Setting: {
+    first: (call: DbCall) => {
+      const key = String((call.where[0] as { key: string }).key);
+      const value = settings.get(key);
+      return value === undefined ? null : { key, value };
     },
-    upsert: async ({ where, create }: { where: { key: string }; create: { value: string } }) => {
-      settings.set(where.key, create.value);
-      return { key: where.key, value: create.value };
+    upsert: (call: DbCall) => {
+      const { create } = call.data as { create: { key: string; value: string } };
+      settings.set(create.key, create.value);
+      return { ...create };
     },
   },
 };

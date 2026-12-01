@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { isRouterError } from "@/lib/gateway/core";
 import { loadModelPolicies } from "@/lib/gateway/access/model-access";
@@ -19,7 +19,9 @@ globalThis.fetch = (async () => Response.json({ error: { message: "offline" } },
 const pick = async (dep: { id: string }) => dep.id;
 
 async function auditAfter(action: string, objectId: string) {
-  const row = await prisma.gatewayAuditLog.findFirstOrThrow({ where: { action, objectId }, orderBy: { createdAt: "desc" } });
+  const row = await db.orm.public.GatewayAuditLog.where({ action, objectId })
+    .orderBy((entry) => entry.createdAt.desc())
+    .firstOrThrow();
   return {
     before: JSON.parse(row.beforeJson || "{}") as Record<string, unknown>,
     after: JSON.parse(row.afterJson || "{}") as Record<string, unknown>,
@@ -37,7 +39,7 @@ test("an internal provider keeps its flag and its routes stay off the public poo
     stopLocalCatalogTasks();
     ids.push(created.provider.id);
     assert.equal(created.provider.internal, true);
-    assert.equal((await prisma.providerConnection.findUniqueOrThrow({ where: { id: created.provider.id } })).internal, true);
+    assert.equal((await db.orm.public.ProviderConnection.where({ id: created.provider.id }).firstOrThrow()).internal, true);
     assert.equal((await auditAfter("provider.connect", created.provider.id)).after.internal, true);
 
     const opened = await runAsPrincipal(owner, () =>
@@ -54,27 +56,24 @@ test("an internal provider keeps its flag and its routes stay off the public poo
     await runAsPrincipal(owner, () => updateProvider({ id: created.provider.id, name: "", baseUrl: "", apiKey: "", internal: true }));
     stopLocalCatalogTasks();
 
-    const open = await prisma.providerConnection.create({
-      data: { name: uniqueName("public"), kind: "openai_compat", baseUrl: "https://public.test/v1" },
+    const open = await db.orm.public.ProviderConnection.create({
+      name: uniqueName("public"),
+      kind: "openai_compat",
+      baseUrl: "https://public.test/v1",
     });
     ids.push(open.id);
-    await prisma.modelGroup.create({
-      data: {
-        alias: names.private,
-        deployments: { create: [{ kind: "openai_compat", providerId: created.provider.id, model: "embed" }] },
-      },
+    await db.orm.public.ModelGroup.create({
+      alias: names.private,
+      deployments: (relation) => relation.create([{ kind: "openai_compat", providerId: created.provider.id, model: "embed" }]),
     });
-    await prisma.modelGroup.create({
-      data: {
-        alias: names.mixed,
-        strategy: "priority",
-        deployments: {
-          create: [
-            { kind: "openai_compat", providerId: created.provider.id, model: "chat", weight: 10 },
-            { kind: "openai_compat", providerId: open.id, model: "chat", weight: 1 },
-          ],
-        },
-      },
+    await db.orm.public.ModelGroup.create({
+      alias: names.mixed,
+      strategy: "priority",
+      deployments: (relation) =>
+        relation.create([
+          { kind: "openai_compat", providerId: created.provider.id, model: "chat", weight: 10 },
+          { kind: "openai_compat", providerId: open.id, model: "chat", weight: 1 },
+        ]),
     });
 
     const group = await loadGroup(names.private);
@@ -102,15 +101,15 @@ test("an internal provider keeps its flag and its routes stay off the public poo
     assert.deepEqual(choices.find((choice) => choice.alias === names.private)?.pools, ["internal"]);
   } finally {
     stopLocalCatalogTasks();
-    await prisma.modelGroup.deleteMany({ where: { alias: { in: Object.values(names) } } });
-    await prisma.providerConnection.deleteMany({ where: { id: { in: ids } } });
-    await prisma.user.deleteMany({ where: { id: owner.user.id } });
+    await db.orm.public.ModelGroup.where((row) => row.alias.in(Object.values(names))).deleteAndCount();
+    if (ids.length) await db.orm.public.ProviderConnection.where((row) => row.id.in(ids)).deleteAndCount();
+    await db.orm.public.User.where({ id: owner.user.id }).deleteAndCount();
   }
 });
 
 test("sign-in connections refuse the internal flag and keep their pool", async () => {
   const owner = await ownerSession();
-  const plan = await prisma.providerConnection.create({ data: { name: uniqueName("plan"), kind: "claude" } });
+  const plan = await db.orm.public.ProviderConnection.create({ name: uniqueName("plan"), kind: "claude" });
   try {
     await assert.rejects(
       runAsPrincipal(owner, () => updateProvider({ id: plan.id, name: "", baseUrl: "", apiKey: "", internal: true })),
@@ -120,10 +119,10 @@ test("sign-in connections refuse the internal flag and keep their pool", async (
       runAsPrincipal(owner, () => createProvider({ name: "", kind: "claude", baseUrl: "", apiKey: "", internal: true })),
       /INTERNAL_SIGN_IN/,
     );
-    assert.equal((await prisma.providerConnection.findUniqueOrThrow({ where: { id: plan.id } })).internal, false);
-    assert.equal(await prisma.gatewayAuditLog.count({ where: { objectId: plan.id } }), 0);
+    assert.equal((await db.orm.public.ProviderConnection.where({ id: plan.id }).firstOrThrow()).internal, false);
+    assert.equal((await db.orm.public.GatewayAuditLog.where({ objectId: plan.id }).all()).length, 0);
   } finally {
-    await prisma.providerConnection.deleteMany({ where: { id: plan.id } });
-    await prisma.user.deleteMany({ where: { id: owner.user.id } });
+    await db.orm.public.ProviderConnection.where({ id: plan.id }).deleteAndCount();
+    await db.orm.public.User.where({ id: owner.user.id }).deleteAndCount();
   }
 });

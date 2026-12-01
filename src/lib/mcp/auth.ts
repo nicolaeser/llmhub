@@ -1,6 +1,8 @@
 import "server-only";
 import { setTimeout as delay } from "node:timers/promises";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
+import { atomic } from "@/lib/db/sql";
+import type { RowInput } from "@/lib/db/types";
 import { open, seal } from "@/lib/crypto";
 import { staticAuth } from "@/lib/mcp/client";
 import { McpError } from "@/lib/mcp/errors";
@@ -170,10 +172,11 @@ async function requestClientCredentials(record: OAuthRecord, fetch: McpFetch, cu
 async function issueClientCredentials(record: OAuthRecord, fetch: McpFetch, current: McpOAuthLoginState | null): Promise<string> {
   const issued = await requestClientCredentials(record, fetch, current);
   const data = loginData(issued);
-  await prisma.mcpOAuthLogin.upsert({
-    where: { serverId: record.id },
-    create: { serverId: record.id, ...data },
-    update: { ...data, version: { increment: 1 } },
+  await atomic.upsertIncrement(db, "McpOAuthLogin", {
+    create: { serverId: record.id, ...data } as RowInput<"McpOAuthLogin">,
+    conflictOn: { serverId: record.id },
+    set: data,
+    add: { version: 1 },
   });
   return issued.grant.access;
 }
@@ -202,22 +205,25 @@ async function renew(record: OAuthRecord, row: LoginRow, state: McpOAuthLoginSta
       refresh_token: state.tokens.refresh,
       resource: state.resource,
     });
-    await prisma.mcpOAuthLogin.update({
-      where: { serverId: row.serverId },
-      data: {
+    const saved = await atomic.increment(
+      db,
+      "McpOAuthLogin",
+      { serverId: row.serverId },
+      { version: 1 },
+      {
         tokens: sealTokens({ access: grant.access, refresh: grant.refresh || state.tokens.refresh }),
         scope: grant.scope || state.scope,
         expiresAt: grant.expiresAt,
         leaseUntil: null,
-        version: { increment: 1 },
       },
-    });
+    );
+    if (!saved) throw new Error("NOT_FOUND");
     return grant.access;
   } catch (err) {
     const expired = fatal(err);
-    await prisma.mcpOAuthLogin.updateMany({
-      where: { serverId: row.serverId, version: row.version },
-      data: { leaseUntil: null, ...(expired ? { status: "expired" } : {}) },
+    await db.orm.public.McpOAuthLogin.where({ serverId: row.serverId, version: row.version }).updateAndCount({
+      leaseUntil: null,
+      ...(expired ? { status: "expired" } : {}),
     });
     logger.warn("mcp.oauth_refresh_failed", {
       serverId: row.serverId,
@@ -232,7 +238,7 @@ async function renew(record: OAuthRecord, row: LoginRow, state: McpOAuthLoginSta
 async function refreshLogin(record: OAuthRecord, fetch: McpFetch, stale: string): Promise<string> {
   const deadline = Date.now() + LEASE_WAIT_MS;
   for (;;) {
-    const row = await prisma.mcpOAuthLogin.findUnique({ where: { serverId: record.id } });
+    const row = await db.orm.public.McpOAuthLogin.where({ serverId: record.id }).first();
     const state = row && row.status === "active" ? loginOf(row) : null;
     if (!row || !state) {
       if (record.oauthGrant === "client_credentials") return issueClientCredentials(record, fetch, null);
@@ -240,16 +246,10 @@ async function refreshLogin(record: OAuthRecord, fetch: McpFetch, stale: string)
     }
     if (usable(state, stale)) return state.tokens.access;
     const now = new Date();
-    const claimed = await prisma.mcpOAuthLogin.updateMany({
-      where: {
-        serverId: record.id,
-        version: row.version,
-        status: "active",
-        OR: [{ leaseUntil: null }, { leaseUntil: { lt: now } }],
-      },
-      data: { leaseUntil: new Date(now.getTime() + LEASE_MS) },
-    });
-    if (claimed.count === 1) return renew(record, row, state, fetch, stale);
+    const claimed = await db.orm.public.McpOAuthLogin.where({ serverId: record.id, version: row.version, status: "active" })
+      .where((login, { fns }) => fns.or(login.leaseUntil.isNull(), login.leaseUntil.lt(now)))
+      .updateAndCount({ leaseUntil: new Date(now.getTime() + LEASE_MS) });
+    if (claimed === 1) return renew(record, row, state, fetch, stale);
     if (Date.now() > deadline) {
       if (stillValid(state, stale)) return state.tokens.access;
       throw new McpError("MCP_TIMEOUT", "token refresh");
@@ -259,9 +259,10 @@ async function refreshLogin(record: OAuthRecord, fetch: McpFetch, stale: string)
 }
 
 export async function oauthAccessToken(record: OAuthRecord, fetch: McpFetch, stale = ""): Promise<string> {
-  const row = await prisma.mcpOAuthLogin.findUnique({ where: { serverId: record.id } });
+  const row = await db.orm.public.McpOAuthLogin.where({ serverId: record.id }).first();
   const state = row && row.status === "active" ? loginOf(row) : null;
   if (state && usable(state, stale)) return state.tokens.access;
+
   if (!state && record.oauthGrant !== "client_credentials") throw new McpError("MCP_AUTH_REQUIRED");
   const key = `${record.id}:${stale}`;
   const pending = refreshing.get(key);

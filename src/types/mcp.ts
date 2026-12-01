@@ -605,8 +605,8 @@ export type McpMessagesBlock = {
 
 export type McpAssignmentSource = AssignmentSource & {
   access: string;
-  extraTools: string[];
-  blockedTools: string[];
+  extraTools: unknown;
+  blockedTools: unknown;
 };
 
 export type McpTokenAuthMethod = "none" | "client_secret_basic" | "client_secret_post";

@@ -1,6 +1,7 @@
 import "server-only";
 
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
+import { atomic } from "@/lib/db/sql";
 import { asStringArray } from "@/lib/gateway/core";
 import { notifyLive } from "@/lib/updates/live-topics";
 import { forgetJournalLogin } from "@/lib/gateway/upstreams/credentials";
@@ -14,7 +15,7 @@ type EmptiedGroup = {
   autoRoutes: boolean | null;
   mergeSystemMessages: boolean;
   sessionAffinity: boolean;
-  _count: { priceWindows: number };
+  priceWindows: number;
 };
 
 export function catalogOwnedGroups(emptied: EmptiedGroup[], referenced: Set<string>): string[] {
@@ -28,47 +29,41 @@ export function catalogOwnedGroups(emptied: EmptiedGroup[], referenced: Set<stri
         !group.sessionAffinity &&
         !group.overflowGroup &&
         asStringArray(group.fallbackGroups).length === 0 &&
-        group._count.priceWindows === 0 &&
+        group.priceWindows === 0 &&
         !referenced.has(group.alias),
     )
     .map((group) => group.alias);
 }
 
 export async function removeProviderConnection(id: string) {
-  const removed = await prisma.$transaction(async (tx) => {
-    const routes = await tx.deployment.findMany({ where: { providerId: id }, select: { groupAlias: true } });
-    const shared = await tx.subAddAccount.findUnique({ where: { providerId: id }, select: { linkId: true } });
-    await tx.deployment.deleteMany({ where: { providerId: id } });
-    const row = await tx.providerConnection.delete({ where: { id } });
+  const removed = await db.transaction(async (tx) => {
+    const routes = await tx.orm.public.Deployment.where({ providerId: id }).select("groupAlias").all();
+    const shared = await tx.orm.public.SubAddAccount.where({ providerId: id }).select("linkId").first();
+    await tx.orm.public.Deployment.where({ providerId: id }).deleteAndCount();
+    const row = await tx.orm.public.ProviderConnection.where({ id }).delete();
+    if (!row) throw new Error("NOT_FOUND");
     if (shared?.linkId) {
-      await tx.subAddLink.updateMany({
-        where: { id: shared.linkId, added: { gt: 0 } },
-        data: { added: { decrement: 1 } },
-      });
+      const link = await tx.orm.public.SubAddLink.where({ id: shared.linkId }).select("added").forUpdate().first();
+      if (link && link.added > 0) {
+        await atomic.increment(tx, "SubAddLink", { id: shared.linkId, added: link.added }, { added: -1 });
+      }
     }
     const touched = [...new Set(routes.map((route) => route.groupAlias))];
     if (!touched.length) return { row, routes: 0, removedGroups: [], emptyGroups: [] };
-    const emptied = await tx.modelGroup.findMany({
-      where: { alias: { in: touched }, deployments: { none: {} } },
-      select: {
-        alias: true,
-        enabled: true,
-        billingMode: true,
-        overflowGroup: true,
-        fallbackGroups: true,
-        autoRoutes: true,
-        mergeSystemMessages: true,
-        sessionAffinity: true,
-        _count: { select: { priceWindows: true } },
-      },
-    });
-    const others = await tx.modelGroup.findMany({
-      where: { alias: { notIn: touched } },
-      select: { overflowGroup: true, fallbackGroups: true },
-    });
+    const emptied = await tx.orm.public.ModelGroup.where((group, { fns }) =>
+      fns.and(group.alias.in(touched), group.deployments.none()),
+    )
+      .select("alias", "enabled", "billingMode", "overflowGroup", "fallbackGroups", "autoRoutes", "mergeSystemMessages", "sessionAffinity")
+      .include("priceWindows", (windows) => windows.count())
+      .all();
+    const others = await tx.orm.public.ModelGroup.where((group) => group.alias.notIn(touched))
+      .select("overflowGroup", "fallbackGroups")
+      .all();
     const referenced = new Set(others.flatMap((group) => [group.overflowGroup, ...asStringArray(group.fallbackGroups)]));
     const removedGroups = catalogOwnedGroups(emptied, referenced);
-    if (removedGroups.length) await tx.modelGroup.deleteMany({ where: { alias: { in: removedGroups } } });
+    if (removedGroups.length) {
+      await tx.orm.public.ModelGroup.where((group) => group.alias.in(removedGroups)).deleteAndCount();
+    }
     const emptyGroups = emptied.map((group) => group.alias).filter((alias) => !removedGroups.includes(alias));
     return { row, routes: routes.length, removedGroups, emptyGroups };
   });

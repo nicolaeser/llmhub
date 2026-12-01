@@ -1,4 +1,4 @@
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb, type DbCall } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import test, { afterEach } from "node:test";
 import { runAsPrincipal } from "@/lib/auth/delegation";
@@ -52,36 +52,51 @@ afterEach(async () => {
 
 test("a new provider stores the chosen handling of new models and rejects unknown choices", async () => {
   const { createProvider } = await import("@/lib/providers/connections");
-  recordedPrisma.reset();
+  let created: Record<string, unknown> = {};
+  const remember = () =>
+    recordedDb.reset({
+      ProviderConnection: {
+        create: (call: DbCall) => {
+          created = { ...storedProvider("auto"), ...(call.data as object), id: "p-new" };
+          return created;
+        },
+        first: () => ({ ...created, login: null, assignments: [], subAdd: null, connect: null }),
+      },
+    });
+  remember();
   const session = manager();
   const body = { name: "Local", kind: "openai_compat", baseUrl: "https://local.example.test/v1", apiKey: "sk-local" };
 
-  const created = await runAsPrincipal(session, () => createProvider({ ...body, newModels: "disabled" }));
-  const [create] = recordedPrisma.called("providerConnection", "create");
-  assert.equal((create?.args as { data: { newModels: string } }).data.newModels, "disabled");
-  assert.equal(created.provider.newModels, "disabled");
-  assert.ok(catalogTimers().has(`catalog-provider-${created.provider.id}`));
+  const made = await runAsPrincipal(session, () => createProvider({ ...body, newModels: "disabled" }));
+  const [create] = recordedDb.called("ProviderConnection", "create");
+  assert.equal((create?.data as { newModels: string }).newModels, "disabled");
+  assert.equal(made.provider.newModels, "disabled");
+  assert.ok(catalogTimers().has(`catalog-provider-${made.provider.id}`));
 
-  recordedPrisma.reset();
+  remember();
   await runAsPrincipal(session, () => createProvider(body));
-  const [fallback] = recordedPrisma.called("providerConnection", "create");
-  assert.equal((fallback?.args as { data: { newModels: string } }).data.newModels, "auto");
+  const [fallback] = recordedDb.called("ProviderConnection", "create");
+  assert.equal((fallback?.data as { newModels: string }).newModels, "auto");
 
-  recordedPrisma.reset();
+  remember();
   await assert.rejects(
     runAsPrincipal(session, () => createProvider({ ...body, newModels: "everything" as never })),
     /VALIDATION/,
   );
-  assert.equal(recordedPrisma.called("providerConnection", "create").length, 0);
+  assert.equal(recordedDb.called("ProviderConnection", "create").length, 0);
 });
 
 test("changing how a provider handles new models rebuilds the catalog without fetching the provider again", async () => {
   const { updateProvider } = await import("@/lib/providers/connections");
   const session = manager();
-  recordedPrisma.reset({
-    providerConnection: {
-      findUnique: () => storedProvider("auto"),
-      update: (args: { data: { newModels?: string } }) => storedProvider(args.data.newModels ?? "auto"),
+  let mode = "auto";
+  recordedDb.reset({
+    ProviderConnection: {
+      first: () => ({ ...storedProvider(mode), login: null, assignments: [], subAdd: null, connect: null }),
+      update: (call: DbCall) => {
+        mode = (call.data as { newModels?: string }).newModels ?? mode;
+        return storedProvider(mode);
+      },
     },
   });
   const updated = await runAsPrincipal(session, () =>
@@ -90,8 +105,8 @@ test("changing how a provider handles new models rebuilds the catalog without fe
   assert.equal(updated.provider.newModels, "active");
   assert.ok(catalogTimers().has("catalog-rebuild"));
   assert.equal(catalogTimers().has("catalog-provider-p1"), false);
-  const [audit] = recordedPrisma.called("gatewayAuditLog", "create");
-  const row = (audit?.args as { data: { beforeJson: string; afterJson: string } }).data;
+  const [audit] = recordedDb.called("GatewayAuditLog", "create");
+  const row = audit?.data as { beforeJson: string; afterJson: string };
   assert.equal(JSON.parse(row.beforeJson).newModels, "auto");
   assert.equal(JSON.parse(row.afterJson).newModels, "active");
 

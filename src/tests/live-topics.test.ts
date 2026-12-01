@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb, type DbCall } from "./support/recorded-db";
+import { selectedFields } from "./support/db-match";
 import type { LiveFeed, LiveTopic } from "@/types/live";
 import type { LimitSnapshot } from "@/types/providers";
 import type { SpendScope } from "@/types/structure";
@@ -169,12 +170,15 @@ test("the limits feed sends changed snapshots by version and removed accounts", 
     ["a", snapshot("a", 1)],
     ["b", snapshot("b", 3)],
   ]);
-  recordedPrisma.reset({
-    providerLimitSnapshot: {
-      findMany: (args: { select?: { version?: boolean }; where?: { providerId?: { in: string[] } } }) => {
-        if (args.select?.version) return [...items.values()].map((item) => ({ providerId: item.id, version: item.version }));
+  const wanted = (call: DbCall) =>
+    (call.where as { field?: string; op?: string; args?: [string[]] }[]).find((where) => where.field === "providerId" && where.op === "in")
+      ?.args?.[0];
+  recordedDb.reset({
+    ProviderLimitSnapshot: {
+      all: (call: DbCall) => {
+        if (selectedFields(call)?.includes("version")) return [...items.values()].map((item) => ({ providerId: item.id, version: item.version }));
         return [...items.values()]
-          .filter((item) => args.where?.providerId?.in.includes(item.id) ?? true)
+          .filter((item) => wanted(call)?.includes(item.id) ?? true)
           .map((item) => ({
             providerId: item.id,
             limits: item.limits,
@@ -199,7 +203,7 @@ test("the limits feed sends changed snapshots by version and removed accounts", 
   const full = LIMITS_FEED.full(first) as { full: boolean; items: LimitSnapshot[] };
   assert.equal(full.full, true);
   assert.deepEqual(full.items.map((item) => [item.id, item.version]).sort(), [["a", 1], ["b", 3]]);
-  const reads = () => recordedPrisma.called("providerLimitSnapshot", "findMany").length;
+  const reads = () => recordedDb.called("ProviderLimitSnapshot", "all").length;
   const before = reads();
   assert.equal(await LIMITS_FEED.load({}, first), first);
   assert.equal(reads(), before + 1);

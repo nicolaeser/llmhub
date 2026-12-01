@@ -1,3 +1,5 @@
+import { recordedDb, type DbCall, type DbStep } from "./support/recorded-db";
+import { matchesWhere } from "./support/db-match";
 import assert from "node:assert/strict";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -47,31 +49,33 @@ function view(row: FakeConnection) {
   };
 }
 
-(globalThis as { prisma?: unknown }).prisma = {
-  setting: {
-    findUnique: async ({ where }: { where: { key: string } }) => {
-      const value = settings.get(where.key);
-      return value === undefined ? null : { key: where.key, value };
+function created(relation: unknown): LoginWrite {
+  return (relation as { steps: DbStep[] }).steps[0]!.args[0] as LoginWrite;
+}
+
+function connectionOf(call: DbCall): FakeConnection | undefined {
+  return connections.find((row) => matchesWhere(row, call.where));
+}
+
+recordedDb.base = {
+  Setting: {
+    first: (call: DbCall) => {
+      const key = (call.where[0] as { key: string }).key;
+      const value = settings.get(key);
+      return value === undefined ? null : { key, value };
     },
   },
-  providerConnection: {
-    findMany: async ({
-      where,
-    }: {
-      where: { kind: string; login: { is: { account: { equals: string } } } };
-    }) =>
+  ProviderConnection: {
+    all: (call: DbCall) =>
       connections
-        .filter(
-          (row) =>
-            row.kind === where.kind &&
-            row.login?.account.toLowerCase() === where.login.is.account.equals.toLowerCase(),
-        )
+        .filter((row) => matchesWhere(row, call.where))
         .map((row) => ({ id: row.id, login: row.login ? { tokens: row.login.tokens, status: row.login.status } : null })),
-    create: async ({
-      data,
-    }: {
-      data: { name: string; kind: string; baseUrl: string; apiKey: string; login: { create: LoginWrite } };
-    }) => {
+    first: (call: DbCall) => {
+      const row = connectionOf(call);
+      return row ? view(row) : null;
+    },
+    create: (call: DbCall) => {
+      const data = call.data as { name: string; kind: string; baseUrl: string; apiKey: string; login: unknown };
       const row: FakeConnection = {
         id: `p${connections.length + 1}`,
         name: data.name,
@@ -85,45 +89,49 @@ function view(row: FakeConnection) {
         noTraining: false,
         enabled: true,
         restricted: false,
-        login: { ...data.login.create, version: 0 },
+        login: { ...created(data.login), version: 0 },
       };
       connections.push(row);
       return view(row);
     },
-    update: async ({
-      where,
-      data,
-    }: {
-      where: { id: string };
-      data: { baseUrl?: string; login: { upsert: { create: LoginWrite; update: LoginWrite & { version: { increment: number } } } } };
-    }) => {
-      const row = connections.find((item) => item.id === where.id)!;
+    update: (call: DbCall) => {
+      const row = connectionOf(call);
+      if (!row) return null;
+      const data = call.data as { baseUrl?: string };
       if (data.baseUrl) row.baseUrl = data.baseUrl;
-      const { version, ...rest } = data.login.upsert.update;
-      row.login = row.login
-        ? { ...row.login, ...rest, version: row.login.version + version.increment }
-        : { ...data.login.upsert.create, version: 0 };
       return view(row);
     },
   },
-  deployment: {
-    findMany: async ({ where }: { where: { providerId: string } }) => {
-      reactivated.push(where.providerId);
+  ProviderLogin: {
+    upsertIncrement: (call: DbCall) => {
+      const [input] = call.args as [{ create: LoginWrite & { providerId: string }; set: LoginWrite; add: { version: number } }];
+      const row = connections.find((item) => item.id === input.create.providerId)!;
+      if (row.login) {
+        row.login = { ...row.login, ...input.set, version: row.login.version + input.add.version };
+        return "updated";
+      }
+      row.login = { ...input.set, version: 0 };
+      return "created";
+    },
+    updateAndCount: () => 0,
+    all: (call: DbCall) => {
+      const status = (call.where[0] as { status: string }).status;
+      return connections
+        .filter((row) => row.login?.status === status)
+        .map((row) => ({ providerId: row.id, account: row.login!.account, tokens: row.login!.tokens, provider: { kind: row.kind } }));
+    },
+  },
+  Deployment: {
+    all: (call: DbCall) => {
+      reactivated.push((call.where[0] as { providerId: string }).providerId);
       return [];
     },
   },
-  providerLimitSnapshot: { updateMany: async () => ({ count: 0 }) },
-  providerLogin: {
-    updateMany: async () => ({ count: 0 }),
-    findMany: async ({ where }: { where: { status: string } }) =>
-      connections
-        .filter((row) => row.login?.status === where.status)
-        .map((row) => ({ providerId: row.id, account: row.login!.account, tokens: row.login!.tokens, provider: { kind: row.kind } })),
-  },
-  gatewayAuditLog: {
-    create: async ({ data }: { data: { action: string; objectId: string; afterJson: string } }) => {
-      audits.push(data);
-      return data;
+  ProviderLimitSnapshot: { updateAndCount: () => 0, increment: () => 0 },
+  GatewayAuditLog: {
+    create: (call: DbCall) => {
+      audits.push(call.data as { action: string; objectId: string; afterJson: string });
+      return call.data;
     },
   },
 };

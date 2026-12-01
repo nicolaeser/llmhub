@@ -1,7 +1,9 @@
 import "server-only";
 import { timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
+import { atomic } from "@/lib/db/sql";
+import type { RowInput } from "@/lib/db/types";
 import { writeAudit } from "@/lib/audit";
 import { loginData } from "@/lib/mcp/auth";
 import { McpError, mcpErrorCode } from "@/lib/mcp/errors";
@@ -117,10 +119,11 @@ export async function completeMcpOAuth(raw: unknown) {
   );
   const data = loginData({ ...pending, grant });
   const connectedAt = new Date();
-  await prisma.mcpOAuthLogin.upsert({
-    where: { serverId: row.id },
-    create: { serverId: row.id, ...data, connectedAt },
-    update: { ...data, connectedAt, version: { increment: 1 } },
+  await atomic.upsertIncrement(db, "McpOAuthLogin", {
+    create: { serverId: row.id, ...data, connectedAt } as RowInput<"McpOAuthLogin">,
+    conflictOn: { serverId: row.id },
+    set: { ...data, connectedAt },
+    add: { version: 1 },
   });
   await writeAudit({
     actor: session.user.id,
@@ -137,7 +140,8 @@ export async function disconnectMcpOAuth(rawId: unknown) {
   const session = await requireMcpManager();
   const id = parse(mcpServerIdSchema, rawId);
   const before = await loadRow(id);
-  await prisma.mcpOAuthLogin.deleteMany({ where: { serverId: id } });
+  await db.orm.public.McpOAuthLogin.where({ serverId: id }).deleteAndCount();
+
   await writeAudit({
     actor: session.user.id,
     action: "mcp_server.oauth_disconnect",

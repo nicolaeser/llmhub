@@ -1,5 +1,5 @@
 import { chatReply, gateway, MODEL, resetGateway } from "./support/gateway-harness";
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb, type DbCall } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -119,9 +119,10 @@ function prepare(reply: (body: JsonMap) => Response = () => chatReply(DRAFT)) {
   resetGateway();
   docRequests.length = 0;
   logs.length = 0;
-  recordedPrisma.reset({
-    setting: {
-      findUnique: ({ where }: { where: { key: string } }) => (where.key === BUILDER_MODEL_KEY ? { key: where.key, value: MODEL } : null),
+  recordedDb.reset({
+    Setting: {
+      first: (call: DbCall) =>
+        call.where.some((where) => (where as { key?: string }).key === BUILDER_MODEL_KEY) ? { key: BUILDER_MODEL_KEY, value: MODEL } : null,
     },
   });
   gateway.reply = (call) => reply(call.body ?? {});
@@ -147,18 +148,21 @@ function link(path: string, auth: JsonMap): JsonMap {
   return { url: `http://127.0.0.1:${port}${path}`, internal: true, ...auth };
 }
 
-const METERING_WRITES = new Set(["usageDaily.upsert", "spendEvent.create", "requestLog.create"]);
+const READS = new Set(["first", "firstOrThrow", "all", "aggregate", "groupBy"]);
+const METERING_WRITES = new Set(["UsageDaily.add", "UsageLabelDaily.add", "SpendEvent.create", "RequestLog.create"]);
 const SOURCE_TEXT = ["Pets guide", "# Reference", "Pasted note", "DELETE /pets", "%PDF-1.4"];
 
 function assertNothingStored() {
-  const writes = recordedPrisma.calls.filter((call) => !/^(find|count|aggregate|groupBy)/.test(call.method));
+  const writes = recordedDb.calls.filter((call) => !READS.has(call.method));
   assert.deepEqual(
-    writes.map((call) => `${call.model}.${call.method}`).filter((write) => !METERING_WRITES.has(write)),
+    writes
+      .map((call) => `${call.model}.${call.method}`)
+      .filter((write) => !METERING_WRITES.has(write) && !write.endsWith(".increment")),
     [],
   );
   for (const call of writes) {
-    const data = (call.args as { data?: JsonMap }).data;
-    if (call.model === "requestLog") {
+    const data = call.data as JsonMap | undefined;
+    if (call.model === "RequestLog") {
       assert.deepEqual([data?.endpoint, data?.contentSkip, data?.contents], ["internal:mcp_builder", "system", undefined]);
     }
     const text = JSON.stringify(call.args);

@@ -1,12 +1,13 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
+import type { JsonValue } from "@/lib/db/types";
 import { writeAudit } from "@/lib/audit";
 import { trialClientCredentials } from "@/lib/mcp/auth";
 import { eraOf } from "@/lib/mcp/client";
 import { McpError, mcpErrorCode, type McpErrorCode } from "@/lib/mcp/errors";
 import { discoverOAuth } from "@/lib/mcp/oauth";
 import { connectionFields, parse, secretFor } from "@/lib/mcp/server-input";
-import { loadRow, scopedView, serverSelect, type ServerRow } from "@/lib/mcp/server-view";
+import { loadRow, scopedView, serverRows, type ServerRow } from "@/lib/mcp/server-view";
 import { mcpClientFor, serverRecord } from "@/lib/mcp/toolset";
 import { guardedFetch } from "@/lib/mcp/transport";
 import { checkServerUrl } from "@/lib/mcp/url-guard";
@@ -14,7 +15,7 @@ import { requireMcpManager } from "@/lib/mcp/scope";
 import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
 import { mcpProbeSchema } from "@/schemas/mcp";
-import type { Prisma } from "@/generated/prisma/client";
+
 import type { McpAuth, McpProbeResult, McpServerRecord } from "@/types/mcp";
 
 const PROBE_TIMEOUT_MS = 20_000;
@@ -57,18 +58,20 @@ export async function probe(record: McpServerRecord, auth?: McpAuth): Promise<Mc
 }
 
 export async function storeProbe(id: string, result: McpProbeResult): Promise<ServerRow> {
-  return prisma.mcpServer.update({
-    where: { id },
-    data: result.connected
-      ? {
-          tools: result.tools as unknown as Prisma.InputJsonValue,
-          refreshedAt: new Date(),
-          lastError: "",
-          ...(result.transport ? { transport: result.transport, protocolVersion: result.protocolVersion } : {}),
-        }
-      : { lastError: result.error },
-    select: serverSelect,
-  });
+  const updated = await db.orm.public.McpServer.where({ id })
+    .select("id")
+    .update(
+      result.connected
+        ? {
+            tools: result.tools as unknown as JsonValue,
+            refreshedAt: new Date(),
+            lastError: "",
+            ...(result.transport ? { transport: result.transport, protocolVersion: result.protocolVersion } : {}),
+          }
+        : { lastError: result.error },
+    );
+  if (!updated) throw new Error("NOT_FOUND");
+  return loadRow(id);
 }
 
 export async function probeMcpServer(raw: unknown): Promise<McpProbeResult> {
@@ -76,7 +79,8 @@ export async function probeMcpServer(raw: unknown): Promise<McpProbeResult> {
   const input = parse(mcpProbeSchema, raw);
   const verdict = checkServerUrl(input.url, input.internal);
   if (!verdict.ok) return failedProbe(verdict.code);
-  const stored = input.id ? await prisma.mcpServer.findUnique({ where: { id: input.id }, select: serverSelect }) : null;
+  const stored = input.id ? await serverRows().where({ id: input.id }).first() : null;
+
   const sameUrl = stored?.url === input.url;
   const storedSecret = stored?.authType === input.authType ? stored.authSecret : "";
   const authSecret = secretFor(input.authType, { secret: input.secret }, storedSecret);

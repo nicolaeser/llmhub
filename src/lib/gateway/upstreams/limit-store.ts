@@ -1,10 +1,14 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
-import { Prisma } from "@/generated/prisma/client";
+import type { ModelAccessor, ModelCallbackTools } from "@prisma/orm-postgres/orm-client";
+import type { Contract } from "@/generated/prisma/contract";
 import { writeAudit } from "@/lib/audit";
-import prisma from "@/lib/db/prisma";
-import { isPrismaCode } from "@/lib/auth/errors";
+import db from "@/lib/db/prisma";
+import { isForeignKeyViolation } from "@/lib/db/errors";
+import { atomic } from "@/lib/db/sql";
+import type { JsonValue, RowInput } from "@/lib/db/types";
+
 import { asRecord } from "@/lib/gateway/core";
 import { isResetKind } from "@/lib/gateway/routing/auto-reset-policy";
 import { accountRecoveryAt, hasExhaustedQuota } from "@/lib/gateway/routing/quota";
@@ -87,12 +91,21 @@ const RATE_LIMITED = "UPSTREAM_RATE_LIMITED";
 
 const LIMIT_ACCOUNT_KINDS = PROVIDER_CATALOG.filter((spec) => reportsLimits(spec.kind)).map((spec) => spec.kind);
 
-const ACTIVE_ACCOUNT = { kind: { in: LIMIT_ACCOUNT_KINDS }, login: { is: { status: "active" } } };
+type ProviderFields = ModelAccessor<Contract, "ProviderConnection", "public">;
+type ProviderTools = ModelCallbackTools<Contract, "ProviderConnection", "public">;
+type SnapshotFields = ModelAccessor<Contract, "ProviderLimitSnapshot", "public">;
+type SnapshotTools = ModelCallbackTools<Contract, "ProviderLimitSnapshot", "public">;
 
-const LISTED_ACCOUNT = {
-  kind: { in: LIMIT_ACCOUNT_KINDS },
-  OR: [{ login: { is: { status: "active" } } }, { connect: { is: { status: "active" } } }],
-};
+function activeAccount(provider: ProviderFields, { fns }: ProviderTools) {
+  return fns.and(provider.kind.in(LIMIT_ACCOUNT_KINDS), provider.login.some({ status: "active" }));
+}
+
+function listedAccount(provider: ProviderFields, { fns }: ProviderTools) {
+  return fns.and(
+    provider.kind.in(LIMIT_ACCOUNT_KINDS),
+    fns.or(provider.login.some({ status: "active" }), provider.connect.some({ status: "active" })),
+  );
+}
 
 const hydratedAt = new Map<string, number>();
 const hydrating = new Map<string, Promise<void>>();
@@ -137,8 +150,8 @@ function iso(value: number | null): string | null {
   return value === null ? null : new Date(value).toISOString();
 }
 
-function json(value: object): Prisma.InputJsonValue {
-  return JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
+function json(value: object): JsonValue {
+  return JSON.parse(JSON.stringify(value)) as JsonValue;
 }
 
 export function limitsOf(value: unknown): SubscriptionLimits | null {
@@ -250,57 +263,63 @@ export function failureCount(failure: LimitFetchFailure, previous: StoredLimitSn
 }
 
 function claimConditions(
+  snapshot: SnapshotFields,
+  { fns }: SnapshotTools,
   mode: LimitRefreshMode,
   kind: string,
   loginVersion: number,
   now: number,
-): Prisma.ProviderLimitSnapshotWhereInput[] {
+) {
   const at = new Date(now);
-  const free = { OR: [{ leaseUntil: null }, { leaseUntil: { lt: at } }] };
-  const open = { OR: [{ retryAt: null }, { retryAt: { lte: at } }] };
-  const renewed = { failures: { gt: 0 }, loginVersion: { not: loginVersion } };
-  if (mode.kind === "scheduled") return [free, open, { OR: [{ nextAt: { lte: at } }, renewed] }];
+  const free = fns.or(snapshot.leaseUntil.isNull(), snapshot.leaseUntil.lt(at));
+  const open = fns.or(snapshot.retryAt.isNull(), snapshot.retryAt.lte(at));
+  const renewed = fns.and(snapshot.failures.gt(0), snapshot.loginVersion.neq(loginVersion));
+  if (mode.kind === "scheduled") return fns.and(free, open, fns.or(snapshot.nextAt.lte(at), renewed));
   if (mode.kind === "manual") {
-    return [
+    return fns.and(
       free,
       open,
-      { OR: [{ checkedAt: null }, { checkedAt: { lte: new Date(now - manualRefreshGap(kind)) } }, renewed] },
-    ];
+      fns.or(snapshot.checkedAt.isNull(), snapshot.checkedAt.lte(new Date(now - manualRefreshGap(kind))), renewed),
+    );
   }
   if (mode.kind === "live") {
-    const relinked = { loginVersion: { not: loginVersion } };
-    return [free, open, { OR: [{ checkedAt: null }, { checkedAt: { lte: new Date(now - LIVE_REFRESH_GAP_MS) } }, relinked] }];
+    const relinked = snapshot.loginVersion.neq(loginVersion);
+    return fns.and(
+      free,
+      open,
+      fns.or(snapshot.checkedAt.isNull(), snapshot.checkedAt.lte(new Date(now - LIVE_REFRESH_GAP_MS)), relinked),
+    );
   }
-  const stale = mode.maxAgeMs > 0 ? [{ OR: [{ fetchedAt: null }, { fetchedAt: { lt: new Date(now - mode.maxAgeMs) } }] }] : [];
-  return [free, open, ...stale, { OR: [{ failures: 0 }, { nextAt: { lte: at } }, renewed] }];
+  const settled = fns.or(snapshot.failures.eq(0), snapshot.nextAt.lte(at), renewed);
+  if (mode.maxAgeMs <= 0) return fns.and(free, open, settled);
+  const stale = fns.or(snapshot.fetchedAt.isNull(), snapshot.fetchedAt.lt(new Date(now - mode.maxAgeMs)));
+  return fns.and(free, open, stale, settled);
 }
 
 export async function readStoredSnapshot(providerId: string): Promise<StoredLimitSnapshot | null> {
-  const row = await prisma.providerLimitSnapshot.findUnique({ where: { providerId } });
+  const row = await db.orm.public.ProviderLimitSnapshot.where({ providerId }).first();
   return row ? storedOf(row) : null;
 }
 
 async function loginVersionOf(providerId: string): Promise<number> {
-  const row = await prisma.providerLogin.findUnique({ where: { providerId }, select: { version: true } });
+  const row = await db.orm.public.ProviderLogin.where({ providerId }).select("version").first();
   return row?.version ?? -1;
 }
 
 async function claim(account: LimitPollAccount, mode: LimitRefreshMode, now: number): Promise<string | null> {
   try {
-    await prisma.providerLimitSnapshot.createMany({
-      data: [{ providerId: account.id, nextAt: new Date(now) }],
-      skipDuplicates: true,
+    await db.orm.public.ProviderLimitSnapshot.createAndCount([{ providerId: account.id, nextAt: new Date(now) }], {
+      onConflict: "skip",
     });
   } catch (error) {
-    if (isPrismaCode(error, "P2003")) return null;
+    if (isForeignKeyViolation(error)) return null;
     throw error;
   }
   const leaseToken = randomUUID();
-  const claimed = await prisma.providerLimitSnapshot.updateMany({
-    where: { providerId: account.id, AND: claimConditions(mode, account.kind, account.loginVersion, now) },
-    data: { leaseUntil: new Date(now + LIMIT_LEASE_MS), leaseToken },
-  });
-  return claimed.count ? leaseToken : null;
+  const claimed = await db.orm.public.ProviderLimitSnapshot.where({ providerId: account.id })
+    .where((snapshot, tools) => claimConditions(snapshot, tools, mode, account.kind, account.loginVersion, now))
+    .updateAndCount({ leaseUntil: new Date(now + LIMIT_LEASE_MS), leaseToken });
+  return claimed ? leaseToken : null;
 }
 
 async function settledSnapshot(providerId: string, version: number, deadline: number): Promise<StoredLimitSnapshot | null> {
@@ -406,7 +425,7 @@ function failureData(
 
 async function clearAccountDeploymentsCooldown(providerId: string): Promise<void> {
   try {
-    const routes = await prisma.deployment.findMany({ where: { providerId }, select: { id: true } });
+    const routes = await db.orm.public.Deployment.where({ providerId }).select("id").all();
     if (routes.length) {
       const { clearCooldowns } = await import("@/lib/gateway/routing/provider-health");
       await clearCooldowns(routes.map((r) => r.id));
@@ -434,17 +453,19 @@ async function storeFetched(
   for (let attempt = 0; latest && attempt < POLL_WRITE_ATTEMPTS; attempt++) {
     const planChange = planChangeOf(latest, fetched);
     const data = limits ? successData(account, limits, now, random) : failureData(account, failure, latest, now, random);
-    const written = await prisma.providerLimitSnapshot.updateMany({
-      where: { providerId: account.id, leaseToken: token, version: latest.version },
-      data: {
+    const written = await atomic.increment(
+      db,
+      "ProviderLimitSnapshot",
+      { providerId: account.id, leaseToken: token, version: latest.version },
+      { version: 1 },
+      {
         ...data,
         ...(planChange ? { resetsAt: null, kickoffAt: null } : {}),
         leaseUntil: null,
         leaseToken: "",
-        version: { increment: 1 },
       },
-    });
-    if (written.count) return { limits, written: true, planChange };
+    );
+    if (written) return { limits, written: true, planChange };
     latest = await readStoredSnapshot(account.id);
     limits = fetched && withLatestObservation(account.kind, fetched, previous, latest, now);
   }
@@ -479,9 +500,9 @@ async function followPlanChange(account: LimitPollAccount, change: PlanChange): 
 
 async function releaseClaim(providerId: string, token: string): Promise<void> {
   try {
-    await prisma.providerLimitSnapshot.updateMany({
-      where: { providerId, leaseToken: token },
-      data: { leaseUntil: null, leaseToken: "" },
+    await db.orm.public.ProviderLimitSnapshot.where({ providerId, leaseToken: token }).updateAndCount({
+      leaseUntil: null,
+      leaseToken: "",
     });
   } catch (err) {
     logger.warn("subscription.limits_release_failed", { providerId, ...errorFields(err) });
@@ -573,17 +594,12 @@ export async function freshLimits(provider: LimitAccount, maxAgeMs: number): Pro
 export async function pollAccounts(
   options: { includePaused?: boolean } = {},
 ): Promise<(LimitPollAccount & { snapshot: StoredLimitSnapshot | null })[]> {
-  const rows = await prisma.providerConnection.findMany({
-    where: { ...ACTIVE_ACCOUNT, ...(options.includePaused ? {} : { enabled: true }) },
-    select: {
-      id: true,
-      kind: true,
-      apiKey: true,
-      enabled: true,
-      login: { select: { version: true } },
-      limitSnapshot: true,
-    },
-  });
+  const accounts = db.orm.public.ProviderConnection.where(activeAccount);
+  const rows = await (options.includePaused ? accounts : accounts.where({ enabled: true }))
+    .select("id", "kind", "apiKey", "enabled")
+    .include("login", (login) => login.select("version"))
+    .include("limitSnapshot")
+    .all();
   return rows.map((row) => ({
     id: row.id,
     kind: row.kind,
@@ -616,76 +632,70 @@ export function snapshotView(
 
 async function resetStates(providerIds: string[]): Promise<Map<string, ResetState>> {
   if (!providerIds.length) return new Map();
-  const rows = await prisma.setting.findMany({ where: { key: { in: providerIds.map(resetStateKey) } } });
+  const rows = await db.orm.public.Setting.where((setting) => setting.key.in(providerIds.map(resetStateKey))).all();
   const byKey = new Map(rows.map((row) => [row.key, row.value]));
   return new Map(providerIds.map((id) => [id, parseResetState(byKey.get(resetStateKey(id)), id)]));
 }
 
 export async function readLimitSnapshots(providerIds?: string[], now = Date.now()): Promise<LimitSnapshot[]> {
   if (providerIds && !providerIds.length) return [];
-  const rows = await prisma.providerLimitSnapshot.findMany({
-    where: {
-      checkedAt: { not: null },
-      provider: LISTED_ACCOUNT,
-      ...(providerIds ? { providerId: { in: providerIds } } : {}),
-    },
-    include: { provider: { select: { kind: true } } },
-  });
-  const states = await resetStates(rows.filter((row) => isResetKind(row.provider.kind)).map((row) => row.providerId));
-  return rows.map((row) =>
-    snapshotView(row.provider.kind, storedOf(row), states.get(row.providerId) ?? null, now),
+  const listed = db.orm.public.ProviderLimitSnapshot.where((snapshot, { fns }) =>
+    fns.and(snapshot.checkedAt.isNotNull(), snapshot.provider.some(listedAccount)),
   );
+  const found = await (providerIds ? listed.where((snapshot) => snapshot.providerId.in(providerIds)) : listed)
+    .include("provider", (provider) => provider.select("kind"))
+    .all();
+  const rows = found.flatMap(({ provider, ...row }) => (provider ? [{ ...row, kind: provider.kind }] : []));
+  const states = await resetStates(rows.filter((row) => isResetKind(row.kind)).map((row) => row.providerId));
+  return rows.map((row) => snapshotView(row.kind, storedOf(row), states.get(row.providerId) ?? null, now));
 }
 
 export async function readLimitSnapshot(providerId: string, now = Date.now()): Promise<LimitSnapshot | null> {
   const [stored, provider] = await Promise.all([
     readStoredSnapshot(providerId),
-    prisma.providerConnection.findUnique({ where: { id: providerId }, select: { kind: true } }),
+    db.orm.public.ProviderConnection.where({ id: providerId }).select("kind").first(),
   ]);
   if (!stored || !provider || stored.checkedAt === null) return null;
   const state = isResetKind(provider.kind)
-    ? parseResetState(
-        (await prisma.setting.findUnique({ where: { key: resetStateKey(providerId) } }))?.value,
-        providerId,
-      )
+    ? parseResetState((await db.orm.public.Setting.where({ key: resetStateKey(providerId) }).first())?.value, providerId)
     : null;
   return snapshotView(provider.kind, stored, state, now);
 }
 
 export async function limitVersions(): Promise<Map<string, number>> {
-  const rows = await prisma.providerLimitSnapshot.findMany({
-    where: { checkedAt: { not: null }, provider: LISTED_ACCOUNT },
-    select: { providerId: true, version: true },
-  });
+  const rows = await db.orm.public.ProviderLimitSnapshot.where((snapshot, { fns }) =>
+    fns.and(snapshot.checkedAt.isNotNull(), snapshot.provider.some(listedAccount)),
+  )
+    .select("providerId", "version")
+    .all();
   return new Map(rows.map((row) => [row.providerId, row.version]));
 }
 
 export async function storeResetView(providerId: string, view: ResetCredits | null, at: number): Promise<void> {
-  const written = await prisma.providerLimitSnapshot.updateMany({
-    where: { providerId },
-    data: { resets: view ? json(view) : Prisma.DbNull, resetsAt: new Date(at), version: { increment: 1 } },
-  });
-  if (written.count) notifyLive("limits");
+  const written = await atomic.increment(
+    db,
+    "ProviderLimitSnapshot",
+    { providerId },
+    { version: 1 },
+    { resets: view ? json(view) : null, resetsAt: new Date(at) },
+  );
+  if (written) notifyLive("limits");
 }
 
 export async function expireResetView(providerId: string): Promise<void> {
-  await prisma.providerLimitSnapshot.updateMany({ where: { providerId }, data: { resetsAt: null } });
+  await db.orm.public.ProviderLimitSnapshot.where({ providerId }).updateAndCount({ resetsAt: null });
 }
 
 export async function touchLimitSnapshot(providerId: string): Promise<void> {
-  const written = await prisma.providerLimitSnapshot.updateMany({
-    where: { providerId },
-    data: { version: { increment: 1 } },
-  });
-  if (written.count) notifyLive("limits");
+  const written = await atomic.increment(db, "ProviderLimitSnapshot", { providerId }, { version: 1 });
+  if (written) notifyLive("limits");
 }
 
 async function hydrate(providerIds: string[], now: number): Promise<void> {
   try {
-    const rows = await prisma.providerLimitSnapshot.findMany({
-      where: { providerId: { in: providerIds } },
-      select: { providerId: true, limits: true, fetchedAt: true },
-    });
+    const rows = await db.orm.public.ProviderLimitSnapshot.where((snapshot) => snapshot.providerId.in(providerIds))
+      .select("providerId", "limits", "fetchedAt")
+      .all();
     for (const row of rows) {
       const limits = row.fetchedAt ? limitsOf(row.limits) : null;
       if (limits) rememberLimits(row.providerId, limits);
@@ -720,20 +730,14 @@ export async function hydrateLimits(providerIds: string[], now = Date.now()): Pr
 export async function restartLimits(providerId: string, now = Date.now()): Promise<void> {
   forgetAccountChecks(providerId);
   dropLocalState(providerId);
-  const written = await prisma.providerLimitSnapshot.updateMany({
-    where: { providerId },
-    data: {
-      error: "",
-      failures: 0,
-      fetchedAt: null,
-      resetsAt: null,
-      nextAt: new Date(now),
-      leaseUntil: null,
-      leaseToken: "",
-      version: { increment: 1 },
-    },
-  });
-  if (written.count) notifyLive("limits");
+  const written = await atomic.increment(
+    db,
+    "ProviderLimitSnapshot",
+    { providerId },
+    { version: 1 },
+    { error: "", failures: 0, fetchedAt: null, resetsAt: null, nextAt: new Date(now), leaseUntil: null, leaseToken: "" },
+  );
+  if (written) notifyLive("limits");
 }
 
 export function nudgeLimits(providerId: string, kind: string, now = Date.now()): void {
@@ -742,15 +746,15 @@ export function nudgeLimits(providerId: string, kind: string, now = Date.now()):
   nudgedAt.set(providerId, now);
   void Promise.resolve()
     .then(() =>
-      prisma.providerLimitSnapshot.updateMany({
-        where: {
-          providerId,
-          nextAt: { gt: new Date(now) },
-          checkedAt: { lte: new Date(now - manualRefreshGap(kind)) },
-          OR: [{ retryAt: null }, { retryAt: { lte: new Date(now) } }],
-        },
-        data: { nextAt: new Date(now) },
-      }),
+      db.orm.public.ProviderLimitSnapshot.where({ providerId })
+        .where((snapshot, { fns }) =>
+          fns.and(
+            snapshot.nextAt.gt(new Date(now)),
+            snapshot.checkedAt.lte(new Date(now - manualRefreshGap(kind))),
+            fns.or(snapshot.retryAt.isNull(), snapshot.retryAt.lte(new Date(now))),
+          ),
+        )
+        .updateAndCount({ nextAt: new Date(now) }),
     )
     .catch((err: unknown) => {
       logger.warn("subscription.limits_nudge_failed", { providerId, ...errorFields(err) });
@@ -774,17 +778,14 @@ export async function blockUsageReads(
   const failures = failureCount(failure, stored);
   const retryAt = Math.max(now + rateLimitWait(failures, retryAfterMs), stored.retryAt ?? 0);
   const nextAt = Math.max(stored.nextAt, retryAt, now + failureDelay(failure, failures, random));
-  const written = await prisma.providerLimitSnapshot.updateMany({
-    where: { providerId },
-    data: {
-      error: RATE_LIMITED,
-      failures,
-      retryAt: new Date(retryAt),
-      nextAt: new Date(nextAt),
-      version: { increment: 1 },
-    },
-  });
-  if (written.count) notifyLive("limits");
+  const written = await atomic.increment(
+    db,
+    "ProviderLimitSnapshot",
+    { providerId },
+    { version: 1 },
+    { error: RATE_LIMITED, failures, retryAt: new Date(retryAt), nextAt: new Date(nextAt) },
+  );
+  if (written) notifyLive("limits");
   return retryAt;
 }
 
@@ -821,15 +822,14 @@ export async function storeObservedLimits(
       observedChanged(base.windows, merged.windows.filter(isObservedWindow));
     if (!changed && now - observedTime(base) < OBSERVED_WRITE_GAP_MS) return false;
     const pushTo = trafficPollAt(stored, merged, now);
-    const written = await prisma.providerLimitSnapshot.updateMany({
-      where: { providerId, version: stored.version },
-      data: {
-        limits: json(merged),
-        ...(pushTo !== null ? { nextAt: new Date(pushTo) } : {}),
-        version: { increment: 1 },
-      },
-    });
-    if (!written.count) continue;
+    const written = await atomic.increment(
+      db,
+      "ProviderLimitSnapshot",
+      { providerId, version: stored.version },
+      { version: 1 },
+      { limits: json(merged), ...(pushTo !== null ? { nextAt: new Date(pushTo) } : {}) },
+    );
+    if (!written) continue;
     if (stored.fetchedAt !== null) rememberLimits(providerId, merged);
     notifyLive("limits");
     return true;
@@ -862,27 +862,27 @@ export async function storeSharedLimits(providerId: string, limits: Subscription
   const at = new Date(now);
   const current = stored && stored.fetchedAt !== null ? stored.limits : null;
   if (stored && !stored.error && sharedSignature(current) === sharedSignature(limits)) {
-    await prisma.providerLimitSnapshot.updateMany({ where: { providerId }, data: { checkedAt: at } });
+    await db.orm.public.ProviderLimitSnapshot.where({ providerId }).updateAndCount({ checkedAt: at });
     return false;
   }
-  await prisma.providerLimitSnapshot.upsert({
-    where: { providerId },
+  await atomic.upsertIncrement(db, "ProviderLimitSnapshot", {
     create: {
       providerId,
-      limits: limits ? json(limits) : Prisma.DbNull,
+      limits: limits ? json(limits) : null,
       fetchedAt: limits ? at : null,
       checkedAt: at,
       nextAt: at,
       version: 1,
-    },
-    update: {
+    } as RowInput<"ProviderLimitSnapshot">,
+    conflictOn: { providerId },
+    set: {
       ...(limits ? { limits: json(limits) } : {}),
       error: "",
       failures: 0,
       fetchedAt: limits ? at : null,
       checkedAt: at,
-      version: { increment: 1 },
     },
+    add: { version: 1 },
   });
   dropCachedLimits(providerId);
   if (limits) {
@@ -921,11 +921,15 @@ export async function storeModelLimit(providerId: string, reached: LimitWindow, 
     const stored = await readStoredSnapshot(providerId);
     const marked = stored?.limits ? withModelLimitReached(stored.limits, reached, now) : null;
     if (!stored || !marked) return false;
-    const written = await prisma.providerLimitSnapshot.updateMany({
-      where: { providerId, version: stored.version },
-      data: { limits: json(marked), version: { increment: 1 } },
-    });
-    if (!written.count) continue;
+    const written = await atomic.increment(
+      db,
+      "ProviderLimitSnapshot",
+      { providerId, version: stored.version },
+      { version: 1 },
+      { limits: json(marked) },
+    );
+    if (!written) continue;
+
     if (stored.fetchedAt !== null) rememberLimits(providerId, marked);
     notifyLive("limits");
     return true;

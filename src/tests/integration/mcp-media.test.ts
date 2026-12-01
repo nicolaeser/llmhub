@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { stopLocalCatalogTasks } from "@/lib/gateway/catalog/catalog-tasks";
 import { createKey } from "@/lib/keys/manage";
@@ -95,8 +95,9 @@ test("media tools work from the console through the hub endpoint and the gateway
     stopLocalCatalogTasks();
     providerIds.push(created.provider.id);
     for (const [kind, alias] of Object.entries(aliases) as [keyof typeof aliases, string][]) {
-      await prisma.modelGroup.create({
-        data: { alias, deployments: { create: [{ kind: "openai_compat", providerId: created.provider.id, model: upstreamModels[kind] }] } },
+      await db.orm.public.ModelGroup.create({
+        alias,
+        deployments: (relation) => relation.create([{ kind: "openai_compat", providerId: created.provider.id, model: upstreamModels[kind] }]),
       });
     }
 
@@ -186,13 +187,14 @@ test("media tools work from the console through the hub endpoint and the gateway
     assert.equal(served.status, 200);
     assert.equal(served.headers.get("content-type"), "image/png");
     assert.deepEqual(Buffer.from(await served.arrayBuffer()), PNG);
-    const stored = await prisma.storedObject.findUniqueOrThrow({ where: { id: String(image.file_id) } });
+    const stored = await db.orm.public.StoredObject.where({ id: String(image.file_id) }).firstOrThrow();
     assert.deepEqual([stored.kind, stored.purpose, stored.owner], ["file", "media", keyId]);
-    const logged = await prisma.requestLog.findMany({ where: { model: aliases.image } });
+    const logged = await db.orm.public.RequestLog.where({ model: aliases.image }).all();
     assert.deepEqual(logged.map((row) => [row.endpoint, row.keyId, row.status]), [["/api/v1/images/generations", keyId, 200]]);
 
     const pii = JSON.stringify({ pii: { enabled: true, mode: "block", output: true, entities: [] } });
-    await prisma.setting.upsert({ where: { key: "enterprise" }, update: { value: pii }, create: { key: "enterprise", value: pii } });
+    await db.orm.public.Setting.upsert({ create: { key: "enterprise", value: pii }, update: { value: pii }, conflictOn: { key: "enterprise" } });
+
     const chat = await chatCompletions(
       bearer(secret, "/api/v1/chat/completions", { model: aliases.chat, messages: [{ role: "user", content: "Draw a fox" }] }),
     );
@@ -214,14 +216,14 @@ test("media tools work from the console through the hub endpoint and the gateway
     await restoreEnterprise();
     if (serverId) await runAsPrincipal(owner, () => deleteMcpServer(serverId)).catch(() => undefined);
     const models = Object.values(aliases);
-    if (keyId) await prisma.storedObject.deleteMany({ where: { owner: keyId } });
-    await prisma.usageDaily.deleteMany({ where: { model: { in: models } } });
-    await prisma.requestLog.deleteMany({ where: { model: { in: models } } });
-    await prisma.spendEvent.deleteMany({ where: { model: { in: models } } });
-    await prisma.modelGroup.deleteMany({ where: { alias: { in: models } } });
-    await prisma.providerConnection.deleteMany({ where: { id: { in: providerIds } } });
+    if (keyId) await db.orm.public.StoredObject.where({ owner: keyId }).deleteAndCount();
+    await db.orm.public.UsageDaily.where((row) => row.model.in(models)).deleteAndCount();
+    await db.orm.public.RequestLog.where((row) => row.model.in(models)).deleteAndCount();
+    await db.orm.public.SpendEvent.where((row) => row.model.in(models)).deleteAndCount();
+    await db.orm.public.ModelGroup.where((row) => row.alias.in(models)).deleteAndCount();
+    await db.orm.public.ProviderConnection.where((row) => row.id.in(providerIds)).deleteAndCount();
     await data.cleanup();
-    await prisma.gatewayAuditLog.deleteMany({ where: { actor: owner.user.id } });
-    await prisma.user.deleteMany({ where: { id: owner.user.id } });
+    await db.orm.public.GatewayAuditLog.where({ actor: owner.user.id }).deleteAndCount();
+    await db.orm.public.User.where({ id: owner.user.id }).deleteAndCount();
   }
 });

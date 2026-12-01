@@ -1,5 +1,5 @@
 import { gateway, gatewayRequest, groupRow, MODEL, resetGateway, UPSTREAM, virtualKeyRow } from "./support/gateway-harness";
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb, type DbCall } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import { extraNamesOf, nameIndex, namedBody, namedModel } from "@/lib/gateway/catalog/model-names";
@@ -9,8 +9,6 @@ import type { JsonMap } from "@/types/gateway";
 
 const EXTRA = "gpt-test-5.5";
 const HEADERS = { authorization: "Bearer sk-hub-test" };
-
-type GroupRow = { alias: string; extraNames?: string[]; variants?: string[] };
 
 beforeEach(() => {
   resetGateway();
@@ -24,10 +22,6 @@ afterEach(() => {
   forgetModelNames();
 });
 
-function rows(): GroupRow[] {
-  return [...gateway.groups.values()] as GroupRow[];
-}
-
 function chat(model: string, text: string): JsonMap {
   return { model, messages: [{ role: "user", content: text }] };
 }
@@ -37,7 +31,7 @@ function upstreamModel(path: string): unknown {
 }
 
 function loggedModels(): unknown[] {
-  return recordedPrisma.called("requestLog", "create").map((call) => (call.args as { data: { model: string } }).data.model);
+  return recordedDb.called("RequestLog", "create").map((call) => (call.data as { model: string }).model);
 }
 
 async function postChat(body: JsonMap, path = "/api/v1/chat/completions"): Promise<Response> {
@@ -70,28 +64,9 @@ function operator(): AuthenticatedSession {
 }
 
 function countGroups(): void {
-  recordedPrisma.reset({
-    modelGroup: {
-      count: ({
-        where,
-      }: {
-        where: {
-          alias?: { in?: string[]; not?: string };
-          extraNames?: { has: string };
-          OR?: { alias?: { in: string[] }; extraNames?: { hasSome: string[] } }[];
-        };
-      }) =>
-        rows().filter((row) => {
-          if (where.alias?.in && !where.alias.in.includes(row.alias)) return false;
-          if (where.alias?.not && row.alias === where.alias.not) return false;
-          if (where.extraNames && !(row.extraNames ?? []).includes(where.extraNames.has)) return false;
-          if (!where.OR) return true;
-          return where.OR.some(
-            (condition) =>
-              condition.alias?.in.includes(row.alias) ||
-              condition.extraNames?.hasSome.some((name) => (row.extraNames ?? []).includes(name)),
-          );
-        }).length,
+  recordedDb.reset({
+    ModelGroup: {
+      update: (call: DbCall) => ({ ...(call.data as object), alias: MODEL }),
     },
   });
 }
@@ -306,8 +281,6 @@ test("updating a model keeps its additional names unless they are sent", async (
     await updateModelGroup(base);
     await updateModelGroup({ ...base, extraNames: `${MODEL}, Gpt-Test-Latest` });
   });
-  const updates = recordedPrisma
-    .called("modelGroup", "update")
-    .map((call) => (call.args as { data: { extraNames: string[] } }).data.extraNames);
+  const updates = recordedDb.called("ModelGroup", "update").map((call) => (call.data as { extraNames: string[] }).extraNames);
   assert.deepEqual(updates, [[EXTRA], ["gpt-test-latest"]]);
 });

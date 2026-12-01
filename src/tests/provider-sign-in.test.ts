@@ -3,6 +3,8 @@ import { mkdir, mkdtemp, readdir, rm, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { afterEach, beforeEach } from "node:test";
+import { recordedDb, type DbCall, type DbHandler } from "./support/recorded-db";
+import { applyIncrement, matchesCondition, matchesWhere } from "./support/db-match";
 import { limitSnapshotModel, seedSnapshot } from "./support/limit-snapshot-fake";
 import type { JsonMap } from "@/types/gateway";
 import type { ResolvedModelGroup } from "@/types/routing";
@@ -26,54 +28,38 @@ const logins = new Map<string, FakeLogin>();
 const loginKinds = new Map<string, string>();
 const policyRows: { kind: string; strategy: string }[] = [];
 
-const fakePrisma = {
-  providerLimitSnapshot: limitSnapshotModel(),
-  accountRouting: {
-    findMany: async () => policyRows.map((row) => ({ ...row })),
+const loginHandlers: Record<string, DbHandler> = {
+  first: (call) => {
+    const row = [...logins.values()].find((item) => matchesWhere(item, call.where));
+    return row ? { ...row } : null;
   },
-  providerLogin: {
-    findUnique: async ({ where }: { where: { providerId: string } }) => {
-      const row = logins.get(where.providerId);
-      return row ? { ...row } : null;
-    },
-    findMany: async ({ where }: { where?: { status: string; expiresAt: { lte: Date } } }) =>
-      [...logins.values()]
-        .filter((row) => !where || (row.status === where.status && row.expiresAt <= where.expiresAt.lte))
-        .sort((a, b) => a.expiresAt.getTime() - b.expiresAt.getTime())
-        .map((row) => ({ ...row, provider: { kind: loginKinds.get(row.providerId) ?? "codex" } })),
-    updateMany: async ({
-      where,
-      data,
-    }: {
-      where: { providerId: string; version: number; status?: string; OR?: unknown[] };
-      data: Partial<FakeLogin> & { version?: { increment: number } };
-    }) => {
-      const row = logins.get(where.providerId);
-      if (!row || row.version !== where.version) return { count: 0 };
-      if (where.status && row.status !== where.status) return { count: 0 };
-      if (where.OR && row.leaseUntil && row.leaseUntil.getTime() >= Date.now()) return { count: 0 };
-      const { version, ...rest } = data;
-      Object.assign(row, rest);
-      if (version) row.version += version.increment;
-      return { count: 1 };
-    },
-    update: async ({
-      where,
-      data,
-    }: {
-      where: { providerId: string };
-      data: Partial<FakeLogin> & { version?: { increment: number } };
-    }) => {
-      const row = logins.get(where.providerId)!;
-      const { version, ...rest } = data;
-      Object.assign(row, rest);
-      if (version) row.version += version.increment;
-      return { ...row };
-    },
+  all: (call) =>
+    [...logins.values()]
+      .filter((row) => matchesWhere(row, call.where))
+      .sort((a, b) => a.expiresAt.getTime() - b.expiresAt.getTime())
+      .map((row) => ({ ...row, provider: { kind: loginKinds.get(row.providerId) ?? "codex" } })),
+  updateAndCount: (call) => {
+    const rows = [...logins.values()].filter((item) => matchesWhere(item, call.where));
+    for (const row of rows) Object.assign(row, call.data);
+    return rows.length;
+  },
+  increment: (call) => {
+    const [match, add, set] = call.args as [Record<string, unknown>, Record<string, unknown>, Record<string, unknown>?];
+    const rows = [...logins.values()].filter((item) => matchesCondition(item, match));
+    for (const row of rows) applyIncrement(row, add, set);
+    return rows.length;
   },
 };
 
-(globalThis as { prisma?: unknown }).prisma = fakePrisma;
+recordedDb.base = {
+  ProviderLimitSnapshot: limitSnapshotModel(),
+  AccountRouting: { all: () => policyRows.map((row) => ({ ...row })) },
+  ProviderLogin: loginHandlers,
+};
+
+function savesTokens(call: DbCall): boolean {
+  return "tokens" in ((call.args[2] as object | undefined) ?? {});
+}
 
 const realFetch = globalThis.fetch;
 let calls: { url: string; body: string; headers: Record<string, string> }[] = [];
@@ -353,11 +339,11 @@ test("rotated tokens that cannot be saved stay in use and are saved once the dat
   await seedLogin("p9", Date.now() + 60_000);
   const exp = inOneHour();
   respondWith(() => Response.json({ access_token: jwt({ exp }), refresh_token: "r2" }));
-  const updateMany = fakePrisma.providerLogin.updateMany;
+  const increment = loginHandlers.increment!;
   let databaseFull = true;
-  fakePrisma.providerLogin.updateMany = async (args: Parameters<typeof updateMany>[0]) => {
-    if (databaseFull && "tokens" in args.data) throw new Error("could not extend file: No space left on device");
-    return updateMany(args);
+  loginHandlers.increment = (call) => {
+    if (databaseFull && savesTokens(call)) throw new Error("could not extend file: No space left on device");
+    return increment(call);
   };
   try {
     const first = await providerAuth({ id: "p9", kind: "codex", apiKey: "" });
@@ -370,7 +356,7 @@ test("rotated tokens that cannot be saved stay in use and are saved once the dat
     databaseFull = false;
     assert.equal(await flushUnsavedLogins(), 0);
   } finally {
-    fakePrisma.providerLogin.updateMany = updateMany;
+    loginHandlers.increment = increment;
   }
   const row = logins.get("p9")!;
   assert.equal(openTokens(row.tokens, "p9").refresh, "r2");
@@ -395,11 +381,11 @@ test("an unsaved session that runs out is refreshed from its own rotated token, 
     const next = tokensFor[JSON.parse(body).refresh_token as string];
     return next ? Response.json({ access_token: next.access, refresh_token: next.refresh }) : Response.json({ error: "invalid_grant" }, { status: 400 });
   });
-  const updateMany = fakePrisma.providerLogin.updateMany;
+  const increment = loginHandlers.increment!;
   let databaseFull = true;
-  fakePrisma.providerLogin.updateMany = async (args: Parameters<typeof updateMany>[0]) => {
-    if (databaseFull && "tokens" in args.data) throw new Error("connection terminated");
-    return updateMany(args);
+  loginHandlers.increment = (call) => {
+    if (databaseFull && savesTokens(call)) throw new Error("connection terminated");
+    return increment(call);
   };
   try {
     const first = await providerAuth({ id: "p10", kind: "codex", apiKey: "" });
@@ -413,7 +399,7 @@ test("an unsaved session that runs out is refreshed from its own rotated token, 
     databaseFull = false;
     assert.equal(await flushUnsavedLogins(), 0);
   } finally {
-    fakePrisma.providerLogin.updateMany = updateMany;
+    loginHandlers.increment = increment;
   }
   assert.equal(openTokens(logins.get("p10")!.tokens, "p10").refresh, "r3");
 });
@@ -452,15 +438,15 @@ test("rotated tokens reach the login journal before the database save", async ()
   await withLoginJournal(async () => {
     await seedLogin("p11", Date.now() + 60_000);
     respondWith(() => Response.json({ access_token: jwt({ exp: inOneHour() }), refresh_token: "r2" }));
-    const updateMany = fakePrisma.providerLogin.updateMany;
-    fakePrisma.providerLogin.updateMany = async (args: Parameters<typeof updateMany>[0]) => {
-      if ("tokens" in args.data) throw new Error("connection terminated");
-      return updateMany(args);
+    const increment = loginHandlers.increment!;
+    loginHandlers.increment = (call) => {
+      if (savesTokens(call)) throw new Error("connection terminated");
+      return increment(call);
     };
     try {
       await providerAuth({ id: "p11", kind: "codex", apiKey: "" });
     } finally {
-      fakePrisma.providerLogin.updateMany = updateMany;
+      loginHandlers.increment = increment;
     }
     const entry = await loginJournal.latest("p11");
     assert.equal(entry?.session.tokens.refresh, "r2");

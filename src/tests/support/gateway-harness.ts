@@ -1,8 +1,8 @@
 import { readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { recordedDb } from "./recorded-db";
-import { rowMatches } from "./recorded-where";
+import { recordedDb, type DbCall } from "./recorded-db";
+import { matchesWhere, type TableRow } from "./db-match";
 import { parseJsonOrNull } from "@/lib/utils/json";
 import type { JsonMap } from "@/types/gateway";
 import type { GuardrailPolicy, PiiPolicy } from "@/types/guardrails";
@@ -47,11 +47,11 @@ export function virtualKeyRow(change: Record<string, unknown> = {}) {
     projectId: null,
     memberId: null,
     models: [] as string[],
-    maxBudget: "0",
-    spend: "0",
+    maxBudget: 0,
+    spend: 0,
     rpmLimit: 0,
     tpmLimit: 0,
-    maxRequestCost: "0",
+    maxRequestCost: 0,
     budgetDuration: "",
     expiresAt: null,
     allowedIps: [],
@@ -76,8 +76,8 @@ export function groupRow(alias: string, change: Record<string, unknown> = {}) {
     displayName: "",
     strategy: "priority",
     billingMode: "routed",
-    priceInput: "0",
-    priceOutput: "0",
+    priceInput: 0,
+    priceOutput: 0,
     priceTimeZone: "UTC",
     priceWindows: [],
     overflowGroup: "",
@@ -91,8 +91,8 @@ export function groupRow(alias: string, change: Record<string, unknown> = {}) {
         baseUrl: UPSTREAM,
         model: alias,
         weight: 1,
-        costInput: "0",
-        costOutput: "0",
+        costInput: 0,
+        costOutput: 0,
         providerId: null,
         provider: null,
       },
@@ -169,7 +169,15 @@ export function clearOverride(target: OverrideTarget): void {
   gateway.overrides = gateway.overrides.filter((other) => !sameOverrideTarget(other, row));
 }
 
-function userRow() {
+function rowsWhere<T>(rows: T[], call: DbCall): T[] {
+  return rows.filter((row) => matchesWhere(row as TableRow, call.where));
+}
+
+function firstWhere<T>(rows: T[], call: DbCall): T | null {
+  return rowsWhere(rows, call)[0] ?? null;
+}
+
+function gatewayUser() {
   return {
     id: gateway.key.userId,
     blocked: false,
@@ -182,7 +190,11 @@ function userRow() {
   };
 }
 
-function videoRow() {
+function enterpriseSetting() {
+  return { key: "enterprise", value: JSON.stringify(gateway.enterprise) };
+}
+
+function storedVideo() {
   return {
     id: VIDEO_ID,
     kind: "video",
@@ -197,29 +209,26 @@ function videoRow() {
   };
 }
 
-function groupRows(): Record<string, unknown>[] {
-  return [...gateway.groups.values()] as Record<string, unknown>[];
+function groupRows(): TableRow[] {
+  return [...gateway.groups.values()] as TableRow[];
 }
 
 recordedDb.base = {
-  VirtualKey: { first: () => gateway.key },
-  PolicyOverride: { all: (call) => gateway.overrides.filter((row) => rowMatches(row, call.where)) },
-  User: { first: (call) => (rowMatches(userRow(), call.where) ? userRow() : null) },
+  VirtualKey: { first: () => gateway.key, all: () => [gateway.key] },
+  PolicyOverride: {
+    all: (call) => rowsWhere(gateway.overrides, call),
+    first: (call) => firstWhere(gateway.overrides, call),
+  },
+  User: { first: (call) => firstWhere([gatewayUser()], call) },
   Setting: {
-    first: (call) => {
-      const row = { key: "enterprise", value: JSON.stringify(gateway.enterprise) };
-      return rowMatches(row, call.where) ? row : null;
-    },
-    all: (call) => {
-      const row = { key: "enterprise", value: JSON.stringify(gateway.enterprise) };
-      return rowMatches(row, call.where) ? [row] : [];
-    },
+    first: (call) => firstWhere([enterpriseSetting()], call),
+    all: (call) => rowsWhere([enterpriseSetting()], call),
   },
   ModelGroup: {
-    first: (call) => groupRows().find((row) => rowMatches(row, call.where)) ?? null,
-    all: (call) => groupRows().filter((row) => rowMatches(row, call.where)),
+    first: (call) => firstWhere(groupRows(), call),
+    all: (call) => rowsWhere(groupRows(), call),
   },
-  StoredObject: { first: (call) => (rowMatches(videoRow(), call.where) ? videoRow() : null) },
+  StoredObject: { first: (call) => firstWhere([storedVideo()], call) },
 };
 
 delete process.env.REDIS_URL;

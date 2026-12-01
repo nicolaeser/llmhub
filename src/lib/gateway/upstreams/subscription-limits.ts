@@ -1,5 +1,6 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
+import { atomic } from "@/lib/db/sql";
 import { antigravityLimits } from "@/lib/gateway/upstreams/antigravity";
 import { fetchAvailableModels, fetchQuotaSummary } from "@/lib/gateway/upstreams/antigravity-api";
 import { antigravityQuotaBuckets } from "@/lib/gateway/upstreams/antigravity-quota";
@@ -180,7 +181,7 @@ async function fetchXaiLimits(provider: LimitAccount): Promise<SubscriptionLimit
 }
 
 async function storedPlan(providerId: string): Promise<string> {
-  const row = await prisma.providerLogin.findUnique({ where: { providerId }, select: { plan: true } });
+  const row = await db.orm.public.ProviderLogin.where({ providerId }).select("plan").first();
   return row?.plan ?? "";
 }
 
@@ -204,7 +205,9 @@ async function currentPlan(
 async function saveLoginPlan(providerId: string, plan: string): Promise<void> {
   if (!plan) return;
   try {
-    await prisma.providerLogin.updateMany({ where: { providerId, plan: { not: plan } }, data: { plan } });
+    await db.orm.public.ProviderLogin.where({ providerId })
+      .where((login) => login.plan.neq(plan))
+      .updateAndCount({ plan });
   } catch (err) {
     logger.warn("subscription.plan_save_failed", { providerId, ...errorFields(err) });
   }
@@ -329,11 +332,15 @@ export function forgetAccountChecks(providerId: string): void {
 export async function forgetLimits(providerId: string, now = Date.now()): Promise<void> {
   forgetAccountChecks(providerId);
   try {
-    const written = await prisma.providerLimitSnapshot.updateMany({
-      where: { providerId },
-      data: { fetchedAt: null, error: "", failures: 0, nextAt: new Date(now), version: { increment: 1 } },
-    });
-    if (written.count) notifyLive("limits");
+    const written = await atomic.increment(
+      db,
+      "ProviderLimitSnapshot",
+      { providerId },
+      { version: 1 },
+      { fetchedAt: null, error: "", failures: 0, nextAt: new Date(now) },
+    );
+    if (written) notifyLive("limits");
+
   } catch (err) {
     logger.warn("subscription.limits_forget_failed", { providerId, ...errorFields(err) });
   }

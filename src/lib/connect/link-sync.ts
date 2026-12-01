@@ -1,8 +1,9 @@
 import "server-only";
 import { setTimeout as sleep } from "node:timers/promises";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
+import { isUniqueViolation } from "@/lib/db/errors";
+import type { JsonValue } from "@/lib/db/types";
 import { writeAudit } from "@/lib/audit";
-import { isPrismaCode } from "@/lib/auth/errors";
 import { readLinkState } from "@/lib/connect/link-client";
 import { connectBaseUrl } from "@/lib/connect/protocol";
 import { scheduleCatalogTask } from "@/lib/gateway/catalog/catalog-tasks";
@@ -36,7 +37,6 @@ const LEASE_ATTEMPTS = 40;
 const LEASE_RETRY_MS = 500;
 const SWEEP_CONCURRENCY = 4;
 
-const LINK_SELECT = { id: true, label: true, baseUrl: true, token: true, internal: true, status: true } as const;
 
 type LinkRow = { id: string; label: string; baseUrl: string; token: string; internal: boolean; status: string };
 
@@ -69,28 +69,26 @@ function accountName(account: ConnectStateAccount): string {
 async function addAccount(link: LinkRow, account: ConnectStateAccount, actor: string, now: number): Promise<boolean> {
   let providerId: string;
   try {
-    const row = await prisma.providerConnection.create({
-      data: {
+    providerId = await db.transaction(async (tx) => {
+      const row = await tx.orm.public.ProviderConnection.create({
         name: accountName(account),
         kind: account.kind,
         baseUrl: connectBaseUrl(link.baseUrl),
         newModels: "active",
-        discovered: account.models,
-        connect: {
-          create: {
-            linkId: link.id,
-            remoteId: account.id,
-            account: account.account,
-            plan: account.plan,
-            status: account.status,
-          },
-        },
-      },
-      select: { id: true },
+        discovered: account.models as JsonValue,
+      });
+      await tx.orm.public.ConnectAccount.create({
+        providerId: row.id,
+        linkId: link.id,
+        remoteId: account.id,
+        account: account.account,
+        plan: account.plan,
+        status: account.status,
+      });
+      return row.id;
     });
-    providerId = row.id;
   } catch (err) {
-    if (isPrismaCode(err, "P2002")) return false;
+    if (isUniqueViolation(err)) return false;
     throw err;
   }
   await storeSharedLimits(providerId, account.limits, now);
@@ -106,18 +104,19 @@ async function addAccount(link: LinkRow, account: ConnectStateAccount, actor: st
 }
 
 async function updateAccount(providerId: string, account: ConnectStateAccount, actor: string, now: number): Promise<boolean> {
-  const row = await prisma.providerConnection.findUnique({
-    where: { id: providerId },
-    include: { connect: { select: { account: true, plan: true, status: true } } },
-  });
+  const row = await db.orm.public.ProviderConnection.where({ id: providerId })
+    .include("connect", (connect) => connect.select("account", "plan", "status"))
+    .first();
   if (!row?.connect) return false;
   const { connect, ...provider } = row;
   let changed = false;
   if (connect.account !== account.account || connect.plan !== account.plan || connect.status !== account.status) {
-    await prisma.connectAccount.update({
-      where: { providerId },
-      data: { account: account.account, plan: account.plan, status: account.status },
+    const updated = await db.orm.public.ConnectAccount.where({ providerId }).update({
+      account: account.account,
+      plan: account.plan,
+      status: account.status,
     });
+    if (!updated) return false;
     if (account.status === "active" && connect.status !== "active") await reactivateAccount(providerId);
     changed = true;
   }
@@ -130,8 +129,12 @@ async function updateAccount(providerId: string, account: ConnectStateAccount, a
 async function updateModels(provider: ProviderSyncRecord, account: ConnectStateAccount, actor: string): Promise<boolean> {
   const { diff } = await storeProviderModels(provider, account.models, actor, { allowEmpty: true });
   if (diff.removed.length) {
-    await prisma.deployment.deleteMany({ where: { providerId: provider.id, model: { in: diff.removed } } });
-    await prisma.catalogEntry.deleteMany({ where: { providerId: provider.id, upstreamId: { in: diff.removed } } });
+    await db.orm.public.Deployment.where({ providerId: provider.id })
+      .where((route) => route.model.in(diff.removed))
+      .deleteAndCount();
+    await db.orm.public.CatalogEntry.where({ providerId: provider.id })
+      .where((entry) => entry.upstreamId.in(diff.removed))
+      .deleteAndCount();
   }
   if (diff.changed) await scheduleCatalogTask({ task: "provider", providerId: provider.id });
   return diff.changed;
@@ -157,7 +160,7 @@ async function removeAccount(link: LinkRow, providerId: string, actor: string, r
 }
 
 export async function removeLinkAccounts(link: LinkRow, actor: string, reason: string): Promise<number> {
-  const rows = await prisma.connectAccount.findMany({ where: { linkId: link.id }, select: { providerId: true } });
+  const rows = await db.orm.public.ConnectAccount.where({ linkId: link.id }).select("providerId").all();
   for (const row of rows) await removeAccount(link, row.providerId, actor, reason);
   if (rows.length) {
     forgetConnectAccounts();
@@ -172,10 +175,7 @@ export async function applyConnectState(
   actor: string,
   now = Date.now(),
 ): Promise<ConnectSyncResult> {
-  const existing = await prisma.connectAccount.findMany({
-    where: { linkId: link.id },
-    select: { providerId: true, remoteId: true },
-  });
+  const existing = await db.orm.public.ConnectAccount.where({ linkId: link.id }).select("providerId", "remoteId").all();
   const plan = connectSyncPlan(existing, state.accounts);
   let added = 0;
   let changed = 0;
@@ -187,18 +187,15 @@ export async function applyConnectState(
   }
   for (const providerId of plan.remove) await removeAccount(link, providerId, actor, "unshared");
   if (plan.remove.length) await scheduleCatalogTask({ task: "rebuild" });
-  await prisma.connectLink.update({
-    where: { id: link.id },
-    data: {
-      status: "active",
-      error: "",
-      hostName: state.hub.name,
-      hostVersion: state.hub.version,
-      hostPaused: !state.share.enabled,
-      usageCeiling: state.share.usageCeiling,
-      syncedAt: new Date(now),
-      checkedAt: new Date(now),
-    },
+  await db.orm.public.ConnectLink.where({ id: link.id }).update({
+    status: "active",
+    error: "",
+    hostName: state.hub.name,
+    hostVersion: state.hub.version,
+    hostPaused: !state.share.enabled,
+    usageCeiling: state.share.usageCeiling,
+    syncedAt: new Date(now),
+    checkedAt: new Date(now),
   });
   if (link.status !== "active") forgetConnectLink(link.id);
   if (added || changed || plan.remove.length || link.status !== "active") {
@@ -210,12 +207,9 @@ export async function applyConnectState(
 
 async function recordFailure(link: LinkRow, failure: ConnectFetchFailure, now: number): Promise<ConnectSyncResult> {
   const status: ConnectLinkStatus = failure === "CONNECT_REJECTED" ? "revoked" : "error";
-  await prisma.connectLink.update({
-    where: { id: link.id },
-    data: { status, error: failure, checkedAt: new Date(now) },
-  });
+  await db.orm.public.ConnectLink.where({ id: link.id }).update({ status, error: failure, checkedAt: new Date(now) });
   if (status === "revoked" && link.status !== "revoked") {
-    await prisma.connectAccount.updateMany({ where: { linkId: link.id }, data: { status: "expired" } });
+    await db.orm.public.ConnectAccount.where({ linkId: link.id }).updateAndCount({ status: "expired" });
     forgetConnectLink(link.id);
     forgetConnectAccounts();
     notifyLive("limits");
@@ -243,7 +237,9 @@ export async function syncConnectLink(linkId: string, actor: string, now = Date.
   const lease = await acquireLease(leaseKey(linkId), SYNC_LEASE_MS, now);
   if (!lease) return null;
   try {
-    const link = await prisma.connectLink.findUnique({ where: { id: linkId }, select: LINK_SELECT });
+    const link = await db.orm.public.ConnectLink.where({ id: linkId })
+      .select("id", "label", "baseUrl", "token", "internal", "status")
+      .first();
     if (!link) return null;
     const read = await readLinkState(link);
     return read.ok ? await applyConnectState(link, read.state, actor, now) : await recordFailure(link, read.failure, now);
@@ -253,18 +249,18 @@ export async function syncConnectLink(linkId: string, actor: string, now = Date.
 }
 
 export async function syncDueConnectLinks(now = Date.now(), gapMs = CONNECT_SYNC_MS): Promise<number> {
-  const due = await prisma.connectLink.findMany({
-    where: {
-      OR: [
-        { checkedAt: null },
-        { status: { not: "revoked" }, checkedAt: { lte: new Date(now - gapMs) } },
-        { status: "revoked", checkedAt: { lte: new Date(now - Math.max(gapMs, CONNECT_REVOKED_RETRY_MS)) } },
-      ],
-    },
-    select: { id: true },
-    orderBy: { checkedAt: { sort: "asc", nulls: "first" } },
-    take: SWEEP_BATCH,
-  });
+  const due = await db.orm.public.ConnectLink.where((link, { fns }) =>
+    fns.or(
+      link.checkedAt.isNull(),
+      fns.and(link.status.neq("revoked"), link.checkedAt.lte(new Date(now - gapMs))),
+      fns.and(link.status.eq("revoked"), link.checkedAt.lte(new Date(now - Math.max(gapMs, CONNECT_REVOKED_RETRY_MS)))),
+    ),
+  )
+    .select("id")
+    .orderBy((link) => link.checkedAt.asc({ nulls: "first" }))
+    .limit(SWEEP_BATCH)
+    .all();
+
   let synced = 0;
   for (let i = 0; i < due.length; i += SWEEP_CONCURRENCY) {
     const batch = due.slice(i, i + SWEEP_CONCURRENCY);

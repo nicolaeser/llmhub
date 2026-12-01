@@ -1,4 +1,4 @@
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb, type DbCall } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { runAsPrincipal } from "@/lib/auth/delegation";
@@ -29,19 +29,26 @@ function presetRow(providerIds: string[]) {
     zdrOnly: false,
     noTrainingOnly: false,
     maxRetentionDays: null,
-    _count: { keys: 2 },
+    keys: 2,
   };
 }
 
+function wantedIds(call: DbCall): string[] {
+  return (call.where[0] as { args: [string[]] }).args[0];
+}
+
 function handlers(stored: string[], existing: string[]) {
+  let current = stored;
   return {
-    modelTemplate: {
-      findUnique: () => presetRow(stored),
-      update: (args: never) => presetRow((args as { data: { providerIds: string[] } }).data.providerIds),
+    ModelTemplate: {
+      first: () => presetRow(current),
+      update: (call: DbCall) => {
+        current = (call.data as { providerIds: string[] }).providerIds;
+        return { id: "tpl-1" };
+      },
     },
-    providerConnection: {
-      count: (args: never) =>
-        (args as { where: { id: { in: string[] } } }).where.id.in.filter((id) => existing.includes(id)).length,
+    ProviderConnection: {
+      all: (call: DbCall) => wantedIds(call).filter((id) => existing.includes(id)).map((id) => ({ id })),
     },
   };
 }
@@ -50,33 +57,30 @@ const draft = { id: "tpl-1", name: "EU only", description: "", regions: ["eu"] }
 
 test("saving a preset keeps provider ids it already stores even after those providers were removed", async () => {
   const { updateTemplate } = await import("@/lib/models/templates");
-  recordedPrisma.reset(handlers(["gone", "live"], ["live"]));
+  recordedDb.reset(handlers(["gone", "live"], ["live"]));
   const kept = await runAsPrincipal(manager, () => updateTemplate({ ...draft, providerIds: ["gone", "live"] }));
   assert.deepEqual(kept.template.providerIds, ["gone", "live"]);
-  assert.equal(recordedPrisma.called("providerConnection", "count").length, 0);
+  assert.equal(recordedDb.called("ProviderConnection", "all").length, 0);
 
-  recordedPrisma.reset(handlers(["gone"], ["live"]));
+  recordedDb.reset(handlers(["gone"], ["live"]));
   const added = await runAsPrincipal(manager, () => updateTemplate({ ...draft, providerIds: ["gone", "live"] }));
   assert.deepEqual(added.template.providerIds, ["gone", "live"]);
-  assert.deepEqual(
-    (recordedPrisma.called("providerConnection", "count")[0]?.args as { where: { id: { in: string[] } } }).where.id.in,
-    ["live"],
-  );
+  assert.deepEqual(wantedIds(recordedDb.called("ProviderConnection", "all")[0]!), ["live"]);
 });
 
 test("saving a preset still rejects provider ids that are new and unknown", async () => {
   const { createTemplate, updateTemplate } = await import("@/lib/models/templates");
-  recordedPrisma.reset(handlers(["gone"], ["live"]));
+  recordedDb.reset(handlers(["gone"], ["live"]));
   await assert.rejects(
     runAsPrincipal(manager, () => updateTemplate({ ...draft, providerIds: ["gone", "typo"] })),
     /NOT_FOUND/,
   );
-  assert.equal(recordedPrisma.called("modelTemplate", "update").length, 0);
+  assert.equal(recordedDb.called("ModelTemplate", "update").length, 0);
 
-  recordedPrisma.reset(handlers([], ["live"]));
+  recordedDb.reset(handlers([], ["live"]));
   await assert.rejects(
     runAsPrincipal(manager, () => createTemplate({ name: "EU only", providerIds: ["gone"] })),
     /NOT_FOUND/,
   );
-  assert.equal(recordedPrisma.called("modelTemplate", "create").length, 0);
+  assert.equal(recordedDb.called("ModelTemplate", "create").length, 0);
 });

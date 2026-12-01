@@ -1,4 +1,4 @@
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb, type DbCall, type DbStep } from "./support/recorded-db";
 import { setRequest } from "./support/next-headers-stub";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -59,13 +59,63 @@ function link(overrides: Partial<LinkFields> = {}): LinkFields {
   };
 }
 
+function whereOf(call: DbCall): Record<string, unknown> {
+  return call.where[0] as Record<string, unknown>;
+}
+
+function stepArg(value: unknown): Record<string, unknown> {
+  return (value as { steps: DbStep[] }).steps[0]!.args[0] as Record<string, unknown>;
+}
+
+type AuditData = { actor: string; action: string; objectType: string; objectId: string; beforeJson: string; afterJson: string };
+
+function auditRows(): AuditData[] {
+  return recordedDb.called("GatewayAuditLog", "create").map((call) => call.data as AuditData);
+}
+
 function linkLookup(token: string, byHash: LinkFields | null, byId: LinkFields | null = byHash) {
   const hash = subAddTokenHash(token);
   return {
-    findUnique: (args: { where: { tokenHash?: string; id?: string } }) => {
-      if (args.where.tokenHash !== undefined) return args.where.tokenHash === hash ? byHash : null;
-      return byId && args.where.id === byId.id ? byId : null;
+    first: (call: DbCall) => {
+      const where = whereOf(call);
+      if (where.tokenHash !== undefined) return where.tokenHash === hash ? byHash : null;
+      return byId && where.id === byId.id ? byId : null;
     },
+  };
+}
+
+function providerRecord(id: string, change: Record<string, unknown> = {}) {
+  return {
+    id,
+    name: "Claude",
+    kind: "claude",
+    baseUrl: "",
+    apiKey: "",
+    discovered: [],
+    zdr: false,
+    retentionDays: null,
+    region: "",
+    noTraining: false,
+    enabled: true,
+    restricted: false,
+    internal: false,
+    newModels: "auto",
+    login: null,
+    assignments: [],
+    subAdd: null,
+    connect: null,
+    ...change,
+  };
+}
+
+function createdProviders(id: string) {
+  let restricted = false;
+  return {
+    create: (call: DbCall) => {
+      restricted = Boolean((call.data as { restricted?: boolean }).restricted);
+      return { id, ...(call.data as object) };
+    },
+    first: () => providerRecord(id, { restricted }),
   };
 }
 
@@ -132,7 +182,7 @@ beforeEach(() => {
   resetRequestWindows();
   client += 1;
   setRequest({ headers: { "x-forwarded-for": `198.51.100.${client}` } });
-  recordedPrisma.reset();
+  recordedDb.reset();
 });
 
 afterEach(() => {
@@ -178,15 +228,15 @@ test("the link form caps expiry at 90 days and accepts an unlimited account coun
 
 test("an open link offers only its kinds that can sign in and looks the token up by digest", async () => {
   const { token } = newSubAddToken();
-  recordedPrisma.reset({ subAddLink: linkLookup(token, link()) });
+  recordedDb.reset({ SubAddLink: linkLookup(token, link()) });
   const offer = await openSubAddLink({ token });
   assert.deepEqual(offer.kinds, ["codex", "claude"]);
   assert.equal(offer.label, "Friends");
   assert.equal(offer.remaining, 1);
   assert.equal(offer.manageable, true);
-  const lookups = recordedPrisma.called("subAddLink", "findUnique");
-  assert.deepEqual((lookups[0].args as { where: unknown }).where, { tokenHash: subAddTokenHash(token) });
-  assert.doesNotMatch(JSON.stringify(recordedPrisma.calls), new RegExp(token));
+  const lookups = recordedDb.called("SubAddLink", "first");
+  assert.deepEqual(lookups[0].where, [{ tokenHash: subAddTokenHash(token) }]);
+  assert.doesNotMatch(JSON.stringify(recordedDb.calls), new RegExp(token));
 });
 
 test("unknown, expired, used-up, and malformed links all answer the same neutral code", async () => {
@@ -198,18 +248,18 @@ test("unknown, expired, used-up, and malformed links all answer the same neutral
     link({ kinds: ["antigravity"] }),
   ];
   for (const row of cases) {
-    recordedPrisma.reset({ subAddLink: linkLookup(token, row) });
+    recordedDb.reset({ SubAddLink: linkLookup(token, row) });
     await assert.rejects(openSubAddLink({ token }), { message: "SUB_ADD_UNAVAILABLE" });
     await assert.rejects(startSubAddSignIn({ token, kind: "codex" }), { message: "SUB_ADD_UNAVAILABLE" });
   }
-  recordedPrisma.reset();
+  recordedDb.reset();
   await assert.rejects(openSubAddLink({ token: "short" }), { message: "SUB_ADD_UNAVAILABLE" });
-  assert.deepEqual(recordedPrisma.calls, []);
+  assert.deepEqual(recordedDb.calls, []);
 });
 
 test("starting a sign-in seals a ticket bound to the link and refuses kinds the link does not offer", async () => {
   const { token } = newSubAddToken();
-  recordedPrisma.reset({ subAddLink: linkLookup(token, link({ kinds: ["claude", "antigravity"] })) });
+  recordedDb.reset({ SubAddLink: linkLookup(token, link({ kinds: ["claude", "antigravity"] })) });
   const started = await startSubAddSignIn({ token, kind: "claude" });
   assert.equal(started.method, "code");
   assert.notEqual(openTicket(started.ticket, subAddUid("link-1")), null);
@@ -222,7 +272,7 @@ test("starting a sign-in seals a ticket bound to the link and refuses kinds the 
 
 test("console tickets and tickets of another link are rejected before any upstream call", async () => {
   const { token } = newSubAddToken();
-  recordedPrisma.reset({ subAddLink: linkLookup(token, link()) });
+  recordedDb.reset({ SubAddLink: linkLookup(token, link()) });
   stubFetch(() => Response.json({}));
   for (const uid of ["user-1", subAddUid("link-2")]) {
     await assert.rejects(pollSubAddSignIn({ token, ticket: sealTicket(uid, codexDevice()), interval: 5 }), {
@@ -252,7 +302,7 @@ test("link tickets are rejected by the console sign-in", async () => {
 
 test("a ticket for a kind the link no longer offers is refused", async () => {
   const { token } = newSubAddToken();
-  recordedPrisma.reset({ subAddLink: linkLookup(token, link({ kinds: ["claude"] })) });
+  recordedDb.reset({ SubAddLink: linkLookup(token, link({ kinds: ["claude"] })) });
   stubFetch(() => Response.json({}));
   await assert.rejects(
     pollSubAddSignIn({ token, ticket: sealTicket(subAddUid("link-1"), codexDevice()), interval: 5 }),
@@ -264,11 +314,9 @@ test("a ticket for a kind the link no longer offers is refused", async () => {
 test("a finished sign-in adds a restricted account through the link without leaking tokens", async () => {
   const { token } = newSubAddToken();
   const targets = [{ orgId: "org-1", teamId: null, projectId: null, memberId: null, keyId: null }];
-  recordedPrisma.reset({
-    subAddLink: linkLookup(token, link({ restricted: true, targets, maxAccounts: 2 })),
-    providerConnection: {
-      create: (args: { data: Record<string, unknown> }) => ({ id: "provider-1", ...args.data, restricted: true }),
-    },
+  recordedDb.reset({
+    SubAddLink: linkLookup(token, link({ restricted: true, targets, maxAccounts: 2 })),
+    ProviderConnection: createdProviders("provider-1"),
   });
   stubFetch((url) => (isTokenUrl(url) ? claudeTokens() : Response.json({ account: { has_claude_max: true } })));
   const done = await completeSubAddSignIn({
@@ -283,31 +331,22 @@ test("a finished sign-in adds a restricted account through the link without leak
   assert.ok(done.manageToken);
   assert.match(done.manageToken, SUB_ADD_TOKEN_PATTERN);
 
-  const [created] = recordedPrisma.called("providerConnection", "create");
-  const data = (created.args as { data: Record<string, unknown> }).data as {
-    kind: string;
-    restricted: boolean;
-    assignments: { create: unknown };
-    subAdd: { create: { linkId: string; label: string; manageHash: string } };
-    login: { create: { tokens: string; account: string } };
-  };
+  const [created] = recordedDb.called("ProviderConnection", "create");
+  const data = created.data as { kind: string; restricted: boolean; assignments: unknown; subAdd: unknown; login: unknown };
   assert.equal(data.kind, "claude");
   assert.equal(data.restricted, true);
-  assert.deepEqual(data.assignments.create, targets);
-  assert.deepEqual(data.subAdd.create, {
+  assert.deepEqual(stepArg(data.assignments), targets);
+  assert.deepEqual(stepArg(data.subAdd), {
     linkId: "link-1",
     label: "Friends",
     manageHash: subAddTokenHash(done.manageToken),
   });
-  assert.equal(data.login.create.account, "friend@example.com");
-  assert.doesNotMatch(data.login.create.tokens, /secret/);
-  assert.deepEqual((recordedPrisma.called("subAddLink", "update")[0].args as { data: unknown }).data, {
-    added: { increment: 1 },
-  });
-  assert.deepEqual(recordedPrisma.called("subAddLink", "delete"), []);
+  assert.equal(stepArg(data.login).account, "friend@example.com");
+  assert.doesNotMatch(String(stepArg(data.login).tokens), /secret/);
+  assert.deepEqual(recordedDb.called("SubAddLink", "increment")[0].args, [{ id: "link-1" }, { added: 1 }]);
+  assert.deepEqual(recordedDb.called("SubAddLink", "delete"), []);
 
-  const [audit] = recordedPrisma.called("gatewayAuditLog", "create");
-  const entry = (audit.args as { data: { actor: string; action: string; afterJson: string } }).data;
+  const [entry] = auditRows();
   assert.equal(entry.actor, "sub-add:link-1");
   assert.equal(entry.action, "provider.sub_add_added");
   assert.doesNotMatch(entry.afterJson, /secret|refresh|access_token/);
@@ -317,9 +356,9 @@ test("a finished sign-in adds a restricted account through the link without leak
 
 test("the sign-in that uses up a link deletes it in the same transaction and records why", async () => {
   const { token } = newSubAddToken();
-  recordedPrisma.reset({
-    subAddLink: linkLookup(token, link({ maxAccounts: 2, added: 1 })),
-    providerConnection: { create: (args: { data: object }) => ({ id: "provider-3", ...args.data }) },
+  recordedDb.reset({
+    SubAddLink: linkLookup(token, link({ maxAccounts: 2, added: 1 })),
+    ProviderConnection: createdProviders("provider-3"),
   });
   stubFetch((url) => (isTokenUrl(url) ? claudeTokens() : Response.json({})));
   const done = await completeSubAddSignIn({
@@ -329,14 +368,12 @@ test("the sign-in that uses up a link deletes it in the same transaction and rec
   });
   assert.equal(done.state === "done" ? done.outcome : "", "created");
   assert.deepEqual(
-    recordedPrisma.calls.filter((call) => call.model === "subAddLink" && call.method !== "findUnique").map((call) => call.method),
-    ["update", "delete"],
+    recordedDb.calls.filter((call) => call.model === "SubAddLink" && call.method !== "first").map((call) => call.method),
+    ["increment", "delete"],
   );
-  const [removed] = recordedPrisma.called("subAddLink", "delete");
-  assert.deepEqual((removed.args as { where: unknown }).where, { id: "link-1" });
-  const audits = recordedPrisma
-    .called("gatewayAuditLog", "create")
-    .map((call) => (call.args as { data: { actor: string; action: string; beforeJson: string; afterJson: string } }).data);
+  const [removed] = recordedDb.called("SubAddLink", "delete");
+  assert.deepEqual(removed.where, [{ id: "link-1" }]);
+  const audits = auditRows();
   assert.deepEqual(
     audits.map((entry) => [entry.actor, entry.action]),
     [
@@ -351,24 +388,29 @@ test("the sign-in that uses up a link deletes it in the same transaction and rec
 
 test("the account limit is checked again inside the transaction that adds the account", async () => {
   const { token } = newSubAddToken();
-  recordedPrisma.reset({ subAddLink: linkLookup(token, link(), link({ added: 1 })) });
+  recordedDb.reset({ SubAddLink: linkLookup(token, link(), link({ added: 1 })) });
   stubFetch((url) => (isTokenUrl(url) ? claudeTokens() : Response.json({})));
   await assert.rejects(
     completeSubAddSignIn({ token, ticket: sealTicket(subAddUid("link-1"), claudeDevice()), code: "code-1#state-1" }),
     { message: "SUB_ADD_UNAVAILABLE" },
   );
-  assert.deepEqual(recordedPrisma.called("providerConnection", "create"), []);
-  assert.deepEqual(recordedPrisma.called("subAddLink", "update"), []);
-  assert.deepEqual(recordedPrisma.called("subAddLink", "delete"), []);
+  assert.deepEqual(recordedDb.called("ProviderConnection", "create"), []);
+  assert.deepEqual(recordedDb.called("SubAddLink", "increment"), []);
+  assert.deepEqual(recordedDb.called("SubAddLink", "delete"), []);
 });
 
+function existingProvider() {
+  return {
+    all: () => [{ id: "provider-9", login: null }],
+    update: (call: DbCall) => ({ id: whereOf(call).id, kind: "claude", ...(call.data as object) }),
+    first: () => providerRecord("provider-9"),
+  };
+}
+
 function connectedAccount(token: string) {
-  recordedPrisma.reset({
-    subAddLink: linkLookup(token, link({ maxAccounts: 1, added: 0 })),
-    providerConnection: {
-      findMany: () => [{ id: "provider-9", login: null }],
-      update: (args: { where: { id: string }; data: object }) => ({ id: args.where.id, kind: "claude", ...args.data }),
-    },
+  recordedDb.reset({
+    SubAddLink: linkLookup(token, link({ maxAccounts: 1, added: 0 })),
+    ProviderConnection: existingProvider(),
   });
 }
 
@@ -390,17 +432,19 @@ test("a verified sign-in to an already connected account renews it and hands its
   if (done.state !== "done") return;
   assert.equal(done.outcome, "updated");
   assert.equal(fetched.filter(isUsageUrl).length, 1);
-  assert.deepEqual(recordedPrisma.called("providerConnection", "create"), []);
-  assert.deepEqual(recordedPrisma.called("subAddLink", "update"), []);
-  assert.deepEqual(recordedPrisma.called("subAddLink", "delete"), []);
-  const [update] = recordedPrisma.called("providerConnection", "update");
-  const args = update.args as { where: { id: string }; data: Record<string, unknown> };
-  assert.equal(args.where.id, "provider-9");
-  assert.ok(args.data.login);
+  assert.deepEqual(recordedDb.called("ProviderConnection", "create"), []);
+  assert.deepEqual(recordedDb.called("SubAddLink", "increment"), []);
+  assert.deepEqual(recordedDb.called("SubAddLink", "delete"), []);
+  const [update] = recordedDb.called("ProviderConnection", "update");
+  assert.deepEqual(update.where, [{ id: "provider-9" }]);
+  const [login] = recordedDb.called("ProviderLogin", "upsertIncrement");
+  assert.deepEqual((login.args[0] as { conflictOn: unknown }).conflictOn, { providerId: "provider-9" });
   assert.ok(done.manageToken);
   const manageHash = subAddTokenHash(done.manageToken);
-  assert.deepEqual(args.data.subAdd, {
-    upsert: { create: { linkId: null, label: "Friends", manageHash }, update: { manageHash } },
+  assert.deepEqual(recordedDb.called("SubAddAccount", "upsert")[0].data, {
+    create: { providerId: "provider-9", linkId: null, label: "Friends", manageHash },
+    update: { manageHash },
+    conflictOn: { providerId: "provider-9" },
   });
 });
 
@@ -419,17 +463,17 @@ test("a sign-in the provider rejects or cannot confirm leaves an already connect
       completeSubAddSignIn({ token, ticket: sealTicket(subAddUid("link-1"), claudeDevice()), code: "code-1#state-1" }),
       { message: code },
     );
-    assert.deepEqual(recordedPrisma.called("providerConnection", "update"), []);
-    assert.deepEqual(recordedPrisma.called("providerConnection", "create"), []);
-    assert.deepEqual(recordedPrisma.called("subAddAccount", "count"), []);
+    assert.deepEqual(recordedDb.called("ProviderConnection", "update"), []);
+    assert.deepEqual(recordedDb.called("ProviderConnection", "create"), []);
+    assert.deepEqual(recordedDb.called("SubAddAccount"), []);
   }
 });
 
 test("a new account is added without probing the provider again", async () => {
   const { token } = newSubAddToken();
-  recordedPrisma.reset({
-    subAddLink: linkLookup(token, link({ maxAccounts: null })),
-    providerConnection: { create: (args: { data: object }) => ({ id: "provider-4", ...args.data }) },
+  recordedDb.reset({
+    SubAddLink: linkLookup(token, link({ maxAccounts: null })),
+    ProviderConnection: createdProviders("provider-4"),
   });
   stubFetch((url) =>
     isTokenUrl(url) ? claudeTokens() : isUsageUrl(url) ? Response.json({}, { status: 401 }) : Response.json({}),
@@ -446,17 +490,17 @@ test("a new account is added without probing the provider again", async () => {
 test("a used-up or expired link renews no connection", async () => {
   const { token } = newSubAddToken();
   for (const row of [link({ maxAccounts: 1, added: 1 }), link({ expiresAt: new Date(Date.now() - 1000) })]) {
-    recordedPrisma.reset({
-      subAddLink: linkLookup(token, link(), row),
-      providerConnection: { findMany: () => [{ id: "provider-9", login: null }] },
+    recordedDb.reset({
+      SubAddLink: linkLookup(token, link(), row),
+      ProviderConnection: { all: () => [{ id: "provider-9", login: null }] },
     });
     stubFetch((url) => (isTokenUrl(url) ? claudeTokens() : Response.json({})));
     await assert.rejects(
       completeSubAddSignIn({ token, ticket: sealTicket(subAddUid("link-1"), claudeDevice()), code: "code-1#state-1" }),
       { message: "SUB_ADD_UNAVAILABLE" },
     );
-    assert.deepEqual(recordedPrisma.called("providerConnection", "update"), []);
-    assert.deepEqual(recordedPrisma.called("providerConnection", "create"), []);
+    assert.deepEqual(recordedDb.called("ProviderConnection", "update"), []);
+    assert.deepEqual(recordedDb.called("ProviderConnection", "create"), []);
   }
 });
 
@@ -464,12 +508,12 @@ test("a second account joins the contributor's manage token only when that token
   const { token } = newSubAddToken();
   const issued = newSubAddToken();
   const known = new Set([issued.hash]);
-  recordedPrisma.reset({
-    subAddLink: linkLookup(token, link({ maxAccounts: null })),
-    subAddAccount: {
-      count: (args: { where: { manageHash: string } }) => (known.has(args.where.manageHash) ? 1 : 0),
+  recordedDb.reset({
+    SubAddLink: linkLookup(token, link({ maxAccounts: null })),
+    SubAddAccount: {
+      first: (call: DbCall) => (known.has(String(whereOf(call).manageHash)) ? { providerId: "provider-1" } : null),
     },
-    providerConnection: { create: (args: { data: object }) => ({ id: "provider-2", ...args.data }) },
+    ProviderConnection: createdProviders("provider-2"),
   });
   stubFetch((url) => (isTokenUrl(url) ? claudeTokens() : Response.json({})));
   const ticket = () => sealTicket(subAddUid("link-1"), claudeDevice());
@@ -487,10 +531,10 @@ test("a second account joins the contributor's manage token only when that token
 test("an add-only link adds an account without a manage token, even when one is brought along", async () => {
   const { token } = newSubAddToken();
   const issued = newSubAddToken();
-  recordedPrisma.reset({
-    subAddLink: linkLookup(token, link({ manageable: false, maxAccounts: null })),
-    subAddAccount: { count: () => 1 },
-    providerConnection: { create: (args: { data: object }) => ({ id: "provider-5", ...args.data }) },
+  recordedDb.reset({
+    SubAddLink: linkLookup(token, link({ manageable: false, maxAccounts: null })),
+    SubAddAccount: { first: () => ({ providerId: "provider-1" }) },
+    ProviderConnection: createdProviders("provider-5"),
   });
   assert.equal((await openSubAddLink({ token })).manageable, false);
   stubFetch((url) => (isTokenUrl(url) ? claudeTokens() : Response.json({})));
@@ -504,21 +548,18 @@ test("an add-only link adds an account without a manage token, even when one is 
   if (done.state !== "done") return;
   assert.equal(done.outcome, "created");
   assert.equal(done.manageToken, null);
-  const [created] = recordedPrisma.called("providerConnection", "create");
-  const data = (created.args as { data: { subAdd: { create: unknown } } }).data;
-  assert.deepEqual(data.subAdd.create, { linkId: "link-1", label: "Friends", manageHash: null });
-  assert.deepEqual(recordedPrisma.called("subAddAccount", "count"), []);
+  const [created] = recordedDb.called("ProviderConnection", "create");
+  const data = created.data as { subAdd: unknown };
+  assert.deepEqual(stepArg(data.subAdd), { linkId: "link-1", label: "Friends", manageHash: null });
+  assert.deepEqual(recordedDb.called("SubAddAccount", "first"), []);
 });
 
 test("a verified sign-in through an add-only link renews an account and leaves its management as it was", async () => {
   const { token } = newSubAddToken();
-  recordedPrisma.reset({
-    subAddLink: linkLookup(token, link({ manageable: false })),
-    subAddAccount: { count: () => 1 },
-    providerConnection: {
-      findMany: () => [{ id: "provider-9", login: null }],
-      update: (args: { where: { id: string }; data: object }) => ({ id: args.where.id, kind: "claude", ...args.data }),
-    },
+  recordedDb.reset({
+    SubAddLink: linkLookup(token, link({ manageable: false })),
+    SubAddAccount: { first: () => ({ providerId: "provider-1" }) },
+    ProviderConnection: existingProvider(),
   });
   stubFetch((url) => (isTokenUrl(url) ? claudeTokens() : Response.json({})));
   const done = await completeSubAddSignIn({
@@ -531,12 +572,10 @@ test("a verified sign-in through an add-only link renews an account and leaves i
   if (done.state !== "done") return;
   assert.equal(done.outcome, "updated");
   assert.equal(done.manageToken, null);
-  const [update] = recordedPrisma.called("providerConnection", "update");
-  const args = update.args as { where: { id: string }; data: Record<string, unknown> };
-  assert.equal(args.where.id, "provider-9");
-  assert.ok(args.data.login);
-  assert.equal(args.data.subAdd, undefined);
-  assert.deepEqual(recordedPrisma.called("subAddAccount", "count"), []);
+  const [update] = recordedDb.called("ProviderConnection", "update");
+  assert.deepEqual(update.where, [{ id: "provider-9" }]);
+  assert.equal(recordedDb.called("ProviderLogin", "upsertIncrement").length, 1);
+  assert.deepEqual(recordedDb.called("SubAddAccount"), []);
 });
 
 test("a contributor removes only accounts that belong to their manage token", async () => {
@@ -545,18 +584,18 @@ test("a contributor removes only accounts that belong to their manage token", as
     ["provider-1", "link-1"],
     ["provider-3", null],
   ]);
-  recordedPrisma.reset({
-    subAddAccount: {
-      findFirst: (args: { where: { providerId: string; manageHash: string } }) =>
-        args.where.manageHash === manage.hash && owned.has(args.where.providerId)
-          ? { linkId: owned.get(args.where.providerId) }
-          : null,
-      findUnique: (args: { where: { providerId: string } }) =>
-        owned.has(args.where.providerId) ? { linkId: owned.get(args.where.providerId) } : null,
+  recordedDb.reset({
+    SubAddAccount: {
+      first: (call: DbCall) => {
+        const where = whereOf(call) as { providerId: string; manageHash?: string };
+        if (where.manageHash !== undefined && where.manageHash !== manage.hash) return null;
+        return owned.has(where.providerId) ? { linkId: owned.get(where.providerId) } : null;
+      },
     },
-    providerConnection: {
-      delete: (args: { where: { id: string } }) => ({ id: args.where.id, name: "Claude", kind: "claude", baseUrl: "" }),
+    ProviderConnection: {
+      delete: (call: DbCall) => ({ id: whereOf(call).id, name: "Claude", kind: "claude", baseUrl: "" }),
     },
+    SubAddLink: { first: () => ({ added: 1 }) },
   });
   await assert.rejects(removeSubAddContribution({ manage: manage.token, providerId: "provider-2" }), {
     message: "NOT_FOUND",
@@ -564,36 +603,34 @@ test("a contributor removes only accounts that belong to their manage token", as
   await assert.rejects(removeSubAddContribution({ manage: newSubAddToken().token, providerId: "provider-1" }), {
     message: "NOT_FOUND",
   });
-  assert.deepEqual(recordedPrisma.called("providerConnection", "delete"), []);
+  assert.deepEqual(recordedDb.called("ProviderConnection", "delete"), []);
 
   const result = await removeSubAddContribution({ manage: manage.token, providerId: "provider-1" });
   assert.deepEqual(result.accounts, []);
-  const [deleted] = recordedPrisma.called("providerConnection", "delete");
-  assert.deepEqual((deleted.args as { where: unknown }).where, { id: "provider-1" });
-  const [audit] = recordedPrisma.called("gatewayAuditLog", "create");
-  const entry = (audit.args as { data: { actor: string; action: string; afterJson: string } }).data;
+  const [deleted] = recordedDb.called("ProviderConnection", "delete");
+  assert.deepEqual(deleted.where, [{ id: "provider-1" }]);
+  const [entry] = auditRows();
   assert.equal(entry.actor, "sub-add:link-1");
   assert.equal(entry.action, "provider.sub_add_removed");
   assert.doesNotMatch(entry.afterJson, new RegExp(manage.token));
-  const listed = recordedPrisma.called("subAddAccount", "findMany").at(-1);
-  assert.deepEqual((listed?.args as { where: unknown }).where, { manageHash: manage.hash });
+  const listed = recordedDb.called("SubAddAccount", "all").at(-1);
+  assert.deepEqual(listed?.where, [{ manageHash: manage.hash }]);
   assert.deepEqual(
-    recordedPrisma.called("subAddLink", "updateMany").map((call) => call.args),
-    [{ where: { id: "link-1", added: { gt: 0 } }, data: { added: { decrement: 1 } } }],
+    recordedDb.called("SubAddLink", "increment").map((call) => call.args),
+    [[{ id: "link-1", added: 1 }, { added: -1 }]],
   );
 
   await removeSubAddContribution({ manage: manage.token, providerId: "provider-3" });
-  assert.equal(recordedPrisma.called("subAddLink", "updateMany").length, 1);
-  const orphan = recordedPrisma.called("gatewayAuditLog", "create").at(-1);
-  assert.equal((orphan?.args as { data: { actor: string } }).data.actor, "sub-add");
+  assert.equal(recordedDb.called("SubAddLink", "increment").length, 1);
+  assert.equal(auditRows().at(-1)?.actor, "sub-add");
 });
 
 test("the manage page lists only the accounts of its token and refuses a token without any", async () => {
   const manage = newSubAddToken();
-  recordedPrisma.reset({
-    subAddAccount: {
-      findMany: (args: { where: { manageHash: string } }) =>
-        args.where.manageHash === manage.hash
+  recordedDb.reset({
+    SubAddAccount: {
+      all: (call: DbCall) =>
+        whereOf(call).manageHash === manage.hash
           ? [
               {
                 providerId: "provider-1",
@@ -613,12 +650,10 @@ test("the manage page lists only the accounts of its token and refuses a token w
   await assert.rejects(loadSubAddContributions({ manage: "not-a-token" }), { message: "SUB_ADD_UNAVAILABLE" });
 });
 
-type ManageUpdate = { where: { manageHash: string }; data: { manageHash: string | null } };
-
 function managedRows(manageHash: string) {
   return {
-    updateManyAndReturn: (args: ManageUpdate) =>
-      args.where.manageHash === manageHash
+    updateAll: (call: DbCall) =>
+      whereOf(call).manageHash === manageHash
         ? [
             { providerId: "provider-1", linkId: "link-1" },
             { providerId: "provider-2", linkId: null },
@@ -628,26 +663,19 @@ function managedRows(manageHash: string) {
 }
 
 function manageAudits() {
-  return recordedPrisma
-    .called("gatewayAuditLog", "create")
-    .map(
-      (call) =>
-        (call.args as { data: { actor: string; action: string; objectType: string; objectId: string; afterJson: string } })
-          .data,
-    );
+  return auditRows();
 }
 
 test("deactivating a manage link clears it from every account it covers and keeps the accounts", async () => {
   const manage = newSubAddToken();
-  recordedPrisma.reset({ subAddAccount: managedRows(manage.hash) });
+  recordedDb.reset({ SubAddAccount: managedRows(manage.hash) });
   const revoked = await revokeSubAddManage({ manage: manage.token });
   assert.equal(revoked.accounts, 2);
-  const [update] = recordedPrisma.called("subAddAccount", "updateManyAndReturn");
-  const args = update.args as ManageUpdate;
-  assert.deepEqual(args.where, { manageHash: manage.hash });
-  assert.deepEqual(args.data, { manageHash: null });
-  assert.deepEqual(recordedPrisma.called("providerConnection"), []);
-  assert.deepEqual(recordedPrisma.called("subAddLink"), []);
+  const [update] = recordedDb.called("SubAddAccount", "updateAll");
+  assert.deepEqual(update.where, [{ manageHash: manage.hash }]);
+  assert.deepEqual(update.data, { manageHash: null });
+  assert.deepEqual(recordedDb.called("ProviderConnection"), []);
+  assert.deepEqual(recordedDb.called("SubAddLink"), []);
   const audits = manageAudits();
   assert.deepEqual(
     audits.map((entry) => [entry.actor, entry.action, entry.objectType, entry.objectId]),
@@ -665,15 +693,15 @@ test("deactivating a manage link clears it from every account it covers and keep
 test("renewing a manage link moves its accounts to a new token that is returned once", async () => {
   const manage = newSubAddToken();
   let moved = "";
-  recordedPrisma.reset({
-    subAddAccount: {
-      updateManyAndReturn: (args: ManageUpdate) => {
-        if (args.where.manageHash !== manage.hash) return [];
-        moved = args.data.manageHash ?? "";
+  recordedDb.reset({
+    SubAddAccount: {
+      updateAll: (call: DbCall) => {
+        if (whereOf(call).manageHash !== manage.hash) return [];
+        moved = (call.data as { manageHash: string | null }).manageHash ?? "";
         return [{ providerId: "provider-1", linkId: "link-1" }];
       },
-      findMany: (args: { where: { manageHash: string } }) =>
-        args.where.manageHash === moved
+      all: (call: DbCall) =>
+        whereOf(call).manageHash === moved
           ? [
               {
                 providerId: "provider-1",
@@ -692,8 +720,8 @@ test("renewing a manage link moves its accounts to a new token that is returned 
     renewed.accounts.map((account) => [account.providerId, account.account]),
     [["provider-1", "a@example.com"]],
   );
-  const [update] = recordedPrisma.called("subAddAccount", "updateManyAndReturn");
-  assert.deepEqual((update.args as ManageUpdate).where, { manageHash: manage.hash });
+  const [update] = recordedDb.called("SubAddAccount", "updateAll");
+  assert.deepEqual(update.where, [{ manageHash: manage.hash }]);
   const audits = manageAudits();
   assert.deepEqual(
     audits.map((entry) => [entry.actor, entry.action, entry.objectId]),
@@ -706,23 +734,23 @@ test("renewing a manage link moves its accounts to a new token that is returned 
 
 test("deactivating or renewing an unknown or malformed manage token answers the neutral code", async () => {
   const manage = newSubAddToken();
-  recordedPrisma.reset({ subAddAccount: managedRows(manage.hash) });
+  recordedDb.reset({ SubAddAccount: managedRows(manage.hash) });
   const unknown = newSubAddToken().token;
   await assert.rejects(revokeSubAddManage({ manage: unknown }), { message: "SUB_ADD_UNAVAILABLE" });
   await assert.rejects(renewSubAddManage({ manage: unknown }), { message: "SUB_ADD_UNAVAILABLE" });
-  assert.deepEqual(recordedPrisma.called("subAddAccount", "findMany"), []);
-  const attempts = recordedPrisma.calls.length;
+  assert.deepEqual(recordedDb.called("SubAddAccount", "all"), []);
+  const attempts = recordedDb.calls.length;
   for (const raw of [{ manage: "not-a-token" }, { manage: `${manage.token}x` }, {}]) {
     await assert.rejects(revokeSubAddManage(raw), { message: "SUB_ADD_UNAVAILABLE" });
     await assert.rejects(renewSubAddManage(raw), { message: "SUB_ADD_UNAVAILABLE" });
   }
-  assert.equal(recordedPrisma.calls.length, attempts);
-  assert.deepEqual(recordedPrisma.called("gatewayAuditLog"), []);
+  assert.equal(recordedDb.calls.length, attempts);
+  assert.deepEqual(recordedDb.called("GatewayAuditLog"), []);
 });
 
 test("manage link changes are rate limited per client", async () => {
   const manage = newSubAddToken();
-  recordedPrisma.reset({ subAddAccount: managedRows(manage.hash) });
+  recordedDb.reset({ SubAddAccount: managedRows(manage.hash) });
   for (let call = 0; call < 10; call += 1) {
     await assert.rejects(revokeSubAddManage({ manage: newSubAddToken().token }), { message: "SUB_ADD_UNAVAILABLE" });
   }
@@ -739,9 +767,9 @@ test("the console reports per contributed account whether its manage link is act
     provider: { kind: "claude", enabled: true, login: { account: `${providerId}@example.com`, plan: "max", status: "active" } },
   });
   const activeHash = newSubAddToken().hash;
-  recordedPrisma.reset({
-    subAddLink: {
-      findMany: () => [
+  recordedDb.reset({
+    SubAddLink: {
+      all: () => [
         {
           ...link({ maxAccounts: null }),
           createdAt: new Date(),
@@ -785,7 +813,7 @@ test("the console reports per contributed account whether its manage link is act
 
 test("public link endpoints are rate limited per client", async () => {
   const { token } = newSubAddToken();
-  recordedPrisma.reset({ subAddLink: linkLookup(token, link()) });
+  recordedDb.reset({ SubAddLink: linkLookup(token, link()) });
   for (let call = 0; call < 60; call += 1) await openSubAddLink({ token });
   await assert.rejects(openSubAddLink({ token }), { message: "RATE_LIMITED" });
   setRequest({ headers: { "x-forwarded-for": "192.0.2.200" } });
@@ -797,8 +825,8 @@ function enrolledFactor() {
   return {
     secret,
     userTotp: {
-      findUnique: () => ({ secret: sealTotpSecret("user-1", secret), enabledAt: new Date(), lastTimeStep: null }),
-      updateMany: () => ({ count: 1 }),
+      first: () => ({ secret: sealTotpSecret("user-1", secret), enabledAt: new Date(), lastTimeStep: null }),
+      updateAndCount: () => 1,
     },
   };
 }
@@ -806,23 +834,29 @@ function enrolledFactor() {
 test("creating a link stores only the token digest and returns the link once", async () => {
   const factor = enrolledFactor();
   const code = await totpCode(factor.secret);
-  recordedPrisma.reset({
-    userTotp: factor.userTotp,
-    subAddLink: {
-      create: (args: { data: Record<string, unknown> }) => ({
-        id: "link-9",
-        label: args.data.label,
-        kinds: args.data.kinds,
-        maxAccounts: args.data.maxAccounts,
-        added: 0,
-        restricted: args.data.restricted,
-        manageable: args.data.manageable,
-        expiresAt: args.data.expiresAt,
-        createdAt: new Date(),
-        createdById: args.data.createdById,
-        targets: [],
-        accounts: [],
-      }),
+  let stored: Record<string, unknown> | null = null;
+  recordedDb.reset({
+    UserTotp: factor.userTotp,
+    SubAddLink: {
+      create: (call: DbCall) => {
+        const data = call.data as Record<string, unknown>;
+        stored = {
+          id: "link-9",
+          label: data.label,
+          kinds: data.kinds,
+          maxAccounts: data.maxAccounts,
+          added: 0,
+          restricted: data.restricted,
+          manageable: data.manageable,
+          expiresAt: data.expiresAt,
+          createdAt: new Date(),
+          createdById: data.createdById,
+          targets: [],
+          accounts: [],
+        };
+        return stored;
+      },
+      first: () => stored,
     },
   });
   const created = await runAsPrincipal(caller(["providers:manage"]), () =>
@@ -837,27 +871,26 @@ test("creating a link stores only the token digest and returns the link once", a
       code,
     }),
   );
-  assert.equal(recordedPrisma.called("userTotp", "updateMany").length, 1);
+  assert.equal(recordedDb.called("UserTotp", "updateAndCount").length, 1);
   const token = created.url.split("/providers/sub-add/")[1];
   assert.match(token, SUB_ADD_TOKEN_PATTERN);
-  const [insert] = recordedPrisma.called("subAddLink", "create");
-  const data = (insert.args as { data: Record<string, unknown> }).data;
+  const [insert] = recordedDb.called("SubAddLink", "create");
+  const data = insert.data as Record<string, unknown>;
   assert.equal(data.tokenHash, subAddTokenHash(token));
   assert.deepEqual(data.kinds, ["codex", "claude"]);
   assert.equal(data.createdById, "user-1");
-  assert.doesNotMatch(JSON.stringify(recordedPrisma.calls), new RegExp(token));
+  assert.doesNotMatch(JSON.stringify(recordedDb.calls), new RegExp(token));
   assert.equal(data.manageable, false);
   assert.equal(created.link.maxAccounts, 3);
   assert.equal(created.link.manageable, false);
-  const [audit] = recordedPrisma.called("gatewayAuditLog", "create");
-  const entry = (audit.args as { data: { action: string; afterJson: string } }).data;
+  const [entry] = auditRows();
   assert.equal(entry.action, "provider_sub_add.create");
   assert.equal(JSON.parse(entry.afterJson).manageable, false);
 });
 
 test("creating a link needs a fresh second factor and checks the input before spending the code", async () => {
   const factor = enrolledFactor();
-  recordedPrisma.reset({ userTotp: factor.userTotp });
+  recordedDb.reset({ UserTotp: factor.userTotp });
   const manager = caller(["providers:manage"]);
   const input = { label: "Team", kinds: ["codex"], days: 7, maxAccounts: 1, restricted: false, targets: [] };
   const valid = await totpCode(factor.secret);
@@ -869,11 +902,11 @@ test("creating a link needs a fresh second factor and checks the input before sp
     ),
     { message: "NOT_FOUND" },
   );
-  assert.deepEqual(recordedPrisma.called("userTotp"), []);
+  assert.deepEqual(recordedDb.called("UserTotp"), []);
   await assert.rejects(runAsPrincipal(manager, () => createSubAddLink({ ...input, code: wrong })), {
     message: "INVALID_SECOND_FACTOR",
   });
-  assert.deepEqual(recordedPrisma.called("subAddLink", "create"), []);
+  assert.deepEqual(recordedDb.called("SubAddLink", "create"), []);
 });
 
 test("link management needs providers:manage and validates kinds, expiry, and targets", async () => {
@@ -897,7 +930,7 @@ test("link management needs providers:manage and validates kinds, expiry, and ta
     ),
     { message: "NOT_FOUND" },
   );
-  assert.deepEqual(recordedPrisma.called("subAddLink", "create"), []);
+  assert.deepEqual(recordedDb.called("SubAddLink", "create"), []);
 });
 
 test("revoking a link deletes it once and writes one audit row with the reason", async () => {
@@ -914,23 +947,23 @@ test("revoking a link deletes it once and writes one audit row with the reason",
     targets: [],
     accounts: [],
   };
-  recordedPrisma.reset({
-    subAddLink: {
-      findUnique: () => (stored ? { ...stored } : null),
-      deleteMany: () => {
+  recordedDb.reset({
+    SubAddLink: {
+      first: () => (stored ? { ...stored } : null),
+      deleteAndCount: () => {
         const count = stored ? 1 : 0;
         stored = null;
-        return { count };
+        return count;
       },
     },
   });
   const manager = caller(["providers:manage"]);
   assert.deepEqual(await runAsPrincipal(manager, () => deleteSubAddLink("link-1")), { id: "link-1" });
   await assert.rejects(runAsPrincipal(manager, () => deleteSubAddLink("link-1")), { message: "NOT_FOUND" });
-  assert.equal(recordedPrisma.called("subAddLink", "deleteMany").length, 1);
-  const audits = recordedPrisma.called("gatewayAuditLog", "create");
+  assert.equal(recordedDb.called("SubAddLink", "deleteAndCount").length, 1);
+  const audits = auditRows();
   assert.equal(audits.length, 1);
-  const entry = (audits[0].args as { data: { action: string; beforeJson: string; afterJson: string } }).data;
+  const entry = audits[0];
   assert.equal(entry.action, "provider_sub_add.delete");
   assert.equal(JSON.parse(entry.beforeJson).label, "Friends");
   assert.deepEqual(JSON.parse(entry.afterJson), { reason: "revoked" });

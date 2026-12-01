@@ -1,18 +1,19 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
-import type { Prisma } from "@/generated/prisma/client";
-import prisma from "@/lib/db/prisma";
+import db, { type Tx } from "@/lib/db/prisma";
+import { atomic } from "@/lib/db/sql";
 import { writeAudit } from "@/lib/audit";
 import { digest } from "@/lib/crypto";
 import { withSerializableRetry } from "@/lib/db/serializable";
 import { scheduleCatalogTask } from "@/lib/gateway/catalog/catalog-tasks";
+import { asStringArray } from "@/lib/gateway/core";
 import { reactivateAccount } from "@/lib/gateway/routing/account-reactivation";
 import { loginData } from "@/lib/gateway/upstreams/credentials";
 import { isSignInKind, PROVIDER_CATALOG } from "@/lib/gateway/upstreams/provider-kinds";
 import { matchingConnection, pruneSupersededLogins } from "@/lib/providers/account-match";
-import { providerAuditAfter, providerInclude } from "@/lib/providers/connections";
+import { loadProviderRecord, providerAuditAfter, saveProviderLogin } from "@/lib/providers/connections";
 import { removeProviderConnection } from "@/lib/providers/provider-removal";
-import { auditSubAddDelete, subAddAuditSelect } from "@/lib/providers/sub-add-prune";
+import { auditedSubAddLinks, auditSubAddDelete } from "@/lib/providers/sub-add-prune";
 import { subAddStatus } from "@/lib/providers/sub-add-status";
 import type { SignInKind, SignInSession } from "@/types/providers";
 import type { SubAddAccountRecord, SubAddAccountView, SubAddOutcome } from "@/types/sub-add";
@@ -37,16 +38,16 @@ export function subAddUid(linkId: string): string {
   return `sub-add:${linkId}`;
 }
 
-export const subAddAccountSelect = {
-  providerId: true,
-  createdAt: true,
-  provider: {
-    select: { kind: true, enabled: true, login: { select: { account: true, plan: true, status: true } } },
-  },
-} as const;
+export function subAddAccounts() {
+  return db.orm.public.SubAddAccount.select("providerId", "createdAt").include("provider", (provider) =>
+    provider.select("kind", "enabled").include("login", (login) => login.select("account", "plan", "status")),
+  );
+}
 
 export function subAddAccountViews(rows: SubAddAccountRecord[]): SubAddAccountView[] {
+
   return rows.flatMap((row): SubAddAccountView[] => {
+    if (!row.provider) return [];
     const kind = row.provider.kind;
     if (!isSignInKind(kind)) return [];
     return [
@@ -63,12 +64,8 @@ export function subAddAccountViews(rows: SubAddAccountRecord[]): SubAddAccountVi
   });
 }
 
-async function liveManageHash(
-  tx: Prisma.TransactionClient,
-  brought: string | undefined,
-  fresh: string,
-): Promise<string> {
-  if (brought && (await tx.subAddAccount.count({ where: { manageHash: brought } }))) return brought;
+async function liveManageHash(tx: Tx, brought: string | undefined, fresh: string): Promise<string> {
+  if (brought && (await tx.orm.public.SubAddAccount.where({ manageHash: brought }).select("providerId").first())) return brought;
   return fresh;
 }
 
@@ -85,50 +82,41 @@ export async function storeSubAddAccount(input: {
   const baseUrl = spec?.default_base_url ?? "";
   const login = loginData(input.session);
   const stored = await withSerializableRetry(async (tx) => {
-    const link = await tx.subAddLink.findUnique({ where: { id: input.linkId }, select: subAddAuditSelect });
-    if (!link || !link.kinds.includes(input.kind)) throw new Error(SUB_ADD_UNAVAILABLE);
+    const link = await auditedSubAddLinks(tx).where({ id: input.linkId }).first();
+    if (!link || !asStringArray(link.kinds).includes(input.kind)) throw new Error(SUB_ADD_UNAVAILABLE);
     if (subAddStatus(link, input.now ?? Date.now()) !== "active") throw new Error(SUB_ADD_UNAVAILABLE);
     const manageHash = link.manageable ? await liveManageHash(tx, input.broughtManageHash, input.manageHash) : null;
     const existing = await matchingConnection(input.kind, input.session, tx);
     if (existing) {
       if (!input.loginVerified) throw new Error(SUB_ADD_LOGIN_UNVERIFIED);
-      const row = await tx.providerConnection.update({
-        where: { id: existing },
-        data: {
-          ...(baseUrl ? { baseUrl } : {}),
-          login: { upsert: { create: login, update: { ...login, version: { increment: 1 } } } },
-          ...(manageHash
-            ? {
-                subAdd: {
-                  upsert: {
-                    create: { linkId: null, label: link.label, manageHash },
-                    update: { manageHash },
-                  },
-                },
-              }
-            : {}),
-        },
-        include: providerInclude,
-      });
+      if (baseUrl) await tx.orm.public.ProviderConnection.where({ id: existing }).update({ baseUrl });
+      await saveProviderLogin(tx, existing, login);
+      if (manageHash) {
+        await tx.orm.public.SubAddAccount.upsert({
+          create: { providerId: existing, linkId: null, label: link.label, manageHash },
+          update: { manageHash },
+          conflictOn: { providerId: existing },
+        });
+      }
+      const row = await loadProviderRecord(existing, tx);
       return { row, link, manageHash, outcome: "updated" as const, usedUp: false };
     }
     const added = link.added + 1;
     const usedUp = link.maxAccounts !== null && added >= link.maxAccounts;
-    await tx.subAddLink.update({ where: { id: link.id }, data: { added: { increment: 1 } } });
-    const row = await tx.providerConnection.create({
-      data: {
-        name: spec?.name ?? input.kind,
-        kind: input.kind,
-        baseUrl,
-        apiKey: "",
-        restricted: link.restricted,
-        login: { create: login },
-        subAdd: { create: { linkId: link.id, label: link.label, manageHash } },
-        ...(link.restricted && link.targets.length ? { assignments: { create: link.targets } } : {}),
-      },
-      include: providerInclude,
+    const counted = await atomic.increment(tx, "SubAddLink", { id: link.id }, { added: 1 });
+    if (!counted) throw new Error(SUB_ADD_UNAVAILABLE);
+    const created = await tx.orm.public.ProviderConnection.create({
+      name: spec?.name ?? input.kind,
+      kind: input.kind,
+      baseUrl,
+      apiKey: "",
+      restricted: link.restricted,
+      login: (relation) => relation.create(login),
+      subAdd: (relation) => relation.create({ linkId: link.id, label: link.label, manageHash }),
+      ...(link.restricted && link.targets.length ? { assignments: (relation) => relation.create(link.targets) } : {}),
     });
-    if (usedUp) await tx.subAddLink.delete({ where: { id: link.id } });
+    const row = await loadProviderRecord(created.id, tx);
+    if (usedUp) await tx.orm.public.SubAddLink.where({ id: link.id }).delete();
     return { row, link: { ...link, added }, manageHash, outcome: "created" as const, usedUp };
   }, STORE_ATTEMPTS);
   if (stored.outcome === "updated") await reactivateAccount(stored.row.id);
@@ -154,7 +142,6 @@ export async function storeSubAddAccount(input: {
 
 type ManagedAccount = { providerId: string; linkId: string | null };
 
-const managedAccountSelect = { providerId: true, linkId: true } as const;
 
 async function auditManageChange(action: string, accounts: ManagedAccount[]): Promise<void> {
   for (const account of accounts) {
@@ -169,12 +156,9 @@ async function auditManageChange(action: string, accounts: ManagedAccount[]): Pr
 }
 
 export async function revokeSubAddManageHash(manageHash: string): Promise<number> {
-  const revoked = await withSerializableRetry((tx) =>
-    tx.subAddAccount.updateManyAndReturn({
-      where: { manageHash },
-      data: { manageHash: null },
-      select: managedAccountSelect,
-    }),
+  const revoked = await withSerializableRetry(
+    async (tx) =>
+      await tx.orm.public.SubAddAccount.where({ manageHash }).select("providerId", "linkId").updateAll({ manageHash: null }),
   );
   if (!revoked.length) throw new Error(SUB_ADD_UNAVAILABLE);
   await auditManageChange("provider_sub_add.manage_revoke", revoked);
@@ -182,12 +166,9 @@ export async function revokeSubAddManageHash(manageHash: string): Promise<number
 }
 
 export async function renewSubAddManageHash(manageHash: string, nextHash: string): Promise<number> {
-  const moved = await withSerializableRetry((tx) =>
-    tx.subAddAccount.updateManyAndReturn({
-      where: { manageHash },
-      data: { manageHash: nextHash },
-      select: managedAccountSelect,
-    }),
+  const moved = await withSerializableRetry(
+    async (tx) =>
+      await tx.orm.public.SubAddAccount.where({ manageHash }).select("providerId", "linkId").updateAll({ manageHash: nextHash }),
   );
   if (!moved.length) throw new Error(SUB_ADD_UNAVAILABLE);
   await auditManageChange("provider_sub_add.manage_renew", moved);
@@ -195,10 +176,8 @@ export async function renewSubAddManageHash(manageHash: string, nextHash: string
 }
 
 export async function removeSubAddAccount(providerId: string, manageHash: string): Promise<void> {
-  const owned = await prisma.subAddAccount.findFirst({
-    where: { providerId, manageHash },
-    select: { linkId: true },
-  });
+  const owned = await db.orm.public.SubAddAccount.where({ providerId, manageHash }).select("linkId").first();
+
   if (!owned) throw new Error("NOT_FOUND");
   const result = await removeProviderConnection(providerId);
   await writeAudit({
