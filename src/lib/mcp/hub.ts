@@ -42,7 +42,7 @@ export function hubMcpTools(principal: Principal): McpEndpointTools {
     async list() {
       return (await boundTools(principal)).tools.map(toolCard);
     },
-    async call(name, args, signal, protocolVersion) {
+    async call(name, args, signal, protocolVersion = "") {
       const { tools, records } = await boundTools(principal);
       const bound = tools.find((tool) => tool.name === name);
       if (!bound) throw new McpEndpointError(INVALID_PARAMS, `Unknown tool: ${name}`);

@@ -354,7 +354,7 @@
     "id": "ID der Wissensdatenbank",
     "copyId": "ID der Wissensdatenbank kopieren",
     "path": "{path, select, mcp {MCP-Tools} other {OpenAI file_search}}",
-    "pathBody": "{path, select, mcp {Füge unter MCP Wissens-Tools hinzu, binde diese Wissensdatenbank und weise den Server einer Firma, einem Team, einem Projekt, einer Person oder einem Key zu. Funktioniert in Claude Code, Codex und jedem MCP-Client.} other {Übergib die ID als vector_store_ids in der Responses-API oder durchsuche sie mit /v1/vector_stores. Keys dieser Firma können sie lesen.}}",
+    "pathBody": "{path, select, mcp {Füge unter MCP Wissens-Tools hinzu, binde diese Wissensdatenbank und weise den Server einer Firma, einem Team, einem Projekt, einer Person oder einem Key zu. Funktioniert in Claude Code, Codex und jedem MCP-Client.} other {Übergib die ID als vector_store_ids in der Responses-API oder durchsuche sie mit /v1/vector_stores. Firmen-Wissensdatenbanken sind für jeden Key der Firma lesbar, Projekt-Wissensdatenbanken für die Keys dieses Projekts.}}",
     "pathAction": "{path, select, mcp {MCP öffnen} other {Anleitung öffnen}}"
   }
 }

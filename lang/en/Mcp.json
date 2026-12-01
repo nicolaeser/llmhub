@@ -354,7 +354,7 @@
     "id": "Knowledge base id",
     "copyId": "Copy knowledge base id",
     "path": "{path, select, mcp {MCP tools} other {OpenAI file_search}}",
-    "pathBody": "{path, select, mcp {Add knowledge tools under MCP, bind this knowledge base, and assign the server to a company, team, project, person, or key. Works in Claude Code, Codex, and any MCP client.} other {Pass the id as vector_store_ids in the Responses API or search it with /v1/vector_stores. Keys of this company can read it.}}",
+    "pathBody": "{path, select, mcp {Add knowledge tools under MCP, bind this knowledge base, and assign the server to a company, team, project, person, or key. Works in Claude Code, Codex, and any MCP client.} other {Pass the id as vector_store_ids in the Responses API or search it with /v1/vector_stores. Company knowledge bases are readable by every key of the company, project ones by that project’s keys.}}",
     "pathAction": "{path, select, mcp {Open MCP} other {Open the guide}}"
   }
 }

@@ -34,7 +34,7 @@ export type McpEndpointTools = {
   info: { name: string; version: string };
   instructions?: string;
   list(signal: AbortSignal): Promise<JsonMap[]>;
-  call(name: string, args: JsonMap, signal: AbortSignal, protocolVersion: string): Promise<JsonMap>;
+  call(name: string, args: JsonMap, signal: AbortSignal, protocolVersion?: string): Promise<JsonMap>;
 };
 
 export type McpReply = { status: number; body: JsonMap | JsonMap[] | null };

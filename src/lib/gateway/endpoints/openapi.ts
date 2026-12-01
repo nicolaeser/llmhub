@@ -195,7 +195,7 @@ export function exampleRequestBody(
 }
 
 export const OPENAPI_PATHS: OpenApiPath[] = [
-  { method: "POST", path: "/api/v1/chat/completions", summary: "Create a chat completion", style: "openai", headers: SESSION_AFFINITY_HEADERS },
+  { method: "POST", path: "/api/v1/chat/completions", summary: "Create a chat completion (assigned MCP tools and the file_search tool run on the hub)", style: "openai", headers: SESSION_AFFINITY_HEADERS },
   { method: "POST", path: "/api/v1/completions", summary: "Create a text completion", style: "openai" },
   { method: "POST", path: "/api/v1/embeddings", summary: "Create embeddings", style: "openai" },
   { method: "POST", path: "/api/v1/rerank", summary: "Rerank documents by relevance to a query", style: "openai" },
@@ -238,7 +238,7 @@ export const OPENAPI_PATHS: OpenApiPath[] = [
   { method: "GET", path: "/api/v1/videos/{id}/content", summary: "Download video content", style: "openai" },
   { method: "POST", path: "/api/v1/videos/{id}/remix", summary: "Remix a video", style: "openai" },
   { method: "GET", path: "/api/v1/responses", summary: "List responses", style: "openai" },
-  { method: "POST", path: "/api/v1/responses", summary: "Create a response", style: "openai", headers: SESSION_AFFINITY_HEADERS },
+  { method: "POST", path: "/api/v1/responses", summary: "Create a response (hosted file_search and assigned MCP tools run on the hub)", style: "openai", headers: SESSION_AFFINITY_HEADERS },
   { method: "GET", path: "/api/v1/responses/{id}", summary: "Retrieve a response", style: "openai" },
   { method: "DELETE", path: "/api/v1/responses/{id}", summary: "Delete a response", style: "openai" },
   { method: "GET", path: "/api/v1/responses/{id}/input_items", summary: "List a response's input items", style: "openai" },
