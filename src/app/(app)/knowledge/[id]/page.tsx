@@ -17,6 +17,7 @@ import {
   loadKnowledgeStoreAction,
   removeKnowledgeDocumentsAction,
 } from "../_action";
+import AgentAccessCard from "../_components/agent-access-card";
 import ConnectionsDialog from "../_components/connections-dialog";
 import CrawlDialog from "../_components/crawl-dialog";
 import DocumentsBrowser from "../_components/documents-browser";
@@ -281,6 +282,8 @@ export default function KnowledgeStoreRoute({ params }: { params: Promise<{ id: 
           ))}
         </section>
       ) : null}
+
+      <AgentAccessCard storeId={store.id} storeName={store.name} />
 
       <SourcesPanel
         store={store}
