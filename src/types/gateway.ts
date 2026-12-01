@@ -1,3 +1,4 @@
+import type { OAuthPrincipal } from "@/types/oauth";
 import type { BudgetCeiling, CostCap } from "@/types/billing";
 import type { ConnectScope } from "@/types/connect";
 import type { OutputGuard, PiiMode } from "@/types/guardrails";
@@ -22,6 +23,7 @@ export type Principal = {
   pool?: RoutePool;
   system?: SystemFeature;
   connect?: ConnectScope;
+  oauth?: OAuthPrincipal;
   client?: RequestClient;
   trace?: RequestTrace;
 };

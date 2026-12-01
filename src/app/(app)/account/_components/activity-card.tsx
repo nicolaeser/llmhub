@@ -29,6 +29,8 @@ const EVENT_KEYS = {
   "emergency_access.sign_in": "emergencySignIn",
   "management_key.created": "managementKeyCreated",
   "management_key.revoked": "managementKeyRevoked",
+  "oauth_app.connected": "oauthAppConnected",
+  "oauth_app.revoked": "oauthAppRevoked",
 } as const satisfies Record<SecurityEventAction, string>;
 
 export default function ActivityCard({ events }: { events: SecurityEventView[] }) {

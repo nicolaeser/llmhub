@@ -93,7 +93,9 @@ export type SecurityEventAction =
   | "emergency_access.removed"
   | "emergency_access.sign_in"
   | "management_key.created"
-  | "management_key.revoked";
+  | "management_key.revoked"
+  | "oauth_app.connected"
+  | "oauth_app.revoked";
 
 type SecurityEventActor = "self" | "user" | "system";
 

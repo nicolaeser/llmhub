@@ -6,6 +6,7 @@ import { chainOf } from "@/lib/mcp/resolve";
 import { bindTools } from "@/lib/mcp/tool-names";
 import { createExecutor, loadMcpServers, rememberConnection } from "@/lib/mcp/toolset";
 import { guardedFetch } from "@/lib/mcp/transport";
+import { requireToolScope } from "@/lib/oauth/mcp-gate";
 import type { JsonMap, Principal } from "@/types/gateway";
 import type { McpBoundTool } from "@/types/mcp";
 
@@ -46,9 +47,14 @@ export function hubMcpTools(principal: Principal): McpEndpointTools {
       const { tools, records } = await boundTools(principal);
       const bound = tools.find((tool) => tool.name === name);
       if (!bound) throw new McpEndpointError(INVALID_PARAMS, `Unknown tool: ${name}`);
+      requireToolScope(principal, bound.tool.action === "read");
       const executor = createExecutor(records, guardedFetch, rememberConnection, principal);
       const started = Date.now();
-      const trace = { serverId: bound.serverId, tool: bound.tool.name };
+      const trace = {
+        serverId: bound.serverId,
+        tool: bound.tool.name,
+        ...(principal.oauth ? { oauthClient: principal.oauth.clientId } : {}),
+      };
       try {
         const outcome = await executor.call(bound, args, AbortSignal.any([signal, AbortSignal.timeout(executor.timeoutMs(bound))]));
         logger.info("mcp.tool_call", { ...trace, ms: Date.now() - started, ok: !outcome.isError });
