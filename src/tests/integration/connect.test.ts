@@ -3,7 +3,9 @@ import { randomBytes } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, afterEach, beforeEach, test } from "node:test";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
+import { atomic } from "@/lib/db/sql";
+
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { deleteConnectLink, joinConnectLink, loadConnectPage } from "@/lib/connect/links";
 import {
@@ -92,35 +94,33 @@ async function hostUrl(): Promise<string> {
 
 async function hostAccount(usedPercent = 20) {
   const account = `${uniqueName("owner")}@example.test`;
-  const provider = await prisma.providerConnection.create({
-    data: {
-      name: uniqueName("claude"),
-      kind: "claude",
-      baseUrl: "",
-      apiKey: "",
-      discovered: [discovered(MODEL), discovered(UNROUTED)],
-      login: { create: loginData(session(account)) },
-      limitSnapshot: {
-        create: {
-          fetchedAt: new Date(),
-          checkedAt: new Date(),
-          limits: {
-            plan: "max",
-            windows: [
-              { scope: "", usedPercent, windowSeconds: 18_000, resetsAt: new Date(Date.now() + 3_600_000).toISOString(), limitReached: false },
-            ],
-            credits: null,
-            resetCredits: null,
-            extraUsage: null,
-            fetchedAt: new Date().toISOString(),
-          },
+  const provider = await db.orm.public.ProviderConnection.create({
+    name: uniqueName("claude"),
+    kind: "claude",
+    baseUrl: "",
+    apiKey: "",
+    discovered: [discovered(MODEL), discovered(UNROUTED)],
+    login: (relation) => relation.create(loginData(session(account))),
+    limitSnapshot: (relation) =>
+      relation.create({
+        fetchedAt: new Date(),
+        checkedAt: new Date(),
+        limits: {
+          plan: "max",
+          windows: [
+            { scope: "", usedPercent, windowSeconds: 18_000, resetsAt: new Date(Date.now() + 3_600_000).toISOString(), limitReached: false },
+          ],
+          credits: null,
+          resetCredits: null,
+          extraUsage: null,
+          fetchedAt: new Date().toISOString(),
         },
-      },
-    },
+      }),
   });
   const alias = uniqueName("alias");
-  await prisma.modelGroup.create({
-    data: { alias, deployments: { create: [{ kind: "claude", model: MODEL, providerId: provider.id }] } },
+  await db.orm.public.ModelGroup.create({
+    alias,
+    deployments: (relation) => relation.create([{ kind: "claude", model: MODEL, providerId: provider.id }]),
   });
   return { provider, alias, account };
 }
@@ -133,44 +133,46 @@ async function shareOf(providerIds: string[], usageCeiling = 100, claimed = true
   const owner = await createUser();
   const invite = connectToken();
   const token = connectToken();
-  const share = await prisma.connectShare.create({
-    data: {
-      label: uniqueName("share"),
-      tokenHash: digest(invite),
-      ...(claimed ? { secretHash: digest(token), claimedAt: new Date(), confirmedAt: new Date() } : {}),
-      usageCeiling,
-      createdById: owner.id,
-      key: { create: { hash: digest(randomToken()), prefix: "lhc-it", keyAlias: "connect it", logContent: false } },
-      accounts: { create: providerIds.map((providerId) => ({ providerId })) },
-    },
+  const key = await db.orm.public.VirtualKey.create({ hash: digest(randomToken()), prefix: "lhc-it", keyAlias: "connect it", logContent: false });
+  const share = await db.orm.public.ConnectShare.create({
+    label: uniqueName("share"),
+    tokenHash: digest(invite),
+    ...(claimed ? { secretHash: digest(token), claimedAt: new Date(), confirmedAt: new Date() } : {}),
+    usageCeiling,
+    createdById: owner.id,
+    keyId: key.id,
+    accounts: (relation) => relation.create(providerIds.map((providerId) => ({ providerId }))),
   });
   forgetConnectShares();
   return { share, token, invite, owner };
 }
 
 async function linkTo(token: string) {
-  return prisma.connectLink.create({
-    data: { label: uniqueName("link"), baseUrl: await hostUrl(), token: seal(token), internal: true },
-  });
+  return db.orm.public.ConnectLink.create({ label: uniqueName("link"), baseUrl: await hostUrl(), token: seal(token), internal: true });
 }
 
 async function mirrored(linkId: string) {
-  return prisma.connectAccount.findMany({
-    where: { linkId },
-    include: { provider: { include: { limitSnapshot: true } } },
+  const rows = await db.orm.public.ConnectAccount.where({ linkId })
+    .include("provider", (provider) => provider.include("limitSnapshot"))
+    .all();
+  return rows.map(({ provider, ...row }) => {
+    assert.ok(provider);
+    return { ...row, provider };
   });
 }
 
 async function cleanup(input: { links?: string[]; providers?: string[]; aliases?: string[]; keys?: string[]; users?: string[] }) {
   stopLocalCatalogTasks();
-  const accounts = await prisma.connectAccount.findMany({ where: { linkId: { in: input.links ?? [] } }, select: { providerId: true } });
-  await prisma.modelGroup.deleteMany({ where: { alias: { in: input.aliases ?? [] } } });
-  await prisma.providerConnection.deleteMany({
-    where: { id: { in: [...(input.providers ?? []), ...accounts.map((row) => row.providerId)] } },
-  });
-  await prisma.connectLink.deleteMany({ where: { id: { in: input.links ?? [] } } });
-  await prisma.virtualKey.deleteMany({ where: { id: { in: input.keys ?? [] } } });
-  await prisma.user.deleteMany({ where: { id: { in: input.users ?? [] } } });
+  const accounts = await db.orm.public.ConnectAccount.where((row) => row.linkId.in(input.links ?? []))
+    .select("providerId")
+    .all();
+  await db.orm.public.ModelGroup.where((row) => row.alias.in(input.aliases ?? [])).deleteAndCount();
+  await db.orm.public.ProviderConnection.where((row) =>
+    row.id.in([...(input.providers ?? []), ...accounts.map((account) => account.providerId)]),
+  ).deleteAndCount();
+  await db.orm.public.ConnectLink.where((row) => row.id.in(input.links ?? [])).deleteAndCount();
+  await db.orm.public.VirtualKey.where((row) => row.id.in(input.keys ?? [])).deleteAndCount();
+  await db.orm.public.User.where((row) => row.id.in(input.users ?? [])).deleteAndCount();
   for (const link of input.links ?? []) forgetConnectLink(link);
   forgetConnectShares();
 }
@@ -201,7 +203,7 @@ test("a sync mirrors every shared account with its routed models and limits, and
       windows.map((window) => window.usedPercent),
       [40],
     );
-    assert.equal(await prisma.providerLogin.count({ where: { providerId: mine.providerId } }), 0);
+    assert.equal((await db.orm.public.ProviderLogin.where({ providerId: mine.providerId }).all()).length, 0);
 
     const listed = await readLimitSnapshots([mine.providerId]);
     assert.deepEqual(
@@ -209,7 +211,7 @@ test("a sync mirrors every shared account with its routed models and limits, and
       [40],
     );
 
-    const stored = await prisma.connectLink.findUnique({ where: { id: link.id } });
+    const stored = await db.orm.public.ConnectLink.where({ id: link.id }).first();
     assert.deepEqual([stored?.status, stored?.usageCeiling, stored?.hostPaused], ["active", 50, false]);
 
     const version = mine.provider.limitSnapshot?.version;
@@ -217,36 +219,32 @@ test("a sync mirrors every shared account with its routed models and limits, and
     const again = (await mirrored(link.id)).find((row) => row.remoteId === first.provider.id)!;
     assert.equal(again.provider.limitSnapshot?.version, version);
 
-    const extra = await prisma.deployment.create({
-      data: { groupAlias: first.alias, kind: "claude", model: UNROUTED, providerId: first.provider.id },
-    });
+    const extra = await db.orm.public.Deployment.create({ groupAlias: first.alias, kind: "claude", model: UNROUTED, providerId: first.provider.id });
     const modelsOf = async () =>
-      ((await prisma.providerConnection.findUnique({ where: { id: mine.providerId } }))?.discovered as { id: string }[]).map(
+      ((await db.orm.public.ProviderConnection.where({ id: mine.providerId }).first())?.discovered as { id: string }[]).map(
         (model) => model.id,
       );
     const settle = () =>
-      prisma.providerConnection.update({
-        where: { id: mine.providerId },
-        data: { updatedAt: new Date(Date.now() - CONNECT_MODELS_GAP_MS - 1_000) },
-      });
+      atomic.increment(db, "ProviderConnection", { id: mine.providerId }, {}, { updatedAt: new Date(Date.now() - CONNECT_MODELS_GAP_MS - 1_000) });
     await syncConnectLink(link.id, "test");
     assert.deepEqual(await modelsOf(), [MODEL]);
     await settle();
     await syncConnectLink(link.id, "test");
     assert.deepEqual((await modelsOf()).sort(), [MODEL, UNROUTED].sort());
     const guestAlias = uniqueName("mirror");
-    await prisma.modelGroup.create({
-      data: { alias: guestAlias, deployments: { create: [{ kind: "claude", model: UNROUTED, providerId: mine.providerId }] } },
+    await db.orm.public.ModelGroup.create({
+      alias: guestAlias,
+      deployments: (relation) => relation.create([{ kind: "claude", model: UNROUTED, providerId: mine.providerId }]),
     });
-    await prisma.deployment.delete({ where: { id: extra.id } });
+    await db.orm.public.Deployment.where({ id: extra.id }).delete();
     await settle();
     await syncConnectLink(link.id, "test");
     assert.deepEqual(await modelsOf(), [MODEL]);
-    assert.equal(await prisma.deployment.count({ where: { providerId: mine.providerId, model: UNROUTED } }), 0);
-    await prisma.modelGroup.deleteMany({ where: { alias: guestAlias } });
+    assert.equal((await db.orm.public.Deployment.where({ providerId: mine.providerId, model: UNROUTED }).all()).length, 0);
+    await db.orm.public.ModelGroup.where({ alias: guestAlias }).deleteAndCount();
 
-    await prisma.connectShareAccount.deleteMany({ where: { shareId: share.id, providerId: second.provider.id } });
-    await prisma.connectShare.update({ where: { id: share.id }, data: { enabled: false } });
+    await db.orm.public.ConnectShareAccount.where({ shareId: share.id, providerId: second.provider.id }).deleteAndCount();
+    await db.orm.public.ConnectShare.where({ id: share.id }).update({ enabled: false });
     forgetConnectShares();
     const changed = await syncConnectLink(link.id, "test");
     assert.deepEqual([changed?.added, changed?.removed], [0, 1]);
@@ -255,7 +253,7 @@ test("a sync mirrors every shared account with its routed models and limits, and
       left.map((row) => [row.remoteId, row.status]),
       [[first.provider.id, "paused"]],
     );
-    assert.equal((await prisma.connectLink.findUnique({ where: { id: link.id } }))?.hostPaused, true);
+    assert.equal((await db.orm.public.ConnectLink.where({ id: link.id }).first())?.hostPaused, true);
     assert.deepEqual(await readLimitSnapshots([mine.providerId]), []);
   } finally {
     await cleanup({
@@ -276,8 +274,9 @@ test("a mirrored account routes like a signed-in account and stops when the shar
   try {
     await syncConnectLink(link.id, "test");
     const [row] = await mirrored(link.id);
-    await prisma.modelGroup.create({
-      data: { alias, deployments: { create: [{ kind: "claude", model: MODEL, providerId: row!.providerId }] } },
+    await db.orm.public.ModelGroup.create({
+      alias,
+      deployments: (relation) => relation.create([{ kind: "claude", model: MODEL, providerId: row!.providerId }]),
     });
     const group = await loadGroup(alias);
     assert.deepEqual(group.mapped[0]?.provider?.connect, { linkId: link.id, remoteId: host.provider.id, status: "active" });
@@ -285,7 +284,7 @@ test("a mirrored account routes like a signed-in account and stops when the shar
     acquired.release();
     assert.equal(acquired.dep.provider_id, row!.providerId);
 
-    await prisma.virtualKey.update({ where: { id: share.keyId }, data: { blocked: true } });
+    await db.orm.public.VirtualKey.where({ id: share.keyId }).update({ blocked: true });
     forgetConnectShares();
     const revoked = await syncConnectLink(link.id, "test");
     assert.deepEqual([revoked?.status, revoked?.failure], ["revoked", "CONNECT_REJECTED"]);
@@ -295,9 +294,9 @@ test("a mirrored account routes like a signed-in account and stops when the shar
     );
     assert.equal(await syncDueConnectLinks(Date.now()), 0);
     assert.equal(await syncDueConnectLinks(Date.now() + CONNECT_REVOKED_RETRY_MS + 1_000), 0);
-    await prisma.virtualKey.update({ where: { id: share.keyId }, data: { blocked: false } });
+    await db.orm.public.VirtualKey.where({ id: share.keyId }).update({ blocked: false });
     forgetConnectShares();
-    await prisma.connectLink.update({ where: { id: link.id }, data: { checkedAt: new Date(Date.now() - CONNECT_REVOKED_RETRY_MS - 1_000) } });
+    await db.orm.public.ConnectLink.where({ id: link.id }).update({ checkedAt: new Date(Date.now() - CONNECT_REVOKED_RETRY_MS - 1_000) });
     assert.equal(await syncDueConnectLinks(Date.now()), 1);
     assert.deepEqual(
       (await mirrored(link.id)).map((account) => account.status),
@@ -305,7 +304,7 @@ test("a mirrored account routes like a signed-in account and stops when the shar
     );
     const back = await acquireGroup(await loadGroup(alias), undefined, () => true);
     back.release();
-    await prisma.virtualKey.delete({ where: { id: share.keyId } });
+    await db.orm.public.VirtualKey.where({ id: share.keyId }).delete();
     forgetConnectShares();
     await syncConnectLink(link.id, "test");
     await assert.rejects(
@@ -357,13 +356,13 @@ test("the console shows mirrored accounts as shared, keeps their address, and le
     assert.equal(JSON.stringify(page).includes(token), false);
 
     await assert.rejects(runAsPrincipal(admin, () => deleteProvider(row!.providerId)), /CONNECT_ACCOUNT/);
-    assert.equal(await prisma.providerConnection.count({ where: { id: row!.providerId } }), 1);
+    assert.equal((await db.orm.public.ProviderConnection.where({ id: row!.providerId }).all()).length, 1);
 
     const removed = await runAsPrincipal(admin, () => deleteConnectLink(link.id));
     assert.deepEqual(removed.removed, [row!.providerId]);
-    assert.equal(await prisma.providerConnection.count({ where: { id: row!.providerId } }), 0);
-    assert.equal(await prisma.connectLink.count({ where: { id: link.id } }), 0);
-    assert.equal(await prisma.providerConnection.count({ where: { id: host.provider.id } }), 1);
+    assert.equal((await db.orm.public.ProviderConnection.where({ id: row!.providerId }).all()).length, 0);
+    assert.equal((await db.orm.public.ConnectLink.where({ id: link.id }).all()).length, 0);
+    assert.equal((await db.orm.public.ProviderConnection.where({ id: host.provider.id }).all()).length, 1);
   } finally {
     await cleanup({
       links: [link.id],
@@ -395,8 +394,8 @@ test("shares are edited, audited, and removed with their metering key", async ()
       saved.accounts.map((account) => account.providerId),
       [second.provider.id],
     );
-    assert.equal((await prisma.virtualKey.findUnique({ where: { id: share.keyId } }))?.keyAlias, "LLM Hub Connect: Robin");
-    const audit = await prisma.gatewayAuditLog.findFirst({ where: { objectId: share.id, action: "connect_share.update" } });
+    assert.equal((await db.orm.public.VirtualKey.where({ id: share.keyId }).first())?.keyAlias, "LLM Hub Connect: Robin");
+    const audit = await db.orm.public.GatewayAuditLog.where({ objectId: share.id, action: "connect_share.update" }).first();
     assert.deepEqual(JSON.parse(audit!.afterJson), {
       label: "Robin",
       enabled: false,
@@ -408,16 +407,16 @@ test("shares are edited, audited, and removed with their metering key", async ()
     const detail = await runAsPrincipal(admin, () => loadKeyDetailPage(share.keyId));
     assert.deepEqual([detail.key.token_id, detail.key.user_id, detail.key.log_content], [share.keyId, "", false]);
 
-    const secret = (await prisma.virtualKey.findUnique({ where: { id: share.keyId }, select: { hash: true } }))?.hash;
+    const secret = (await db.orm.public.VirtualKey.where({ id: share.keyId }).select("hash").first())?.hash;
     await assert.rejects(runAsPrincipal(admin, () => rotateKey(share.keyId)), /CONNECT_SHARE_KEY/);
     await assert.rejects(runAsPrincipal(admin, () => revokeKey(share.keyId)), /CONNECT_SHARE_KEY/);
     await assert.rejects(
       runAsPrincipal(admin, () => updateKey({ id: share.keyId, alias: "Robin", memberId: "someone", blocked: false })),
       /CONNECT_SHARE_KEY/,
     );
-    const stored = await prisma.virtualKey.findUnique({ where: { id: share.keyId }, select: { hash: true, memberId: true } });
+    const stored = await db.orm.public.VirtualKey.where({ id: share.keyId }).select("hash", "memberId").first();
     assert.deepEqual([stored?.hash, stored?.memberId], [secret, null]);
-    assert.equal(await prisma.connectShare.count({ where: { id: share.id } }), 1);
+    assert.equal((await db.orm.public.ConnectShare.where({ id: share.id }).all()).length, 1);
     const limited = await runAsPrincipal(admin, () =>
       updateKey({ id: share.keyId, alias: "LLM Hub Connect: Robin", rpm: 30, logContent: false, blocked: false }),
     );
@@ -433,11 +432,11 @@ test("shares are edited, audited, and removed with their metering key", async ()
     await assert.rejects(
       runAsPrincipal(admin, () => createConnectShare({ label: "Robin", accountIds: [first.provider.id], usageCeiling: 100, code: "000000" })),
     );
-    assert.equal(await prisma.connectShare.count({ where: { createdById: admin.user.id } }), 0);
+    assert.equal((await db.orm.public.ConnectShare.where({ createdById: admin.user.id }).all()).length, 0);
 
     await runAsPrincipal(admin, () => deleteConnectShare(share.id));
-    assert.equal(await prisma.connectShare.count({ where: { id: share.id } }), 0);
-    assert.equal(await prisma.virtualKey.count({ where: { id: share.keyId } }), 0);
+    assert.equal((await db.orm.public.ConnectShare.where({ id: share.id }).all()).length, 0);
+    assert.equal((await db.orm.public.VirtualKey.where({ id: share.keyId }).all()).length, 0);
   } finally {
     await cleanup({
       providers: [first.provider.id, second.provider.id],
@@ -449,42 +448,46 @@ test("shares are edited, audited, and removed with their metering key", async ()
 });
 
 async function meteredActivity(keyId: string, day: Date) {
-  await prisma.requestLog.create({
-    data: {
-      keyId,
-      model: MODEL,
-      endpoint: "/api/connect/v1/messages",
-      status: 200,
-      contents: { create: { request: { prompt: "shared" }, response: { reply: "shared" } } },
-    },
+  const dayKey = day.toISOString().slice(0, 10);
+  await db.orm.public.RequestLog.create({
+    keyId,
+    model: MODEL,
+    endpoint: "/api/connect/v1/messages",
+    status: 200,
+    contents: (relation) => relation.create({ request: { prompt: "shared" }, response: { reply: "shared" } }),
   });
-  await prisma.spendEvent.create({ data: { keyId, model: MODEL, promptTokens: 10, completionTokens: 5, cost: 0.01 } });
-  await prisma.usageDaily.create({ data: { day, keyId, model: MODEL, requests: 1 } });
-  await prisma.usageLabelDaily.create({ data: { day, label: "team", value: "robin", keyId, model: MODEL, requests: 1 } });
-  await prisma.budgetHold.create({
-    data: { holdId: uniqueName("hold"), entityType: "key", entityId: keyId, amount: 1, expiresAt: new Date(Date.now() + 60_000) },
+  await db.orm.public.SpendEvent.create({ keyId, model: MODEL, promptTokens: 10, completionTokens: 5, cost: "0.01" });
+  await db.orm.public.UsageDaily.create({ day: dayKey, keyId, model: MODEL, requests: 1 });
+  await db.orm.public.UsageLabelDaily.create({ day: dayKey, label: "team", value: "robin", keyId, model: MODEL, requests: 1 });
+  await db.orm.public.BudgetHold.create({
+    holdId: uniqueName("hold"),
+    entityType: "key",
+    entityId: keyId,
+    amount: "1",
+    expiresAt: new Date(Date.now() + 60_000),
   });
-  await prisma.tempBudget.create({ data: { entityType: "key", entityId: keyId, amount: 5, until: new Date(Date.now() + 60_000) } });
+  await db.orm.public.TempBudget.create({ entityType: "key", entityId: keyId, amount: "5", until: new Date(Date.now() + 60_000) });
 }
 
 async function activityCount(keyId: string): Promise<number[]> {
   const byKey = { keyId };
   const held = { entityType: "key", entityId: keyId };
+  const lengths = async (rows: PromiseLike<unknown[]>) => (await rows).length;
   return Promise.all([
-    prisma.requestLog.count({ where: byKey }),
-    prisma.requestLogContent.count({ where: { log: byKey } }),
-    prisma.spendEvent.count({ where: byKey }),
-    prisma.usageDaily.count({ where: byKey }),
-    prisma.usageLabelDaily.count({ where: byKey }),
-    prisma.budgetHold.count({ where: held }),
-    prisma.tempBudget.count({ where: held }),
+    lengths(db.orm.public.RequestLog.where(byKey).select("id").all()),
+    lengths(db.orm.public.RequestLogContent.where((content) => content.log.some(byKey)).all()),
+    lengths(db.orm.public.SpendEvent.where(byKey).select("id").all()),
+    lengths(db.orm.public.UsageDaily.where(byKey).all()),
+    lengths(db.orm.public.UsageLabelDaily.where(byKey).all()),
+    lengths(db.orm.public.BudgetHold.where(held).all()),
+    lengths(db.orm.public.TempBudget.where(held).all()),
   ]);
 }
 
 test("removing a share deletes its request logs, content, spend, and usage, including rows written afterwards", async () => {
   const host = await hostAccount();
   const { share, owner } = await shareOf([host.provider.id]);
-  const other = await prisma.virtualKey.create({ data: { hash: digest(randomToken()), prefix: "it-other", keyAlias: uniqueName("other") } });
+  const other = await db.orm.public.VirtualKey.create({ hash: digest(randomToken()), prefix: "it-other", keyAlias: uniqueName("other") });
   const admin = await ownerSession();
   const day = new Date(Date.UTC(2026, 10, 30));
   try {
@@ -495,7 +498,7 @@ test("removing a share deletes its request logs, content, spend, and usage, incl
     await runAsPrincipal(admin, () => deleteConnectShare(share.id));
     assert.deepEqual(await activityCount(share.keyId), [0, 0, 0, 0, 0, 0, 0]);
     assert.deepEqual(await activityCount(other.id), [1, 1, 1, 1, 1, 1, 1]);
-    assert.equal(await prisma.gatewayAuditLog.count({ where: { objectId: share.id, action: "connect_share.delete" } }), 1);
+    assert.equal((await db.orm.public.GatewayAuditLog.where({ objectId: share.id, action: "connect_share.delete" }).all()).length, 1);
 
     await meteredActivity(share.keyId, day);
     assert.ok((await purgeLateShareActivity()) >= 6);
@@ -522,9 +525,9 @@ test("an invite of this hub cannot be used on itself, and removing an account en
       /CONNECT_URL_BLOCKED/,
     );
     await assert.rejects(runAsPrincipal(admin, () => joinConnectLink({ invite: "not an invite", label: "", internal: false })), /CONNECT_INVITE_INVALID/);
-    await prisma.providerConnection.delete({ where: { id: host.provider.id } });
-    assert.equal(await prisma.connectShareAccount.count({ where: { shareId: share.id } }), 0);
-    assert.equal(await prisma.connectShare.count({ where: { id: share.id } }), 1);
+    await db.orm.public.ProviderConnection.where({ id: host.provider.id }).delete();
+    assert.equal((await db.orm.public.ConnectShareAccount.where({ shareId: share.id }).all()).length, 0);
+    assert.equal((await db.orm.public.ConnectShare.where({ id: share.id }).all()).length, 1);
     const paused = await runAsPrincipal(admin, () =>
       updateConnectShare({ id: share.id, label: share.label, accountIds: [], usageCeiling: 100, enabled: false }),
     );
@@ -547,7 +550,7 @@ test("an invite works once: the first hub keeps its own secret, and a later hub 
     assert.deepEqual(await readConnectState({ baseUrl, token: first.secret, internal: true }), { ok: false, failure: "CONNECT_REJECTED" });
     assert.deepEqual(await readConnectState({ baseUrl, token: invite, internal: true }), { ok: false, failure: "CONNECT_REJECTED" });
     assert.equal((await readConnectState({ baseUrl, token: second.secret, internal: true })).ok, true);
-    const stored = await prisma.connectShare.findUniqueOrThrow({ where: { id: share.id } });
+    const stored = await db.orm.public.ConnectShare.where({ id: share.id }).firstOrThrow();
     assert.ok(stored.confirmedAt);
     assert.deepEqual([stored.secretHash, stored.peerName], [digest(second.secret), hubName()]);
 
@@ -555,7 +558,10 @@ test("an invite works once: the first hub keeps its own secret, and a later hub 
     assert.equal((await readConnectState({ baseUrl, token: second.secret, internal: true })).ok, true);
     const view = (await runAsPrincipal(admin, () => loadConnectPage())).shares.find((item) => item.id === share.id);
     assert.deepEqual([view?.claimed, view?.refusedPeer, Boolean(view?.refusedAt)], [true, hubName(), true]);
-    const actions = await prisma.gatewayAuditLog.findMany({ where: { objectId: share.id }, select: { action: true }, orderBy: { createdAt: "asc" } });
+    const actions = await db.orm.public.GatewayAuditLog.where({ objectId: share.id })
+      .select("action")
+      .orderBy((entry) => entry.createdAt.asc())
+      .all();
     assert.deepEqual(
       actions.map((row) => row.action),
       ["connect_share.claim", "connect_share.claim", "connect_share.claim_refused"],
@@ -572,7 +578,7 @@ test("an invite works once: the first hub keeps its own secret, and a later hub 
     assert.ok(reclaimed.ok);
     assert.equal((await readConnectState({ baseUrl, token: reclaimed.secret, internal: true })).ok, true);
   } finally {
-    await prisma.gatewayAuditLog.deleteMany({ where: { objectId: share.id } });
+    await db.orm.public.GatewayAuditLog.where({ objectId: share.id }).deleteAndCount();
     await cleanup({ providers: [host.provider.id], aliases: [host.alias], keys: [share.keyId], users: [owner.id, admin.user.id] });
   }
 });

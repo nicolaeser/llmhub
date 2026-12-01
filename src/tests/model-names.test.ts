@@ -10,8 +10,6 @@ import type { JsonMap } from "@/types/gateway";
 const EXTRA = "gpt-test-5.5";
 const HEADERS = { authorization: "Bearer sk-hub-test" };
 
-type GroupRow = { alias: string; extraNames?: string[]; variants?: string[] };
-
 beforeEach(() => {
   resetGateway();
   forgetModelNames();
@@ -23,10 +21,6 @@ afterEach(() => {
   gateway.groups.set(MODEL, groupRow(MODEL));
   forgetModelNames();
 });
-
-function rows(): GroupRow[] {
-  return [...gateway.groups.values()] as GroupRow[];
-}
 
 function chat(model: string, text: string): JsonMap {
   return { model, messages: [{ role: "user", content: text }] };

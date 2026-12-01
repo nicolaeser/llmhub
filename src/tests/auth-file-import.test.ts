@@ -110,8 +110,7 @@ recordedDb.base = {
         row.login = { ...row.login, ...input.set, version: row.login.version + input.add.version };
         return "updated";
       }
-      const { providerId: _providerId, ...login } = input.create;
-      row.login = { ...login, version: 0 };
+      row.login = { ...input.set, version: 0 };
       return "created";
     },
     updateAndCount: () => 0,

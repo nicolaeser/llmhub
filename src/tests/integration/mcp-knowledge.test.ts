@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { SESSION_COOKIE } from "@/lib/auth/cookie";
 import { PERMISSIONS } from "@/lib/auth/permissions";
@@ -126,45 +126,41 @@ async function seedStore(input: {
   expiresAt?: Date;
   documents: { filename: string; title?: string; url?: string; chunks: string[] }[];
 }) {
-  await prisma.vectorStore.create({
-    data: {
-      id: input.id,
-      name: input.name,
-      orgId: input.orgId,
-      projectId: input.projectId ?? null,
-      embeddingModel: aliases.embed,
-      dimensions: 3,
-      expiresAt: input.expiresAt ?? null,
-    },
+  await db.orm.public.VectorStore.create({
+    id: input.id,
+    name: input.name,
+    orgId: input.orgId,
+    projectId: input.projectId ?? null,
+    embeddingModel: aliases.embed,
+    dimensions: 3,
+    expiresAt: input.expiresAt ?? null,
   });
   for (const doc of input.documents) {
-    const object = await prisma.storedObject.create({ data: { kind: "file", owner: stem, filename: doc.filename, purpose: "assistants" } });
-    await prisma.vectorStoreFile.create({
-      data: {
-        storeId: input.id,
-        fileId: object.id,
-        filename: doc.filename,
-        title: doc.title ?? "",
-        origin: doc.url ? "url" : "file",
-        externalId: doc.url ?? "",
-        status: "completed",
-        chunkMaxTokens: 800,
-        chunkOverlapTokens: 0,
-        chunkCount: doc.chunks.length,
-        indexedAt: new Date(),
-      },
+    const object = await db.orm.public.StoredObject.create({ kind: "file", owner: stem, filename: doc.filename, purpose: "assistants" });
+    await db.orm.public.VectorStoreFile.create({
+      storeId: input.id,
+      fileId: object.id,
+      filename: doc.filename,
+      title: doc.title ?? "",
+      origin: doc.url ? "url" : "file",
+      externalId: doc.url ?? "",
+      status: "completed",
+      chunkMaxTokens: 800,
+      chunkOverlapTokens: 0,
+      chunkCount: doc.chunks.length,
+      indexedAt: new Date(),
     });
-    await prisma.vectorChunk.createMany({
-      data: doc.chunks.map((text, position) => ({
+    await db.orm.public.VectorChunk.createAndCount(
+      doc.chunks.map((text, position) => ({
         storeId: input.id,
         fileId: object.id,
         position,
         text,
         tokens: text.split(" ").length,
-        embedding: Buffer.from(encodeVector(normalizeVector(vectorFor(text)))),
-        terms: Buffer.from(encodeTerms(termBag(text))),
+        embedding: new Uint8Array(encodeVector(normalizeVector(vectorFor(text)))),
+        terms: new Uint8Array(encodeTerms(termBag(text))),
       })),
-    });
+    );
   }
 }
 
@@ -212,11 +208,13 @@ before(async () => {
   );
   stopLocalCatalogTasks();
   ids.provider = created.provider.id;
-  await prisma.modelGroup.create({
-    data: { alias: aliases.chat, deployments: { create: [{ kind: "openai_compat", providerId: ids.provider, model: "gpt-4o-mini" }] } },
+  await db.orm.public.ModelGroup.create({
+    alias: aliases.chat,
+    deployments: (relation) => relation.create([{ kind: "openai_compat", providerId: ids.provider, model: "gpt-4o-mini" }]),
   });
-  await prisma.modelGroup.create({
-    data: { alias: aliases.embed, deployments: { create: [{ kind: "openai_compat", providerId: ids.provider, model: "text-embedding-3-small" }] } },
+  await db.orm.public.ModelGroup.create({
+    alias: aliases.embed,
+    deployments: (relation) => relation.create([{ kind: "openai_compat", providerId: ids.provider, model: "text-embedding-3-small" }]),
   });
   const orgA = await data.org();
   const orgB = await data.org();
@@ -280,17 +278,20 @@ after(async () => {
   stopLocalCatalogTasks();
   for (const id of [ids.docs, ids.hr]) if (id) await runAsPrincipal(owner, () => deleteMcpServer(id)).catch(() => undefined);
   const models = Object.values(aliases);
-  await prisma.vectorStore.deleteMany({ where: { id: { in: Object.values(stores) } } });
-  await prisma.storedObject.deleteMany({ where: { owner: { in: [stem, keyIds.a, keyIds.b] } } });
-  await prisma.storedObject.deleteMany({ where: { kind: "response", owner: { in: [keyIds.a, keyIds.b] } } });
-  await prisma.usageDaily.deleteMany({ where: { model: { in: models } } });
-  await prisma.requestLog.deleteMany({ where: { model: { in: models } } });
-  await prisma.spendEvent.deleteMany({ where: { model: { in: models } } });
-  await prisma.modelGroup.deleteMany({ where: { alias: { in: models } } });
-  await prisma.providerConnection.deleteMany({ where: { id: ids.provider } });
+  await db.orm.public.VectorStore.where((row) => row.id.in(Object.values(stores))).deleteAndCount();
+  await db.orm.public.StoredObject.where((row) => row.owner.in([stem, keyIds.a, keyIds.b])).deleteAndCount();
+  await db.orm.public.StoredObject.where({ kind: "response" })
+    .where((row) => row.owner.in([keyIds.a, keyIds.b]))
+    .deleteAndCount();
+
+  await db.orm.public.UsageDaily.where((row) => row.model.in(models)).deleteAndCount();
+  await db.orm.public.RequestLog.where((row) => row.model.in(models)).deleteAndCount();
+  await db.orm.public.SpendEvent.where((row) => row.model.in(models)).deleteAndCount();
+  await db.orm.public.ModelGroup.where((row) => row.alias.in(models)).deleteAndCount();
+  await db.orm.public.ProviderConnection.where({ id: ids.provider }).deleteAndCount();
   await data.cleanup();
-  await prisma.gatewayAuditLog.deleteMany({ where: { actor: owner.user.id } });
-  await prisma.user.deleteMany({ where: { id: owner.user.id } });
+  await db.orm.public.GatewayAuditLog.where({ actor: owner.user.id }).deleteAndCount();
+  await db.orm.public.User.where({ id: owner.user.id }).deleteAndCount();
   await closeDatabase();
 });
 
@@ -396,7 +397,7 @@ test("search_knowledge returns cited passages, bills the caller, and adds struct
   assert.equal(oldest.structured, undefined);
   assert.match(oldest.text, /Train tickets: second class/);
 
-  const billed = await prisma.requestLog.findMany({ where: { model: aliases.embed, keyId: keyIds.a } });
+  const billed = await db.orm.public.RequestLog.where({ model: aliases.embed, keyId: keyIds.a }).all();
   assert.ok(billed.length >= 3);
   assert.ok(billed.every((row) => row.endpoint === "mcp:knowledge" && row.status === 200));
 
@@ -509,11 +510,11 @@ test("chat completions accepts the file_search extension with the same readabili
 });
 
 test("the playground searches only knowledge bases of the user's company and streams the sources", async () => {
-  const role = await prisma.role.create({ data: { name: uniqueName("role"), permissions: [PERMISSIONS.PLAYGROUND_USE, PERMISSIONS.KNOWLEDGE_READ] } });
-  const bare = await prisma.role.create({ data: { name: uniqueName("role"), permissions: [PERMISSIONS.PLAYGROUND_USE] } });
+  const role = await db.orm.public.Role.create({ name: uniqueName("role"), permissions: [PERMISSIONS.PLAYGROUND_USE, PERMISSIONS.KNOWLEDGE_READ] });
+  const bare = await db.orm.public.Role.create({ name: uniqueName("role"), permissions: [PERMISSIONS.PLAYGROUND_USE] });
   const user = await data.user({ orgId: ids.orgA });
   try {
-    await prisma.user.update({ where: { id: user.id }, data: { roleId: role.id } });
+    await db.orm.public.User.where({ id: user.id }).update({ roleId: role.id });
     const { cookie } = await createSession(user.id, "TOTP", { ipAddress: null, userAgent: null });
     setRequestHeaders({});
     (await cookies()).set(SESSION_COOKIE, cookie);
@@ -541,15 +542,15 @@ test("the playground searches only knowledge bases of the user's company and str
     assert.equal((sources?.results as JsonMap[])[0]?.text, "Train tickets: second class is reimbursed.");
     assert.match(stream, /second class is reimbursed/);
     assert.equal((await ask([stores.globex])).status, 404);
-    await prisma.user.update({ where: { id: user.id }, data: { roleId: bare.id } });
+    await db.orm.public.User.where({ id: user.id }).update({ roleId: bare.id });
     assert.equal((await ask([stores.travel])).status, 403);
   } finally {
-    await prisma.requestLog.deleteMany({ where: { userId: user.id } });
-    await prisma.usageDaily.deleteMany({ where: { userId: user.id } });
-    await prisma.spendEvent.deleteMany({ where: { userId: user.id } });
-    await prisma.session.deleteMany({ where: { userId: user.id } });
-    await prisma.user.update({ where: { id: user.id }, data: { roleId: null } });
-    await prisma.role.deleteMany({ where: { id: { in: [role.id, bare.id] } } });
+    await db.orm.public.RequestLog.where({ userId: user.id }).deleteAndCount();
+    await db.orm.public.UsageDaily.where({ userId: user.id }).deleteAndCount();
+    await db.orm.public.SpendEvent.where({ userId: user.id }).deleteAndCount();
+    await db.orm.public.Session.where({ userId: user.id }).deleteAndCount();
+    await db.orm.public.User.where({ id: user.id }).update({ roleId: null });
+    await db.orm.public.Role.where((row) => row.id.in([role.id, bare.id])).deleteAndCount();
   }
 });
 

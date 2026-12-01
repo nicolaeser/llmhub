@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { after, afterEach, test } from "node:test";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
+import { atomic } from "@/lib/db/sql";
+
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { latestRequests } from "@/lib/gateway/request-logs/requests-feed";
 import { loginData } from "@/lib/gateway/upstreams/credentials";
@@ -50,21 +52,18 @@ function forbidUpstream() {
 
 async function codexAccount(): Promise<LimitPollAccount> {
   const account = `${uniqueName("codex")}@example.test`;
-  const row = await prisma.providerConnection.create({
-    data: {
-      name: uniqueName("codex"),
-      kind: "codex",
-      login: {
-        create: loginData({
-          tokens: { access: `access-${account}`, refresh: `refresh-${account}`, accountId: "acct_1", residency: "" },
-          expiresAt: Date.now() + 3_600_000,
-          account,
-          plan: "pro",
-        }),
-      },
-    },
-    include: { login: true },
+  const login = loginData({
+    tokens: { access: `access-${account}`, refresh: `refresh-${account}`, accountId: "acct_1", residency: "" },
+    expiresAt: Date.now() + 3_600_000,
+    account,
+    plan: "pro",
   });
+  const created = await db.orm.public.ProviderConnection.create({
+    name: uniqueName("codex"),
+    kind: "codex",
+    login: (relation) => relation.create(login),
+  });
+  const row = await db.orm.public.ProviderConnection.where({ id: created.id }).include("login").firstOrThrow();
   return { id: row.id, kind: row.kind, apiKey: row.apiKey, enabled: true, loginVersion: row.login?.version ?? 0 };
 }
 
@@ -82,7 +81,7 @@ test("two replicas refreshing one account at the same time reach the provider on
     ]);
     assert.equal(usageCalls, 1);
     assert.equal(results.filter((result) => result.status === "fetched").length, 1);
-    const row = await prisma.providerLimitSnapshot.findUniqueOrThrow({ where: { providerId: account.id } });
+    const row = await db.orm.public.ProviderLimitSnapshot.where({ providerId: account.id }).firstOrThrow();
     assert.equal(row.version, 1);
     assert.equal(row.leaseUntil, null);
     assert.equal(row.leaseToken, "");
@@ -94,7 +93,7 @@ test("two replicas refreshing one account at the same time reach the provider on
     assert.equal((await refreshLimits(account, { kind: "scheduled" }, { now: now + 60_000 })).status, "skipped");
     assert.equal(usageCalls, 1);
   } finally {
-    await prisma.providerConnection.deleteMany({ where: { id: account.id } });
+    await db.orm.public.ProviderConnection.where({ id: account.id }).deleteAndCount();
   }
 });
 
@@ -106,7 +105,7 @@ test("a rate-limited usage check stores Retry-After and blocks manual refreshes 
     const now = Date.now();
     const limited = await refreshLimits(account, { kind: "scheduled" }, { now });
     assert.equal(limited.failure?.code, "UPSTREAM_RATE_LIMITED");
-    const row = await prisma.providerLimitSnapshot.findUniqueOrThrow({ where: { providerId: account.id } });
+    const row = await db.orm.public.ProviderLimitSnapshot.where({ providerId: account.id }).firstOrThrow();
     assert.equal(row.error, "UPSTREAM_RATE_LIMITED");
     assert.equal(row.failures, 1);
     assert.equal(row.retryAt?.getTime(), now + 900_000);
@@ -120,8 +119,8 @@ test("a rate-limited usage check stores Retry-After and blocks manual refreshes 
     assert.equal(item?.error, "UPSTREAM_RATE_LIMITED");
     assert.equal(item?.retryAt, new Date(now + 900_000).toISOString());
   } finally {
-    await prisma.providerConnection.deleteMany({ where: { id: account.id } });
-    await prisma.user.deleteMany({ where: { id: owner.user.id } });
+    await db.orm.public.ProviderConnection.where({ id: account.id }).deleteAndCount();
+    await db.orm.public.User.where({ id: owner.user.id }).deleteAndCount();
   }
 });
 
@@ -157,8 +156,8 @@ test("console limit reads come from snapshots and a manual refresh respects the 
     await runAsPrincipal(owner, () => loadProviderLimits({ id: account.id, refresh: true }));
     assert.ok(paths.length <= 1);
   } finally {
-    await prisma.providerConnection.deleteMany({ where: { id: account.id } });
-    await prisma.user.deleteMany({ where: { id: owner.user.id } });
+    await db.orm.public.ProviderConnection.where({ id: account.id }).deleteAndCount();
+    await db.orm.public.User.where({ id: owner.user.id }).deleteAndCount();
   }
 });
 
@@ -185,7 +184,7 @@ test("a manual refresh of one account reports its outcome with the stored snapsh
     assert.equal(refreshed.item?.error, "");
     assert.ok(refreshed.item?.checkedAt);
     assert.equal(usageCalls, 1);
-    const row = await prisma.providerLimitSnapshot.findUniqueOrThrow({ where: { providerId: account.id } });
+    const row = await db.orm.public.ProviderLimitSnapshot.where({ providerId: account.id }).firstOrThrow();
     assert.equal(row.leaseUntil, null);
     assert.equal(row.version, refreshed.item?.version);
     const again = await runAsPrincipal(owner, () => loadProviderLimits({ id: account.id, refresh: true }));
@@ -193,8 +192,8 @@ test("a manual refresh of one account reports its outcome with the stored snapsh
     assert.equal(again.item?.version, refreshed.item?.version);
     assert.equal(usageCalls, 1);
   } finally {
-    await prisma.providerConnection.deleteMany({ where: { id: account.id } });
-    await prisma.user.deleteMany({ where: { id: owner.user.id } });
+    await db.orm.public.ProviderConnection.where({ id: account.id }).deleteAndCount();
+    await db.orm.public.User.where({ id: owner.user.id }).deleteAndCount();
   }
 });
 
@@ -223,11 +222,11 @@ test("a changed plan restarts the stored limit state, writes one audit row, and 
     const now = Date.now();
     usageReply(64);
     assert.equal((await refreshLimits(account, { kind: "live" }, { now: now - 60_000 })).status, "fetched");
-    await prisma.providerLimitSnapshot.update({
-      where: { providerId: account.id },
-      data: { kickoffAt: new Date(now - 30 * 60_000), resetsAt: new Date(now - 60_000) },
+    await db.orm.public.ProviderLimitSnapshot.where({ providerId: account.id }).update({
+      kickoffAt: new Date(now - 30 * 60_000),
+      resetsAt: new Date(now - 60_000),
     });
-    const before = await prisma.providerLogin.findUniqueOrThrow({ where: { providerId: account.id } });
+    const before = await db.orm.public.ProviderLogin.where({ providerId: account.id }).firstOrThrow();
     replyWith(() =>
       Response.json({
         plan_type: "plus",
@@ -235,29 +234,29 @@ test("a changed plan restarts the stored limit state, writes one audit row, and 
       }),
     );
     assert.equal((await refreshLimits(account, { kind: "live" }, { now })).status, "fetched");
-    const row = await prisma.providerLimitSnapshot.findUniqueOrThrow({ where: { providerId: account.id } });
+    const row = await db.orm.public.ProviderLimitSnapshot.where({ providerId: account.id }).firstOrThrow();
     const limits = JSON.parse(JSON.stringify(row.limits)) as { plan: string; windows: { windowSeconds: number; usedPercent: number }[] };
     assert.equal(limits.plan, "plus");
     assert.deepEqual(limits.windows.map((window) => [window.windowSeconds, window.usedPercent]), [[604_800, 9]]);
     assert.equal(row.kickoffAt, null);
     assert.equal(row.resetsAt, null);
     assert.equal(row.error, "");
-    const audit = await prisma.gatewayAuditLog.findMany({ where: { objectId: account.id, action: "provider.plan_change" } });
+    const audit = await db.orm.public.GatewayAuditLog.where({ objectId: account.id, action: "provider.plan_change" }).all();
     assert.deepEqual(
       audit.map((entry) => [entry.actor, entry.objectType, entry.beforeJson, entry.afterJson]),
       [["worker", "provider", JSON.stringify({ plan: "pro" }), JSON.stringify({ kind: "codex", plan: "plus" })]],
     );
-    const login = await prisma.providerLogin.findUniqueOrThrow({ where: { providerId: account.id } });
+    const login = await db.orm.public.ProviderLogin.where({ providerId: account.id }).firstOrThrow();
     assert.deepEqual(
       [login.status, login.version, login.tokens, login.account, login.plan],
       [before.status, before.version, before.tokens, before.account, "plus"],
     );
     assert.equal((await refreshLimits(account, { kind: "live" }, { now: now + 60_000 })).status, "fetched");
-    assert.equal(await prisma.gatewayAuditLog.count({ where: { objectId: account.id, action: "provider.plan_change" } }), 1);
+    assert.equal((await db.orm.public.GatewayAuditLog.where({ objectId: account.id, action: "provider.plan_change" }).all()).length, 1);
   } finally {
     assert.equal(catalogTask.release(), true);
-    await prisma.gatewayAuditLog.deleteMany({ where: { objectId: account.id } });
-    await prisma.providerConnection.deleteMany({ where: { id: account.id } });
+    await db.orm.public.GatewayAuditLog.where({ objectId: account.id }).deleteAndCount();
+    await db.orm.public.ProviderConnection.where({ id: account.id }).deleteAndCount();
   }
 });
 
@@ -269,13 +268,10 @@ test("a snapshot written by another replica reaches the limits feed through its 
     const first = await LIMITS_FEED.load({}, null);
     assert.equal(first.items.get(account.id)?.version, 1);
     assert.equal((await LIMITS_FEED.load({}, first)).items.get(account.id), first.items.get(account.id));
-    const row = await prisma.providerLimitSnapshot.findUniqueOrThrow({ where: { providerId: account.id } });
+    const row = await db.orm.public.ProviderLimitSnapshot.where({ providerId: account.id }).firstOrThrow();
     const limits = JSON.parse(JSON.stringify(row.limits)) as { windows: { usedPercent: number }[] };
     limits.windows[0]!.usedPercent = 99;
-    await prisma.providerLimitSnapshot.update({
-      where: { providerId: account.id },
-      data: { limits, version: { increment: 1 } },
-    });
+    await atomic.increment(db, "ProviderLimitSnapshot", { providerId: account.id }, { version: 1 }, { limits });
     const next = await LIMITS_FEED.load({}, first);
     const delta = LIMITS_FEED.change(first, next) as { items: { id: string; version: number }[]; removed: string[] };
     assert.deepEqual(
@@ -283,12 +279,12 @@ test("a snapshot written by another replica reaches the limits feed through its 
       [2],
     );
     assert.equal(next.items.get(account.id)?.limits?.windows[0]?.usedPercent, 99);
-    await prisma.providerLogin.update({ where: { providerId: account.id }, data: { status: "expired" } });
+    await db.orm.public.ProviderLogin.where({ providerId: account.id }).update({ status: "expired" });
     const expired = await LIMITS_FEED.load({}, next);
     const gone = LIMITS_FEED.change(next, expired) as { removed: string[] };
     assert.ok(gone.removed.includes(account.id));
   } finally {
-    await prisma.providerConnection.deleteMany({ where: { id: account.id } });
+    await db.orm.public.ProviderConnection.where({ id: account.id }).deleteAndCount();
   }
 });
 
@@ -297,15 +293,14 @@ test("the requests and usage feeds only count what the viewer's company scope ma
   const other = uniqueName("org");
   const day = new Date(new Date().toISOString().slice(0, 10));
   const rows = await Promise.all([
-    prisma.requestLog.create({ data: { orgId: mine, model: "m" } }),
-    prisma.requestLog.create({ data: { orgId: other, model: "m" } }),
+    db.orm.public.RequestLog.create({ orgId: mine, model: "m" }),
+    db.orm.public.RequestLog.create({ orgId: other, model: "m" }),
   ]);
-  await prisma.usageDaily.createMany({
-    data: [
-      { day, orgId: mine, model: uniqueName("m"), requests: 3, errors: 1, cost: 1.25, promptTokens: 100, completionTokens: 20 },
-      { day, orgId: other, model: uniqueName("m"), requests: 50, errors: 9, cost: 99, promptTokens: 1, completionTokens: 1 },
-    ],
-  });
+  const dayKey = day.toISOString().slice(0, 10);
+  await db.orm.public.UsageDaily.createAndCount([
+    { day: dayKey, orgId: mine, model: uniqueName("m"), requests: 3, errors: 1, cost: "1.25", promptTokens: BigInt(100), completionTokens: BigInt(20) },
+    { day: dayKey, orgId: other, model: uniqueName("m"), requests: 50, errors: 9, cost: "99", promptTokens: BigInt(1), completionTokens: BigInt(1) },
+  ]);
   try {
     const latest = await latestRequests({ orgId: mine });
     assert.equal(latest.requestId, rows[0]!.id);
@@ -317,7 +312,7 @@ test("the requests and usage feeds only count what the viewer's company scope ma
     );
     assert.equal(today.day, day.toISOString().slice(0, 10));
   } finally {
-    await prisma.requestLog.deleteMany({ where: { id: { in: rows.map((row) => row.id) } } });
-    await prisma.usageDaily.deleteMany({ where: { orgId: { in: [mine, other] } } });
+    await db.orm.public.RequestLog.where((log) => log.id.in(rows.map((row) => row.id))).deleteAndCount();
+    await db.orm.public.UsageDaily.where((usage) => usage.orgId.in([mine, other])).deleteAndCount();
   }
 });
