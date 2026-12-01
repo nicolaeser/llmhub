@@ -1,4 +1,5 @@
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb } from "./support/recorded-db";
+import { matchesWhere } from "./support/db-match";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ResponsesStreamEncoder } from "@/lib/gateway/protocols/responses-stream";
@@ -127,15 +128,15 @@ test("knowledge calls refuse missing callers, unknown tools, and tools the spec 
   const denied = principal({ key: { token_id: "k", project_id: "p", member_id: "", allowed_endpoints: ["chat"] } as never });
   const refused = await callKnowledge(spec, "list_knowledge_bases", {}, denied);
   assert.deepEqual([refused.isError, /endpoint not allowed/.test(refused.text)], [true, true]);
-  recordedPrisma.reset();
+  recordedDb.reset();
   const invalid = await callKnowledge(spec, "search_knowledge", { max_results: 3 }, keyPrincipal);
   assert.deepEqual([invalid.isError, /pass query or queries/.test(invalid.text)], [true, true]);
 });
 
 test("call-time store resolution intersects the spec with the caller's readable stores of its own company", async () => {
-  recordedPrisma.reset({
-    vectorStore: {
-      findMany: () => [
+  recordedDb.reset({
+    VectorStore: {
+      all: () => [
         { id: "vs_a", orgId: "acme", name: "A" },
         { id: "vs_other", orgId: "globex", name: "Other company" },
       ],
@@ -144,31 +145,34 @@ test("call-time store resolution intersects the spec with the caller's readable 
   const now = new Date("2026-12-01T00:00:00Z");
   const rows = await knowledgeStoresFor({ storeIds: ["vs_a", "vs_other"], maxResults: 4, allowRead: true }, keyPrincipal, ["vs_a"], now);
   assert.deepEqual(rows.map((row) => row.id), ["vs_a"]);
-  const where = (recordedPrisma.called("vectorStore", "findMany")[0]!.args as { where: { AND: JsonMap[] } }).where.AND;
-  assert.deepEqual(where[0], {
-    OR: [
-      { orgId: "acme", projectId: "proj_1" },
-      { orgId: "acme", projectId: null, memberId: null, userId: null },
-    ],
-  });
-  assert.deepEqual(where[1], { OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] });
-  assert.deepEqual(where.slice(2), [{ id: { in: ["vs_a", "vs_other"] } }, { id: { in: ["vs_a"] } }]);
+  const where = recordedDb.called("VectorStore", "all")[0]!.where;
+  const store = (change: JsonMap) => ({ id: "vs_a", orgId: "acme", projectId: null, memberId: null, userId: null, expiresAt: null, ...change });
+  assert.equal(matchesWhere(store({ projectId: "proj_1" }), where), true);
+  assert.equal(matchesWhere(store({}), where), true);
+  assert.equal(matchesWhere(store({ expiresAt: new Date(now.getTime() + 1) }), where), true);
+  assert.equal(matchesWhere(store({ projectId: "proj_2" }), where), false);
+  assert.equal(matchesWhere(store({ memberId: "m1" }), where), false);
+  assert.equal(matchesWhere(store({ orgId: "globex" }), where), false);
+  assert.equal(matchesWhere(store({ expiresAt: now }), where), false);
+  assert.equal(matchesWhere(store({ id: "vs_other" }), where), false);
 
-  recordedPrisma.reset();
+  recordedDb.reset();
   const orphan = principal({ orgId: "" });
   assert.deepEqual(await knowledgeStoresFor({ storeIds: "all", maxResults: 4, allowRead: true }, orphan), []);
   assert.deepEqual(await knowledgeStoresFor({ storeIds: [], maxResults: 4, allowRead: true }, keyPrincipal), []);
-  assert.equal(recordedPrisma.called("vectorStore").length, 0);
+  assert.equal(recordedDb.called("VectorStore").length, 0);
 
-  recordedPrisma.reset({ vectorStore: { findMany: () => [{ id: "vs_c", orgId: "acme", name: "C" }] } });
+  recordedDb.reset({ VectorStore: { all: () => [{ id: "vs_c", orgId: "acme", name: "C" }] } });
   const companyOnly = principal({ orgId: "acme" });
   await knowledgeStoresFor({ storeIds: "all", maxResults: 4, allowRead: true }, companyOnly);
-  const fallback = (recordedPrisma.called("vectorStore", "findMany")[0]!.args as { where: { AND: JsonMap[] } }).where.AND[0];
-  assert.deepEqual(fallback, { orgId: "acme", projectId: null, memberId: null, userId: null });
+  const fallback = recordedDb.called("VectorStore", "all")[0]!.where;
+  assert.equal(matchesWhere(store({ id: "vs_c" }), fallback), true);
+  assert.equal(matchesWhere(store({ id: "vs_c", userId: "u1" }), fallback), false);
+  assert.equal(matchesWhere(store({ id: "vs_c", projectId: "proj_1" }), fallback), false);
 });
 
 test("unknown knowledge base ids are reported without naming stores the caller cannot see", async () => {
-  recordedPrisma.reset({ vectorStore: { findMany: () => [] } });
+  recordedDb.reset({ VectorStore: { all: () => [] } });
   const outcome = await callKnowledge(
     { storeIds: ["vs_secret"], maxResults: 4, allowRead: true },
     "search_knowledge",
@@ -244,7 +248,7 @@ test("file_search joins the MCP toolset as one more server-side tool with its ow
       },
     },
   };
-  recordedPrisma.reset();
+  recordedDb.reset();
   const toolset = withFileSearchToolset(searchContext([FILE_SEARCH_RESULTS]), inner);
   assert.deepEqual([...toolset.byName.keys()], [remoteBound.name, FILE_SEARCH]);
   const signal = new AbortController().signal;

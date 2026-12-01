@@ -1,5 +1,5 @@
 import { chatReply, gateway, MODEL, resetGateway } from "./support/gateway-harness";
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb, type DbCall } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -172,9 +172,10 @@ function toolCallReply(calls: { name: string; args: JsonMap }[]): Response {
 function prepare(reply: (body: JsonMap, call: number) => Response) {
   resetGateway();
   requests.length = 0;
-  recordedPrisma.reset({
-    setting: {
-      findUnique: ({ where }: { where: { key: string } }) => (where.key === BUILDER_MODEL_KEY ? { key: where.key, value: MODEL } : null),
+  recordedDb.reset({
+    Setting: {
+      first: (call: DbCall) =>
+        call.where.some((where) => (where as { key?: string }).key === BUILDER_MODEL_KEY) ? { key: BUILDER_MODEL_KEY, value: MODEL } : null,
     },
   });
   let calls = 0;

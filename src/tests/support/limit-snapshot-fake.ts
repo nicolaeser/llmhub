@@ -1,8 +1,8 @@
-import { Prisma } from "@/generated/prisma/client";
+import type { DbCall, DbHandler } from "./recorded-db";
+import { applyIncrement, matchesCondition, matchesWhere, picked, type TableRow } from "./db-match";
 
-type Row = Record<string, unknown> & { providerId: string };
-type Where = Record<string, unknown>;
-type Related = (providerId: string) => Record<string, unknown> | null;
+type Row = TableRow & { providerId: string };
+type Provider = (providerId: string) => TableRow | null;
 
 export const snapshotRows = new Map<string, Row>();
 
@@ -22,6 +22,7 @@ function defaults(providerId: string): Row {
     leaseUntil: null,
     leaseToken: "",
     version: 0,
+    kickoffAt: null,
     createdAt: new Date(),
     updatedAt: new Date(),
   };
@@ -31,98 +32,62 @@ export function seedSnapshot(providerId: string, fields: Record<string, unknown>
   snapshotRows.set(providerId, { ...defaults(providerId), ...fields });
 }
 
-function plain(value: unknown): unknown {
-  return value instanceof Date ? value.getTime() : value;
+function failure(message: string, sqlState: string): Error {
+  return Object.assign(new Error(message), { sqlState });
 }
 
-function compare(actual: unknown, operator: string, expected: unknown): boolean {
-  const a = plain(actual);
-  const b = plain(expected);
-  if (a === null || a === undefined) return false;
-  if (operator === "lt") return (a as number) < (b as number);
-  if (operator === "lte") return (a as number) <= (b as number);
-  if (operator === "gt") return (a as number) > (b as number);
-  if (operator === "gte") return (a as number) >= (b as number);
-  return false;
+function insert(item: Row, provider: Provider): boolean {
+  if (snapshotRows.has(item.providerId)) return false;
+  if (provider(item.providerId) === null) throw failure("Foreign key constraint failed", "23503");
+  snapshotRows.set(item.providerId, { ...defaults(item.providerId), ...item });
+  return true;
 }
 
-function matchField(actual: unknown, condition: unknown): boolean {
-  if (condition === null) return actual === null || actual === undefined;
-  if (condition instanceof Date || typeof condition !== "object") return plain(actual) === plain(condition);
-  const rules = condition as Record<string, unknown>;
-  return Object.entries(rules).every(([operator, expected]) => {
-    if (operator === "in") return (expected as unknown[]).includes(actual);
-    if (operator === "not") return expected === null ? actual !== null && actual !== undefined : plain(actual) !== plain(expected);
-    return compare(actual, operator, expected);
-  });
-}
-
-export function matchesWhere(row: Row, where: Where = {}, related: Related = () => null): boolean {
-  return Object.entries(where).every(([key, condition]) => {
-    if (key === "AND") return (condition as Where[]).every((part) => matchesWhere(row, part, related));
-    if (key === "OR") return (condition as Where[]).some((part) => matchesWhere(row, part, related));
-    if (key === "provider") return related(row.providerId) !== null;
-    return matchField(row[key], condition);
-  });
-}
-
-function applyData(row: Row, data: Record<string, unknown>): void {
-  for (const [key, value] of Object.entries(data)) {
-    if (value && typeof value === "object" && !(value instanceof Date) && "increment" in value) {
-      row[key] = (row[key] as number) + (value as { increment: number }).increment;
-    } else {
-      row[key] = value === Prisma.DbNull ? null : value;
-    }
-  }
+function write(row: Row, add: Record<string, unknown>, set: Record<string, unknown>): void {
+  applyIncrement(row, add, set);
   row.updatedAt = new Date();
 }
 
-function pick(row: Row, select: Record<string, unknown> | undefined): Record<string, unknown> {
-  if (!select) return { ...row };
-  return Object.fromEntries(Object.keys(select).map((key) => [key, row[key]]));
-}
-
-export function limitSnapshotModel(related: Related = () => ({})) {
+export function limitSnapshotModel(provider: Provider = () => ({})): Record<string, DbHandler> {
+  const related = (relation: string, row: TableRow) => (relation === "provider" ? provider(row.providerId as string) : row[relation]);
+  const matching = (call: DbCall) => [...snapshotRows.values()].filter((row) => matchesWhere(row, call.where, related));
   return {
-    createMany: async ({ data, skipDuplicates }: { data: Row[]; skipDuplicates?: boolean }) => {
+    createAndCount: (call) => {
+      const items = call.args[0] as Row[];
+      const skip = (call.args[1] as { onConflict?: string } | undefined)?.onConflict === "skip";
       let count = 0;
-      for (const item of data) {
-        if (snapshotRows.has(item.providerId)) {
-          if (!skipDuplicates) throw Object.assign(new Error("Unique constraint failed"), { code: "P2002" });
-          continue;
-        }
-        if (related(item.providerId) === null) {
-          throw Object.assign(new Error("Foreign key constraint failed"), { code: "P2003" });
-        }
-        snapshotRows.set(item.providerId, { ...defaults(item.providerId), ...item });
-        count += 1;
+      for (const item of items) {
+        if (insert(item, provider)) count += 1;
+        else if (!skip) throw failure("Unique constraint failed", "23505");
       }
-      return { count };
+      return count;
     },
-    findUnique: async ({ where }: { where: { providerId: string } }) => {
-      const row = snapshotRows.get(where.providerId);
-      return row ? { ...row } : null;
+    first: (call) => {
+      const row = matching(call)[0];
+      return row ? picked(row, call) : null;
     },
-    findMany: async ({
-      where,
-      select,
-      include,
-    }: {
-      where?: Where;
-      select?: Record<string, unknown>;
-      include?: { provider?: unknown };
-    }) =>
-      [...snapshotRows.values()]
-        .filter((row) => matchesWhere(row, where, related))
-        .map((row) => ({ ...pick(row, select), ...(include?.provider ? { provider: related(row.providerId) } : {}) })),
-    updateMany: async ({ where, data }: { where: Where; data: Record<string, unknown> }) => {
-      let count = 0;
-      for (const row of snapshotRows.values()) {
-        if (!matchesWhere(row, where, related)) continue;
-        applyData(row, data);
-        count += 1;
-      }
-      return { count };
+    all: (call) =>
+      matching(call).map((row) => {
+        const include = call.steps.some((step) => step.method === "include" && step.args[0] === "provider");
+        return { ...picked(row, call), ...(include ? { provider: provider(row.providerId) } : {}) };
+      }),
+    updateAndCount: (call) => {
+      const rows = matching(call);
+      for (const row of rows) write(row, {}, call.data as Record<string, unknown>);
+      return rows.length;
+    },
+    increment: (call) => {
+      const [match, add, set] = call.args as [Record<string, unknown>, Record<string, unknown>, Record<string, unknown>?];
+      const rows = [...snapshotRows.values()].filter((row) => matchesCondition(row, match));
+      for (const row of rows) write(row, add, set ?? {});
+      return rows.length;
+    },
+    upsertIncrement: (call) => {
+      const [input] = call.args as [{ create: Row; conflictOn: Record<string, unknown>; set?: Record<string, unknown>; add: Record<string, unknown> }];
+      if (insert(input.create, provider)) return "created";
+      const row = snapshotRows.get(input.create.providerId)!;
+      write(row, input.add, input.set ?? {});
+      return "updated";
     },
   };
 }
