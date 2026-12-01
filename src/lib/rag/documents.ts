@@ -1,7 +1,7 @@
 import "server-only";
 
 import { createHash } from "node:crypto";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { deleteObject, putObject } from "@/lib/gateway/storage/objects";
 import { chunkSettings } from "@/lib/rag/chunking";
 import { kickIngest } from "@/lib/rag/ingest";
@@ -99,10 +99,9 @@ export async function addManualDocument(input: ManualDocumentInput): Promise<Vec
 export async function knownSourceDocuments(
   sourceId: string,
 ): Promise<Map<string, { fileId: string; remoteVersion: string; contentHash: string }>> {
-  const rows = await prisma.vectorStoreFile.findMany({
-    where: { sourceId },
-    select: { fileId: true, externalId: true, remoteVersion: true, contentHash: true },
-  });
+  const rows = await db.orm.public.VectorStoreFile.where({ sourceId })
+    .select("fileId", "externalId", "remoteVersion", "contentHash")
+    .all();
   return new Map(
     rows.map((row) => [
       row.externalId,
@@ -116,15 +115,14 @@ export async function upsertSourceDocument(
   source: Pick<KnowledgeSourceRow, "id" | "kind" | "folderId" | "createdBy">,
   document: SourceDocumentInput,
 ): Promise<SourceDocumentOutcome> {
-  const existing = await prisma.vectorStoreFile.findFirst({
-    where: { storeId: store.id, sourceId: source.id, externalId: document.externalId },
-    select: { fileId: true, contentHash: true, status: true, folderId: true },
-  });
+  const existing = await db.orm.public.VectorStoreFile.where({ storeId: store.id, sourceId: source.id, externalId: document.externalId })
+    .select("fileId", "contentHash", "status", "folderId")
+    .first();
   const hash = contentHashOf(document.payload);
   if (existing && existing.contentHash === hash && existing.status !== "failed") {
-    await prisma.vectorStoreFile.updateMany({
-      where: { storeId: store.id, fileId: existing.fileId },
-      data: { remoteVersion: document.remoteVersion, title: document.title },
+    await db.orm.public.VectorStoreFile.where({ storeId: store.id, fileId: existing.fileId }).updateAndCount({
+      remoteVersion: document.remoteVersion,
+      title: document.title,
     });
     return "unchanged";
   }
@@ -151,10 +149,10 @@ export async function upsertSourceDocument(
 
 export async function removeSourceDocuments(storeId: string, sourceId: string, externalIds: string[]): Promise<number> {
   if (!externalIds.length) return 0;
-  const rows = await prisma.vectorStoreFile.findMany({
-    where: { storeId, sourceId, externalId: { in: externalIds } },
-    select: { fileId: true },
-  });
+  const rows = await db.orm.public.VectorStoreFile.where({ storeId, sourceId })
+    .where((file) => file.externalId.in(externalIds))
+    .select("fileId")
+    .all();
   return removeDocuments(
     storeId,
     rows.map((row) => row.fileId),
@@ -162,7 +160,7 @@ export async function removeSourceDocuments(storeId: string, sourceId: string, e
 }
 
 export async function removeAllSourceDocuments(storeId: string, sourceId: string): Promise<number> {
-  const rows = await prisma.vectorStoreFile.findMany({ where: { storeId, sourceId }, select: { fileId: true } });
+  const rows = await db.orm.public.VectorStoreFile.where({ storeId, sourceId }).select("fileId").all();
   return removeDocuments(
     storeId,
     rows.map((row) => row.fileId),

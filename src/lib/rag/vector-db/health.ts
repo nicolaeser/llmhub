@@ -1,5 +1,6 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+
+import db from "@/lib/db/prisma";
 import type { VectorRuntime } from "@/lib/rag/vector-db/client";
 import { classifyVectorError, VectorUnavailable } from "@/lib/rag/vector-db/errors";
 import { ensureSchema } from "@/lib/rag/vector-db/schema";
@@ -12,11 +13,10 @@ const STATE_KEY = Symbol.for("llmhub.rag.vector-health");
 type HealthCache = { value: VectorHealth | null; at: number; pending: Promise<VectorHealth> | null };
 
 export async function indexedMainChunks(): Promise<number> {
-  const total = await prisma.vectorStoreFile.aggregate({
-    where: { status: "completed", store: { dimensions: { gte: 1, lte: MAX_VECTOR_DIMS } } },
-    _sum: { chunkCount: true },
-  });
-  return total._sum.chunkCount ?? 0;
+  const total = await db.orm.public.VectorStoreFile.where({ status: "completed" })
+    .where((file) => file.store.some((store, { fns }) => fns.and(store.dimensions.gte(1), store.dimensions.lte(MAX_VECTOR_DIMS))))
+    .aggregate((aggregate) => ({ chunkCount: aggregate.sum("chunkCount") }));
+  return total.chunkCount ?? 0;
 }
 
 function failedHealth(runtime: VectorRuntime, err: unknown, checkedAt: string): VectorHealth {

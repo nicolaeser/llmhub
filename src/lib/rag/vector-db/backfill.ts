@@ -1,5 +1,6 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+
+import db from "@/lib/db/prisma";
 import { logger } from "@/lib/logging/logger";
 import type { VectorRuntime } from "@/lib/rag/vector-db/client";
 import { classifyVectorError, VectorAbort } from "@/lib/rag/vector-db/errors";
@@ -82,10 +83,12 @@ export async function sweepOrphans(runtime: VectorRuntime, now: Date): Promise<n
     await writeMeta(runtime, ORPHAN_CURSOR, "");
     return 0;
   }
-  const main = await prisma.vectorStoreFile.findMany({
-    where: { OR: [...groupByStore(rows)].map(([storeId, fileIds]) => ({ storeId, fileId: { in: fileIds } })) },
-    select: { storeId: true, fileId: true, status: true },
-  });
+  const groups = [...groupByStore(rows)];
+  const main = await db.orm.public.VectorStoreFile.where((file, { fns }) =>
+    fns.or(...groups.map(([storeId, fileIds]) => fns.and(file.storeId.eq(storeId), file.fileId.in(fileIds)))),
+  )
+    .select("storeId", "fileId", "status")
+    .all();
   const statuses = new Map(main.map((row) => [fileKey(row.storeId, row.fileId), row.status]));
   const orphans = rows.filter((row) => {
     const status = statuses.get(fileKey(row.storeId, row.fileId));
@@ -99,23 +102,23 @@ export async function sweepOrphans(runtime: VectorRuntime, now: Date): Promise<n
 }
 
 async function mainPage(cursor: Cursor, storeId: string | null): Promise<MainFile[]> {
-  const rows = await prisma.vectorStoreFile.findMany({
-    where: {
-      status: "completed",
-      ...(storeId ? { storeId } : {}),
-      ...(cursor
-        ? { OR: [{ storeId: { gt: cursor.storeId } }, { storeId: cursor.storeId, fileId: { gt: cursor.fileId } }] }
-        : {}),
-    },
-    orderBy: [{ storeId: "asc" }, { fileId: "asc" }],
-    take: FILES_PER_PAGE,
-    select: { storeId: true, fileId: true, indexedAt: true, chunkCount: true },
-  });
+  const rows = await db.orm.public.VectorStoreFile.where({ status: "completed", storeId: storeId || undefined })
+    .where((file, { fns }) =>
+      fns.and(
+        ...(cursor
+          ? [fns.or(file.storeId.gt(cursor.storeId), fns.and(file.storeId.eq(cursor.storeId), file.fileId.gt(cursor.fileId)))]
+          : []),
+      ),
+    )
+    .orderBy([(file) => file.storeId.asc(), (file) => file.fileId.asc()])
+    .limit(FILES_PER_PAGE)
+    .select("storeId", "fileId", "indexedAt", "chunkCount")
+    .all();
   if (!rows.length) return [];
-  const stores = await prisma.vectorStore.findMany({
-    where: { id: { in: [...new Set(rows.map((row) => row.storeId))] } },
-    select: { id: true, dimensions: true },
-  });
+  const storeIds = [...new Set(rows.map((row) => row.storeId))];
+  const stores = await db.orm.public.VectorStore.where((store) => store.id.in(storeIds))
+    .select("id", "dimensions")
+    .all();
   const dims = new Map(stores.map((store) => [store.id, store.dimensions]));
   return rows.map((row) => ({
     storeId: row.storeId,
@@ -233,13 +236,11 @@ export async function confirmPending(runtime: VectorRuntime): Promise<number> {
   const pending = await runtime.db.query(UNCONFIRMED_FILES_SQL, [CONFIRM_PAGE]);
   const rows = pending.rows.map((row) => ({ storeId: String(row.store_id), fileId: String(row.file_id) }));
   if (!rows.length) return 0;
-  const main = await prisma.vectorStoreFile.findMany({
-    where: {
-      status: "completed",
-      OR: [...groupByStore(rows)].map(([storeId, fileIds]) => ({ storeId, fileId: { in: fileIds } })),
-    },
-    select: { storeId: true, fileId: true, indexedAt: true, chunkCount: true },
-  });
+  const groups = [...groupByStore(rows)];
+  const main = await db.orm.public.VectorStoreFile.where({ status: "completed" })
+    .where((file, { fns }) => fns.or(...groups.map(([storeId, fileIds]) => fns.and(file.storeId.eq(storeId), file.fileId.in(fileIds)))))
+    .select("storeId", "fileId", "indexedAt", "chunkCount")
+    .all();
   const candidates = new Map<string, ConfirmCandidate[]>();
   for (const row of main) {
     const stamp = row.indexedAt?.getTime() ?? 0;

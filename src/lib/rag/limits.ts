@@ -1,7 +1,6 @@
 import "server-only";
 
-import prisma from "@/lib/db/prisma";
-import type { Prisma } from "@/generated/prisma/client";
+import db from "@/lib/db/prisma";
 import { companyOf } from "@/lib/auth/scope";
 import { GateError } from "@/lib/gateway/errors";
 import { companyPolicy, knowledgeSettings } from "@/lib/rag/access";
@@ -22,16 +21,21 @@ export function storeLimitMb(store: Pick<VectorStoreRow, "storageLimitMb">, sett
   return store.storageLimitMb ?? settings.store_limit_mb;
 }
 
-async function usedBytes(where: Prisma.VectorStoreFileWhereInput): Promise<number> {
-  const sum = await prisma.vectorStoreFile.aggregate({ where, _sum: { bytes: true, usageBytes: true } });
-  return (sum._sum.bytes ?? 0) + (sum._sum.usageBytes ?? 0);
+type FileScope = { storeId?: string; orgId?: string; createdBy?: string };
+
+async function usedBytes(scope: FileScope): Promise<number> {
+  const orgId = scope.orgId;
+  const sum = await db.orm.public.VectorStoreFile.where({ storeId: scope.storeId, createdBy: scope.createdBy })
+    .where((file, { fns }) => fns.and(...(orgId === undefined ? [] : [file.store.some({ orgId })])))
+    .aggregate((aggregate) => ({ bytes: aggregate.sum("bytes"), usageBytes: aggregate.sum("usageBytes") }));
+  return (sum.bytes ?? 0) + (sum.usageBytes ?? 0);
 }
 
 export function documentBytes(row: { bytes: number; usageBytes: number }): number {
   return row.bytes + row.usageBytes;
 }
 
-type LimitCheck = { limitBytes: number | null; where: Prisma.VectorStoreFileWhereInput };
+type LimitCheck = { limitBytes: number | null; where: FileScope };
 
 async function limitChecks(store: StoreLimitRow, createdBy: string | undefined): Promise<LimitCheck[]> {
   const settings = await knowledgeSettings();
@@ -43,10 +47,10 @@ async function limitChecks(store: StoreLimitRow, createdBy: string | undefined):
   if (store.orgId) {
     checks.push({
       limitBytes: mbToBytes(policy?.storageLimitMb ?? settings.company_limit_mb),
-      where: { store: { orgId: store.orgId } },
+      where: { orgId: store.orgId },
     });
     if (createdBy) {
-      checks.push({ limitBytes: mbToBytes(policy?.userLimitMb), where: { createdBy, store: { orgId: store.orgId } } });
+      checks.push({ limitBytes: mbToBytes(policy?.userLimitMb), where: { createdBy, orgId: store.orgId } });
     }
   }
   return checks.filter((check) => check.limitBytes !== null);
@@ -80,33 +84,35 @@ export async function assertApiStorageRoom(store: StoreLimitRow, addBytes: numbe
 export async function pendingAttachBytes(storeId: string, fileIds: string[]): Promise<number> {
   const ids = [...new Set(fileIds)];
   if (!ids.length) return 0;
-  const attached = await prisma.vectorStoreFile.findMany({
-    where: { storeId, fileId: { in: ids } },
-    select: { fileId: true },
-  });
+  const attached = await db.orm.public.VectorStoreFile.where({ storeId })
+    .where((file) => file.fileId.in(ids))
+    .select("fileId")
+    .all();
   const known = new Set(attached.map((row) => row.fileId));
   const fresh = ids.filter((id) => !known.has(id));
   if (!fresh.length) return 0;
-  const sum = await prisma.storedObject.aggregate({ where: { id: { in: fresh } }, _sum: { bytes: true } });
-  return sum._sum.bytes ?? 0;
+  const sum = await db.orm.public.StoredObject.where((object) => object.id.in(fresh)).aggregate((aggregate) => ({
+    bytes: aggregate.sum("bytes"),
+  }));
+  return sum.bytes ?? 0;
 }
 
 export async function storeStorageBytes(ids: string[]): Promise<Map<string, number>> {
   const out = new Map<string, number>(ids.map((id) => [id, 0]));
   if (!ids.length) return out;
-  const rows = await prisma.vectorStoreFile.groupBy({
-    by: ["storeId"],
-    where: { storeId: { in: ids } },
-    _sum: { bytes: true, usageBytes: true },
-  });
-  for (const row of rows) out.set(row.storeId, (row._sum.bytes ?? 0) + (row._sum.usageBytes ?? 0));
+  const rows = await db.orm.public.VectorStoreFile.where((file) => file.storeId.in(ids))
+    .groupBy("storeId")
+    .aggregate((aggregate) => ({ bytes: aggregate.sum("bytes"), usageBytes: aggregate.sum("usageBytes") }));
+  for (const row of rows) out.set(row.storeId, (row.bytes ?? 0) + (row.usageBytes ?? 0));
   return out;
 }
 
 export async function companyStorageBytes(orgIds: string[]): Promise<Map<string, number>> {
   const out = new Map<string, number>(orgIds.map((id) => [id, 0]));
   if (!orgIds.length) return out;
-  const stores = await prisma.vectorStore.findMany({ where: { orgId: { in: orgIds } }, select: { id: true, orgId: true } });
+  const stores = await db.orm.public.VectorStore.where((store) => store.orgId.in(orgIds))
+    .select("id", "orgId")
+    .all();
   const bytes = await storeStorageBytes(stores.map((store) => store.id));
   for (const store of stores) {
     if (!store.orgId) continue;
@@ -127,8 +133,8 @@ export async function storageUsage(session: AuthenticatedSession): Promise<Stora
   }
   const policy = await companyPolicy(company);
   const [companyUsed, userUsed] = await Promise.all([
-    usedBytes({ store: { orgId: company } }),
-    policy?.userLimitMb ? usedBytes({ createdBy: session.user.id, store: { orgId: company } }) : Promise.resolve(0),
+    usedBytes({ orgId: company }),
+    policy?.userLimitMb ? usedBytes({ createdBy: session.user.id, orgId: company }) : Promise.resolve(0),
   ]);
   return {
     global: { usedBytes: 0, limitBytes: null },
@@ -140,18 +146,17 @@ export async function storageUsage(session: AuthenticatedSession): Promise<Stora
 export async function backfillDocumentBytes(): Promise<number> {
   let filled = 0;
   for (;;) {
-    const rows = await prisma.vectorStoreFile.findMany({
-      where: { bytes: 0, file: { bytes: { gt: 0 } } },
-      select: { storeId: true, fileId: true, file: { select: { bytes: true } } },
-      take: BACKFILL_BATCH,
-    });
+    const rows = await db.orm.public.VectorStoreFile.where({ bytes: 0 })
+      .where((file) => file.file.some((object) => object.bytes.gt(0)))
+      .select("storeId", "fileId")
+      .include("file", (object) => object.select("bytes"))
+      .limit(BACKFILL_BATCH)
+      .all();
     if (!rows.length) return filled;
     for (const row of rows) {
-      const { count } = await prisma.vectorStoreFile.updateMany({
-        where: { storeId: row.storeId, fileId: row.fileId, bytes: 0 },
-        data: { bytes: row.file.bytes },
+      filled += await db.orm.public.VectorStoreFile.where({ storeId: row.storeId, fileId: row.fileId, bytes: 0 }).updateAndCount({
+        bytes: row.file?.bytes ?? 0,
       });
-      filled += count;
     }
     if (rows.length < BACKFILL_BATCH) return filled;
   }

@@ -1,7 +1,8 @@
 import "server-only";
 
-import prisma from "@/lib/db/prisma";
-import type { Prisma } from "@/generated/prisma/client";
+import db from "@/lib/db/prisma";
+import { escapeLike } from "@/lib/db/like";
+import type { ResultType } from "@/lib/db/types";
 import { getObject } from "@/lib/gateway/storage/objects";
 import { decodeText } from "@/lib/rag/extract";
 import { addManualDocument, removeDocuments } from "@/lib/rag/documents";
@@ -23,27 +24,28 @@ const ORIGINS = ["file", "text", "url", "sync"] as const satisfies readonly Docu
 const TEXT_TYPE = "text/markdown";
 const MAX_SLUG = 80;
 
-const documentSelect = {
-  storeId: true,
-  fileId: true,
-  folderId: true,
-  sourceId: true,
-  origin: true,
-  filename: true,
-  title: true,
-  externalId: true,
-  status: true,
-  lastError: true,
-  bytes: true,
-  usageBytes: true,
-  chunkCount: true,
-  createdBy: true,
-  createdAt: true,
-  updatedAt: true,
-  file: { select: { contentType: true } },
-} as const;
+function documents() {
+  return db.orm.public.VectorStoreFile.select(
+    "storeId",
+    "fileId",
+    "folderId",
+    "sourceId",
+    "origin",
+    "filename",
+    "title",
+    "externalId",
+    "status",
+    "lastError",
+    "bytes",
+    "usageBytes",
+    "chunkCount",
+    "createdBy",
+    "createdAt",
+    "updatedAt",
+  ).include("file", (file) => file.select("contentType"));
+}
 
-type DocumentRow = Prisma.VectorStoreFileGetPayload<{ select: typeof documentSelect }>;
+type DocumentRow = ResultType<ReturnType<typeof documents>>;
 
 function originOf(value: string): DocumentOrigin {
   return ORIGINS.includes(value as DocumentOrigin) ? (value as DocumentOrigin) : "file";
@@ -52,7 +54,7 @@ function originOf(value: string): DocumentOrigin {
 export async function userNames(ids: string[]): Promise<Map<string, string>> {
   const wanted = [...new Set(ids.filter(Boolean))];
   if (!wanted.length) return new Map();
-  const users = await prisma.user.findMany({ where: { id: { in: wanted } }, select: { id: true, username: true } });
+  const users = await db.orm.public.User.where((user) => user.id.in(wanted)).select("id", "username").all();
   return new Map(users.map((user) => [user.id, user.username]));
 }
 
@@ -66,7 +68,7 @@ function toDocumentView(row: DocumentRow, names: Map<string, string>): Knowledge
     filename: row.filename,
     title: row.title || row.filename,
     externalId: row.externalId,
-    contentType: row.file.contentType,
+    contentType: row.file?.contentType ?? "",
     status: row.status as VectorFileStatus,
     error: fileError(row.lastError),
     bytes: row.bytes,
@@ -80,10 +82,7 @@ function toDocumentView(row: DocumentRow, names: Map<string, string>): Knowledge
 }
 
 export async function documentView(storeId: string, fileId: string): Promise<KnowledgeDocumentView> {
-  const row = await prisma.vectorStoreFile.findUnique({
-    where: { storeId_fileId: { storeId, fileId } },
-    select: documentSelect,
-  });
+  const row = await documents().where({ storeId, fileId }).first();
   if (!row) throw new Error("NOT_FOUND");
   return toDocumentView(row, await userNames([row.createdBy]));
 }
@@ -91,12 +90,11 @@ export async function documentView(storeId: string, fileId: string): Promise<Kno
 export async function listDocuments(
   storeId: string,
 ): Promise<{ documents: KnowledgeDocumentView[]; creators: KnowledgeCreator[]; truncated: boolean }> {
-  const rows = await prisma.vectorStoreFile.findMany({
-    where: { storeId },
-    select: documentSelect,
-    orderBy: [{ updatedAt: "desc" }, { fileId: "asc" }],
-    take: MAX_LISTED_DOCUMENTS + 1,
-  });
+  const rows = await documents()
+    .where({ storeId })
+    .orderBy([(file) => file.updatedAt.desc(), (file) => file.fileId.asc()])
+    .limit(MAX_LISTED_DOCUMENTS + 1)
+    .all();
   const page = rows.slice(0, MAX_LISTED_DOCUMENTS);
   const names = await userNames(page.map((row) => row.createdBy));
   return {
@@ -119,20 +117,26 @@ function folderView(row: KnowledgeFolderRow, counts: Map<string, number>): Knowl
 
 export async function listFolders(storeId: string): Promise<KnowledgeFolderView[]> {
   const [rows, counts] = await Promise.all([
-    prisma.knowledgeFolder.findMany({ where: { storeId }, orderBy: { name: "asc" }, take: MAX_STORE_FOLDERS }),
-    prisma.vectorStoreFile.groupBy({ by: ["folderId"], where: { storeId, folderId: { not: null } }, _count: { _all: true } }),
+    db.orm.public.KnowledgeFolder.where({ storeId })
+      .orderBy((folder) => folder.name.asc())
+      .limit(MAX_STORE_FOLDERS)
+      .all(),
+    db.orm.public.VectorStoreFile.where({ storeId })
+      .where((file) => file.folderId.isNotNull())
+      .groupBy("folderId")
+      .aggregate((aggregate) => ({ count: aggregate.count() })),
   ]);
-  const byFolder = new Map(counts.map((row) => [row.folderId ?? "", row._count._all]));
+  const byFolder = new Map(counts.map((row) => [row.folderId ?? "", row.count]));
   return rows.map((row) => folderView(row, byFolder));
 }
 
 async function storeFolders(storeId: string): Promise<KnowledgeFolderRow[]> {
-  return prisma.knowledgeFolder.findMany({ where: { storeId }, take: MAX_STORE_FOLDERS });
+  return db.orm.public.KnowledgeFolder.where({ storeId }).limit(MAX_STORE_FOLDERS).all();
 }
 
 export async function placedFolder(storeId: string, folderId: string | null): Promise<string | null> {
   if (!folderId) return null;
-  const folder = await prisma.knowledgeFolder.findUnique({ where: { id: folderId }, select: { storeId: true } });
+  const folder = await db.orm.public.KnowledgeFolder.where({ id: folderId }).select("storeId").first();
   if (!folder || folder.storeId !== storeId) throw new Error("FOLDER_NOT_FOUND");
   return folderId;
 }
@@ -176,15 +180,21 @@ function subtreeHeight(folders: Pick<KnowledgeFolderRow, "id" | "parentId">[], r
 }
 
 async function assertUniqueName(storeId: string, parentId: string | null, name: string, exceptId?: string): Promise<void> {
-  const clash = await prisma.knowledgeFolder.findFirst({
-    where: { storeId, parentId, name: { equals: name, mode: "insensitive" }, ...(exceptId ? { id: { not: exceptId } } : {}) },
-    select: { id: true },
-  });
+  const clash = await db.orm.public.KnowledgeFolder.where({ storeId, parentId })
+    .where((folder) => folder.name.ilike(escapeLike(name)))
+    .where((folder, { fns }) => fns.and(...(exceptId ? [folder.id.neq(exceptId)] : [])))
+    .select("id")
+    .first();
   if (clash) throw new Error("FOLDER_EXISTS");
 }
 
+function updatedFolder(row: KnowledgeFolderRow | null): KnowledgeFolderRow {
+  if (!row) throw new Error("FOLDER_NOT_FOUND");
+  return row;
+}
+
 async function storeFolder(storeId: string, id: string): Promise<KnowledgeFolderRow> {
-  const row = await prisma.knowledgeFolder.findUnique({ where: { id } });
+  const row = await db.orm.public.KnowledgeFolder.where({ id }).first();
   if (!row || row.storeId !== storeId) throw new Error("FOLDER_NOT_FOUND");
   return row;
 }
@@ -199,9 +209,7 @@ export async function createFolder(
   if (folders.length >= MAX_STORE_FOLDERS) throw new Error("FOLDER_LIMIT_REACHED");
   if (folderDepth(folders, parentId) + 1 > MAX_FOLDER_DEPTH) throw new Error("FOLDER_TOO_DEEP");
   await assertUniqueName(store.id, parentId, input.name);
-  const row = await prisma.knowledgeFolder.create({
-    data: { storeId: store.id, parentId, name: input.name, createdBy: actor },
-  });
+  const row = await db.orm.public.KnowledgeFolder.create({ storeId: store.id, parentId, name: input.name, createdBy: actor });
   await touchStoreIds([store.id]);
   return folderView(row, new Map());
 }
@@ -209,7 +217,7 @@ export async function createFolder(
 export async function renameFolder(store: VectorStoreRow, id: string, name: string): Promise<KnowledgeFolderRow> {
   const row = await storeFolder(store.id, id);
   await assertUniqueName(store.id, row.parentId, name, row.id);
-  return prisma.knowledgeFolder.update({ where: { id: row.id }, data: { name } });
+  return updatedFolder(await db.orm.public.KnowledgeFolder.where({ id: row.id }).update({ name }));
 }
 
 export async function moveFolder(store: VectorStoreRow, id: string, parentId: string | null): Promise<KnowledgeFolderRow> {
@@ -219,38 +227,36 @@ export async function moveFolder(store: VectorStoreRow, id: string, parentId: st
   if (target && subtreeIds(folders, row.id).includes(target)) throw new Error("FOLDER_CYCLE");
   if (folderDepth(folders, target) + subtreeHeight(folders, row.id) > MAX_FOLDER_DEPTH) throw new Error("FOLDER_TOO_DEEP");
   await assertUniqueName(store.id, target, row.name, row.id);
-  return prisma.knowledgeFolder.update({ where: { id: row.id }, data: { parentId: target } });
+  return updatedFolder(await db.orm.public.KnowledgeFolder.where({ id: row.id }).update({ parentId: target }));
 }
 
 export async function deleteFolder(store: VectorStoreRow, id: string): Promise<{ folderIds: string[]; removed: number }> {
   const row = await storeFolder(store.id, id);
   const folderIds = subtreeIds(await storeFolders(store.id), row.id);
-  const files = await prisma.vectorStoreFile.findMany({
-    where: { storeId: store.id, folderId: { in: folderIds } },
-    select: { fileId: true },
-  });
+  const files = await db.orm.public.VectorStoreFile.where({ storeId: store.id })
+    .where((file) => file.folderId.in(folderIds))
+    .select("fileId")
+    .all();
   const removed = await removeDocuments(
     store.id,
     files.map((file) => file.fileId),
   );
-  await prisma.knowledgeFolder.deleteMany({ where: { id: row.id, storeId: store.id } });
+  await db.orm.public.KnowledgeFolder.where({ id: row.id, storeId: store.id }).deleteAndCount();
   return { folderIds, removed };
 }
 
 export async function moveDocuments(store: VectorStoreRow, fileIds: string[], folderId: string | null): Promise<number> {
   const target = await placedFolder(store.id, folderId);
-  const { count } = await prisma.vectorStoreFile.updateMany({
-    where: { storeId: store.id, fileId: { in: fileIds } },
-    data: { folderId: target },
-  });
-  return count;
+  return db.orm.public.VectorStoreFile.where({ storeId: store.id })
+    .where((file) => file.fileId.in(fileIds))
+    .updateAndCount({ folderId: target });
 }
 
 export async function storeDocumentIds(storeId: string, fileIds: string[]): Promise<string[]> {
-  const rows = await prisma.vectorStoreFile.findMany({
-    where: { storeId, fileId: { in: fileIds } },
-    select: { fileId: true },
-  });
+  const rows = await db.orm.public.VectorStoreFile.where({ storeId })
+    .where((file) => file.fileId.in(fileIds))
+    .select("fileId")
+    .all();
   return rows.map((row) => row.fileId);
 }
 
@@ -266,10 +272,9 @@ export function textFilename(title: string): string {
 }
 
 async function textRow(storeId: string, fileId: string) {
-  const row = await prisma.vectorStoreFile.findUnique({
-    where: { storeId_fileId: { storeId, fileId } },
-    select: { fileId: true, origin: true, title: true, folderId: true, createdBy: true },
-  });
+  const row = await db.orm.public.VectorStoreFile.where({ storeId, fileId })
+    .select("fileId", "origin", "title", "folderId", "createdBy")
+    .first();
   if (!row) throw new Error("NOT_FOUND");
   if (row.origin !== "text") throw new Error("NOT_TEXT_DOCUMENT");
   return row;

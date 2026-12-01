@@ -1,6 +1,6 @@
 import "server-only";
 
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { writeAudit } from "@/lib/audit";
 import { companyOf, inCompany } from "@/lib/auth/scope";
 import { open, seal } from "@/lib/crypto";
@@ -45,7 +45,7 @@ import {
   providerConfigSchemas,
 } from "@/schemas/knowledge-sync";
 import type { ZodType } from "zod";
-import type { Prisma } from "@/generated/prisma/client";
+import type { JsonObject, RowInput } from "@/lib/db/types";
 import type { AuthenticatedSession } from "@/types/auth";
 import type {
   ConnectionProvider,
@@ -98,12 +98,20 @@ export type ConnectionDeps = { transport: (internal: boolean) => SyncTransport; 
 
 export const defaultConnectionDeps: ConnectionDeps = { transport: (internal) => guardedFetch(internal), now: Date.now };
 
-const connectionInclude = { _count: { select: { sources: true } } } as const;
+function connectionsWithCount() {
+  return db.orm.public.KnowledgeConnection.include("sources", (sources) => sources.count());
+}
 
-type ConnectionWithCount = KnowledgeConnectionRow & { _count: { sources: number } };
+type ConnectionWithCount = KnowledgeConnectionRow & { sources: number };
 
-function jsonObject(value: Record<string, unknown>): Prisma.InputJsonObject {
-  return JSON.parse(JSON.stringify(value)) as Prisma.InputJsonObject;
+type ConnectionChanges = Partial<RowInput<"KnowledgeConnection">>;
+
+function jsonObject(value: Record<string, unknown>): JsonObject {
+  return JSON.parse(JSON.stringify(value)) as JsonObject;
+}
+
+async function updateConnection(where: { id: string; sealedSecret?: string }, data: ConnectionChanges): Promise<number> {
+  return db.orm.public.KnowledgeConnection.where(where).updateAndCount(data);
 }
 
 function parse<T>(schema: ZodType<T>, raw: unknown): T {
@@ -147,7 +155,7 @@ export function connectionView(row: ConnectionWithCount): KnowledgeConnectionVie
     lastError: row.lastError,
     checkedAt: row.checkedAt?.toISOString() ?? null,
     expiresAt: row.expiresAt?.toISOString() ?? null,
-    sources: row._count.sources,
+    sources: row.sources,
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -197,7 +205,7 @@ function changed(fields: readonly string[], before: Record<string, unknown>, aft
 }
 
 export async function visibleKnowledgeConnection(session: AuthenticatedSession, id: string): Promise<ConnectionWithCount> {
-  const row = id ? await prisma.knowledgeConnection.findUnique({ where: { id }, include: connectionInclude }) : null;
+  const row = id ? await connectionsWithCount().where({ id }).first() : null;
   if (!row || !inCompany(session, row.orgId)) throw new Error("NOT_FOUND");
   return row;
 }
@@ -213,7 +221,7 @@ export async function connectionForStore(
 }
 
 async function viewOf(id: string): Promise<KnowledgeConnectionView> {
-  return connectionView(await prisma.knowledgeConnection.findUniqueOrThrow({ where: { id }, include: connectionInclude }));
+  return connectionView(await connectionsWithCount().where({ id }).firstOrThrow());
 }
 
 function auditConfig(row: Pick<KnowledgeConnectionRow, "provider" | "name" | "orgId" | "config" | "status">) {
@@ -224,17 +232,15 @@ export async function listKnowledgeConnections(): Promise<KnowledgeConnectionLis
   const session = await requireKnowledge("manage");
   const company = companyOf(session);
   const [rows, companies] = await Promise.all([
-    prisma.knowledgeConnection.findMany({
-      where: company ? { orgId: company } : {},
-      include: connectionInclude,
-      orderBy: { createdAt: "desc" },
-      take: MAX_CONNECTIONS,
-    }),
-    prisma.organization.findMany({
-      where: company ? { id: company } : {},
-      select: { id: true, alias: true },
-      orderBy: { alias: "asc" },
-    }),
+    connectionsWithCount()
+      .where(company ? { orgId: company } : {})
+      .orderBy((connection) => connection.createdAt.desc())
+      .limit(MAX_CONNECTIONS)
+      .all(),
+    db.orm.public.Organization.where(company ? { id: company } : {})
+      .select("id", "alias")
+      .orderBy((org) => org.alias.asc())
+      .all(),
   ]);
   return {
     connections: rows.map(connectionView),
@@ -253,7 +259,7 @@ export async function createKnowledgeConnection(raw: unknown): Promise<Connectio
   const orgId = company ?? input.orgId;
   if (!inCompany(session, orgId)) throw new Error("FORBIDDEN");
   if (orgId) {
-    const org = await prisma.organization.findUnique({ where: { id: orgId }, select: { id: true } });
+    const org = await db.orm.public.Organization.where({ id: orgId }).select("id").first();
     if (!org) throw new Error("ORG_NOT_FOUND");
   }
   const provider = input.provider;
@@ -262,20 +268,18 @@ export async function createKnowledgeConnection(raw: unknown): Promise<Connectio
   assertServiceUrl(provider, config, internal);
   const secret = secretPatch(provider, input.secret);
   if (SECRET_FIELDS[provider].some((field) => !secret[field])) throw new Error("CONNECTION_SECRET_REQUIRED");
-  const count = await prisma.knowledgeConnection.count({ where: { orgId } });
+  const { count } = await db.orm.public.KnowledgeConnection.where({ orgId }).aggregate((aggregate) => ({ count: aggregate.count() }));
   if (count >= MAX_CONNECTIONS) throw new Error("CONNECTION_LIMIT_REACHED");
   const authType = PROVIDER_INFO[provider].authType;
-  const row = await prisma.knowledgeConnection.create({
-    data: {
-      orgId,
-      provider,
-      name: input.name,
-      authType,
-      config: jsonObject(config),
-      sealedSecret: sealSecret(secret),
-      status: usesAuthorizationCode(provider, config) ? "needs_auth" : "unverified",
-      createdBy: session.user.id,
-    },
+  const row = await db.orm.public.KnowledgeConnection.create({
+    orgId,
+    provider,
+    name: input.name,
+    authType,
+    config: jsonObject(config),
+    sealedSecret: sealSecret(secret),
+    status: usesAuthorizationCode(provider, config) ? "needs_auth" : "unverified",
+    createdBy: session.user.id,
   });
   await writeAudit({
     actor: session.user.id,
@@ -308,9 +312,9 @@ export async function updateKnowledgeConnection(raw: unknown): Promise<Connectio
   if (dropGrant || rebound) delete config.account;
   const reauth = dropGrant && usesAuthorizationCode(provider, config);
   const status = reauth ? "needs_auth" : rebound || Object.keys(patch).length ? "unverified" : before.status;
-  const updated = await prisma.knowledgeConnection.updateMany({
-    where: { id: before.id, sealedSecret: before.sealedSecret },
-    data: {
+  const updated = await updateConnection(
+    { id: before.id, sealedSecret: before.sealedSecret },
+    {
       name: input.name,
       config: jsonObject(config),
       sealedSecret: sealSecret(secret),
@@ -318,8 +322,8 @@ export async function updateKnowledgeConnection(raw: unknown): Promise<Connectio
       ...(status !== before.status ? { lastError: "", checkedAt: null } : {}),
       ...(dropGrant ? { expiresAt: null } : {}),
     },
-  });
-  if (updated.count !== 1) throw new Error("CONFLICT");
+  );
+  if (updated !== 1) throw new Error("CONFLICT");
   await writeAudit({
     actor: session.user.id,
     action: "knowledge_connection.update",
@@ -334,9 +338,11 @@ export async function updateKnowledgeConnection(raw: unknown): Promise<Connectio
 export async function deleteKnowledgeConnection(rawId: unknown): Promise<{ id: string }> {
   const session = await requireKnowledge("manage");
   const row = await visibleKnowledgeConnection(session, parse(connectionIdSchema, rawId));
-  const used = await prisma.knowledgeSource.count({ where: { connectionId: row.id } });
+  const { count: used } = await db.orm.public.KnowledgeSource.where({ connectionId: row.id }).aggregate((aggregate) => ({
+    count: aggregate.count(),
+  }));
   if (used > 0) throw new Error("CONNECTION_IN_USE");
-  await prisma.knowledgeConnection.deleteMany({ where: { id: row.id } });
+  await db.orm.public.KnowledgeConnection.where({ id: row.id }).deleteAndCount();
   await writeAudit({
     actor: session.user.id,
     action: "knowledge_connection.delete",
@@ -361,10 +367,7 @@ export function runtimeOf(row: KnowledgeConnectionRow): ConnectionRuntime {
 }
 
 export async function markConnection(id: string, status: ConnectionStatus, lastError: string): Promise<void> {
-  await prisma.knowledgeConnection.updateMany({
-    where: { id },
-    data: { status, lastError: lastError.slice(0, ERROR_CHARS), checkedAt: new Date() },
-  });
+  await updateConnection({ id }, { status, lastError: lastError.slice(0, ERROR_CHARS), checkedAt: new Date() });
 }
 
 const inflight = new Map<string, Promise<string>>();
@@ -372,7 +375,7 @@ const inflight = new Map<string, Promise<string>>();
 async function obtainToken(id: string, deps: ConnectionDeps, signal: AbortSignal): Promise<string> {
   const key = `knowledge_connection_token:${id}`;
   for (let round = 0; round < TOKEN_WAIT_ROUNDS; round++) {
-    const row = await prisma.knowledgeConnection.findUnique({ where: { id } });
+    const row = await db.orm.public.KnowledgeConnection.where({ id }).first();
     if (!row) throw new Error("NOT_FOUND");
     const runtime = runtimeOf(row);
     if (tokenFresh(runtime.secret, deps.now())) return runtime.secret.accessToken!;
@@ -382,7 +385,7 @@ async function obtainToken(id: string, deps: ConnectionDeps, signal: AbortSignal
       continue;
     }
     try {
-      const current = await prisma.knowledgeConnection.findUnique({ where: { id } });
+      const current = await db.orm.public.KnowledgeConnection.where({ id }).first();
       if (!current) throw new Error("NOT_FOUND");
       const latest = runtimeOf(current);
       if (tokenFresh(latest.secret, deps.now())) return latest.secret.accessToken!;
@@ -392,21 +395,21 @@ async function obtainToken(id: string, deps: ConnectionDeps, signal: AbortSignal
         grant = await renewGrant(http, { provider: latest.provider, config: latest.config, secret: latest.secret, now: deps.now() });
       } catch (err) {
         if (syncCodeOf(err) === "CONNECTION_NEEDS_AUTH") {
-          await prisma.knowledgeConnection.updateMany({
-            where: { id, sealedSecret: current.sealedSecret },
-            data: { status: "needs_auth", lastError: "CONNECTION_NEEDS_AUTH", checkedAt: new Date(deps.now()) },
-          });
+          await updateConnection(
+            { id, sealedSecret: current.sealedSecret },
+            { status: "needs_auth", lastError: "CONNECTION_NEEDS_AUTH", checkedAt: new Date(deps.now()) },
+          );
         }
         throw err;
       }
-      await prisma.knowledgeConnection.updateMany({
-        where: { id, sealedSecret: current.sealedSecret },
-        data: {
+      await updateConnection(
+        { id, sealedSecret: current.sealedSecret },
+        {
           sealedSecret: sealSecret(withGrant(latest.secret, grant)),
           expiresAt: new Date(grant.expiresAt),
           ...(current.status === "needs_auth" ? {} : { status: "connected", lastError: "" }),
         },
-      });
+      );
       return grant.accessToken;
     } finally {
       await releaseLease(key, lease);
@@ -472,15 +475,15 @@ export async function checkConnection(row: KnowledgeConnectionRow, deps: Connect
 async function storeCheck(row: KnowledgeConnectionRow, result: Awaited<ReturnType<typeof checkConnection>>, now: number): Promise<void> {
   const config = recordOf(row.config);
   const account = result.check?.account.slice(0, ERROR_CHARS) ?? "";
-  await prisma.knowledgeConnection.updateMany({
-    where: { id: row.id },
-    data: {
+  await updateConnection(
+    { id: row.id },
+    {
       status: result.status,
       lastError: result.lastError.slice(0, ERROR_CHARS),
       checkedAt: new Date(now),
       ...(account ? { config: jsonObject({ ...config, account }) } : {}),
     },
-  });
+  );
 }
 
 export async function testKnowledgeConnection(rawId: unknown): Promise<ConnectionTested> {
@@ -514,11 +517,8 @@ export async function startKnowledgeOAuth(rawId: unknown): Promise<OAuthStarted>
     orgId: row.orgId,
     issuedAt: Date.now(),
   });
-  const saved = await prisma.knowledgeConnection.updateMany({
-    where: { id: row.id, sealedSecret: row.sealedSecret },
-    data: { sealedSecret: sealSecret(secret) },
-  });
-  if (saved.count !== 1) throw new Error("CONFLICT");
+  const saved = await updateConnection({ id: row.id, sealedSecret: row.sealedSecret }, { sealedSecret: sealSecret(secret) });
+  if (saved !== 1) throw new Error("CONFLICT");
   return { url: authorizeUrl({ provider: runtime.provider, config: runtime.config, state, verifier, redirectUri: knowledgeRedirectUri() }) };
 }
 
@@ -526,7 +526,7 @@ export async function completeKnowledgeOAuth(raw: unknown, deps: ConnectionDeps 
   const session = await requireKnowledge("manage");
   const input = parse(oauthCallbackSchema, raw);
   const id = connectionOfState(input.state);
-  const row = id ? await prisma.knowledgeConnection.findUnique({ where: { id } }) : null;
+  const row = id ? await db.orm.public.KnowledgeConnection.where({ id }).first() : null;
   if (!row || !inCompany(session, row.orgId)) throw new Error("OAUTH_STATE_INVALID");
   const runtime = runtimeOf(row);
   const matches = pendingMatches(runtime.secret, {
@@ -540,11 +540,8 @@ export async function completeKnowledgeOAuth(raw: unknown, deps: ConnectionDeps 
   const verifier = runtime.secret.oauthVerifier ?? "";
   const cleared = withoutPending(runtime.secret);
   const clearedSealed = sealSecret(cleared);
-  const consumed = await prisma.knowledgeConnection.updateMany({
-    where: { id: row.id, sealedSecret: row.sealedSecret },
-    data: { sealedSecret: clearedSealed },
-  });
-  if (consumed.count !== 1) throw new Error("OAUTH_STATE_INVALID");
+  const consumed = await updateConnection({ id: row.id, sealedSecret: row.sealedSecret }, { sealedSecret: clearedSealed });
+  if (consumed !== 1) throw new Error("OAUTH_STATE_INVALID");
   if (input.error) throw new Error(input.error === "access_denied" ? "OAUTH_DENIED" : "CONNECTION_REJECTED");
   if (!input.code) throw new Error("OAUTH_STATE_INVALID");
   const http = createSyncHttp({ transport: deps.transport(false), internal: false, signal: AbortSignal.timeout(TEST_TIMEOUT_MS) });
@@ -566,12 +563,12 @@ export async function completeKnowledgeOAuth(raw: unknown, deps: ConnectionDeps 
   }
   if (!grant.refreshToken) throw new Error("CONNECTION_NEEDS_AUTH");
   const sealedSecret = sealSecret(withGrant(cleared, grant));
-  const stored = await prisma.knowledgeConnection.updateMany({
-    where: { id: row.id, sealedSecret: clearedSealed },
-    data: { sealedSecret, expiresAt: new Date(grant.expiresAt), status: "connected", lastError: "", checkedAt: new Date(deps.now()) },
-  });
-  if (stored.count !== 1) throw new Error("CONFLICT");
-  const fresh = await prisma.knowledgeConnection.findUniqueOrThrow({ where: { id: row.id } });
+  const stored = await updateConnection(
+    { id: row.id, sealedSecret: clearedSealed },
+    { sealedSecret, expiresAt: new Date(grant.expiresAt), status: "connected", lastError: "", checkedAt: new Date(deps.now()) },
+  );
+  if (stored !== 1) throw new Error("CONFLICT");
+  const fresh = await db.orm.public.KnowledgeConnection.where({ id: row.id }).firstOrThrow();
   await storeCheck(fresh, await checkConnection(fresh, deps), deps.now());
   await writeAudit({
     actor: session.user.id,
@@ -584,7 +581,7 @@ export async function completeKnowledgeOAuth(raw: unknown, deps: ConnectionDeps 
 }
 
 export async function syncRuntime(connectionId: string | null, storeOrgId: string | null): Promise<KnowledgeConnectionRow> {
-  const row = connectionId ? await prisma.knowledgeConnection.findUnique({ where: { id: connectionId } }) : null;
+  const row = connectionId ? await db.orm.public.KnowledgeConnection.where({ id: connectionId }).first() : null;
   if (!row || row.orgId !== storeOrgId) throw new Error("CONNECTION_NOT_FOUND");
   if (row.status === "needs_auth") throw new Error("CONNECTION_NEEDS_AUTH");
   return row;
