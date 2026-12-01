@@ -31,6 +31,8 @@ model Organization {
   mcpInstallations McpInstallation[]
 
   vectorStores VectorStore[]
+  knowledgeConnections KnowledgeConnection[]
+  knowledgePolicy      KnowledgePolicy?
 
   integrationAudiences IntegrationAudience[]
   companyIntegrations  CompanyIntegration[]
@@ -806,8 +808,11 @@ model VectorStore {
   expiresAt           DateTime?
   lastActiveAt        DateTime      @default(now())
   createdAt           DateTime      @default(now())
+  storageLimitMb      Int?
 
-  files VectorStoreFile[]
+  files   VectorStoreFile[]
+  folders KnowledgeFolder[]
+  sources KnowledgeSource[]
 
   @@index([orgId])
   @@index([projectId])
@@ -835,6 +840,17 @@ model VectorStoreFile {
   attempts           Int          @default(0)
   leaseUntil         DateTime?
   indexedAt          DateTime?
+  generation         Int          @default(0)
+  folderId           String?
+  folder             KnowledgeFolder? @relation(fields: [folderId], references: [id], onDelete: SetNull)
+  sourceId           String?
+  source             KnowledgeSource? @relation(fields: [sourceId], references: [id], onDelete: SetNull)
+  origin             String       @default("file")
+  externalId         String       @default("")
+  title              String       @default("")
+  contentHash        String       @default("")
+  remoteVersion      String       @default("")
+  createdBy          String       @default("")
   createdAt          DateTime     @default(now())
   updatedAt          DateTime     @updatedAt
 
@@ -844,6 +860,8 @@ model VectorStoreFile {
   @@index([fileId])
   @@index([status, leaseUntil])
   @@index([storeId, batchId])
+  @@index([storeId, folderId])
+  @@index([sourceId, externalId])
 }
 
 model VectorChunk {
@@ -858,6 +876,91 @@ model VectorChunk {
   terms     Bytes
 
   @@index([storeId, fileId, position])
+}
+
+model KnowledgeFolder {
+  id        String            @id @default(cuid())
+  storeId   String
+  store     VectorStore       @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  parentId  String?
+  parent    KnowledgeFolder?  @relation("KnowledgeFolderTree", fields: [parentId], references: [id], onDelete: Cascade)
+  children  KnowledgeFolder[] @relation("KnowledgeFolderTree")
+  name      String
+  createdBy String            @default("")
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+
+  files   VectorStoreFile[]
+  sources KnowledgeSource[]
+
+  @@index([storeId, parentId])
+}
+
+model KnowledgeConnection {
+  id           String        @id @default(cuid())
+  orgId        String?
+  org          Organization? @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  provider     String
+  name         String
+  authType     String        @default("static")
+  config       Json          @default("{}")
+  sealedSecret String        @default("")
+  status       String        @default("unverified")
+  lastError    String        @default("")
+  checkedAt    DateTime?
+  expiresAt    DateTime?
+  createdBy    String        @default("")
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  sources KnowledgeSource[]
+
+  @@index([orgId])
+}
+
+model KnowledgeSource {
+  id            String               @id @default(cuid())
+  storeId       String
+  store         VectorStore          @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  folderId      String?
+  folder        KnowledgeFolder?     @relation(fields: [folderId], references: [id], onDelete: SetNull)
+  connectionId  String?
+  connection    KnowledgeConnection? @relation(fields: [connectionId], references: [id], onDelete: Restrict)
+  kind          String
+  name          String               @default("")
+  config        Json                 @default("{}")
+  schedule      String               @default("manual")
+  autoRemove    Boolean              @default(false)
+  autoDiscover  Boolean              @default(true)
+  status        String               @default("idle")
+  cursor        Json                 @default("{}")
+  stats         Json                 @default("{}")
+  lastError     String               @default("")
+  attempts      Int                  @default(0)
+  leaseUntil    DateTime?
+  lastRunAt     DateTime?
+  lastSuccessAt DateTime?
+  nextRunAt     DateTime?
+  createdBy     String               @default("")
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+
+  files VectorStoreFile[]
+
+  @@index([storeId])
+  @@index([connectionId])
+  @@index([status, nextRunAt])
+}
+
+model KnowledgePolicy {
+  orgId          String       @id
+  org            Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  enabled        Boolean      @default(true)
+  storageLimitMb Int?
+  userLimitMb    Int?
+  restrictUsers  Boolean      @default(false)
+  userIds        String[]     @default([])
+  updatedAt      DateTime     @updatedAt
 }
 
 model TempBudget {

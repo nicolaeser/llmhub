@@ -66,10 +66,22 @@ export type VectorStoreRow = Prisma.VectorStoreGetPayload<object>;
 
 export type VectorStoreFileRow = Prisma.VectorStoreFileGetPayload<object>;
 
+export type FileDocumentFields = {
+  folderId: string | null;
+  sourceId: string | null;
+  origin: string;
+  externalId: string;
+  title: string;
+  contentHash: string;
+  remoteVersion: string;
+  createdBy: string;
+};
+
 export type FileAttachRequest = {
   fileId: string;
   chunk: ChunkSettings;
   attributes: Attributes;
+  document?: Partial<FileDocumentFields>;
 };
 
 export type FileIndex = {
@@ -139,7 +151,8 @@ export type SearchableStore = {
 
 export type IngestSnapshot =
   | { kind: "key"; keyId: string }
-  | { kind: "user"; userId: string; orgId: string; actor: string };
+  | { kind: "user"; userId: string; orgId: string; actor: string }
+  | { kind: "store"; storeId: string; orgId: string; actor: string };
 
 export type Extraction =
   | { kind: "text"; text: string }

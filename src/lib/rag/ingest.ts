@@ -9,6 +9,7 @@ import { logger } from "@/lib/logging/logger";
 import { chunkText } from "@/lib/rag/chunking";
 import { extractDocument } from "@/lib/rag/extract";
 import { evictFiles } from "@/lib/rag/index-cache";
+import { indexFileVectors } from "@/lib/rag/vector-index";
 import { encodeTerms, termBag } from "@/lib/rag/lexical";
 import { embedTexts, ocrDocument } from "@/lib/rag/models";
 import { ingestPrincipal, vectorDefaults } from "@/lib/rag/stores";
@@ -186,6 +187,9 @@ async function ingest(key: FileKey): Promise<void> {
     await settleDimensions(row.storeId, vectors[0]!.length);
     if (!(await renewLease(key))) return;
     const usageBytes = await writeChunks(key, chunks, vectors);
+    await indexFileVectors(key, chunks, vectors).catch((err) => {
+      logger.warn("rag.vector_index_failed", { ...key, ...errorFields(err) });
+    });
     await finish(key, {
       status: "completed",
       usageBytes,

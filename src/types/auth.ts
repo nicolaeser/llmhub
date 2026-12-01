@@ -14,7 +14,8 @@ export type PermissionDomain =
   | "settings"
   | "tools"
   | "integrations"
-  | "mcp";
+  | "mcp"
+  | "knowledge";
 
 export type PermissionLevel = "view" | "work" | "sensitive";
 
@@ -47,7 +48,9 @@ export type Permission =
   | "integrations:credentials"
   | "mcp:read"
   | "mcp:install"
-  | "mcp:manage";
+  | "mcp:manage"
+  | "knowledge:read"
+  | "knowledge:manage";
 
 export type PermissionMeta = {
   domain: PermissionDomain;

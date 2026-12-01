@@ -15,7 +15,7 @@
   "members": "{count, plural, =0 {Keine Mitglieder} one {# Mitglied} other {# Mitglieder}}",
   "permissionCount": "{count, plural, one {# Berechtigung} other {# Berechtigungen}}",
   "level": "{level, select, view {Lesen} work {Arbeiten} sensitive {Sensibel} other {}}",
-  "domain": "{domain, select, keys {API-Keys} providers {Anbieter} models {Modelle} tenancy {Unternehmen} spend {Nutzung und Budgets} access {Benutzer und Rollen} settings {Einstellungen} tools {Werkzeuge} integrations {Integrationen} mcp {MCP} other {Sonstiges}}",
+  "domain": "{domain, select, keys {API-Keys} providers {Anbieter} models {Modelle} tenancy {Unternehmen} spend {Nutzung und Budgets} access {Benutzer und Rollen} settings {Einstellungen} tools {Werkzeuge} integrations {Integrationen} mcp {MCP} knowledge {Wissensdatenbanken} other {Sonstiges}}",
   "columns": {
     "role": "Rolle",
     "members": "Mitglieder",
@@ -151,6 +151,14 @@
     "mcpManage": {
       "label": "MCP verwalten",
       "description": "Server bauen, Vorlagen anbieten und die Rollen eines MCP-Servers ändern."
+    },
+    "knowledgeRead": {
+      "label": "Wissensdatenbanken ansehen",
+      "description": "Wissensdatenbanken, ihre Dokumente, Quellen und den Speicherverbrauch sehen."
+    },
+    "knowledgeManage": {
+      "label": "Wissensdatenbanken verwalten",
+      "description": "Wissensdatenbanken anlegen, Dokumente hinzufügen, Websites crawlen und Sync-Quellen verbinden."
     }
   },
   "templateBased": "Basiert auf der eingebauten Rolle {template}. Ihre Berechtigungen können geändert worden sein.",

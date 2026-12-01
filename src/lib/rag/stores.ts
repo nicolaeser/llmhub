@@ -9,6 +9,9 @@ import { getEnterprise, normalizeVectorDefaults } from "@/lib/settings/enterpris
 import { chunkingJson } from "@/lib/rag/chunking";
 import { attributesOf } from "@/lib/rag/filters";
 import { evictFiles, evictStore } from "@/lib/rag/index-cache";
+import { dropFileVectors, dropStoreVectors } from "@/lib/rag/vector-index";
+import { errorFields } from "@/lib/logging/format";
+import { logger } from "@/lib/logging/logger";
 import { ownsStore, readableStores, readsStore, scopeOf } from "@/lib/rag/scope";
 import type { JsonMap, Principal } from "@/types/gateway";
 import type {
@@ -211,6 +214,7 @@ export async function updateVectorStore(
 export async function deleteVectorStore(id: string): Promise<boolean> {
   const deleted = await prisma.vectorStore.deleteMany({ where: { id } });
   evictStore(id);
+  await dropStoreVectors(id).catch((err) => logger.warn("rag.vector_drop_failed", { storeId: id, ...errorFields(err) }));
   return deleted.count > 0;
 }
 
@@ -295,6 +299,11 @@ export function ingestSnapshot(principal: Principal): IngestSnapshot {
 export async function ingestPrincipal(raw: unknown): Promise<Principal | null> {
   const snap = asRecord(raw);
   if (snap?.kind === "key" && typeof snap.keyId === "string") return keyPrincipal(snap.keyId);
+  if (snap?.kind === "store" && typeof snap.storeId === "string") {
+    const store = await prisma.vectorStore.findUnique({ where: { id: snap.storeId }, select: { orgId: true } });
+    if (!store) return null;
+    return { ...sessionPrincipal({ id: "", orgId: store.orgId }), actor: typeof snap.actor === "string" ? snap.actor : "" };
+  }
   if (snap?.kind !== "user" || typeof snap.userId !== "string" || !snap.userId) return null;
   const user = await prisma.user.findUnique({
     where: { id: snap.userId },
@@ -376,6 +385,7 @@ export async function attachFiles(input: {
       attempts: 0,
       leaseUntil: null,
       indexedAt: null,
+      ...(file.document ?? {}),
     };
     rows.push(
       await prisma.vectorStoreFile.upsert({
@@ -405,6 +415,9 @@ export async function updateFileAttributes(row: VectorStoreFileRow, attributes: 
 export async function detachFile(storeId: string, fileId: string): Promise<boolean> {
   const deleted = await prisma.vectorStoreFile.deleteMany({ where: { storeId, fileId } });
   evictFiles(storeId, [fileId]);
+  await dropFileVectors(storeId, [fileId]).catch((err) =>
+    logger.warn("rag.vector_drop_failed", { storeId, fileId, ...errorFields(err) }),
+  );
   return deleted.count > 0;
 }
 
