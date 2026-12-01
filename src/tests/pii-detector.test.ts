@@ -8,7 +8,8 @@ import {
   setKeyOverride,
   type UpstreamCall,
 } from "./support/gateway-harness";
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb } from "./support/recorded-db";
+import { whereValue } from "./support/recorded-where";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { runAsPrincipal } from "@/lib/auth/delegation";
@@ -350,11 +351,11 @@ test("a gateway request detects with the model, logs the detector call without c
   const alias = setup();
   gateway.key = { ...gateway.key, logContent: true };
   setKeyOverride({ pii: policy({ mode: "restore" }) });
-  recordedPrisma.handlers = {
-    user: {
-      findUnique: ({ where }: { where: { id: string } }) =>
-        where.id === gateway.key.userId
-          ? { id: where.id, blocked: false, orgId: null, spend: 0, maxBudget: 0, budgetDuration: "", spendResetAt: null, createdAt: new Date(0), logContent: true }
+  recordedDb.handlers = {
+    User: {
+      first: (call) =>
+        whereValue(call.where, "id") === gateway.key.userId
+          ? { id: gateway.key.userId, blocked: false, orgId: null, spend: "0", maxBudget: "0", budgetDuration: "", spendResetAt: null, createdAt: new Date(0), logContent: true }
           : null,
     },
   };
@@ -371,7 +372,7 @@ test("a gateway request detects with the model, logs the detector call without c
   assert.ok(JSON.stringify(chat?.body).includes("I am [PERSON_1], mail [EMAIL_ADDRESS_1]"));
   assert.doesNotMatch(JSON.stringify(chat?.body), /Ada Lovelace|ada@acme\.com/);
 
-  const rows = recordedPrisma.called("requestLog", "create").map((call) => (call.args as { data: JsonMap }).data);
+  const rows = recordedDb.called("RequestLog", "create").map((call) => (call.data as JsonMap));
   const detector = rows.filter((row) => row.endpoint === "internal:pii");
   assert.equal(detector.length, 1);
   assert.equal(detector[0]?.model, alias);
@@ -399,29 +400,29 @@ test("the PII model test needs platform settings managers and lists the spans", 
   );
   assert.equal(result.ok, true);
   assert.deepEqual(result.spans.map((span) => span.entity), ["PERSON", "ADDRESS"]);
-  const rows = recordedPrisma.called("requestLog", "create").map((call) => (call.args as { data: JsonMap }).data);
+  const rows = recordedDb.called("RequestLog", "create").map((call) => (call.data as JsonMap));
   assert.ok(rows.some((row) => row.endpoint === "internal:model_test" && row.contentSkip === "system"));
 });
 
 test("LLMHUB_REDACTOR_URL keeps an internal provider and alias in place and disables it once unset", async () => {
   resetGateway();
   await syncRedactorProvider("http://redactor:8080");
-  const provider = recordedPrisma.called("providerConnection", "upsert")[0]?.args as { where: { id: string }; create: JsonMap; update: JsonMap };
-  assert.equal(provider.where.id, REDACTOR_PROVIDER_ID);
+  const provider = recordedDb.called("ProviderConnection", "upsert")[0]?.data as { create: JsonMap; update: JsonMap };
+  assert.equal(provider.create.id, REDACTOR_PROVIDER_ID);
   assert.deepEqual([provider.create.internal, provider.create.baseUrl, provider.update.enabled], [true, "http://redactor:8080", true]);
-  const group = recordedPrisma.called("modelGroup", "upsert")[0]?.args as { create: JsonMap; update: JsonMap };
+  const group = recordedDb.called("ModelGroup", "upsert")[0]?.data as { create: JsonMap; update: JsonMap };
   assert.deepEqual([group.create.alias, group.update], [REDACTOR_ALIAS, {}]);
-  const route = recordedPrisma.called("deployment", "upsert")[0]?.args as { create: JsonMap };
+  const route = recordedDb.called("Deployment", "upsert")[0]?.data as { create: JsonMap };
   assert.deepEqual([route.create.providerId, route.create.groupAlias, route.create.kind], [REDACTOR_PROVIDER_ID, REDACTOR_ALIAS, "openai_compat"]);
   assert.equal(await featureModel("pii", "redaction"), REDACTOR_ALIAS);
 
-  recordedPrisma.reset();
+  recordedDb.reset();
   await syncRedactorProvider(undefined);
-  assert.deepEqual(recordedPrisma.called("providerConnection", "upsert"), []);
-  const disabled = recordedPrisma.called("providerConnection", "updateMany")[0]?.args as { where: JsonMap; data: JsonMap };
-  assert.deepEqual([disabled.where.id, disabled.data.enabled], [REDACTOR_PROVIDER_ID, false]);
+  assert.deepEqual(recordedDb.called("ProviderConnection", "upsert"), []);
+  const disabled = recordedDb.called("ProviderConnection", "updateAndCount")[0];
+  assert.deepEqual([whereValue(disabled?.where ?? [], "id"), (disabled?.data as JsonMap | undefined)?.enabled], [REDACTOR_PROVIDER_ID, false]);
 
-  recordedPrisma.reset({ providerConnection: { upsert: () => Promise.reject(new Error("unique constraint")) } });
+  recordedDb.reset({ ProviderConnection: { upsert: () => Promise.reject(new Error("unique constraint")) } });
   const logs = captureLogs();
   try {
     await ensureRedactorProvider();
@@ -429,5 +430,5 @@ test("LLMHUB_REDACTOR_URL keeps an internal provider and alias in place and disa
     logs.restore();
   }
   assert.ok(logs.lines.some((line) => line.includes("redactor.provider_sync_failed")));
-  assert.equal((recordedPrisma.called("providerConnection", "upsert")[0]?.args as { create: JsonMap }).create.baseUrl, "http://redactor.test:8080");
+  assert.equal((recordedDb.called("ProviderConnection", "upsert")[0]?.data as { create: JsonMap }).create.baseUrl, "http://redactor.test:8080");
 });

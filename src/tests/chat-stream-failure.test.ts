@@ -1,5 +1,5 @@
 import { gateway, gatewayRequest, resetGateway } from "./support/gateway-harness";
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { sealTokens } from "@/lib/gateway/upstreams/credentials";
@@ -74,9 +74,9 @@ async function streamBody(): Promise<string> {
   resetGateway();
   gateway.groups.clear();
   gateway.groups.set(ALIAS, claudeGroup());
-  recordedPrisma.handlers = {
-    providerLogin: {
-      findUnique: () => ({
+  recordedDb.handlers = {
+    ProviderLogin: {
+      first: () => ({
         providerId: "provider-claude",
         account: "test-account",
         plan: "Max",
@@ -119,17 +119,17 @@ test("a failing subscription chat stream ends with an error chunk and [DONE]", a
 });
 
 async function bookedLogs() {
-  for (let wait = 0; wait < 400 && !recordedPrisma.called("requestLog", "create").length; wait++) {
+  for (let wait = 0; wait < 400 && !recordedDb.called("RequestLog", "create").length; wait++) {
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
-  return recordedPrisma.called("requestLog", "create");
+  return recordedDb.called("RequestLog", "create");
 }
 
 test("a failing subscription chat stream is metered as an error, not a 200 success", async () => {
   await streamBody();
   const logs = await bookedLogs();
   assert.equal(logs.length, 1);
-  const data = (logs[0]!.args as { data: { status: number; outcome: string; model: string } }).data;
+  const data = logs[0]!.data as { status: number; outcome: string; model: string };
   assert.equal(data.model, ALIAS);
   assert.equal(data.status, 502);
   assert.equal(data.outcome, "error");

@@ -1,5 +1,5 @@
 import { API_KEY, errorOf, gateway, gatewayRequest } from "./support/gateway-harness";
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
 import path from "node:path";
@@ -286,8 +286,8 @@ test("the API fallback switch moves exhausted subscription requests to the API r
     return dep.id;
   };
   const fallbackKinds = { kinds: [] as string[] };
-  recordedPrisma.base.accountRouting = {
-    findMany: () => fallbackKinds.kinds.map((kind) => ({ kind, strategy: "smart", apiFallback: true })),
+  recordedDb.base.AccountRouting = {
+    all: () => fallbackKinds.kinds.map((kind) => ({ kind, strategy: "smart", apiFallback: true })),
   };
   const aliases = ["spill-a", "spill-b", "spill-on", "spill-cool", "spill-c", "spill-d", "spill-e", "spill-sub"];
   groups.set("spill-a", groupRow("spill-a", [{ id: "seat-a", kind: "codex" }, { id: "paygo-a", kind: "openai" }]));
@@ -341,7 +341,7 @@ test("the API fallback switch moves exhausted subscription requests to the API r
     assert.equal((await withDeployment(["spill-a"], {}, limited)).result, "paygo-a");
   } finally {
     for (const alias of aliases) groups.delete(alias);
-    delete recordedPrisma.base.accountRouting;
+    delete recordedDb.base.AccountRouting;
     forgetAccountPolicies();
   }
 });
