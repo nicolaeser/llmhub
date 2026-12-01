@@ -1,4 +1,4 @@
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { runAsPrincipal } from "@/lib/auth/delegation";
@@ -135,9 +135,9 @@ async function settingsChanges(): Promise<Call[]> {
 
 async function assertRefused(principal: AuthenticatedSession, calls: Call[], code: RegExp) {
   for (const [name, call] of calls) {
-    recordedPrisma.reset();
+    recordedDb.reset();
     await assert.rejects(runAsPrincipal(principal, call), code, name);
-    assert.deepEqual(recordedPrisma.calls, [], name);
+    assert.deepEqual(recordedDb.calls, [], name);
   }
 }
 
@@ -172,7 +172,7 @@ test("a role with only providers:read reads providers but changes nothing", asyn
   const reader = caller([PERMISSIONS.PROVIDERS_READ]);
   await assertRefused(reader, [...(await providerChanges()), ...(await modelChanges())], /FORBIDDEN/);
   const { loadProviders } = await import("@/lib/providers/connections");
-  recordedPrisma.reset();
+  recordedDb.reset();
   const listed = await runAsPrincipal(reader, () => loadProviders());
   assert.equal(listed.canManage, false);
   assert.deepEqual(listed.connected, []);
@@ -183,7 +183,7 @@ test("the operator template manages providers and models but changes no settings
   await assertRefused(operator, await settingsChanges(), /FORBIDDEN/);
   const { loadProviders } = await import("@/lib/providers/connections");
   const { loadModels } = await import("@/lib/models/groups");
-  recordedPrisma.reset();
+  recordedDb.reset();
   assert.equal((await runAsPrincipal(operator, () => loadProviders())).canManage, true);
   assert.equal((await runAsPrincipal(operator, () => loadModels())).canManage, true);
   assert.equal((await runAsPrincipal(caller(roleTemplates.finance), () => loadModels())).canManage, false);
@@ -191,9 +191,9 @@ test("the operator template manages providers and models but changes no settings
 
 test("provider lists never carry API keys or sign-in tokens", async () => {
   const { loadProviders } = await import("@/lib/providers/connections");
-  recordedPrisma.reset({
-    providerConnection: {
-      findMany: () => [
+  recordedDb.reset({
+    ProviderConnection: {
+      all: () => [
         {
           id: "p1",
           name: "OpenAI",
@@ -224,9 +224,9 @@ test("provider lists never carry API keys or sign-in tokens", async () => {
 
 test("the provider console lists the model presets behind each provider only for model readers", async () => {
   const { loadProviderConsole } = await import("@/lib/providers/connections");
-  recordedPrisma.reset({
-    modelTemplate: {
-      findMany: () => [
+  recordedDb.reset({
+    ModelTemplate: {
+      all: () => [
         { name: "EU only", providerIds: ["p1", "p2", "p1"] },
         { name: "Zero retention", providerIds: ["p2", "gone"] },
         { name: "Any provider", providerIds: [] },
@@ -235,15 +235,18 @@ test("the provider console lists the model presets behind each provider only for
   });
   const reader = await runAsPrincipal(caller([PERMISSIONS.PROVIDERS_READ]), () => loadProviderConsole());
   assert.equal(reader.presets, null);
-  assert.equal(recordedPrisma.called("modelTemplate").length, 0);
+  assert.equal(recordedDb.called("ModelTemplate").length, 0);
   const modeler = await runAsPrincipal(caller([PERMISSIONS.PROVIDERS_READ, PERMISSIONS.MODELS_READ]), () =>
     loadProviderConsole(),
   );
   assert.deepEqual(modeler.presets, { p1: ["EU only"], p2: ["EU only", "Zero retention"], gone: ["Zero retention"] });
-  assert.deepEqual(recordedPrisma.called("modelTemplate", "findMany")[0]?.args, {
-    select: { name: true, providerIds: true },
-    orderBy: { name: "asc" },
-  });
+  const presets = recordedDb.called("ModelTemplate", "all")[0];
+  assert.deepEqual(
+    presets?.steps.map((step) => step.method),
+    ["select", "orderBy"],
+  );
+  assert.deepEqual(presets?.steps[0]?.args, ["name", "providerIds"]);
+  assert.deepEqual(JSON.parse(JSON.stringify(presets?.steps[1]?.args)), [{ field: "name", op: "asc", args: [] }]);
 });
 
 test("model readers without pricing access get no purchase costs", async () => {
@@ -257,8 +260,8 @@ test("model readers without pricing access get no purchase costs", async () => {
     variants: [],
     strategy: "least_inflight",
     billingMode: "routed",
-    priceInput: 0,
-    priceOutput: 0,
+    priceInput: "0",
+    priceOutput: "0",
     priceTimeZone: "UTC",
     overflowGroup: "",
     numRetries: 0,
@@ -272,8 +275,8 @@ test("model readers without pricing access get no purchase costs", async () => {
         baseUrl: "",
         model: "gpt-test",
         weight: 1,
-        costInput: 0.004,
-        costOutput: 0.012,
+        costInput: "0.004",
+        costOutput: "0.012",
         providerId: "p1",
       },
     ],
@@ -287,10 +290,10 @@ test("model readers without pricing access get no purchase costs", async () => {
     discovered: [{ id: "gpt-test", cost_input_per_1k: 0.004, cost_output_per_1k: 0.012 }],
   };
   const handlers = {
-    modelGroup: { findMany: () => [group] },
-    providerConnection: { findMany: () => [provider] },
+    ModelGroup: { all: () => [group] },
+    ProviderConnection: { all: () => [provider] },
   };
-  recordedPrisma.reset(handlers);
+  recordedDb.reset(handlers);
   const reader = await runAsPrincipal(caller([PERMISSIONS.MODELS_READ]), () => loadModels());
   assert.equal(reader.canManage, false);
   assert.deepEqual(
@@ -299,7 +302,7 @@ test("model readers without pricing access get no purchase costs", async () => {
   );
   assert.deepEqual(reader.providers[0]?.discovered, []);
   assert.equal(JSON.stringify(reader).includes("sealed-api-key"), false);
-  recordedPrisma.reset(handlers);
+  recordedDb.reset(handlers);
   const finance = await runAsPrincipal(caller(roleTemplates.finance), () => loadModels());
   assert.deepEqual(
     finance.groups[0]?.deployments.map((deployment) => [deployment.costInput, deployment.costOutput]),
@@ -317,8 +320,8 @@ test("settings readers see only the origin of alert webhook URLs", async () => {
   const stored = {
     alert_webhooks: [{ id: "hook-1", url, secret: "", format: "slack", events: ["budget_threshold"] }],
   };
-  recordedPrisma.reset({
-    setting: { findUnique: () => ({ key: "enterprise", value: JSON.stringify(stored) }) },
+  recordedDb.reset({
+    Setting: { first: () => ({ key: "enterprise", value: JSON.stringify(stored) }) },
   });
   const reader = await runAsPrincipal(caller([PERMISSIONS.SETTINGS_READ]), () => loadLogging());
   assert.equal(reader.canManage, false);
@@ -344,16 +347,16 @@ test("storage settings refuse cloud metadata endpoints before saving or probing"
     ["testStorageSettings", () => testStorageSettings(input)],
   ];
   for (const [name, call] of calls) {
-    recordedPrisma.reset();
+    recordedDb.reset();
     await assert.rejects(runAsPrincipal(manager, call), /INVALID_URL/, name);
-    assert.deepEqual(recordedPrisma.calls, [], name);
+    assert.deepEqual(recordedDb.calls, [], name);
   }
 });
 
 test("catalog actions answer the company view and read-only callers with a refusal", async () => {
   const actions = await import("@/app/(app)/models/_action");
   const companyView = caller(permissions, { isOwner: true, workspaceOrgId: COMPANY_ID });
-  recordedPrisma.reset();
+  recordedDb.reset();
   assert.deepEqual(await runAsPrincipal(companyView, () => actions.loadCatalogAction()), {
     ok: false,
     error: "PLATFORM_ONLY",
@@ -368,10 +371,10 @@ test("catalog actions answer the company view and read-only callers with a refus
     () => actions.assignCatalogEntryAction({ providerId: "p1", upstreamId: "gpt", alias: "chat" }),
   ];
   for (const call of refused) {
-    recordedPrisma.reset();
+    recordedDb.reset();
     const result = await runAsPrincipal(reader, call);
     assert.equal("error" in result ? result.error : "", "FORBIDDEN");
-    assert.deepEqual(recordedPrisma.calls, []);
+    assert.deepEqual(recordedDb.calls, []);
   }
 });
 

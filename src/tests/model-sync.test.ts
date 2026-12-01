@@ -6,6 +6,9 @@ import { fileURLToPath } from "node:url";
 import type { AuthenticatedSession } from "@/types/auth";
 import type { GlobalWithWorkerBoot } from "@/types/jobs";
 import type { DiscoveredModel } from "@/types/providers";
+import { recordedDb } from "./support/recorded-db";
+import { matchesWhere, type TableRow } from "./support/db-match";
+import { memoryHandlers } from "./support/memory-db";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 
@@ -34,8 +37,8 @@ type FakeDeployment = {
   model: string;
   providerId: string;
   kind?: string;
-  costInput?: number;
-  costOutput?: number;
+  costInput?: string;
+  costOutput?: string;
 };
 
 type FakeGroup = {
@@ -60,7 +63,7 @@ type FakeEntry = {
   updatedAt: Date;
 };
 
-const db = {
+let db = {
   providers: new Map<string, FakeProvider>(),
   deployments: [] as FakeDeployment[],
   groups: [] as FakeGroup[],
@@ -73,182 +76,80 @@ const db = {
 
 const entryKey = (row: { providerId: string; upstreamId: string }) => `${row.providerId}|${row.upstreamId}`;
 
-function duplicate(): Error {
-  return Object.assign(new Error("Unique constraint failed"), { code: "P2002" });
+const entryRows = () => [...db.entries.values()] as unknown as TableRow[];
+
+function enterpriseRow(): TableRow {
+  return { key: "enterprise", value: JSON.stringify({ ...db.enterprise, ...(db.webhook ? { alert_webhook: db.webhook } : {}) }) };
 }
 
-const fakePrisma = {
-  providerConnection: {
-    findMany: async () => [...db.providers.values()],
-    findUnique: async ({ where }: { where: { id: string } }) => db.providers.get(where.id) ?? null,
-    update: async ({
-      where,
-      data,
-    }: {
-      where: { id: string; updatedAt?: Date };
-      data: { discovered: unknown };
-    }) => {
-      const row = db.providers.get(where.id);
-      if (!row || (where.updatedAt && row.updatedAt.getTime() !== where.updatedAt.getTime())) {
-        throw Object.assign(new Error("Record to update not found."), { code: "P2025" });
-      }
-      const next = { ...row, ...data, updatedAt: new Date(row.updatedAt.getTime() + 1_000) };
-      db.providers.set(row.id, next);
-      return next;
+recordedDb.base = {
+  ProviderConnection: memoryHandlers({
+    rows: () => [...db.providers.values()] as unknown as TableRow[],
+    replace: (rows) => {
+      db.providers = new Map(rows.map((row) => [row.id as string, row as unknown as FakeProvider]));
+    },
+    keys: [["id"]],
+    touch: 1_000,
+  }),
+  Deployment: memoryHandlers({
+    rows: () => db.deployments as unknown as TableRow[],
+    replace: (rows) => {
+      db.deployments = rows as unknown as FakeDeployment[];
+    },
+    keys: [["id"]],
+    defaults: () => ({ id: `d${db.deployments.length + 1}` }),
+    relations: { provider: (row) => (db.providers.get(row.providerId as string) as unknown as TableRow) ?? null },
+  }),
+  ModelGroup: memoryHandlers({
+    rows: () => db.groups as unknown as TableRow[],
+    replace: (rows) => {
+      db.groups = rows as unknown as FakeGroup[];
+    },
+    keys: [["alias"]],
+    defaults: () => ({ enabled: true, autoRoutes: null, extraNames: [] }),
+    relations: {
+      deployments: (row) => db.deployments.filter((deployment) => deployment.groupAlias === row.alias) as unknown as TableRow[],
+      priceWindows: () => [],
+    },
+    nested: {
+      deployments: (group, steps) => {
+        for (const step of steps.filter((entry) => entry.method === "create")) {
+          for (const deployment of step.args[0] as Omit<FakeDeployment, "id" | "groupAlias">[]) {
+            db.deployments.push({ id: `d${db.deployments.length + 1}`, groupAlias: group.alias as string, ...deployment });
+          }
+        }
+      },
+    },
+  }),
+  CatalogEntry: memoryHandlers({
+    rows: entryRows,
+    replace: (rows) => {
+      db.entries = new Map(rows.map((row) => [entryKey(row as unknown as FakeEntry), row as unknown as FakeEntry]));
+    },
+    keys: [["providerId", "upstreamId"]],
+    defaults: () => ({ classifiedAt: null, updatedAt: new Date() }),
+  }),
+  GatewayAuditLog: {
+    create: (call) => {
+      db.audit.push(call.data as (typeof db.audit)[number]);
+      return call.data;
     },
   },
-  deployment: {
-    findMany: async ({ where }: { where?: { providerId: string; model: { in: string[] } } } = {}) =>
-      where
-        ? db.deployments.filter((d) => d.providerId === where.providerId && where.model.in.includes(d.model))
-        : db.deployments,
-    create: async ({ data }: { data: Omit<FakeDeployment, "id"> }) => {
-      const row = { id: `d${db.deployments.length + 1}`, ...data };
-      db.deployments.push(row);
-      return row;
-    },
-    update: async ({ where, data }: { where: { id: string }; data: Partial<FakeDeployment> }) => {
-      const row = db.deployments.find((d) => d.id === where.id);
-      if (row) Object.assign(row, data);
-      return row ?? {};
-    },
-    deleteMany: async ({ where }: { where: { groupAlias: string; providerId: string; model: string } }) => {
-      const before = db.deployments.length;
-      db.deployments = db.deployments.filter(
-        (d) => !(d.groupAlias === where.groupAlias && d.providerId === where.providerId && d.model === where.model),
-      );
-      return { count: before - db.deployments.length };
+  Setting: {
+    ...memoryHandlers({
+      rows: () => [...db.settings.entries()].map(([key, value]) => ({ key, value })),
+      replace: (rows) => {
+        db.settings = new Map(rows.map((row) => [row.key as string, row.value as string]));
+      },
+      keys: [["key"]],
+    }),
+    first: (call) => {
+      const rows = [enterpriseRow(), ...[...db.settings.entries()].map(([key, value]) => ({ key, value }))];
+      return rows.find((row) => matchesWhere(row, call.where)) ?? null;
     },
   },
-  modelGroup: {
-    findMany: async () => db.groups,
-    findUnique: async ({ where }: { where: { alias: string } }) => {
-      const group = db.groups.find((row) => row.alias === where.alias);
-      if (!group) return null;
-      return { ...group, deployments: db.deployments.filter((d) => d.groupAlias === group.alias) };
-    },
-    create: async ({
-      data,
-    }: {
-      data: Omit<FakeGroup, "enabled" | "autoRoutes"> & {
-        autoRoutes?: boolean | null;
-        deployments: { create: Omit<FakeDeployment, "id" | "groupAlias"> };
-      };
-    }) => {
-      if (db.groups.some((row) => row.alias === data.alias)) throw duplicate();
-      const { deployments, ...group } = data;
-      db.groups.push({ enabled: true, autoRoutes: null, ...group });
-      db.deployments.push({ id: `d${db.deployments.length + 1}`, groupAlias: data.alias, ...deployments.create });
-      return group;
-    },
-    update: async ({ where, data }: { where: { alias: string }; data: Partial<FakeGroup> }) => {
-      const group = db.groups.find((row) => row.alias === where.alias);
-      if (group) Object.assign(group, data);
-      return group;
-    },
-  },
-  catalogEntry: {
-    findMany: async ({ where }: { where?: { alias?: string } } = {}) =>
-      [...db.entries.values()].filter((row) => !where?.alias || row.alias === where.alias),
-    findUnique: async ({ where }: { where: { providerId_upstreamId: { providerId: string; upstreamId: string } } }) =>
-      db.entries.get(entryKey(where.providerId_upstreamId)) ?? null,
-    createMany: async ({ data }: { data: Omit<FakeEntry, "updatedAt">[] }) => {
-      for (const row of data) {
-        if (!db.entries.has(entryKey(row))) db.entries.set(entryKey(row), { ...row, updatedAt: new Date() });
-      }
-      return { count: data.length };
-    },
-    updateMany: async ({
-      where,
-      data,
-    }: {
-      where: { providerId: string; upstreamId: string; updatedAt: Date };
-      data: Partial<FakeEntry>;
-    }) => {
-      const row = db.entries.get(entryKey(where));
-      if (!row || row.updatedAt.getTime() !== where.updatedAt.getTime()) return { count: 0 };
-      db.entries.set(entryKey(where), { ...row, ...data, updatedAt: new Date(row.updatedAt.getTime() + 1) });
-      return { count: 1 };
-    },
-    update: async ({
-      where,
-      data,
-    }: {
-      where: { providerId_upstreamId: { providerId: string; upstreamId: string } };
-      data: Partial<FakeEntry>;
-    }) => {
-      const key = entryKey(where.providerId_upstreamId);
-      const row = db.entries.get(key)!;
-      db.entries.set(key, { ...row, ...data, updatedAt: new Date(row.updatedAt.getTime() + 1) });
-      return db.entries.get(key);
-    },
-    upsert: async ({
-      where,
-      update,
-      create,
-    }: {
-      where: { providerId_upstreamId: { providerId: string; upstreamId: string } };
-      update: Partial<FakeEntry>;
-      create: Omit<FakeEntry, "updatedAt" | "classifiedAt">;
-    }) => {
-      const key = entryKey(where.providerId_upstreamId);
-      const row = db.entries.get(key);
-      db.entries.set(
-        key,
-        row
-          ? { ...row, ...update, updatedAt: new Date(row.updatedAt.getTime() + 1) }
-          : { classifiedAt: null, ...create, updatedAt: new Date() },
-      );
-      return db.entries.get(key);
-    },
-    deleteMany: async ({ where }: { where: { providerId: string; upstreamId: { in: string[] } } }) => {
-      let count = 0;
-      for (const upstreamId of where.upstreamId.in) {
-        if (db.entries.delete(entryKey({ providerId: where.providerId, upstreamId }))) count += 1;
-      }
-      return { count };
-    },
-  },
-  gatewayAuditLog: {
-    create: async ({ data }: { data: (typeof db.audit)[number] }) => {
-      db.audit.push(data);
-      return data;
-    },
-  },
-  setting: {
-    findUnique: async ({ where }: { where: { key: string } }) => {
-      if (where.key === "enterprise") {
-        return {
-          key: where.key,
-          value: JSON.stringify({ ...db.enterprise, ...(db.webhook ? { alert_webhook: db.webhook } : {}) }),
-        };
-      }
-      const value = db.settings.get(where.key);
-      return value === undefined ? null : { key: where.key, value };
-    },
-    createMany: async ({ data }: { data: { key: string; value: string }[]; skipDuplicates: true }) => {
-      const fresh = data.filter((row) => !db.settings.has(row.key));
-      for (const row of fresh) db.settings.set(row.key, row.value);
-      return { count: fresh.length };
-    },
-    upsert: async ({ where, update }: { where: { key: string }; update: { value: string } }) => {
-      db.settings.set(where.key, update.value);
-      return { key: where.key, value: update.value };
-    },
-    deleteMany: async ({ where }: { where: { key: string; value?: string | { lt: string } } }) => {
-      const value = db.settings.get(where.key);
-      const match =
-        value !== undefined &&
-        (where.value === undefined ||
-          (typeof where.value === "string" ? value === where.value : value < where.value.lt));
-      if (match) db.settings.delete(where.key);
-      return { count: match ? 1 : 0 };
-    },
-  },
-  $transaction: async <T>(fn: (tx: object) => Promise<T>) => fn(fakePrisma),
 };
 
-(globalThis as { prisma?: unknown }).prisma = fakePrisma;
 delete process.env.REDIS_URL;
 
 const realFetch = globalThis.fetch;
@@ -852,13 +753,13 @@ test("provider price changes reach routes that used the list price and spare cus
   const priced = { costInputPer1k: 0.001, costOutputPer1k: 0.001, priceSource: "provider" };
   const row = seedProvider([model("openai/gpt-4o", priced)]);
   db.deployments.push(
-    { id: "d1", groupAlias: "gpt-4o", model: "openai/gpt-4o", providerId: row.id, costInput: 0.001, costOutput: 0.001 },
-    { id: "d2", groupAlias: "gpt-4o-deal", model: "openai/gpt-4o", providerId: row.id, costInput: 0.0005, costOutput: 0.0005 },
+    { id: "d1", groupAlias: "gpt-4o", model: "openai/gpt-4o", providerId: row.id, costInput: "0.001", costOutput: "0.001" },
+    { id: "d2", groupAlias: "gpt-4o-deal", model: "openai/gpt-4o", providerId: row.id, costInput: "0.0005", costOutput: "0.0005" },
   );
   respondWith(() => modelsResponse(["openai/gpt-4o"], { "openai/gpt-4o": "0.000002" }));
   await refreshProviderModels(row, "worker");
   assert.deepEqual(
-    db.deployments.map((d) => [d.id, d.costInput, d.costOutput]),
+    db.deployments.map((d) => [d.id, Number(d.costInput), Number(d.costOutput)]),
     [
       ["d1", 0.002, 0.002],
       ["d2", 0.0005, 0.0005],
@@ -947,7 +848,7 @@ test("only plain catalog groups disappear with their last provider", async () =>
     autoRoutes: null,
     mergeSystemMessages: false,
     sessionAffinity: false,
-    _count: { priceWindows: 0 },
+    priceWindows: 0,
   };
   assert.deepEqual(
     catalogOwnedGroups(
@@ -960,7 +861,7 @@ test("only plain catalog groups disappear with their last provider", async () =>
         { alias: "sticky-replicas", ...plain, sessionAffinity: true },
         { alias: "paused", ...plain, enabled: false },
         { alias: "with-fallback", ...plain, fallbackGroups: ["gpt-4o"] },
-        { alias: "windowed", ...plain, _count: { priceWindows: 1 } },
+        { alias: "windowed", ...plain, priceWindows: 1 },
       ],
       new Set(["fallback-target"]),
     ),

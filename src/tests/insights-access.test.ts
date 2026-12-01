@@ -1,4 +1,4 @@
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { runAsPrincipal } from "@/lib/auth/delegation";
@@ -40,11 +40,11 @@ function keyRow(overrides: Record<string, unknown> = {}) {
     projectId: "p1",
     memberId: null,
     models: [],
-    maxBudget: 0,
-    spend: 0,
+    maxBudget: "0",
+    spend: "0",
     rpmLimit: 0,
     tpmLimit: 0,
-    maxRequestCost: 0,
+    maxRequestCost: "0",
     budgetDuration: "",
     expiresAt: null,
     allowedIps: [],
@@ -59,10 +59,10 @@ function keyRow(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function whereOf(model: string, method = "findMany"): unknown {
-  const call = recordedPrisma.called(model, method)[0];
+function whereOf(model: string, method = "all"): unknown {
+  const call = recordedDb.called(model, method)[0];
   assert.ok(call, `${model}.${method}`);
-  return (call.args as { where?: unknown }).where;
+  return JSON.parse(JSON.stringify(call.where));
 }
 
 test("model templates are global and refuse the company scope before reading data", async () => {
@@ -75,11 +75,11 @@ test("model templates are global and refuse the company scope before reading dat
     ["deleteTemplate", () => deleteTemplate("tpl-1")],
   ];
   for (const [name, call] of guarded) {
-    recordedPrisma.reset();
+    recordedDb.reset();
     await assert.rejects(runAsPrincipal(ownerCompanyView, call), /PLATFORM_ONLY/, name);
-    assert.deepEqual(recordedPrisma.calls, [], name);
+    assert.deepEqual(recordedDb.calls, [], name);
   }
-  recordedPrisma.reset();
+  recordedDb.reset();
   await assert.rejects(runAsPrincipal(principal(["models:read"]), () => createTemplate(draft)), /FORBIDDEN/);
   assert.equal((await runAsPrincipal(principal(["models:read"]), () => loadTemplates())).canManage, false);
 });
@@ -88,29 +88,36 @@ test("unbinding a project key needs tenancy:manage like binding it does", async 
   const { updateKey } = await import("@/lib/keys/manage");
   const keyManager: Permission[] = ["keys:read", "keys:read-all", "keys:manage"];
   const project = { id: "p1", orgId: "o1", teamId: "t1" };
-  const handlers = () => ({
-    virtualKey: {
-      findUnique: () => keyRow(),
-      update: (args: never) => keyRow({ ...(args as { data: Record<string, unknown> }).data, templates: [] }),
-    },
-    project: { findUnique: () => project },
-  });
+  const handlers = () => {
+    let current = keyRow();
+    return {
+      VirtualKey: {
+        first: () => current,
+        update: (call: { data: unknown }) => {
+          current = keyRow({ ...(call.data as Record<string, unknown>), templates: [] });
+          return current;
+        },
+        firstOrThrow: () => current,
+      },
+      Project: { first: () => project },
+    };
+  };
 
-  recordedPrisma.reset(handlers());
+  recordedDb.reset(handlers());
   await assert.rejects(
     runAsPrincipal(principal(keyManager), () => updateKey({ id: "k1", alias: "bot", blocked: false })),
     /FORBIDDEN/,
   );
-  assert.equal(recordedPrisma.called("virtualKey", "update").length, 0);
+  assert.equal(recordedDb.called("VirtualKey", "update").length, 0);
 
-  recordedPrisma.reset(handlers());
+  recordedDb.reset(handlers());
   const kept = await runAsPrincipal(principal(keyManager), () =>
     updateKey({ id: "k1", alias: "renamed", projectId: "p1", blocked: false }),
   );
   assert.equal(kept.key.project_id, "p1");
   assert.equal(kept.key.user_id, "u-other");
 
-  recordedPrisma.reset(handlers());
+  recordedDb.reset(handlers());
   const moved = await runAsPrincipal(principal([...keyManager, "tenancy:manage"]), () =>
     updateKey({ id: "k1", alias: "bot", blocked: false }),
   );
@@ -121,39 +128,43 @@ test("unbinding a project key needs tenancy:manage like binding it does", async 
 test("the keys page names only the tenants and owners of visible keys without tenancy access", async () => {
   const { loadKeysPage } = await import("@/lib/keys/manage");
   const visible = keyRow({ userId: "u-self", memberId: null });
-  recordedPrisma.reset({ virtualKey: { findMany: () => [visible] } });
+  recordedDb.reset({ VirtualKey: { all: () => [visible] } });
   const reader = await runAsPrincipal(principal(["keys:read"]), () => loadKeysPage());
-  assert.deepEqual(whereOf("virtualKey"), { userId: "u-self" });
-  assert.deepEqual(whereOf("organization"), { id: { in: ["o1"] } });
-  assert.deepEqual(whereOf("team"), { id: { in: ["t1"] } });
-  assert.deepEqual(whereOf("project"), { id: { in: ["p1"] } });
-  assert.deepEqual(whereOf("member"), { id: { in: [] } });
-  assert.deepEqual(whereOf("user"), { id: { in: ["u-self"] } });
-  assert.equal(recordedPrisma.called("usageDaily").length, 0);
+  const ids = (values: string[]) => ({ field: "id", op: "in", args: [values] });
+  const everything = { fn: "and", args: [] };
+  assert.deepEqual(whereOf("VirtualKey"), [{ userId: "u-self" }]);
+  assert.deepEqual(whereOf("Organization"), [ids(["o1"])]);
+  assert.deepEqual(whereOf("Team"), [{}, ids(["t1"])]);
+  assert.deepEqual(whereOf("Project"), [{}, ids(["p1"])]);
+  assert.equal(recordedDb.called("Member").length, 0);
+  assert.deepEqual(whereOf("User"), [{}, ids(["u-self"])]);
+  assert.equal(recordedDb.called("UsageDaily").length, 0);
   assert.equal(reader.overview, null);
   assert.equal(reader.canTemplates, false);
   assert.deepEqual(reader.setupLinks, { provider: false, model: false });
 
-  recordedPrisma.reset({ virtualKey: { findMany: () => [visible] } });
+  recordedDb.reset({ VirtualKey: { all: () => [visible] } });
   const viewer = await runAsPrincipal(
     principal(["keys:read", "tenancy:read", "spend:read", "providers:read", "models:read"]),
     () => loadKeysPage(),
   );
-  assert.deepEqual(whereOf("organization"), {});
-  assert.deepEqual(whereOf("member"), {});
-  assert.deepEqual(whereOf("user"), { id: { in: ["u-self"] } });
-  const { day, ...spendScope } = whereOf("usageDaily", "aggregate") as Record<string, unknown>;
-  assert.ok(day);
-  assert.deepEqual(spendScope, { userId: "u-self" });
+  assert.deepEqual(whereOf("Organization"), [everything]);
+  assert.deepEqual(whereOf("Member"), [{}, everything]);
+  assert.deepEqual(whereOf("User"), [{}, ids(["u-self"])]);
+  const [spend] = whereOf("UsageDaily", "aggregate") as { fn: string; args: { field: string; op: string }[] }[];
+  assert.equal(spend.fn, "and");
+  assert.deepEqual(spend.args.map((condition) => [condition.field, condition.op]), [["day", "gte"], ["userId", "eq"]]);
+  assert.deepEqual(spend.args[1], { field: "userId", op: "eq", args: ["u-self"] });
   assert.deepEqual(viewer.overview, { spend7d: 0, requests7d: 0, errors7d: 0 });
   assert.equal(viewer.canTemplates, true);
   assert.deepEqual(viewer.setupLinks, { provider: true, model: true });
 
-  recordedPrisma.reset({ virtualKey: { findMany: () => [] } });
+  recordedDb.reset({ VirtualKey: { all: () => [] } });
   const company = await runAsPrincipal(principal(["keys:read"], { orgId: COMPANY_ID }), () => loadKeysPage());
-  assert.deepEqual(whereOf("organization"), { id: COMPANY_ID });
-  assert.deepEqual(whereOf("project"), { orgId: COMPANY_ID, id: { in: [] } });
-  assert.deepEqual(whereOf("user"), { orgId: COMPANY_ID, id: { in: ["u-self"] } });
+  assert.deepEqual(whereOf("VirtualKey"), [{ orgId: COMPANY_ID, userId: "u-self" }]);
+  assert.deepEqual(whereOf("Organization"), [{ field: "id", op: "eq", args: [COMPANY_ID] }]);
+  assert.equal(recordedDb.called("Project").length, 0);
+  assert.deepEqual(whereOf("User"), [{ orgId: COMPANY_ID }, ids(["u-self"])]);
   assert.equal(company.companyId, COMPANY_ID);
 });
 
@@ -186,7 +197,7 @@ test("playground setup links point only at pages the caller can open", async () 
     provider: false,
     model: false,
   });
-  recordedPrisma.reset();
+  recordedDb.reset();
   const company = await runAsPrincipal(principal(["playground:use"], { orgId: COMPANY_ID }), () => loadAliases());
   assert.deepEqual(company, { models: [], providers: 0, setupLinks: { provider: false, model: false } });
 });
@@ -195,15 +206,24 @@ test("the audit trail leaves out provider and subscription entries without provi
   const { loadLogs } = await import("@/lib/gateway/request-logs/explorer");
   const auditor: Permission[] = ["spend:read", "spend:read-all"];
 
-  recordedPrisma.reset();
+  recordedDb.reset();
   const limited = await runAsPrincipal(principal(auditor), () => loadLogs());
   assert.equal(limited.canAudit, true);
-  assert.deepEqual(whereOf("gatewayAuditLog"), {
-    objectType: { notIn: ["provider", "account_routing", "provider_sub_add", "connect_share", "connect_link"] },
-  });
-  assert.deepEqual(whereOf("gatewayAuditLog", "count"), whereOf("gatewayAuditLog"));
+  assert.deepEqual(whereOf("GatewayAuditLog"), [
+    {
+      fn: "and",
+      args: [
+        {
+          field: "objectType",
+          op: "notIn",
+          args: [["provider", "account_routing", "provider_sub_add", "connect_share", "connect_link"]],
+        },
+      ],
+    },
+  ]);
+  assert.deepEqual(whereOf("GatewayAuditLog", "aggregate"), whereOf("GatewayAuditLog"));
 
-  recordedPrisma.reset();
+  recordedDb.reset();
   await runAsPrincipal(principal([...auditor, "providers:read"]), () => loadLogs());
-  assert.deepEqual(whereOf("gatewayAuditLog"), {});
+  assert.deepEqual(whereOf("GatewayAuditLog"), [{ fn: "and", args: [] }]);
 });
