@@ -205,10 +205,13 @@ function hostProvider() {
 function install(): void {
   recordedDb.handlers = {
     VirtualKey: {
-      first: (call) =>
-        shorthand(call).id === SHARE_KEY
-          ? virtualKeyRow({ id: SHARE_KEY, prefix: "lhc-test", keyAlias: "LLM Hub Connect: Robin", userId: shareKeyOwner, accountIds: [] })
-          : null,
+      first: (call) => {
+        const where = shorthand(call);
+        if (where.id === SHARE_KEY) {
+          return virtualKeyRow({ id: SHARE_KEY, prefix: "lhc-test", keyAlias: "LLM Hub Connect: Robin", userId: shareKeyOwner, accountIds: [] });
+        }
+        return "id" in where ? null : gateway.key;
+      },
     },
     ConnectShare: {
       first: (call) => {

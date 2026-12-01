@@ -410,8 +410,8 @@ test("LLMHUB_REDACTOR_URL keeps an internal provider and alias in place and disa
   const provider = recordedDb.called("ProviderConnection", "upsert")[0]?.data as { create: JsonMap; update: JsonMap };
   assert.equal(provider.create.id, REDACTOR_PROVIDER_ID);
   assert.deepEqual([provider.create.internal, provider.create.baseUrl, provider.update.enabled], [true, "http://redactor:8080", true]);
-  const group = recordedDb.called("ModelGroup", "upsert")[0]?.data as { create: JsonMap; update: JsonMap };
-  assert.deepEqual([group.create.alias, group.update], [REDACTOR_ALIAS, {}]);
+  const group = recordedDb.called("ModelGroup", "createAndCount")[0];
+  assert.deepEqual([(group?.data as JsonMap[] | undefined)?.[0]?.alias, group?.args[1]], [REDACTOR_ALIAS, { onConflict: "skip" }]);
   const route = recordedDb.called("Deployment", "upsert")[0]?.data as { create: JsonMap };
   assert.deepEqual([route.create.providerId, route.create.groupAlias, route.create.kind], [REDACTOR_PROVIDER_ID, REDACTOR_ALIAS, "openai_compat"]);
   assert.equal(await featureModel("pii", "redaction"), REDACTOR_ALIAS);

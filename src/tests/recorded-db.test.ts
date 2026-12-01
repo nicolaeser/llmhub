@@ -42,7 +42,51 @@ test("records writes, aggregates, transactions, and atomic helpers", async () =>
   assert.equal(recordedDb.transactions.length, 1);
   assert.deepEqual(recordedDb.called("Setting", "create")[0].data, { key: "k", value: "v" });
   assert.deepEqual(recordedDb.called("Organization", "increment")[0].args, [{ id: "o1" }, { spend: "0.5" }]);
-  await rollups.addUsageDaily(db, { day: "2026-12-01", keyId: "", teamId: "", orgId: "", projectId: "", memberId: "", userId: "", model: "m" }, {} as never);
+  const slice = { day: "2026-12-01", keyId: "", teamId: "", orgId: "", projectId: "", memberId: "", userId: "", model: "m" };
+  await rollups.addUsageDaily(db, slice, {} as never);
   assert.equal(recordedDb.called("UsageDaily", "add").length, 1);
+  recordedDb.reset({
+    UsageDaily: {
+      add: () => {
+        throw new Error("rollup unavailable");
+      },
+    },
+  });
+  await assert.rejects(rollups.addUsageDaily(db, slice, {} as never), /rollup unavailable/);
   await assert.rejects(db.orm.public.Setting.where({ key: "missing" }).firstOrThrow(), { code: "RUNTIME.NO_ROWS" });
+});
+
+test("applies query fragments through with, on collections and inside include refinements", async () => {
+  const summary = db.orm.public.McpAssignment.fragment((assignments) =>
+    assignments
+      .select("orgId", "access")
+      .include("org", (org) => org.select("alias"))
+      .orderBy((assignment) => assignment.createdAt.asc()),
+  );
+  await db.orm.public.McpAssignment.where({ serverId: "s1" }).with(summary).all();
+  await db.orm.public.McpServer.include("assignments", (assignments) => assignments.where({ keyId: "k1" }).with(summary))
+    .where({ id: "s1" })
+    .first();
+  const [direct] = recordedDb.called("McpAssignment", "all");
+  assert.deepEqual(
+    direct.steps.map((step) => step.method),
+    ["where", "select", "include", "orderBy"],
+  );
+  assert.deepEqual(direct.where, [{ serverId: "s1" }]);
+  const [server] = recordedDb.called("McpServer", "first");
+  const nested = server.steps[0].args[1] as { steps: { method: string; args: unknown[] }[] };
+  assert.equal(server.steps[0].args[0], "assignments");
+  assert.deepEqual(
+    nested.steps.map((step) => step.method),
+    ["where", "select", "include", "orderBy"],
+  );
+  assert.deepEqual(nested.steps[0].args, [{ keyId: "k1" }]);
+});
+
+test("records orders through a to-one relation", async () => {
+  await db.orm.public.McpInstallation.where({ serverId: "s1" })
+    .orderBy((installation) => installation.org.alias.asc())
+    .all();
+  const [call] = recordedDb.called("McpInstallation", "all");
+  assert.deepEqual(JSON.parse(JSON.stringify(call.steps[1].args[0])), { field: "org.alias", op: "asc", args: [] });
 });

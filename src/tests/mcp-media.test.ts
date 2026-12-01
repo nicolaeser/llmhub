@@ -502,8 +502,12 @@ test("transcribe_audio logs plain-text upstream responses", async () => {
   );
   assert.equal(outcome.isError, false, outcome.text);
   assert.deepEqual(JSON.parse(outcome.text), { text: "plain transcript" });
-  const [log] = await bookedLogs(1);
-  assert.equal(((log?.contents as JsonMap)?.create as JsonMap)?.response, "plain transcript");
+  await bookedLogs(1);
+  for (let wait = 0; wait < 400 && !recordedDb.called("RequestLogContent", "create").length; wait++) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  const [content] = recordedDb.called("RequestLogContent", "create");
+  assert.equal((content?.data as JsonMap | undefined)?.response, "plain transcript");
 });
 
 test("get_video stores filename extension derived from content-type", async () => {

@@ -26,8 +26,6 @@ import { snapshotNames, trustedKind, vendorOf } from "@/lib/gateway/catalog/mode
 import type { JsonMap } from "@/types/gateway";
 import type { ResolvedDeployment } from "@/types/routing";
 
-(globalThis as { prisma?: unknown }).prisma = {};
-
 const { privateKey, publicKey } = generateKeyPairSync("rsa", {
   modulusLength: 2048,
   privateKeyEncoding: { type: "pkcs8", format: "pem" },

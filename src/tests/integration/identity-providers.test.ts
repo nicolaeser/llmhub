@@ -25,16 +25,40 @@ import type { OidcIdentity } from "@/types/auth";
 import type { ScimScope } from "@/types/identity-providers";
 import { closeDatabase, createUser, ownerSession, uniqueName } from "./support/database";
 
-after(closeDatabase);
+const created = { users: [] as string[], orgs: [] as string[], roles: [] as string[] };
+
+after(async () => {
+  await clearProviders();
+  await db.orm.public.User.where((row, { fns }) => fns.or(row.id.in(created.users), row.orgId.in(created.orgs))).deleteAndCount();
+  await db.orm.public.Organization.where((row) => row.id.in(created.orgs)).deleteAndCount();
+  await db.orm.public.Role.where((row) => row.id.in(created.roles)).deleteAndCount();
+  await closeDatabase();
+});
 
 const PAGE = { startIndex: 1, count: 200 };
 
 async function organization() {
-  return db.orm.public.Organization.create({ alias: uniqueName("org") });
+  const org = await db.orm.public.Organization.create({ alias: uniqueName("org") });
+  created.orgs.push(org.id);
+  return org;
 }
 
 async function role() {
-  return db.orm.public.Role.create({ name: uniqueName("role"), permissions: [] });
+  const row = await db.orm.public.Role.create({ name: uniqueName("role"), permissions: [] });
+  created.roles.push(row.id);
+  return row;
+}
+
+async function trackedUser(input: Parameters<typeof createUser>[0] = {}) {
+  const user = await createUser(input);
+  created.users.push(user.id);
+  return user;
+}
+
+async function trackedOwnerSession() {
+  const owner = await ownerSession();
+  created.users.push(owner.user.id);
+  return owner;
 }
 
 async function provider(overrides: Record<string, unknown> = {}) {
@@ -128,7 +152,7 @@ test("boot adopts the stored OIDC configuration once as a platform provider and 
     },
   });
   const scimHash = digest("scim_adopted-token");
-  const person = await createUser();
+  const person = await trackedUser();
   const linked = await db.orm.public.UserIdentity.create({ userId: person.id, issuer, subject: uniqueName("sub") });
   const other = await db.orm.public.UserIdentity.create({
     userId: person.id,
@@ -205,9 +229,9 @@ test("a company provider refuses accounts of other companies and platform users 
   const [orgA, orgB, defaultRole] = await Promise.all([organization(), organization(), role()]);
   const companyRow = await provider({ orgId: orgA.id, defaultRoleId: defaultRole.id });
   const company = await settingsOf(companyRow.id);
-  const outsider = await createUser({ orgId: orgB.id });
-  const platformUser = await createUser();
-  const insider = await createUser({ orgId: orgA.id });
+  const outsider = await trackedUser({ orgId: orgB.id });
+  const platformUser = await trackedUser();
+  const insider = await trackedUser({ orgId: orgA.id });
   await db.orm.public.User.where({ id: insider.id }).update({ roleId: defaultRole.id });
 
   for (const target of [outsider, platformUser]) {
@@ -235,7 +259,7 @@ test("a company provider refuses accounts of other companies and platform users 
 test("new accounts through a company provider join its company", async () => {
   const [org, defaultRole] = await Promise.all([organization(), role()]);
   const company = await settingsOf((await provider({ orgId: org.id, defaultRoleId: defaultRole.id })).id);
-  await createUser({ isOwner: true });
+  await trackedUser({ isOwner: true });
   const email = `${uniqueName("new")}@example.test`;
   const created = await signInWithSso(identity(company.issuer, { email }), company, null);
   const user = await db.orm.public.User.where({ id: created.id }).firstOrThrow();
@@ -245,11 +269,11 @@ test("new accounts through a company provider join its company", async () => {
 test("SSO only on a company provider restricts local sign-in for that company alone", async () => {
   const [orgA, orgB] = await Promise.all([organization(), organization()]);
   const companyRow = await provider({ orgId: orgA.id, ssoOnly: true });
-  const member = await createUser({ orgId: orgA.id });
-  const emergency = await createUser({ orgId: orgA.id });
+  const member = await trackedUser({ orgId: orgA.id });
+  const emergency = await trackedUser({ orgId: orgA.id });
   await db.orm.public.User.where({ id: emergency.id }).update({ emergencyAccess: true });
-  const elsewhere = await createUser({ orgId: orgB.id });
-  const platform = await createUser();
+  const elsewhere = await trackedUser({ orgId: orgB.id });
+  const platform = await trackedUser();
   const account = (user: { id: string; isOwner: boolean; orgId: string | null }, emergencyAccess = false) => ({
     id: user.id,
     isOwner: user.isOwner,
@@ -288,8 +312,8 @@ test("a company provider's SCIM token sees, changes, and deletes only people and
   const providerA = await provider({ orgId: orgA.id, scimTokenHash: digest(tokenA) });
   const providerB = await provider({ orgId: orgB.id, scimTokenHash: digest(tokenB) });
   await provider({ orgId: null, clientSecret: null, scimTokenHash: digest(tokenPlatform) });
-  const inA = await createUser({ orgId: orgA.id });
-  const inB = await createUser({ orgId: orgB.id });
+  const inA = await trackedUser({ orgId: orgA.id });
+  const inB = await trackedUser({ orgId: orgB.id });
   const groupA = await db.orm.public.ScimGroup.create({ displayName: uniqueName("group-a"), providerId: providerA.id });
   const groupB = await db.orm.public.ScimGroup.create({ displayName: uniqueName("group-b"), providerId: providerB.id });
   await db.orm.public.ScimGroupMember.createAll([
@@ -333,7 +357,7 @@ test("a company provider's SCIM token sees, changes, and deletes only people and
 });
 
 test("an email domain belongs to one provider, and Continue with SSO finds only enabled ones", async () => {
-  const owner = await ownerSession();
+  const owner = await trackedOwnerSession();
   const domain = `${uniqueName("claimed")}.example.test`;
   const claimed = await provider({ orgId: null, clientSecret: null, domains: [domain] });
   const input = {
@@ -385,10 +409,10 @@ test("an email domain belongs to one provider, and Continue with SSO finds only 
 });
 
 test("deleting a provider ends the sessions it started, deletes its SCIM groups, and keeps the accounts", async () => {
-  const owner = await ownerSession();
+  const owner = await trackedOwnerSession();
   const target = await provider({ orgId: null, clientSecret: null });
   const keep = await provider({ orgId: null, clientSecret: null });
-  const person = await createUser();
+  const person = await trackedUser();
   const started = await session(person.id, target.id);
   const elsewhere = await session(person.id, keep.id);
   const link = await db.orm.public.UserIdentity.create({ userId: person.id, issuer: target.issuer, subject: uniqueName("sub"), providerId: target.id });

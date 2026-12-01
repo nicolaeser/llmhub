@@ -5,26 +5,26 @@ import test, { after, before, beforeEach } from "node:test";
 import { alertMail } from "@/lib/alerts/format";
 import { alertEmailsSchema } from "@/schemas/settings";
 import type { AuthenticatedSession, Permission } from "@/types/auth";
+import { recordedDb } from "./support/recorded-db";
+import { memoryHandlers } from "./support/memory-db";
 
 const db = {
   settings: new Map<string, string>(),
   audit: [] as { action: string; afterJson: string }[],
 };
 
-(globalThis as { prisma?: unknown }).prisma = {
-  setting: {
-    findUnique: async ({ where }: { where: { key: string } }) => {
-      const value = db.settings.get(where.key);
-      return value === undefined ? null : { key: where.key, value };
+recordedDb.base = {
+  Setting: memoryHandlers({
+    rows: () => [...db.settings.entries()].map(([key, value]) => ({ key, value })),
+    replace: (rows) => {
+      db.settings = new Map(rows.map((row) => [row.key as string, row.value as string]));
     },
-    upsert: async ({ where, update }: { where: { key: string }; update: { value: string } }) => {
-      db.settings.set(where.key, update.value);
-    },
-  },
-  gatewayAuditLog: {
-    create: async ({ data }: { data: (typeof db.audit)[number] }) => {
-      db.audit.push(data);
-      return data;
+    keys: [["key"]],
+  }),
+  GatewayAuditLog: {
+    create: (call) => {
+      db.audit.push(call.data as (typeof db.audit)[number]);
+      return call.data;
     },
   },
 };
