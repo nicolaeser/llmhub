@@ -1,12 +1,13 @@
 "use server";
 
 import { runAction } from "@/lib/http/action-result";
-import { oidcIsReady, ssoOnlyActive } from "@/lib/auth/oidc";
+import { readyProviders } from "@/lib/auth/identity-providers";
 import { providerName } from "@/lib/auth/oidc-presets";
 import { passkeysAvailable } from "@/lib/auth/passkeys";
 import { passwordResetEnabled } from "@/lib/auth/self-service";
 import { ssoAccessHelp } from "@/lib/auth/sso-access";
-import { getEnterprise, normalizeOidc } from "@/lib/settings/enterprise";
+import { discoverSsoProvider } from "@/lib/auth/sso-discovery";
+import { getEnterprise } from "@/lib/settings/enterprise";
 import type { LoginContext } from "@/types/security";
 import {
   cancelSignIn,
@@ -29,12 +30,16 @@ export async function passwordSignInAction(input: unknown) {
 export async function loginContextAction() {
   return runAction(async (): Promise<LoginContext> => {
     const enterprise = await getEnterprise().catch(() => null);
-    const ssoOnly = enterprise ? ssoOnlyActive(enterprise.oidc) : false;
-    const ssoEnabled = enterprise ? oidcIsReady(enterprise.oidc) : false;
+    const providers = await readyProviders().catch(() => []);
+    const ssoOnly = providers.some((provider) => provider.orgId === null && provider.sso_only);
     return {
       step: await loginState(),
-      ssoEnabled,
-      ssoProvider: enterprise && ssoEnabled ? providerName(normalizeOidc(enterprise.oidc)) : "",
+      ssoEnabled: providers.length > 0,
+      ssoProvider: providers.length === 1 ? providerName(providers[0]!) : "",
+      ssoProviders: providers
+        .filter((provider) => provider.showOnLogin)
+        .map((provider) => ({ slug: provider.slug, name: providerName(provider) })),
+      ssoDiscovery: providers.some((provider) => provider.allowed_domains.length > 0),
       ssoOnly,
       passkeysEnabled: passkeysAvailable(),
       registrationEnabled: enterprise?.registration_enabled === true && !ssoOnly,
@@ -43,8 +48,12 @@ export async function loginContextAction() {
   });
 }
 
-export async function ssoAccessHelpAction() {
-  return runAction(() => ssoAccessHelp());
+export async function ssoAccessHelpAction(provider: unknown) {
+  return runAction(() => ssoAccessHelp(typeof provider === "string" ? provider.slice(0, 40) : ""));
+}
+
+export async function ssoDiscoveryAction(input: unknown) {
+  return runAction(() => discoverSsoProvider(input));
 }
 
 export async function cancelSignInAction() {

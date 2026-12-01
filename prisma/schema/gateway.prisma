@@ -39,6 +39,9 @@ model Organization {
   hubAgents            HubAgent[]
   toolExecutions       ToolExecution[]
   integrationApprovals ApprovalRequest[]
+
+  identityProviders       IdentityProvider[] @relation("IdentityProviderOrg")
+  defaultIdentityProviders IdentityProvider[] @relation("IdentityProviderDefaultOrg")
 }
 
 model Team {

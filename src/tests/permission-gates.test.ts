@@ -229,7 +229,9 @@ test("the viewer template is refused every console change it does not hold a per
   const files = await serverActions();
   const viewer = roleTemplates.viewer;
   const changes = [
-    ["(app)/settings/_action.ts", "saveSignInSettingsAction"],
+    ["(app)/settings/_action.ts", "createIdentityProviderAction"],
+    ["(app)/settings/_action.ts", "updateIdentityProviderAction"],
+    ["(app)/settings/_action.ts", "deleteIdentityProviderAction"],
     ["(app)/settings/_action.ts", "setAppRolesModeAction"],
     ["(app)/settings/_action.ts", "saveGeneralSettingsAction"],
     ["(app)/users/_action.ts", "createUserAction"],

@@ -1,5 +1,5 @@
 import "./integration/support/oidc-env";
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb, type DbCall } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import { generateKeyPairSync, sign } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
@@ -7,14 +7,79 @@ import test from "node:test";
 import { NextRequest } from "next/server";
 import { SESSION_COOKIE } from "@/lib/auth/cookie";
 import { digest } from "@/lib/crypto";
-import { issuerCheckSchema, oidcSettingsSchema } from "@/schemas/settings";
+import { identityProviderSchema, issuerCheckSchema, oidcSettingsSchema } from "@/schemas/settings";
 import type { AuthenticatedSession } from "@/types/auth";
 
 const SCIM_TOKEN = "scim_integration-token";
+const ADOPTED = "identity_providers_adopted";
 const OWNER = { id: "owner-1", email: "owner@example.test", username: "owner", blocked: false, isOwner: true, orgId: null, role: null };
 const PERSON = { ...OWNER, id: "person-1", email: "person@example.test", username: "person", isOwner: false };
 
-const scimToken = { setting: { findUnique: () => ({ key: "scim_token_hash", value: digest(SCIM_TOKEN) }) } };
+function providerRow(issuer: string, overrides: Record<string, unknown> = {}) {
+  return {
+    id: "idp-1",
+    slug: "hub",
+    name: "",
+    preset: "entra",
+    issuer,
+    clientId: "hub-client",
+    clientSecret: null,
+    scopes: "openid email profile",
+    groupsClaim: "",
+    appRoles: false,
+    roleMappings: [],
+    defaultRoleId: null,
+    defaultOrgId: null,
+    domains: [],
+    showOnLogin: true,
+    enabled: true,
+    ssoOnly: false,
+    orgId: null,
+    scimTokenHash: null,
+    scimTokenAt: null,
+    createdAt: new Date(0),
+    updatedAt: new Date(0),
+    ...overrides,
+  };
+}
+
+function whereOf(call: DbCall): Record<string, unknown> {
+  return Object.assign({}, ...call.where.filter((part) => part && typeof part === "object" && !("op" in part) && !("fn" in part)));
+}
+
+function matches(row: Record<string, unknown>, where: Record<string, unknown>): boolean {
+  return Object.entries(where).every(([key, value]) => row[key] === value);
+}
+
+function providers(...rows: ReturnType<typeof providerRow>[]) {
+  return {
+    IdentityProvider: {
+      all: () => rows,
+      first: (call: DbCall) => rows.find((row) => matches(row, whereOf(call))) ?? null,
+    },
+  };
+}
+
+function settings(rows: Record<string, string>) {
+  return {
+    Setting: {
+      first: (call: DbCall) => {
+        const key = String(whereOf(call).key ?? "");
+        return key in rows ? { key, value: rows[key] } : null;
+      },
+    },
+  };
+}
+
+const SCIM_PROVIDER = providerRow("https://id.example.test", { scimTokenHash: digest(SCIM_TOKEN) });
+const COMPANY_PROVIDER = providerRow("https://company.example.test", {
+  id: "idp-company",
+  slug: "acme",
+  orgId: "org-acme",
+  clientSecret: "company-secret",
+  scimTokenHash: digest("scim_company-token"),
+});
+const scimToken = { ...providers(SCIM_PROVIDER, COMPANY_PROVIDER), ...settings({ [ADOPTED]: SCIM_PROVIDER.id }) };
 let tokenUnderTest: string | null = null;
 
 function scimRequest(method: string, path: string, token: string | null, body?: unknown) {
@@ -26,6 +91,10 @@ function scimRequest(method: string, path: string, token: string | null, body?: 
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
+}
+
+function stepArgs(call: DbCall, method: string): unknown[] {
+  return call.steps.find((step) => step.method === method)?.args ?? [];
 }
 
 async function scimHandlers() {
@@ -64,14 +133,14 @@ test("every SCIM handler rejects missing, wrong, and gateway tokens before touch
   for (const token of [null, "scim_wrong", "sk-hub-gateway-key"]) {
     tokenUnderTest = token;
     for (const [name, call] of calls) {
-      recordedPrisma.reset(scimToken);
+      recordedDb.reset(scimToken);
       const res = await call();
       assert.equal(res.status, 401, `${name} ${token}`);
       assert.equal(res.headers.get("content-type"), "application/scim+json");
       const body = await res.json();
       assert.deepEqual(body.schemas, ["urn:ietf:params:scim:api:messages:2.0:Error"]);
-      assert.deepEqual(recordedPrisma.called("user"), [], name);
-      assert.deepEqual(recordedPrisma.called("virtualKey"), [], name);
+      assert.deepEqual(recordedDb.called("User"), [], name);
+      assert.deepEqual(recordedDb.called("VirtualKey"), [], name);
     }
   }
 });
@@ -104,11 +173,11 @@ test("SCIM group and discovery routes reject requests without the SCIM token", a
       () => schemas.GET(request("GET", token)),
     ];
     for (const call of calls) {
-      recordedPrisma.reset(scimToken);
+      recordedDb.reset(scimToken);
       const res = await call();
       assert.equal(res.status, 401);
-      assert.deepEqual(recordedPrisma.called("scimGroup"), []);
-      assert.deepEqual(recordedPrisma.called("user"), []);
+      assert.deepEqual(recordedDb.called("ScimGroup"), []);
+      assert.deepEqual(recordedDb.called("User"), []);
     }
   }
 });
@@ -116,7 +185,7 @@ test("SCIM group and discovery routes reject requests without the SCIM token", a
 test("SCIM discovery describes users, groups, PATCH, and filters", async () => {
   const { GET } = await import("@/app/scim/v2/ServiceProviderConfig/route");
   const { GET: types } = await import("@/app/scim/v2/ResourceTypes/route");
-  recordedPrisma.reset(scimToken);
+  recordedDb.reset(scimToken);
   const config = await (await GET(scimRequest("GET", "", SCIM_TOKEN))).json();
   assert.equal(config.patch.supported, true);
   assert.equal(config.filter.supported, true);
@@ -131,25 +200,26 @@ test("SCIM discovery describes users, groups, PATCH, and filters", async () => {
 
 test("SCIM user lists page in the database and reject unsupported filters", async () => {
   const { collection } = await scimHandlers();
-  recordedPrisma.reset({ ...scimToken, user: { findMany: () => [PERSON], count: () => 7 } });
+  recordedDb.reset({ ...scimToken, User: { all: () => [PERSON], aggregate: () => ({ total: 7 }) } });
   const res = await collection.GET(scimRequest("GET", "?startIndex=3&count=2&filter=externalId%20eq%20%22ext-1%22", SCIM_TOKEN));
   const body = await res.json();
   assert.equal(body.totalResults, 7);
   assert.equal(body.startIndex, 3);
-  const args = recordedPrisma.called("user", "findMany")[0].args as { where: unknown; skip: number; take: number };
-  assert.deepEqual(args.where, { externalId: "ext-1" });
-  assert.equal(args.skip, 2);
-  assert.equal(args.take, 2);
-  recordedPrisma.reset(scimToken);
+  const list = recordedDb.called("User", "all")[0];
+  assert.deepEqual(list.where, [{ externalId: "ext-1" }]);
+  assert.deepEqual(stepArgs(list, "offset"), [2]);
+  assert.deepEqual(stepArgs(list, "limit"), [2]);
+  assert.deepEqual(recordedDb.called("User", "aggregate")[0]?.where ?? recordedDb.called("User", "groupBy")[0]?.where, [{ externalId: "ext-1" }]);
+  recordedDb.reset(scimToken);
   const bad = await collection.GET(scimRequest("GET", "?filter=title%20co%20%22x%22", SCIM_TOKEN));
   assert.equal(bad.status, 400);
   assert.equal((await bad.json()).scimType, "invalidFilter");
-  assert.deepEqual(recordedPrisma.called("user"), []);
+  assert.deepEqual(recordedDb.called("User"), []);
 });
 
 test("a valid SCIM token lists users as a SCIM list response", async () => {
   const { collection } = await scimHandlers();
-  recordedPrisma.reset({ ...scimToken, user: { findMany: () => [PERSON], count: () => 1 } });
+  recordedDb.reset({ ...scimToken, User: { all: () => [PERSON], aggregate: () => ({ total: 1 }) } });
   tokenUnderTest = SCIM_TOKEN;
   const res = await collection.GET(scimRequest("GET", '?filter=userName eq "Person@Example.test"', SCIM_TOKEN));
   assert.equal(res.status, 200);
@@ -157,16 +227,43 @@ test("a valid SCIM token lists users as a SCIM list response", async () => {
   const body = await res.json();
   assert.equal(body.totalResults, 1);
   assert.equal(body.Resources[0].userName, PERSON.email);
-  assert.deepEqual(recordedPrisma.called("user", "findMany")[0].args, {
-    where: { email: "person@example.test" },
-    orderBy: { email: "asc" },
-    skip: 0,
-    take: 100,
-    include: {
-      role: { select: { templateKey: true, name: true } },
-      scimGroups: { select: { group: { select: { id: true, displayName: true } } } },
-    },
-  });
+  const list = recordedDb.called("User", "all")[0];
+  assert.deepEqual(list.where, [{ email: "person@example.test" }]);
+  assert.deepEqual(
+    list.steps.map((step) => step.method),
+    ["where", "include", "include", "orderBy", "offset", "limit"],
+  );
+  assert.deepEqual(stepArgs(list, "orderBy"), [{ field: "email", op: "asc", args: [] }]);
+  assert.deepEqual(stepArgs(list, "offset"), [0]);
+  assert.deepEqual(stepArgs(list, "limit"), [100]);
+});
+
+test("a company provider's SCIM token only reaches people of its company", async () => {
+  const { collection, item } = await scimHandlers();
+  const companyToken = "scim_company-token";
+  recordedDb.reset({ ...scimToken, User: { all: () => [], aggregate: () => ({ total: 0 }) } });
+  const list = await collection.GET(scimRequest("GET", "", companyToken));
+  assert.equal(list.status, 200);
+  assert.deepEqual(recordedDb.called("User", "all")[0].where, [{ orgId: "org-acme" }]);
+  recordedDb.reset(scimToken);
+  const params = { params: Promise.resolve({ id: PERSON.id }) };
+  assert.equal((await item.GET(scimRequest("GET", `/${PERSON.id}`, companyToken), params)).status, 404);
+  assert.deepEqual(recordedDb.called("User", "first")[0].where, [{ id: PERSON.id, orgId: "org-acme" }]);
+  recordedDb.reset(scimToken);
+  assert.equal((await item.DELETE(scimRequest("DELETE", `/${PERSON.id}`, companyToken), params)).status, 404);
+  assert.deepEqual(recordedDb.called("User", "first")[0].where, [{ id: PERSON.id, orgId: "org-acme" }]);
+  assert.deepEqual(recordedDb.called("VirtualKey"), []);
+});
+
+test("the SCIM token from before identity providers works only until a provider is adopted", async () => {
+  const { collection } = await scimHandlers();
+  const legacy = settings({ scim_token_hash: digest("scim_legacy-token") });
+  recordedDb.reset({ ...legacy, User: { all: () => [PERSON], aggregate: () => ({ total: 1 }) } });
+  assert.equal((await collection.GET(scimRequest("GET", "", "scim_legacy-token"))).status, 200);
+  assert.deepEqual(recordedDb.called("User", "all")[0].where, [{}]);
+  recordedDb.reset({ ...settings({ scim_token_hash: digest("scim_legacy-token"), [ADOPTED]: "idp-1" }) });
+  assert.equal((await collection.GET(scimRequest("GET", "", "scim_legacy-token"))).status, 401);
+  assert.deepEqual(recordedDb.called("User"), []);
 });
 
 test("SCIM cannot replace, patch, or delete the owner account", async () => {
@@ -185,12 +282,12 @@ test("SCIM cannot replace, patch, or delete the owner account", async () => {
     () => item.DELETE(scimRequest("DELETE", `/${OWNER.id}`, SCIM_TOKEN), params),
   ];
   for (const attempt of attempts) {
-    recordedPrisma.reset({ ...scimToken, user: { findUnique: () => OWNER } });
+    recordedDb.reset({ ...scimToken, User: { first: () => OWNER } });
     const res = await attempt();
     assert.equal(res.status, 403);
     assert.match((await res.json()).detail, /owner/);
     assert.deepEqual(
-      recordedPrisma.calls.filter((call) => !["findUnique", "findFirst"].includes(call.method)).map((call) => `${call.model}.${call.method}`),
+      recordedDb.calls.filter((call) => call.method !== "first").map((call) => `${call.model}.${call.method}`),
       [],
     );
   }
@@ -198,9 +295,10 @@ test("SCIM cannot replace, patch, or delete the owner account", async () => {
 
 test("SCIM updates of other users are applied and audited", async () => {
   const { item } = await scimHandlers();
-  recordedPrisma.reset({
+  let reads = 0;
+  recordedDb.reset({
     ...scimToken,
-    user: { findUnique: () => PERSON, update: () => ({ ...PERSON, blocked: true }) },
+    User: { first: () => (reads++ === 0 ? PERSON : { ...PERSON, blocked: true }), increment: () => 1 },
   });
   const res = await item.PATCH(
     scimRequest("PATCH", `/${PERSON.id}`, SCIM_TOKEN, {
@@ -211,22 +309,24 @@ test("SCIM updates of other users are applied and audited", async () => {
   );
   assert.equal(res.status, 200);
   assert.equal((await res.json()).active, false);
-  const update = recordedPrisma.called("user", "update")[0].args as { where: unknown; data: Record<string, unknown> };
-  assert.deepEqual(update.where, { id: PERSON.id, isOwner: false });
-  assert.equal(update.data.blocked, true);
-  assert.deepEqual(update.data.sessions, { deleteMany: {} });
-  const audit = recordedPrisma.called("gatewayAuditLog", "create")[0].args as { data: { action: string; actor: string } };
-  assert.equal(audit.data.action, "scim.user.update");
-  assert.equal(audit.data.actor, "scim");
+  const [match, add, set] = recordedDb.called("User", "increment")[0].args;
+  assert.deepEqual(match, { id: PERSON.id, isOwner: false });
+  assert.deepEqual(add, { revision: 1 });
+  assert.deepEqual(set, { blocked: true });
+  assert.deepEqual(recordedDb.called("Session", "deleteAndCount")[0].where, [{ userId: PERSON.id }]);
+  assert.equal(recordedDb.transactions.length, 1);
+  const audit = recordedDb.called("GatewayAuditLog", "create")[0].data as { action: string; actor: string };
+  assert.equal(audit.action, "scim.user.update");
+  assert.equal(audit.actor, "scim");
 });
 
 test("SSO sign-in answers the same with or without users and waits for an enabled OIDC configuration", async () => {
   const { GET } = await import("@/app/sso/login/route");
   const answers = [];
   for (const users of [0, 1]) {
-    recordedPrisma.reset({ user: { count: () => users } });
+    recordedDb.reset({ User: { aggregate: () => ({ count: users }) } });
     const res = await GET(new NextRequest("http://localhost:3000/sso/login?return=/keys"));
-    assert.deepEqual(recordedPrisma.called("user"), []);
+    assert.deepEqual(recordedDb.called("User"), []);
     answers.push({ status: res.status, location: res.headers.get("location"), cookies: res.cookies.getAll() });
   }
   assert.deepEqual(answers[0], answers[1]);
@@ -239,11 +339,7 @@ const TENANT_ID = "9188040d-6c67-4c5b-b112-36a304b66dad";
 const ENTRA_TENANT_ISSUER = `https://login.microsoftonline.com/${TENANT_ID}/v2.0`;
 
 function enterpriseWithOidc(issuer: string) {
-  const value = JSON.stringify({ oidc: { enabled: true, provider: "entra", issuer, client_id: "hub-client" } });
-  return {
-    user: { count: () => 1 },
-    setting: { findUnique: ({ where }: { where: { key: string } }) => (where.key === "enterprise" ? { key: "enterprise", value } : null) },
-  };
+  return providers(providerRow(issuer));
 }
 
 function discoveryAnswer(issuer: string, base = "https://login.microsoftonline.com/contoso.com"): typeof fetch {
@@ -307,7 +403,7 @@ test("SSO sign-in failures log the discovery reason and send users to the public
     },
   ];
   for (const attempt of attempts) {
-    recordedPrisma.reset(enterpriseWithOidc("https://login.microsoftonline.com/organizations/v2.0"));
+    recordedDb.reset(enterpriseWithOidc("https://login.microsoftonline.com/organizations/v2.0"));
     const { result: res, lines } = await capturedLogs(() =>
       withFetch(attempt.fetchFn, () => GET(new NextRequest("http://0.0.0.0:3000/sso/login?return=/keys"))),
     );
@@ -326,7 +422,7 @@ test("SSO sign-in failures log the discovery reason and send users to the public
 
 test("SSO sign-in with an Entra tenant domain redirects to Microsoft", async () => {
   const { GET } = await import("@/app/sso/login/route");
-  recordedPrisma.reset(enterpriseWithOidc("https://login.microsoftonline.com/contoso.com/v2.0/.well-known/openid-configuration"));
+  recordedDb.reset(enterpriseWithOidc("https://login.microsoftonline.com/contoso.com/v2.0/.well-known/openid-configuration"));
   const res = await withFetch(discoveryAnswer(ENTRA_TENANT_ISSUER), () =>
     GET(new NextRequest("http://0.0.0.0:3000/sso/login?return=/keys")),
   );
@@ -341,7 +437,7 @@ test("SSO sign-in asks for app roles only when the provider offers them", async 
   const issuer = "https://id.example.test";
   const scopes = [];
   for (const offered of [undefined, ["openid", "groups"], ["openid", "email", "profile", "app_roles"]]) {
-    recordedPrisma.reset(enterpriseWithOidc(issuer));
+    recordedDb.reset(enterpriseWithOidc(issuer));
     const discovery = async () =>
       Response.json({
         issuer,
@@ -433,24 +529,34 @@ test("only settings managers can check app roles or switch where roles come from
   const { runAsPrincipal } = await import("@/lib/auth/delegation");
   const { setAppRolesMode } = await import("@/lib/settings/sign-in");
   const { startAppRolesCheck } = await import("@/lib/auth/app-roles-check");
+  const service = await import("@/lib/settings/sign-in");
   const viewer = { ...settingsManager(), permissions: ["settings:read"] } as AuthenticatedSession;
-  recordedPrisma.reset({});
+  const companyAdmin = { ...settingsManager(), user: { ...settingsManager().user, orgId: "org-acme" } } as AuthenticatedSession;
+  recordedDb.reset({});
   const calls: (() => Promise<unknown>)[] = [
-    () => setAppRolesMode({ on: true }),
-    () => setAppRolesMode({ on: false }),
-    () => startAppRolesCheck(),
+    () => setAppRolesMode({ id: "idp-1", on: true }),
+    () => setAppRolesMode({ id: "idp-1", on: false }),
+    () => startAppRolesCheck({ id: "idp-1" }),
+    () => service.createIdentityProvider({}),
+    () => service.updateIdentityProvider({ id: "idp-1" }),
+    () => service.setIdentityProviderEnabled({ id: "idp-1", enabled: false }),
+    () => service.deleteIdentityProvider({ id: "idp-1" }),
+    () => service.issueScimToken({ id: "idp-1", code: "123456" }),
+    () => service.revokeScimToken({ id: "idp-1", code: "123456" }),
   ];
-  for (const call of calls) {
-    await assert.rejects(runAsPrincipal(viewer, call), { message: "FORBIDDEN" });
+  for (const principal of [viewer, companyAdmin]) {
+    for (const call of calls) {
+      await assert.rejects(runAsPrincipal(principal, call), { message: /FORBIDDEN|PLATFORM_ONLY/ });
+    }
   }
-  assert.deepEqual(recordedPrisma.called("setting"), []);
+  assert.deepEqual(recordedDb.calls, []);
 });
 
 test("the no-access help names the provider and links its My apps page only when discovery publishes it safely", async () => {
   const { ssoAccessHelp } = await import("@/lib/auth/sso-access");
   const issuer = "https://id.example.test";
   const help = async (extra: Record<string, unknown>) => {
-    recordedPrisma.reset(enterpriseWithOidc(issuer));
+    recordedDb.reset(enterpriseWithOidc(issuer));
     const discovery = async () =>
       Response.json({
         issuer,
@@ -470,7 +576,7 @@ test("the no-access help names the provider and links its My apps page only when
     provider: "id.example.test",
     requestAccessUrl: "",
   });
-  recordedPrisma.reset({ setting: { findUnique: () => null } });
+  recordedDb.reset({});
   assert.deepEqual(await ssoAccessHelp(), { provider: "", requestAccessUrl: "" });
 });
 
@@ -514,12 +620,12 @@ test("the SSO callback refuses requests without a matching signed state before a
     }),
   ];
   for (const request of attempts) {
-    recordedPrisma.reset({ user: { count: () => 1 } });
+    recordedDb.reset({});
     const res = await GET(request);
     assert.equal(new URL(res.headers.get("location") ?? "").searchParams.get("sso"), "error");
     assert.equal(res.cookies.get(OIDC_STATE_COOKIE)?.value, "");
     assert.equal(res.cookies.get(SESSION_COOKIE), undefined);
-    assert.deepEqual(recordedPrisma.calls, []);
+    assert.deepEqual(recordedDb.calls, []);
   }
 });
 
@@ -562,13 +668,13 @@ test("a forged, absent, or swapped role check cookie falls through to the normal
   ];
   const { fetchFn, calls } = countingFetch();
   for (const request of attempts) {
-    recordedPrisma.reset({ user: { count: () => 1 } });
+    recordedDb.reset({});
     const res = await withFetch(fetchFn, () => GET(request));
     const location = new URL(res.headers.get("location") ?? "");
     assert.equal(`${location.pathname}?${location.searchParams}`, "/account/login?sso=error");
     assert.equal(res.cookies.get(OIDC_STATE_COOKIE)?.value, "");
     assert.equal(res.cookies.get(SESSION_COOKIE), undefined);
-    assert.deepEqual(recordedPrisma.calls, []);
+    assert.deepEqual(recordedDb.calls, []);
   }
   assert.deepEqual(calls, []);
 });
@@ -581,12 +687,12 @@ test("a role check cookie without a settings manager's session never uses the co
   const { fetchFn, calls } = countingFetch();
   for (const run of [<T>(fn: () => Promise<T>) => fn(), <T>(fn: () => Promise<T>) => runAsPrincipal(viewer, fn)]) {
     const check = signOidcState({ purpose: "role_check" });
-    recordedPrisma.reset({ user: { count: () => 1 } });
+    recordedDb.reset({});
     const res = await withFetch(fetchFn, () => run(() => GET(callbackFor(OIDC_STATE_COOKIE, check.state, check.cookie))));
     assert.equal(new URL(res.headers.get("location") ?? "").pathname, "/account/login");
     assert.equal(res.cookies.get(SESSION_COOKIE), undefined);
-    assert.deepEqual(recordedPrisma.called("setting"), []);
-    assert.deepEqual(recordedPrisma.called("user"), []);
+    assert.deepEqual(recordedDb.called("Setting"), []);
+    assert.deepEqual(recordedDb.called("User"), []);
   }
   assert.deepEqual(calls, []);
 });
@@ -596,10 +702,10 @@ test("a sign-in state never records an app roles check, even for a settings mana
   const { runAsPrincipal } = await import("@/lib/auth/delegation");
   const { signOidcState, OIDC_STATE_COOKIE } = await import("@/lib/auth/oidc");
   const signIn = signOidcState({});
-  recordedPrisma.reset({ user: { count: () => 1 }, setting: { findUnique: () => null } });
+  recordedDb.reset({});
   const res = await runAsPrincipal(settingsManager(), () => GET(callbackFor(OIDC_STATE_COOKIE, signIn.state, signIn.cookie)));
   assert.equal(new URL(res.headers.get("location") ?? "").searchParams.get("sso"), "error");
-  assert.deepEqual(recordedPrisma.called("setting", "upsert"), []);
+  assert.deepEqual(recordedDb.called("Setting", "upsert"), []);
 });
 
 test("an SSO callback that would create the first user fails like any other SSO failure", async () => {
@@ -638,10 +744,9 @@ test("an SSO callback that would create the first user fails like any other SSO 
     }
     return new Response(null, { status: 404 });
   }) as typeof fetch;
-  const value = JSON.stringify({ oidc: { enabled: true, issuer, client_id: "hub-client" } });
-  recordedPrisma.reset({
-    user: { count: () => 0 },
-    setting: { findUnique: ({ where }: { where: { key: string } }) => (where.key === "enterprise" ? { key: "enterprise", value } : null) },
+  recordedDb.reset({
+    ...providers(providerRow(issuer, { preset: "generic", defaultRoleId: "viewer-role" })),
+    Role: { first: () => ({ id: "viewer-role" }) },
   });
   const { result: res, lines } = await capturedLogs(() =>
     withFetch(identityProvider, () =>
@@ -655,8 +760,8 @@ test("an SSO callback that would create the first user fails like any other SSO 
   assert.equal(res.headers.get("location"), new URL("/account/login?sso=error", env.NEXT_PUBLIC_APP_URL).href);
   assert.equal(res.cookies.get(OIDC_STATE_COOKIE)?.value, "");
   assert.equal(res.cookies.get(SESSION_COOKIE), undefined);
-  assert.equal(recordedPrisma.called("user", "count").length, 1);
-  assert.deepEqual(recordedPrisma.called("user", "create"), []);
+  assert.deepEqual(recordedDb.called("User", "create"), []);
+  assert.deepEqual(recordedDb.called("UserIdentity", "create"), []);
   assert.deepEqual(
     lines.filter((line) => line.event === "sso.callback.rejected").map((line) => line.reason),
     ["setup_required"],
@@ -669,7 +774,7 @@ test("SSO and MCP OAuth redirects use the public app URL, not the internal bind 
   const { GET: callback } = await import("@/app/sso/callback/route");
   const { GET: mcpCallback } = await import("@/app/internal-api/mcp/oauth/callback/route");
   const publicOrigin = new URL(env.NEXT_PUBLIC_APP_URL).origin;
-  recordedPrisma.reset({ user: { count: () => 1 } });
+  recordedDb.reset({});
   const responses = [
     await login(new NextRequest("http://0.0.0.0:3000/sso/login?return=/keys")),
     await callback(new NextRequest("http://0.0.0.0:3000/sso/callback?error=access_denied")),
@@ -726,12 +831,75 @@ test("there is no master key", async () => {
   }
 });
 
-test("the login password step opens SSO with a full-page navigation when it is enabled", async () => {
-  const form = await readFile(
-    new URL("../../src/app/account/login/_components/password-step.tsx", import.meta.url),
-    "utf8",
-  );
+test("the login page opens SSO with a full-page navigation for every provider", async () => {
+  const read = (file: string) => readFile(new URL(`../../src/app/account/login/_components/${file}`, import.meta.url), "utf8");
+  const [form, options] = await Promise.all([read("password-step.tsx"), read("sso-options.tsx")]);
   assert.match(form, /ssoEnabled/);
-  assert.match(form, /window\.location\.assign\(withReturnQuery\("\/sso\/login", returnParam\)\)/);
-  assert.doesNotMatch(form, /router\.(replace|push)\([^)]*\/sso\/login/);
+  assert.match(options, /withReturnQuery\(query \? `\/sso\/login\?\$\{query\}` : "\/sso\/login", returnParam\)/);
+  assert.match(options, /window\.location\.assign\(providerUrl\(provider\.slug, returnParam\)\)/);
+  assert.match(options, /window\.location\.assign\(result\.url\)/);
+  for (const source of [form, options]) assert.doesNotMatch(source, /router\.(replace|push)/);
+});
+
+test("identity provider settings trim the issuer, lowercase domains, and carry no redirect override", () => {
+  const input = {
+    name: "Acme",
+    slug: "Acme-Login",
+    preset: "keycloak",
+    issuer: "https://id.example.test/realms/acme/.well-known/openid-configuration",
+    client_id: "hub",
+    client_secret: "",
+    clear_client_secret: false,
+    scopes: "openid email profile",
+    groups_claim: "groups",
+    role_mappings: [],
+    default_role_id: "",
+    default_org_id: "",
+    org_id: "org-acme",
+    domains: ["Acme.TEST"],
+    show_on_login: true,
+    enabled: true,
+    sso_only: true,
+    role_fields_touched: false,
+    redirect_url: "https://evil.example.test/callback",
+  };
+  const parsed = identityProviderSchema.parse(input);
+  assert.equal(parsed.issuer, "https://id.example.test/realms/acme");
+  assert.equal(parsed.slug, "acme-login");
+  assert.deepEqual(parsed.domains, ["acme.test"]);
+  assert.equal("redirect_url" in parsed, false);
+  for (const slug of ["-acme", "acme-", "ac me", "a".repeat(41), "acme/../x"]) {
+    assert.equal(identityProviderSchema.safeParse({ ...input, slug }).success, false, slug);
+  }
+  assert.equal(identityProviderSchema.safeParse({ ...input, issuer: "" }).success, false);
+  assert.equal(identityProviderSchema.safeParse({ ...input, domains: ["not a domain"] }).success, false);
+});
+
+test("SSO sign-in picks the provider by slug, signs it into the state, and asks to choose between several", async () => {
+  const { GET } = await import("@/app/sso/login/route");
+  const { OIDC_STATE_COOKIE, verifyOidcState } = await import("@/lib/auth/oidc");
+  const platform = providerRow("https://id.example.test", { name: "Hub ID" });
+  const company = providerRow("https://company.example.test", { id: "idp-company", slug: "acme", clientId: "acme-client", orgId: "org-acme", clientSecret: "company-secret" });
+  const discovery = (async (input: RequestInfo | URL) => {
+    const issuer = String(input).replace("/.well-known/openid-configuration", "");
+    return Response.json({ issuer, authorization_endpoint: `${issuer}/authorize`, token_endpoint: `${issuer}/token`, jwks_uri: `${issuer}/jwks` });
+  }) as typeof fetch;
+  recordedDb.reset(providers(platform, company));
+  const picked = await withFetch(discovery, () => GET(new NextRequest("http://0.0.0.0:3000/sso/login?provider=acme&return=/keys")));
+  const location = new URL(picked.headers.get("location") ?? "");
+  assert.equal(`${location.origin}${location.pathname}`, "https://company.example.test/authorize");
+  assert.equal(location.searchParams.get("client_id"), "acme-client");
+  const cookie = picked.cookies.get(OIDC_STATE_COOKIE)?.value ?? "";
+  assert.equal(verifyOidcState({ cookie, state: location.searchParams.get("state") ?? "" })?.providerId, "idp-company");
+  recordedDb.reset(providers(platform, company));
+  const choose = await GET(new NextRequest("http://0.0.0.0:3000/sso/login?return=/keys"));
+  const target = new URL(choose.headers.get("location") ?? "");
+  assert.equal(`${target.pathname}${target.search}`, "/account/login?return=%2Fkeys");
+  assert.equal(choose.cookies.getAll().length, 0);
+  recordedDb.reset(providers(platform, company));
+  const unknown = await GET(new NextRequest("http://0.0.0.0:3000/sso/login?provider=nope"));
+  assert.equal(new URL(unknown.headers.get("location") ?? "").searchParams.get("sso"), "disabled");
+  recordedDb.reset(providers({ ...company, enabled: false }, platform));
+  const disabled = await GET(new NextRequest("http://0.0.0.0:3000/sso/login?provider=acme"));
+  assert.equal(new URL(disabled.headers.get("location") ?? "").searchParams.get("sso"), "disabled");
 });

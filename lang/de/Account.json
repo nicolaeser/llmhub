@@ -133,6 +133,7 @@
       "emergencyGranted": "Notfallzugang erteilt",
       "emergencyRemoved": "Notfallzugang entfernt",
       "emergencySignIn": "Lokal mit Notfallzugang angemeldet",
+      "ssoRefused": "Anmeldung über einen Identitätsanbieter eines anderen Unternehmens abgelehnt",
       "managementKeyCreated": "Management-API-Key erstellt",
       "managementKeyRevoked": "Management-API-Key widerrufen"
     }

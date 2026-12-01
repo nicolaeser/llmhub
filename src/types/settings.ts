@@ -7,14 +7,7 @@ import type {
   generalSettingsSchema,
 } from "@/schemas/settings";
 import type { AlertEmails, AlertWebhook, WebhookEvent, WebhookFormat } from "@/types/alerts";
-import type {
-  AppRolesCheck,
-  OidcDiscoveryFailure,
-  OidcDiscoveryFailureDetail,
-  OidcSettings,
-  OidcTokenAuth,
-  RoleOption,
-} from "@/types/auth";
+import type { OidcDiscoveryFailure, OidcDiscoveryFailureDetail, OidcSettings, OidcTokenAuth } from "@/types/auth";
 import type { SemanticCacheSettings } from "@/types/cache";
 import type { GuardrailPolicy, PiiDetectorSettings, PiiPolicy } from "@/types/guardrails";
 import type { ContentStorage } from "@/types/logs";
@@ -41,22 +34,6 @@ export type GeneralSettingsView = {
   updater: UpdaterView | null;
   env: { appUrl: string; s3Keys: boolean; oidcSecret: boolean; smtp: boolean; redis: boolean };
   canManage: boolean;
-};
-
-export type SignInSettingsView = {
-  oidc: OidcSettings;
-  firstSetup: boolean;
-  appRolesCheck: AppRolesCheck | null;
-  callbackUrl: string;
-  backchannelLogoutUrl: string;
-  scimUrl: string;
-  secretSet: boolean;
-  roles: RoleOption[];
-  orgs: { id: string; alias: string }[];
-  scimTokenSet: boolean;
-  scimGroups: number;
-  canManage: boolean;
-  canManageScim: boolean;
 };
 
 export type IssuerCheck =

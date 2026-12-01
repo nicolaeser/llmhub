@@ -212,6 +212,7 @@ export type OidcState = {
   verifier: string;
   codeChallenge: string;
   returnPath: string;
+  providerId: string;
   cookie: string;
 };
 
@@ -220,6 +221,7 @@ export type VerifiedOidcState = {
   verifier: string;
   returnPath: string;
   purpose: OidcStatePurpose;
+  providerId: string;
 };
 
 export type TargetRow = {
@@ -251,7 +253,11 @@ export type OidcIdentity = {
   externalIds: string[];
 };
 
-export type LocalSignInPolicy = { ssoOnly: boolean; rolesFromProvider: boolean; issuers: string[] };
+export type LocalSignInRule = { ssoOnly: boolean; rolesFromProvider: boolean; issuers: string[] };
+
+export type CompanySignInRule = LocalSignInRule & { orgId: string };
+
+export type LocalSignInPolicy = LocalSignInRule & { companies: CompanySignInRule[] };
 
 export type OidcGrant = { identity: OidcIdentity; sid: string; refreshToken: string };
 
@@ -261,7 +267,7 @@ export type OidcRefresh =
 
 export type SsoAccessHelp = { provider: string; requestAccessUrl: string };
 
-export type SsoFailure = "owner" | "domain" | "conflict" | "email" | "no_role";
+export type SsoFailure = "owner" | "domain" | "conflict" | "email" | "no_role" | "company";
 
 export type JwkKeyType = "RSA" | "EC" | "OKP";
 
