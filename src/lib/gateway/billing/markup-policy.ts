@@ -1,6 +1,5 @@
 import { patternMatches } from "@/lib/gateway/access/model-policy";
 import { money } from "@/lib/utils/money";
-import type { Prisma } from "@/generated/prisma/client";
 import type { MarkupRule, MarkupScope, MarkupTarget } from "@/types/pricing";
 
 export const MARKUP_SCOPES = ["all", "org", "team", "project"] as const satisfies readonly MarkupScope[];
@@ -43,7 +42,7 @@ export function markupColumns(scope: MarkupScope, targetId: string): MarkupColum
 }
 
 export function markupRuleOf(
-  row: MarkupColumns & { id: string; model: string; percent: Prisma.Decimal | number },
+  row: MarkupColumns & { id: string; model: string; percent: string | number },
 ): MarkupRule {
   return { id: row.id, ...markupScopeOf(row), model: row.model, percent: money(row.percent) };
 }

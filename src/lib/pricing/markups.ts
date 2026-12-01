@@ -1,29 +1,20 @@
 import "server-only";
 
-import prisma from "@/lib/db/prisma";
+import db, { SERIALIZABLE } from "@/lib/db/prisma";
 import { requirePlatformPermission } from "@/lib/auth/guards";
 import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
 import { writeAudit } from "@/lib/audit";
 import { markupColumns, markupRuleOf } from "@/lib/gateway/billing/markup-policy";
 import { marginTotals } from "@/lib/usage/usage-totals";
 import { markupSchema } from "@/schemas/pricing";
-import type { Prisma } from "@/generated/prisma/client";
+import type { Row } from "@/lib/db/types";
 import type { MarkupScope, MarkupView } from "@/types/pricing";
 
 const MARGIN_WINDOW_DAYS = 30;
 
-const markupSelect = {
-  id: true,
-  orgId: true,
-  teamId: true,
-  projectId: true,
-  model: true,
-  percent: true,
-  note: true,
-  updatedAt: true,
-} as const;
+const MARKUP_FIELDS = ["id", "orgId", "teamId", "projectId", "model", "percent", "note", "updatedAt"] as const;
 
-type MarkupRow = Prisma.PriceMarkupGetPayload<{ select: typeof markupSelect }>;
+type MarkupRow = Pick<Row<"PriceMarkup">, (typeof MARKUP_FIELDS)[number]>;
 
 function toMarkupView(row: MarkupRow): MarkupView {
   return { ...markupRuleOf(row), note: row.note, updatedAt: row.updatedAt.toISOString() };
@@ -35,30 +26,36 @@ function auditState(row: MarkupRow) {
 }
 
 async function targetExists(scope: MarkupScope, id: string): Promise<boolean> {
-  const where = { where: { id }, select: { id: true } };
   switch (scope) {
     case "all":
       return true;
     case "org":
-      return Boolean(await prisma.organization.findUnique(where));
+      return Boolean(await db.orm.public.Organization.select("id").where({ id }).first());
     case "team":
-      return Boolean(await prisma.team.findUnique(where));
+      return Boolean(await db.orm.public.Team.select("id").where({ id }).first());
     case "project":
-      return Boolean(await prisma.project.findUnique(where));
+      return Boolean(await db.orm.public.Project.select("id").where({ id }).first());
   }
 }
 
 export async function loadMarkups() {
   const session = await requirePlatformPermission(PERMISSIONS.PRICING_READ);
   const [markups, orgs, teams, projects, groups, totals] = await Promise.all([
-    prisma.priceMarkup.findMany({ orderBy: { createdAt: "asc" }, select: markupSelect }),
-    prisma.organization.findMany({ orderBy: { alias: "asc" }, select: { id: true, alias: true } }),
-    prisma.team.findMany({ orderBy: { alias: "asc" }, select: { id: true, alias: true, orgId: true } }),
-    prisma.project.findMany({
-      orderBy: { alias: "asc" },
-      select: { id: true, alias: true, orgId: true, teamId: true },
-    }),
-    prisma.modelGroup.findMany({ orderBy: { alias: "asc" }, select: { alias: true } }),
+    db.orm.public.PriceMarkup.select(...MARKUP_FIELDS)
+      .orderBy((markup) => markup.createdAt.asc())
+      .all(),
+    db.orm.public.Organization.select("id", "alias")
+      .orderBy((org) => org.alias.asc())
+      .all(),
+    db.orm.public.Team.select("id", "alias", "orgId")
+      .orderBy((team) => team.alias.asc())
+      .all(),
+    db.orm.public.Project.select("id", "alias", "orgId", "teamId")
+      .orderBy((project) => project.alias.asc())
+      .all(),
+    db.orm.public.ModelGroup.select("alias")
+      .orderBy((group) => group.alias.asc())
+      .all(),
     marginTotals(MARGIN_WINDOW_DAYS),
   ]);
   return {
@@ -85,24 +82,20 @@ export async function saveMarkup(raw: unknown) {
   const input = parsed.data;
   if (!(await targetExists(input.scope, input.targetId))) throw new Error("MARKUP_TARGET_NOT_FOUND");
   const columns = markupColumns(input.scope, input.targetId);
-  const data = { ...columns, model: input.model, percent: input.percent, note: input.note };
-  const result = await prisma.$transaction(
-    async (tx) => {
-      const before = input.id
-        ? await tx.priceMarkup.findUnique({ where: { id: input.id }, select: markupSelect })
-        : null;
-      if (input.id && !before) throw new Error("NOT_FOUND");
-      const taken = await tx.priceMarkup.count({
-        where: { ...columns, model: input.model, ...(input.id ? { id: { not: input.id } } : {}) },
-      });
-      if (taken) throw new Error("MARKUP_EXISTS");
-      const row = input.id
-        ? await tx.priceMarkup.update({ where: { id: input.id }, data, select: markupSelect })
-        : await tx.priceMarkup.create({ data, select: markupSelect });
-      return { before, row };
-    },
-    { isolationLevel: "Serializable" },
-  );
+  const data = { ...columns, model: input.model, percent: String(input.percent), note: input.note };
+  const result = await db.transaction(async (tx) => {
+    const markups = tx.orm.public.PriceMarkup.select(...MARKUP_FIELDS);
+    const before = input.id ? await markups.where({ id: input.id }).first() : null;
+    if (input.id && !before) throw new Error("NOT_FOUND");
+    const taken = await tx.orm.public.PriceMarkup.select("id")
+      .where({ ...columns, model: input.model })
+      .where((markup, { fns }) => (input.id ? markup.id.neq(input.id) : fns.and()))
+      .first();
+    if (taken) throw new Error("MARKUP_EXISTS");
+    const row = input.id ? await markups.where({ id: input.id }).update(data) : await markups.create(data);
+    if (!row) throw new Error("NOT_FOUND");
+    return { before, row };
+  }, SERIALIZABLE);
   await writeAudit({
     actor: session.user.id,
     action: result.before ? "markup.update" : "markup.create",
@@ -117,9 +110,9 @@ export async function saveMarkup(raw: unknown) {
 export async function deleteMarkup(id: string) {
   const session = await requirePlatformPermission(PERMISSIONS.PRICING_MANAGE);
   if (!id) throw new Error("MISSING_ID");
-  const existing = await prisma.priceMarkup.findUnique({ where: { id }, select: markupSelect });
+  const existing = await db.orm.public.PriceMarkup.select(...MARKUP_FIELDS).where({ id }).first();
   if (!existing) throw new Error("NOT_FOUND");
-  await prisma.priceMarkup.delete({ where: { id } });
+  if (!(await db.orm.public.PriceMarkup.where({ id }).delete())) throw new Error("NOT_FOUND");
   await writeAudit({
     actor: session.user.id,
     action: "markup.delete",

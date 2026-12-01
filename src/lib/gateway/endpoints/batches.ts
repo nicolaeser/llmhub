@@ -1,5 +1,6 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
+import { prefixPattern } from "@/lib/db/like";
 import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
 import {
@@ -122,8 +123,8 @@ async function saveBatch(id: string, batch: JsonMap): Promise<JsonMap> {
 }
 
 async function setPurpose(id: string, from: string, to: string): Promise<boolean> {
-  const updated = await prisma.storedObject.updateMany({ where: { id, purpose: from }, data: { purpose: to } });
-  return updated.count === 1;
+  const updated = await db.orm.public.StoredObject.where({ id, purpose: from }).updateAndCount({ purpose: to });
+  return updated === 1;
 }
 
 function claimable(purpose: string, at = Date.now()): boolean {
@@ -311,7 +312,7 @@ async function finishBatch(id: string, purpose: string, batch: JsonMap): Promise
 }
 
 export async function processBatch(id: string): Promise<void> {
-  const row = await prisma.storedObject.findUnique({ where: { id }, select: { kind: true, purpose: true } });
+  const row = await db.orm.public.StoredObject.select("kind", "purpose").where({ id }).first();
   if (!row || row.kind !== "batch" || !claimable(row.purpose)) return;
   let lease = `${RUNNING}${Date.now() + LEASE_MS}`;
   if (!(await setPurpose(id, row.purpose, lease))) return;
@@ -397,12 +398,12 @@ export function startBatch(id: string): void {
 }
 
 export async function runPendingBatches(): Promise<number> {
-  const rows = await prisma.storedObject.findMany({
-    where: { kind: "batch", OR: [{ purpose: QUEUED }, { purpose: { startsWith: RUNNING } }] },
-    select: { id: true, purpose: true },
-    orderBy: { createdAt: "asc" },
-    take: SWEEP_LIMIT,
-  });
+  const rows = await db.orm.public.StoredObject.select("id", "purpose")
+    .where({ kind: "batch" })
+    .where((row, { fns }) => fns.or(row.purpose.eq(QUEUED), row.purpose.like(prefixPattern(RUNNING))))
+    .orderBy((row) => row.createdAt.asc())
+    .limit(SWEEP_LIMIT)
+    .all();
   const ready = rows.filter((row) => claimable(row.purpose));
   for (const row of ready) startBatch(row.id);
   return ready.length;

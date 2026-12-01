@@ -1,5 +1,5 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { acquireLease, releaseLease } from "@/lib/jobs/lease";
 import { asRecord, asNumber, asString } from "@/lib/gateway/core";
 import { jevFingerprint } from "@/lib/gateway/catalog/jev";
@@ -39,7 +39,7 @@ function parseState(raw: unknown): CatalogState | null {
 }
 
 export async function getCatalogState(): Promise<CatalogState | null> {
-  const row = await prisma.setting.findUnique({ where: { key: CATALOG_STATE } });
+  const row = await db.orm.public.Setting.where({ key: CATALOG_STATE }).first();
   if (!row) return null;
   try {
     return parseState(JSON.parse(row.value));
@@ -50,7 +50,7 @@ export async function getCatalogState(): Promise<CatalogState | null> {
 
 export async function saveState(state: CatalogState): Promise<void> {
   const value = JSON.stringify(state);
-  await prisma.setting.upsert({ where: { key: CATALOG_STATE }, update: { value }, create: { key: CATALOG_STATE, value } });
+  await db.orm.public.Setting.upsert({ create: { key: CATALOG_STATE, value }, update: { value }, conflictOn: { key: CATALOG_STATE } });
 }
 
 export async function acquireLock(): Promise<string | null> {

@@ -1,21 +1,22 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { newModelMode, planCatalog } from "@/lib/gateway/catalog/model-catalog";
+import { asStringArray } from "@/lib/gateway/core";
 import { discoveredOf } from "@/lib/gateway/upstreams/provider-prices";
 import type { CatalogEntryPlan } from "@/types/model-catalog";
 
-export const storedSelect = {
-  providerId: true,
-  upstreamId: true,
-  name: true,
-  vendor: true,
-  alias: true,
-  source: true,
-  confidence: true,
-  disabled: true,
-  classifiedAt: true,
-  updatedAt: true,
-} as const;
+export const STORED_FIELDS = [
+  "providerId",
+  "upstreamId",
+  "name",
+  "vendor",
+  "alias",
+  "source",
+  "confidence",
+  "disabled",
+  "classifiedAt",
+  "updatedAt",
+] as const;
 
 export type StoredRow = {
   providerId: string;
@@ -35,18 +36,17 @@ export function entryKey(row: { providerId: string; upstreamId: string }): strin
 }
 
 export async function catalogInputs() {
-  const [providers, groups, deployments, stored] = await Promise.all([
-    prisma.providerConnection.findMany({
-      orderBy: { createdAt: "asc" },
-      select: { id: true, name: true, kind: true, internal: true, newModels: true, discovered: true },
-    }),
-    prisma.modelGroup.findMany({
-      orderBy: { alias: "asc" },
-      select: { alias: true, vendor: true, displayName: true, autoRoutes: true, extraNames: true },
-    }),
-    prisma.deployment.findMany({ select: { providerId: true, model: true, groupAlias: true } }),
-    prisma.catalogEntry.findMany({ select: storedSelect }),
+  const [providers, groupRows, deployments, stored] = await Promise.all([
+    db.orm.public.ProviderConnection.select("id", "name", "kind", "internal", "newModels", "discovered")
+      .orderBy((provider) => provider.createdAt.asc())
+      .all(),
+    db.orm.public.ModelGroup.select("alias", "vendor", "displayName", "autoRoutes", "extraNames")
+      .orderBy((group) => group.alias.asc())
+      .all(),
+    db.orm.public.Deployment.select("providerId", "model", "groupAlias").all(),
+    db.orm.public.CatalogEntry.select(...STORED_FIELDS).all(),
   ]);
+  const groups = groupRows.map((group) => ({ ...group, extraNames: asStringArray(group.extraNames) }));
   const discovered = new Map(providers.map((provider) => [provider.id, discoveredOf(provider.discovered)]));
   const plan = planCatalog({
     providers: providers.map((provider) => ({
@@ -94,27 +94,30 @@ export async function persist(entries: CatalogEntryPlan[], stored: StoredRow[]):
     if (!keep.has(entryKey(row))) stale.set(row.providerId, [...(stale.get(row.providerId) ?? []), row.upstreamId]);
   }
   for (const [providerId, upstreamIds] of stale) {
-    await prisma.catalogEntry.deleteMany({ where: { providerId, upstreamId: { in: upstreamIds } } });
+    await db.orm.public.CatalogEntry.where({ providerId })
+      .where((entry) => entry.upstreamId.in(upstreamIds))
+      .deleteAndCount();
   }
   const fresh = entries.filter((entry) => !priorByKey.has(entryKey(entry)));
   if (fresh.length) {
-    await prisma.catalogEntry.createMany({
-      data: fresh.map((entry) => ({
+    await db.orm.public.CatalogEntry.createAndCount(
+      fresh.map((entry) => ({
         providerId: entry.providerId,
         upstreamId: entry.upstreamId,
         disabled: entry.disabled,
         ...entryData(entry),
       })),
-      skipDuplicates: true,
-    });
+      { onConflict: "skip" },
+    );
   }
   for (const entry of entries) {
     const prior = priorByKey.get(entryKey(entry));
     if (!prior || !changed(prior, entry)) continue;
-    await prisma.catalogEntry.updateMany({
-      where: { providerId: entry.providerId, upstreamId: entry.upstreamId, updatedAt: prior.updatedAt },
-      data: entryData(entry),
-    });
+    await db.orm.public.CatalogEntry.where({
+      providerId: entry.providerId,
+      upstreamId: entry.upstreamId,
+      updatedAt: prior.updatedAt,
+    }).updateAndCount(entryData(entry));
   }
 }
 

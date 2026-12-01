@@ -1,3 +1,5 @@
+import "./support/recorded-db";
+import { recordedFilter, rowMatches } from "./support/recorded-where";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
@@ -524,8 +526,11 @@ test("requests of a connected hub never show up as running requests or stream th
 });
 
 test("live rows and the pulse leave out requests served to connected hubs", async () => {
-  const { OUTSIDE_CONNECT } = await import("@/lib/gateway/request-logs/request-log-query");
-  assert.deepEqual(OUTSIDE_CONNECT, { NOT: { endpoint: { startsWith: "/api/connect/" } } });
+  const { outsideConnect } = await import("@/lib/gateway/request-logs/request-log-where");
+  const where = await recordedFilter("RequestLog", outsideConnect);
+  assert.equal(rowMatches({ endpoint: "/api/connect/v1/messages" }, where), false);
+  assert.equal(rowMatches({ endpoint: "/api/v1/messages" }, where), true);
+  assert.equal(rowMatches({ endpoint: "/api/connectors" }, where), true);
 });
 
 test("logStream sends live output only to a viewer who can read that org", async () => {

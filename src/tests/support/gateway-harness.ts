@@ -1,7 +1,8 @@
 import { readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { recordedPrisma } from "./recorded-prisma";
+import { recordedDb } from "./recorded-db";
+import { rowMatches } from "./recorded-where";
 import { parseJsonOrNull } from "@/lib/utils/json";
 import type { JsonMap } from "@/types/gateway";
 import type { GuardrailPolicy, PiiPolicy } from "@/types/guardrails";
@@ -46,11 +47,11 @@ export function virtualKeyRow(change: Record<string, unknown> = {}) {
     projectId: null,
     memberId: null,
     models: [] as string[],
-    maxBudget: 0,
-    spend: 0,
+    maxBudget: "0",
+    spend: "0",
     rpmLimit: 0,
     tpmLimit: 0,
-    maxRequestCost: 0,
+    maxRequestCost: "0",
     budgetDuration: "",
     expiresAt: null,
     allowedIps: [],
@@ -75,8 +76,8 @@ export function groupRow(alias: string, change: Record<string, unknown> = {}) {
     displayName: "",
     strategy: "priority",
     billingMode: "routed",
-    priceInput: 0,
-    priceOutput: 0,
+    priceInput: "0",
+    priceOutput: "0",
     priceTimeZone: "UTC",
     priceWindows: [],
     overflowGroup: "",
@@ -90,8 +91,8 @@ export function groupRow(alias: string, change: Record<string, unknown> = {}) {
         baseUrl: UPSTREAM,
         model: alias,
         weight: 1,
-        costInput: 0,
-        costOutput: 0,
+        costInput: "0",
+        costOutput: "0",
         providerId: null,
         provider: null,
       },
@@ -129,7 +130,7 @@ export const gateway = {
 };
 
 export function resetGateway(): void {
-  recordedPrisma.reset();
+  recordedDb.reset();
   gateway.upstream.length = 0;
   gateway.enterprise = {};
   gateway.key = virtualKeyRow();
@@ -168,48 +169,57 @@ export function clearOverride(target: OverrideTarget): void {
   gateway.overrides = gateway.overrides.filter((other) => !sameOverrideTarget(other, row));
 }
 
-function matchesWhere(row: OverrideRow, where: Record<string, unknown>): boolean {
-  return Object.entries(where).every(([field, value]) => row[field as keyof OverrideRow] === value);
+function userRow() {
+  return {
+    id: gateway.key.userId,
+    blocked: false,
+    orgId: null,
+    spend: "0",
+    maxBudget: "0",
+    budgetDuration: "",
+    spendResetAt: null,
+    createdAt: new Date(0),
+  };
 }
 
-recordedPrisma.base = {
-  virtualKey: { findFirst: () => gateway.key },
-  policyOverride: {
-    findMany: ({ where }: { where?: { OR?: Record<string, unknown>[] } } = {}) =>
-      gateway.overrides.filter((row) => !where?.OR || where.OR.some((condition) => matchesWhere(row, condition))),
+function videoRow() {
+  return {
+    id: VIDEO_ID,
+    kind: "video",
+    owner: gateway.key.id,
+    filename: "",
+    purpose: "",
+    contentType: "application/json",
+    bytes: 2,
+    payload: Buffer.from("{}"),
+    meta: { model: MODEL, upstream_id: "upstream-video" },
+    createdAt: new Date(0),
+  };
+}
+
+function groupRows(): Record<string, unknown>[] {
+  return [...gateway.groups.values()] as Record<string, unknown>[];
+}
+
+recordedDb.base = {
+  VirtualKey: { first: () => gateway.key },
+  PolicyOverride: { all: (call) => gateway.overrides.filter((row) => rowMatches(row, call.where)) },
+  User: { first: (call) => (rowMatches(userRow(), call.where) ? userRow() : null) },
+  Setting: {
+    first: (call) => {
+      const row = { key: "enterprise", value: JSON.stringify(gateway.enterprise) };
+      return rowMatches(row, call.where) ? row : null;
+    },
+    all: (call) => {
+      const row = { key: "enterprise", value: JSON.stringify(gateway.enterprise) };
+      return rowMatches(row, call.where) ? [row] : [];
+    },
   },
-  user: {
-    findUnique: ({ where }: { where: { id: string } }) =>
-      where.id === gateway.key.userId
-        ? { id: where.id, blocked: false, orgId: null, spend: 0, maxBudget: 0, budgetDuration: "", spendResetAt: null, createdAt: new Date(0) }
-        : null,
+  ModelGroup: {
+    first: (call) => groupRows().find((row) => rowMatches(row, call.where)) ?? null,
+    all: (call) => groupRows().filter((row) => rowMatches(row, call.where)),
   },
-  setting: {
-    findUnique: ({ where }: { where: { key: string } }) =>
-      where.key === "enterprise" ? { key: where.key, value: JSON.stringify(gateway.enterprise) } : null,
-  },
-  modelGroup: {
-    findUnique: ({ where }: { where: { alias: string } }) => gateway.groups.get(where.alias) ?? null,
-    findMany: ({ where }: { where?: { alias?: { in: string[] } } } = {}) =>
-      [...gateway.groups.entries()].filter(([alias]) => !where?.alias || where.alias.in.includes(alias)).map(([, row]) => row),
-  },
-  storedObject: {
-    findUnique: ({ where }: { where: { id: string } }) =>
-      where.id === VIDEO_ID
-        ? {
-            id: VIDEO_ID,
-            kind: "video",
-            owner: gateway.key.id,
-            filename: "",
-            purpose: "",
-            contentType: "application/json",
-            bytes: 2,
-            payload: Buffer.from("{}"),
-            meta: { model: MODEL, upstream_id: "upstream-video" },
-            createdAt: new Date(0),
-          }
-        : null,
-  },
+  StoredObject: { first: (call) => (rowMatches(videoRow(), call.where) ? videoRow() : null) },
 };
 
 delete process.env.REDIS_URL;

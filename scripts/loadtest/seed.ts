@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { createFirstAdmin } from "@/lib/bootstrap/first-admin";
 import { permissions } from "@/lib/auth/permissions";
 import { runAsPrincipal } from "@/lib/auth/delegation";
@@ -77,7 +77,7 @@ async function seedAdmin() {
     password: `Lt-${randomBytes(18).toString("base64url")}`,
   });
   if (!setup.ok) throw new Error(`first admin: ${setup.error}`);
-  return prisma.user.findFirstOrThrow({ where: { username } });
+  return db.orm.public.User.where({ username }).firstOrThrow();
 }
 
 async function seedStructure(memberCount: number) {

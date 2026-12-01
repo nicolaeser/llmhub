@@ -1,24 +1,25 @@
 import type { NextRequest } from "next/server";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { getSession } from "@/lib/auth/session";
 import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
 import { companyOf, seesAllSpend, spendScope } from "@/lib/auth/scope";
 import { writeAudit } from "@/lib/audit";
-import {
-  auditLogWhere,
-  parseLogFilters,
-  requestLogWhere,
-  spendEventWhere,
-} from "@/lib/gateway/request-logs/request-log-query";
+import { parseLogFilters } from "@/lib/gateway/request-logs/request-log-query";
+import { auditLogWhere, requestLogWhere, spendEventWhere } from "@/lib/gateway/request-logs/request-log-where";
 import { listSessions, SESSION_EXPORT_LIMIT } from "@/lib/gateway/request-logs/sessions";
 import { fileResponse, toCsv, toJsonl } from "@/lib/export/csv";
 import { problemResponse } from "@/lib/http/problem";
 import { labelRecord, labelsOf, labelText } from "@/lib/usage/labels";
+import { asStringArray } from "@/lib/gateway/core";
 
 const KINDS = new Set(["requests", "sessions", "spend", "audit"]);
 const FORMATS = new Set(["csv", "jsonl"]);
 const ROW_LIMIT = 5000;
 const CONTENT_ROW_LIMIT = 1000;
+
+function decimalText(value: string): string {
+  return value.includes(".") ? value.replace(/\.?0+$/, "") : value;
+}
 
 export async function GET(req: NextRequest) {
   const session = await getSession();
@@ -42,12 +43,12 @@ export async function GET(req: NextRequest) {
 
   let rows: Record<string, unknown>[];
   if (kind === "requests") {
-    const data = await prisma.requestLog.findMany({
-      where: requestLogWhere(filters, scope),
-      orderBy: { createdAt: "desc" },
-      take: withContent ? CONTENT_ROW_LIMIT : ROW_LIMIT,
-      include: { contents: withContent ? { take: 1 } : false },
-    });
+    const logs = db.orm.public.RequestLog.where(requestLogWhere(filters, scope))
+      .orderBy((log) => log.createdAt.desc())
+      .limit(withContent ? CONTENT_ROW_LIMIT : ROW_LIMIT);
+    const data = withContent
+      ? await logs.include("contents", (contents) => contents.limit(1)).all()
+      : (await logs.all()).map((log) => ({ ...log, contents: [] }));
     rows = data.map((r) => ({
       id: r.id,
       created_at: r.createdAt.toISOString(),
@@ -69,19 +70,19 @@ export async function GET(req: NextRequest) {
       provider_id: r.providerId,
       upstream_model: r.upstreamModel,
       tag: r.tag,
-      labels: format === "csv" ? labelText(labelsOf(r.labels)) : labelRecord(labelsOf(r.labels)),
+      labels: format === "csv" ? labelText(labelsOf(asStringArray(r.labels))) : labelRecord(labelsOf(asStringArray(r.labels))),
       session_id: r.sessionId,
       agent: r.agent,
       prompt_tokens: r.promptTokens,
       completion_tokens: r.completionTokens,
       cache_read_tokens: r.cacheReadTokens,
       cache_write_tokens: r.cacheWriteTokens,
-      cost: r.cost,
+      cost: decimalText(r.cost),
       pii_mode: r.piiMode,
-      pii_input: format === "csv" ? r.piiInput.join(" ") : r.piiInput,
-      pii_output: format === "csv" ? r.piiOutput.join(" ") : r.piiOutput,
-      guardrail_input: format === "csv" ? r.guardInput.join("; ") : r.guardInput,
-      guardrail_output: format === "csv" ? r.guardOutput.join("; ") : r.guardOutput,
+      pii_input: format === "csv" ? asStringArray(r.piiInput).join(" ") : asStringArray(r.piiInput),
+      pii_output: format === "csv" ? asStringArray(r.piiOutput).join(" ") : asStringArray(r.piiOutput),
+      guardrail_input: format === "csv" ? asStringArray(r.guardInput).join("; ") : asStringArray(r.guardInput),
+      guardrail_output: format === "csv" ? asStringArray(r.guardOutput).join("; ") : asStringArray(r.guardOutput),
       content_skip: r.contentSkip,
       ...(r.contents?.[0]
         ? { request: r.contents[0].request, response: r.contents[0].response, content_truncated: r.contents[0].truncated }
@@ -119,16 +120,15 @@ export async function GET(req: NextRequest) {
       account_switches: r.accountSwitches,
     }));
   } else if (kind === "spend") {
-    const data = await prisma.spendEvent.findMany({
-      where: spendEventWhere(filters, scope),
-      orderBy: { createdAt: "desc" },
-      take: ROW_LIMIT,
-    });
+    const data = await db.orm.public.SpendEvent.where(spendEventWhere(filters, scope))
+      .orderBy((event) => event.createdAt.desc())
+      .limit(ROW_LIMIT)
+      .all();
     rows = data.map((r) => ({
       id: r.id,
       created_at: r.createdAt.toISOString(),
       model: r.model,
-      spend: r.cost,
+      spend: decimalText(r.cost),
       prompt_tokens: r.promptTokens,
       completion_tokens: r.completionTokens,
       key_id: r.keyId,
@@ -144,11 +144,10 @@ export async function GET(req: NextRequest) {
     if (!seesAllSpend(session) || companyOf(session)) {
       return problemResponse(req, "FORBIDDEN");
     }
-    const data = await prisma.gatewayAuditLog.findMany({
-      where: auditLogWhere(filters, hasPerm(session.permissions, PERMISSIONS.PROVIDERS_READ)),
-      orderBy: { createdAt: "desc" },
-      take: ROW_LIMIT,
-    });
+    const data = await db.orm.public.GatewayAuditLog.where(auditLogWhere(filters, hasPerm(session.permissions, PERMISSIONS.PROVIDERS_READ)))
+      .orderBy((audit) => audit.createdAt.desc())
+      .limit(ROW_LIMIT)
+      .all();
     rows = data.map((r) => ({
       id: r.id,
       created_at: r.createdAt.toISOString(),

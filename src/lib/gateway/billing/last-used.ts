@@ -1,5 +1,5 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { isSignInKind } from "@/lib/gateway/upstreams/provider-kinds";
 import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
@@ -19,9 +19,6 @@ function claimWrite(id: string, now: number): boolean {
   return true;
 }
 
-function staleSince(now: number) {
-  return { OR: [{ lastUsedAt: null }, { lastUsedAt: { lt: new Date(now - LAST_USED_WRITE_MS) } }] };
-}
 
 export async function markUsed(
   principal: Principal,
@@ -34,11 +31,19 @@ export async function markUsed(
   const providerId = deployment && isSignInKind(deployment.kind) ? deployment.provider_id : "";
   const writes: Promise<unknown>[] = [];
   if (keyId && claimWrite(`key:${keyId}`, now)) {
-    writes.push(prisma.virtualKey.updateMany({ where: { id: keyId, ...staleSince(now) }, data: { lastUsedAt: at } }));
+    const stale = new Date(now - LAST_USED_WRITE_MS);
+    writes.push(
+      db.orm.public.VirtualKey.where({ id: keyId })
+        .where((key, { fns }) => fns.or(key.lastUsedAt.isNull(), key.lastUsedAt.lt(stale)))
+        .updateAndCount({ lastUsedAt: at }),
+    );
   }
   if (providerId && claimWrite(`login:${providerId}`, now)) {
+    const stale = new Date(now - LAST_USED_WRITE_MS);
     writes.push(
-      prisma.providerLogin.updateMany({ where: { providerId, ...staleSince(now) }, data: { lastUsedAt: at } }),
+      db.orm.public.ProviderLogin.where({ providerId })
+        .where((login, { fns }) => fns.or(login.lastUsedAt.isNull(), login.lastUsedAt.lt(stale)))
+        .updateAndCount({ lastUsedAt: at }),
     );
   }
   try {

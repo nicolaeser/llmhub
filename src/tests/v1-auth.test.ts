@@ -1,4 +1,4 @@
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
 import path from "node:path";
@@ -60,22 +60,22 @@ test("every /api/v1 and subscription handler rejects requests without a key befo
   const handlers = await gatewayHandlers();
   assert.ok(handlers.length >= 40);
   for (const entry of handlers) {
-    recordedPrisma.reset();
+    recordedDb.reset();
     const { req, res } = call(entry, {});
     const response = await res;
     assertAuthenticationError(entry.name, response.status, await response.json());
     assert.equal(req.bodyUsed, false, entry.name);
-    assert.deepEqual(recordedPrisma.calls, [], entry.name);
+    assert.deepEqual(recordedDb.calls, [], entry.name);
   }
 });
 
 test("every /api/v1 and subscription handler looks up the presented key and rejects unknown ones", async () => {
   for (const entry of await gatewayHandlers()) {
-    recordedPrisma.reset();
+    recordedDb.reset();
     const { req, res } = call(entry, { authorization: "Bearer sk-hub-unknown-key" });
     const response = await res;
     assertAuthenticationError(entry.name, response.status, await response.json());
     assert.equal(req.bodyUsed, false, entry.name);
-    assert.ok(recordedPrisma.called("virtualKey").length >= 1, entry.name);
+    assert.ok(recordedDb.called("VirtualKey").length >= 1, entry.name);
   }
 });

@@ -1,36 +1,30 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { asStringArray } from "@/lib/gateway/core";
 import { modelPolicies, resolveAccess } from "@/lib/gateway/access/model-policy";
 import { hiddenFrom, routePool } from "@/lib/gateway/routing/route-pool";
 import type { ModelAccess, ModelPolicy, TemplateRules } from "@/types/model-templates";
 
-export const templateRuleSelect = {
-  id: true,
-  models: true,
-  patterns: true,
-  providerIds: true,
-  regions: true,
-  zdrOnly: true,
-  noTrainingOnly: true,
-  maxRetentionDays: true,
-} as const;
+export const TEMPLATE_RULE_FIELDS = [
+  "id",
+  "models",
+  "patterns",
+  "providerIds",
+  "regions",
+  "zdrOnly",
+  "noTrainingOnly",
+  "maxRetentionDays",
+] as const;
 
 export async function loadModelPolicies(): Promise<ModelPolicy[]> {
   const [groups, providers] = await Promise.all([
-    prisma.modelGroup.findMany({
-      orderBy: { alias: "asc" },
-      select: {
-        alias: true,
-        overflowGroup: true,
-        fallbackGroups: true,
-        deployments: { select: { kind: true, providerId: true, provider: { select: { kind: true, internal: true } } } },
-      },
-    }),
-    prisma.providerConnection.findMany({
-      where: { internal: false },
-      select: { id: true, zdr: true, retentionDays: true, region: true, noTraining: true },
-    }),
+    db.orm.public.ModelGroup.select("alias", "overflowGroup", "fallbackGroups")
+      .include("deployments", (deployments) =>
+        deployments.select("kind", "providerId").include("provider", (provider) => provider.select("kind", "internal")),
+      )
+      .orderBy((group) => group.alias.asc())
+      .all(),
+    db.orm.public.ProviderConnection.select("id", "zdr", "retentionDays", "region", "noTraining").where({ internal: false }).all(),
   ]);
   return modelPolicies(
     groups

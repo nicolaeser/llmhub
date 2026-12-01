@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { AuthError } from "@/lib/auth/errors";
 import { addBoost, loadBudget, removeBoost, saveBudgetAlerts, setBudget } from "@/lib/tenancy/budgets";
@@ -28,7 +28,7 @@ test("a budget cannot exceed the cap of any capped parent", async () => {
     await assert.rejects(as(() => setBudget({ kind: "team", id: team.id, maxBudget: 150, budgetDuration: "" })), failsWith("BUDGET_EXCEEDS_PARENT"));
     await assert.rejects(as(() => setBudget({ kind: "member", id: member.id, maxBudget: 100.01, budgetDuration: "" })), failsWith("BUDGET_EXCEEDS_PARENT"));
     await assert.rejects(as(() => setBudget({ kind: "key", id: key.id, maxBudget: 41, budgetDuration: "30d" })), failsWith("BUDGET_EXCEEDS_PARENT"));
-    assert.equal(Number((await prisma.team.findUniqueOrThrow({ where: { id: team.id } })).maxBudget), 0);
+    assert.equal(Number((await db.orm.public.Team.where({ id: team.id }).firstOrThrow()).maxBudget), 0);
 
     const teamBudget = await as(() => setBudget({ kind: "team", id: team.id, maxBudget: 100, budgetDuration: "monthly" }));
     assert.equal(teamBudget.budget.maxBudget, 100);
@@ -63,7 +63,7 @@ test("company users set budgets only inside their company and never on companies
     await assert.rejects(as(() => addBoost({ kind: "org", id: home.id, amount: 5, hours: 1 })), failsWith("PLATFORM_ONLY"));
     await assert.rejects(as(() => saveBudgetAlerts([50, 90])), failsWith("PLATFORM_ONLY"));
     await assert.rejects(as(() => setBudget({ kind: "team", id: awayTeam.id, maxBudget: 10, budgetDuration: "" })), failsWith("NOT_FOUND"));
-    assert.equal(Number((await prisma.team.findUniqueOrThrow({ where: { id: awayTeam.id } })).maxBudget), 0);
+    assert.equal(Number((await db.orm.public.Team.where({ id: awayTeam.id }).firstOrThrow()).maxBudget), 0);
 
     const set = await as(() => setBudget({ kind: "team", id: homeTeam.id, maxBudget: 10, budgetDuration: "" }));
     assert.equal(set.budget.maxBudget, 10);
@@ -74,15 +74,13 @@ test("company users set budgets only inside their company and never on companies
 
 test("console-user budgets change only for people the caller may manage", async () => {
   const data = new TestData();
-  const role = await prisma.role.create({
-    data: { name: uniqueName("role"), permissions: ["budgets:manage", "users:manage"] },
-  });
+  const role = await db.orm.public.Role.create({ name: uniqueName("role"), permissions: ["budgets:manage", "users:manage"] });
   try {
     const owner = await data.user({ isOwner: true });
     const self = await data.user();
     const stronger = await data.user();
     const weaker = await data.user();
-    await prisma.user.update({ where: { id: stronger.id }, data: { roleId: role.id } });
+    await db.orm.public.User.where({ id: stronger.id }).update({ roleId: role.id });
     const manager = sessionOf(self, { permissions: BUDGET_ADMIN });
     const as = <T>(fn: () => Promise<T>) => runAsPrincipal(manager, fn);
 
@@ -90,7 +88,7 @@ test("console-user budgets change only for people the caller may manage", async 
       await assert.rejects(as(() => setBudget({ kind: "user", id: target.id, maxBudget: 10, budgetDuration: "" })), failsWith("FORBIDDEN"));
       await assert.rejects(as(() => addBoost({ kind: "user", id: target.id, amount: 5, hours: 1 })), failsWith("FORBIDDEN"));
     }
-    assert.equal(Number((await prisma.user.findUniqueOrThrow({ where: { id: owner.id } })).maxBudget), 0);
+    assert.equal(Number((await db.orm.public.User.where({ id: owner.id }).firstOrThrow()).maxBudget), 0);
 
     const set = await as(() => setBudget({ kind: "user", id: weaker.id, maxBudget: 10, budgetDuration: "" }));
     assert.equal(set.budget.maxBudget, 10);
@@ -102,7 +100,7 @@ test("console-user budgets change only for people the caller may manage", async 
     await assert.rejects(as(() => removeBoost(boosted.budget.boosts[0].id)), failsWith("FORBIDDEN"));
   } finally {
     await data.cleanup();
-    await prisma.role.delete({ where: { id: role.id } });
+    await db.orm.public.Role.where({ id: role.id }).delete();
   }
 });
 
@@ -129,7 +127,7 @@ test("temporary boosts need a capped budget and stay inside the caller's company
       runAsPrincipal(manager, () => removeBoost(awayBoost.budget.boosts[0].id)),
       failsWith("NOT_FOUND"),
     );
-    assert.equal(await prisma.tempBudget.count({ where: { entityId: awayTeam.id } }), 1);
+    assert.equal((await db.orm.public.TempBudget.where({ entityId: awayTeam.id }).aggregate((aggregate) => ({ rows: aggregate.count() }))).rows, 1);
     const removed = await runAsPrincipal(manager, () => removeBoost(boosted.budget.boosts[0].id));
     assert.equal(removed.budget.boost, 0);
   } finally {
@@ -194,7 +192,7 @@ test("budget details carry the holder's boosts and every capped level above it",
     assert.equal(capConflict(60, detail.ancestors)?.id, team.id);
 
     await assert.rejects(as(() => removeBoost(teamBoost.budget.boosts[0].id, "key")), failsWith("NOT_FOUND"));
-    assert.equal(await prisma.tempBudget.count({ where: { entityId: team.id } }), 1);
+    assert.equal((await db.orm.public.TempBudget.where({ entityId: team.id }).aggregate((aggregate) => ({ rows: aggregate.count() }))).rows, 1);
     await assert.rejects(as(() => loadBudget({ kind: "key", id: uniqueName("missing") })), failsWith("NOT_FOUND"));
   } finally {
     await data.cleanup();
@@ -228,16 +226,14 @@ test("company users read budget details only inside their company and never for 
 
 test("console-user budget details open only for people the caller may manage", async () => {
   const data = new TestData();
-  const role = await prisma.role.create({
-    data: { name: uniqueName("role"), permissions: ["budgets:manage", "users:manage"] },
-  });
+  const role = await db.orm.public.Role.create({ name: uniqueName("role"), permissions: ["budgets:manage", "users:manage"] });
   try {
     const company = await data.org({ maxBudget: 40 });
     const owner = await data.user({ isOwner: true });
     const self = await data.user();
     const stronger = await data.user();
     const weaker = await data.user({ orgId: company.id });
-    await prisma.user.update({ where: { id: stronger.id }, data: { roleId: role.id } });
+    await db.orm.public.User.where({ id: stronger.id }).update({ roleId: role.id });
     const as = <T>(fn: () => Promise<T>) => runAsPrincipal(sessionOf(self, { permissions: BUDGET_ADMIN }), fn);
 
     for (const target of [owner, self, stronger]) {
@@ -255,7 +251,7 @@ test("console-user budget details open only for people the caller may manage", a
     assert.deepEqual(ownerView.ancestors, []);
   } finally {
     await data.cleanup();
-    await prisma.role.delete({ where: { id: role.id } });
+    await db.orm.public.Role.where({ id: role.id }).delete();
   }
 });
 
@@ -275,7 +271,7 @@ test("budget changes need budgets:manage", async () => {
     for (const call of calls) {
       await assert.rejects(runAsPrincipal(reader, call), (err: unknown) => err instanceof AuthError && err.code === "FORBIDDEN");
     }
-    assert.equal(Number((await prisma.team.findUniqueOrThrow({ where: { id: team.id } })).maxBudget), 10);
+    assert.equal(Number((await db.orm.public.Team.where({ id: team.id }).firstOrThrow()).maxBudget), 10);
   } finally {
     await data.cleanup();
   }
@@ -299,7 +295,7 @@ test("budgets store their enforcement mode and drop the overrun on hard budgets"
     const hard = await as(() => setBudget({ ...base, budgetMode: "hard", overrunPct: 30 }));
     assert.equal(hard.budget.budgetMode, "hard");
     assert.equal(hard.budget.overrunPct, null);
-    const row = await prisma.team.findUniqueOrThrow({ where: { id: team.id } });
+    const row = await db.orm.public.Team.where({ id: team.id }).firstOrThrow();
     assert.equal(row.budgetMode, "hard");
     assert.equal(row.budgetOverrunPct, null);
 
@@ -308,10 +304,9 @@ test("budgets store their enforcement mode and drop the overrun on hard budgets"
       as(() => setBudget({ ...base, budgetMode: "strict" as unknown as "soft" })),
       failsWith("VALIDATION"),
     );
-    const audit = await prisma.gatewayAuditLog.findFirst({
-      where: { action: "budget.update", objectId: team.id },
-      orderBy: { createdAt: "desc" },
-    });
+    const audit = await db.orm.public.GatewayAuditLog.where({ action: "budget.update", objectId: team.id })
+      .orderBy((row) => row.createdAt.desc())
+      .first();
     assert.match(audit?.afterJson ?? "", /"budgetMode":"hard"/);
   } finally {
     await data.cleanup();

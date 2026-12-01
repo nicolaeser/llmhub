@@ -1,5 +1,5 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { isSignInKind } from "@/lib/gateway/upstreams/provider-kinds";
 import type { ConnectAccountRef } from "@/types/connect";
 import type { ResolvedDeployment } from "@/types/routing";
@@ -13,9 +13,7 @@ let loading: Promise<ConnectAccounts> | null = null;
 let generation = 0;
 
 async function load(now: number, startedIn: number): Promise<ConnectAccounts> {
-  const rows = await prisma.connectAccount.findMany({
-    select: { providerId: true, linkId: true, remoteId: true, status: true },
-  });
+  const rows = await db.orm.public.ConnectAccount.select("providerId", "linkId", "remoteId", "status").all();
   const accounts = new Map(
     rows.map((row) => [row.providerId, { linkId: row.linkId, remoteId: row.remoteId, status: row.status }]),
   );

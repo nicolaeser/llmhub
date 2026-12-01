@@ -1,4 +1,4 @@
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { contextRange, contextWindowOf } from "@/app/(app)/models/_components/deployment-draft";
@@ -127,16 +127,16 @@ test("discovery reads the context window from every list shape and ignores outpu
 });
 
 test("routing facts borrow through the cached index, including group peers, with one load per minute", async () => {
-  recordedPrisma.reset({
-    providerConnection: {
-      findMany: () => [
+  recordedDb.reset({
+    ProviderConnection: {
+      all: () => [
         provider("facts-api", "anthropic", { "claude-opus-4-6": 200_000 }, "Anthropic"),
         provider("facts-max", "claude", {}, "Claude Max"),
         provider("facts-compat", "openai_compat", {}, "Compat"),
       ],
     },
-    deployment: {
-      findMany: () => [
+    Deployment: {
+      all: () => [
         { groupAlias: "facts-house", providerId: "facts-compat", model: "house-mix" },
         { groupAlias: "facts-house", providerId: "facts-api", model: "claude-opus-4-6" },
       ],
@@ -159,8 +159,8 @@ test("routing facts borrow through the cached index, including group peers, with
     ],
   );
   await attachModelFacts([{ kind: "claude", model: "claude-opus-4-6", provider_id: "facts-max" }]);
-  assert.equal(recordedPrisma.called("providerConnection", "findMany").length, 1);
-  assert.equal(recordedPrisma.called("deployment", "findMany").length, 1);
+  assert.equal(recordedDb.called("ProviderConnection", "all").length, 1);
+  assert.equal(recordedDb.called("Deployment", "all").length, 1);
 });
 
 test("console helpers keep the source of each window and summarize estimates", () => {

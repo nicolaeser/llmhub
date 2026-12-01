@@ -1,8 +1,8 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { REPORTED_COST_KINDS } from "@/lib/gateway/billing/cost";
 import { splitTag } from "@/lib/gateway/catalog/model-catalog";
-import { minuteClock, priceAt, priceWindowQuery, priceWindowRates } from "@/lib/gateway/billing/price-schedule";
+import { minuteClock, PRICE_WINDOW_FIELDS, priceAt, priceWindowRates } from "@/lib/gateway/billing/price-schedule";
 import { routePool } from "@/lib/gateway/routing/route-pool";
 import { attachModelFacts } from "@/lib/gateway/routing/model-facts";
 import { modeSupport } from "@/lib/gateway/dispatch/service-mode";
@@ -12,29 +12,6 @@ import { money } from "@/lib/utils/money";
 import type { CostRates, PriceSchedule } from "@/types/billing";
 import type { ModelPricing, ModelVariantRoute, PublicModel, TokenPricing } from "@/types/models";
 import type { PooledFactTarget, PublicPool } from "@/types/routing";
-
-const pricedGroupSelect = {
-  alias: true,
-  vendor: true,
-  displayName: true,
-  billingMode: true,
-  priceInput: true,
-  priceOutput: true,
-  priceTimeZone: true,
-  priceWindows: priceWindowQuery,
-  variants: true,
-  extraNames: true,
-  deployments: {
-    select: {
-      kind: true,
-      model: true,
-      providerId: true,
-      costInput: true,
-      costOutput: true,
-      provider: { select: { kind: true, internal: true } },
-    },
-  },
-} as const;
 
 const POOLS: readonly PublicPool[] = ["api", "subscription"];
 
@@ -89,11 +66,28 @@ export function modelPricing(
 }
 
 export async function pricedModels(at: Date, aliases?: string[]): Promise<PublicModel[]> {
-  const groups = await prisma.modelGroup.findMany({
-    where: { enabled: true, ...(aliases ? { alias: { in: aliases } } : {}) },
-    orderBy: { alias: "asc" },
-    select: pricedGroupSelect,
-  });
+  if (aliases && !aliases.length) return [];
+  const groups = await db.orm.public.ModelGroup.select(
+    "alias",
+    "vendor",
+    "displayName",
+    "billingMode",
+    "priceInput",
+    "priceOutput",
+    "priceTimeZone",
+    "variants",
+    "extraNames",
+  )
+    .include("priceWindows", (windows) => windows.select(...PRICE_WINDOW_FIELDS).orderBy((window) => window.startMinute.asc()))
+    .include("deployments", (deployments) =>
+      deployments
+        .select("kind", "model", "providerId", "costInput", "costOutput")
+        .include("provider", (provider) => provider.select("kind", "internal")),
+    )
+    .where({ enabled: true })
+    .where((group, { fns }) => (aliases ? group.alias.in(aliases) : fns.and()))
+    .orderBy((group) => group.alias.asc())
+    .all();
   const targets = groups.map((group) =>
     group.deployments.map((dep): PooledFactTarget => ({
       kind: dep.kind,

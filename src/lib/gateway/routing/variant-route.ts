@@ -1,5 +1,5 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { splitVariant, variantsOf } from "@/lib/gateway/catalog/model-variants";
 import { routeOf } from "@/lib/gateway/routing/route-pool";
 import type { ModelVariant } from "@/types/models";
@@ -13,10 +13,9 @@ export async function variantRoute(
   const { alias } = routeOf(requested, surface);
   const split = splitVariant(alias);
   if (!split) return null;
-  const groups = await prisma.modelGroup.findMany({
-    where: { alias: { in: [alias, split.alias] } },
-    select: { alias: true, enabled: true, variants: true },
-  });
+  const groups = await db.orm.public.ModelGroup.select("alias", "enabled", "variants")
+    .where((group) => group.alias.in([alias, split.alias]))
+    .all();
   if (groups.some((group) => group.alias === alias && group.enabled)) return null;
   const base = groups.find((group) => group.alias === split.alias);
   if (!base || !variantsOf(base.variants).includes(split.variant)) return null;

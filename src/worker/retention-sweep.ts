@@ -1,6 +1,6 @@
 import "server-only";
 
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { acquireLease, releaseLease } from "@/lib/jobs/lease";
 import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
@@ -29,106 +29,111 @@ const RETENTION_BUDGET_MS = 20_000;
 export const RETENTION_LEASE = "retention_sweep_lock";
 const RETENTION_LEASE_MS = 50_000;
 
-async function deleteIds(ids: string[], take: number, remove: (ids: string[]) => Promise<{ count: number }>): Promise<RetentionStep> {
+async function deleteIds(ids: string[], take: number, remove: (ids: string[]) => Promise<number>): Promise<RetentionStep> {
   if (!ids.length) return { deleted: 0, more: false };
-  const { count } = await remove(ids);
+  const count = await remove(ids);
   return { deleted: count, more: ids.length >= take };
+}
+
+function dayOf(cutoff: Date): string {
+  return utcDayStart(cutoff).toISOString().slice(0, 10);
 }
 
 const steps: Record<RetentionTable, (cutoff: Date, take: number) => Promise<RetentionStep>> = {
   requestContents: async (cutoff, take) => {
-    const rows = await prisma.requestLogContent.findMany({
-      where: { createdAt: { lt: cutoff } },
-      orderBy: { createdAt: "asc" },
-      take,
-      select: { logId: true, createdAt: true },
-    });
+    const rows = await db.orm.public.RequestLogContent.select("logId", "createdAt")
+      .where((content) => content.createdAt.lt(cutoff))
+      .orderBy((content) => content.createdAt.asc())
+      .limit(take)
+      .all();
     if (!rows.length) return { deleted: 0, more: false };
-    const { count } = await prisma.requestLogContent.deleteMany({
-      where: { createdAt: { lt: cutoff }, OR: rows },
-    });
+    const count = await db.orm.public.RequestLogContent.where((content, { fns }) =>
+      fns.and(
+        content.createdAt.lt(cutoff),
+        fns.or(...rows.map((row) => fns.and(content.logId.eq(row.logId), content.createdAt.eq(row.createdAt)))),
+      ),
+    ).deleteAndCount();
     return { deleted: count, more: rows.length >= take };
   },
   requestLogs: async (cutoff, take) => {
-    const rows = await prisma.requestLog.findMany({
-      where: { createdAt: { lt: cutoff } },
-      orderBy: { createdAt: "asc" },
-      take,
-      select: { id: true },
-    });
-    return deleteIds(rows.map((row) => row.id), take, (ids) => prisma.requestLog.deleteMany({ where: { id: { in: ids } } }));
+    const rows = await db.orm.public.RequestLog.select("id")
+      .where((log) => log.createdAt.lt(cutoff))
+      .orderBy((log) => log.createdAt.asc())
+      .limit(take)
+      .all();
+    return deleteIds(rows.map((row) => row.id), take, (ids) =>
+      db.orm.public.RequestLog.where((log) => log.id.in(ids)).deleteAndCount(),
+    );
   },
   toolExecutions: async (cutoff, take) => {
-    const rows = await prisma.toolExecution.findMany({
-      where: { startedAt: { lt: cutoff } },
-      orderBy: { startedAt: "asc" },
-      take,
-      select: { id: true },
-    });
+    const rows = await db.orm.public.ToolExecution.select("id")
+      .where((execution) => execution.startedAt.lt(cutoff))
+      .orderBy((execution) => execution.startedAt.asc())
+      .limit(take)
+      .all();
     return deleteIds(rows.map((row) => row.id), take, (ids) =>
-      prisma.toolExecution.deleteMany({ where: { id: { in: ids } } }),
+      db.orm.public.ToolExecution.where((execution) => execution.id.in(ids)).deleteAndCount(),
     );
   },
   securityEvents: async (cutoff, take) => {
-    const rows = await prisma.userSecurityEvent.findMany({
-      where: { createdAt: { lt: cutoff } },
-      orderBy: { createdAt: "asc" },
-      take,
-      select: { id: true },
-    });
+    const rows = await db.orm.public.UserSecurityEvent.select("id")
+      .where((event) => event.createdAt.lt(cutoff))
+      .orderBy((event) => event.createdAt.asc())
+      .limit(take)
+      .all();
     return deleteIds(rows.map((row) => row.id), take, (ids) =>
-      prisma.userSecurityEvent.deleteMany({ where: { id: { in: ids } } }),
+      db.orm.public.UserSecurityEvent.where((event) => event.id.in(ids)).deleteAndCount(),
     );
   },
   spendEvents: async (cutoff, take) => {
-    const rows = await prisma.spendEvent.findMany({
-      where: { createdAt: { lt: cutoff } },
-      orderBy: { createdAt: "asc" },
-      take,
-      select: { id: true },
-    });
-    return deleteIds(rows.map((row) => row.id), take, (ids) => prisma.spendEvent.deleteMany({ where: { id: { in: ids } } }));
+    const rows = await db.orm.public.SpendEvent.select("id")
+      .where((event) => event.createdAt.lt(cutoff))
+      .orderBy((event) => event.createdAt.asc())
+      .limit(take)
+      .all();
+    return deleteIds(rows.map((row) => row.id), take, (ids) =>
+      db.orm.public.SpendEvent.where((event) => event.id.in(ids)).deleteAndCount(),
+    );
   },
   usageRows: async (cutoff) => {
-    const oldest = await prisma.usageDaily.findFirst({
-      where: { day: { lt: utcDayStart(cutoff) } },
-      orderBy: { day: "asc" },
-      select: { day: true },
-    });
+    const oldest = await db.orm.public.UsageDaily.select("day")
+      .where((row) => row.day.lt(dayOf(cutoff)))
+      .orderBy((row) => row.day.asc())
+      .first();
     if (!oldest) return { deleted: 0, more: false };
-    const { count } = await prisma.usageDaily.deleteMany({ where: { day: oldest.day } });
+    const count = await db.orm.public.UsageDaily.where({ day: oldest.day }).deleteAndCount();
     return { deleted: count, more: true };
   },
   usageLabelRows: async (cutoff) => {
-    const oldest = await prisma.usageLabelDaily.findFirst({
-      where: { day: { lt: utcDayStart(cutoff) } },
-      orderBy: { day: "asc" },
-      select: { day: true },
-    });
+    const oldest = await db.orm.public.UsageLabelDaily.select("day")
+      .where((row) => row.day.lt(dayOf(cutoff)))
+      .orderBy((row) => row.day.asc())
+      .first();
     if (!oldest) return { deleted: 0, more: false };
-    const { count } = await prisma.usageLabelDaily.deleteMany({ where: { day: oldest.day } });
+    const count = await db.orm.public.UsageLabelDaily.where({ day: oldest.day }).deleteAndCount();
     return { deleted: count, more: true };
   },
   auditLogs: async (cutoff, take) => {
-    const rows = await prisma.gatewayAuditLog.findMany({
-      where: { createdAt: { lt: cutoff } },
-      orderBy: { createdAt: "asc" },
-      take,
-      select: { id: true },
-    });
+    const rows = await db.orm.public.GatewayAuditLog.select("id")
+      .where((audit) => audit.createdAt.lt(cutoff))
+      .orderBy((audit) => audit.createdAt.asc())
+      .limit(take)
+      .all();
     return deleteIds(rows.map((row) => row.id), take, (ids) =>
-      prisma.gatewayAuditLog.deleteMany({ where: { id: { in: ids } } }),
+      db.orm.public.GatewayAuditLog.where((audit) => audit.id.in(ids)).deleteAndCount(),
     );
   },
   approvalRequests: async (cutoff, take) => {
-    const rows = await prisma.approvalRequest.findMany({
-      where: { status: "rejected", decidedAt: { lt: cutoff } },
-      orderBy: { decidedAt: "asc" },
-      take,
-      select: { id: true },
-    });
+    const rows = await db.orm.public.ApprovalRequest.select("id")
+      .where({ status: "rejected" })
+      .where((request) => request.decidedAt.lt(cutoff))
+      .orderBy((request) => request.decidedAt.asc())
+      .limit(take)
+      .all();
     return deleteIds(rows.map((row) => row.id), take, (ids) =>
-      prisma.approvalRequest.deleteMany({ where: { id: { in: ids }, status: "rejected" } }),
+      db.orm.public.ApprovalRequest.where({ status: "rejected" })
+        .where((request) => request.id.in(ids))
+        .deleteAndCount(),
     );
   },
 };

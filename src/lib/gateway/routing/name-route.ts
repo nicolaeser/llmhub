@@ -1,5 +1,5 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { anthropicAliasIndex, type AnthropicAliasIndex } from "@/lib/gateway/catalog/anthropic-native";
 import { extraNamesOf, nameIndex, namedBody, namedModel } from "@/lib/gateway/catalog/model-names";
 import type { JsonMap } from "@/types/gateway";
@@ -28,7 +28,7 @@ function state(): NameState {
 
 async function loadNames(generation: number): Promise<NameCache> {
   const at = Date.now();
-  const rows = await prisma.modelGroup.findMany({ select: { alias: true, enabled: true, extraNames: true } });
+  const rows = await db.orm.public.ModelGroup.select("alias", "enabled", "extraNames").all();
   const native = anthropicAliasIndex(rows);
   const names = nameIndex(
     rows.filter((row) => extraNamesOf(row.extraNames).length > 0),

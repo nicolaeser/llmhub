@@ -1,6 +1,6 @@
 import "server-only";
 import { NextResponse } from "next/server";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { CONNECT_MAX_CEILING, CONNECT_PROTOCOL } from "@/lib/connect/protocol";
 import { claimConnectShare } from "@/lib/connect/share-claim";
 import { connectState, noteConnectPeer } from "@/lib/connect/share-state";
@@ -40,12 +40,13 @@ async function servingAliases(accountId: string, model: string, now = Date.now()
   const key = `${accountId}\n${model}`;
   const cached = routes.get(key);
   if (cached && now - cached.at < ROUTE_TTL_MS) return cached.aliases;
-  const rows = await prisma.deployment.findMany({
-    where: { providerId: accountId, model, group: { enabled: true } },
-    select: { groupAlias: true, group: { select: { strategy: true } } },
-  });
+  const rows = await db.orm.public.Deployment.select("groupAlias")
+    .include("group", (group) => group.select("strategy"))
+    .where({ providerId: accountId, model })
+    .where((route) => route.group.some((group) => group.enabled.eq(true)))
+    .all();
   const ranked = rows
-    .map((row) => ({ groupAlias: row.groupAlias, premium: PREMIUM_STRATEGIES.has(row.group.strategy) }))
+    .map((row) => ({ groupAlias: row.groupAlias, premium: PREMIUM_STRATEGIES.has(row.group?.strategy ?? "") }))
     .sort(byPlainStrategy);
   const aliases = [...new Set(ranked.map((row) => row.groupAlias))];
   if (!aliases.length) return aliases;

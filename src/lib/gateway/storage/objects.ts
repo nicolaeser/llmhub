@@ -1,6 +1,8 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
-import { Prisma } from "@/generated/prisma/client";
+import db from "@/lib/db/prisma";
+import { not } from "@prisma/orm-postgres/orm-client";
+import { prefixPattern } from "@/lib/db/like";
+import type { JsonObject } from "@/lib/db/types";
 import { BATCH_QUEUED, BATCH_RESULT_PURPOSE, BATCH_RUNNING } from "@/lib/gateway/protocols/batch-format";
 import { ownerId } from "@/lib/gateway/core";
 import { objectStorageKey, resolveS3Config } from "@/lib/s3/config";
@@ -91,50 +93,49 @@ export async function putObject(input: {
       url: s3PublicUrl(runtime, key),
     } satisfies StoredPayloadLocation;
     dbPayload = null;
-    const row = await prisma.storedObject.create({
-      data: {
-        id: rowId,
-        kind: input.kind,
-        owner: input.owner,
-        filename: input.filename ?? "",
-        purpose: input.purpose ?? "",
-        contentType: input.contentType ?? "",
-        bytes: payload.byteLength,
-        payload: dbPayload,
-        meta: meta as Prisma.InputJsonValue,
-      },
-    });
-    return { ...toStored(row), payload };
-  }
-  const row = await prisma.storedObject.create({
-    data: {
+    const row = await db.orm.public.StoredObject.create({
+      id: rowId,
       kind: input.kind,
       owner: input.owner,
       filename: input.filename ?? "",
       purpose: input.purpose ?? "",
       contentType: input.contentType ?? "",
       bytes: payload.byteLength,
-      payload: dbPayload ? new Uint8Array(dbPayload) : null,
-      meta: meta as Prisma.InputJsonValue,
-    },
+      payload: dbPayload,
+      meta: meta as JsonObject,
+    });
+    return { ...toStored(row), payload };
+  }
+  const row = await db.orm.public.StoredObject.create({
+    kind: input.kind,
+    owner: input.owner,
+    filename: input.filename ?? "",
+    purpose: input.purpose ?? "",
+    contentType: input.contentType ?? "",
+    bytes: payload.byteLength,
+    payload: dbPayload ? new Uint8Array(dbPayload) : null,
+    meta: meta as JsonObject,
   });
   return toStored(row);
 }
 
 export async function getObject(id: string): Promise<StoredObjectRecord | null> {
-  const row = await prisma.storedObject.findUnique({ where: { id } });
+  const row = await db.orm.public.StoredObject.where({ id }).first();
   if (!row) return null;
   const stored = toStored(row);
   return loadPayload(stored, await resolveS3Config());
 }
 
 export async function listObjects(kind: string, owner: string): Promise<StoredObjectRecord[]> {
-  const rows = await prisma.storedObject.findMany({
-    where: owner ? { kind, owner } : { kind },
-    orderBy: { createdAt: "desc" },
-    take: 200,
-  });
+  const rows = await db.orm.public.StoredObject.where({ kind, owner: owner || undefined })
+    .orderBy((row) => row.createdAt.desc())
+    .limit(200)
+    .all();
   return rows.map(toStored);
+}
+
+async function storeUpdate(id: string, data: { payload: Uint8Array | null; bytes: number; meta: JsonObject }): Promise<void> {
+  if (!(await db.orm.public.StoredObject.where({ id }).update(data))) throw new Error("NOT_FOUND");
 }
 
 export async function updateObjectPayload(
@@ -143,7 +144,7 @@ export async function updateObjectPayload(
   meta?: Record<string, unknown>,
 ): Promise<void> {
   const buf = Buffer.from(payload);
-  const existing = await prisma.storedObject.findUnique({ where: { id } });
+  const existing = await db.orm.public.StoredObject.where({ id }).first();
   if (!existing) return;
   const currentMeta = { ...asMeta(existing.meta), ...(meta ?? {}) };
   const runtime = await resolveS3Config();
@@ -158,28 +159,14 @@ export async function updateObjectPayload(
       key,
       url: s3PublicUrl(runtime, key),
     } satisfies StoredPayloadLocation;
-    await prisma.storedObject.update({
-      where: { id },
-      data: {
-        payload: null,
-        bytes: buf.byteLength,
-        meta: currentMeta as Prisma.InputJsonValue,
-      },
-    });
+    await storeUpdate(id, { payload: null, bytes: buf.byteLength, meta: currentMeta as JsonObject });
     return;
   }
-  await prisma.storedObject.update({
-    where: { id },
-    data: {
-      payload: new Uint8Array(buf),
-      bytes: buf.byteLength,
-      meta: currentMeta as Prisma.InputJsonValue,
-    },
-  });
+  await storeUpdate(id, { payload: new Uint8Array(buf), bytes: buf.byteLength, meta: currentMeta as JsonObject });
 }
 
 export async function deleteObject(id: string, owner: string): Promise<boolean> {
-  const row = await prisma.storedObject.findUnique({ where: { id } });
+  const row = await db.orm.public.StoredObject.where({ id }).first();
   if (!row) return false;
   if (owner && row.owner !== owner) return false;
   const storage = storageOf(asMeta(row.meta));
@@ -191,7 +178,7 @@ export async function deleteObject(id: string, owner: string): Promise<boolean> 
       });
     }
   }
-  await prisma.storedObject.delete({ where: { id } });
+  if (!(await db.orm.public.StoredObject.where({ id }).delete())) throw new Error("NOT_FOUND");
   return true;
 }
 
@@ -227,29 +214,31 @@ export async function purgeStoredObjects(input: {
   generatedBefore: Date | null;
   uploadsBefore: Date | null;
 }): Promise<number> {
-  const where: Prisma.StoredObjectWhereInput[] = [];
-  if (input.generatedBefore) {
-    const createdAt = { lt: input.generatedBefore };
-    where.push(
-      { kind: { in: ["response", "video"] }, createdAt },
-      {
-        kind: "batch",
-        createdAt,
-        NOT: [{ purpose: BATCH_QUEUED }, { purpose: { startsWith: BATCH_RUNNING } }],
-      },
-      { kind: "file", purpose: BATCH_RESULT_PURPOSE, createdAt },
-    );
-  }
-  if (input.uploadsBefore) {
-    where.push({ kind: "file", purpose: { not: BATCH_RESULT_PURPOSE }, createdAt: { lt: input.uploadsBefore } });
-  }
-  if (!where.length) return 0;
-  const rows = await prisma.storedObject.findMany({
-    where: { OR: where },
-    select: { id: true },
-    orderBy: { createdAt: "asc" },
-    take: PURGE_LIMIT,
-  });
+  const { generatedBefore, uploadsBefore } = input;
+  if (!generatedBefore && !uploadsBefore) return 0;
+  const rows = await db.orm.public.StoredObject.select("id")
+    .where((row, { fns }) =>
+      fns.or(
+        ...(generatedBefore
+          ? [
+              fns.and(row.kind.in(["response", "video"]), row.createdAt.lt(generatedBefore)),
+              fns.and(
+                row.kind.eq("batch"),
+                row.createdAt.lt(generatedBefore),
+                row.purpose.neq(BATCH_QUEUED),
+                not(row.purpose.like(prefixPattern(BATCH_RUNNING))),
+              ),
+              fns.and(row.kind.eq("file"), row.purpose.eq(BATCH_RESULT_PURPOSE), row.createdAt.lt(generatedBefore)),
+            ]
+          : []),
+        ...(uploadsBefore
+          ? [fns.and(row.kind.eq("file"), row.purpose.neq(BATCH_RESULT_PURPOSE), row.createdAt.lt(uploadsBefore))]
+          : []),
+      ),
+    )
+    .orderBy((row) => row.createdAt.asc())
+    .limit(PURGE_LIMIT)
+    .all();
   let purged = 0;
   for (const row of rows) {
     if (await deleteObject(row.id, "")) purged += 1;

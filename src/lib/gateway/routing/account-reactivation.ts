@@ -1,12 +1,12 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { clearCooldowns } from "@/lib/gateway/routing/provider-health";
 import { clearRefreshBackoff } from "@/lib/gateway/upstreams/credentials";
 import { restartLimits } from "@/lib/gateway/upstreams/limit-store";
 import { forgetLimits } from "@/lib/gateway/upstreams/subscription-limits";
 
 async function clearAccountCooldowns(providerId: string): Promise<void> {
-  const routes = await prisma.deployment.findMany({ where: { providerId }, select: { id: true } });
+  const routes = await db.orm.public.Deployment.select("id").where({ providerId }).all();
   await clearCooldowns(routes.map((route) => route.id));
 }
 

@@ -1,5 +1,6 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
+import { asStringArray } from "@/lib/gateway/core";
 import { nameIndex } from "@/lib/gateway/catalog/model-names";
 import { modeSupport } from "@/lib/gateway/dispatch/service-mode";
 import { routePool } from "@/lib/gateway/routing/route-pool";
@@ -50,15 +51,13 @@ export function routeCatalogFacts(groups: ContextGroup[]): CatalogFacts {
 }
 
 export async function catalogFacts(): Promise<CatalogFacts> {
-  const groups = await prisma.modelGroup.findMany({
-    where: { enabled: true },
-    select: {
-      alias: true,
-      extraNames: true,
-      deployments: {
-        select: { kind: true, model: true, provider: { select: { kind: true, internal: true, discovered: true } } },
-      },
-    },
-  });
-  return routeCatalogFacts(groups);
+  const groups = await db.orm.public.ModelGroup.select("alias", "extraNames")
+    .include("deployments", (deployments) =>
+      deployments
+        .select("kind", "model")
+        .include("provider", (provider) => provider.select("kind", "internal", "discovered")),
+    )
+    .where({ enabled: true })
+    .all();
+  return routeCatalogFacts(groups.map((group) => ({ ...group, extraNames: asStringArray(group.extraNames) })));
 }
