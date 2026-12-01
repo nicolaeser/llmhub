@@ -61,7 +61,6 @@ export async function testFeatureModelAction(...args: Parameters<typeof testFeat
   return runAction(() => testFeatureModel(...args));
 }
 
-<<<<<<< HEAD
 export async function loadKnowledgeStoreAction(...args: Parameters<typeof loadKnowledgeStore>) {
   return runAction(() => loadKnowledgeStore(...args));
 }
@@ -132,7 +131,8 @@ export async function updateCrawlSourceAction(...args: Parameters<typeof updateC
 
 export async function previewCrawlSourceAction(...args: Parameters<typeof previewCrawlSource>) {
   return runAction(() => previewCrawlSource(...args));
-=======
+}
+
 export async function listKnowledgeConnectionsAction(...args: Parameters<typeof listKnowledgeConnections>) {
   return runAction(() => listKnowledgeConnections(...args));
 }
@@ -167,5 +167,4 @@ export async function createSyncSourceAction(...args: Parameters<typeof createSy
 
 export async function updateSyncSourceAction(...args: Parameters<typeof updateSyncSource>) {
   return runAction(() => updateSyncSource(...args));
->>>>>>> dev/kb2-w4-sync
 }
