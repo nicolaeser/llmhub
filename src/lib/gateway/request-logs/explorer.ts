@@ -1,6 +1,6 @@
 import "server-only";
 
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { requirePermission } from "@/lib/auth/guards";
 import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
 import { companyOf, seesAllSpend, spendScope } from "@/lib/auth/scope";
@@ -10,12 +10,8 @@ import {
   requestLogLabels,
   requestLogRow,
 } from "@/lib/gateway/request-logs/request-log-detail";
-import {
-  auditLogWhere,
-  parseLogFilters,
-  requestLogWhere,
-  spendEventWhere,
-} from "@/lib/gateway/request-logs/request-log-query";
+import { parseLogFilters } from "@/lib/gateway/request-logs/request-log-query";
+import { auditLogWhere, requestLogWhere, spendEventWhere } from "@/lib/gateway/request-logs/request-log-where";
 import { keyBudgetUsage } from "@/lib/tenancy/budgets";
 import { money } from "@/lib/utils/money";
 import type { LiveKeyUsage, LogOptions } from "@/types/logs";
@@ -35,48 +31,41 @@ export async function loadLogs(input?: { page?: number; pageSize?: number; filte
   const spendWhere = spendEventWhere(filters, scope);
   const auditWhere = auditLogWhere(filters, hasPerm(session.permissions, PERMISSIONS.PROVIDERS_READ));
   const [requests, spend, audit, requestTotal, spendTotal, auditTotal] = await Promise.all([
-    prisma.requestLog.findMany({
-      where: requestWhere,
-      orderBy: { createdAt: "desc" },
-      skip,
-      take: pageSize,
-      include: { contents: { select: { logId: true }, take: 1 } },
-    }),
-    prisma.spendEvent.findMany({
-      where: spendWhere,
-      orderBy: { createdAt: "desc" },
-      skip,
-      take: pageSize,
-    }),
+    db.orm.public.RequestLog.include("contents", (contents) => contents.select("logId").limit(1))
+      .where(requestWhere)
+      .orderBy((log) => log.createdAt.desc())
+      .offset(skip)
+      .limit(pageSize)
+      .all(),
+    db.orm.public.SpendEvent.where(spendWhere)
+      .orderBy((event) => event.createdAt.desc())
+      .offset(skip)
+      .limit(pageSize)
+      .all(),
     scoped
-      ? prisma.gatewayAuditLog.findMany({
-          where: auditWhere,
-          orderBy: { createdAt: "desc" },
-          skip,
-          take: pageSize,
-        })
-      : Promise.resolve([]),
-    prisma.requestLog.count({ where: requestWhere }),
-    prisma.spendEvent.count({ where: spendWhere }),
-    scoped ? prisma.gatewayAuditLog.count({ where: auditWhere }) : 0,
+      ? db.orm.public.GatewayAuditLog.where(auditWhere)
+          .orderBy((row) => row.createdAt.desc())
+          .offset(skip)
+          .limit(pageSize)
+          .all()
+      : [],
+    db.orm.public.RequestLog.where(requestWhere).aggregate((aggregate) => ({ total: aggregate.count() })),
+    db.orm.public.SpendEvent.where(spendWhere).aggregate((aggregate) => ({ total: aggregate.count() })),
+    scoped ? db.orm.public.GatewayAuditLog.where(auditWhere).aggregate((aggregate) => ({ total: aggregate.count() })) : { total: 0 },
   ]);
+  const actorIds = [...new Set(audit.map((row) => row.actor))];
   const [names, actors] = await Promise.all([
     requestLogLabels(requests),
-    audit.length
-      ? prisma.user.findMany({
-          where: { id: { in: [...new Set(audit.map((row) => row.actor))] } },
-          select: { id: true, username: true },
-        })
-      : [],
+    actorIds.length ? db.orm.public.User.select("id", "username").where((user) => user.id.in(actorIds)).all() : [],
   ]);
   const actorNames = new Map(actors.map((user) => [user.id, user.username]));
   return {
     canAudit: scoped,
     page,
     pageSize,
-    requestTotal,
-    spendTotal,
-    auditTotal,
+    requestTotal: requestTotal.total,
+    spendTotal: spendTotal.total,
+    auditTotal: auditTotal.total,
     requests: requests.map((row) => requestLogRow(row, names)),
     spend: spend.map((r) => ({
       id: r.id,
@@ -104,10 +93,12 @@ export async function countNewLogs(input: { since: string; filters?: unknown }) 
   const since = new Date(typeof input?.since === "string" ? input.since : "");
   if (Number.isNaN(since.getTime())) throw new Error("VALIDATION");
   const where = requestLogWhere(parseLogFilters(input.filters), spendScope(session));
-  const count = await prisma.requestLog.count({
-    where: { AND: [where, { createdAt: { gt: since } }] },
-    take: NEW_LOGS_CAP,
-  });
+  const recent = await db.orm.public.RequestLog.select("id")
+    .where(where)
+    .where((log) => log.createdAt.gt(since))
+    .limit(NEW_LOGS_CAP)
+    .all();
+  const count = recent.length;
   return { count, capped: count >= NEW_LOGS_CAP };
 }
 
@@ -124,23 +115,21 @@ export async function loadLogOptions() {
   const company = companyOf(session);
   const scoped = seesAllSpend(session);
   const [models, keys, users] = await Promise.all([
-    prisma.modelGroup.findMany({ orderBy: { alias: "asc" }, take: OPTION_LIMIT, select: { alias: true } }),
-    prisma.virtualKey.findMany({
-      where: {
-        ...(company ? { orgId: company } : {}),
-        ...(scoped ? {} : { userId: session.user.id }),
-      },
-      orderBy: { keyAlias: "asc" },
-      take: OPTION_LIMIT,
-      select: { id: true, keyAlias: true, prefix: true },
-    }),
+    db.orm.public.ModelGroup.select("alias")
+      .orderBy((group) => group.alias.asc())
+      .limit(OPTION_LIMIT)
+      .all(),
+    db.orm.public.VirtualKey.select("id", "keyAlias", "prefix")
+      .where({ orgId: company || undefined, userId: scoped ? undefined : session.user.id })
+      .orderBy((key) => key.keyAlias.asc())
+      .limit(OPTION_LIMIT)
+      .all(),
     scoped
-      ? prisma.user.findMany({
-          where: company ? { orgId: company } : {},
-          orderBy: { username: "asc" },
-          take: OPTION_LIMIT,
-          select: { id: true, username: true },
-        })
+      ? db.orm.public.User.select("id", "username")
+          .where({ orgId: company || undefined })
+          .orderBy((user) => user.username.asc())
+          .limit(OPTION_LIMIT)
+          .all()
       : [],
   ]);
   return {

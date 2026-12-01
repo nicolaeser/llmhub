@@ -1,6 +1,6 @@
 import "server-only";
 
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { requirePermission } from "@/lib/auth/guards";
 import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
 import { companyOf, spendScope } from "@/lib/auth/scope";
@@ -8,7 +8,8 @@ import { asRecord } from "@/lib/gateway/core";
 import { CLIENT_CLOSED_STATUS } from "@/lib/gateway/errors";
 import { requestTranscript, responseTranscript } from "@/lib/gateway/request-logs/log-content";
 import { requestLogLabels, requestLogRow } from "@/lib/gateway/request-logs/request-log-detail";
-import { parseLogFilters, requestLogWhere } from "@/lib/gateway/request-logs/request-log-query";
+import { parseLogFilters } from "@/lib/gateway/request-logs/request-log-query";
+import { allOf, requestLogWhere, type RowFilter } from "@/lib/gateway/request-logs/request-log-where";
 import { SessionChatBuilder } from "@/lib/gateway/request-logs/session-chat";
 import {
   ACTIVE_SESSION_MS,
@@ -22,7 +23,6 @@ import {
   switchesPossible,
 } from "@/lib/gateway/request-logs/session-stats";
 import { money } from "@/lib/utils/money";
-import type { Prisma } from "@/generated/prisma/client";
 import type { AuthenticatedSession } from "@/types/auth";
 import type {
   AccountStep,
@@ -45,11 +45,13 @@ const CHAT_REQUEST_LIMIT = 200;
 const CHAT_CHUNK_SIZE = 20;
 const MAX_SESSION_ID = 512;
 const MAX_REF_ID = 64;
-const FAILED: Prisma.RequestLogWhereInput = { status: { gte: 400, not: CLIENT_CLOSED_STATUS } };
-const WITH_ACCOUNT: Prisma.RequestLogWhereInput = { providerId: { not: "" } };
-const TIMELINE_ORDER: Prisma.RequestLogOrderByWithRelationInput[] = [{ createdAt: "asc" }, { id: "asc" }];
 const SESSION_SORTS: readonly LogSessionSortKey[] = ["recent", "cost", "requests"];
 const RECENT_FIRST: LogSessionSort = { by: "recent", direction: "desc" };
+
+type LogFilter = RowFilter<"RequestLog">;
+
+const failed: LogFilter = (log, { fns }) => fns.and(log.status.gte(400), log.status.neq(CLIENT_CLOSED_STATUS));
+const withAccount: LogFilter = (log) => log.providerId.neq("");
 
 function refOf(row: LogSessionRef): LogSessionRef {
   return { sessionId: row.sessionId, keyId: row.keyId, userId: row.userId };
@@ -66,8 +68,23 @@ function byKey<T extends LogSessionRef>(rows: T[]): Map<string, T[]> {
   return grouped;
 }
 
-function sessionsWhere(filters: LogFilterValues, scope: SpendScope): Prisma.RequestLogWhereInput {
-  return { AND: [requestLogWhere(filters, scope), { sessionId: { not: "" } }] };
+function refsWhere(refs: LogSessionRef[]): LogFilter {
+  return (log, { fns }) =>
+    fns.or(
+      ...refs.map((ref) => fns.and(log.sessionId.eq(ref.sessionId), log.keyId.eq(ref.keyId), log.userId.eq(ref.userId))),
+    );
+}
+
+function scopeWhere(scope: SpendScope): LogFilter {
+  return (log, { fns }) =>
+    fns.and(
+      ...(scope.orgId !== undefined ? [log.orgId.eq(scope.orgId)] : []),
+      ...(scope.userId !== undefined ? [log.userId.eq(scope.userId)] : []),
+    );
+}
+
+function sessionsWhere(filters: LogFilterValues, scope: SpendScope): LogFilter {
+  return allOf(requestLogWhere(filters, scope), (log) => log.sessionId.neq(""));
 }
 
 export function parseSessionSort(input: unknown): LogSessionSort {
@@ -77,77 +94,89 @@ export function parseSessionSort(input: unknown): LogSessionSort {
   return { by, direction: rec?.direction === "asc" ? "asc" : "desc" };
 }
 
-type SessionOrder =
-  | { _sum: { cost: Prisma.SortOrder } }
-  | { _count: { sessionId: Prisma.SortOrder } }
-  | { _max: { createdAt: Prisma.SortOrder } }
-  | { sessionId: Prisma.SortOrder }
-  | { keyId: Prisma.SortOrder }
-  | { userId: Prisma.SortOrder };
-
-function sessionOrder(sort: LogSessionSort): SessionOrder[] {
-  const { direction } = sort;
-  const lead: SessionOrder =
-    sort.by === "cost"
-      ? { _sum: { cost: direction } }
-      : sort.by === "requests"
-        ? { _count: { sessionId: direction } }
-        : { _max: { createdAt: direction } };
-  return [lead, { _max: { createdAt: "desc" } }, { sessionId: "asc" }, { keyId: "asc" }, { userId: "asc" }];
+function textOrder(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
 }
 
-function groupSessions(where: Prisma.RequestLogWhereInput, skip: number, take: number, sort: LogSessionSort = RECENT_FIRST) {
-  return prisma.requestLog.groupBy({
-    by: ["sessionId", "keyId", "userId"],
-    where,
-    _count: { _all: true },
-    _sum: { cost: true, promptTokens: true, completionTokens: true, cacheReadTokens: true, cacheWriteTokens: true },
-    _min: { createdAt: true },
-    _max: { createdAt: true },
-    orderBy: sessionOrder(sort),
-    skip,
-    take,
-  });
+function sessionComparator(sort: LogSessionSort): (a: SessionGroup, b: SessionGroup) => number {
+  const sign = sort.direction === "asc" ? 1 : -1;
+  const lead = (group: SessionGroup): number =>
+    sort.by === "cost" ? money(group.cost) : sort.by === "requests" ? group.requests : (group.lastAt?.getTime() ?? 0);
+  return (a, b) =>
+    sign * (lead(a) - lead(b)) ||
+    (b.lastAt?.getTime() ?? 0) - (a.lastAt?.getTime() ?? 0) ||
+    textOrder(a.sessionId, b.sessionId) ||
+    textOrder(a.keyId, b.keyId) ||
+    textOrder(a.userId, b.userId);
 }
 
-type SessionGroup = Awaited<ReturnType<typeof groupSessions>>[number];
+function sessionGroups(where: LogFilter) {
+  return db.orm.public.RequestLog.where(where)
+    .groupBy("sessionId", "keyId", "userId")
+    .aggregate((aggregate) => ({
+      requests: aggregate.count(),
+      cost: aggregate.sum("cost"),
+      promptTokens: aggregate.sum("promptTokens"),
+      completionTokens: aggregate.sum("completionTokens"),
+      cacheReadTokens: aggregate.sum("cacheReadTokens"),
+      cacheWriteTokens: aggregate.sum("cacheWriteTokens"),
+      startedAt: aggregate.min("createdAt"),
+      lastAt: aggregate.max("createdAt"),
+    }));
+}
 
-async function summarize(groups: SessionGroup[], where: Prisma.RequestLogWhereInput): Promise<LogSessionRow[]> {
+type SessionGroup = Awaited<ReturnType<typeof sessionGroups>>[number];
+
+async function groupSessions(where: LogFilter, skip: number, take: number, sort: LogSessionSort = RECENT_FIRST): Promise<SessionGroup[]> {
+  const groups = await sessionGroups(where);
+  return groups.sort(sessionComparator(sort)).slice(skip, skip + take);
+}
+
+async function summarize(groups: SessionGroup[], where: LogFilter): Promise<LogSessionRow[]> {
   if (!groups.length) return [];
   const now = Date.now();
   const refs = groups.map(refOf);
-  const inPage: Prisma.RequestLogWhereInput = {
-    AND: [where, { sessionId: { in: [...new Set(refs.map((ref) => ref.sessionId))] } }],
-  };
+  const sessionIds = [...new Set(refs.map((ref) => ref.sessionId))];
+  const inPage = allOf(where, (log) => log.sessionId.in(sessionIds));
   const [mix, failures, accounts, firsts] = await Promise.all([
-    prisma.requestLog.groupBy({
-      by: ["sessionId", "keyId", "userId", "model", "agent"],
-      where: inPage,
-      _count: { _all: true },
-    }),
-    prisma.requestLog.groupBy({ by: ["sessionId", "keyId", "userId"], where: { AND: [inPage, FAILED] }, _count: { _all: true } }),
-    prisma.requestLog.groupBy({ by: ["sessionId", "keyId", "userId", "provider", "providerId"], where: { AND: [inPage, WITH_ACCOUNT] } }),
-    prisma.requestLog.findMany({
-      where: {
-        AND: [where, { OR: groups.map((group) => ({ ...refOf(group), createdAt: group._min.createdAt ?? new Date(0) })) }],
-      },
-      select: { sessionId: true, keyId: true, userId: true, memberId: true, latencyMs: true },
-    }),
+    db.orm.public.RequestLog.where(inPage)
+      .groupBy("sessionId", "keyId", "userId", "model", "agent")
+      .aggregate((aggregate) => ({ requests: aggregate.count() })),
+    db.orm.public.RequestLog.where(allOf(inPage, failed))
+      .groupBy("sessionId", "keyId", "userId")
+      .aggregate((aggregate) => ({ requests: aggregate.count() })),
+    db.orm.public.RequestLog.where(allOf(inPage, withAccount))
+      .groupBy("sessionId", "keyId", "userId", "provider", "providerId")
+      .aggregate((aggregate) => ({ requests: aggregate.count() })),
+    db.orm.public.RequestLog.select("sessionId", "keyId", "userId", "memberId", "latencyMs")
+      .where(where)
+      .where((log, { fns }) =>
+        fns.or(
+          ...groups.map((group) =>
+            fns.and(
+              log.sessionId.eq(group.sessionId),
+              log.keyId.eq(group.keyId),
+              log.userId.eq(group.userId),
+              log.createdAt.eq(group.startedAt ?? new Date(0)),
+            ),
+          ),
+        ),
+      )
+      .all(),
   ]);
   const accountsBy = byKey(accounts);
   const switching = refs.filter((ref) => switchesPossible(accountsBy.get(sessionKey(ref)) ?? []));
   const [steps, labels] = await Promise.all([
     switching.length
-      ? prisma.requestLog.findMany({
-          where: { AND: [where, WITH_ACCOUNT, { OR: switching }] },
-          orderBy: TIMELINE_ORDER,
-          select: { sessionId: true, keyId: true, userId: true, provider: true, providerId: true },
-        })
+      ? db.orm.public.RequestLog.select("sessionId", "keyId", "userId", "provider", "providerId")
+          .where(allOf(where, withAccount, refsWhere(switching)))
+          .orderBy([(log) => log.createdAt.asc(), (log) => log.id.asc()])
+          .all()
       : [],
     requestLogLabels(firsts),
   ]);
   const mixBy = byKey(mix);
-  const failuresBy = new Map(failures.map((row) => [sessionKey(row), row._count._all]));
+  const failuresBy = new Map(failures.map((row) => [sessionKey(row), row.requests]));
   const firstBy = new Map<string, (typeof firsts)[number]>();
   for (const row of firsts) {
     const key = sessionKey(row);
@@ -159,9 +188,9 @@ async function summarize(groups: SessionGroup[], where: Prisma.RequestLogWhereIn
     const ref = refOf(group);
     const key = sessionKey(ref);
     const first = firstBy.get(key);
-    const lastAt = group._max.createdAt ?? new Date(0);
-    const span = sessionSpan(group._min.createdAt ?? lastAt, first?.latencyMs ?? 0, lastAt);
-    const counts = (mixBy.get(key) ?? []).map((row) => ({ model: row.model, agent: row.agent, requests: row._count._all }));
+    const lastAt = group.lastAt ?? new Date(0);
+    const span = sessionSpan(group.startedAt ?? lastAt, first?.latencyMs ?? 0, lastAt);
+    const counts = (mixBy.get(key) ?? []).map((row) => ({ model: row.model, agent: row.agent, requests: row.requests }));
     const memberId = first?.memberId ?? "";
     return {
       ...ref,
@@ -174,13 +203,13 @@ async function summarize(groups: SessionGroup[], where: Prisma.RequestLogWhereIn
       startedAt: span.startedAt.toISOString(),
       lastAt: lastAt.toISOString(),
       durationMs: span.durationMs,
-      requests: group._count._all,
+      requests: group.requests,
       errors: failuresBy.get(key) ?? 0,
-      promptTokens: group._sum.promptTokens ?? 0,
-      completionTokens: group._sum.completionTokens ?? 0,
-      cacheReadTokens: group._sum.cacheReadTokens ?? 0,
-      cacheWriteTokens: group._sum.cacheWriteTokens ?? 0,
-      cost: money(group._sum.cost),
+      promptTokens: group.promptTokens ?? 0,
+      completionTokens: group.completionTokens ?? 0,
+      cacheReadTokens: group.cacheReadTokens ?? 0,
+      cacheWriteTokens: group.cacheWriteTokens ?? 0,
+      cost: money(group.cost),
       models: sessionModels(counts),
       accounts: countPinnedAccounts(accountsBy.get(key) ?? []),
       accountSwitches: countAccountSwitches(stepsBy.get(key) ?? []),
@@ -199,13 +228,12 @@ export async function listSessions(
   return summarize(await groupSessions(where, skip, take, sort), where);
 }
 
-function countSessions(where: Prisma.RequestLogWhereInput) {
-  return prisma.requestLog.groupBy({
-    by: ["sessionId", "keyId", "userId"],
-    where,
-    orderBy: [{ sessionId: "asc" }, { keyId: "asc" }, { userId: "asc" }],
-    take: SESSION_COUNT_CAP + 1,
-  });
+function countSessions(where: LogFilter) {
+  return db.orm.public.RequestLog.where(where)
+    .groupBy("sessionId", "keyId", "userId")
+    .orderBy([(log) => log.sessionId.asc(), (log) => log.keyId.asc(), (log) => log.userId.asc()])
+    .limit(SESSION_COUNT_CAP + 1)
+    .aggregate((aggregate) => ({ requests: aggregate.count() }));
 }
 
 export async function loadLogSessions(input?: {
@@ -221,16 +249,18 @@ export async function loadLogSessions(input?: {
   const filters = parseLogFilters(input?.filters);
   const sort = parseSessionSort(input?.sort);
   const where = sessionsWhere(filters, scope);
-  const [sessions, counted, sums, failed, active] = await Promise.all([
+  const [sessions, counted, sums, errors, active] = await Promise.all([
     listSessions(scope, filters, (page - 1) * pageSize, pageSize, sort),
     countSessions(where),
-    prisma.requestLog.aggregate({
-      where,
-      _count: { _all: true },
-      _sum: { cost: true, promptTokens: true, completionTokens: true, cacheReadTokens: true },
-    }),
-    prisma.requestLog.count({ where: { AND: [where, FAILED] } }),
-    countSessions({ AND: [where, { createdAt: { gte: new Date(Date.now() - ACTIVE_SESSION_MS) } }] }),
+    db.orm.public.RequestLog.where(where).aggregate((aggregate) => ({
+      requests: aggregate.count(),
+      cost: aggregate.sum("cost"),
+      promptTokens: aggregate.sum("promptTokens"),
+      completionTokens: aggregate.sum("completionTokens"),
+      cacheReadTokens: aggregate.sum("cacheReadTokens"),
+    })),
+    db.orm.public.RequestLog.where(allOf(where, failed)).aggregate((aggregate) => ({ requests: aggregate.count() })),
+    countSessions(allOf(where, (log) => log.createdAt.gte(new Date(Date.now() - ACTIVE_SESSION_MS)))),
   ]);
   return {
     page,
@@ -240,12 +270,12 @@ export async function loadLogSessions(input?: {
     sort,
     totals: {
       active: Math.min(active.length, SESSION_COUNT_CAP),
-      requests: sums._count?._all ?? 0,
-      errors: failed,
-      cost: money(sums._sum?.cost ?? 0),
-      promptTokens: sums._sum?.promptTokens ?? 0,
-      completionTokens: sums._sum?.completionTokens ?? 0,
-      cacheReadTokens: sums._sum?.cacheReadTokens ?? 0,
+      requests: sums.requests,
+      errors: errors.requests,
+      cost: money(sums.cost),
+      promptTokens: sums.promptTokens ?? 0,
+      completionTokens: sums.completionTokens ?? 0,
+      cacheReadTokens: sums.cacheReadTokens ?? 0,
     },
     sessions,
   };
@@ -267,7 +297,7 @@ export function parseSessionRef(input: unknown): LogSessionRef | null {
 
 async function accountNames(session: AuthenticatedSession, ids: string[]): Promise<Map<string, string>> {
   if (!ids.length || companyOf(session) || !hasPerm(session.permissions, PERMISSIONS.PROVIDERS_READ)) return new Map();
-  const rows = await prisma.providerConnection.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } });
+  const rows = await db.orm.public.ProviderConnection.select("id", "name").where((provider) => provider.id.in(ids)).all();
   return new Map(rows.map((row) => [row.id, row.name]));
 }
 
@@ -286,14 +316,13 @@ export async function loadLogSession(input: { ref: unknown; page?: number }): Pr
   const session = await requirePermission(PERMISSIONS.SPEND_READ);
   const ref = parseSessionRef(input?.ref);
   if (!ref) throw new Error("VALIDATION");
-  const where: Prisma.RequestLogWhereInput = { AND: [spendScope(session), ref] };
+  const where = allOf(scopeWhere(spendScope(session)), refsWhere([ref]));
   const [groups, steps] = await Promise.all([
     groupSessions(where, 0, 1),
-    prisma.requestLog.findMany({
-      where,
-      orderBy: TIMELINE_ORDER,
-      select: { id: true, provider: true, providerId: true },
-    }),
+    db.orm.public.RequestLog.select("id", "provider", "providerId")
+      .where(where)
+      .orderBy([(log) => log.createdAt.asc(), (log) => log.id.asc()])
+      .all(),
   ]);
   if (!groups.length || !steps.length) throw new Error("NOT_FOUND");
   const pages = Math.max(1, Math.ceil(steps.length / TIMELINE_PAGE_SIZE));
@@ -304,10 +333,9 @@ export async function loadLogSession(input: { ref: unknown; page?: number }): Pr
   const order = accountOrder(steps);
   const [[summary], rows, names] = await Promise.all([
     summarize(groups, where),
-    prisma.requestLog.findMany({
-      where: { AND: [where, { id: { in: shown.map((step) => step.id) } }] },
-      include: { contents: { select: { logId: true }, take: 1 } },
-    }),
+    db.orm.public.RequestLog.include("contents", (contents) => contents.select("logId").limit(1))
+      .where(allOf(where, (log) => log.id.in(shown.map((step) => step.id))))
+      .all(),
     accountNames(session, [...order.keys()]),
   ]);
   const labels = await requestLogLabels(rows);
@@ -339,27 +367,27 @@ export async function loadLogSessionChat(input: { ref: unknown }): Promise<LogSe
   const session = await requirePermission(PERMISSIONS.SPEND_READ);
   const ref = parseSessionRef(input?.ref);
   if (!ref) throw new Error("VALIDATION");
-  const where: Prisma.RequestLogWhereInput = { AND: [spendScope(session), ref, { contents: { some: {} } }] };
+  const where = allOf(scopeWhere(spendScope(session)), refsWhere([ref]), (log) => log.contents.some());
   const canViewContent = hasPerm(session.permissions, PERMISSIONS.LOGS_CONTENT);
-  const [total, newest] = await Promise.all([
-    prisma.requestLog.count({ where }),
+  const [counted, newest] = await Promise.all([
+    db.orm.public.RequestLog.where(where).aggregate((aggregate) => ({ total: aggregate.count() })),
     canViewContent
-      ? prisma.requestLog.findMany({
-          where,
-          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-          take: CHAT_REQUEST_LIMIT,
-          select: { id: true },
-        })
+      ? db.orm.public.RequestLog.select("id")
+          .where(where)
+          .orderBy([(log) => log.createdAt.desc(), (log) => log.id.desc()])
+          .limit(CHAT_REQUEST_LIMIT)
+          .all()
       : [],
   ]);
+  const total = counted.total;
   const ids = newest.map((row) => row.id).reverse();
   const builder = new SessionChatBuilder();
   for (let start = 0; start < ids.length; start += CHAT_CHUNK_SIZE) {
-    const rows = await prisma.requestLog.findMany({
-      where: { AND: [where, { id: { in: ids.slice(start, start + CHAT_CHUNK_SIZE) } }] },
-      orderBy: TIMELINE_ORDER,
-      include: { contents: { take: 1 } },
-    });
+    const chunk = ids.slice(start, start + CHAT_CHUNK_SIZE);
+    const rows = await db.orm.public.RequestLog.include("contents", (contents) => contents.limit(1))
+      .where(allOf(where, (log) => log.id.in(chunk)))
+      .orderBy([(log) => log.createdAt.asc(), (log) => log.id.asc()])
+      .all();
     for (const row of rows) {
       const content = row.contents[0];
       if (!content) continue;

@@ -1,5 +1,6 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
+import type { JsonValue } from "@/lib/db/types";
 import { asRecord } from "@/lib/gateway/core";
 import { connectionFailureReason } from "@/lib/gateway/errors";
 import { logPayload } from "@/lib/gateway/request-logs/log-content";
@@ -11,7 +12,6 @@ import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
 import { notifyLive } from "@/lib/updates/live-topics";
 import { labelRecord, storedLabel } from "@/lib/usage/labels";
-import type { Prisma } from "@/generated/prisma/client";
 import { contentSizeBytes } from "./content-size";
 import { storeAttachments } from "./attachment-store";
 import { extractAttachments } from "./log-attachments";
@@ -27,17 +27,11 @@ export async function contentSkip(principal: Principal, enterprise: Enterprise):
   if (enterprise.log_content === false) return "gateway";
   if (principal.key && principal.key.log_content === false) return "key";
   if (principal.memberId) {
-    const member = await prisma.member.findUnique({
-      where: { id: principal.memberId },
-      select: { logContent: true },
-    });
+    const member = await db.orm.public.Member.select("logContent").where({ id: principal.memberId }).first();
     if (member && !member.logContent) return "member";
   }
   if (!principal.userId) return "";
-  const user = await prisma.user.findUnique({
-    where: { id: principal.userId },
-    select: { logContent: true },
-  });
+  const user = await db.orm.public.User.select("logContent").where({ id: principal.userId }).first();
   return user && !user.logContent ? "user" : "";
 }
 
@@ -90,15 +84,10 @@ export async function writeRequestLog(entry: RequestLogEntry): Promise<void> {
   const content =
     stored && (stored.request || stored.response)
       ? {
-          create: {
-            ...(stored.request ? { request: stored.request.value as Prisma.InputJsonValue } : {}),
-            ...(stored.response ? { response: stored.response.value as Prisma.InputJsonValue } : {}),
-            truncated: Boolean(stored.request?.truncated || stored.response?.truncated),
-            sizeBytes: contentSizeBytes(stored.request?.value, stored.response?.value) + (captured?.storedBytes ?? 0),
-            ...(attachments.length
-              ? { attachments: { create: attachments.map((file) => ({ attachmentId: file.id })) } }
-              : {}),
-          },
+          ...(stored.request ? { request: stored.request.value as JsonValue } : {}),
+          ...(stored.response ? { response: stored.response.value as JsonValue } : {}),
+          truncated: Boolean(stored.request?.truncated || stored.response?.truncated),
+          sizeBytes: contentSizeBytes(stored.request?.value, stored.response?.value) + (captured?.storedBytes ?? 0),
         }
       : undefined;
   const streamFlag = asRecord(request)?.stream;
@@ -140,9 +129,22 @@ export async function writeRequestLog(entry: RequestLogEntry): Promise<void> {
     guardOutput: [...(trace?.guardOutput ?? [])],
     contentSkip: skip,
   };
-  const log = await prisma.requestLog
-    .create({
-      data: { ...dims, ...meta, cost: entry.cost, ...(piiRestore ? { piiRestore } : {}), ...(content ? { contents: content } : {}) },
+  const log = await db
+    .transaction(async (tx) => {
+      const created = await tx.orm.public.RequestLog.create({
+        ...dims,
+        ...meta,
+        cost: String(entry.cost),
+        ...(piiRestore ? { piiRestore } : {}),
+      });
+      if (!content) return created;
+      const contentRow = await tx.orm.public.RequestLogContent.create({ logId: created.id, ...content });
+      if (attachments.length) {
+        await tx.orm.public.RequestLogAttachment.createAndCount(
+          attachments.map((file) => ({ logId: created.id, contentCreatedAt: contentRow.createdAt, attachmentId: file.id })),
+        );
+      }
+      return created;
     })
     .catch((err: unknown) => {
       finishRequest(trace);

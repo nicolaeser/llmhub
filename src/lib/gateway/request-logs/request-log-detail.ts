@@ -1,15 +1,15 @@
 import "server-only";
 
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
 import { spendScope } from "@/lib/auth/scope";
 import { systemFeatureOf } from "@/lib/gateway/access/system-callers";
-import { asRecord } from "@/lib/gateway/core";
+import { asRecord, asStringArray } from "@/lib/gateway/core";
 import { requestTranscript, responseTranscript } from "@/lib/gateway/request-logs/log-content";
 import { replayDraft } from "@/lib/gateway/request-logs/log-replay";
 import { money } from "@/lib/utils/money";
 import { labelsOf } from "@/lib/usage/labels";
-import type { RequestLog } from "@/generated/prisma/client";
+import type { Row } from "@/lib/db/types";
 import type { AuthenticatedSession } from "@/types/auth";
 import type { PiiRestoreSummary, RequestLogDetail, RequestLogRow } from "@/types/logs";
 
@@ -34,17 +34,10 @@ export async function requestLogLabels(rows: { keyId: string; userId: string; me
   const memberIds = [...new Set(rows.map((row) => row.memberId).filter(Boolean))];
   const [keys, users, members] = await Promise.all([
     keyIds.length
-      ? prisma.virtualKey.findMany({
-          where: { id: { in: keyIds } },
-          select: { id: true, keyAlias: true, prefix: true },
-        })
+      ? db.orm.public.VirtualKey.select("id", "keyAlias", "prefix").where((key) => key.id.in(keyIds)).all()
       : [],
-    userIds.length
-      ? prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, username: true } })
-      : [],
-    memberIds.length
-      ? prisma.member.findMany({ where: { id: { in: memberIds } }, select: { id: true, name: true } })
-      : [],
+    userIds.length ? db.orm.public.User.select("id", "username").where((user) => user.id.in(userIds)).all() : [],
+    memberIds.length ? db.orm.public.Member.select("id", "name").where((member) => member.id.in(memberIds)).all() : [],
   ]);
   return {
     keys: new Map(keys.map((key) => [key.id, key.keyAlias || key.prefix])),
@@ -54,7 +47,7 @@ export async function requestLogLabels(rows: { keyId: string; userId: string; me
 }
 
 export function requestLogRow(
-  row: RequestLog & { contents: { logId: string }[] },
+  row: Row<"RequestLog"> & { contents: { logId: string }[] },
   names: Awaited<ReturnType<typeof requestLogLabels>>,
 ): RequestLogRow {
   return {
@@ -81,11 +74,11 @@ export function requestLogRow(
     cacheWriteTokens: row.cacheWriteTokens,
     cost: money(row.cost),
     piiMode: row.piiMode,
-    piiInput: row.piiInput,
-    piiOutput: row.piiOutput,
-    guardInput: row.guardInput,
-    guardOutput: row.guardOutput,
-    labels: labelsOf(row.labels),
+    piiInput: asStringArray(row.piiInput),
+    piiOutput: asStringArray(row.piiOutput),
+    guardInput: asStringArray(row.guardInput),
+    guardOutput: asStringArray(row.guardOutput),
+    labels: labelsOf(asStringArray(row.labels)),
     hasContent: row.contents.length > 0,
     contentSkip: row.contentSkip,
     system: systemFeatureOf(row),
@@ -99,17 +92,17 @@ export async function findRequestLogDetail(
   id: string,
 ): Promise<RequestLogDetail | null> {
   const canViewContent = hasPerm(session.permissions, PERMISSIONS.LOGS_CONTENT);
-  const row = await prisma.requestLog.findFirst({
-    where: { id, ...spendScope(session) },
-    include: { contents: { select: { logId: true }, take: 1 } },
-  });
+  const scope = spendScope(session);
+  const row = await db.orm.public.RequestLog.include("contents", (contents) => contents.select("logId").limit(1))
+    .where({ id, orgId: scope.orgId, userId: scope.userId })
+    .first();
   if (!row) return null;
   const [names, team, org, project, content] = await Promise.all([
     requestLogLabels([row]),
-    row.teamId ? prisma.team.findUnique({ where: { id: row.teamId }, select: { alias: true } }) : null,
-    row.orgId ? prisma.organization.findUnique({ where: { id: row.orgId }, select: { alias: true } }) : null,
-    row.projectId ? prisma.project.findUnique({ where: { id: row.projectId }, select: { alias: true } }) : null,
-    canViewContent && row.contents.length ? prisma.requestLogContent.findFirst({ where: { logId: row.id } }) : null,
+    row.teamId ? db.orm.public.Team.select("alias").where({ id: row.teamId }).first() : null,
+    row.orgId ? db.orm.public.Organization.select("alias").where({ id: row.orgId }).first() : null,
+    row.projectId ? db.orm.public.Project.select("alias").where({ id: row.projectId }).first() : null,
+    canViewContent && row.contents.length ? db.orm.public.RequestLogContent.where({ logId: row.id }).first() : null,
   ]);
   return {
     ...requestLogRow(row, names),
