@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { AuthError } from "@/lib/auth/errors";
 import { guardSecondFactor, requireStepUp, verifySecondFactor } from "@/lib/auth/second-factor";
 import { closeDatabase } from "./support/database";
@@ -19,7 +19,7 @@ test("an accepted authenticator code is consumed and cannot be replayed", async 
     const code = await totpCode(secret);
 
     assert.equal(await verifySecondFactor(user.id, { method: "totp", code }), "TOTP");
-    const stored = await prisma.userTotp.findUniqueOrThrow({ where: { userId: user.id } });
+    const stored = await db.orm.public.UserTotp.where({ userId: user.id }).firstOrThrow();
     assert.equal(typeof stored.lastTimeStep, "number");
 
     await assert.rejects(verifySecondFactor(user.id, { method: "totp", code }), authError("INVALID_SECOND_FACTOR"));
@@ -71,9 +71,9 @@ test("a recovery code signs in once, even in parallel, and is recorded", async (
       await verifySecondFactor(user.id, { method: "recovery", code: second.replace("-", "") }),
       "RECOVERY",
     );
-    assert.equal(await prisma.recoveryCode.count({ where: { userId: user.id, usedAt: { not: null } } }), 2);
+    assert.equal((await db.orm.public.RecoveryCode.where({ userId: user.id }).where((row) => row.usedAt.isNotNull()).all()).length, 2);
     assert.equal(
-      await prisma.userSecurityEvent.count({ where: { userId: user.id, action: "2fa.recovery_used" } }),
+      (await db.orm.public.UserSecurityEvent.where({ userId: user.id, action: "2fa.recovery_used" }).all()).length,
       2,
     );
   } finally {
@@ -126,13 +126,11 @@ test("the tenth failure locks second factors, ends pending sign-ins, and records
   try {
     const user = await data.user();
     const { secret } = await enrollTotp(user.id);
-    await prisma.loginChallenge.create({
-      data: {
-        userId: user.id,
-        tokenHash: `pending-${user.id}`,
-        purpose: "VERIFY",
-        expiresAt: new Date(Date.now() + 60_000),
-      },
+    await db.orm.public.LoginChallenge.create({
+      userId: user.id,
+      tokenHash: `pending-${user.id}`,
+      purpose: "VERIFY",
+      expiresAt: new Date(Date.now() + 60_000),
     });
 
     for (let attempt = 1; attempt < 10; attempt += 1) {
@@ -141,14 +139,14 @@ test("the tenth failure locks second factors, ends pending sign-ins, and records
         authError("INVALID_SECOND_FACTOR"),
       );
     }
-    assert.equal(await prisma.loginChallenge.count({ where: { userId: user.id } }), 1);
+    assert.equal((await db.orm.public.LoginChallenge.where({ userId: user.id }).all()).length, 1);
 
     await assert.rejects(
       verifySecondFactor(user.id, { method: "totp", code: await wrongTotpCode(secret) }),
       authError("SECOND_FACTOR_LOCKED"),
     );
-    assert.equal(await prisma.loginChallenge.count({ where: { userId: user.id } }), 0);
-    assert.equal(await prisma.userSecurityEvent.count({ where: { userId: user.id, action: "2fa.locked" } }), 1);
+    assert.equal((await db.orm.public.LoginChallenge.where({ userId: user.id }).all()).length, 0);
+    assert.equal((await db.orm.public.UserSecurityEvent.where({ userId: user.id, action: "2fa.locked" }).all()).length, 1);
 
     let verified = false;
     await assert.rejects(
@@ -220,9 +218,7 @@ test("thirty failures within a day lock second factors after the short window ha
     const { secret } = await enrollTotp(user.id);
     const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000);
     const failures = (count: number, hours: number) =>
-      prisma.loginAttempt.createMany({
-        data: Array.from({ length: count }, () => ({ key: `2fa:${user.id}`, createdAt: hoursAgo(hours) })),
-      });
+      db.orm.public.LoginAttempt.createAndCount(Array.from({ length: count }, () => ({ key: `2fa:${user.id}`, createdAt: hoursAgo(hours) })));
     await failures(28, 2);
     await failures(5, 25);
 

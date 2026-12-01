@@ -1,5 +1,5 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { roleTemplateKeys, roleTemplates } from "@/lib/auth/permissions";
 import { ensureRedactorProvider } from "@/lib/bootstrap/redactor-provider";
 import { adoptMcpAccessLevels } from "@/lib/bootstrap/mcp-access-levels";
@@ -12,36 +12,32 @@ const TEMPLATES_SEEDED = "role_templates_seeded";
 let pending: Promise<void> | null = null;
 
 async function seedRoleTemplates(): Promise<void> {
-  const seeded = await prisma.setting.findUnique({ where: { key: TEMPLATES_SEEDED } });
+  const seeded = await db.orm.public.Setting.where({ key: TEMPLATES_SEEDED }).first();
   if (seeded) return;
   for (const templateKey of roleTemplateKeys) {
-    await prisma.role.upsert({
-      where: { templateKey },
-      update: {},
-      create: { templateKey, permissions: [...roleTemplates[templateKey]] },
+    await db.orm.public.Role.createAndCount([{ templateKey, permissions: [...roleTemplates[templateKey]] }], {
+      onConflict: "skip",
+      conflictOn: ["templateKey"],
     });
   }
-  await prisma.setting.upsert({
-    where: { key: TEMPLATES_SEEDED },
-    update: {},
-    create: { key: TEMPLATES_SEEDED, value: "1" },
-  });
+  await db.orm.public.Setting.createAndCount([{ key: TEMPLATES_SEEDED, value: "1" }], { onConflict: "skip" });
 }
 
 async function upsertCatalog(): Promise<void> {
   await seedRoleTemplates();
 
-  await prisma.setting.upsert({
-    where: { key: "enterprise" },
-    update: {},
-    create: {
-      key: "enterprise",
-      value: JSON.stringify({
-        cache_ttl_seconds: 0,
-        pii: { enabled: true, mode: "mask", output: true },
-      }),
-    },
-  });
+  await db.orm.public.Setting.createAndCount(
+    [
+      {
+        key: "enterprise",
+        value: JSON.stringify({
+          cache_ttl_seconds: 0,
+          pii: { enabled: true, mode: "mask", output: true },
+        }),
+      },
+    ],
+    { onConflict: "skip" },
+  );
   await adoptRetentionDefaults();
   await adoptMcpAccessLevels();
   await adoptKnowledgePermissions();

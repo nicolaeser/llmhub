@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { after, test } from "node:test";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
+import { containsPattern } from "@/lib/db/like";
 import { createFirstAdmin } from "@/lib/bootstrap/first-admin";
 import { clientBucket } from "@/lib/http/client-ip";
 import { closeDatabase, createUser, uniqueName } from "./support/database";
@@ -25,18 +26,21 @@ test("setup refuses to create a second owner once any user exists", async () => 
 
     assert.deepEqual(result, { ok: false, error: "SETUP_ALREADY_COMPLETE" });
     assert.equal(
-      await prisma.user.count({ where: { OR: [{ email: input.email }, { username: input.username }] } }),
+      (await db.orm.public.User.where((row, { fns }) => fns.or(row.email.eq(input.email), row.username.eq(input.username))).all())
+        .length,
       0,
     );
     assert.equal(
-      await prisma.gatewayAuditLog.count({
-        where: { action: "setup.owner_created", afterJson: { contains: input.email } },
-      }),
+      (
+        await db.orm.public.GatewayAuditLog.where({ action: "setup.owner_created" })
+          .where((row) => row.afterJson.like(containsPattern(input.email)))
+          .all()
+      ).length,
       0,
     );
   } finally {
-    await prisma.loginAttempt.deleteMany({ where: { key: `setup:${clientBucket(ip)}` } });
-    await prisma.user.deleteMany({ where: { OR: [{ id: existing.id }, { email: input.email }] } });
+    await db.orm.public.LoginAttempt.where({ key: `setup:${clientBucket(ip)}` }).deleteAndCount();
+    await db.orm.public.User.where((row, { fns }) => fns.or(row.id.eq(existing.id), row.email.eq(input.email))).deleteAndCount();
   }
 });
 
@@ -54,14 +58,14 @@ test("setup reports input problems with their policy codes and allows ten attemp
       assert.deepEqual(await createFirstAdmin({ ...input, email: "not-an-email" }), { ok: false, error: "VALIDATION" });
     }
     assert.deepEqual(await createFirstAdmin(input), { ok: false, error: "RATE_LIMITED" });
-    assert.equal(await prisma.user.count({ where: { email: input.email } }), 0);
+    assert.equal((await db.orm.public.User.where({ email: input.email }).all()).length, 0);
   } finally {
-    await prisma.loginAttempt.deleteMany({ where: { key: `setup:${clientBucket(ip)}` } });
+    await db.orm.public.LoginAttempt.where({ key: `setup:${clientBucket(ip)}` }).deleteAndCount();
   }
 });
 
 test("racing setup requests on an empty user table create exactly one owner and no session", async (t) => {
-  if ((await prisma.user.count()) > 0) {
+  if (((await db.orm.public.User.all()).length) > 0) {
     t.skip("the user table is not empty");
     return;
   }
@@ -79,24 +83,23 @@ test("racing setup requests on an empty user table create exactly one owner and 
       results.map((result) => (result.ok ? "ok" : result.error)).sort(),
       ["SETUP_ALREADY_COMPLETE", "SETUP_ALREADY_COMPLETE", "ok"],
     );
-    const owners = await prisma.user.findMany({
-      where: { email: { in: inputs.map((input) => input.email) } },
-      include: { role: true },
-    });
+    const owners = await db.orm.public.User.where((row) => row.email.in(inputs.map((input) => input.email)))
+      .include("role")
+      .all();
     assert.equal(owners.length, 1);
     const [owner] = owners;
     assert.equal(owner.isOwner, true);
     assert.equal(owner.role?.templateKey, "admin");
-    assert.equal(await prisma.session.count({ where: { userId: owner.id } }), 0);
-    assert.equal(await prisma.loginChallenge.count({ where: { userId: owner.id, purpose: "ENROLL" } }), 1);
-    assert.equal(await prisma.gatewayAuditLog.count({ where: { action: "setup.owner_created", objectId: owner.id } }), 1);
+    assert.equal((await db.orm.public.Session.where({ userId: owner.id }).all()).length, 0);
+    assert.equal((await db.orm.public.LoginChallenge.where({ userId: owner.id, purpose: "ENROLL" }).all()).length, 1);
+    assert.equal((await db.orm.public.GatewayAuditLog.where({ action: "setup.owner_created", objectId: owner.id }).all()).length, 1);
   } finally {
-    const created = await prisma.user.findMany({
-      where: { email: { in: inputs.map((input) => input.email) } },
-      select: { id: true },
-    });
-    await prisma.gatewayAuditLog.deleteMany({ where: { objectId: { in: created.map((user) => user.id) } } });
-    await prisma.user.deleteMany({ where: { id: { in: created.map((user) => user.id) } } });
-    await prisma.loginAttempt.deleteMany({ where: { key: { in: clients.map((ip) => `setup:${clientBucket(ip)}`) } } });
+    const created = await db.orm.public.User.where((row) => row.email.in(inputs.map((input) => input.email)))
+      .select("id")
+      .all();
+    const createdIds = created.length ? created.map((user) => user.id) : ["it-no-match"];
+    await db.orm.public.GatewayAuditLog.where((row) => row.objectId.in(createdIds)).deleteAndCount();
+    await db.orm.public.User.where((row) => row.id.in(createdIds)).deleteAndCount();
+    await db.orm.public.LoginAttempt.where((row) => row.key.in(clients.map((ip) => `setup:${clientBucket(ip)}`))).deleteAndCount();
   }
 });

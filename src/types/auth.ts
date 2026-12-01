@@ -226,7 +226,7 @@ export type TargetRow = {
   id: string;
   isOwner: boolean;
   orgId: string | null;
-  role: { permissions: string[] } | null;
+  role: { permissions: readonly (string | null)[] | null } | null;
 };
 
 export type OidcSettings = z.infer<typeof oidcSettingsSchema>;

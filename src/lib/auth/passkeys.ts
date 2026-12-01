@@ -12,9 +12,10 @@ import {
   type PublicKeyCredentialRequestOptionsJSON,
   type RegistrationResponseJSON,
 } from "@simplewebauthn/server";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
+import { isUniqueViolation } from "@/lib/db/errors";
 import { env } from "@/lib/env";
-import { AuthError, isPrismaCode } from "@/lib/auth/errors";
+import { AuthError } from "@/lib/auth/errors";
 import { PASSKEY_COOKIE, ceremonyCookieOptions } from "@/lib/auth/cookie";
 import { digest, randomToken } from "@/lib/crypto";
 import { guardSecondFactor } from "@/lib/auth/second-factor";
@@ -66,10 +67,7 @@ export async function passkeyRegistrationOptions(user: {
   email: string;
   username: string;
 }): Promise<PublicKeyCredentialCreationOptionsJSON> {
-  const existing = await prisma.userPasskey.findMany({
-    where: { userId: user.id },
-    select: { credentialId: true, transports: true },
-  });
+  const existing = await db.orm.public.UserPasskey.where({ userId: user.id }).select("credentialId", "transports").all();
   if (existing.length >= MAX_PASSKEYS) throw new AuthError("PASSKEY_LIMIT");
   const { rpID } = relyingParty();
   const options = await generateRegistrationOptions({
@@ -85,25 +83,22 @@ export async function passkeyRegistrationOptions(user: {
     })),
     authenticatorSelection: { residentKey: "preferred", userVerification: "required" },
   });
-  await prisma.authCeremony.deleteMany({ where: { userId: user.id, purpose: REGISTER } });
-  await prisma.authCeremony.create({
-    data: {
-      userId: user.id,
-      purpose: REGISTER,
-      challenge: options.challenge,
-      expiresAt: new Date(Date.now() + CEREMONY_TTL_MS),
-    },
+  await db.orm.public.AuthCeremony.where({ userId: user.id, purpose: REGISTER }).deleteAndCount();
+  await db.orm.public.AuthCeremony.create({
+    userId: user.id,
+    purpose: REGISTER,
+    challenge: options.challenge,
+    expiresAt: new Date(Date.now() + CEREMONY_TTL_MS),
   });
   return options;
 }
 
 async function consumeRegistrationChallenge(userId: string): Promise<string | null> {
-  const row = await prisma.authCeremony.findFirst({
-    where: { userId, purpose: REGISTER },
-    orderBy: { createdAt: "desc" },
-  });
+  const row = await db.orm.public.AuthCeremony.where({ userId, purpose: REGISTER })
+    .orderBy((ceremony) => ceremony.createdAt.desc())
+    .first();
   if (!row) return null;
-  const { count } = await prisma.authCeremony.deleteMany({ where: { id: row.id } });
+  const count = await db.orm.public.AuthCeremony.where({ id: row.id }).deleteAndCount();
   if (count !== 1 || row.expiresAt <= new Date()) return null;
   return row.challenge;
 }
@@ -134,32 +129,28 @@ export async function registerPasskey(
   }
   if (!verification.verified) throw passkeyFailed();
   const { credential, credentialBackedUp } = verification.registrationInfo;
-  if ((await prisma.userPasskey.count({ where: { userId } })) >= MAX_PASSKEYS) {
+  const { passkeys } = await db.orm.public.UserPasskey.where({ userId }).aggregate((aggregate) => ({ passkeys: aggregate.count() }));
+  if (passkeys >= MAX_PASSKEYS) {
     throw new AuthError("PASSKEY_LIMIT");
   }
   const hash = credentialIdHash(credential.id);
   try {
-    const updated = await prisma.user.update({
-      where: { id: userId },
-      data: {
-        passkeys: {
-          create: {
-            credentialIdHash: hash,
-            credentialId: credential.id,
-            publicKey: Buffer.from(credential.publicKey),
-            counter: BigInt(credential.counter),
-            transports: credential.transports?.join(",").slice(0, 191) || null,
-            backedUp: credentialBackedUp,
-            name,
-          },
-        },
-        securityEvents: { create: securityEvent(userActor(userId), "passkey.added", ipAddress) },
-      },
-      select: { passkeys: { where: { credentialIdHash: hash }, select: { id: true } } },
+    return await db.transaction(async (tx) => {
+      const created = await tx.orm.public.UserPasskey.select("id").create({
+        userId,
+        credentialIdHash: hash,
+        credentialId: credential.id,
+        publicKey: Buffer.from(credential.publicKey),
+        counter: BigInt(credential.counter),
+        transports: credential.transports?.join(",").slice(0, 191) || null,
+        backedUp: credentialBackedUp,
+        name,
+      });
+      await tx.orm.public.UserSecurityEvent.create({ userId, ...securityEvent(userActor(userId), "passkey.added", ipAddress) });
+      return { id: created.id };
     });
-    return { id: updated.passkeys[0]?.id ?? "" };
   } catch (error) {
-    if (isPrismaCode(error, "P2002")) throw new AuthError("PASSKEY_EXISTS");
+    if (isUniqueViolation(error)) throw new AuthError("PASSKEY_EXISTS");
     throw error;
   }
 }
@@ -181,12 +172,10 @@ export async function passkeyAuthenticationOptions(
 export async function startPasswordlessCeremony(challenge: string) {
   const store = await cookies();
   const previous = store.get(PASSKEY_COOKIE)?.value;
-  if (previous) await prisma.authCeremony.deleteMany({ where: { tokenHash: digest(previous) } });
+  if (previous) await db.orm.public.AuthCeremony.where({ tokenHash: digest(previous) }).deleteAndCount();
   const token = randomToken();
   const expiresAt = new Date(Date.now() + CEREMONY_TTL_MS);
-  await prisma.authCeremony.create({
-    data: { tokenHash: digest(token), purpose: LOGIN, challenge, expiresAt },
-  });
+  await db.orm.public.AuthCeremony.create({ tokenHash: digest(token), purpose: LOGIN, challenge, expiresAt });
   const opts = ceremonyCookieOptions(PASSKEY_COOKIE, expiresAt);
   store.set(opts.name, token, opts);
 }
@@ -196,9 +185,9 @@ export async function consumePasswordlessCeremony(): Promise<string | null> {
   const token = store.get(PASSKEY_COOKIE)?.value;
   store.set({ ...ceremonyCookieOptions(PASSKEY_COOKIE, new Date(0)), value: "" });
   if (!token) return null;
-  const row = await prisma.authCeremony.findUnique({ where: { tokenHash: digest(token) } });
+  const row = await db.orm.public.AuthCeremony.where({ tokenHash: digest(token) }).first();
   if (!row) return null;
-  const { count } = await prisma.authCeremony.deleteMany({ where: { id: row.id } });
+  const count = await db.orm.public.AuthCeremony.where({ id: row.id }).deleteAndCount();
   if (count !== 1 || row.purpose !== LOGIN || row.expiresAt <= new Date()) return null;
   return row.challenge;
 }
@@ -212,17 +201,9 @@ export async function verifyPasskeyAssertion(
   const parsed = authenticationResponseSchema.safeParse(rawResponse);
   const response = parsed.success ? (parsed.data as unknown as AuthenticationResponseJSON) : null;
   const passkey = response
-    ? await prisma.userPasskey.findUnique({
-        where: { credentialIdHash: credentialIdHash(response.id) },
-        select: {
-          id: true,
-          userId: true,
-          credentialId: true,
-          publicKey: true,
-          counter: true,
-          transports: true,
-        },
-      })
+    ? await db.orm.public.UserPasskey.where({ credentialIdHash: credentialIdHash(response.id) })
+        .select("id", "userId", "credentialId", "publicKey", "counter", "transports")
+        .first()
     : null;
   if (!response || !passkey || (expectedUserId && passkey.userId !== expectedUserId)) {
     if (expectedUserId) await guardSecondFactor(expectedUserId, async () => null, passkeyFailed);
@@ -251,12 +232,9 @@ export async function verifyPasskeyAssertion(
         return null;
       }
       if (!verification.verified) return null;
-      const { count } = await prisma.userPasskey.updateMany({
-        where: { id: passkey.id, counter: passkey.counter },
-        data: {
-          counter: BigInt(verification.authenticationInfo.newCounter),
-          lastUsedAt: new Date(),
-        },
+      const count = await db.orm.public.UserPasskey.where({ id: passkey.id, counter: passkey.counter }).updateAndCount({
+        counter: BigInt(verification.authenticationInfo.newCounter),
+        lastUsedAt: new Date(),
       });
       return count === 1 ? true : null;
     },

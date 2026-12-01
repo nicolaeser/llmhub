@@ -1,4 +1,4 @@
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -15,16 +15,16 @@ test("self-registration is off unless an administrator turns it on", async () =>
   assert.equal(normalizeEnterprise({ registration_enabled: "true" }).registration_enabled, false);
   assert.equal(normalizeEnterprise({ registration_enabled: true }).registration_enabled, true);
 
-  recordedPrisma.reset();
+  recordedDb.reset();
   assert.equal((await getEnterprise()).registration_enabled, false);
   assert.equal(await registrationEnabled(), false);
-  recordedPrisma.reset({ setting: { findUnique: () => ({ key: "enterprise", value: '{"registration_enabled":true}' }) } });
+  recordedDb.reset({ Setting: { first: () => ({ key: "enterprise", value: '{"registration_enabled":true}' }) } });
   assert.equal(await registrationEnabled(), true);
 });
 
 test("registration refuses before reading the request while it is off", async () => {
   const { POST } = await import("@/app/internal-api/account/register/route");
-  recordedPrisma.reset();
+  recordedDb.reset();
   const res = await POST(
     new NextRequest(`${appOrigin()}/internal-api/account/register`, {
       method: "POST",
@@ -35,14 +35,14 @@ test("registration refuses before reading the request while it is off", async ()
   assert.equal(res.status, 403);
   assert.equal((await res.json()).code, "REGISTRATION_DISABLED");
   assert.deepEqual(
-    recordedPrisma.calls.map((call) => `${call.model}.${call.method}`),
-    ["setting.findUnique"],
+    recordedDb.calls.map((call) => `${call.model}.${call.method}`),
+    ["Setting.first"],
   );
 });
 
 test("password reset is unavailable without SMTP and touches nothing", async () => {
   const { POST } = await import("@/app/internal-api/account/forgot-password/route");
-  recordedPrisma.reset();
+  recordedDb.reset();
   const res = await POST(
     new NextRequest(`${appOrigin()}/internal-api/account/forgot-password`, {
       method: "POST",
@@ -52,7 +52,7 @@ test("password reset is unavailable without SMTP and touches nothing", async () 
   );
   assert.equal(res.status, 404);
   assert.equal((await res.json()).code, "RESET_DISABLED");
-  assert.deepEqual(recordedPrisma.calls, []);
+  assert.deepEqual(recordedDb.calls, []);
 });
 
 test("the login page only links to registration when it is enabled", async () => {

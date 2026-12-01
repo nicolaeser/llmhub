@@ -1,5 +1,5 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import type { z } from "zod";
 import type { modelAliasCreateSchema } from "@/schemas/management";
 import type { DeploymentInput, PriceWindow } from "@/types/models";
@@ -20,7 +20,7 @@ export async function deploymentInputs(
 ): Promise<DeploymentInput[]> {
   const ids = [...new Set(deployments.map((dep) => dep.provider_id).filter((id): id is string => Boolean(id)))];
   const providers = ids.length
-    ? await prisma.providerConnection.findMany({ where: { id: { in: ids } }, select: { id: true, kind: true } })
+    ? await db.orm.public.ProviderConnection.where((provider) => provider.id.in(ids)).select("id", "kind").all()
     : [];
   const kinds = new Map(providers.map((row) => [row.id, row.kind]));
   return deployments.map((dep) => ({

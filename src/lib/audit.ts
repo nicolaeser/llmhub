@@ -1,5 +1,5 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 
 export async function writeAudit(input: {
   actor: string;
@@ -9,15 +9,12 @@ export async function writeAudit(input: {
   before?: unknown;
   after?: unknown;
 }): Promise<void> {
-  await prisma.gatewayAuditLog.create({
-    data: {
-      actor: input.actor,
-      action: input.action,
-      objectType: input.objectType,
-      objectId: input.objectId,
-      beforeJson:
-        input.before === undefined ? "" : JSON.stringify(input.before),
-      afterJson: input.after === undefined ? "" : JSON.stringify(input.after),
-    },
+  await db.orm.public.GatewayAuditLog.create({
+    actor: input.actor,
+    action: input.action,
+    objectType: input.objectType,
+    objectId: input.objectId,
+    beforeJson: input.before === undefined ? "" : JSON.stringify(input.before),
+    afterJson: input.after === undefined ? "" : JSON.stringify(input.after),
   });
 }

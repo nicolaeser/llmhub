@@ -1,4 +1,4 @@
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb } from "./support/recorded-db";
 import { setRequest } from "./support/next-headers-stub";
 import { redirectOf, sessionRow, signedIn } from "./support/console-session";
 import assert from "node:assert/strict";
@@ -109,7 +109,7 @@ async function routeHandlers() {
 }
 
 function touchedData(allowed: readonly string[]) {
-  return recordedPrisma.calls.filter((call) => !allowed.includes(call.model)).map((call) => `${call.model}.${call.method}`);
+  return recordedDb.calls.filter((call) => !allowed.includes(call.model)).map((call) => `${call.model}.${call.method}`);
 }
 
 test("every console section checks its navigation permission on the server", async () => {
@@ -135,7 +135,7 @@ test("every console section checks its navigation permission on the server", asy
       [[needed[0]], item.scope !== "company"],
     ] as const) {
       await signedIn();
-      recordedPrisma.reset({ session: { findUnique: () => sessionRow(granted) } });
+      recordedDb.reset({ Session: { first: () => sessionRow(granted) } });
       const render = () => Layout({ children: "page" });
       if (opens) assert.equal(await render(), "page", `${section} ${granted.join(",")}`);
       else assert.equal(await redirectOf(render), "/", `${section} without permissions`);
@@ -155,10 +155,10 @@ test("every route handler refuses callers without credentials before touching da
     assert.ok(route.methods.length, `${route.key} exports no handler`);
     for (const method of route.methods) {
       setRequest();
-      recordedPrisma.reset({});
+      recordedDb.reset({});
       const res = await (route.mod[method] as Handler)(request(route.key, method), routeParams(route.key));
       assert.ok([401, 403].includes(res.status), `${method} /${route.key} answered ${res.status}`);
-      assert.deepEqual(touchedData(["setting"]), [], `${method} /${route.key}`);
+      assert.deepEqual(touchedData(["Setting"]), [], `${method} /${route.key}`);
     }
   }
 });
@@ -171,10 +171,10 @@ test("console routes refuse a signed-in person without permissions", async () =>
   for (const route of routes) {
     for (const method of route.methods) {
       await signedIn();
-      recordedPrisma.reset({ session: { findUnique: () => sessionRow([]) } });
+      recordedDb.reset({ Session: { first: () => sessionRow([]) } });
       const res = await (route.mod[method] as Handler)(request(route.key, method), routeParams(route.key));
       assert.ok([401, 403].includes(res.status), `${method} /${route.key} answered ${res.status}`);
-      assert.deepEqual(touchedData(["session"]), [], `${method} /${route.key}`);
+      assert.deepEqual(touchedData(["Session"]), [], `${method} /${route.key}`);
     }
   }
 });
@@ -195,9 +195,9 @@ async function serverActions() {
 
 async function refusalOf(action: (...args: unknown[]) => Promise<unknown>, granted: readonly Permission[]) {
   await signedIn();
-  recordedPrisma.reset({ session: { findUnique: () => sessionRow(granted) } });
+  recordedDb.reset({ Session: { first: () => sessionRow(granted) } });
   const result = await action();
-  return { result, touched: touchedData(["session"]) };
+  return { result, touched: touchedData(["Session"]) };
 }
 
 test("every server action refuses a signed-in person without permissions before touching data", async () => {

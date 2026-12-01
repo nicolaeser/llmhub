@@ -82,7 +82,7 @@ function relationRecorder(steps: DbStep[] = []): unknown {
       get(target, key) {
         if (typeof key === "symbol" || key === "steps") return Reflect.get(target, key);
         if (PASSIVE_KEYS.has(key)) return undefined;
-        return (...args: unknown[]) => relationRecorder([...target.steps, { method: key, args: args.map(evaluate) }]);
+        return (...args: unknown[]) => relationRecorder([...target.steps, { method: key, args: stepArgs(key, args) }]);
       },
     },
   );

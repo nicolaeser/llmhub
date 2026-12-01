@@ -2,19 +2,11 @@ import assert from "node:assert/strict";
 import net from "node:net";
 import { fileURLToPath } from "node:url";
 import test, { mock } from "node:test";
+import { recordedDb } from "./support/recorded-db";
 
 process.env.REDIS_URL = "redis://127.0.0.1:1";
 
-const queries: string[] = [];
-
-(globalThis as { prisma?: unknown }).prisma = {
-  user: {
-    count: async () => {
-      queries.push("user.count");
-      return 1;
-    },
-  },
-};
+recordedDb.base = { User: { aggregate: () => ({ users: 1 }) } };
 
 const socketConnects = mock.method(net.Socket.prototype, "connect");
 
@@ -37,7 +29,10 @@ test("the ready probe answers from the database alone while Redis is configured 
   const res = await GET();
   assert.equal(res.status, 200);
   assert.deepEqual(await res.json(), { status: "ready" });
-  assert.deepEqual(queries, ["user.count"]);
+  assert.deepEqual(
+    recordedDb.calls.map((call) => `${call.model}.${call.method}`),
+    ["User.aggregate"],
+  );
   assert.equal(socketConnects.mock.callCount(), 0);
   assert.deepEqual(moduleGraph("../../src/app/internal-api/ready/route.ts").filter((id) => redisModule.test(id)), []);
 });

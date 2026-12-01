@@ -1,23 +1,18 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
+import { AuthError } from "@/lib/auth/errors";
 
 export async function removeUserWithInternalKeys(userId: string): Promise<{ revokedKeys: number }> {
-  return prisma.$transaction(async (tx) => {
-    const keys = await tx.virtualKey.findMany({
-      where: { userId, projectId: null, memberId: null },
-      select: { id: true },
-    });
+  return db.transaction(async (tx) => {
+    const keys = await tx.orm.public.VirtualKey.where({ userId, projectId: null, memberId: null }).select("id").all();
     const ids = keys.map((key) => key.id);
-    await tx.tempBudget.deleteMany({
-      where: {
-        OR: [
-          { entityType: "key", entityId: { in: ids } },
-          { entityType: "user", entityId: userId },
-        ],
-      },
-    });
-    const revoked = await tx.virtualKey.deleteMany({ where: { id: { in: ids } } });
-    await tx.user.delete({ where: { id: userId, isOwner: false } });
-    return { revokedKeys: revoked.count };
+    await tx.orm.public.TempBudget.where((budget, { fns }) => {
+      const own = fns.and(budget.entityType.eq("user"), budget.entityId.eq(userId));
+      return ids.length ? fns.or(fns.and(budget.entityType.eq("key"), budget.entityId.in(ids)), own) : own;
+    }).deleteAndCount();
+    const revokedKeys = ids.length ? await tx.orm.public.VirtualKey.where((key) => key.id.in(ids)).deleteAndCount() : 0;
+    const removed = await tx.orm.public.User.where({ id: userId, isOwner: false }).delete();
+    if (!removed) throw new AuthError("USER_NOT_FOUND");
+    return { revokedKeys };
   });
 }

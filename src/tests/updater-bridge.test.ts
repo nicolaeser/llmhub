@@ -1,4 +1,5 @@
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb } from "./support/recorded-db";
+import { settingTable } from "./support/setting-table";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { runAsPrincipal } from "@/lib/auth/delegation";
@@ -23,29 +24,7 @@ function command(id = "command-first", requestedAt = new Date().toISOString()): 
 
 function store(initial: Record<string, string> = {}, onWrite?: (rows: Map<string, string>) => void) {
   const rows = new Map(Object.entries(initial));
-  recordedPrisma.reset({ setting: {
-    findMany: () => [...rows].map(([key, value]) => ({ key, value })),
-    upsert: ({ where, update }: { where: { key: string }; update: { value: string } }) => {
-      rows.set(where.key, update.value);
-      onWrite?.(rows);
-      return { key: where.key, value: update.value };
-    },
-    createMany: ({ data }: { data: { key: string; value: string }[] }) => {
-      if (rows.has(data[0].key)) return { count: 0 };
-      rows.set(data[0].key, data[0].value);
-      return { count: 1 };
-    },
-    updateMany: ({ where, data }: { where: { key: string; value: string }; data: { value: string } }) => {
-      if (rows.get(where.key) !== where.value) return { count: 0 };
-      rows.set(where.key, data.value);
-      return { count: 1 };
-    },
-    deleteMany: ({ where }: { where: { key: string; value: string } }) => {
-      if (rows.get(where.key) !== where.value) return { count: 0 };
-      rows.delete(where.key);
-      return { count: 1 };
-    },
-  } });
+  recordedDb.reset({ Setting: settingTable(rows, onWrite) });
   return rows;
 }
 
@@ -60,7 +39,7 @@ test("concurrent requests retain one command and one audit instead of replacing 
   const rows = store({ updater_status: JSON.stringify(status()) });
   const views = await Promise.all(Array.from({ length: 8 }, () => runAsPrincipal(manager, () => requestUpdaterCommand("check"))));
   assert.ok(rows.has("updater_command"));
-  assert.equal(recordedPrisma.called("gatewayAuditLog", "create").length, 1);
+  assert.equal(recordedDb.called("GatewayAuditLog", "create").length, 1);
   assert.ok(views.every((view) => view?.pending === "check"));
   const saved = rows.get("updater_command");
   await runAsPrincipal(manager, () => requestUpdaterCommand("update"));
@@ -106,7 +85,7 @@ test("expired commands are cleared and cannot be returned to the agent", async (
 test("unauthorized commands fail before any database access", async () => {
   store();
   await assert.rejects(runAsPrincipal({ ...manager, permissions: [] }, () => requestUpdaterCommand("update")), /FORBIDDEN/);
-  assert.equal(recordedPrisma.calls.length, 0);
+  assert.equal(recordedDb.calls.length, 0);
 });
 
 test("far-future heartbeats cannot keep the updater connected or restarting", () => {
@@ -150,5 +129,5 @@ test("manual migration recovery refuses new commands without queueing them", asy
     await assert.rejects(runAsPrincipal(manager, () => requestUpdaterCommand(action)), /UPDATER_RECOVERY_REQUIRED/);
   }
   assert.equal(rows.has("updater_command"), false);
-  assert.equal(recordedPrisma.called("gatewayAuditLog", "create").length, 0);
+  assert.equal(recordedDb.called("GatewayAuditLog", "create").length, 0);
 });
