@@ -1,4 +1,5 @@
 import { recordedDb } from "./support/recorded-db";
+import { setRequest } from "./support/next-headers-stub";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { setupStepsFor } from "@/app/(app)/companies/_components/tree-model";
@@ -45,7 +46,7 @@ test("MCP access flags follow the permission and keep server management in the p
   assert.deepEqual(mcpAccess(companyUser, COMPANY_ID), { canManage: false, canInstall: true, canAssign: true });
 });
 
-test("MCP server changes refuse the company scope and callers without a manage permission before reading data", async () => {
+test("MCP server changes refuse the company scope and callers without a manage permission, and OAuth callbacks without the caller's pending sign-in, before reading data", async () => {
   const servers = await import("@/lib/mcp/servers");
   const catalog = await import("@/lib/mcp/catalog");
   const probe = await import("@/lib/mcp/server-probe");
@@ -60,7 +61,6 @@ test("MCP server changes refuse the company scope and callers without a manage p
     ["probeMcpServer", () => probe.probeMcpServer({})],
     ["refreshMcpServer", () => probe.refreshMcpServer("srv1")],
     ["startMcpOAuth", () => oauth.startMcpOAuth("srv1")],
-    ["completeMcpOAuth", () => oauth.completeMcpOAuth({})],
     ["disconnectMcpOAuth", () => oauth.disconnectMcpOAuth("srv1")],
     ["setBuilderModel", () => builder.setBuilderModel("")],
     ["draftMcpServer", () => builder.draftMcpServer({})],
@@ -73,6 +73,15 @@ test("MCP server changes refuse the company scope and callers without a manage p
     await assert.rejects(runAsPrincipal(operator, call), /FORBIDDEN/, name);
     await assert.rejects(runAsPrincipal(companyUser, call), /FORBIDDEN/, name);
     assert.deepEqual(recordedDb.calls, [], name);
+  }
+  setRequest();
+  for (const caller of [ownerCompanyView, operator, companyUser, mcpManager]) {
+    recordedDb.reset();
+    await assert.rejects(
+      runAsPrincipal(caller, () => oauth.completeMcpOAuth({ state: "forged", code: "stolen" })),
+      /MCP_OAUTH_STATE/,
+    );
+    assert.deepEqual(recordedDb.calls, []);
   }
   recordedDb.reset();
   await assert.rejects(runAsPrincipal(mcpManager, () => servers.deleteMcpServer("srv1")), /NOT_FOUND/);
