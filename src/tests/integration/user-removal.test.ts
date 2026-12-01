@@ -71,7 +71,7 @@ test("deleting a console user revokes their internal keys and boosts and keeps p
 
     const audit = await db.orm.public.GatewayAuditLog.where({ action: "user.delete", objectId: data.user.id }).firstOrThrow();
     assert.equal(audit.actor, session.user.id);
-    assert.deepEqual(JSON.parse(audit.afterJson), { revokedKeys: 1, providerId: null });
+    assert.deepEqual(JSON.parse(audit.afterJson), { revokedKeys: 1 });
     assert.equal(JSON.parse(audit.beforeJson).username, data.user.username);
   } finally {
     await cleanup(data, [session.user.id]);
