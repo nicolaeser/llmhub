@@ -138,7 +138,7 @@ test("Confluence Cloud signs in through Atlassian, asks for the site when severa
         { id: SITE_A, url: "https://acme.atlassian.net", name: "Acme", scopes: ["read:confluence-user"] },
         { id: SITE_B, url: "https://acme-eu.atlassian.net", name: "Acme EU", scopes: ["read:confluence-user"] },
       ]);
-    if (call.url === `https://api.atlassian.com/ex/confluence/${SITE_B}/wiki/rest/api/user/current`) return Response.json({ displayName: "Anna", email: "[EMAIL_ADDRESS_6]" });
+    if (call.url === `https://api.atlassian.com/ex/confluence/${SITE_B}/wiki/rest/api/user/current`) return Response.json({ displayName: "Anna", email: "anna@example.test" });
     return new Response("unexpected", { status: 500 });
   });
   const authorize = await signIn(adminA, connection.id, deps);
@@ -162,7 +162,7 @@ test("Confluence Cloud signs in through Atlassian, asks for the site when severa
   assert.equal(chosen.connection.status, "connected");
   assert.equal(chosen.connection.config.cloudId, SITE_B);
   assert.equal(chosen.connection.config.siteUrl, "https://acme-eu.atlassian.net");
-  assert.equal(chosen.connection.config.account, "[EMAIL_ADDRESS_6]");
+  assert.equal(chosen.connection.config.account, "anna@example.test");
   assert.deepEqual(chosen.connection.sites, []);
   const gatewayCall = deps.calls.at(-1)!;
   assert.equal(gatewayCall.headers.authorization, "Bearer atl-at");

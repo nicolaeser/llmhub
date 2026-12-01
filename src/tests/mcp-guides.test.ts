@@ -66,7 +66,7 @@ test("Claude Desktop and ChatGPT add the hub URL as a connector and sign in with
     assert.deepEqual(fields, [{ id: "url", value: endpoint }], tool);
     assert.ok(guide.steps.some((step) => step.id === "approve"), tool);
     assert.ok(guide.notes.some((note) => note.id === "oauth"), tool);
-    assert.ok(!JSON.stringify(guide.steps.filter((step) => step.id !== "config")).includes("[SECRET]"), tool);
+    assert.ok(!JSON.stringify(guide.steps.filter((step) => step.id !== "config")).includes(values.key), tool);
   }
   assert.ok(mcpGuide("cursor", values).notes.some((note) => note.id === "oauth"));
   assert.ok(mcpGuide("vscode", values).notes.some((note) => note.id === "oauth"));

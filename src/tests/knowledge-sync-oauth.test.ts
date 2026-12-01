@@ -352,7 +352,7 @@ test("a Google service account signs a JWT bearer grant for the fixed token endp
 
   const google = host(() => Response.json({ access_token: "sa-at", expires_in: 3600 }));
   const grant = await renewGrant(google.http, {
-    target: target("google_drive", { mode: "service_account", subject: "[EMAIL_ADDRESS_5]" }),
+    target: target("google_drive", { mode: "service_account", subject: "drive-admin@example.test" }),
     secret: { serviceAccountKey: storedServiceAccount(key) },
     now: NOW,
   });
@@ -368,7 +368,7 @@ test("a Google service account signs a JWT bearer grant for the fixed token endp
     aud: "https://oauth2.googleapis.com/token",
     iat: NOW / 1000,
     exp: NOW / 1000 + 3600,
-    sub: "[EMAIL_ADDRESS_5]",
+    sub: "drive-admin@example.test",
   });
   assert.ok(verify("sha256", jwt.input, publicKey, jwt.signature));
 
