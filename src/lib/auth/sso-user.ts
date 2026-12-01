@@ -1,9 +1,9 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
+import { isUniqueViolation } from "@/lib/db/errors";
 import { suspendCredentials } from "@/lib/auth/credentials";
 import { sessionUserId } from "@/lib/auth/session";
-import { isPrismaCode } from "@/lib/auth/errors";
 import { hashPassword } from "@/lib/auth/password";
 import { emailDomainAllowed } from "@/lib/auth/oidc-presets";
 import {
@@ -16,7 +16,9 @@ import { securityEvent } from "@/lib/auth/security-events";
 import { refuseIfNoOperators } from "@/lib/bootstrap/operators";
 import type { OidcIdentity, OidcSettings, SsoFailure } from "@/types/auth";
 
-const userSelect = { id: true, email: true, blocked: true, isOwner: true, roleId: true } as const;
+const USER_FIELDS = ["id", "email", "blocked", "isOwner", "roleId"] as const;
+
+type SsoAccount = { id: string; email: string; blocked: boolean; isOwner: boolean; roleId: string | null };
 
 export class SsoError extends Error {
   constructor(readonly reason: SsoFailure) {
@@ -34,7 +36,7 @@ export async function uniqueUsername(base: string): Promise<string> {
   const seed = cleaned || "user";
   for (let n = 0; n < 50; n++) {
     const candidate = n === 0 ? seed : `${seed.slice(0, 36)}-${n}`;
-    const exists = await prisma.user.findUnique({ where: { username: candidate } });
+    const exists = await db.orm.public.User.where({ username: candidate }).select("id").first();
     if (!exists) return candidate;
   }
   return `${seed.slice(0, 24)}-${randomBytes(4).toString("hex")}`;
@@ -44,43 +46,40 @@ export async function unusablePassword(): Promise<string> {
   return hashPassword(randomBytes(24).toString("base64url"));
 }
 
-async function matchUser(identity: OidcIdentity) {
-  const linked = await prisma.userIdentity.findUnique({
-    where: { issuer_subject: { issuer: identity.issuer, subject: identity.subject } },
-    select: { id: true, user: { select: userSelect } },
-  });
-  if (linked) return { user: linked.user, identityId: linked.id };
+async function matchUser(identity: OidcIdentity): Promise<{ user: SsoAccount | null; identityId: string | null }> {
+  const linked = await db.orm.public.UserIdentity.where({ issuer: identity.issuer, subject: identity.subject })
+    .select("id")
+    .include("user", (user) => user.select(...USER_FIELDS))
+    .first();
+  if (linked?.user) return { user: linked.user, identityId: linked.id };
   const provisioned = identity.externalIds.length
-    ? await prisma.user.findFirst({ where: { externalId: { in: identity.externalIds } }, select: userSelect })
+    ? await db.orm.public.User.where((user) => user.externalId.in(identity.externalIds))
+        .select(...USER_FIELDS)
+        .first()
     : null;
   if (provisioned) return { user: provisioned, identityId: null };
   const byEmail = identity.email
-    ? await prisma.user.findUnique({ where: { email: identity.email }, select: userSelect })
+    ? await db.orm.public.User.where({ email: identity.email }).select(...USER_FIELDS).first()
     : null;
   return { user: byEmail, identityId: null };
 }
 
-async function createSsoUser(email: string, oidc: OidcSettings, roleId: string | null) {
+async function createSsoUser(email: string, oidc: OidcSettings, roleId: string | null): Promise<SsoAccount> {
   await refuseIfNoOperators();
-  return prisma.user.create({
-    data: {
-      username: await uniqueUsername(email.split("@")[0] ?? "user"),
-      email,
-      password: await unusablePassword(),
-      roleId,
-      orgId: await directoryOrgId(oidc),
-    },
-    select: userSelect,
+  return db.orm.public.User.select(...USER_FIELDS).create({
+    username: await uniqueUsername(email.split("@")[0] ?? "user"),
+    email,
+    password: await unusablePassword(),
+    roleId,
+    orgId: await directoryOrgId(oidc),
   });
 }
 
 async function refuseWithoutRole(userId: string | null, ipAddress: string | null): Promise<never> {
   if (userId) {
-    const { count } = await prisma.session.deleteMany({ where: { userId } });
+    const count = await db.orm.public.Session.where({ userId }).deleteAndCount();
     if (count) {
-      await prisma.userSecurityEvent.create({
-        data: { userId, ...securityEvent("sso", "sessions.revoked", ipAddress) },
-      });
+      await db.orm.public.UserSecurityEvent.create({ userId, ...securityEvent("sso", "sessions.revoked", ipAddress) });
     }
     await suspendCredentials(userId, "sso", ipAddress);
   }
@@ -101,15 +100,16 @@ async function linkSsoUser(identity: OidcIdentity, oidc: OidcSettings, ipAddress
   const user = match.user ?? (await createSsoUser(email, oidc, roleId));
   const managed = appRoles !== null;
   if (match.identityId) {
-    await prisma.userIdentity.update({ where: { id: match.identityId }, data: { appRoles: managed, lastLoginAt: new Date() } });
+    await db.orm.public.UserIdentity.where({ id: match.identityId }).update({ appRoles: managed, lastLoginAt: new Date() });
   } else {
-    const other = await prisma.userIdentity.findUnique({
-      where: { userId_issuer: { userId: user.id, issuer: identity.issuer } },
-      select: { id: true },
-    });
+    const other = await db.orm.public.UserIdentity.where({ userId: user.id, issuer: identity.issuer }).select("id").first();
     if (other) throw new SsoError("conflict");
-    await prisma.userIdentity.create({
-      data: { userId: user.id, issuer: identity.issuer, subject: identity.subject, appRoles: managed, lastLoginAt: new Date() },
+    await db.orm.public.UserIdentity.create({
+      userId: user.id,
+      issuer: identity.issuer,
+      subject: identity.subject,
+      appRoles: managed,
+      lastLoginAt: new Date(),
     });
   }
   if (oidc.role_mappings.length || managed) await applyDirectoryRole(user, roleId, "sso", ipAddress);
@@ -119,10 +119,9 @@ async function linkSsoUser(identity: OidcIdentity, oidc: OidcSettings, ipAddress
 export async function sessionHeldBy(sessionCookie: string | undefined, identity: OidcIdentity): Promise<boolean> {
   const userId = await sessionUserId(sessionCookie);
   if (!userId) return false;
-  const link = await prisma.userIdentity.findUnique({
-    where: { issuer_subject: { issuer: identity.issuer, subject: identity.subject } },
-    select: { userId: true },
-  });
+  const link = await db.orm.public.UserIdentity.where({ issuer: identity.issuer, subject: identity.subject })
+    .select("userId")
+    .first();
   return link?.userId === userId;
 }
 
@@ -134,7 +133,7 @@ export async function signInWithSso(
   try {
     return await linkSsoUser(identity, oidc, ipAddress);
   } catch (err) {
-    if (!isPrismaCode(err, "P2002")) throw err;
+    if (!isUniqueViolation(err)) throw err;
     return linkSsoUser(identity, oidc, ipAddress);
   }
 }

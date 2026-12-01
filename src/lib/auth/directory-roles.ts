@@ -1,5 +1,6 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db, { type Queryable } from "@/lib/db/prisma";
+import { atomic } from "@/lib/db/sql";
 import { writeAudit } from "@/lib/audit";
 import { oidcIsReady } from "@/lib/auth/oidc";
 import { appRoleTemplates, mappedRoleId, providerName } from "@/lib/auth/oidc-presets";
@@ -11,26 +12,25 @@ import type { OidcSettings } from "@/types/auth";
 type DirectoryUser = { id: string; isOwner: boolean; roleId: string | null };
 
 export async function scimGroupValues(userId: string): Promise<string[]> {
-  const rows = await prisma.scimGroupMember.findMany({
-    where: { userId },
-    select: { group: { select: { displayName: true, externalId: true } } },
-  });
-  return rows.flatMap((row) => [row.group.displayName, row.group.externalId ?? ""]).filter(Boolean);
+  const rows = await db.orm.public.ScimGroupMember.where({ userId })
+    .select("groupId")
+    .include("group", (group) => group.select("displayName", "externalId"))
+    .all();
+  return rows.flatMap((row) => [row.group?.displayName ?? "", row.group?.externalId ?? ""]).filter(Boolean);
 }
 
 async function existingRoleId(id: string | null): Promise<string | null> {
   if (!id) return null;
-  const role = await prisma.role.findUnique({ where: { id }, select: { id: true } });
+  const role = await db.orm.public.Role.where({ id }).select("id").first();
   return role?.id ?? null;
 }
 
 async function appRoleTemplateId(appRoles: readonly string[] | null): Promise<string | null> {
   const keys = appRoleTemplates(appRoles ?? []);
   if (!keys.length) return null;
-  const roles = await prisma.role.findMany({
-    where: { templateKey: { in: keys } },
-    select: { id: true, templateKey: true },
-  });
+  const roles = await db.orm.public.Role.where((role) => role.templateKey.in(keys))
+    .select("id", "templateKey")
+    .all();
   return keys.map((key) => roles.find((role) => role.templateKey === key)?.id).find(Boolean) ?? null;
 }
 
@@ -54,20 +54,17 @@ export function roleProvider(oidc: OidcSettings): string | null {
 
 export async function appRoleManagedUserIds(oidc: OidcSettings, userIds?: readonly string[]): Promise<Set<string>> {
   if (!roleProvider(oidc)) return new Set();
-  const rows = await prisma.userIdentity.findMany({
-    where: {
-      appRoles: true,
-      issuer: { in: [oidc.issuer, `${oidc.issuer}/`] },
-      ...(userIds ? { userId: { in: [...userIds] } } : {}),
-    },
-    select: { userId: true },
-  });
+  if (userIds && !userIds.length) return new Set();
+  const issuers = [oidc.issuer, `${oidc.issuer}/`];
+  const identities = db.orm.public.UserIdentity.where({ appRoles: true }).where((identity) => identity.issuer.in(issuers));
+  const scoped = userIds ? identities.where((identity) => identity.userId.in([...userIds])) : identities;
+  const rows = await scoped.select("userId").all();
   return new Set(rows.map((row) => row.userId));
 }
 
 export async function directoryOrgId(oidc: OidcSettings): Promise<string | null> {
   if (!oidc.default_org_id) return null;
-  const org = await prisma.organization.findUnique({ where: { id: oidc.default_org_id }, select: { id: true } });
+  const org = await db.orm.public.Organization.where({ id: oidc.default_org_id }).select("id").first();
   return org?.id ?? null;
 }
 
@@ -83,6 +80,18 @@ export async function syncDirectoryRole(
   return applyDirectoryRole(user, await directoryRoleId(oidc, values, appRoles), actor, ipAddress);
 }
 
+export async function writeDirectoryRole(
+  q: Queryable,
+  userId: string,
+  roleId: string | null,
+  actor: string,
+  ipAddress: string | null,
+): Promise<void> {
+  const changed = await atomic.increment(q, "User", { id: userId, isOwner: false }, { revision: 1 }, { roleId });
+  if (!changed) throw new Error("USER_NOT_FOUND");
+  await q.orm.public.UserSecurityEvent.create({ userId, ...securityEvent(actor, "role.changed", ipAddress) });
+}
+
 export async function applyDirectoryRole(
   user: DirectoryUser,
   roleId: string | null,
@@ -90,14 +99,7 @@ export async function applyDirectoryRole(
   ipAddress: string | null,
 ): Promise<string | null> {
   if (user.isOwner || !roleId || roleId === user.roleId) return user.roleId;
-  await prisma.user.update({
-    where: { id: user.id, isOwner: false },
-    data: {
-      roleId,
-      revision: { increment: 1 },
-      securityEvents: { create: securityEvent(actor, "role.changed", ipAddress) },
-    },
-  });
+  await db.transaction((tx) => writeDirectoryRole(tx, user.id, roleId, actor, ipAddress));
   await writeAudit({
     actor,
     action: "user.role_synced",
@@ -113,10 +115,9 @@ export async function syncScimRoles(userIds: readonly string[], ipAddress: strin
   if (!userIds.length) return;
   const oidc = normalizeOidc((await getEnterprise()).oidc);
   if (!oidc.role_mappings.length) return;
-  const users = await prisma.user.findMany({
-    where: { id: { in: [...new Set(userIds)] } },
-    select: { id: true, isOwner: true, roleId: true },
-  });
+  const users = await db.orm.public.User.where((user) => user.id.in([...new Set(userIds)]))
+    .select("id", "isOwner", "roleId")
+    .all();
   const managed = await appRoleManagedUserIds(oidc, users.map((user) => user.id));
   for (const user of users) {
     if (managed.has(user.id)) continue;

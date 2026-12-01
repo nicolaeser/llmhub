@@ -1,6 +1,6 @@
 import "server-only";
 import { cookies } from "next/headers";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { writeAudit } from "@/lib/audit";
 import { requirePlatformPermission } from "@/lib/auth/guards";
 import {
@@ -45,10 +45,7 @@ async function checkIdentity(
 ): Promise<Omit<AppRolesCheck, "at">> {
   const identity = await exchangeOidcCode({ resolved: resolveOidc(oidc), ...input });
   if (identity.appRoles === null) return { result: "unavailable", email: identity.email };
-  const linked = await prisma.userIdentity.findUnique({
-    where: { userId_issuer: { userId, issuer: identity.issuer } },
-    select: { subject: true },
-  });
+  const linked = await db.orm.public.UserIdentity.where({ userId, issuer: identity.issuer }).select("subject").first();
   if (linked && linked.subject !== identity.subject) return { result: "other_account", email: identity.email };
   return { result: identity.appRoles.includes("admin") ? "admin" : "no_admin", email: identity.email };
 }
@@ -72,10 +69,10 @@ export async function completeAppRolesCheck(input: CheckInput): Promise<AppRoles
   const oidc = normalizeOidc((await getEnterprise()).oidc);
   const outcome = await checkOutcome(oidc, session.user.id, input);
   const check = { userId: session.user.id, issuer: oidc.issuer, ...outcome, at: Date.now() };
-  await prisma.setting.upsert({
-    where: { key: CHECK_KEY },
-    update: { value: JSON.stringify(check) },
+  await db.orm.public.Setting.upsert({
     create: { key: CHECK_KEY, value: JSON.stringify(check) },
+    update: { value: JSON.stringify(check) },
+    conflictOn: { key: CHECK_KEY },
   });
   await writeAudit({
     actor: session.user.id,
@@ -88,7 +85,7 @@ export async function completeAppRolesCheck(input: CheckInput): Promise<AppRoles
 }
 
 export async function readAppRolesCheck(userId: string, issuer: string, now = Date.now()): Promise<AppRolesCheck | null> {
-  const row = await prisma.setting.findUnique({ where: { key: CHECK_KEY } });
+  const row = await db.orm.public.Setting.where({ key: CHECK_KEY }).first();
   const rec = asRecord(parseJsonOrNull(row?.value ?? ""));
   if (!rec || rec.userId !== userId || rec.issuer !== issuer) return null;
   const at = typeof rec.at === "number" ? rec.at : 0;

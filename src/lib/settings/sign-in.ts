@@ -1,6 +1,6 @@
 import "server-only";
 
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { parseAuthInput } from "@/lib/auth/errors";
 import { assertCanGrant, canGrant, grantActor } from "@/lib/auth/grants";
 import { requirePlatformPermission } from "@/lib/auth/guards";
@@ -41,9 +41,9 @@ async function view(oidc: OidcSettings, session: AuthenticatedSession): Promise<
   const canManage = hasPerm(session.permissions, PERMISSIONS.SETTINGS_MANAGE);
   const [roles, orgs, scimToken, scimGroups, appRolesCheck] = await Promise.all([
     roleOptions(actor),
-    prisma.organization.findMany({ orderBy: { alias: "asc" }, select: { id: true, alias: true } }),
+    db.orm.public.Organization.select("id", "alias").orderBy((org) => org.alias.asc()).all(),
     scimTokenSet(),
-    prisma.scimGroup.count(),
+    db.orm.public.ScimGroup.aggregate((group) => ({ count: group.count() })).then((result) => result.count),
     oidc.issuer ? readAppRolesCheck(session.user.id, oidc.issuer) : null,
   ]);
   return {
@@ -67,12 +67,14 @@ async function assertDirectoryTargets(oidc: OidcSettings, session: Authenticated
   const roleIds = [...new Set([...oidc.role_mappings.map((mapping) => mapping.role_id), oidc.default_role_id])].filter(
     Boolean,
   );
-  const roles = await prisma.role.findMany({ where: { id: { in: roleIds } }, select: { permissions: true } });
+  const roles = roleIds.length
+    ? await db.orm.public.Role.where((role) => role.id.in(roleIds)).select("permissions").all()
+    : [];
   if (roles.length !== roleIds.length) throw new Error("ROLE_NOT_FOUND");
   const actor = grantActor(session);
   for (const role of roles) assertCanGrant(actor, permissionList(role.permissions));
   if (oidc.default_org_id) {
-    const org = await prisma.organization.findUnique({ where: { id: oidc.default_org_id }, select: { id: true } });
+    const org = await db.orm.public.Organization.where({ id: oidc.default_org_id }).select("id").first();
     if (!org) throw new Error("ORG_NOT_FOUND");
   }
 }
@@ -97,7 +99,10 @@ async function savedAppRolesMode(
 ): Promise<boolean> {
   if (previous.app_roles) return true;
   if (previous.issuer || !input.issuer || input.role_fields_touched) return false;
-  if (await prisma.userIdentity.count({ where: { issuer: { in: [input.issuer, `${input.issuer}/`] } } })) return false;
+  const linked = await db.orm.public.UserIdentity.where((identity) => identity.issuer.in([input.issuer, `${input.issuer}/`]))
+    .select("id")
+    .first();
+  if (linked) return false;
   return offersAppRoles(input.issuer);
 }
 

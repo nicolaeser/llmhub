@@ -1,12 +1,12 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
+import { isNoRows, isUniqueViolation } from "@/lib/db/errors";
+import { escapeLike } from "@/lib/db/like";
 import { writeAudit } from "@/lib/audit";
-import { isPrismaCode } from "@/lib/auth/errors";
 import { syncScimRoles } from "@/lib/auth/directory-roles";
 import { parseScimFilter, scimFailure, scimMeta } from "@/lib/auth/scim";
 import { asRecord } from "@/lib/gateway/core";
 import { scimGroupResourceSchema, scimMembersSchema, scimPatchSchema, scimUserNameSchema } from "@/schemas/scim";
-import type { Prisma } from "@/generated/prisma/client";
 import type { ScimGroup, ScimGroupInput, ScimGroupOperation, ScimPage } from "@/types/scim";
 
 export const SCIM_GROUP_SCHEMA = "urn:ietf:params:scim:schemas:core:2.0:Group";
@@ -14,12 +14,16 @@ const SCIM_GROUP_PATH_PREFIX = `${SCIM_GROUP_SCHEMA}:`.toLowerCase();
 const SCIM_ACTOR = "scim";
 const GROUP_FILTERS = ["displayName", "externalId", "id"] as const;
 
-const groupInclude = {
-  members: { select: { user: { select: { id: true, email: true } } }, orderBy: { createdAt: "asc" } },
-} as const satisfies Prisma.ScimGroupInclude;
-
-type GroupRow = Prisma.ScimGroupGetPayload<{ include: typeof groupInclude }>;
-type GroupRecord = Omit<GroupRow, "members"> & { members?: GroupRow["members"] };
+type GroupMember = { user: { id: string; email: string } | null };
+type GroupRecord = {
+  id: string;
+  displayName: string;
+  externalId: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+  members?: GroupMember[];
+};
+type GroupWhere = { id?: string; externalId?: string; displayName?: string };
 
 export function toScimGroup(group: GroupRecord): ScimGroup {
   return {
@@ -28,7 +32,11 @@ export function toScimGroup(group: GroupRecord): ScimGroup {
     displayName: group.displayName,
     ...(group.externalId ? { externalId: group.externalId } : {}),
     ...(group.members
-      ? { members: group.members.map(({ user }) => ({ value: user.id, display: user.email, type: "User" as const })) }
+      ? {
+          members: group.members.flatMap(({ user }) =>
+            user ? [{ value: user.id, display: user.email, type: "User" as const }] : [],
+          ),
+        }
       : {}),
     meta: scimMeta("Group", group),
   };
@@ -131,59 +139,83 @@ export function applyGroupOperations(current: readonly string[], operations: rea
   return { members, displayName, externalId };
 }
 
-function groupWhere(filter: ReturnType<typeof parseScimFilter>): Prisma.ScimGroupWhereInput {
+function groupWhere(filter: ReturnType<typeof parseScimFilter>): GroupWhere {
   if (!filter) return {};
   if (filter.attribute === "id") return { id: filter.value };
   if (filter.attribute === "externalId") return { externalId: filter.value };
-  return { displayName: { equals: filter.value, mode: "insensitive" } };
+  return { displayName: filter.value };
+}
+
+function scimGroups(where: GroupWhere) {
+  const { displayName, ...exact } = where;
+  const groups = db.orm.public.ScimGroup.where(exact);
+  return displayName === undefined
+    ? groups
+    : groups.where((group) => group.displayName.ilike(escapeLike(displayName)));
+}
+
+function withGroupMembers(groups: ReturnType<typeof scimGroups>) {
+  return groups.include("members", (members) =>
+    members
+      .select("createdAt")
+      .include("user", (user) => user.select("id", "email"))
+      .orderBy((member) => member.createdAt.asc()),
+  );
 }
 
 function uniqueness(err: unknown): never {
-  if (isPrismaCode(err, "P2002")) throw scimFailure(409, "displayName or externalId is already in use", "uniqueness");
-  if (isPrismaCode(err, "P2025")) throw scimFailure(404, "not found");
+  if (isUniqueViolation(err)) throw scimFailure(409, "displayName or externalId is already in use", "uniqueness");
+  if (isNoRows(err)) throw scimFailure(404, "not found");
   throw err;
 }
 
 async function knownUsers(ids: readonly string[]): Promise<string[]> {
   if (!ids.length) return [];
-  const rows = await prisma.user.findMany({ where: { id: { in: [...ids] } }, select: { id: true } });
+  const rows = await db.orm.public.User.where((user) => user.id.in([...ids])).select("id").all();
   const known = new Set(rows.map((row) => row.id));
   return ids.filter((id) => known.has(id));
 }
 
 export async function listScimGroups(filterParam: string | null, page: ScimPage, withMembers: boolean) {
   const where = groupWhere(parseScimFilter(filterParam, GROUP_FILTERS));
-  const [total, groups] = await Promise.all([
-    prisma.scimGroup.count({ where }),
+  const ordered = (groups: ReturnType<typeof scimGroups>) =>
+    groups
+      .orderBy((group) => group.displayName.asc())
+      .offset(page.startIndex - 1)
+      .limit(page.count);
+  const [counted, groups] = await Promise.all([
+    scimGroups(where).aggregate((group) => ({ total: group.count() })),
     page.count
-      ? prisma.scimGroup.findMany({
-          where,
-          orderBy: { displayName: "asc" },
-          skip: page.startIndex - 1,
-          take: page.count,
-          ...(withMembers ? { include: groupInclude } : {}),
-        })
+      ? withMembers
+        ? ordered(withGroupMembers(scimGroups(where))).all()
+        : ordered(scimGroups(where)).all()
       : [],
   ]);
-  return { total, groups: groups as GroupRecord[] };
+  return { total: counted.total, groups: groups as GroupRecord[] };
 }
 
 export async function getScimGroup(id: string, withMembers = true): Promise<GroupRecord | null> {
-  return prisma.scimGroup.findUnique({ where: { id }, ...(withMembers ? { include: groupInclude } : {}) });
+  return withMembers ? withGroupMembers(scimGroups({ id })).first() : scimGroups({ id }).first();
+}
+
+async function readGroup(id: string): Promise<GroupRecord & { members: GroupMember[] }> {
+  const group = await withGroupMembers(scimGroups({ id })).first();
+  if (!group) throw scimFailure(404, "not found");
+  return group;
 }
 
 export async function createScimGroup(input: ScimGroupInput, ipAddress: string | null) {
   const members = await knownUsers(input.members);
-  const group = await prisma.scimGroup
-    .create({
-      data: {
-        displayName: input.displayName,
-        externalId: input.externalId,
-        members: { create: members.map((userId) => ({ userId })) },
-      },
-      include: groupInclude,
+  const created = await db
+    .transaction(async (tx) => {
+      const row = await tx.orm.public.ScimGroup.create({ displayName: input.displayName, externalId: input.externalId });
+      if (members.length) {
+        await tx.orm.public.ScimGroupMember.createAll(members.map((userId) => ({ groupId: row.id, userId })));
+      }
+      return row;
     })
     .catch(uniqueness);
+  const group = await readGroup(created.id);
   await writeAudit({
     actor: SCIM_ACTOR,
     action: "scim.group.create",
@@ -200,31 +232,34 @@ async function writeGroup(
   next: { displayName?: string; externalId?: string | null; members: string[] },
   ipAddress: string | null,
 ) {
-  const current = await prisma.scimGroup.findUnique({ where: { id }, include: groupInclude });
-  if (!current) throw scimFailure(404, "not found");
-  const before = current.members.map(({ user }) => user.id);
+  const current = await getScimGroup(id);
+  if (!current?.members) throw scimFailure(404, "not found");
+  const before = current.members.flatMap(({ user }) => (user ? [user.id] : []));
   const members = await knownUsers(next.members);
   const added = members.filter((userId) => !before.includes(userId));
   const removed = before.filter((userId) => !members.includes(userId));
-  const group = await prisma
-    .$transaction([
-      prisma.scimGroupMember.deleteMany({ where: { groupId: id, userId: { in: removed } } }),
-      prisma.scimGroupMember.createMany({
-        data: added.map((userId) => ({ groupId: id, userId })),
-        skipDuplicates: true,
-      }),
-      prisma.scimGroup.update({
-        where: { id },
-        data: {
-          ...(next.displayName !== undefined ? { displayName: next.displayName } : {}),
-          ...(next.externalId !== undefined ? { externalId: next.externalId } : {}),
-          updatedAt: new Date(),
-        },
-        include: groupInclude,
-      }),
-    ])
-    .then(([, , updated]) => updated)
+  await db
+    .transaction(async (tx) => {
+      if (removed.length) {
+        await tx.orm.public.ScimGroupMember.where({ groupId: id })
+          .where((member) => member.userId.in(removed))
+          .deleteAndCount();
+      }
+      if (added.length) {
+        await tx.orm.public.ScimGroupMember.createAll(
+          added.map((userId) => ({ groupId: id, userId })),
+          { onConflict: "skip" },
+        );
+      }
+      const updated = await tx.orm.public.ScimGroup.where({ id }).update({
+        ...(next.displayName !== undefined ? { displayName: next.displayName } : {}),
+        ...(next.externalId !== undefined ? { externalId: next.externalId } : {}),
+        updatedAt: new Date(),
+      });
+      if (!updated) throw scimFailure(404, "not found");
+    })
     .catch(uniqueness);
+  const group = await readGroup(id);
   await writeAudit({
     actor: SCIM_ACTOR,
     action: "scim.group.update",
@@ -242,7 +277,7 @@ export async function replaceScimGroup(id: string, input: ScimGroupInput, ipAddr
 }
 
 export async function patchScimGroup(id: string, operations: ScimGroupOperation[], ipAddress: string | null) {
-  const current = await prisma.scimGroupMember.findMany({ where: { groupId: id }, select: { userId: true } });
+  const current = await db.orm.public.ScimGroupMember.where({ groupId: id }).select("userId").all();
   const next = applyGroupOperations(
     current.map((row) => row.userId),
     operations,
@@ -251,10 +286,11 @@ export async function patchScimGroup(id: string, operations: ScimGroupOperation[
 }
 
 export async function deleteScimGroup(id: string, ipAddress: string | null) {
-  const group = await prisma.scimGroup.findUnique({ where: { id }, include: groupInclude });
-  if (!group) throw scimFailure(404, "not found");
-  await prisma.scimGroup.delete({ where: { id } }).catch(uniqueness);
-  const members = group.members.map(({ user }) => user.id);
+  const group = await getScimGroup(id);
+  if (!group?.members) throw scimFailure(404, "not found");
+  const deleted = await db.orm.public.ScimGroup.where({ id }).deleteAndCount().catch(uniqueness);
+  if (!deleted) throw scimFailure(404, "not found");
+  const members = group.members.flatMap(({ user }) => (user ? [user.id] : []));
   await writeAudit({
     actor: SCIM_ACTOR,
     action: "scim.group.delete",

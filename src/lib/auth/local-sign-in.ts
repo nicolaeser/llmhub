@@ -1,6 +1,6 @@
 import "server-only";
 import { after } from "next/server";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { fireAlert } from "@/lib/alerts/notify";
 import { writeAudit } from "@/lib/audit";
 import { AuthError } from "@/lib/auth/errors";
@@ -55,13 +55,12 @@ export function hasEmergencyAccess(
 }
 
 export async function providerLinkedUserIds(policy: LocalSignInPolicy, userIds?: readonly string[]): Promise<Set<string>> {
-  const scope = userIds ? { in: [...userIds] } : undefined;
+  if (userIds && !userIds.length) return new Set();
+  const issued = db.orm.public.UserIdentity.where((identity) => identity.issuer.in(policy.issuers));
+  const external = db.orm.public.User.where((user) => user.externalId.isNotNull());
   const [identities, provisioned] = await Promise.all([
-    prisma.userIdentity.findMany({
-      where: { issuer: { in: policy.issuers }, ...(scope ? { userId: scope } : {}) },
-      select: { userId: true },
-    }),
-    prisma.user.findMany({ where: { externalId: { not: null }, ...(scope ? { id: scope } : {}) }, select: { id: true } }),
+    (userIds ? issued.where((identity) => identity.userId.in([...userIds])) : issued).select("userId").all(),
+    (userIds ? external.where((user) => user.id.in([...userIds])) : external).select("id").all(),
   ]);
   return new Set([...identities.map((row) => row.userId), ...provisioned.map((row) => row.id)]);
 }
@@ -82,10 +81,11 @@ export async function localSessionRefused(account: LocalAccount & { identities: 
 }
 
 async function adminRecipients(excludeUserId: string): Promise<string[]> {
-  const users = await prisma.user.findMany({
-    where: { blocked: false, id: { not: excludeUserId } },
-    select: { email: true, isOwner: true, orgId: true, role: { select: { permissions: true } } },
-  });
+  const users = await db.orm.public.User.where({ blocked: false })
+    .where((user) => user.id.neq(excludeUserId))
+    .select("email", "isOwner", "orgId")
+    .include("role", (role) => role.select("permissions"))
+    .all();
   return users
     .filter((user) =>
       hasPerm(
@@ -135,8 +135,9 @@ export async function recordEmergencySignIn(
   method: SessionFactor,
   ipAddress: string | null,
 ): Promise<void> {
-  await prisma.userSecurityEvent.create({
-    data: { userId: account.id, ...securityEvent(userActor(account.id), "emergency_access.sign_in", ipAddress) },
+  await db.orm.public.UserSecurityEvent.create({
+    userId: account.id,
+    ...securityEvent(userActor(account.id), "emergency_access.sign_in", ipAddress),
   });
   await writeAudit({
     actor: account.id,
