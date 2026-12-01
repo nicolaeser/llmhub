@@ -167,7 +167,7 @@ export function exchangeCode(
   );
 }
 
-export function renewGrant(
+export async function renewGrant(
   http: SyncHttp,
   input: { provider: ConnectionProvider; config: Record<string, unknown>; secret: SyncSecret; now: number },
 ): Promise<TokenGrant> {
