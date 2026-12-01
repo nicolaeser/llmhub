@@ -36,7 +36,7 @@ import { isActionFail } from "@/lib/http/action-result";
 import { MAX_TEXT_CHARS, MAX_TEXT_TITLE } from "@/schemas/rag";
 import type { KnowledgeDocumentView, KnowledgeFolderView } from "@/types/knowledge";
 import type { VectorStoreView } from "@/types/rag";
-import Markdown from "../../logs/_components/markdown";
+import Markdown from "../../_components/markdown";
 import { readKnowledgeTextAction, saveKnowledgeTextAction } from "../_action";
 import FolderPicker from "./folder-picker";
 import { applyMarkdownFormat, MARKDOWN_FORMATS, type MarkdownFormat } from "./markdown-format";

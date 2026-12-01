@@ -96,7 +96,7 @@ function ConnectionCard({
       }
       onChange(result.connection);
       if (result.check) toast(t("connections.tested"), { variant: "success" });
-      else toast.danger(tError("code", { code: result.connection.lastError || "CONNECTION_UNREACHABLE" }));
+      else showError(result.connection.lastError || "CONNECTION_UNREACHABLE");
     });
   }
 
@@ -304,16 +304,16 @@ function ConnectionsBody() {
 
 function ReturnNotice() {
   const t = useTranslations("KnowledgeSync");
-  const tError = useTranslations("Error");
+  const showError = useErrorToast();
   const outcome = useSearchParam("connection");
   const reason = useSearchParam("reason");
 
   useEffect(() => {
     if (outcome !== "connected" && outcome !== "failed") return;
     if (outcome === "connected") toast(t("connections.signedIn"), { variant: "success" });
-    else toast.danger(tError("code", { code: reason || "CONNECTION_REJECTED" }));
+    else showError(reason || "CONNECTION_REJECTED");
     setSearchParams({ connection: null, reason: null, connectionId: null });
-  }, [outcome, reason, t, tError]);
+  }, [outcome, reason, t, showError]);
 
   return null;
 }

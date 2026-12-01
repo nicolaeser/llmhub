@@ -10,7 +10,7 @@ import { useTranslations } from "next-intl";
 import { Link } from "@/i18n/routing";
 import { splitPiiPlaceholders } from "@/lib/gateway/safety/pii";
 import CopyButton from "@/components/console/copy-button";
-import { isConsolePath } from "../../_components/nav-data";
+import { isConsolePath } from "./nav-data";
 import { PiiPlaceholder } from "./pii-placeholder";
 
 type MdNode = NonNullable<ExtraProps["node"]>;
