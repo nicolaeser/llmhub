@@ -56,6 +56,7 @@ export async function assignmentOptions(): Promise<AssignmentOptions> {
       orderBy: { name: "asc" },
     }),
     prisma.virtualKey.findMany({
+      where: { kind: "api" },
       select: { id: true, keyAlias: true, prefix: true, org: { select: { alias: true } } },
       orderBy: { createdAt: "desc" },
       take: OPTION_LIMIT,

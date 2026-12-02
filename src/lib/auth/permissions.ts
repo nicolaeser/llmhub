@@ -46,6 +46,7 @@ export const permissionCatalog = {
   "integrations:publish": meta("integrations", "sensitive"),
   "integrations:credentials": meta("integrations", "sensitive"),
   "mcp:read": meta("mcp", "view"),
+  "mcp:connect": meta("mcp", "work"),
   "mcp:install": meta("mcp", "work"),
   "mcp:manage": meta("mcp", "sensitive"),
   "knowledge:read": meta("knowledge", "view"),
@@ -82,6 +83,7 @@ export const PERMISSIONS = {
   INTEGRATIONS_PUBLISH: "integrations:publish",
   INTEGRATIONS_CREDENTIALS: "integrations:credentials",
   MCP_READ: "mcp:read",
+  MCP_CONNECT: "mcp:connect",
   MCP_INSTALL: "mcp:install",
   MCP_MANAGE: "mcp:manage",
   KNOWLEDGE_READ: "knowledge:read",
@@ -93,10 +95,14 @@ export const roleTemplateKeys = ["admin", "operator", "finance", "viewer"] as co
 const template = (list: readonly Permission[]): readonly Permission[] =>
   permissions.filter((permission) => list.includes(permission));
 
+const OPT_IN_PERMISSIONS: readonly Permission[] = ["mcp:connect"];
+
+const templated = permissions.filter((permission) => !OPT_IN_PERMISSIONS.includes(permission));
+
 export const roleTemplates: Readonly<Record<RoleTemplateKey, readonly Permission[]>> = {
-  admin: template(permissions),
+  admin: template(templated),
   operator: template(
-    permissions.filter(
+    templated.filter(
       (permission) =>
         permission !== "roles:manage" &&
         permission !== "settings:manage" &&
@@ -151,6 +157,7 @@ export const COMPANY_PERMISSIONS = [
   "integrations:publish",
   "integrations:credentials",
   "mcp:read",
+  "mcp:connect",
   "mcp:install",
   "knowledge:read",
   "knowledge:manage",

@@ -52,6 +52,7 @@ export type MaintenanceSweepResult = {
   kickoffs: number;
   connectLinks: number;
   connectPurged: number;
+  oauth: number;
 };
 
 export type RetentionTable =

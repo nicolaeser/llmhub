@@ -1,9 +1,9 @@
 import "server-only";
-import { lookup as dnsLookup, type LookupAddress } from "node:dns";
 import { request as httpRequest, type IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
 import type { LookupFunction } from "node:net";
 import { Readable } from "node:stream";
+import { screenedLookup } from "@/lib/http/outbound-guard";
 import { McpError } from "@/lib/mcp/errors";
 import { addressAllowed, checkServerUrl } from "@/lib/mcp/url-guard";
 import type { McpFetch } from "@/types/mcp";
@@ -11,21 +11,7 @@ import type { McpFetch } from "@/types/mcp";
 const NULL_BODY_STATUS = new Set([101, 204, 205, 304]);
 
 export function pinnedLookup(internal: boolean): LookupFunction {
-  return (hostname, options, callback) => {
-    dnsLookup(hostname, { all: true, family: options.family ?? 0, hints: options.hints }, (err, found) => {
-      if (err) {
-        callback(err, "", 0);
-        return;
-      }
-      const addresses = found as LookupAddress[];
-      if (!addresses.length || addresses.some((entry) => !addressAllowed(entry.address, internal))) {
-        callback(new McpError("MCP_URL_BLOCKED"), "", 0);
-        return;
-      }
-      if (options.all) callback(null, addresses);
-      else callback(null, addresses[0]!.address, addresses[0]!.family);
-    });
-  };
+  return screenedLookup((address) => addressAllowed(address, internal), () => new McpError("MCP_URL_BLOCKED"));
 }
 
 export function responseHeaders(res: IncomingMessage): Headers {

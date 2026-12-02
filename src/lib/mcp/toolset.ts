@@ -6,12 +6,12 @@ import { callHosted, hostedSpec } from "@/lib/mcp/hosted";
 import { callKnowledge, KNOWLEDGE_TOOL_TIMEOUT_MS, knowledgeSpec } from "@/lib/mcp/knowledge-tools";
 import { callMedia, MEDIA_TOOL_TIMEOUT_MS, mediaSpec } from "@/lib/mcp/media";
 import { chainOf, classifyTools, defaultAccessOf, effectiveServers, ruleAccessOf, toolActionsOf } from "@/lib/mcp/resolve";
-import { HUB_TOOL_PREFIX, bindTools } from "@/lib/mcp/tool-names";
+import { bindTools } from "@/lib/mcp/tool-names";
 import { guardedFetch } from "@/lib/mcp/transport";
 import { MCP_STATIC_AUTH_TYPES, installedAuthName } from "@/schemas/mcp";
 import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
-import type { Principal } from "@/types/gateway";
+import type { JsonMap, Principal } from "@/types/gateway";
 import type {
   McpAuth,
   McpAuthType,
@@ -103,14 +103,15 @@ export function connectionOf(record: Pick<McpServerRecord, "transport" | "protoc
 export function mcpClientFor(
   record: McpServerRecord,
   fetch: McpFetch,
-  options: { timeoutMs?: number; auth?: McpAuth } = {},
+  options: { timeoutMs?: number; auth?: McpAuth; capabilities?: JsonMap } = {},
 ): McpClient {
+  const declared = mcpCapabilities(record);
   return new McpClient({
     url: record.url,
     fetch: withQueryAuth(fetch, record),
     auth: options.auth ?? mcpAuthFor(record, fetch),
     connection: connectionOf(record),
-    capabilities: mcpCapabilities(record),
+    capabilities: options.capabilities ? { ...(declared ?? {}), ...options.capabilities } : declared,
     timeoutMs: options.timeoutMs,
   });
 }
@@ -138,6 +139,7 @@ export async function loadMcpServers(chain: McpChain) {
   const conditions = chainConditions(chain);
   const where = {
     enabled: true,
+    ...(chain.serverIds?.length ? { id: { in: [...chain.serverIds] } } : {}),
     OR: [{ global: true }, ...(conditions.length ? [{ assignments: { some: { OR: conditions } } }] : [])],
   };
   const anyOffered = await prisma.mcpServer.findMany({ where, select: { id: true }, take: 1 });
@@ -237,17 +239,18 @@ export function createExecutor(
   fetchFor: (internal: boolean) => McpFetch = guardedFetch,
   remember: (serverId: string, connection: McpConnection) => Promise<void> = rememberConnection,
   principal: Principal | null = null,
+  upstream: { capabilities?: JsonMap; timeoutMs?: number } = {},
 ): McpExecutor {
   const sessions = new Map<string, McpClient>();
   const session = (record: McpServerRecord) => {
     const existing = sessions.get(record.id);
     if (existing) return existing;
-    const client = mcpClientFor(record, fetchFor(record.internal));
+    const client = mcpClientFor(record, fetchFor(record.internal), upstream);
     sessions.set(record.id, client);
     return client;
   };
   return {
-    async call(bound, args, signal) {
+    async call(bound, args, signal, hooks) {
       const record = records.get(bound.serverId);
       if (!record) return { text: "This tool is no longer available.", isError: true };
       if (record.kind === "media") return callMedia(record.media, bound.tool.name, args, principal, fetchFor(false), signal);
@@ -255,12 +258,12 @@ export function createExecutor(
       if (record.kind === "hosted") {
         return callHosted(record.url, record.internal, record.spec, bound.tool.name, args, signal, fetchFor(record.internal), hostedAuth(record));
       }
-      return session(record).callTool(bound.tool.name, args, signal, bound.tool.inputSchema);
+      return session(record).callTool(bound.tool.name, args, signal, bound.tool.inputSchema, hooks);
     },
     timeoutMs(bound) {
       const kind = records.get(bound.serverId)?.kind;
       if (kind === "media") return MEDIA_TOOL_TIMEOUT_MS;
-      return kind === "knowledge" ? KNOWLEDGE_TOOL_TIMEOUT_MS : MCP_REQUEST_TIMEOUT_MS;
+      return kind === "knowledge" ? KNOWLEDGE_TOOL_TIMEOUT_MS : (upstream.timeoutMs ?? MCP_REQUEST_TIMEOUT_MS);
     },
     async close() {
       const open = [...sessions.entries()];
@@ -285,7 +288,7 @@ export async function mcpToolsetFor(
 ): Promise<McpToolset | null> {
   if (mcpOptedOut(req.headers)) return null;
   const { servers, records } = await loadMcpServers(chainOf(principal));
-  const tools = bindTools(servers, reservedNames, HUB_TOOL_PREFIX);
+  const tools = bindTools(servers, reservedNames);
   if (!tools.length) return null;
   return { tools, byName: new Map(tools.map((tool) => [tool.name, tool])), executor: createExecutor(records, guardedFetch, rememberConnection, principal) };
 }

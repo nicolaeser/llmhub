@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import prisma from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
-import { adoptMcpAccessLevels } from "@/lib/bootstrap/mcp-access-levels";
 import { saveMcpPermissions } from "@/lib/mcp/catalog";
 import { loadKeyMcpAccess, saveKeyMcpAccess } from "@/lib/mcp/key-access";
 import {
@@ -140,7 +139,7 @@ test("MCP access levels reach down the tenancy chain and lower levels only narro
   }
 });
 
-test("tool classification sorts tools into levels and old role rules are adopted at boot", async () => {
+test("tool classification sorts tools into levels", async () => {
   const owner = await ownerSession();
   const org = await prisma.organization.create({ data: { alias: uniqueName("org") } });
   const key = await prisma.virtualKey.create({ data: { hash: uniqueName("hash"), prefix: "sk-it", orgId: org.id } });
@@ -188,35 +187,12 @@ test("tool classification sorts tools into levels and old role rules are adopted
     assert.deepEqual(await reached(), ["list", "close"]);
     const rows = await prisma.mcpAssignment.findMany({ where: { serverId: server.id }, orderBy: { keyId: "asc" } });
     assert.deepEqual(
-      rows.map((row) => [row.access, row.mode, row.blockedActions]),
+      rows.map((row) => [row.access, row.extraTools, row.blockedTools]),
       [
-        ["all", "allow", []],
-        ["write", "allow", ["delete"]],
+        ["all", [], []],
+        ["write", [], []],
       ],
     );
-
-    await prisma.mcpAssignment.deleteMany({ where: { serverId: server.id } });
-    const reader = await prisma.mcpRole.create({
-      data: { serverId: server.id, key: "reader", name: "Reader", actions: ["read"], tools: ["purge"], builtin: true },
-    });
-    await prisma.mcpAssignment.createMany({
-      data: [
-        { serverId: server.id, orgId: org.id, mode: "allow", roleId: reader.id },
-        { serverId: server.id, keyId: key.id, mode: "block", blockedActions: ["delete"] },
-      ],
-    });
-    assert.equal(await reached(), null);
-    assert.equal(await adoptMcpAccessLevels(), 2);
-    assert.equal(await adoptMcpAccessLevels(), 0);
-    const adopted = await prisma.mcpAssignment.findMany({ where: { serverId: server.id }, orderBy: { keyId: "asc" } });
-    assert.deepEqual(
-      adopted.map((row) => [row.access, row.extraTools, row.blockedTools]),
-      [
-        ["inherit", [], ["purge"]],
-        ["read", ["purge"], []],
-      ],
-    );
-    assert.deepEqual(await reached(), ["list"]);
   } finally {
     await prisma.mcpServer.delete({ where: { id: server.id } });
     await prisma.virtualKey.delete({ where: { id: key.id } });
@@ -254,7 +230,7 @@ test("a key's own level narrows, grants, or blocks a server tool by tool", async
       saveMcpAssignments({ serverId: server!.id, defaultAccess: "none", assignments: [{ scope: "org", id: org.id, access: "all" }] }),
     );
     const before = await runAsPrincipal(owner, () => loadKeyMcpAccess(key.id));
-    assert.deepEqual(before.chain, chain);
+    assert.deepEqual(before.chain, { ...chain, serverIds: [], keyNarrowsOnly: false });
     const entry = before.servers.find((row) => row.serverId === server!.id)!;
     assert.equal(entry.rule, null);
     assert.deepEqual(entry.inherited.map((rule) => [rule.scope, rule.access]), [["org", "all"]]);

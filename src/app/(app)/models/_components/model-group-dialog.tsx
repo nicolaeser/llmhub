@@ -62,12 +62,14 @@ export default function ModelGroupDialog({
   state,
   editing,
   providers,
+  canManageProviders,
   models,
   onSaved,
 }: {
   state: ReturnType<typeof useOverlayState>;
   editing: ModelGroupView | null;
   providers: ProviderOpt[];
+  canManageProviders: boolean;
   models: ModelChoice[];
   onSaved: (group: ModelGroupView) => void;
 }) {
@@ -243,6 +245,7 @@ export default function ModelGroupDialog({
             showWeight={deps.length > 1}
             removable={deps.length > 1}
             providers={providers}
+            canManageProviders={canManageProviders}
             isDisabled={pending}
             onChange={(patch) => setDep(i, patch)}
             onRemove={() => setDeps((cur) => cur.filter((_, idx) => idx !== i))}

@@ -78,6 +78,9 @@ function keyPrincipal(models: string[], templates: string[]): Principal {
     paused_until: "",
     log_content: true,
     account_ids: [],
+    mcp_server_ids: [],
+    knowledge_store_ids: [],
+    kind: "api",
     created_at: "",
   };
   return { actor: "sk-hub-abc", key, teamId: "", orgId: "", userId: "", memberId: "", models, routeLimits: {} };

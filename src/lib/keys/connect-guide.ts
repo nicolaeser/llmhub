@@ -10,7 +10,7 @@ import { sessionKnowledgeAccess } from "@/lib/rag/access";
 import type { AuthenticatedSession } from "@/types/auth";
 import type { ConnectGuideData, ConnectKnowledgeBase } from "@/types/api-ref";
 
-export const MAX_GUIDE_KNOWLEDGE_BASES = 200;
+const MAX_GUIDE_KNOWLEDGE_BASES = 200;
 
 async function guideKnowledgeBases(session: AuthenticatedSession): Promise<ConnectKnowledgeBase[]> {
   const sees = hasPerm(session.permissions, PERMISSIONS.KNOWLEDGE_READ) || hasPerm(session.permissions, PERMISSIONS.KNOWLEDGE_MANAGE);
@@ -27,7 +27,7 @@ async function guideKnowledgeBases(session: AuthenticatedSession): Promise<Conne
 export async function loadConnectGuide(): Promise<ConnectGuideData> {
   const session = await requirePermission(PERMISSIONS.KEYS_READ);
   const [keyCount, enabled, knowledgeBases] = await Promise.all([
-    prisma.virtualKey.count({ where: keyScope(session) }),
+    prisma.virtualKey.count({ where: { ...keyScope(session), kind: "api" } }),
     enabledModelChoices(),
     guideKnowledgeBases(session),
   ]);

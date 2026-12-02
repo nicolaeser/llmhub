@@ -93,8 +93,9 @@ test("general settings accept a missing protocol and reject an unknown one", () 
 });
 
 test("only the HTTP/2 choice lets the agent negotiate HTTP/2", () => {
-  assert.deepEqual(outboundAgentOptions("http1"), { allowH2: false });
-  assert.deepEqual(outboundAgentOptions("http2"), { allowH2: true });
+  assert.equal(outboundAgentOptions("http1").allowH2, false);
+  assert.equal(outboundAgentOptions("http2").allowH2, true);
+  assert.equal(typeof outboundAgentOptions("http1").connect, "function");
 });
 
 test("the global fetch offers HTTP/2 only while the HTTP/2 choice is applied", async () => {

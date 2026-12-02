@@ -1,6 +1,17 @@
 "use server";
 
+import { grantedPermissions } from "@/lib/auth/guards";
+import { PERMISSIONS } from "@/lib/auth/permissions";
 import { runAction } from "@/lib/http/action-result";
+import {
+  createMcpToken,
+  loadMcpTokenKnowledgeBases,
+  loadMcpTokenServers,
+  loadMcpTokensPage,
+  revokeMcpToken,
+  rotateMcpToken,
+} from "@/lib/mcp/access-tokens";
+import { loadKeyMcpAccess, saveKeyMcpAccess } from "@/lib/mcp/key-access";
 import { setBuilderModel } from "@/lib/mcp/builder";
 import {
   saveServerInstallation,
@@ -8,6 +19,7 @@ import {
   saveServerTemplate,
 } from "@/lib/mcp/catalog-console";
 import { disconnectMcpOAuth, startMcpOAuth } from "@/lib/mcp/server-oauth";
+import { loadConnectedApps, revokeConnectedApp } from "@/lib/oauth/grants";
 import { probeMcpServer, refreshMcpServer } from "@/lib/mcp/server-probe";
 import {
   createHostedMcpServer,
@@ -107,4 +119,50 @@ export async function saveMcpInstallationAction(...args: Parameters<typeof saveS
 
 export async function testFeatureModelAction(...args: Parameters<typeof testFeatureModel>) {
   return runAction(() => testFeatureModel(...args));
+}
+
+export async function loadMcpTabsAction() {
+  return runAction(() =>
+    grantedPermissions([PERMISSIONS.SETTINGS_READ, PERMISSIONS.MCP_READ, PERMISSIONS.KEYS_READ, PERMISSIONS.KEYS_MANAGE, PERMISSIONS.MCP_CONNECT]),
+  );
+}
+
+export async function loadMcpTokensAction() {
+  return runAction(() => loadMcpTokensPage());
+}
+
+export async function loadMcpTokenServersAction(target: unknown) {
+  return runAction(() => loadMcpTokenServers(target));
+}
+
+export async function loadMcpTokenKnowledgeBasesAction(target: unknown) {
+  return runAction(() => loadMcpTokenKnowledgeBases(target));
+}
+
+export async function createMcpTokenAction(input: unknown) {
+  return runAction(() => createMcpToken(input));
+}
+
+export async function rotateMcpTokenAction(id: string) {
+  return runAction(() => rotateMcpToken(id));
+}
+
+export async function revokeMcpTokenAction(id: string) {
+  return runAction(() => revokeMcpToken(id));
+}
+
+export async function loadTokenMcpAccessAction(...args: Parameters<typeof loadKeyMcpAccess>) {
+  return runAction(() => loadKeyMcpAccess(...args));
+}
+
+export async function saveTokenMcpAccessAction(...args: Parameters<typeof saveKeyMcpAccess>) {
+  return runAction(() => saveKeyMcpAccess(...args));
+}
+
+export async function loadConnectedAppsAction() {
+  return runAction(() => loadConnectedApps());
+}
+
+export async function revokeConnectedAppAction(id: string) {
+  return runAction(() => revokeConnectedApp(id));
 }

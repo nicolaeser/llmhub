@@ -536,8 +536,13 @@ test("tool results become bounded text", () => {
   assert.deepEqual(toolOutcome({ content: [{ type: "text", text: "a" }, { type: "image", data: "xx", mimeType: "image/png" }] }), {
     text: "a\n\n[image omitted: image/png]",
     isError: false,
+    content: [
+      { type: "text", text: "a" },
+      { type: "image", data: "xx", mimeType: "image/png" },
+    ],
   });
-  assert.deepEqual(toolOutcome({ content: [], structuredContent: { temp: 21 } }), { text: '{"temp":21}', isError: false });
+  assert.deepEqual(toolOutcome({ content: [], structuredContent: { temp: 21 } }), { text: '{"temp":21}', isError: false, structured: { temp: 21 } });
+  assert.equal(toolOutcome({ content: [{ type: "text", text: "plain" }] }).content, undefined);
   assert.equal(toolOutcome({ isError: true, content: [] }).isError, true);
   assert.equal(
     toolOutcome({ content: [{ type: "resource", resource: { uri: "file:///a", text: "inline" } }] }).text,

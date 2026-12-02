@@ -7,6 +7,7 @@ import type { KeyHolds, KeyLastUse, VirtualKeyView } from "@/types/keys";
 import { money } from "@/lib/utils/money";
 import { accessTimeZoneOf, accessWindowsOf, allowedEndpointsOf } from "@/lib/gateway/access/key-restrictions";
 import { longestPause, pauseView, rowPause } from "@/lib/keys/pause";
+import { keyKindOf } from "@/lib/keys/kind";
 import type { Prisma } from "@/generated/prisma/client";
 
 function jsonArray(v: unknown): string[] {
@@ -19,6 +20,7 @@ export function toKeyView(row: {
   id: string;
   prefix: string;
   keyAlias: string;
+  kind: string;
   userId: string | null;
   teamId: string | null;
   orgId: string | null;
@@ -41,12 +43,15 @@ export function toKeyView(row: {
   pausedUntil: Date | null;
   logContent: boolean;
   accountIds: string[];
+  mcpServerIds: string[];
+  knowledgeStoreIds: string[];
   createdAt: Date;
   templates: { templateId: string }[];
 }): VirtualKeyView {
   const pause = pauseView(row, new Date());
   return {
     token_id: row.id,
+    kind: keyKindOf(row.kind),
     key_name: row.prefix,
     key_alias: row.keyAlias,
     user_id: row.userId ?? "",
@@ -72,6 +77,8 @@ export function toKeyView(row: {
     paused_until: pause.pausedUntil,
     log_content: row.logContent,
     account_ids: row.accountIds,
+    mcp_server_ids: row.mcpServerIds,
+    knowledge_store_ids: row.knowledgeStoreIds,
     created_at: row.createdAt.toISOString(),
   };
 }
@@ -118,7 +125,7 @@ export async function keyHolds(keys: readonly VirtualKeyView[], now = new Date()
 
 function scopedKeyRows(session: AuthenticatedSession) {
   return prisma.virtualKey.findMany({
-    where: keyScope(session),
+    where: { ...keyScope(session), kind: "api" },
     orderBy: { createdAt: "desc" },
     include: { templates: { select: { templateId: true } } },
   });

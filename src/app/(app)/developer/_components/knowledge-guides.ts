@@ -1,9 +1,9 @@
 import { API_PREFIX } from "@/lib/gateway/api-paths";
 import { envLines, gatewayUrls, type ConnectShell, type GuideCode } from "./connect-guides";
-import { MCP_KEY_VARIABLE, MCP_SERVER_NAME, mcpUrls, type McpField } from "./mcp-guides";
+import { bearer, knowledgeEntries, MCP_KEY_VARIABLE, type KnowledgeStoreRef, type McpEntry, type McpField } from "./mcp-guides";
 
 export const STORE_PLACEHOLDER = "vs_…";
-export const KNOWLEDGE_QUESTION = "What does our travel policy say about train tickets?";
+const KNOWLEDGE_QUESTION = "What does our travel policy say about train tickets?";
 
 export const KNOWLEDGE_CLIENTS = ["claudeCode", "codex", "openaiPython", "openaiNode", "mcpClient"] as const;
 
@@ -13,7 +13,7 @@ export type KnowledgeGuideValues = {
   origin: string;
   key: string;
   model: string;
-  storeIds: readonly string[];
+  stores: readonly KnowledgeStoreRef[];
   shell: ConnectShell;
 };
 
@@ -30,11 +30,11 @@ export function knowledgeClientShell(client: KnowledgeClient): boolean {
 }
 
 function storeList(values: KnowledgeGuideValues): string[] {
-  return values.storeIds.length ? [...values.storeIds] : [STORE_PLACEHOLDER];
+  return values.stores.length ? values.stores.map((store) => store.id) : [STORE_PLACEHOLDER];
 }
 
-function bearer(key: string): string {
-  return `Bearer ${key}`;
+export function knowledgeGuideEntries(values: Pick<KnowledgeGuideValues, "origin" | "stores">): McpEntry[] {
+  return knowledgeEntries(values.origin, values.stores);
 }
 
 function quotedList(ids: readonly string[]): string {
@@ -42,14 +42,13 @@ function quotedList(ids: readonly string[]): string {
 }
 
 function claudeCodeGuide(values: KnowledgeGuideValues): KnowledgeGuide {
-  const endpoint = mcpUrls(values.origin).endpoint;
+  const lines = knowledgeGuideEntries(values).map(
+    (entry) => `claude mcp add --transport http --scope user ${entry.name} ${entry.url} --header "Authorization: ${bearer(values.key)}"`,
+  );
   return {
     steps: [
       { id: "gateway" },
-      {
-        id: "mcp",
-        code: { text: `claude mcp add --transport http --scope user ${MCP_SERVER_NAME} ${endpoint} --header "Authorization: ${bearer(values.key)}"` },
-      },
+      { id: "mcp", code: { text: lines.join("\n") } },
       { id: "ask", code: { text: `Search the knowledge base: ${KNOWLEDGE_QUESTION}` } },
     ],
     notes: ["either", "names"],
@@ -57,8 +56,9 @@ function claudeCodeGuide(values: KnowledgeGuideValues): KnowledgeGuide {
 }
 
 function codexGuide(values: KnowledgeGuideValues): KnowledgeGuide {
-  const endpoint = mcpUrls(values.origin).endpoint;
-  const config = [`[mcp_servers.${MCP_SERVER_NAME}]`, `url = "${endpoint}"`, `bearer_token_env_var = "${MCP_KEY_VARIABLE}"`].join("\n");
+  const config = knowledgeGuideEntries(values)
+    .map((entry) => [`[mcp_servers.${entry.name}]`, `url = "${entry.url}"`, `bearer_token_env_var = "${MCP_KEY_VARIABLE}"`].join("\n"))
+    .join("\n\n");
   return {
     steps: [
       { id: "config", code: { file: "~/.codex/config.toml", text: config } },
@@ -148,7 +148,7 @@ function openaiNodeGuide(values: KnowledgeGuideValues): KnowledgeGuide {
 }
 
 export function knowledgeCallRequest(values: KnowledgeGuideValues, toolName: string): string {
-  const endpoint = mcpUrls(values.origin).endpoint;
+  const endpoint = knowledgeGuideEntries(values)[0]!.url;
   const body = JSON.stringify({
     jsonrpc: "2.0",
     id: 2,
@@ -171,16 +171,20 @@ export function knowledgeCallRequest(values: KnowledgeGuideValues, toolName: str
   ].join("\n");
 }
 
-export const MCP_CALL_TOOL_EXAMPLE = "mcp__knowledge__search_knowledge";
+const MCP_CALL_TOOL_EXAMPLE = "search_knowledge";
 
 function mcpClientGuide(values: KnowledgeGuideValues): KnowledgeGuide {
-  const endpoint = mcpUrls(values.origin).endpoint;
+  const entries = knowledgeGuideEntries(values);
+  const plural = entries.length > 1;
   return {
     steps: [
       {
         id: "fields",
         fields: [
-          { id: "url", value: endpoint },
+          ...entries.flatMap((entry): McpField[] => [
+            ...(plural ? [{ id: "name" as const, value: entry.name, entry: entry.name }] : []),
+            { id: "url", value: entry.url, entry: entry.name },
+          ]),
           { id: "header", value: "Authorization" },
           { id: "value", value: bearer(values.key) },
         ],

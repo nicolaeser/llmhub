@@ -319,6 +319,7 @@ test("company policy summaries need settings:read and stay inside the caller's c
   assert.deepEqual((recordedPrisma.called("virtualKey", "findMany")[0]?.args as { where: unknown }).where, {
     userId: "u1",
     orgId: COMPANY_ID,
+    kind: "api",
   });
   assert.equal(JSON.stringify(summary).includes("EMAIL_ADDRESS"), false);
 });

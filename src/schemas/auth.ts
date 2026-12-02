@@ -5,7 +5,7 @@ import type { Permission } from "@/types/auth";
 
 export const idSchema = z.string().min(1).max(191);
 
-const emailSchema = z
+export const emailSchema = z
   .string()
   .trim()
   .toLowerCase()
@@ -13,7 +13,7 @@ const emailSchema = z
   .max(191)
   .refine((value) => value.includes("@"));
 
-const usernameSchema = z.string().trim().min(2).max(40);
+export const usernameSchema = z.string().trim().min(2).max(40);
 
 const passwordInputSchema = z.string().min(1).max(256);
 
@@ -150,6 +150,15 @@ export const userCreateSchema = z
   })
   .strict()
   .superRefine(rejectPersonalPassword);
+
+export const userInviteSchema = z
+  .object({
+    username: usernameSchema,
+    email: emailSchema,
+    roleId: idSchema,
+    orgId: z.string().max(191).optional(),
+  })
+  .strict();
 
 export const userAccessSchema = z
   .object({

@@ -2,7 +2,6 @@ import "server-only";
 import prisma from "@/lib/db/prisma";
 import { MCP_SCOPES } from "@/schemas/mcp";
 import { toolSpecs } from "@/lib/mcp/client";
-import { legacyColumns } from "@/lib/mcp/legacy-access";
 import { cleanGrant, defaultAccessOf, ruleAccessOf } from "@/lib/mcp/resolve";
 import type { Prisma } from "@/generated/prisma/client";
 import type { McpAccessLevel, McpAssignmentInput, McpAssignmentSource, McpAssignmentView, McpTargetOptions } from "@/types/mcp";
@@ -151,7 +150,6 @@ export function assignmentData(serverId: string, row: McpAssignmentInput): Prism
     access: row.access,
     extraTools: row.extraTools,
     blockedTools: row.blockedTools,
-    ...legacyColumns(row),
   };
 }
 

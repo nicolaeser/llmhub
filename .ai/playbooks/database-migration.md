@@ -26,7 +26,7 @@ The following `20261115145340_request_content_size` and all future regular migra
 3. Run `npx prisma migrate dev --name <change>`. Review the generated SQL for destructive operations and locks; revise the schema and regenerate an unpublished migration when necessary. Do not edit generated SQL. A new timestamp must sort after the complete existing history.
 4. Run `npm run db:generate` and update callers. Generated types stay ignored under `src/generated/`.
 5. After fetching the comparison branch, run `npm run migrations:check -- <base-ref>`; it rejects removed/renamed migrations, changed SQL, and out-of-order additions.
-6. Run the production schema step, `node scripts/migrate-deploy.mjs`, against a scratch database. It invokes only the bundled `prisma migrate deploy`, retries unreachable-database errors, and never baselines or resolves failures automatically. Keep `scripts/start.mjs` as the web supervisor and keeper compatibility path.
+6. Run the production schema step, `node scripts/migrate-deploy.mjs`, against a scratch database. It invokes only the bundled `prisma migrate deploy` after a read-only MCP access preflight, retries unreachable-database errors, and never baselines or resolves failures automatically. Keep `scripts/start.mjs` as the web supervisor and keeper compatibility path.
 7. Run `npx prisma migrate diff --from-config-datasource --to-schema prisma/schema --exit-code` to prove no drift.
 
 ## Validation

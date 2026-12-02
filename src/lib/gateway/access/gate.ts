@@ -1,6 +1,7 @@
 import "server-only";
 import { bearerToken, isPayloadTooLarge, readJSON } from "@/lib/http/api";
 import { clientIp, ipAllowed } from "@/lib/http/client-ip";
+import { outboundBlocked } from "@/lib/http/outbound-guard";
 import { DRAIN_RETRY_SECONDS, isDraining } from "@/lib/http/drain";
 import { authenticateBearer } from "@/lib/gateway/access/principal";
 import { defaultEntityIds } from "@/lib/gateway/safety/pii";
@@ -22,13 +23,14 @@ import {
   GateError,
   isConnectionFailure,
   openAIErrorBody,
+  upstreamBlockedError,
   usageLimitReset,
 } from "@/lib/gateway/errors";
 import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
 import { modelAlias } from "@/lib/gateway/catalog/model-alias";
 import { aliasChain, servedOnlyInternally } from "@/lib/gateway/routing/runtime";
-import { accessOpen, endpointAllowed } from "@/lib/gateway/access/key-restrictions";
+import { accessOpen, endpointAllowed, kindAllowsEndpoint } from "@/lib/gateway/access/key-restrictions";
 import { longestPause } from "@/lib/keys/pause";
 import { gatewayPath } from "@/lib/gateway/api-paths";
 import { routeOf } from "@/lib/gateway/routing/route-pool";
@@ -47,6 +49,7 @@ export function toGateError(err: unknown): GateError {
   if (name === "TimeoutError") {
     return new GateError(504, "upstream_timeout", "upstream request timed out");
   }
+  if (outboundBlocked(err)) return upstreamBlockedError();
   if (isConnectionFailure(err)) {
     return new GateError(502, "upstream_error", "upstream request failed");
   }
@@ -140,7 +143,7 @@ export function withTrace(principal: Principal, endpoint: string): Principal {
 
 export async function gateRequest(req: Request, pool: PublicPool = "api"): Promise<Principal> {
   allowServing();
-  return admitRequest(req, await authenticateBearer(bearerToken(req), pool), pool);
+  return admitRequest(req, await authenticateBearer(bearerToken(req), pool, requestPath(req)), pool);
 }
 
 export async function admitRequest(req: Request, authenticated: Principal, pool: PublicPool): Promise<Principal> {
@@ -151,6 +154,7 @@ export async function admitRequest(req: Request, authenticated: Principal, pool:
     throw new GateError(403, "ip_not_allowed", "ip not allowed for this key");
   }
   allowUnpaused(principal);
+  allowKeyKind(principal, gatewayPath(path), pool);
   allowEndpoint(principal, gatewayPath(path));
   allowAccessTime(principal, new Date());
   await admit(principal, maxCostHeader(req.headers));
@@ -173,6 +177,13 @@ export function allowUnpaused(principal: Principal): void {
   if (!pause) return;
   const subject = PAUSED_SUBJECT[pause.scope];
   throw new GateError(403, "key_paused", pause.until ? `${subject} is paused until ${pause.until}` : `${subject} is paused`);
+}
+
+export function allowKeyKind(principal: Principal, path: string, pool: PublicPool): void {
+  const key = principal.key;
+  if (!key) return;
+  if (key.kind === "api" || (pool === "api" && !principal.connect && kindAllowsEndpoint(key.kind, path))) return;
+  throw new GateError(403, "endpoint_not_allowed", "this token only works on the MCP endpoints");
 }
 
 export function allowEndpoint(principal: Principal, path: string, param?: string): void {
