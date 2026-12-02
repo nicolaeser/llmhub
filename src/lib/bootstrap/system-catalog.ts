@@ -2,7 +2,6 @@ import "server-only";
 import prisma from "@/lib/db/prisma";
 import { roleTemplateKeys, roleTemplates } from "@/lib/auth/permissions";
 import { ensureRedactorProvider } from "@/lib/bootstrap/redactor-provider";
-import { adoptMcpAccessLevels } from "@/lib/bootstrap/mcp-access-levels";
 import { adoptRetentionDefaults } from "@/lib/bootstrap/retention-defaults";
 import { adoptKnowledgePermissions } from "@/lib/bootstrap/knowledge-permissions";
 import { backfillDocumentBytes } from "@/lib/rag/limits";
@@ -43,7 +42,6 @@ async function upsertCatalog(): Promise<void> {
     },
   });
   await adoptRetentionDefaults();
-  await adoptMcpAccessLevels();
   await adoptKnowledgePermissions();
   await backfillDocumentBytes();
   await ensureRedactorProvider();

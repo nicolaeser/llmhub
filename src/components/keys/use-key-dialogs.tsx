@@ -31,7 +31,7 @@ export type KeyServerActions = {
   rotate: (id: string) => Promise<{ key: IssuedKey } | ActionFail>;
   revoke: (id: string) => Promise<{ id: string } | ActionFail>;
   loadMcp: (keyId: string) => Promise<McpKeyAccess | ActionFail>;
-  saveMcp: (input: { keyId: string; servers: McpKeyAccessChoice[] }) => Promise<McpKeyAccess | ActionFail>;
+  saveMcp: (input: { keyId: string; servers: McpKeyAccessChoice[]; serverIds?: string[] }) => Promise<McpKeyAccess | ActionFail>;
   setBudget?: (input: BudgetInput) => Promise<BudgetResult | ActionFail>;
 };
 

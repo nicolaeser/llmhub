@@ -41,6 +41,8 @@ model User {
   vectorStores    VectorStore[]
   identities      UserIdentity[]
   scimGroups      ScimGroupMember[]
+  oauthAuthorizations OAuthAuthorization[]
+  oauthGrants         OAuthGrant[]
 
   @@index([roleId])
   @@index([orgId])

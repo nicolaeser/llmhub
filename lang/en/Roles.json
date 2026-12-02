@@ -144,6 +144,10 @@
       "label": "View MCP",
       "description": "See MCP servers, roles, and connected companies without secrets."
     },
+    "mcpConnect": {
+      "label": "Connect apps for yourself",
+      "description": "Approve MCP apps and create MCP access tokens for your own account, never wider than your own MCP and knowledge base access."
+    },
     "mcpInstall": {
       "label": "Connect MCP for a company",
       "description": "Store a company API key and set access inside that company."

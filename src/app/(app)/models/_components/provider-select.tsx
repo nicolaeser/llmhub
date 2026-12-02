@@ -64,7 +64,7 @@ export default function ProviderSelect({
         onChange({
           providerId: raw,
           kind: p?.kind || dep.kind,
-          baseUrl: p?.baseUrl || dep.baseUrl,
+          baseUrl: "",
         });
       }}
       isDisabled={isDisabled}

@@ -1,5 +1,6 @@
 import { runPrisma, validateMigrationEnv } from "./prisma-runner.mjs";
 import { recoverCompatibility } from "./recover-compatibility.mjs";
+import { checkMcpAccess, McpAccessRefused, preflightBusy, preflightRetryable } from "./mcp-access-preflight.mjs";
 export { runPrisma, validateMigrationEnv } from "./prisma-runner.mjs";
 import path from "node:path";
 import { clearInterval, setInterval } from "node:timers";
@@ -33,11 +34,27 @@ export async function migrateDatabase({
   delayMs = DATABASE_CONNECT_DELAY_MS,
   onStatus = (status) => { void status; },
   recover = run === runPrisma ? recoverCompatibility : null,
+  preflight = run === runPrisma ? checkMcpAccess : null,
 } = {}) {
   validateMigrationEnv(env);
   let schemaChanged = "unknown";
   let recoveryAttempted = false;
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    if (preflight) {
+      try {
+        await preflight({ env });
+      } catch (error) {
+        if (error instanceof McpAccessRefused) throw error;
+        if (preflightRetryable(error) && attempt < attempts) {
+          write(preflightBusy(error)
+            ? `[migrate] another start is migrating the database, retrying (${attempt}/${attempts})`
+            : `[migrate] database not ready, retrying (${attempt}/${attempts})`);
+          await wait(delayMs);
+          continue;
+        }
+        throw new Error(`The MCP access check before migrating failed (${error?.code ?? "unknown"}). Nothing was migrated; the web server cannot start.`, { cause: error });
+      }
+    }
     let streamed = false;
     let outputTail = "";
     const heartbeat = setInterval(() => write("[migrate] Still running. Large content copies can take time; keep PostgreSQL running and automatic updates paused."), 30_000);

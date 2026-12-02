@@ -37,6 +37,8 @@
     "extraNamesHint": "Kommagetrennt, zum Beispiel claude-haiku-5.5. Anfragen mit diesen Namen gehen an dieses Modell, und /api/v1/models listet sie mit. Zugriff, Nutzung und Budgets zählen für dieses Modell.",
     "strategy": "Lastverteilungsmodus",
     "baseUrl": "API-Basis-URL",
+    "baseUrlOverrideHint": "Leer lassen, um die Adresse des Anbieters zu nutzen. Anfragen an diesen Endpunkt tragen die Zugangsdaten des Anbieters.",
+    "baseUrlLockedHint": "Diese Adresse können nur Benutzer ändern, die Anbieter verwalten dürfen.",
     "upstream": "Upstream-Modell-ID",
     "weight": "Gewicht",
     "retries": "Wiederholungen",

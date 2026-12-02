@@ -52,6 +52,7 @@ function mediaServerRow(raw: JsonMap = FULL_SPEC) {
   return {
     id: "media1",
     name: "media",
+    description: "",
     url: MEDIA_SERVER_URL,
     authType: "none",
     authHeader: "",
@@ -102,8 +103,8 @@ function setup(reply: (call: UpstreamCall) => Response) {
 }
 
 async function toolNames(): Promise<Map<string, string>> {
-  const listed = await hub({ method: "tools/list" });
-  const names = ((listed.result as JsonMap).tools as JsonMap[]).map((tool) => String(tool.name));
+  const listed = await hub({ method: "tools/list" }, [200, 404]);
+  const names = (((listed.result as JsonMap | undefined)?.tools ?? []) as JsonMap[]).map((tool) => String(tool.name));
   return new Map(names.map((name) => [name.replace(/^.*?(generate_image|text_to_speech|generate_video|get_video|transcribe_audio)$/, "$1"), name]));
 }
 
@@ -119,10 +120,13 @@ async function download(url: string, id: string): Promise<Response> {
   return GET(new Request(url), { params: Promise.resolve({ id }) });
 }
 
-async function hub(body: JsonMap): Promise<JsonMap> {
-  const { POST } = await import("@/app/api/v1/mcp/route");
-  const res = await POST(gatewayRequest("/api/v1/mcp", { jsonrpc: "2.0", id: 1, ...body }));
-  assert.equal(res.status, 200);
+const MEDIA_PATH = "/api/v1/mcp/media1";
+const MEDIA_PARAMS = { params: Promise.resolve({ serverId: "media1" }) };
+
+async function hub(body: JsonMap, statuses = [200]): Promise<JsonMap> {
+  const { POST } = await import("@/app/api/v1/mcp/[serverId]/route");
+  const res = await POST(gatewayRequest(MEDIA_PATH, { jsonrpc: "2.0", id: 1, ...body }), MEDIA_PARAMS);
+  assert.ok(statuses.includes(res.status), String(res.status));
   return (await res.json()) as JsonMap;
 }
 
@@ -670,15 +674,17 @@ function hubFetch(): McpFetch {
     headers.set("authorization", `Bearer ${API_KEY}`);
     const req = new Request(url, { method: init.method, headers, body: init.body, signal: init.signal });
     const path = new URL(url).pathname;
-    if (path === "/api/v1/mcp" && init.method === "POST") return (await import("@/app/api/v1/mcp/route")).POST(req);
-    if (path === "/api/v1/mcp/sse" && init.method === "GET") return (await import("@/app/api/v1/mcp/sse/route")).GET(req);
-    if (path === "/api/v1/mcp/messages" && init.method === "POST") return (await import("@/app/api/v1/mcp/messages/route")).POST(req);
+    if (path === MEDIA_PATH && init.method === "POST") return (await import("@/app/api/v1/mcp/[serverId]/route")).POST(req, MEDIA_PARAMS);
+    if (path === `${MEDIA_PATH}/sse` && init.method === "GET") return (await import("@/app/api/v1/mcp/[serverId]/sse/route")).GET(req, MEDIA_PARAMS);
+    if (path === `${MEDIA_PATH}/messages` && init.method === "POST") {
+      return (await import("@/app/api/v1/mcp/[serverId]/messages/route")).POST(req, MEDIA_PARAMS);
+    }
     return new Response(null, { status: 405 });
   };
 }
 
-test("every MCP protocol era lists the media tools on the hub endpoint and gets working links", async () => {
-  const expected = [GENERATE_IMAGE_TOOL, TEXT_TO_SPEECH_TOOL, GENERATE_VIDEO_TOOL, GET_VIDEO_TOOL, TRANSCRIBE_AUDIO_TOOL].map((name) => `mcp__media__${name}`);
+test("every MCP protocol era lists the media tools on the server endpoint and gets working links", async () => {
+  const expected = [GENERATE_IMAGE_TOOL, TEXT_TO_SPEECH_TOOL, GENERATE_VIDEO_TOOL, GET_VIDEO_TOOL, TRANSCRIBE_AUDIO_TOOL];
   const negotiated: string[] = [];
   const eras: McpConnection[] = [
     { transport: "streamable_http", protocolVersion: MCP_PROTOCOL_VERSION },
@@ -687,12 +693,12 @@ test("every MCP protocol era lists the media tools on the hub endpoint and gets 
   ];
   for (const connection of eras) {
     const stored = setup(imageReply);
-    const path = connection.transport === "sse" ? "/api/v1/mcp/sse" : "/api/v1/mcp";
+    const path = connection.transport === "sse" ? `${MEDIA_PATH}/sse` : MEDIA_PATH;
     const client = new McpClient({ url: `http://hub.local${path}`, fetch: hubFetch(), connection });
     try {
-      assert.equal(await client.discover(), "llmhub");
+      assert.equal(await client.discover(), "media");
       assert.deepEqual((await client.listTools()).map((tool) => tool.name), expected);
-      const outcome = await client.callTool(`mcp__media__${GENERATE_IMAGE_TOOL}`, { prompt: "a fox" });
+      const outcome = await client.callTool(GENERATE_IMAGE_TOOL, { prompt: "a fox" });
       assert.equal(outcome.isError, false, outcome.text);
       negotiated.push(`${client.connection?.transport}:${client.connection?.protocolVersion}`);
       const image = (JSON.parse(outcome.text) as { images: JsonMap[] }).images[0]!;
@@ -706,19 +712,19 @@ test("every MCP protocol era lists the media tools on the hub endpoint and gets 
   }
   assert.deepEqual(negotiated, [`streamable_http:${MCP_PROTOCOL_VERSION}`, `streamable_http:${MCP_LEGACY_PROTOCOL_VERSION}`, `sse:${MCP_LEGACY_PROTOCOL_VERSION}`]);
 
-  const { POST } = await import("@/app/api/v1/mcp/route");
+  const { POST } = await import("@/app/api/v1/mcp/[serverId]/route");
   for (const version of MCP_LEGACY_PROTOCOL_VERSIONS) {
     setup(imageReply);
     const rpc = async (method: string, params: JsonMap) => {
       const headers: Record<string, string> = method === "initialize" ? {} : { "mcp-protocol-version": version };
-      const res = await POST(gatewayRequest("/api/v1/mcp", { jsonrpc: "2.0", id: 1, method, params }, headers));
+      const res = await POST(gatewayRequest(MEDIA_PATH, { jsonrpc: "2.0", id: 1, method, params }, headers), MEDIA_PARAMS);
       assert.equal(res.status, 200, `${version} ${method}`);
       return ((await res.json()) as JsonMap).result as JsonMap;
     };
     const init = await rpc("initialize", { protocolVersion: version, capabilities: {}, clientInfo: { name: "lab", version: "1" } });
     assert.equal(init.protocolVersion, version);
     assert.deepEqual(((await rpc("tools/list", {})).tools as JsonMap[]).map((tool) => tool.name), expected);
-    const called = await rpc("tools/call", { name: `mcp__media__${GENERATE_IMAGE_TOOL}`, arguments: { prompt: "a fox" } });
+    const called = await rpc("tools/call", { name: GENERATE_IMAGE_TOOL, arguments: { prompt: "a fox" } });
     assert.equal(called.isError, false, version);
   }
 });
@@ -739,7 +745,7 @@ test("access levels reach the media tools by their read and write classes", asyn
   const rule = { serverId: "media1", orgId: null, teamId: null, projectId: null, memberId: null, keyId: gateway.key.id, access: "read", extraTools: [GENERATE_IMAGE_TOOL], blockedTools: [TRANSCRIBE_AUDIO_TOOL] };
   recordedPrisma.handlers.mcpServer = { findMany: () => [{ ...mediaServerRow(), global: false, globalAccess: "all", assignments: [rule] }] };
   assert.deepEqual([...(await toolNames()).keys()], [GENERATE_IMAGE_TOOL, GET_VIDEO_TOOL]);
-  const blocked = await hub({ method: "tools/call", params: { name: `mcp__media__${TRANSCRIBE_AUDIO_TOOL}`, arguments: { url: "https://cdn.example.com/a.wav" } } });
+  const blocked = await hub({ method: "tools/call", params: { name: TRANSCRIBE_AUDIO_TOOL, arguments: { url: "https://cdn.example.com/a.wav" } } });
   assert.match(String((blocked.error as JsonMap).message), /Unknown tool/);
   assert.equal(gateway.upstream.length, 0);
 });
@@ -862,10 +868,12 @@ test("a caller that hangs up aborts the media upstream request and books it as c
   const restore = hangingFetch("/images/generations", delivered);
   try {
     const { gateRequest } = await import("@/lib/gateway/access/gate");
-    const { hubMcpTools } = await import("@/lib/mcp/hub");
-    const principal = await gateRequest(gatewayRequest("/api/v1/mcp", {}));
+    const { scopedMcpTools } = await import("@/lib/mcp/hub");
+    const principal = await gateRequest(gatewayRequest(MEDIA_PATH, {}));
+    const tools = await scopedMcpTools(principal, { kind: "server", serverId: "media1" });
+    assert.ok(tools);
     const caller = new AbortController();
-    const pending = hubMcpTools(principal).call(`mcp__media__${GENERATE_IMAGE_TOOL}`, { prompt: "a fox" }, caller.signal);
+    const pending = tools.call(GENERATE_IMAGE_TOOL, { prompt: "a fox" }, caller.signal);
     for (let wait = 0; wait < 200 && !delivered.signal; wait++) await new Promise((resolve) => setTimeout(resolve, 5));
     assert.ok(delivered.signal, "the upstream request started");
     caller.abort();

@@ -15,6 +15,7 @@ import { refreshDueLimits } from "@/lib/providers/limit-refresh";
 import { runWindowKickoffs } from "@/lib/providers/window-kickoff";
 import { syncDueConnectLinks } from "@/lib/connect/link-sync";
 import { purgeLateShareActivity } from "@/lib/connect/share-purge";
+import { pruneOAuth } from "@/lib/oauth/prune";
 import { crossedThresholds, forecastBudget } from "@/lib/usage/forecast";
 import { purgeStoredObjects } from "@/lib/gateway/storage/objects";
 import { purgeIdempotencyKeys } from "@/lib/gateway/storage/idempotency";
@@ -134,6 +135,7 @@ export async function runMaintenanceSweep(
     kickoffs: 0,
     connectLinks: 0,
     connectPurged: 0,
+    oauth: 0,
   };
 
   const enterprise = await sweepSettings();
@@ -180,6 +182,7 @@ export async function runMaintenanceSweep(
   result.kickoffs = await runSweepJob("window_kickoffs", () => runWindowKickoffs(now.getTime()));
   result.connectLinks = await runSweepJob("connect_links", () => syncDueConnectLinks(now.getTime()));
   result.connectPurged = await runSweepJob("connect_share_purge", () => purgeLateShareActivity(now.getTime()));
+  result.oauth = await runSweepJob("oauth", () => pruneOAuth(now));
   return result;
 }
 

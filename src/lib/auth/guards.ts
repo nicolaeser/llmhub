@@ -27,7 +27,6 @@ export async function requireSession(): Promise<AuthenticatedSession> {
   return session;
 }
 
-/** Console cookie session, or the principal already bound by runAsPrincipal. */
 export async function requireActor(): Promise<AuthenticatedSession> {
   return delegatedPrincipal() ?? requireSession();
 }

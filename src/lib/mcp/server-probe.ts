@@ -9,6 +9,7 @@ import { connectionFields, parse, secretFor } from "@/lib/mcp/server-input";
 import { loadRow, scopedView, serverSelect, type ServerRow } from "@/lib/mcp/server-view";
 import { mcpClientFor, serverRecord } from "@/lib/mcp/toolset";
 import { guardedFetch } from "@/lib/mcp/transport";
+import { forgetUpstream } from "@/lib/mcp/upstream";
 import { checkServerUrl } from "@/lib/mcp/url-guard";
 import { requireMcpManager } from "@/lib/mcp/scope";
 import { errorFields } from "@/lib/logging/format";
@@ -57,6 +58,7 @@ export async function probe(record: McpServerRecord, auth?: McpAuth): Promise<Mc
 }
 
 export async function storeProbe(id: string, result: McpProbeResult): Promise<ServerRow> {
+  forgetUpstream(id);
   return prisma.mcpServer.update({
     where: { id },
     data: result.connected

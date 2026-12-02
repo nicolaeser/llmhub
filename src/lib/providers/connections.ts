@@ -20,6 +20,7 @@ import { scheduleCatalogTask } from "@/lib/gateway/catalog/catalog-tasks";
 import { assignmentSelect, assignmentTargets } from "@/lib/gateway/routing/account-assignments";
 import { reactivateAccount, restartAccount } from "@/lib/gateway/routing/account-reactivation";
 import { loginData } from "@/lib/gateway/upstreams/credentials";
+import { upstreamBaseUrl } from "@/lib/gateway/upstreams/base-url";
 import { forgetVertexToken, vertexConnection, vertexView } from "@/lib/gateway/upstreams/vertex-credentials";
 import { baseName, newModelMode, vendorOf } from "@/lib/gateway/catalog/model-catalog";
 import { refreshProviderModels } from "@/lib/gateway/upstreams/discovery";
@@ -218,11 +219,9 @@ function parseVertexTarget(raw: unknown): Partial<VertexTarget> | undefined {
   return parsed.data;
 }
 
-function validBaseUrl(value: string): string {
-  if (!value) return "";
-  const url = URL.canParse(value) ? new URL(value) : null;
-  if (url && (url.protocol === "https:" || url.protocol === "http:")) return url.toString().replace(/\/$/, "");
-  throw new Error("INVALID_URL");
+function validBaseUrl(value: string, current?: string): string {
+  if (current !== undefined && value === current) return current;
+  return upstreamBaseUrl(value);
 }
 
 async function listConnected() {
@@ -369,7 +368,7 @@ export async function updateProvider(input: {
     where: { id: input.id },
     data: {
       name: input.name.trim() || existing.name,
-      baseUrl: validBaseUrl(baseUrl || existing.baseUrl),
+      baseUrl: validBaseUrl(baseUrl || existing.baseUrl, existing.baseUrl),
       ...(apiKey ? { apiKey: vertex ? apiKey : seal(apiKey) } : {}),
       ...(input.enabled === undefined ? {} : { enabled: input.enabled }),
       ...(input.internal === undefined ? {} : { internal: input.internal }),

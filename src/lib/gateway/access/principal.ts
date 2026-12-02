@@ -2,6 +2,8 @@ import "server-only";
 import prisma from "@/lib/db/prisma";
 import { digest } from "@/lib/crypto";
 import { isConnectToken } from "@/lib/connect/protocol";
+import { oauthBearerKey } from "@/lib/oauth/bearer";
+import { isOAuthToken } from "@/lib/oauth/tokens";
 import { toKeyView } from "@/lib/keys/view";
 import { effectivePermissions, hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
 import { isTryBearer, verifyTryBearer } from "@/lib/gateway/access/try-bearer";
@@ -86,13 +88,20 @@ export async function keyPrincipal(keyId: string): Promise<Principal | null> {
   return principalFromKey(row);
 }
 
-export async function authenticateBearer(token: string, pool: PublicPool = "api"): Promise<Principal> {
+export async function authenticateBearer(token: string, pool: PublicPool = "api", path = ""): Promise<Principal> {
   if (!token) throw new GateError(401, "invalid_api_key", "missing bearer token");
   if (isManagementKey(token)) {
     throw new GateError(401, "invalid_api_key", "management keys only work on /api");
   }
   if (isConnectToken(token)) {
     throw new GateError(401, "invalid_api_key", "connect tokens only work between LLM Hub instances");
+  }
+
+  if (isOAuthToken(token)) {
+    if (pool !== "api") throw new GateError(401, "invalid_api_key", "OAuth access tokens only work on the MCP endpoints");
+    const principal = await keyPrincipal(await oauthBearerKey(token, path));
+    if (!principal) throw new GateError(401, "invalid_api_key", "access token is no longer valid");
+    return principal;
   }
 
   if (isTryBearer(token)) {

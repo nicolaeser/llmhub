@@ -11,7 +11,9 @@ import {
   isClientClosed,
   isConnectionFailure,
   OVERLOADED_STATUS,
+  upstreamBlockedError,
 } from "@/lib/gateway/errors";
+import { outboundBlocked } from "@/lib/http/outbound-guard";
 import { outputScreen, type OutputScreen } from "@/lib/gateway/safety/guardrails";
 import { instructChat } from "@/lib/gateway/safety/pii-instruction";
 import { requestRoutingOverride, variantRoutes } from "@/lib/gateway/dispatch/service-mode";
@@ -226,6 +228,7 @@ type FailureClass =
   | "caller";
 
 function failureClass(err: unknown, account: string | null): FailureClass {
+  if (outboundBlocked(err)) return "request";
   if (isConnectionFailure(err)) return "connection";
   if (!(err instanceof GateError)) return "transient";
   if (err.requestScoped) return "request";
@@ -455,7 +458,7 @@ export async function withDeployment<T>(
             continue;
           }
           const failure = failureClass(err, account);
-          if (failure === "request") throw err;
+          if (failure === "request") throw outboundBlocked(err) ? upstreamBlockedError() : err;
           if (tracksHealth) recordAttemptFailure(acquired.dep, failure, err);
           last = err;
           if (!isRouterError(err)) upstreamFailure = err;

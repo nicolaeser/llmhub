@@ -60,7 +60,7 @@ async function structurePayload(session: AuthenticatedSession, only?: string): P
       select: { ...HOLDER, username: true, orgId: true },
     }),
     seesKeys
-      ? prisma.virtualKey.findMany({ where: { ...keyScope(session), ...inScope }, orderBy: { keyAlias: "asc" } })
+      ? prisma.virtualKey.findMany({ where: { ...keyScope(session), ...inScope, kind: "api" }, orderBy: { keyAlias: "asc" } })
       : Promise.resolve([]),
     prisma.tempBudget.findMany({ where: { until: { gt: now } }, orderBy: { until: "asc" } }),
     getEnterprise(),
@@ -199,7 +199,7 @@ export async function loadCompanyDirectory(): Promise<CompanyDirectory> {
     prisma.project.groupBy({ by: ["orgId"], _count: { _all: true } }),
     prisma.member.groupBy({ by: ["orgId"], _count: { _all: true } }),
     canSeeKeys
-      ? prisma.virtualKey.groupBy({ by: ["orgId"], where: keyScope(session), _count: { _all: true } })
+      ? prisma.virtualKey.groupBy({ by: ["orgId"], where: { ...keyScope(session), kind: "api" }, _count: { _all: true } })
       : Promise.resolve([]),
     prisma.tempBudget.findMany({ where: { entityType: "org", until: { gt: now } }, orderBy: { until: "asc" } }),
   ]);

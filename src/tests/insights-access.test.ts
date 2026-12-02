@@ -34,6 +34,9 @@ function keyRow(overrides: Record<string, unknown> = {}) {
     hash: "hash",
     prefix: "sk-hub-abcde",
     keyAlias: "bot",
+    kind: "api",
+    mcpServerIds: [],
+    knowledgeStoreIds: [],
     userId: "u-other",
     teamId: "t1",
     orgId: "o1",
@@ -123,7 +126,7 @@ test("the keys page names only the tenants and owners of visible keys without te
   const visible = keyRow({ userId: "u-self", memberId: null });
   recordedPrisma.reset({ virtualKey: { findMany: () => [visible] } });
   const reader = await runAsPrincipal(principal(["keys:read"]), () => loadKeysPage());
-  assert.deepEqual(whereOf("virtualKey"), { userId: "u-self" });
+  assert.deepEqual(whereOf("virtualKey"), { userId: "u-self", kind: "api" });
   assert.deepEqual(whereOf("organization"), { id: { in: ["o1"] } });
   assert.deepEqual(whereOf("team"), { id: { in: ["t1"] } });
   assert.deepEqual(whereOf("project"), { id: { in: ["p1"] } });

@@ -13,20 +13,27 @@ export function storeOwner(principal: Principal): VectorStoreOwner {
   throw new GateError(403, "permission_denied", "this key has no project, person, or owner that can hold vector stores");
 }
 
-export function ownedStores(principal: Principal): Prisma.VectorStoreWhereInput {
-  const owner = storeOwner(principal);
+function ownerStores(owner: VectorStoreOwner): Prisma.VectorStoreWhereInput {
   if (owner.projectId) return { orgId: owner.orgId, projectId: owner.projectId };
   if (owner.memberId) return { orgId: owner.orgId, memberId: owner.memberId };
   return { orgId: owner.orgId, userId: owner.userId, projectId: null, memberId: null };
+}
+
+export function ownedStores(principal: Principal): Prisma.VectorStoreWhereInput {
+  return ownerStores(storeOwner(principal));
 }
 
 export function companyStores(orgId: string): Prisma.VectorStoreWhereInput {
   return { orgId, projectId: null, memberId: null, userId: null };
 }
 
+export function ownerReadableStores(owner: VectorStoreOwner): Prisma.VectorStoreWhereInput {
+  const own = ownerStores(owner);
+  return owner.orgId ? { OR: [own, companyStores(owner.orgId)] } : own;
+}
+
 export function readableStores(principal: Principal): Prisma.VectorStoreWhereInput {
-  const own = ownedStores(principal);
-  return principal.orgId ? { OR: [own, companyStores(principal.orgId)] } : own;
+  return ownerReadableStores(storeOwner(principal));
 }
 
 export function scopeOf(row: VectorStoreOwner): VectorScope {

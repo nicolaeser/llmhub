@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { migrateDatabase, migrationFailureHelp, validateMigrationEnv } from "../../scripts/migrate-deploy.mjs";
+import {
+  McpAccessRefused,
+  mcpAccessDecision,
+  mcpAccessRefusal,
+  preflightRetryable,
+  readMcpAccessState,
+} from "../../scripts/mcp-access-preflight.mjs";
 
 const env = {
   NODE_ENV: "production" as const,
@@ -144,4 +151,92 @@ test("recovery refusals and repeated migration failures never enter an immediate
       run: async () => ({ code: 1, signal: null, output: code }),
     }));
   }
+});
+
+const converted = { tracked: true, dropApplied: false, legacyColumns: true, unconverted: 0 };
+
+test("the MCP access preflight refuses only a pending drop over unconverted legacy rules", () => {
+  assert.deepEqual(mcpAccessDecision({ ...converted, unconverted: 2 }), { refuse: true, unconverted: 2 });
+  for (const state of [
+    converted,
+    { ...converted, unconverted: 2, dropApplied: true },
+    { ...converted, unconverted: 2, legacyColumns: false },
+    { tracked: false, dropApplied: false, legacyColumns: false, unconverted: 0 },
+  ]) {
+    assert.deepEqual(mcpAccessDecision(state), { refuse: false, unconverted: 0 });
+  }
+  assert.match(mcpAccessRefusal(1), /^1 MCP access rule was never converted/);
+  assert.match(mcpAccessRefusal(3), /^3 MCP access rules were never converted/);
+  assert.match(mcpAccessRefusal(3), /from v2026\.11\.24 up to the release before this one/);
+  assert.match(mcpAccessRefusal(3), /Nothing was migrated or changed/);
+});
+
+test("the MCP access preflight reads the history, the columns, and only then the rows", async () => {
+  const script = (answers: Record<string, unknown>[][]) => {
+    const seen: string[] = [];
+    const query = async (sql: string, values?: unknown[]) => {
+      seen.push(sql);
+      if (values) assert.deepEqual(values, ["20261202103933_drop_mcp_legacy_access"]);
+      return { rows: answers.shift() ?? assert.fail(`unexpected query ${sql}`) };
+    };
+    return { seen, query };
+  };
+  const fresh = script([[{ tracked: false, assignments: false }]]);
+  assert.deepEqual(await readMcpAccessState(fresh.query), { tracked: false, dropApplied: false, legacyColumns: false, unconverted: 0 });
+  assert.equal(fresh.seen.length, 1);
+  const dropped = script([[{ tracked: true, assignments: true }], [{ applied: true }]]);
+  assert.equal((await readMcpAccessState(dropped.query)).dropApplied, true);
+  assert.equal(dropped.seen.length, 2);
+  const levels = script([[{ tracked: true, assignments: true }], [{ applied: false }], [{ attname: "mode" }, { attname: "access" }], [{ n: 4 }]]);
+  assert.deepEqual(await readMcpAccessState(levels.query), { tracked: true, dropApplied: false, legacyColumns: true, unconverted: 4 });
+  assert.match(levels.seen[3], /WHERE "access" = ''/);
+  const beforeLevels = script([[{ tracked: true, assignments: true }], [{ applied: false }], [{ attname: "mode" }], [{ n: 5 }]]);
+  assert.equal((await readMcpAccessState(beforeLevels.query)).unconverted, 5);
+  assert.doesNotMatch(beforeLevels.seen[3], /access/);
+  for (const sql of [...fresh.seen, ...dropped.seen, ...levels.seen, ...beforeLevels.seen]) {
+    assert.match(sql.trim(), /^SELECT\b/);
+  }
+});
+
+test("a refused MCP access preflight stops before Prisma and is never retried", async () => {
+  const messages: string[] = [];
+  await assert.rejects(migrateDatabase({ env, write: (message: string) => messages.push(message),
+    wait: async () => assert.fail("a refusal must not retry"),
+    preflight: async () => { throw new McpAccessRefused(2); },
+    run: async () => assert.fail("migrate deploy must not run"),
+  }), (error: unknown) => {
+    assert.ok(error instanceof McpAccessRefused);
+    assert.match(error.message, /^2 MCP access rules were never converted/);
+    return true;
+  });
+  assert.deepEqual(messages, []);
+});
+
+test("a busy or unreachable MCP access preflight retries before deploying, other failures stop", async () => {
+  for (const code of ["55P03", "ECONNREFUSED", "57P03"]) {
+    const messages: string[] = [];
+    const commands: string[][] = [];
+    let checks = 0;
+    await migrateDatabase({ env, write: (message: string) => messages.push(message), wait: async () => {},
+      preflight: async () => {
+        if (++checks === 1) throw Object.assign(new Error(code), { code });
+        return converted;
+      },
+      run: async (args: string[]) => { commands.push(args); return { code: 0, signal: null, output: "No pending migrations to apply." }; },
+    });
+    assert.equal(checks, 2);
+    assert.deepEqual(commands, [["migrate", "deploy"]]);
+    assert.match(messages[0], code === "55P03" ? /another start is migrating/ : /database not ready/);
+  }
+  assert.equal(preflightRetryable(Object.assign(new Error("denied"), { code: "28P01" })), false);
+  await assert.rejects(migrateDatabase({ env, write: () => {}, wait: async () => assert.fail("not retryable"),
+    preflight: async () => { throw Object.assign(new Error("denied"), { code: "28P01" }); },
+    run: async () => assert.fail("migrate deploy must not run"),
+  }), /MCP access check before migrating failed \(28P01\)/);
+  let checks = 0;
+  await assert.rejects(migrateDatabase({ env, write: () => {}, wait: async () => {}, attempts: 3,
+    preflight: async () => { checks += 1; throw Object.assign(new Error("lock"), { code: "55P03" }); },
+    run: async () => assert.fail("migrate deploy must not run"),
+  }), /MCP access check before migrating failed \(55P03\)/);
+  assert.equal(checks, 3);
 });

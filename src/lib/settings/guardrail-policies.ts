@@ -123,7 +123,7 @@ async function loadDirectory(session: Session): Promise<TargetDirectory> {
       select: { id: true, alias: true, orgId: true, teamId: true },
       orderBy: { alias: "asc" },
     }),
-    prisma.virtualKey.findMany({ where: keyScope(session), select: KEY_SELECT, orderBy: { keyAlias: "asc" } }),
+    prisma.virtualKey.findMany({ where: { ...keyScope(session), kind: "api" }, select: KEY_SELECT, orderBy: { keyAlias: "asc" } }),
   ]);
   const orgNames = names(orgs);
   const teamNames = names(teams);
@@ -317,7 +317,7 @@ export async function loadCompanyPolicies(orgId: string): Promise<CompanyPolicie
     prisma.team.findMany({ where: { orgId: id }, select: { id: true, alias: true }, orderBy: { alias: "asc" } }),
     prisma.project.findMany({ where: { orgId: id }, select: { id: true, alias: true }, orderBy: { alias: "asc" } }),
     prisma.virtualKey.findMany({
-      where: { ...keyScope(session), orgId: id },
+      where: { ...keyScope(session), orgId: id, kind: "api" },
       select: { id: true, keyAlias: true, prefix: true },
       orderBy: { keyAlias: "asc" },
     }),

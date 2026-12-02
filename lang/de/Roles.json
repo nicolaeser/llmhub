@@ -144,6 +144,10 @@
       "label": "MCP ansehen",
       "description": "MCP-Server, Rollen und verbundene Unternehmen ohne Geheimnisse sehen."
     },
+    "mcpConnect": {
+      "label": "Apps für dich selbst verbinden",
+      "description": "MCP-Apps freigeben und MCP-Zugriffstoken für das eigene Konto erstellen, nie weiter als der eigene MCP- und Wissensdatenbank-Zugriff."
+    },
     "mcpInstall": {
       "label": "MCP für das Unternehmen verbinden",
       "description": "Einen eigenen API-Key hinterlegen und den Zugriff innerhalb des Unternehmens festlegen."

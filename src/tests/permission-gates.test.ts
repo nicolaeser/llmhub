@@ -36,6 +36,13 @@ const PUBLIC_ROUTES: Record<string, string> = {
   "sso/login": "starts OpenID Connect sign-in",
   "sso/callback": "OpenID Connect callback bound to the signed state",
   "sso/backchannel-logout": "accepts only a logout token verified against the identity provider's keys",
+  ".well-known/oauth-authorization-server": "OAuth authorization server metadata",
+  ".well-known/openid-configuration": "OAuth authorization server metadata for OpenID discovery clients",
+  ".well-known/oauth-protected-resource/[[...path]]": "protected resource metadata of the MCP endpoints",
+  "oauth/authorize": "stores an OAuth request; consent needs a console session with two-factor",
+  "oauth/token": "authenticates the OAuth client and its PKCE code or refresh token",
+  "oauth/register": "dynamic client registration behind a rate limit",
+  "oauth/revoke": "revokes only tokens of the authenticated client",
 };
 
 const PUBLIC_ACTION_FILES: Record<string, string> = {
@@ -58,6 +65,12 @@ const SELF_ACTIONS: Record<string, Record<string, string>> = {
   "(app)/developer/_action.ts": { loadDeveloperTabsAction: "the tabs the caller may open" },
   "(app)/users/_action.ts": { loadUserTabsAction: "the tabs the caller may open" },
   "(app)/usage/_action.ts": { loadUsageTabsAction: "the tabs the caller may open" },
+  "(app)/mcp/_action.ts": {
+    loadMcpTabsAction: "the tabs the caller may open",
+    loadConnectedAppsAction: "the caller's own OAuth apps; others' only with keys:manage in the key scope",
+    revokeConnectedAppAction: "the caller's own OAuth apps; others' only with keys:manage in the key scope",
+  },
+  "account/authorize/_action.ts": { "*": "the signed-in person's own OAuth consent; issuing access needs keys:manage" },
 };
 
 const SESSION_ROUTES: Record<string, string> = {

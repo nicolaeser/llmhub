@@ -27,13 +27,18 @@ import { requireStepUp } from "@/lib/auth/second-factor";
 import { securityEvent, userActor } from "@/lib/auth/security-events";
 import { clearSecondFactorFailures } from "@/lib/auth/throttle";
 import { removeUserWithInternalKeys } from "@/lib/auth/user-removal";
+import { invitationLink, invitationMail, INVITATION_TTL_MS } from "@/lib/auth/invitation-mail";
 import { writeAudit } from "@/lib/audit";
+import { digest, randomToken } from "@/lib/crypto";
+import { env } from "@/lib/env";
+import { mailEnabled, sendMail } from "@/lib/mail/send";
 import { getEnterprise, normalizeOidc } from "@/lib/settings/enterprise";
 import { money } from "@/lib/utils/money";
 import {
   emergencyAccessSchema,
   idSchema,
   userCreateSchema,
+  userInviteSchema,
   userAccessSchema,
   userPasswordSchema,
   userSecurityResetSchema,
@@ -188,8 +193,10 @@ export async function usersConsole(session: AuthenticatedSession): Promise<Users
   };
 }
 
-export async function createUser(session: AuthenticatedSession, raw: unknown) {
-  const input = parseAuthInput(userCreateSchema, raw);
+async function newUserPlacement(
+  session: AuthenticatedSession,
+  input: { username: string; email: string; roleId: string; orgId?: string },
+) {
   const role = await assignableRole(grantActor(session), input.roleId);
   const orgId = await resolveCompany(input.orgId);
   const exists = await prisma.user.findFirst({
@@ -197,6 +204,12 @@ export async function createUser(session: AuthenticatedSession, raw: unknown) {
     select: { id: true },
   });
   if (exists) throw new AuthError("USER_EXISTS");
+  return { role, orgId };
+}
+
+export async function createUser(session: AuthenticatedSession, raw: unknown) {
+  const input = parseAuthInput(userCreateSchema, raw);
+  const { role, orgId } = await newUserPlacement(session, input);
   try {
     const user = await prisma.user.create({
       data: {
@@ -221,6 +234,52 @@ export async function createUser(session: AuthenticatedSession, raw: unknown) {
     if (isPrismaCode(error, "P2002")) throw new AuthError("USER_EXISTS");
     throw error;
   }
+}
+
+async function sendInvitation(to: string, username: string, token: string): Promise<boolean> {
+  try {
+    const result = await sendMail(invitationMail({ to, username, link: invitationLink(token, env.NEXT_PUBLIC_APP_URL) }));
+    return result.sent;
+  } catch {
+    return false;
+  }
+}
+
+export async function inviteUser(session: AuthenticatedSession, raw: unknown) {
+  const input = parseAuthInput(userInviteSchema, raw);
+  if (!mailEnabled()) throw new Error("MAIL_DISABLED");
+  const { role, orgId } = await newUserPlacement(session, input);
+  const token = randomToken();
+  let user: { id: string };
+  try {
+    user = await prisma.user.create({
+      data: {
+        username: input.username,
+        email: input.email,
+        password: await hashPassword(randomToken()),
+        mustChangePassword: true,
+        roleId: role.id,
+        orgId,
+        resetTokens: { create: { hash: digest(token), expiresAt: new Date(Date.now() + INVITATION_TTL_MS) } },
+      },
+      select: { id: true },
+    });
+  } catch (error) {
+    if (isPrismaCode(error, "P2002")) throw new AuthError("USER_EXISTS");
+    throw error;
+  }
+  if (!(await sendInvitation(input.email, input.username, token))) {
+    await prisma.user.deleteMany({ where: { id: user.id } });
+    throw new Error("INVITATION_NOT_SENT");
+  }
+  await writeAudit({
+    actor: session.user.id,
+    action: "user.create",
+    objectType: "user",
+    objectId: user.id,
+    after: { username: input.username, email: input.email, roleId: role.id, orgId, invitation: "sent" },
+  });
+  return { id: user.id, roleId: role.id, orgId };
 }
 
 export async function setUserBlocked(

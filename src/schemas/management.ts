@@ -7,6 +7,7 @@ import { EXTRA_NAME_MAX, MAX_EXTRA_NAMES } from "@/lib/gateway/catalog/model-nam
 import { MODEL_VARIANTS } from "@/lib/gateway/catalog/model-variants";
 import { MANAGEMENT_PERMISSIONS } from "@/lib/management/scope";
 import { accessWindowsSchema, allowedEndpointsSchema, keyAccountIdsSchema } from "@/schemas/keys";
+import { keyMcpServerIdsSchema } from "@/schemas/mcp";
 import { MAX_PAUSE_HOURS } from "@/lib/keys/pause";
 import { DEFAULT_NEW_MODEL_MODE, MAX_CONCURRENCY, NEW_MODEL_MODES, vertexTargetSchema } from "@/schemas/providers";
 import { BUDGET_MODES, budgetPeriod, MAX_BOOST_HOURS, MAX_OVERRUN_PCT } from "@/lib/utils/budget";
@@ -61,6 +62,7 @@ export const apiKeyCreateSchema = z
     access_time_zone: timeZone.default("UTC"),
     log_content: z.boolean().default(true),
     account_ids: keyAccountIdsSchema.default([]),
+    mcp_server_ids: keyMcpServerIdsSchema.optional(),
     expires_in_days: z.number().int().min(0).max(3650).default(0),
   })
   .strict();
@@ -81,6 +83,7 @@ export const apiKeyUpdateSchema = z
     access_time_zone: timeZone,
     log_content: z.boolean(),
     account_ids: keyAccountIdsSchema,
+    mcp_server_ids: keyMcpServerIdsSchema,
     blocked: z.boolean(),
   })
   .partial()
@@ -94,7 +97,7 @@ const deploymentSchema = z
   .object({
     id: id.optional(),
     kind: kind.optional(),
-    base_url: url.default(""),
+    base_url: url.optional(),
     model: z.string().trim().min(1).max(200),
     weight: z.number().int().min(1).max(1000).default(1),
     cost_input_per_1k: money.default(0),

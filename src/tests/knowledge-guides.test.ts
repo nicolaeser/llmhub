@@ -20,9 +20,12 @@ import { PLAYGROUND_SOURCES_OBJECT } from "@/lib/rag/playground-sources";
 
 const values: KnowledgeGuideValues = {
   origin: "https://hub.example",
-  key: "sk-hub-test",
+  key: "sk-example",
   model: "gpt-5.5",
-  storeIds: ["vs_docs", "vs_hr"],
+  stores: [
+    { id: "vs_docs", name: "Product Docs" },
+    { id: "vs_hr", name: "HR" },
+  ],
   shell: "posix",
 };
 
@@ -38,22 +41,32 @@ test("every knowledge client has a guide and unknown ids fall back to Claude Cod
   assert.equal(knowledgeClient("codex"), "codex");
 });
 
-test("MCP snippets point at the hub endpoint with the key", () => {
+test("MCP snippets add one entry per picked knowledge base, or the all-knowledge address", () => {
+  const docs = "https://hub.example/api/v1/mcpkb/vs_docs";
+  const hr = "https://hub.example/api/v1/mcpkb/vs_hr";
+  const all = "https://hub.example/api/v1/mcpkb";
+  const header = `--header "Authorization: Bearer ${values.key}"`;
   assert.equal(
     codeOf("claudeCode", "mcp"),
-    'claude mcp add --transport http --scope user llmhub https://hub.example/api/v1/mcp --header "Authorization: Bearer sk-hub-test"',
+    `claude mcp add --transport http --scope user kb-product-docs ${docs} ${header}\nclaude mcp add --transport http --scope user kb-hr ${hr} ${header}`,
+  );
+  assert.equal(
+    codeOf("claudeCode", "mcp", { ...values, stores: [] }),
+    `claude mcp add --transport http --scope user knowledge ${all} ${header}`,
   );
   assert.equal(
     codeOf("codex", "config"),
-    '[mcp_servers.llmhub]\nurl = "https://hub.example/api/v1/mcp"\nbearer_token_env_var = "LLMHUB_API_KEY"',
+    `[mcp_servers.kb-product-docs]\nurl = "${docs}"\nbearer_token_env_var = "LLMHUB_API_KEY"\n\n[mcp_servers.kb-hr]\nurl = "${hr}"\nbearer_token_env_var = "LLMHUB_API_KEY"`,
   );
-  assert.equal(codeOf("codex", "key", { ...values, shell: "windows" }), '$env:LLMHUB_API_KEY = "sk-hub-test"');
+  assert.equal(codeOf("codex", "key", { ...values, shell: "windows" }), `$env:LLMHUB_API_KEY = "${values.key}"`);
   const fields = knowledgeGuide("mcpClient", values).steps.find((step) => step.id === "fields")?.fields;
-  assert.deepEqual(fields?.map((field) => field.value), ["https://hub.example/api/v1/mcp", "Authorization", "Bearer sk-hub-test"]);
-  const call = knowledgeCallRequest(values, "mcp__docs__search_knowledge");
-  assert.match(call, /^curl https:\/\/hub\.example\/api\/v1\/mcp/);
+  assert.deepEqual(fields?.map((field) => field.value), ["kb-product-docs", docs, "kb-hr", hr, "Authorization", `Bearer ${values.key}`]);
+  const single = knowledgeGuide("mcpClient", { ...values, stores: [] }).steps.find((step) => step.id === "fields")?.fields;
+  assert.deepEqual(single?.map((field) => field.value), [all, "Authorization", `Bearer ${values.key}`]);
+  const call = knowledgeCallRequest(values, "search_knowledge");
+  assert.match(call, /^curl https:\/\/hub\.example\/api\/v1\/mcpkb\/vs_docs \\/);
   const body = JSON.parse(/-d '(.+)'$/m.exec(call)![1]!) as { method: string; params: { name: string } };
-  assert.deepEqual([body.method, body.params.name], ["tools/call", "mcp__docs__search_knowledge"]);
+  assert.deepEqual([body.method, body.params.name], ["tools/call", "search_knowledge"]);
 });
 
 test("OpenAI SDK snippets use file_search with the picked knowledge bases and the vector store search", () => {
@@ -66,7 +79,7 @@ test("OpenAI SDK snippets use file_search with the picked knowledge bases and th
   assert.match(node, /baseURL: "https:\/\/hub\.example\/api\/v1"/);
   assert.match(node, /tools: \[\{ type: "file_search", vector_store_ids: \["vs_docs", "vs_hr"\] \}\]/);
   assert.match(codeOf("openaiNode", "search"), /client\.vectorStores\.search\("vs_docs"/);
-  assert.ok(codeOf("openaiNode", "responses", { ...values, storeIds: [] }).includes(STORE_PLACEHOLDER));
+  assert.ok(codeOf("openaiNode", "responses", { ...values, stores: [] }).includes(STORE_PLACEHOLDER));
 });
 
 test("the playground adds the knowledge tool, strips sources from requests, and collects streamed sources", async () => {

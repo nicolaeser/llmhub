@@ -1,9 +1,12 @@
-import { API_PREFIX } from "@/lib/gateway/api-paths";
+import { MCP_ENDPOINT_PATH, MCP_KB_PATH, mcpEndpointPath } from "@/lib/mcp/endpoint-paths";
+import { KB_ENTRY_NAME, kbServerName, uniqueSlugs } from "@/lib/mcp/server-slug";
+import type { McpEndpointEntry } from "@/types/mcp";
 import { envLines, json, type ConnectShell, type GuideCode } from "./connect-guides";
 
-export const MCP_SERVER_NAME = "llmhub";
 export const MCP_KEY_VARIABLE = "LLMHUB_API_KEY";
-export const MCP_OPT_OUT_HEADER = "X-LLMHub-MCP";
+export const SERVER_PLACEHOLDER = "SERVER_ID";
+const PLACEHOLDER_ENTRY_NAME = "mcp-server";
+const MCP_OPT_OUT_HEADER = "X-LLMHub-MCP";
 export const MCP_TOOLS_LIST = { jsonrpc: "2.0", id: 1, method: "tools/list" } as const;
 
 export const MCP_TOOLS = [
@@ -17,31 +20,76 @@ export const MCP_TOOLS = [
   { id: "other", shell: true },
 ] as const satisfies readonly { id: string; shell: boolean }[];
 
+export const MCP_AUTH_MODES = ["key", "oauth"] as const;
+
 export type McpTool = (typeof MCP_TOOLS)[number]["id"];
 export type McpToolMeta = (typeof MCP_TOOLS)[number];
+export type McpAuthMode = (typeof MCP_AUTH_MODES)[number];
 
-export type McpGuideValues = { origin: string; key: string; shell: ConnectShell };
+export type McpEntry = { name: string; url: string; sse: string };
 
-export type McpField = { id: "url" | "header" | "value" | "sse"; value: string };
+export type McpGuideValues = {
+  origin: string;
+  key: string;
+  shell: ConnectShell;
+  auth?: McpAuthMode;
+  entries?: readonly McpEntry[];
+};
+
+export type McpField = { id: "name" | "url" | "header" | "value" | "sse"; value: string; entry?: string };
 
 export type McpStep = { id: string; code?: GuideCode; fields?: McpField[] };
 
-export type McpNote = { id: string; args?: Record<string, string> };
+type McpNote = { id: string; args?: Record<string, string> };
 
 export type McpGuide = { steps: McpStep[]; notes: McpNote[] };
 
-type McpUrls = ReturnType<typeof mcpUrls>;
+type Setup = { values: McpGuideValues; entries: readonly McpEntry[]; oauth: boolean; plural: boolean };
 
 export function mcpTool(id: string | null | undefined): McpToolMeta {
   return MCP_TOOLS.find((tool) => tool.id === id) ?? MCP_TOOLS[0];
 }
 
-export function mcpUrls(origin: string) {
-  const endpoint = `${origin}${API_PREFIX}/v1/mcp`;
-  return { endpoint, sse: `${endpoint}/sse` };
+export function mcpAuthMode(id: string | null | undefined): McpAuthMode {
+  return id === "oauth" ? "oauth" : "key";
 }
 
-function bearer(key: string): string {
+export function mcpDiscoveryUrl(origin: string): string {
+  return `${origin}${MCP_ENDPOINT_PATH}`;
+}
+
+export function placeholderEntry(origin: string): McpEntry {
+  return urlEntry(origin, PLACEHOLDER_ENTRY_NAME, `${MCP_ENDPOINT_PATH}/${SERVER_PLACEHOLDER}`);
+}
+
+export function serverEntry(origin: string, server: Pick<McpEndpointEntry, "name" | "path">): McpEntry {
+  return urlEntry(origin, server.name, server.path);
+}
+
+export type KnowledgeStoreRef = { id: string; name: string };
+
+export function isKnowledgeEntry(entry: Pick<McpEndpointEntry, "path">): boolean {
+  return entry.path === MCP_KB_PATH || entry.path.startsWith(`${MCP_KB_PATH}/`);
+}
+
+function urlEntry(origin: string, name: string, path: string): McpEntry {
+  return { name, url: `${origin}${path}`, sse: `${origin}${path}/sse` };
+}
+
+export function knowledgeEntry(origin: string): McpEntry {
+  return urlEntry(origin, KB_ENTRY_NAME, MCP_KB_PATH);
+}
+
+export function knowledgeEntries(origin: string, stores: readonly KnowledgeStoreRef[]): McpEntry[] {
+  if (!stores.length) return [knowledgeEntry(origin)];
+  const names = uniqueSlugs(
+    stores.map((store) => ({ id: store.id, name: kbServerName(store.name) })),
+    [KB_ENTRY_NAME],
+  );
+  return stores.map((store) => urlEntry(origin, names.get(store.id) ?? kbServerName(store.name), mcpEndpointPath({ kind: "kb", storeId: store.id })));
+}
+
+export function bearer(key: string): string {
   return `Bearer ${key}`;
 }
 
@@ -51,70 +99,84 @@ function remoteNeedsHttp(origin: string): boolean {
   return url.protocol === "http:" && !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
 }
 
-export function mcpToolsListRequest(values: McpGuideValues, urls: McpUrls): string {
+function setupOf(values: McpGuideValues): Setup {
+  const entries = values.entries?.length ? values.entries : [placeholderEntry(values.origin)];
+  return { values, entries, oauth: values.auth === "oauth", plural: entries.length > 1 };
+}
+
+function keyed<T>(entries: readonly McpEntry[], build: (entry: McpEntry) => T): Record<string, T> {
+  return Object.fromEntries(entries.map((entry) => [entry.name, build(entry)]));
+}
+
+function tomlKey(name: string): string {
+  return /^[A-Za-z0-9_-]+$/.test(name) ? name : JSON.stringify(name);
+}
+
+function mcpToolsListRequest(values: McpGuideValues, url: string): string {
   const body = JSON.stringify(MCP_TOOLS_LIST);
   if (values.shell === "windows") {
     return [
-      `Invoke-RestMethod -Uri "${urls.endpoint}" -Method Post \``,
+      `Invoke-RestMethod -Uri "${url}" -Method Post \``,
       `  -Headers @{ Authorization = "${bearer(values.key)}" } \``,
       `  -ContentType "application/json" -Body '${body}'`,
     ].join("\n");
   }
   return [
-    `curl ${urls.endpoint} \\`,
+    `curl ${url} \\`,
     `  -H "Authorization: ${bearer(values.key)}" \\`,
     '  -H "Content-Type: application/json" \\',
     `  -d '${body}'`,
   ].join("\n");
 }
 
-function claudeCodeGuide(values: McpGuideValues, urls: McpUrls): McpGuide {
+function claudeCodeGuide({ values, entries, oauth }: Setup): McpGuide {
+  const header = oauth ? "" : ` --header "Authorization: ${bearer(values.key)}"`;
+  const lines = entries.map((entry) => `claude mcp add --transport http --scope user ${entry.name} ${entry.url}${header}`);
+  return {
+    steps: [{ id: "add", code: { text: lines.join("\n") } }, ...(oauth ? [{ id: "signin" }] : [{ id: "verify" }]), { id: "check" }],
+    notes: [
+      { id: "twice", args: { setting: `"ANTHROPIC_CUSTOM_HEADERS": "${MCP_OPT_OUT_HEADER}: off"` } },
+      { id: "remove", args: { command: entries.map((entry) => `claude mcp remove ${entry.name} --scope user`).join(" && ") } },
+    ],
+  };
+}
+
+function codexGuide({ values, entries, oauth }: Setup): McpGuide {
+  const config = entries
+    .map((entry) =>
+      [`[mcp_servers.${tomlKey(entry.name)}]`, `url = "${entry.url}"`, ...(oauth ? [] : [`bearer_token_env_var = "${MCP_KEY_VARIABLE}"`])].join("\n"),
+    )
+    .join("\n\n");
+  const login = entries.map((entry) => `codex mcp login ${entry.name}`).join("\n");
   return {
     steps: [
-      {
-        id: "add",
-        code: {
-          text: `claude mcp add --transport http --scope user ${MCP_SERVER_NAME} ${urls.endpoint} --header "Authorization: ${bearer(values.key)}"`,
-        },
-      },
+      { id: "config", code: { file: "~/.codex/config.toml", text: config } },
+      oauth ? { id: "login", code: { text: login } } : { id: "key", code: { text: envLines([[MCP_KEY_VARIABLE, values.key]], values.shell) } },
       { id: "verify" },
       { id: "check" },
     ],
     notes: [
-      { id: "twice", args: { setting: `"ANTHROPIC_CUSTOM_HEADERS": "${MCP_OPT_OUT_HEADER}: off"` } },
-      { id: "remove", args: { command: `claude mcp remove ${MCP_SERVER_NAME} --scope user` } },
+      { id: "twice", args: { setting: `http_headers = { "${MCP_OPT_OUT_HEADER}" = "off" }` } },
+      ...(oauth ? [{ id: "headless" }] : [{ id: "persist" }]),
     ],
   };
 }
 
-function codexGuide(values: McpGuideValues, urls: McpUrls): McpGuide {
-  const config = [`[mcp_servers.${MCP_SERVER_NAME}]`, `url = "${urls.endpoint}"`, `bearer_token_env_var = "${MCP_KEY_VARIABLE}"`].join("\n");
-  return {
-    steps: [
-      { id: "config", code: { file: "~/.codex/config.toml", text: config } },
-      { id: "key", code: { text: envLines([[MCP_KEY_VARIABLE, values.key]], values.shell) } },
-      { id: "verify" },
-      { id: "check" },
-    ],
-    notes: [{ id: "twice", args: { setting: `http_headers = { "${MCP_OPT_OUT_HEADER}" = "off" }` } }, { id: "persist" }],
-  };
-}
-
-function opencodeGuide(values: McpGuideValues, urls: McpUrls): McpGuide {
+function opencodeGuide({ values, entries, oauth }: Setup): McpGuide {
   const config = json({
     $schema: "https://opencode.ai/config.json",
-    mcp: {
-      [MCP_SERVER_NAME]: {
-        type: "remote",
-        url: urls.endpoint,
-        enabled: true,
-        headers: { Authorization: bearer(values.key) },
-      },
-    },
+    mcp: keyed(entries, (entry) => ({
+      type: "remote",
+      url: entry.url,
+      enabled: true,
+      ...(oauth ? {} : { oauth: false, headers: { Authorization: bearer(values.key) } }),
+    })),
   });
+  const auth = entries.map((entry) => `opencode mcp auth ${entry.name}`).join("\n");
   return {
     steps: [
       { id: "config", code: { file: "~/.config/opencode/opencode.json", text: config } },
+      ...(oauth ? [{ id: "signin", code: { text: auth } }] : []),
       { id: "verify" },
       { id: "check" },
     ],
@@ -122,13 +184,14 @@ function opencodeGuide(values: McpGuideValues, urls: McpUrls): McpGuide {
   };
 }
 
-function cursorGuide(values: McpGuideValues, urls: McpUrls): McpGuide {
+function cursorGuide({ values, entries, oauth }: Setup): McpGuide {
   const config = json({
-    mcpServers: { [MCP_SERVER_NAME]: { url: urls.endpoint, headers: { Authorization: bearer(values.key) } } },
+    mcpServers: keyed(entries, (entry) => (oauth ? { url: entry.url } : { url: entry.url, headers: { Authorization: bearer(values.key) } })),
   });
   return {
     steps: [
       { id: "config", code: { file: "~/.cursor/mcp.json", text: config } },
+      ...(oauth ? [{ id: "signin" }] : []),
       { id: "verify" },
       { id: "check" },
     ],
@@ -136,16 +199,19 @@ function cursorGuide(values: McpGuideValues, urls: McpUrls): McpGuide {
   };
 }
 
-function vscodeGuide(values: McpGuideValues, urls: McpUrls): McpGuide {
+function vscodeGuide({ values, entries, oauth }: Setup): McpGuide {
   const config = json({
-    servers: {
-      [MCP_SERVER_NAME]: { type: "http", url: urls.endpoint, headers: { Authorization: bearer(values.key) } },
-    },
+    servers: keyed(entries, (entry) => ({
+      type: "http",
+      url: entry.url,
+      ...(oauth ? {} : { headers: { Authorization: bearer(values.key) } }),
+    })),
   });
   return {
     steps: [
       { id: "open" },
       { id: "config", code: { file: "mcp.json", text: config } },
+      ...(oauth ? [{ id: "signin" }] : []),
       { id: "verify" },
       { id: "check" },
     ],
@@ -153,31 +219,33 @@ function vscodeGuide(values: McpGuideValues, urls: McpUrls): McpGuide {
   };
 }
 
-export function claudeDesktopMcpConfig(values: McpGuideValues, urls: McpUrls): string {
+export function claudeDesktopMcpConfig(values: McpGuideValues, entries: readonly McpEntry[]): string {
   return json({
-    mcpServers: {
-      [MCP_SERVER_NAME]: {
-        command: "npx",
-        args: [
-          "-y",
-          "mcp-remote",
-          urls.endpoint,
-          ...(remoteNeedsHttp(values.origin) ? ["--allow-http"] : []),
-          "--header",
-          "Authorization:${LLMHUB_AUTH}",
-        ],
-        env: { LLMHUB_AUTH: bearer(values.key) },
-      },
-    },
+    mcpServers: keyed(entries, (entry) => ({
+      command: "npx",
+      args: ["-y", "mcp-remote", entry.url, ...(remoteNeedsHttp(values.origin) ? ["--allow-http"] : []), "--header", "Authorization:${LLMHUB_AUTH}"],
+      env: { LLMHUB_AUTH: bearer(values.key) },
+    })),
   });
 }
 
-function claudeDesktopGuide(values: McpGuideValues, urls: McpUrls): McpGuide {
+function claudeDesktopGuide({ values, entries, oauth }: Setup): McpGuide {
+  if (oauth) {
+    return {
+      steps: [
+        { id: "connectors" },
+        { id: "connector", fields: entries.flatMap((entry) => [{ id: "name" as const, value: entry.name, entry: entry.name }, { id: "url" as const, value: entry.url, entry: entry.name }]) },
+        { id: "connect" },
+        { id: "check" },
+      ],
+      notes: [{ id: "reachable" }],
+    };
+  }
   return {
     steps: [
       { id: "node" },
       { id: "open" },
-      { id: "config", code: { file: "claude_desktop_config.json", text: claudeDesktopMcpConfig(values, urls) } },
+      { id: "config", code: { file: "claude_desktop_config.json", text: claudeDesktopMcpConfig(values, entries) } },
       { id: "restart" },
       { id: "check" },
     ],
@@ -185,13 +253,14 @@ function claudeDesktopGuide(values: McpGuideValues, urls: McpUrls): McpGuide {
   };
 }
 
-function geminiGuide(values: McpGuideValues, urls: McpUrls): McpGuide {
+function geminiGuide({ values, entries, oauth }: Setup): McpGuide {
   const config = json({
-    mcpServers: { [MCP_SERVER_NAME]: { httpUrl: urls.endpoint, headers: { Authorization: bearer(values.key) } } },
+    mcpServers: keyed(entries, (entry) => (oauth ? { httpUrl: entry.url } : { httpUrl: entry.url, headers: { Authorization: bearer(values.key) } })),
   });
   return {
     steps: [
       { id: "config", code: { file: "~/.gemini/settings.json", text: config } },
+      ...(oauth ? [{ id: "signin", code: { text: entries.map((entry) => `/mcp auth ${entry.name}`).join("\n") } }] : []),
       { id: "verify" },
       { id: "check" },
     ],
@@ -199,26 +268,29 @@ function geminiGuide(values: McpGuideValues, urls: McpUrls): McpGuide {
   };
 }
 
-function otherGuide(values: McpGuideValues, urls: McpUrls): McpGuide {
+function otherGuide({ values, entries, oauth, plural }: Setup): McpGuide {
+  const addresses: McpField[] = entries.flatMap((entry) => [
+    ...(plural ? [{ id: "name" as const, value: entry.name, entry: entry.name }] : []),
+    { id: "url" as const, value: entry.url, ...(plural ? { entry: entry.name } : {}) },
+  ]);
+  const header: McpField[] = oauth
+    ? []
+    : [
+        { id: "header", value: "Authorization" },
+        { id: "value", value: bearer(values.key) },
+      ];
   return {
     steps: [
-      {
-        id: "fields",
-        fields: [
-          { id: "url", value: urls.endpoint },
-          { id: "header", value: "Authorization" },
-          { id: "value", value: bearer(values.key) },
-        ],
-      },
-      { id: "test", code: { text: mcpToolsListRequest(values, urls) } },
-      { id: "sse", fields: [{ id: "sse", value: urls.sse }] },
+      { id: oauth ? "fieldsOauth" : "fields", fields: [...addresses, ...header] },
+      ...(oauth ? [] : [{ id: "test", code: { text: mcpToolsListRequest(values, entries[0]!.url) } }]),
+      { id: "sse", fields: entries.map((entry) => ({ id: "sse" as const, value: entry.sse, ...(plural ? { entry: entry.name } : {}) })) },
       { id: "check" },
     ],
-    notes: [{ id: "versions" }, { id: "noHeader" }],
+    notes: [{ id: "versions" }, oauth ? { id: "oauth" } : { id: "noHeader" }],
   };
 }
 
-const GUIDES: Record<McpTool, (values: McpGuideValues, urls: McpUrls) => McpGuide> = {
+const GUIDES: Record<McpTool, (setup: Setup) => McpGuide> = {
   claudeCode: claudeCodeGuide,
   codex: codexGuide,
   opencode: opencodeGuide,
@@ -230,5 +302,5 @@ const GUIDES: Record<McpTool, (values: McpGuideValues, urls: McpUrls) => McpGuid
 };
 
 export function mcpGuide(tool: McpTool, values: McpGuideValues): McpGuide {
-  return GUIDES[tool](values, mcpUrls(values.origin));
+  return GUIDES[tool](setupOf(values));
 }

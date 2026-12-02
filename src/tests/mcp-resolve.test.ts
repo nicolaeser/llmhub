@@ -154,9 +154,65 @@ test("chainOf reads the principal's key tenancy", () => {
     memberId: "",
     models: [],
     routeLimits: {},
-    key: { token_id: "key", project_id: "p" },
+    key: { token_id: "key", project_id: "p", kind: "api", mcp_server_ids: ["a"] },
   } as unknown as Principal;
-  assert.deepEqual(chainOf(principal), { orgId: "o", teamId: "t", projectId: "p", memberId: "", keyId: "key" });
+  assert.deepEqual(chainOf(principal), {
+    orgId: "o",
+    teamId: "t",
+    projectId: "p",
+    memberId: "",
+    keyId: "key",
+    serverIds: ["a"],
+    keyNarrowsOnly: false,
+  });
+  for (const kind of ["mcp", "oauth"]) {
+    const token = { ...principal, key: { ...principal.key, kind } } as Principal;
+    assert.equal(chainOf(token).keyNarrowsOnly, true, kind);
+  }
+});
+
+test("a key's server whitelist only narrows what the chain grants", () => {
+  const servers = [server("a"), server("b"), server("c", { defaultAccess: "read" })];
+  const rules = [rule("a", { orgId: "org1" }, "all"), rule("b", { orgId: "org1" }, "read")];
+  assert.deepEqual(Object.keys(names(CHAIN, servers, rules)), ["a", "b", "c"]);
+  assert.deepEqual(Object.keys(names({ ...CHAIN, serverIds: [] }, servers, rules)), ["a", "b", "c"]);
+  assert.deepEqual(names({ ...CHAIN, serverIds: ["b", "missing"] }, servers, rules), { b: ["list"] });
+  assert.deepEqual(names({ ...CHAIN, serverIds: ["missing"] }, servers, rules), {});
+  assert.deepEqual(names({ ...CHAIN, serverIds: ["a"] }, servers, [rule("a", { orgId: "org1" }, "none")]), {});
+});
+
+test("an access token's own rules can narrow its owner's access but never widen it", () => {
+  const token = { ...CHAIN, keyNarrowsOnly: true, serverIds: ["pets"] };
+  const pets = [server("pets")];
+  const global = [server("pets", { defaultAccess: "read" })];
+  assert.deepEqual(names({ ...token, serverIds: [] }, global, []), {});
+  assert.deepEqual(names(CHAIN, pets, [rule("pets", { keyId: "key1" }, "all")]), { pets: ["list", "save", "remove", "ping"] });
+  assert.deepEqual(names(token, pets, [rule("pets", { keyId: "key1" }, "all")]), {});
+  assert.deepEqual(names(CHAIN, global, [rule("pets", { keyId: "key1" }, "all")]).pets, ["list", "save", "remove", "ping"]);
+  assert.deepEqual(names(token, global, [rule("pets", { keyId: "key1" }, "all")]), { pets: ["list"] });
+  assert.deepEqual(
+    names(token, pets, [rule("pets", { memberId: "mem1" }, "write"), rule("pets", { keyId: "key1" }, "all")]),
+    { pets: ["list", "save"] },
+  );
+  assert.deepEqual(
+    names(token, pets, [rule("pets", { memberId: "mem1" }, "all"), rule("pets", { keyId: "key1" }, "read")]),
+    { pets: ["list"] },
+  );
+  assert.deepEqual(
+    names(token, pets, [rule("pets", { orgId: "org1" }, "read"), rule("pets", { keyId: "key1" }, "read", { extraTools: ["save"] })]),
+    { pets: ["list"] },
+  );
+  assert.deepEqual(names(token, pets, [rule("pets", { orgId: "org1" }, "all"), rule("pets", { keyId: "key1" }, "none")]), {});
+  const explained = explainAccess(
+    server("pets"),
+    [view("org", "org1", "all"), view("key", "key1", "read")],
+    token,
+  );
+  assert.equal(explained.level, "read");
+  assert.deepEqual(explained.tools, ["list"]);
+  assert.equal(explainAccess(server("pets"), [view("key", "key1", "all")], token).state, "none");
+  assert.equal(ceilingOf(server("pets", { defaultAccess: "read" }), [], true).level, "read");
+  assert.equal(ceilingOf(server("pets", { defaultAccess: "read" }), []).level, null);
 });
 
 test("explainAccess names the effective level, the path, and the rule that limits it", () => {
@@ -236,10 +292,10 @@ test("operator classification decides which tools a level reaches", () => {
 });
 
 test("tool names are namespaced, valid for providers, and unique", () => {
-  assert.equal(mcpToolName("GitHub", "search_issues"), "mcp__GitHub__search_issues");
+  assert.equal(mcpToolName("GitHub", "search_issues"), "hub__GitHub__search_issues");
   assert.ok(isMcpToolName("mcp__a__b"));
   const odd = mcpToolName("Jira Cloud (EU)", "issue.search");
-  assert.match(odd, /^mcp__Jira_Cloud_EU__issue_search_[0-9a-f]{8}$/);
+  assert.match(odd, /^hub__Jira_Cloud_EU__issue_search_[0-9a-f]{8}$/);
   const long = mcpToolName("a-very-long-server-name-indeed", "x".repeat(100));
   assert.ok(long.length <= MAX_TOOL_NAME_LENGTH);
   assert.match(long, /^[A-Za-z0-9_-]+$/);
@@ -250,12 +306,12 @@ test("tool names are namespaced, valid for providers, and unique", () => {
       { serverId: "1", serverName: "dup", tools: [tool("t")] },
       { serverId: "2", serverName: "dup", tools: [tool("t")] },
     ],
-    ["mcp__caller__x"],
+    ["hub__caller__x"],
   );
   assert.equal(bound.length, 2);
   assert.notEqual(bound[0]!.name, bound[1]!.name);
-  const shadowed = bindTools([{ serverId: "1", serverName: "caller", tools: [tool("x")] }], ["mcp__caller__x"]);
-  assert.notEqual(shadowed[0]!.name, "mcp__caller__x");
+  const shadowed = bindTools([{ serverId: "1", serverName: "caller", tools: [tool("x")] }], ["hub__caller__x"]);
+  assert.notEqual(shadowed[0]!.name, "hub__caller__x");
   const many = bindTools([{ serverId: "1", serverName: "s", tools: Array.from({ length: 200 }, (_, i) => tool(`t${i}`)) }]);
   assert.equal(many.length, 128);
 });

@@ -349,11 +349,14 @@ function projectKey(project: { id: string; orgId: string | null; teamId: string 
     paused_until: "",
     log_content: true,
     account_ids: [],
+    mcp_server_ids: [],
+    knowledge_store_ids: [],
+    kind: "api",
     created_at: "",
   };
 }
 
-export async function storePrincipal(store: PrincipalStore, actor: string): Promise<Principal> {
+async function storePrincipal(store: PrincipalStore, actor: string): Promise<Principal> {
   const base: Principal = { ...sessionPrincipal({ id: "", orgId: store.orgId }), actor };
   if (!store.projectId) return base;
   const project = await prisma.project.findUnique({
@@ -391,7 +394,7 @@ export async function ingestPrincipal(raw: unknown, store?: PrincipalStore): Pro
 const CONSOLE_OWNER = "vector-store:";
 const GENERATION_SPAN = 2 ** 30;
 
-export function firstGeneration(): number {
+function firstGeneration(): number {
   return randomInt(1, GENERATION_SPAN);
 }
 const ORPHAN_GRACE_MS = 60 * 60_000;

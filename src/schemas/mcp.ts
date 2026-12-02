@@ -427,8 +427,36 @@ export const mcpOAuthCallbackSchema = z.object({
   error: z.string().max(256).default(""),
 });
 
+const MAX_KEY_MCP_SERVERS = 200;
+
+export const keyMcpServerIdsSchema = z
+  .array(z.string().trim().min(1).max(64))
+  .max(MAX_KEY_MCP_SERVERS)
+  .transform((ids) => [...new Set(ids)]);
+
+export const mcpTokenTargetSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("self") }),
+  z.object({ kind: z.literal("member"), id: z.string().min(1).max(64) }),
+  z.object({ kind: z.literal("project"), id: z.string().min(1).max(64) }),
+]);
+
+const MAX_TOKEN_DAYS = 3650;
+
+export const mcpTokenCreateSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  target: mcpTokenTargetSchema,
+  servers: z
+    .array(z.object({ serverId: z.string().min(1).max(64), access: z.enum(MCP_RULE_ACCESS).exclude(["none"]) }))
+    .max(MAX_KEY_MCP_SERVERS),
+  knowledgeStoreIds: z.array(z.string().trim().min(1).max(64)).max(MAX_KNOWLEDGE_SERVER_STORES).default([]),
+  systemPermissions: z.array(z.string().trim().min(1).max(40)).max(40).default([]),
+  days: z.number().int().min(0).max(MAX_TOKEN_DAYS).default(0),
+  allowedIps: z.array(z.string().trim().min(1).max(64)).max(100).default([]),
+});
+
 export const keyMcpAccessSchema = z.object({
   keyId: z.string().min(1).max(64),
+  serverIds: keyMcpServerIdsSchema.optional(),
   servers: z
     .array(z.object({ serverId: z.string().min(1).max(64), ...accessRule }))
     .max(500),

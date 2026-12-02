@@ -10,6 +10,7 @@ import { toolSpecs } from "@/lib/mcp/client";
 import { classifyTools, cleanGrant, defaultAccessOf, toolActionsOf } from "@/lib/mcp/resolve";
 import { serverKindOf } from "@/lib/mcp/toolset";
 import { managesMcpRules, visibleToCompany } from "@/lib/mcp/scope";
+import { keyKindOf, mcpOnlyKind } from "@/lib/keys/kind";
 import { keyMcpAccessSchema } from "@/schemas/mcp";
 import type { Prisma } from "@/generated/prisma/client";
 import type { AuthenticatedSession } from "@/types/auth";
@@ -34,6 +35,8 @@ type KeyRow = {
   id: string;
   keyAlias: string | null;
   prefix: string;
+  kind: string;
+  mcpServerIds: string[];
   userId: string | null;
   orgId: string | null;
   teamId: string | null;
@@ -59,9 +62,20 @@ async function editableKey(keyId: unknown): Promise<{ session: AuthenticatedSess
   if (typeof keyId !== "string" || !keyId) throw new Error("MISSING_ID");
   const key = await prisma.virtualKey.findUnique({
     where: { id: keyId },
-    select: { id: true, keyAlias: true, prefix: true, userId: true, orgId: true, teamId: true, projectId: true, memberId: true },
+    select: {
+      id: true,
+      keyAlias: true,
+      prefix: true,
+      kind: true,
+      mcpServerIds: true,
+      userId: true,
+      orgId: true,
+      teamId: true,
+      projectId: true,
+      memberId: true,
+    },
   });
-  if (!key || !keyVisibleTo(session, key)) throw new Error("NOT_FOUND");
+  if (!key || !keyVisibleTo(session, key) || keyKindOf(key.kind) === "oauth") throw new Error("NOT_FOUND");
   return { session, key, company };
 }
 
@@ -78,6 +92,30 @@ async function chainOfKey(key: KeyRow): Promise<McpChain> {
 
 function serverFilter(company: string | null): Prisma.McpServerWhereInput | undefined {
   return company ? visibleToCompany(company) : undefined;
+}
+
+async function checkedServerIds(company: string | null, ids: readonly string[]): Promise<string[]> {
+  const unique = [...new Set(ids)];
+  if (!unique.length) return [];
+  const found = await prisma.mcpServer.count({ where: { AND: [{ id: { in: unique } }, serverFilter(company) ?? {}] } });
+  if (found !== unique.length) throw new Error("NOT_FOUND");
+  return unique;
+}
+
+function sameServerIds(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((id) => b.includes(id));
+}
+
+export async function serverIdsChange(
+  session: AuthenticatedSession,
+  next: readonly string[] | undefined,
+  current: readonly string[],
+): Promise<string[] | null> {
+  if (next === undefined || sameServerIds(next, current)) return null;
+  const company = companyOf(session);
+  if (!managesMcpRules(session, company)) throw new AuthError("FORBIDDEN");
+  await checkedServerIds(company, next.filter((id) => !current.includes(id)));
+  return [...new Set(next)];
 }
 
 function chainWhere(chain: McpChain): Prisma.McpAssignmentWhereInput[] {
@@ -103,8 +141,10 @@ async function accessOf(key: KeyRow, company: string | null): Promise<McpKeyAcce
   return {
     keyId: key.id,
     label: key.keyAlias || key.prefix,
+    keyKind: keyKindOf(key.kind),
+    serverIds: key.mcpServerIds,
     company: chain.orgId,
-    chain,
+    chain: { ...chain, serverIds: key.mcpServerIds, keyNarrowsOnly: mcpOnlyKind(keyKindOf(key.kind)) },
     servers: servers.map((server): McpKeyServerAccess => {
       const rules = assignmentViews(server.assignments);
       return {
@@ -135,6 +175,8 @@ export async function saveKeyMcpAccess(raw: unknown): Promise<McpKeyAccess> {
   await mcpRulesSession();
   const input = parse(keyMcpAccessSchema, raw);
   const { session, key, company } = await editableKey(input.keyId);
+  const serverIds = await serverIdsChange(session, input.serverIds, key.mcpServerIds);
+  if (serverIds && !serverIds.length && mcpOnlyKind(keyKindOf(key.kind))) throw new Error("VALIDATION");
   const ids = [...new Set(input.servers.map((entry) => entry.serverId))];
   if (ids.length !== input.servers.length) throw new Error("VALIDATION");
   const servers = await prisma.mcpServer.findMany({
@@ -160,13 +202,15 @@ export async function saveKeyMcpAccess(raw: unknown): Promise<McpKeyAccess> {
   await prisma.$transaction(async (tx) => {
     await tx.mcpAssignment.deleteMany({ where: { keyId: key.id, serverId: { in: ids } } });
     if (rows.length) await tx.mcpAssignment.createMany({ data: rows });
+    if (serverIds) await tx.virtualKey.update({ where: { id: key.id }, data: { mcpServerIds: serverIds } });
   });
   await writeAudit({
     actor: session.user.id,
     action: "mcp_key_access.save",
     objectType: "virtual_key",
     objectId: key.id,
-    after: { servers: summary },
+    ...(serverIds ? { before: { serverIds: key.mcpServerIds } } : {}),
+    after: { servers: summary, ...(serverIds ? { serverIds } : {}) },
   });
-  return accessOf(key, company);
+  return accessOf(serverIds ? { ...key, mcpServerIds: serverIds } : key, company);
 }

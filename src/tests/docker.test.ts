@@ -286,13 +286,18 @@ test("migrations use Prisma deploy and delegate recovery to the guarded compatib
   assert.match(runner, /"migrate", "deploy"/);
   assert.doesNotMatch(runner, /_prisma_migrations|pg_advisory|"resolve"|"reset"|"db", "push"/);
   assert.match(runner, /recoverCompatibility/);
+  assert.match(runner, /checkMcpAccess/);
   assert.match(await file("scripts/prisma-runner.mjs"), /APP_SECRET/);
+  const preflight = await file("scripts/mcp-access-preflight.mjs");
+  assert.match(preflight, /default_transaction_read_only = on/);
+  assert.doesNotMatch(preflight, /\b(?:INSERT|UPDATE|DELETE|ALTER|DROP|CREATE|TRUNCATE)\b|"resolve"|runPrisma/);
 });
 
 test("the image ships the explicit compatibility recovery tool and its database driver", async () => {
   const dockerfile = await file("Dockerfile");
   assert.match(dockerfile, /const keep = \["prisma", "dotenv", "pg"\]/);
   assert.match(dockerfile, /COPY --chown=node:node scripts\/recover-compatibility\.mjs \.\//);
+  assert.match(dockerfile, /COPY --chown=node:node scripts\/mcp-access-preflight\.mjs \.\//);
 });
 
 test("image context excludes secrets and local build output", async () => {

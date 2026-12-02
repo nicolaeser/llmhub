@@ -1,5 +1,6 @@
 import "server-only";
 import { Agent, setGlobalDispatcher } from "undici";
+import { guardedConnector } from "@/lib/http/outbound-guard";
 import { DEFAULT_OUTBOUND_PROTOCOL, outboundProtocol } from "@/lib/http/outbound-protocol";
 import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
@@ -16,7 +17,8 @@ type OutboundState = {
 const holder = globalThis as typeof globalThis & { __llmhubOutbound?: OutboundState };
 
 export function outboundAgentOptions(protocol: OutboundProtocol): Agent.Options {
-  return { allowH2: protocol === "http2" };
+  const allowH2 = protocol === "http2";
+  return { allowH2, connect: guardedConnector({ allowH2 }) };
 }
 
 export function activeOutboundProtocol(): OutboundProtocol | null {

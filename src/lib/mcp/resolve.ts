@@ -1,4 +1,5 @@
 import { MCP_ACCESS_LEVELS, MCP_ACTIONS, MCP_RULE_ACCESS } from "@/schemas/mcp";
+import { mcpOnlyKind } from "@/lib/keys/kind";
 import type { Principal } from "@/types/gateway";
 import type {
   McpAccessGrant,
@@ -33,7 +34,14 @@ export function chainOf(principal: Principal): McpChain {
     projectId: principal.key?.project_id ?? "",
     memberId: principal.memberId,
     keyId: principal.key?.token_id ?? "",
+    serverIds: principal.key?.mcp_server_ids ?? [],
+    keyNarrowsOnly: principal.key ? mcpOnlyKind(principal.key.kind) : false,
   };
+}
+
+function whitelisted(chain: Pick<McpChain, "serverIds" | "keyNarrowsOnly">, serverId: string): boolean {
+  if (chain.keyNarrowsOnly) return Boolean(chain.serverIds?.includes(serverId));
+  return !chain.serverIds?.length || chain.serverIds.includes(serverId);
 }
 
 export function chainIsEmpty(chain: McpChain): boolean {
@@ -68,11 +76,11 @@ const LEVEL_ACTIONS: Record<Exclude<McpAccessLevel, "all">, readonly McpToolActi
 
 const SCOPE_ORDER: readonly AssignmentScope[] = ["org", "team", "project", "member", "key"];
 
-export function isAccessLevel(value: unknown): value is McpAccessLevel {
+function isAccessLevel(value: unknown): value is McpAccessLevel {
   return typeof value === "string" && (MCP_ACCESS_LEVELS as readonly string[]).includes(value);
 }
 
-export function isRuleAccess(value: unknown): value is McpRuleAccess {
+function isRuleAccess(value: unknown): value is McpRuleAccess {
   return typeof value === "string" && (MCP_RULE_ACCESS as readonly string[]).includes(value);
 }
 
@@ -163,6 +171,32 @@ function resolveGrants<T extends McpAccessGrant>(server: GrantPolicy, rules: rea
   return { state: "granted", level, limitedBy, usesDefault, tools };
 }
 
+function narrowed<T extends McpAccessGrant>(resolved: Resolved<T>, narrowing: readonly T[]): Resolved<T> {
+  if (!narrowing.length || resolved.state !== "granted") return resolved;
+  const tools = resolved.tools.filter((tool) => narrowing.every((rule) => grantAllows(rule, tool)));
+  const blocking = narrowing.find((rule) => rule.access === "none" && rule.extraTools.length === 0);
+  if (blocking) return { ...resolved, state: "blocked", level: "none", limitedBy: blocking, tools: [] };
+  let { level, limitedBy } = resolved;
+  for (const rule of narrowing) {
+    if (rule.access !== "inherit" && levelRank(rule.access) < levelRank(level)) {
+      level = rule.access;
+      limitedBy = rule;
+    }
+  }
+  return { ...resolved, level, limitedBy, tools };
+}
+
+function resolveInChain<T extends McpAccessGrant>(
+  server: GrantPolicy,
+  rules: readonly T[],
+  chain: Pick<McpChain, "keyNarrowsOnly">,
+  isKeyRule: (rule: T) => boolean,
+): Resolved<T> {
+  if (!chain.keyNarrowsOnly) return resolveGrants(server, rules);
+  const owner = rules.filter((rule) => !isKeyRule(rule));
+  return narrowed(resolveGrants(server, owner), rules.filter(isKeyRule));
+}
+
 function sourceOf(limitedBy: McpAssignmentView | "default" | null): McpAccessSource | null {
   if (limitedBy === "default") return { kind: "default" };
   return limitedBy ? { kind: "rule", rule: limitedBy } : null;
@@ -187,13 +221,13 @@ export function effectiveServers(
 ): McpEffectiveServer[] {
   const out: McpEffectiveServer[] = [];
   for (const server of servers) {
-    if (!server.enabled) continue;
+    if (!server.enabled || !whitelisted(chain, server.id)) continue;
     const matching = rules
       .filter((rule) => rule.serverId === server.id && inChain(rule, chain))
       .sort((a, b) => scopeRank(ruleScope(a)) - scopeRank(ruleScope(b)));
-    const resolved = resolveGrants(server, matching);
+    const resolved = resolveInChain(server, matching, chain, (rule) => ruleScope(rule) === "key");
     if (resolved.state === "granted" && resolved.tools.length) {
-      out.push({ serverId: server.id, serverName: server.name, tools: resolved.tools });
+      out.push({ serverId: server.id, serverName: server.name, tools: resolved.tools, level: resolved.level });
     }
   }
   return out;
@@ -204,7 +238,7 @@ function chainMatch(view: McpAssignmentView, chain: McpChain): boolean {
   return Boolean(column && chain[column] && chain[column] === view.id);
 }
 
-export function rulesInChain(assignments: readonly McpAssignmentView[], chain: McpChain): McpAssignmentView[] {
+function rulesInChain(assignments: readonly McpAssignmentView[], chain: McpChain): McpAssignmentView[] {
   return assignments
     .filter((view) => chainMatch(view, chain))
     .sort((a, b) => scopeRank(a.scope) - scopeRank(b.scope));
@@ -212,7 +246,7 @@ export function rulesInChain(assignments: readonly McpAssignmentView[], chain: M
 
 export function explainAccess(server: GrantPolicy, assignments: readonly McpAssignmentView[], chain: McpChain): McpExplanation {
   const steps = rulesInChain(assignments, chain);
-  const resolved = resolveGrants(server, steps);
+  const resolved = resolveInChain(server, steps, chain, (rule) => rule.scope === "key");
   return {
     state: resolved.state,
     level: resolved.level,
@@ -223,8 +257,8 @@ export function explainAccess(server: GrantPolicy, assignments: readonly McpAssi
   };
 }
 
-export function ceilingOf(server: GrantPolicy, above: readonly McpAssignmentView[]): McpCeiling {
-  if (!above.some((rule) => rule.access !== "inherit")) {
+export function ceilingOf(server: GrantPolicy, above: readonly McpAssignmentView[], narrowOnly = false): McpCeiling {
+  if (!narrowOnly && !above.some((rule) => rule.access !== "inherit")) {
     const catalog = new Set(catalogOf(server).map((tool) => tool.name));
     const hidden = new Set(above.flatMap((rule) => rule.blockedTools));
     return { level: null, limitedBy: null, allows: (tool) => catalog.has(tool.name) && !hidden.has(tool.name) };
