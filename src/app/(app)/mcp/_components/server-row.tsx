@@ -1,8 +1,10 @@
 "use client";
 
 import { Chip } from "@heroui/react";
-import { useFormatter, useTranslations } from "next-intl";
-import { useClock } from "@/lib/hooks/use-clock";
+import { useTranslations } from "next-intl";
+import EndpointLine from "./endpoint-line";
+import { useOrigin } from "@/lib/hooks/use-origin";
+import { mcpEndpointPath } from "@/lib/mcp/endpoint-paths";
 import type { McpServerStatus, McpServerView } from "@/types/mcp";
 import { accessOf, companyConnected, enabledTools } from "./server-view";
 
@@ -25,25 +27,29 @@ export function ServerStatusChip({ server }: { server: McpServerView }) {
 
 export function ServerStatusLine({ server }: { server: McpServerView }) {
   const t = useTranslations("Mcp");
-  const format = useFormatter();
-  const now = useClock(60_000);
   if (server.status === "error" && server.lastError) {
     return <p className="text-xs break-words text-danger">{t("errors.code", { code: server.lastError })}</p>;
   }
   if (server.status === "signin") return <p className="text-xs text-warning">{t("list.signInHint")}</p>;
   if (server.status === "disabled") return <p className="text-xs text-muted">{t("list.disabledHint")}</p>;
+  return null;
+}
+
+export function hasStatusLine(server: McpServerView): boolean {
+  return (server.status === "error" && Boolean(server.lastError)) || server.status === "signin" || server.status === "disabled";
+}
+
+export function ServerEndpoint({ server }: { server: McpServerView }) {
+  const t = useTranslations("Mcp");
+  const origin = useOrigin();
   return (
-    <p className="text-xs text-muted">
-      {server.refreshedAt
-        ? t("refreshed", { when: format.relativeTime(new Date(server.refreshedAt), now) })
-        : t("neverRefreshed")}
-    </p>
+    <EndpointLine url={`${origin}${mcpEndpointPath({ kind: "server", serverId: server.id })}`} copyLabel={t("list.copyEndpoint", { name: server.name })} />
   );
 }
 
 export function ServerStatus({ server }: { server: McpServerView }) {
   return (
-    <div className="min-w-0 space-y-1">
+    <div className="min-w-0 max-w-48 space-y-1">
       <ServerStatusChip server={server} />
       <ServerStatusLine server={server} />
     </div>
@@ -88,7 +94,7 @@ export function ServerName({ server }: { server: McpServerView }) {
     <div className="min-w-0 space-y-1">
       <p className="text-sm font-medium break-words text-foreground">{server.name}</p>
       {server.description ? <p className="text-xs break-words text-muted">{server.description}</p> : null}
-      {server.url ? <p className="font-mono text-xs break-all text-muted">{server.url}</p> : null}
+      <ServerEndpoint server={server} />
       <div className="flex flex-wrap gap-1 empty:hidden">
         <ServerKindChips server={server} />
       </div>

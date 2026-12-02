@@ -1,12 +1,12 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Button, Card, Chip, Dropdown, SearchField, Spinner, Table, useOverlayState } from "@heroui/react";
-import { KeyRound, MoreHorizontal, Plus, RotateCw, ShieldCheck, Trash2, type LucideIcon } from "lucide-react";
+import { Button, Chip, Dropdown, SearchField, Spinner, Table, useOverlayState } from "@heroui/react";
+import { KeyRound, MoreHorizontal, Plus, RotateCw, SearchX, ShieldCheck, Trash2, type LucideIcon } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import ConfirmDialog from "@/components/console/confirm-dialog";
 import EmptyState from "@/components/console/empty-state";
-import PageStatus, { LoadError } from "@/components/console/page-status";
+import { LoadError, SectionLoading } from "@/components/console/page-status";
 import RowCard, { RowCards, TABLE_FROM_LG } from "@/components/console/row-cards";
 import { useErrorToast } from "@/components/console/use-error-toast";
 import KeyMcpDialog from "@/components/keys/key-mcp-dialog";
@@ -21,6 +21,9 @@ import {
   rotateMcpTokenAction,
   saveTokenMcpAccessAction,
 } from "../_action";
+import type { ConnectTarget } from "./connect-target";
+import type { ConnectToken } from "./connect-token";
+import SectionHeading from "./section-heading";
 import TokenCreateDialog from "./token-create-dialog";
 import TokenSecretDialog, { type ShownToken } from "./token-secret-dialog";
 
@@ -54,7 +57,7 @@ function matches(token: McpTokenView, needle: string): boolean {
   return [token.name, token.prefix, token.owner.label, ...names].some((value) => value.toLowerCase().includes(needle));
 }
 
-export default function TokensTab() {
+export default function TokensTab({ onConnect }: { onConnect?: (target: ConnectTarget, token: ConnectToken) => void }) {
   const t = useTranslations("Mcp.tokens");
   const tAccess = useTranslations("Mcp.access");
   const tSystem = useTranslations("Mcp.system");
@@ -75,7 +78,14 @@ export default function TokensTab() {
   const rotateState = useOverlayState();
   const revokeState = useOverlayState();
 
-  if (!data) return <PageStatus state={page} filters={1} />;
+  if (!data) {
+    return (
+      <section className="space-y-4" aria-labelledby="mcp-tokens">
+        <SectionHeading id="mcp-tokens" title={t("title")} hint={t("hint")} />
+        {page.error ? <LoadError state={page} /> : <SectionLoading shape="table" rows={3} />}
+      </section>
+    );
+  }
 
   const { tokens, targets, systemChoices, canManage, canManageOthers, canEditAccess } = data;
   const needle = query.trim().toLowerCase();
@@ -222,7 +232,8 @@ export default function TokensTab() {
   };
 
   return (
-    <div className="space-y-4">
+    <section className="space-y-4" aria-labelledby="mcp-tokens">
+      <SectionHeading id="mcp-tokens" title={t("title")} hint={t("hint")} action={tokens.length ? createButton : null} />
       <LoadError state={page} />
       {tokens.length === 0 ? (
         <EmptyState
@@ -233,26 +244,17 @@ export default function TokensTab() {
         />
       ) : (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            {tokens.length >= SEARCH_FROM ? (
-              <SearchField value={query} onChange={setQuery} aria-label={t("search")} className="w-full sm:max-w-xs">
-                <SearchField.Group>
-                  <SearchField.SearchIcon />
-                  <SearchField.Input placeholder={t("search")} />
-                  <SearchField.ClearButton aria-label={tCommon("close")} />
-                </SearchField.Group>
-              </SearchField>
-            ) : (
-              <p className="max-w-2xl text-sm text-muted">{t("hint")}</p>
-            )}
-            {createButton}
-          </div>
+          {tokens.length >= SEARCH_FROM ? (
+            <SearchField value={query} onChange={setQuery} aria-label={t("search")} className="w-full sm:max-w-xs">
+              <SearchField.Group>
+                <SearchField.SearchIcon />
+                <SearchField.Input placeholder={t("search")} />
+                <SearchField.ClearButton aria-label={tCommon("close")} />
+              </SearchField.Group>
+            </SearchField>
+          ) : null}
           {visible.length === 0 ? (
-            <Card>
-              <Card.Content>
-                <p className="text-sm text-muted">{t("noMatches")}</p>
-              </Card.Content>
-            </Card>
+            <EmptyState icon={SearchX} title={t("noMatches")} description={t("noMatchesHint")} />
           ) : (
             <>
               <RowCards label={t("title")}>
@@ -261,13 +263,16 @@ export default function TokensTab() {
                     key={token.id}
                     title={token.name}
                     description={<span className="font-mono text-xs">{token.prefix}…</span>}
-                    aside={menu(token)}
-                    chips={status(token)}
+                    aside={
+                      <>
+                        {status(token)}
+                        {menu(token)}
+                      </>
+                    }
                     details={[
+                      { label: t("columns.servers"), value: servers(token), wide: true },
                       { label: t("columns.owner"), value: owner(token) },
                       { label: t("columns.lastUsed"), value: lastUsed(token) },
-                      { label: t("columns.servers"), value: servers(token), wide: true },
-                      { label: t("columns.created"), value: format.dateTime(new Date(token.createdAt), "short") },
                       { label: t("columns.expires"), value: expires(token) },
                     ]}
                   />
@@ -278,8 +283,8 @@ export default function TokensTab() {
                   <Table.Content aria-label={t("title")} className="min-w-3xl">
                     <Table.Header>
                       <Table.Column isRowHeader>{t("columns.token")}</Table.Column>
-                      <Table.Column>{t("columns.owner")}</Table.Column>
                       <Table.Column>{t("columns.servers")}</Table.Column>
+                      <Table.Column>{t("columns.owner")}</Table.Column>
                       <Table.Column>{t("columns.lastUsed")}</Table.Column>
                       <Table.Column>{t("columns.expires")}</Table.Column>
                       <Table.Column>{tCommon("status")}</Table.Column>
@@ -294,16 +299,13 @@ export default function TokensTab() {
                             <div className="min-w-0">
                               <p className="text-sm font-medium break-words text-foreground">{token.name}</p>
                               <p className="font-mono text-xs text-muted">{token.prefix}…</p>
-                              <p className="text-xs text-muted">
-                                {t("createdOn", { date: format.dateTime(new Date(token.createdAt), "short") })}
-                              </p>
                             </div>
                           </Table.Cell>
                           <Table.Cell>
-                            <div className="min-w-0 text-sm">{owner(token)}</div>
+                            <div className="max-w-xs">{servers(token)}</div>
                           </Table.Cell>
                           <Table.Cell>
-                            <div className="max-w-xs">{servers(token)}</div>
+                            <div className="min-w-0 text-sm">{owner(token)}</div>
                           </Table.Cell>
                           <Table.Cell>
                             <span className="text-sm whitespace-nowrap">{lastUsed(token)}</span>
@@ -357,7 +359,15 @@ export default function TokensTab() {
           />
         </>
       ) : null}
-      <TokenSecretDialog state={secretState} shown={shown} />
+      <TokenSecretDialog
+        state={secretState}
+        shown={shown}
+        onConnect={
+          onConnect && shown
+            ? (target) => onConnect(target, { secret: shown.secret, name: shown.token.name, created: true })
+            : undefined
+        }
+      />
       {canEditAccess ? (
         <KeyMcpDialog
           key={`access-${dialogKey}`}
@@ -372,6 +382,6 @@ export default function TokensTab() {
           }}
         />
       ) : null}
-    </div>
+    </section>
   );
 }

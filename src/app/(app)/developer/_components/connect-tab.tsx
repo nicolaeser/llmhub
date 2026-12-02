@@ -1,10 +1,11 @@
 "use client";
 
 import { useState, useTransition, type ReactNode } from "react";
-import { Alert, buttonVariants, Card, Disclosure, DisclosureGroup, RadioGroup, Separator, Tabs } from "@heroui/react";
-import { AppWindow, Braces, KeyRound, Plug, SquareTerminal, type LucideIcon } from "lucide-react";
+import { Alert, buttonVariants, Card, Disclosure, Label, RadioGroup, Separator, Tabs } from "@heroui/react";
+import { AppWindow, ArrowRight, Blocks, Braces, KeyRound, Plug, SquareTerminal, type LucideIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import ChoiceCards from "@/components/console/choice-cards";
+import IconTile from "@/components/console/icon-tile";
 import PageStatus from "@/components/console/page-status";
 import SearchSelect from "@/components/console/search-select";
 import { Link } from "@/i18n/routing";
@@ -32,15 +33,9 @@ import {
   type ConnectTool,
   type GuideCode,
   type GuideStep,
-} from "./connect-guides";
-import { CodeBlock, KeyField, Section, ShellTabs, StepItem, ToolCard, useDetectedShell, ValueRow } from "./connect-parts";
-import KnowledgeConnect from "./knowledge-connect";
-import McpConnect from "./mcp-connect";
+} from "@/components/connect/connect-guides";
+import { CodeBlock, KeyField, ShellTabs, StepItem, ToolCard, useDetectedShell, ValueRow } from "@/components/connect/connect-parts";
 import { useStoredKey } from "./stored-key";
-
-const CONNECT_MODES = ["models", "mcp", "knowledge"] as const;
-
-type ConnectMode = (typeof CONNECT_MODES)[number];
 
 const GROUP_ICONS: Record<ConnectGroup, LucideIcon> = {
   coding: SquareTerminal,
@@ -76,8 +71,6 @@ export default function ConnectTab({ canSeeMcp }: { canSeeMcp: boolean }) {
   const tCommon = useTranslations("Common");
   const origin = useOrigin();
   const page = useActionData(loadConnectGuideAction);
-  const requestedMode = useSearchParam("mode");
-  const mode: ConnectMode = CONNECT_MODES.find((id) => id === requestedMode) ?? "models";
   const tool = connectTool(useSearchParam("tool"));
   const detectedShell = useDetectedShell();
   const [shellChoice, setShellChoice] = useState<ConnectShell | null>(null);
@@ -91,34 +84,6 @@ export default function ConnectTab({ canSeeMcp }: { canSeeMcp: boolean }) {
   if (!page.data) return <PageStatus state={page} layout="panels" />;
 
   const data = page.data;
-  const modePicker = (
-    <ChoiceCards
-      label={t("mode.label")}
-      value={mode}
-      columns={3}
-      options={CONNECT_MODES.map((id) => ({ id, label: t("mode.option", { mode: id }), hint: t("mode.hint", { mode: id }) }))}
-      onChange={(next) => setSearchParams({ mode: next === "models" ? null : next, tool: null })}
-    />
-  );
-
-  if (mode === "knowledge") {
-    return (
-      <div className="space-y-6">
-        {modePicker}
-        <KnowledgeConnect data={data} canSeeMcp={canSeeMcp} />
-      </div>
-    );
-  }
-
-  if (mode === "mcp") {
-    return (
-      <div className="space-y-6">
-        {modePicker}
-        <McpConnect data={data} canSeeMcp={canSeeMcp} />
-      </div>
-    );
-  }
-
   const hasSubscriptions = data.models.subscription.length > 0;
   const route: ConnectRoute = !hasSubscriptions
     ? "api"
@@ -174,15 +139,17 @@ export default function ConnectTab({ canSeeMcp }: { canSeeMcp: boolean }) {
     });
   }
 
-  function codeBlock(code: GuideCode) {
-    return (
-      <>
-        <CodeBlock code={code} copyLabel={tCommon("copy")} downloadLabel={t("setup.download")} />
-        {code.text.includes(KEY_PLACEHOLDER) ? (
-          <p className="text-xs text-muted">{t("setup.replaceKey", { placeholder: KEY_PLACEHOLDER })}</p>
-        ) : null}
-      </>
+  const showsPlaceholder =
+    !key &&
+    guide.steps.some(
+      (step) =>
+        step.code?.text.includes(KEY_PLACEHOLDER) ||
+        step.alt?.code.text.includes(KEY_PLACEHOLDER) ||
+        step.fields?.some((field) => field.value === KEY_PLACEHOLDER),
     );
+
+  function codeBlock(code: GuideCode) {
+    return <CodeBlock code={code} copyLabel={tCommon("copy")} downloadLabel={t("setup.download")} />;
   }
 
   const createKeyLink = data.canCreateKey ? (
@@ -192,71 +159,37 @@ export default function ConnectTab({ canSeeMcp }: { canSeeMcp: boolean }) {
     </Link>
   ) : null;
 
-  const switches = (
-    <>
-      {tool.protocol === "choice" ? (
-        <Tabs selectedKey={sdk} onSelectionChange={(next) => setSdk(next === "anthropic" ? "anthropic" : "openai")} className="w-fit">
-          <Tabs.List className="w-fit min-w-0" aria-label={t("setup.sdk")}>
-            {(["openai", "anthropic"] as const).map((id) => (
-              <Tabs.Tab key={id} id={id} className="w-auto">
-                {t("setup.sdkName", { sdk: id })}
-              </Tabs.Tab>
-            ))}
-          </Tabs.List>
-        </Tabs>
-      ) : null}
-      {tool.shell ? <ShellTabs shell={shell} onChange={setShellChoice} /> : null}
-    </>
-  );
+  const hasSwitches = tool.protocol === "choice" || tool.shell;
 
-  return (
-    <div className="space-y-6">
-      {modePicker}
-      <p className="max-w-3xl text-sm text-muted">{t("intro")}</p>
-
-      {local ? (
-        <Alert status="warning">
-          <Alert.Indicator />
-          <Alert.Content>
-            <Alert.Title>{t("local.title")}</Alert.Title>
-            <Alert.Description>{t("local.body", { host: local })}</Alert.Description>
-          </Alert.Content>
-        </Alert>
-      ) : null}
-
-      <Section number={1} title={t("pick.title")} description={t("pick.description")}>
+  const settings = (
+    <Card render={(props) => <section {...props} />} aria-label={t("settings")} className="min-w-0 gap-5">
+      <Card.Content className="gap-5">
         <RadioGroup
           value={tool.id}
           onChange={(next) => setSearchParams({ tool: connectTool(next).id })}
-          aria-label={t("pick.title")}
-          className="gap-5"
+          className="gap-3"
         >
+          <Label>{t("pick.title")}</Label>
           {CONNECT_GROUPS.map((group) => {
             const Icon = GROUP_ICONS[group];
             return (
-              <div key={group} className="space-y-2">
-                <p className="flex items-center gap-2 text-xs font-medium text-muted">
+              <div key={group} className="space-y-1.5">
+                <p className="flex items-center gap-1.5 text-xs text-muted">
                   <Icon size={14} aria-hidden />
                   {t("group", { group })}
                 </p>
-                <div className="grid grid-cols-2 gap-2 xl:grid-cols-3">
+                <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-2">
                   {CONNECT_TOOLS.filter((item) => item.group === group).map((item) => (
-                    <ToolCard
-                      key={item.id}
-                      id={item.id}
-                      label={t(`tools.${item.id}.name`)}
-                      hint={t(`tools.${item.id}.hint`)}
-                      selected={item.id === tool.id}
-                    />
+                    <ToolCard key={item.id} id={item.id} label={t(`tools.${item.id}.name`)} selected={item.id === tool.id} />
                   ))}
                 </div>
               </div>
             );
           })}
         </RadioGroup>
-      </Section>
 
-      <Section number={2} title={t("access.title")} description={t("access.description")}>
+        <Separator />
+
         {hasSubscriptions ? (
           <ChoiceCards
             label={t("access.route")}
@@ -276,25 +209,19 @@ export default function ConnectTab({ canSeeMcp }: { canSeeMcp: boolean }) {
           value={protocol === "anthropic" ? urls.anthropic : urls.openai}
           hint={t("access.urlHint", { protocol })}
           copyLabel={tCommon("copy")}
+          iconOnly
         />
 
         <Separator />
 
-        {data.keyCount === 0 && !key ? (
-          <Alert status="warning">
-            <Alert.Indicator />
-            <Alert.Content>
-              <Alert.Title>{t("access.noKey")}</Alert.Title>
-              <Alert.Description>{t("access.noKeyHint", { create: data.canCreateKey ? "yes" : "no" })}</Alert.Description>
-            </Alert.Content>
-            {createKeyLink}
-          </Alert>
-        ) : null}
-
         <div className="space-y-3">
-          <KeyField value={apiKey} onChange={setApiKey} checking={checking} onCheck={runCheck} />
-          <p className="text-xs text-muted">{t("access.keyHint")}</p>
-          {data.keyCount > 0 || key ? createKeyLink : null}
+          <KeyField
+            value={apiKey}
+            onChange={setApiKey}
+            checking={checking}
+            onCheck={runCheck}
+            description={t("access.keyHint")}
+          />
           {currentCheck ? (
             <Alert status={currentCheck.ok ? "success" : "danger"}>
               <Alert.Indicator />
@@ -307,109 +234,194 @@ export default function ConnectTab({ canSeeMcp }: { canSeeMcp: boolean }) {
                 </Alert.Description>
               </Alert.Content>
             </Alert>
-          ) : null}
+          ) : data.keyCount === 0 && !key ? (
+            <Alert status="warning">
+              <Alert.Indicator />
+              <Alert.Content>
+                <Alert.Title>{t("access.noKey")}</Alert.Title>
+                <Alert.Description>{t("access.noKeyHint", { create: data.canCreateKey ? "yes" : "no" })}</Alert.Description>
+              </Alert.Content>
+              {createKeyLink}
+            </Alert>
+          ) : (
+            createKeyLink
+          )}
         </div>
 
         {tool.needsModel ? (
-          <>
-            <Separator />
-            {models.length ? (
-              <SearchSelect
-                label={t("access.model")}
-                description={t("access.modelHint")}
-                items={models.map((id) => ({ id, label: id }))}
-                value={model}
-                onChange={setModelChoice}
-                className="max-w-md"
-              />
-            ) : (
+          models.length ? (
+            <SearchSelect
+              label={t("access.model")}
+              description={t("access.modelHint")}
+              items={models.map((id) => ({ id, label: id }))}
+              value={model}
+              onChange={setModelChoice}
+            />
+          ) : (
+            <div className="space-y-1">
+              <p className="text-sm font-medium">{t("access.model")}</p>
               <p className="text-sm text-muted">{t("access.noModels")}</p>
-            )}
-          </>
+            </div>
+          )
         ) : null}
-      </Section>
+      </Card.Content>
+    </Card>
+  );
 
-      <Section
-        number={3}
-        title={t("setup.title", { tool: toolName })}
-        description={t(`tools.${tool.id}.about`)}
-        actions={tool.protocol === "choice" || tool.shell ? switches : undefined}
-      >
-        <ol className="space-y-6" aria-label={t("setup.title", { tool: toolName })}>
+  const setup = (
+    <Card
+      render={(props) => <section {...props} />}
+      aria-label={t("setup.title", { tool: toolName })}
+      className="min-w-0 gap-5 lg:sticky lg:top-6 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:self-start"
+    >
+      <Card.Header className="flex-row flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-1 basis-56">
+          <Card.Title>{t("setup.title", { tool: toolName })}</Card.Title>
+          <Card.Description>{t(`tools.${tool.id}.about`)}</Card.Description>
+        </div>
+        {hasSwitches ? (
+          <div className="flex max-w-full flex-wrap items-center gap-2">
+            {tool.protocol === "choice" ? (
+              <Tabs
+                selectedKey={sdk}
+                onSelectionChange={(next) => setSdk(next === "anthropic" ? "anthropic" : "openai")}
+                className="w-fit max-w-full"
+              >
+                <Tabs.ListContainer>
+                  <Tabs.List className="w-fit min-w-0" aria-label={t("setup.sdk")}>
+                    {(["openai", "anthropic"] as const).map((id) => (
+                      <Tabs.Tab key={id} id={id} className="w-auto whitespace-nowrap">
+                        {t("setup.sdkName", { sdk: id })}
+                        <Tabs.Indicator />
+                      </Tabs.Tab>
+                    ))}
+                  </Tabs.List>
+                </Tabs.ListContainer>
+              </Tabs>
+            ) : null}
+            {tool.shell ? <ShellTabs shell={shell} onChange={setShellChoice} /> : null}
+          </div>
+        ) : null}
+      </Card.Header>
+      <Card.Content className="gap-5">
+        {showsPlaceholder ? (
+          <p className="flex items-start gap-2 text-xs text-muted">
+            <KeyRound size={14} aria-hidden className="mt-px shrink-0" />
+            <span>{t("setup.replaceKey", { placeholder: KEY_PLACEHOLDER })}</span>
+          </p>
+        ) : null}
+        <ol className="space-y-5" aria-label={t("setup.title", { tool: toolName })}>
           {guide.steps.map((step, index) => (
             <StepItem key={step.id} index={index}>
-                <p className="text-sm text-foreground">{stepText(step)}</p>
-                {step.code ? codeBlock(step.code) : null}
-                {step.fields ? (
-                  <Card variant="secondary" className="gap-4">
-                    {step.fields.map((field) => (
-                      <ValueRow
-                        key={field.id}
-                        label={t(`tools.${tool.id}.fields.${field.id}`)}
-                        value={field.value}
-                        copyLabel={tCommon("copy")}
-                      />
-                    ))}
-                  </Card>
-                ) : null}
-                {step.fields?.some((field) => field.value === KEY_PLACEHOLDER) ? (
-                  <p className="text-xs text-muted">{t("setup.replaceKey", { placeholder: KEY_PLACEHOLDER })}</p>
-                ) : null}
-                {step.alt ? (
-                  <>
-                    <p className="text-sm text-muted">{t.rich(`tools.${tool.id}.alt.${step.alt.id}`, rich)}</p>
-                    {codeBlock(step.alt.code)}
-                  </>
-                ) : null}
+              <p className="text-sm text-foreground">{stepText(step)}</p>
+              {step.code ? codeBlock(step.code) : null}
+              {step.fields ? (
+                <Card variant="secondary" className="gap-3">
+                  {step.fields.map((field) => (
+                    <ValueRow
+                      key={field.id}
+                      label={t(`tools.${tool.id}.fields.${field.id}`)}
+                      value={field.value}
+                      copyLabel={tCommon("copy")}
+                      iconOnly
+                    />
+                  ))}
+                </Card>
+              ) : null}
+              {step.alt ? (
+                <>
+                  <p className="text-sm text-muted">{t.rich(`tools.${tool.id}.alt.${step.alt.id}`, rich)}</p>
+                  {codeBlock(step.alt.code)}
+                </>
+              ) : null}
             </StepItem>
           ))}
         </ol>
 
         {guide.notes.length ? (
-          <div className="space-y-2">
+          <>
             <Separator />
-            <p className="pt-2 text-sm font-medium">{t("setup.notes")}</p>
-            <ul className="list-disc space-y-1 pl-5 text-sm text-muted">
-              {guide.notes.map((note) => (
-                <li key={note}>
-                  {note === "persist"
-                    ? t("persist", { shell })
-                    : t.rich(`tools.${tool.id}.notes.${note}`, { ...rich, sdk, route })}
-                </li>
-              ))}
-            </ul>
-          </div>
+            <div className="space-y-2">
+              <p className="text-sm font-medium">{t("setup.notes")}</p>
+              <ul className="list-disc space-y-1 pl-5 text-sm text-muted">
+                {guide.notes.map((note) => (
+                  <li key={note}>
+                    {note === "persist" ? t("persist", { shell }) : t.rich(`tools.${tool.id}.notes.${note}`, { ...rich, sdk, route })}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </>
         ) : null}
-      </Section>
+      </Card.Content>
+    </Card>
+  );
 
-      <Card render={(props) => <section {...props} />} aria-label={t("help.title")}>
-        <Card.Header>
-          <Card.Title>{t("help.title")}</Card.Title>
-          <Card.Description>{t("help.description")}</Card.Description>
-        </Card.Header>
-        <Card.Content>
-          <DisclosureGroup allowsMultipleExpanded>
-            {HELP_TOPICS.filter((topic) => topic !== "subscription" || hasSubscriptions).map((topic, index) => (
-              <div key={topic}>
-                {index ? <Separator /> : null}
-                <Disclosure id={topic}>
-                  <Disclosure.Heading className="min-w-0">
-                    <Disclosure.Trigger className="flex w-full min-w-0 items-center gap-3 py-3 text-left text-sm font-medium">
-                      <Disclosure.Indicator />
-                      <span className="min-w-0 flex-1 break-words">{t(`help.topics.${topic}.title`)}</span>
-                    </Disclosure.Trigger>
-                  </Disclosure.Heading>
-                  <Disclosure.Content>
-                    <Disclosure.Body className="pb-4 pl-7 text-sm text-muted">
-                      {t.rich(`help.topics.${topic}.body`, { ...rich, withLogs })}
-                    </Disclosure.Body>
-                  </Disclosure.Content>
-                </Disclosure>
-              </div>
-            ))}
-          </DisclosureGroup>
-        </Card.Content>
-      </Card>
+  const help = (
+    <Card render={(props) => <section {...props} />} aria-label={t("help.title")} className="py-1">
+      <Disclosure>
+        <Disclosure.Heading className="min-w-0">
+          <Disclosure.Trigger className="flex w-full min-w-0 items-center gap-3 py-2 text-left">
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-medium">{t("help.title")}</span>
+              <span className="block text-xs text-muted">{t("help.description")}</span>
+            </span>
+            <Disclosure.Indicator />
+          </Disclosure.Trigger>
+        </Disclosure.Heading>
+        <Disclosure.Content>
+          <Disclosure.Body>
+            <dl className="space-y-4 pt-2 pb-3">
+              {HELP_TOPICS.filter((topic) => topic !== "subscription" || hasSubscriptions).map((topic) => (
+                <div key={topic} className="space-y-1">
+                  <dt className="text-sm font-medium break-words">{t(`help.topics.${topic}.title`)}</dt>
+                  <dd className="text-sm text-muted">{t.rich(`help.topics.${topic}.body`, { ...rich, withLogs })}</dd>
+                </div>
+              ))}
+            </dl>
+          </Disclosure.Body>
+        </Disclosure.Content>
+      </Disclosure>
+    </Card>
+  );
+
+  const mcpHint = canSeeMcp ? (
+    <Card variant="secondary" className="flex-row items-center gap-3">
+      <IconTile icon={Blocks} size="sm" />
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-medium">{t("mcpHint.title")}</p>
+        <p className="text-xs text-muted">{t("mcpHint.body")}</p>
+      </div>
+      <Link
+        href="/mcp"
+        aria-label={t("mcpHint.action")}
+        className={buttonVariants({ isIconOnly: true, size: "sm", variant: "secondary" })}
+      >
+        <ArrowRight size={16} aria-hidden />
+      </Link>
+    </Card>
+  ) : null;
+
+  return (
+    <div className="space-y-5">
+      {local ? (
+        <Alert status="warning">
+          <Alert.Indicator />
+          <Alert.Content>
+            <Alert.Title>{t("local.title", { host: local })}</Alert.Title>
+            <Alert.Description>{t("local.body")}</Alert.Description>
+          </Alert.Content>
+        </Alert>
+      ) : null}
+
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:grid-rows-[auto_1fr]">
+        {settings}
+        {setup}
+        <div className="min-w-0 space-y-5 lg:col-start-1 lg:row-start-2">
+          {help}
+          {mcpHint}
+        </div>
+      </div>
     </div>
   );
 }

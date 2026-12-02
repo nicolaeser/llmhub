@@ -27,7 +27,7 @@
     "systemHint": "Pick what the app may do in LLM Hub on your behalf. Each permission is capped by your own role.",
     "lifetime": "Connection lasts",
     "lifetimeOption": "{days, plural, =1 {1 day} =365 {1 year} other {# days}}",
-    "lifetimeHint": "After that the app has to ask again. You can disconnect it earlier under MCP servers, Connected apps.",
+    "lifetimeHint": "After that the app has to ask again. You can disconnect it earlier under MCP servers, Access.",
     "allow": "Allow access",
     "deny": "Deny",
     "returning": "Returning you to the app",
@@ -38,16 +38,16 @@
   "error": {
     "heading": "<lead>Sign-in</lead> <accent>stopped</accent>",
     "subtitle": "The app's sign-in request cannot continue.",
-    "reason": "{reason, select, client_unknown {The app is not registered with this hub. Start the connection again from the app.} client_metadata {LLM Hub could not read the app's metadata document. Try again later or contact the app's vendor.} redirect_uri {The app asked to return to an address it never registered. For your safety the request stopped here.} request_invalid {The sign-in request from the app is incomplete or malformed.} request_expired {This sign-in request expired or was already answered. Start the connection again from the app.} resource_missing {The app did not say which MCP server it wants to use. Update the app, or add the server with its own address from Developer, Connect a tool.} rate_limited {Too many sign-in requests. Wait a minute and start again.} other {The sign-in request could not be processed.}}",
+    "reason": "{reason, select, client_unknown {The app is not registered with this hub. Start the connection again from the app.} client_metadata {LLM Hub could not read the app's metadata document. Try again later or contact the app's vendor.} redirect_uri {The app asked to return to an address it never registered. For your safety the request stopped here.} request_invalid {The sign-in request from the app is incomplete or malformed.} request_expired {This sign-in request expired or was already answered. Start the connection again from the app.} resource_missing {The app did not say which MCP server it wants to use. Update the app, or connect it from the server's Connect button under MCP servers.} rate_limited {Too many sign-in requests. Wait a minute and start again.} other {The sign-in request could not be processed.}}",
     "home": "Go to the console"
   },
   "apps": {
     "title": "Connected apps",
-    "hint": "Apps that signed in with OAuth to use MCP servers. Disconnecting one stops it right away.",
+    "hint": "Clients that signed in through the browser. Disconnecting one stops it at once.",
     "emptyTitle": "No connected apps",
-    "empty": "When you add this hub to Claude, VS Code, Cursor, or another MCP client and sign in, the app appears here.",
+    "empty": "When you sign in from Claude, VS Code, Cursor, or another MCP client, it appears here.",
     "search": "Search apps",
-    "noMatches": "No app matches your search.",
+    "noMatches": "No app matches",
     "unnamed": "Unnamed app",
     "verified": "Verified domain",
     "unverified": "Unverified",
@@ -68,6 +68,7 @@
     "disconnectLabel": "Disconnect {client}",
     "confirmTitle": "Disconnect {client}?",
     "confirmBody": "The app loses access immediately. To use it again, someone has to approve it again.",
-    "disconnected": "{client} was disconnected."
+    "disconnected": "{client} was disconnected.",
+    "noMatchesHint": "Try another search."
   }
 }

@@ -1,5 +1,5 @@
 import { API_PREFIX } from "@/lib/gateway/api-paths";
-import { envLines, gatewayUrls, type ConnectShell, type GuideCode } from "./connect-guides";
+import { envLines, gatewayUrls, type ConnectShell, type GuideCode } from "@/components/connect/connect-guides";
 import { bearer, knowledgeEntries, MCP_KEY_VARIABLE, type KnowledgeStoreRef, type McpEntry, type McpField } from "./mcp-guides";
 
 export const STORE_PLACEHOLDER = "vs_…";

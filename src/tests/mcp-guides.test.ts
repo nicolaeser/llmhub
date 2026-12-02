@@ -8,13 +8,17 @@ import {
   MCP_TOOLS,
   mcpAuthMode,
   mcpDiscoveryUrl,
+  MCP_TOKEN_VARIABLE,
   mcpGuide,
+  mcpSetup,
   mcpTool,
   placeholderEntry,
+  setupUsesShell,
+  TOKEN_PLACEHOLDER,
   SERVER_PLACEHOLDER,
   serverEntry,
   type McpGuideValues,
-} from "@/app/(app)/developer/_components/mcp-guides";
+} from "@/app/(app)/mcp/_components/mcp-guides";
 
 const values: McpGuideValues = { origin: "https://hub.example", key: "sk-example", shell: "posix" };
 const endpoint = "https://hub.example/api/v1/mcp";
@@ -190,4 +194,44 @@ test("every MCP tool guide ends with the shared check step in both auth modes", 
       assert.equal(mcpGuide(tool.id, input).steps.at(-1)?.id, "check", tool.id);
     }
   }
+});
+
+const one = serverEntry(values.origin, { name: "github", path: "/api/v1/mcp/srv_gh" });
+const setupOf = (tool: (typeof MCP_TOOLS)[number]["id"], auth: "key" | "oauth", token = "sk-mcp-secret") =>
+  mcpSetup(tool, { origin: values.origin, entry: one, auth, token, shell: "posix" });
+
+test("the connect drawer shows at most three steps for every tool and sign-in", () => {
+  for (const tool of MCP_TOOLS) {
+    for (const auth of ["key", "oauth"] as const) {
+      const steps = setupOf(tool.id, auth);
+      assert.ok(steps.length >= 2 && steps.length <= 3, `${tool.id} ${auth}`);
+      const text = JSON.stringify(steps);
+      assert.ok(text.includes(one.url), `${tool.id} ${auth} names the address`);
+      if (auth === "oauth") assert.ok(!text.includes("sk-mcp-secret") && !text.includes("Authorization"), `${tool.id} oauth has no secret`);
+    }
+  }
+});
+
+test("token setups carry the token, or the placeholder until one exists", () => {
+  assert.equal(
+    setupOf("claudeCode", "key")[0]?.code?.text,
+    `claude mcp add --transport http --scope user github ${one.url} --header "Authorization: Bearer sk-mcp-secret"`,
+  );
+  assert.equal(setupOf("claudeCode", "oauth")[0]?.code?.text, `claude mcp add --transport http --scope user github ${one.url}`);
+  assert.ok(setupOf("cursor", "key", " ")[0]?.code?.text.includes(`Bearer ${TOKEN_PLACEHOLDER}`));
+  const codex = setupOf("codex", "key");
+  assert.equal(codex[0]?.code?.text, `[mcp_servers.github]\nurl = "${one.url}"\nbearer_token_env_var = "${MCP_TOKEN_VARIABLE}"`);
+  assert.equal(codex[1]?.code?.text, `export ${MCP_TOKEN_VARIABLE}="sk-mcp-secret"`);
+  assert.equal(setupOf("codex", "oauth")[1]?.code?.text, "codex mcp login github");
+  assert.deepEqual(setupOf("claudeDesktop", "oauth")[1]?.fields, [
+    { id: "name", value: "github" },
+    { id: "url", value: one.url },
+  ]);
+  assert.deepEqual(
+    setupOf("other", "key")[0]?.fields?.map((field) => field.value),
+    [one.url, "Authorization", "Bearer sk-mcp-secret"],
+  );
+  assert.equal(setupUsesShell("codex", "key"), true);
+  assert.equal(setupUsesShell("codex", "oauth"), false);
+  assert.equal(setupUsesShell("cursor", "key"), false);
 });

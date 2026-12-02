@@ -8,7 +8,7 @@ import {
   STORE_PLACEHOLDER,
   type KnowledgeClient,
   type KnowledgeGuideValues,
-} from "@/app/(app)/developer/_components/knowledge-guides";
+} from "@/app/(app)/mcp/_components/knowledge-guides";
 import {
   mergeSources,
   parseSessions,

@@ -1,15 +1,14 @@
 "use client";
 
-import { useState } from "react";
-import { Alert, Button, buttonVariants, CloseButton, useOverlayState } from "@heroui/react";
-import { Blocks, Code2, ImagePlus, LibraryBig, Plug, Sparkles } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Alert, Button, CloseButton, useOverlayState } from "@heroui/react";
+import { Blocks, ImagePlus, LibraryBig, Plug, Sparkles } from "lucide-react";
 import { useTranslations } from "next-intl";
 import EmptyState from "@/components/console/empty-state";
 import PageHeader from "@/components/console/page-header";
 import PageStatus, { LoadError } from "@/components/console/page-status";
 import PageTabs from "@/components/console/page-tabs";
 import InstallDialog from "@/components/mcp/install-dialog";
-import { Link } from "@/i18n/routing";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { useActionData } from "@/lib/hooks/use-action-data";
 import { setSearchParams, useSearchParam } from "@/lib/hooks/use-search-param";
@@ -17,6 +16,7 @@ import type { Permission } from "@/types/auth";
 import type { McpServerView } from "@/types/mcp";
 import { loadMcpServersAction, loadMcpTabsAction, saveMcpInstallationAction, setMcpTemplateAction } from "./_action";
 import AccessDialog from "./_components/access-dialog";
+import AccessTab from "./_components/access-tab";
 import AddServerMenu, { type AddChoice } from "./_components/add-server-menu";
 import BuilderDialog from "./_components/builder-dialog";
 import KnowledgeDialog from "./_components/knowledge-dialog";
@@ -24,28 +24,44 @@ import MediaDialog from "./_components/media-dialog";
 import PermissionsDialog from "./_components/permissions-dialog";
 import ServerDialog from "./_components/server-dialog";
 import ServerList from "./_components/server-list";
-import AppsTab from "./_components/apps-tab";
-import TokensTab from "./_components/tokens-tab";
+import BuiltInEndpoints from "./_components/built-in-endpoints";
+import ConnectDrawer from "./_components/connect-drawer";
+import { connectParams, type ConnectTarget } from "./_components/connect-target";
+import type { ConnectToken } from "./_components/connect-token";
 
 const SERVER_VIEWERS: readonly Permission[] = [PERMISSIONS.SETTINGS_READ, PERMISSIONS.MCP_READ];
 const TOKEN_USERS: readonly Permission[] = [PERMISSIONS.KEYS_READ, PERMISSIONS.KEYS_MANAGE, PERMISSIONS.MCP_CONNECT];
+const TOKEN_ISSUERS: readonly Permission[] = [PERMISSIONS.KEYS_MANAGE, PERMISSIONS.MCP_CONNECT];
+const LEGACY_ACCESS_TABS = new Set(["tokens", "apps"]);
 
-function tokensTab(granted: readonly Permission[], label: string) {
-  return granted.some((permission) => TOKEN_USERS.includes(permission)) ? [{ id: "tokens", label, panel: <TokensTab /> }] : [];
+function grants(granted: readonly Permission[], wanted: readonly Permission[]): boolean {
+  return granted.some((permission) => wanted.includes(permission));
+}
+
+function accessTab(granted: readonly Permission[], label: string, onConnect?: (target: ConnectTarget, token: ConnectToken) => void) {
+  return { id: "access", label, panel: <AccessTab tokens={grants(granted, TOKEN_USERS)} onConnect={onConnect} /> };
 }
 
 export default function McpPage() {
   const t = useTranslations("Mcp");
   const granted = useActionData(loadMcpTabsAction);
+  const tab = useSearchParam("tab");
+  const [handoff, setHandoff] = useState<ConnectToken | null>(null);
+  useEffect(() => {
+    if (tab && LEGACY_ACCESS_TABS.has(tab)) setSearchParams({ tab: "access" });
+  }, [tab]);
   if (!granted.data) return <PageStatus icon={Blocks} title={t("title")} subtitle={t("subtitle")} state={granted} filters={1} tabs />;
-  if (granted.data.some((permission) => SERVER_VIEWERS.includes(permission))) return <McpServersPage granted={granted.data} />;
+  if (grants(granted.data, SERVER_VIEWERS)) return <McpServersPage granted={granted.data} />;
+  const canIssue = grants(granted.data, TOKEN_ISSUERS);
+  function connectWith(target: ConnectTarget, token: ConnectToken) {
+    setHandoff(token);
+    setSearchParams({ ...connectParams(target), auth: "token" });
+  }
   return (
     <div className="space-y-5">
       <PageHeader icon={Blocks} title={t("title")} subtitle={t("subtitle")} />
-      <PageTabs
-        label={t("title")}
-        tabs={[...tokensTab(granted.data, t("tab", { tab: "tokens" })), { id: "apps", label: t("tab", { tab: "apps" }), panel: <AppsTab /> }]}
-      />
+      <PageTabs label={t("title")} tabs={[accessTab(granted.data, t("tab", { tab: "access" }), connectWith)]} />
+      <ConnectDrawer servers={[]} stores={[]} canIssue={canIssue} handoff={handoff} onClosed={() => setHandoff(null)} />
     </div>
   );
 }
@@ -58,6 +74,8 @@ function McpServersPage({ granted }: { granted: readonly Permission[] }) {
   const oauthServer = useSearchParam("server") ?? "";
   const tab = useSearchParam("tab");
   const page = useActionData(loadMcpServersAction);
+  const canIssue = grants(granted, TOKEN_ISSUERS);
+  const [handoff, setHandoff] = useState<ConnectToken | null>(null);
   const { data, setData } = page;
   const [editing, setEditing] = useState<McpServerView | null>(null);
   const [access, setAccess] = useState<McpServerView | null>(null);
@@ -88,6 +106,11 @@ function McpServersPage({ granted }: { granted: readonly Permission[] }) {
     setAccess((current) => (current?.id === server.id ? server : current));
     setPermissions((current) => (current?.id === server.id ? server : current));
     setInstall((current) => (current?.id === server.id ? server : current));
+  }
+
+  function connectWith(target: ConnectTarget, token: ConnectToken) {
+    setHandoff(token);
+    setSearchParams({ ...connectParams(target), auth: "token" });
   }
 
   function openWith(state: ReturnType<typeof useOverlayState>, select: () => void) {
@@ -126,15 +149,7 @@ function McpServersPage({ granted }: { granted: readonly Permission[] }) {
         title={t("title")}
         subtitle={t("subtitle")}
         actions={
-          servers.length ? (
-            <>
-              <Link href="/developer?tab=connect&mode=mcp" className={buttonVariants({ variant: "secondary" })}>
-                <Code2 size={16} aria-hidden />
-                {t("useInTools")}
-              </Link>
-              {canManage && onServers ? <AddServerMenu onChoose={add} /> : null}
-            </>
-          ) : undefined
+          servers.length && canManage && onServers ? <AddServerMenu onChoose={add} /> : undefined
         }
       />
       <PageTabs
@@ -144,7 +159,8 @@ function McpServersPage({ granted }: { granted: readonly Permission[] }) {
             id: "servers",
             label: t("tab", { tab: "servers" }),
             panel: (
-              <div className="space-y-5">
+              <div className="space-y-10">
+                <div className="space-y-5">
                 <LoadError state={page} />
                 {oauthResult === "connected" || oauthResult === "failed" ? (
                   <Alert status={oauthResult === "connected" ? "success" : "danger"}>
@@ -197,12 +213,20 @@ function McpServersPage({ granted }: { granted: readonly Permission[] }) {
                 ) : (
                   <ServerList servers={servers} flags={{ canManage, canInstall, canAssign, companyId }} handlers={handlers} />
                 )}
+                </div>
+                <BuiltInEndpoints />
               </div>
             ),
           },
-          ...tokensTab(granted, t("tab", { tab: "tokens" })),
-          { id: "apps", label: t("tab", { tab: "apps" }), panel: <AppsTab /> },
+          accessTab(granted, t("tab", { tab: "access" }), connectWith),
         ]}
+      />
+      <ConnectDrawer
+        servers={servers.map((server) => ({ id: server.id, name: server.name, description: server.description }))}
+        stores={data.knowledgeStores.map((store) => ({ id: store.id, name: store.name }))}
+        canIssue={canIssue}
+        handoff={handoff}
+        onClosed={() => setHandoff(null)}
       />
       {canManage ? (
         <>

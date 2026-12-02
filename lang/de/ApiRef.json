@@ -1,16 +1,5 @@
 {
-  "title": "API-Referenz",
-  "subtitle": "Richte das OpenAI- oder Anthropic-SDK auf dieses Gateway oder automatisiere die Konsole über /api/mgmt. Teste jeden Eintrag.",
-  "connectHint": "Du willst Claude Code, Cursor oder ein anderes Tool einrichten? <connect>Tool verbinden</connect> führt dich Schritt für Schritt hindurch.",
   "empty": "Keine passenden Endpunkte.",
-  "baseUrl": "baseURL",
-  "baseUrlFor": "{client, select, anthropic {baseURL für Anthropic-SDKs und Claude Code} other {baseURL für OpenAI-SDKs}}",
-  "sdkTitle": "{style, select, openai {OpenAI-SDK} anthropic {Anthropic-SDK} subscription {Abos} management {Management-API} other {API}}",
-  "sdkDescription": "{style, select, openai {Chat, Responses mit file_search, Embeddings, Vector Stores, Bilder, Audio, Dateien und Batches.} anthropic {Messages und Token-Zählung mit nativen Anthropic-Anfragen und -Fehlern.} subscription {Chat, Responses, Messages und Modelle, die nur über angemeldete ChatGPT-, Claude-, Google-Antigravity- und SuperGrok-Abos laufen.} management {Keys, Modell-Aliase, Anbieter, Mandanten, Budgets, Aufschläge, Nutzung und Logs.} other {Gateway-Endpunkte.}}",
-  "auth": "Authentifiziere dich mit Authorization: Bearer und einem API-Key aus der Konsole.",
-  "anthropicAuth": "Nutze diese URL als baseURL; das SDK hängt /v1/messages an. Sende denselben API-Key als Authorization: Bearer, wie es aktuelle Anthropic-SDKs tun, oder als x-api-key; einer der beiden Header oder beide funktionieren. anthropic-version {version} und {legacy} werden beide akzeptiert, anthropic-beta wird durchgereicht.",
-  "subscriptionAuth": "Nutze dieselben API-Keys wie auf /api/v1. Anfragen hier erreichen nur Abo-Anbieter, und /api/v1 nutzt diese nie. Anthropic-SDKs und Claude Code hängen /v1/messages selbst an, gib ihnen deshalb die URL ohne /v1. Für Claude Code setzt du sie als ANTHROPIC_BASE_URL und den Key als ANTHROPIC_AUTH_TOKEN. Normale Modelle gibt es hier ebenfalls mit dem Präfix api/ (zum Beispiel api/claude-sonnet-4-6); sie werden zu API-Preisen abgerechnet. /models listet beide.",
-  "managementAuth": "Sende Authorization: Bearer mit einem Management-Key (sk-mgmt-…) von <account>deiner Kontoseite</account>. Fehler folgen RFC 9457 (Problem Details).",
   "examplesLabel": "Anfragebeispiele",
   "curlTitle": "{style, select, anthropic {Anthropic Messages} management {Management-API} other {Chat-Completions}}",
   "curl": "curl {origin}/api/v1/chat/completions \\\n  -H \"Authorization: Bearer sk-hub-…\" \\\n  -H \"Content-Type: application/json\" \\\n  -d {body}",
@@ -28,7 +17,7 @@
   },
   "style": "{style, select, openai {OpenAI} anthropic {Anthropic} dual {OpenAI und Anthropic} management {Management} other {Andere}}",
   "endpoints": "Endpunkte",
-  "headersHint": "Modelle mit Sitzungsbindung halten jede Unterhaltung auf einem ihrer Endpunkte. Clients können x-session-affinity senden, um die Gruppierung selbst zu wählen; Antworten dieser Modelle tragen die ID des Endpunkts in x-llmhub-deployment.",
+  "headersHint": "{count, number} Endpunkte. Header zur Sitzungsbindung stehen beim jeweiligen Endpunkt.",
   "header": "{direction, select, request {Anfrage: <code>{name}</code>} other {Antwort: <code>{name}</code>}}",
   "errorsTitle": "Fehler",
   "errorsHint": "Jeder Fehler hat einen stabilen Code und einen x-request-id-Header. Gib die Request-ID an, wenn du ein Problem meldest.",
@@ -37,10 +26,6 @@
   "errorShapeHint": "{style, select, anthropic {Gilt für /api/v1/messages und jede /api/v1-Anfrage mit anthropic-version.} management {Gilt für /api/mgmt und Konsolen-Endpunkte: application/problem+json (RFC 9457). Der type verweist auf den Code unten.} other {Gilt für die übrigen /api/v1-Endpunkte. param nennt das fehlerhafte Feld, wenn bekannt.}}",
   "problemCodes": "Problem-Codes",
   "gatewayCodes": "Gateway-Codes",
-  "keysTitle": "Deine Schlüsselpräfixe",
-  "keysHint": "Nur Präfixe. Vollständige Geheimnisse werden einmalig bei der Erstellung angezeigt.",
-  "noKeys": "Noch keine API-Keys.",
-  "keyAlias": "Alias",
   "tryTitle": "Diesen Endpunkt testen",
   "tryAria": "{method} {path} testen",
   "tryHint": "{surface, select, management {Sendet eine echte Anfrage mit deinem Management-Key an die Management-API.} other {Sendet eine echte Anfrage an dieses Gateway. Lass den Schlüssel leer, um mit deiner angemeldeten Sitzung zu senden.}}",
@@ -59,5 +44,15 @@
   "latency": "{ms, number, integer} ms",
   "statusCode": "{status, number, integer}",
   "binaryResponse": "Binärantwort ({type}), {bytes, number, integer} Byte.",
-  "tryError": "{code, select, MISSING_PARAM {Fülle jeden Pfadparameter aus.} UNKNOWN_ENDPOINT {Dieser Pfad steht nicht im Katalog.} INVALID_PATH {Dieser Pfad ist nicht erlaubt.} INVALID_JSON {Der Body muss gültiges JSON sein.} UNAUTHORIZED {Melde dich an, um die Konsole zu nutzen.} FORBIDDEN {Mit dieser Rolle kannst du keine Testanfragen senden.} PAYLOAD_TOO_LARGE {Der Anfragebody ist zu groß.} UPSTREAM_FAILED {Das Gateway hat nicht geantwortet.} MANAGEMENT_KEY_REQUIRED {Füge einen Management-Key (sk-mgmt-…) ein, um /api/mgmt aufzurufen.} other {Anfrage fehlgeschlagen.}}"
+  "tryError": "{code, select, MISSING_PARAM {Fülle jeden Pfadparameter aus.} UNKNOWN_ENDPOINT {Dieser Pfad steht nicht im Katalog.} INVALID_PATH {Dieser Pfad ist nicht erlaubt.} INVALID_JSON {Der Body muss gültiges JSON sein.} UNAUTHORIZED {Melde dich an, um die Konsole zu nutzen.} FORBIDDEN {Mit dieser Rolle kannst du keine Testanfragen senden.} PAYLOAD_TOO_LARGE {Der Anfragebody ist zu groß.} UPSTREAM_FAILED {Das Gateway hat nicht geantwortet.} MANAGEMENT_KEY_REQUIRED {Füge einen Management-Key (sk-mgmt-…) ein, um /api/mgmt aufzurufen.} other {Anfrage fehlgeschlagen.}}",
+  "base": {
+    "title": "Basis-URLs",
+    "description": "Alle SDK-Routen nehmen denselben API-Key als Authorization: Bearer.",
+    "connect": "Tool einrichten",
+    "name": "{base, select, openai {OpenAI-SDK} anthropic {Anthropic-SDK} subscriptionOpenai {Abos, OpenAI} subscriptionAnthropic {Abos, Anthropic} management {Management-API} mcpServer {MCP-Server} mcpKnowledge {Wissensbasen} mcpSystem {LLM-Hub-System} other {API}}",
+    "hint": "{base, select, openai {Chat, Responses, Embeddings, Dateien, Bilder, Audio und Batches.} anthropic {Messages; das SDK hängt /v1/messages an. Bearer oder x-api-key, anthropic-version {version} oder {legacy}.} subscriptionOpenai {Hier antworten nur angemeldete Abos; mit dem Präfix api/ erreichst du API-Modelle.} subscriptionAnthropic {Dasselbe für Anthropic-SDKs und Claude Code, ohne /v1.} management {Nimmt einen Management-Key (sk-mgmt-…) von <account>deinem Konto</account>; Fehler sind RFC-9457-Problem-Details.} mcpServer {Ein Endpunkt pro MCP-Server, adressiert über seine ID.} mcpKnowledge {Durchsucht alle lesbaren Wissensbasen; mit /vs_… nur eine.} mcpSystem {Der Hub selbst als MCP-Tools, begrenzt auf deine Berechtigungen.} other {}}",
+    "mcpTitle": "MCP-Endpunkte",
+    "mcpLink": "Auf der MCP-Seite verbinden"
+  },
+  "allCodes": "Alle Fehlercodes ({count, number})"
 }

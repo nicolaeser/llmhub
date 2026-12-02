@@ -1,5 +1,5 @@
 {
   "title": "Entwickler",
-  "subtitle": "Verbinde deine Tools mit dem Hub, probier Modelle in der Spielwiese aus und schlag jeden Endpunkt nach.",
-  "tab": "{tab, select, connect {Tool verbinden} playground {Spielwiese} api {API-Referenz} other {}}"
+  "subtitle": "Verbinde Tools mit dem Hub, probier Modelle aus und schlag jeden Endpunkt nach.",
+  "tab": "{tab, select, connect {Verbinden} playground {Spielwiese} api {API-Referenz} other {}}"
 }

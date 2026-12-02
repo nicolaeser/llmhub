@@ -16,6 +16,7 @@ export async function loadDeveloperTabsAction() {
       PERMISSIONS.KEYS_READ,
       PERMISSIONS.SETTINGS_READ,
       PERMISSIONS.MCP_READ,
+      PERMISSIONS.MCP_CONNECT,
     ]),
   );
 }

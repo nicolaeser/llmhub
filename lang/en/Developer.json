@@ -1,5 +1,5 @@
 {
   "title": "Developer",
-  "subtitle": "Connect your tools to the hub, try models in the playground, and look up every endpoint.",
-  "tab": "{tab, select, connect {Connect a tool} playground {Playground} api {API reference} other {}}"
+  "subtitle": "Connect tools to the hub, try models, and look up every endpoint.",
+  "tab": "{tab, select, connect {Connect} playground {Playground} api {API reference} other {}}"
 }

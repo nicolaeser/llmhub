@@ -1,7 +1,7 @@
 import { MCP_ENDPOINT_PATH, MCP_KB_PATH, mcpEndpointPath } from "@/lib/mcp/endpoint-paths";
 import { KB_ENTRY_NAME, kbServerName, uniqueSlugs } from "@/lib/mcp/server-slug";
 import type { McpEndpointEntry } from "@/types/mcp";
-import { envLines, json, type ConnectShell, type GuideCode } from "./connect-guides";
+import { envLines, json, type ConnectShell, type GuideCode } from "@/components/connect/connect-guides";
 
 export const MCP_KEY_VARIABLE = "LLMHUB_API_KEY";
 export const SERVER_PLACEHOLDER = "SERVER_ID";
@@ -303,4 +303,138 @@ const GUIDES: Record<McpTool, (setup: Setup) => McpGuide> = {
 
 export function mcpGuide(tool: McpTool, values: McpGuideValues): McpGuide {
   return GUIDES[tool](setupOf(values));
+}
+
+export const MCP_TOKEN_VARIABLE = "LLMHUB_MCP_TOKEN";
+
+export const TOKEN_PLACEHOLDER = "sk-mcp-…";
+
+export type McpSetupStepId =
+  | "run"
+  | "config"
+  | "env"
+  | "login"
+  | "signin"
+  | "verify"
+  | "open"
+  | "restart"
+  | "connectors"
+  | "connect"
+  | "fields"
+  | "test";
+
+export type McpSetupStep = { id: McpSetupStepId; code?: GuideCode; fields?: McpField[] };
+
+export type McpSetupValues = { origin: string; entry: McpEntry; auth: McpAuthMode; token: string; shell: ConnectShell };
+
+type SetupInput = McpSetupValues & { oauth: boolean; secret: string };
+
+function setupInput(values: McpSetupValues): SetupInput {
+  return { ...values, oauth: values.auth === "oauth", secret: values.token.trim() || TOKEN_PLACEHOLDER };
+}
+
+function claudeCodeSetup({ entry, oauth, secret }: SetupInput): McpSetupStep[] {
+  const header = oauth ? "" : ` --header "Authorization: ${bearer(secret)}"`;
+  return [
+    { id: "run", code: { text: `claude mcp add --transport http --scope user ${entry.name} ${entry.url}${header}` } },
+    { id: oauth ? "signin" : "verify" },
+  ];
+}
+
+function codexSetup({ entry, oauth, secret, shell }: SetupInput): McpSetupStep[] {
+  const config = [`[mcp_servers.${tomlKey(entry.name)}]`, `url = "${entry.url}"`, ...(oauth ? [] : [`bearer_token_env_var = "${MCP_TOKEN_VARIABLE}"`])].join("\n");
+  return [
+    { id: "config", code: { file: "~/.codex/config.toml", text: config } },
+    oauth
+      ? { id: "login", code: { text: `codex mcp login ${entry.name}` } }
+      : { id: "env", code: { text: envLines([[MCP_TOKEN_VARIABLE, secret]], shell) } },
+    { id: "verify" },
+  ];
+}
+
+function opencodeSetup({ entry, oauth, secret }: SetupInput): McpSetupStep[] {
+  const config = json({
+    $schema: "https://opencode.ai/config.json",
+    mcp: {
+      [entry.name]: { type: "remote", url: entry.url, enabled: true, ...(oauth ? {} : { oauth: false, headers: { Authorization: bearer(secret) } }) },
+    },
+  });
+  return [
+    { id: "config", code: { file: "~/.config/opencode/opencode.json", text: config } },
+    oauth ? { id: "signin", code: { text: `opencode mcp auth ${entry.name}` } } : { id: "verify" },
+  ];
+}
+
+function cursorSetup({ entry, oauth, secret }: SetupInput): McpSetupStep[] {
+  const server = oauth ? { url: entry.url } : { url: entry.url, headers: { Authorization: bearer(secret) } };
+  return [
+    { id: "config", code: { file: "~/.cursor/mcp.json", text: json({ mcpServers: { [entry.name]: server } }) } },
+    { id: oauth ? "signin" : "verify" },
+  ];
+}
+
+function vscodeSetup({ entry, oauth, secret }: SetupInput): McpSetupStep[] {
+  const server = { type: "http", url: entry.url, ...(oauth ? {} : { headers: { Authorization: bearer(secret) } }) };
+  return [
+    { id: "open" },
+    { id: "config", code: { file: "mcp.json", text: json({ servers: { [entry.name]: server } }) } },
+    { id: oauth ? "signin" : "verify" },
+  ];
+}
+
+function claudeDesktopSetup({ origin, entry, oauth, secret, shell }: SetupInput): McpSetupStep[] {
+  if (oauth) {
+    return [
+      { id: "connectors" },
+      { id: "fields", fields: [{ id: "name", value: entry.name }, { id: "url", value: entry.url }] },
+      { id: "connect" },
+    ];
+  }
+  return [
+    { id: "open" },
+    { id: "config", code: { file: "claude_desktop_config.json", text: claudeDesktopMcpConfig({ origin, key: secret, shell }, [entry]) } },
+    { id: "restart" },
+  ];
+}
+
+function geminiSetup({ entry, oauth, secret }: SetupInput): McpSetupStep[] {
+  const server = oauth ? { httpUrl: entry.url } : { httpUrl: entry.url, headers: { Authorization: bearer(secret) } };
+  return [
+    { id: "config", code: { file: "~/.gemini/settings.json", text: json({ mcpServers: { [entry.name]: server } }) } },
+    oauth ? { id: "signin", code: { text: `/mcp auth ${entry.name}` } } : { id: "verify" },
+  ];
+}
+
+function otherSetup({ origin, entry, oauth, secret, shell }: SetupInput): McpSetupStep[] {
+  if (oauth) return [{ id: "fields", fields: [{ id: "url", value: entry.url }] }, { id: "signin" }];
+  return [
+    {
+      id: "fields",
+      fields: [
+        { id: "url", value: entry.url },
+        { id: "header", value: "Authorization" },
+        { id: "value", value: bearer(secret) },
+      ],
+    },
+    { id: "test", code: { text: mcpToolsListRequest({ origin, key: secret, shell }, entry.url) } },
+  ];
+}
+
+const SETUPS: Record<McpTool, (input: SetupInput) => McpSetupStep[]> = {
+  claudeCode: claudeCodeSetup,
+  codex: codexSetup,
+  opencode: opencodeSetup,
+  cursor: cursorSetup,
+  vscode: vscodeSetup,
+  claudeDesktop: claudeDesktopSetup,
+  gemini: geminiSetup,
+  other: otherSetup,
+};
+
+export function mcpSetup(tool: McpTool, values: McpSetupValues): McpSetupStep[] {
+  return SETUPS[tool](setupInput(values));
+}
+
+export function setupUsesShell(tool: McpTool, auth: McpAuthMode): boolean {
+  return auth === "key" && (tool === "codex" || tool === "other");
 }
