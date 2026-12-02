@@ -3,7 +3,7 @@ import test from "node:test";
 import { stepBody } from "@/lib/mcp/chat-loop";
 import { hubToolsInstruction } from "@/lib/mcp/instruction";
 import { messagesStepBody } from "@/lib/mcp/messages-loop";
-import { HUB_TOOL_PREFIX, bindTools, isMcpToolName } from "@/lib/mcp/tool-names";
+import { bindTools, isMcpToolName } from "@/lib/mcp/tool-names";
 import type { JsonMap } from "@/types/gateway";
 import type { McpToolset } from "@/types/mcp";
 
@@ -19,7 +19,6 @@ const tools = bindTools(
     },
   ],
   ["mcp__crm__contacts_search"],
-  HUB_TOOL_PREFIX,
 );
 
 const toolset: McpToolset = {

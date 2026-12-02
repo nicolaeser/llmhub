@@ -1,12 +1,14 @@
-import { corsPreflight } from "@/lib/oauth/errors";
-import { tokenResponse } from "@/lib/oauth/http";
+import { oauthErrorResponse, oauthJson, preflight, readParams, requestClientKey } from "@/lib/oauth/http";
+import { tokenEndpoint } from "@/lib/oauth/token";
 
 export const dynamic = "force-dynamic";
 
-export function POST(req: Request) {
-  return tokenResponse(req);
+export async function POST(req: Request) {
+  try {
+    return oauthJson(await tokenEndpoint(req, await readParams(req), requestClientKey(req)));
+  } catch (err) {
+    return oauthErrorResponse(err);
+  }
 }
 
-export function OPTIONS() {
-  return corsPreflight();
-}
+export const OPTIONS = preflight;

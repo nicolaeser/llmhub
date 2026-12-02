@@ -135,14 +135,14 @@ test("the Prisma 7 history is frozen at its final migration", async () => {
   const folders = await migrationFolders();
   assert.equal(folders.at(-1), FINAL_LEGACY_MIGRATION);
   assert.deepEqual(legacyFreezeProblems(folders), []);
-  assert.equal(legacyFreezeProblems([...folders, "20261202000000_late_change"]).length, 1);
+  assert.equal(legacyFreezeProblems([...folders, "20261203000000_late_change"]).length, 1);
 });
 
 test("Prisma 8 migration packages are immutable and ordered", () => {
   const files = (sql: string) => new Map([["migration.json", "{}"], ["ops.json", sql]]);
-  const base = new Map([["20261201T1332_baseline", files("[1]")]]);
-  assert.deepEqual(packageProblems(base, new Map([...base, ["20261202T0900_next", files("[2]")]])), []);
-  assert.equal(packageProblems(base, new Map([["20261201T1332_baseline", files("[changed]")]])).length, 1);
+  const base = new Map([["20261202T1504_baseline", files("[1]")]]);
+  assert.deepEqual(packageProblems(base, new Map([...base, ["20261203T0900_next", files("[2]")]])), []);
+  assert.equal(packageProblems(base, new Map([["20261202T1504_baseline", files("[changed]")]])).length, 1);
   assert.equal(packageProblems(base, new Map()).length, 1);
   assert.equal(packageProblems(base, new Map([...base, ["20261130T0900_earlier", files("[3]")]])).length, 1);
   assert.equal(packageProblems(base, new Map([...base, ["Not-A-Package", files("[4]")]])).length, 1);

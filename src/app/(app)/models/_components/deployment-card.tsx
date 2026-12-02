@@ -1,6 +1,6 @@
 "use client";
 
-import { Button, Card, Input, Label, TextField } from "@heroui/react";
+import { Button, Card, Description, Input, Label, TextField } from "@heroui/react";
 import { Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { DeploymentDraft, ProviderOpt } from "@/types/models";
@@ -14,6 +14,7 @@ export default function DeploymentCard({
   showWeight,
   removable,
   providers,
+  canManageProviders,
   isDisabled,
   onChange,
   onRemove,
@@ -24,6 +25,7 @@ export default function DeploymentCard({
   showWeight: boolean;
   removable: boolean;
   providers: ProviderOpt[];
+  canManageProviders: boolean;
   isDisabled: boolean;
   onChange: (patch: Partial<DeploymentDraft>) => void;
   onRemove: () => void;
@@ -31,7 +33,9 @@ export default function DeploymentCard({
   const t = useTranslations("Models");
   const contextWindow = contextWindowOf(providers, dep.providerId, dep.model);
   const priced = catalogHit(providers, dep.providerId, dep.model);
-  const providerName = providers.find((p) => p.id === dep.providerId)?.name ?? "";
+  const provider = providers.find((p) => p.id === dep.providerId);
+  const providerName = provider?.name ?? "";
+  const lockedOverride = Boolean(dep.providerId) && !canManageProviders;
   return (
     <Card variant="secondary" className="gap-3">
       <div className="grid gap-3 sm:grid-cols-2 sm:items-start">
@@ -47,10 +51,19 @@ export default function DeploymentCard({
           <Input />
         </TextField>
       </div>
-      {dep.providerId ? null : (
-        <TextField fullWidth value={dep.baseUrl} onChange={(baseUrl) => onChange({ baseUrl })} isDisabled={isDisabled}>
+      {lockedOverride && !dep.baseUrl ? null : (
+        <TextField
+          fullWidth
+          value={dep.baseUrl}
+          onChange={(baseUrl) => onChange({ baseUrl })}
+          isDisabled={isDisabled}
+          isReadOnly={lockedOverride}
+        >
           <Label>{t("fields.baseUrl")}</Label>
-          <Input placeholder="https://" />
+          <Input placeholder={dep.providerId ? provider?.baseUrl || "https://" : "https://"} />
+          {dep.providerId ? (
+            <Description>{t(lockedOverride ? "fields.baseUrlLockedHint" : "fields.baseUrlOverrideHint")}</Description>
+          ) : null}
         </TextField>
       )}
       <div className={showWeight ? "grid gap-3 sm:grid-cols-3" : "grid gap-3 sm:grid-cols-2"}>

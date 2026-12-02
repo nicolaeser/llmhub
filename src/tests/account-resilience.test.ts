@@ -287,6 +287,29 @@ test("a connection failure still cools an API key deployment so the next request
   assert.equal(routed.result, "acct-b");
 });
 
+test("a refused link-local upstream fails only this request and never cools the deployment", async () => {
+  const { OutboundBlockedError } = await import("@/lib/http/outbound-guard");
+  const { GateError } = await import("@/lib/gateway/errors");
+  const alias = freshGroup("anthropic");
+  const served: string[] = [];
+  const failure = await route(
+    alias,
+    async (dep) => {
+      served.push(dep.provider_id);
+      throw new TypeError("fetch failed", { cause: new OutboundBlockedError("169.254.169.254") });
+    },
+    { pool: "api" },
+  ).catch((err: unknown) => err);
+  assert.deepEqual(served, ["acct-a"]);
+  assert.ok(failure instanceof GateError);
+  assert.equal(failure.code, "upstream_url_blocked");
+  assert.equal(failure.status, 502);
+  assert.equal(failure.requestScoped, true);
+  assert.equal(await cooling(alias, "acct-a"), null);
+  const routed = await route(alias, async (dep) => dep.provider_id, { pool: "api" });
+  assert.equal(routed.result, "acct-a");
+});
+
 test("transient server errors serve the turn elsewhere but keep the pin", async () => {
   const { readPin, runSession, writePin } = await import("@/lib/gateway/routing/account-affinity");
   const alias = freshGroup("claude", { numRetries: 2 });

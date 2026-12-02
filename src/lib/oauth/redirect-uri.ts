@@ -1,4 +1,4 @@
-export const MAX_REDIRECT_URI_LENGTH = 2048;
+import { MAX_URI_LENGTH } from "@/lib/oauth/constants";
 
 const BLOCKED_SCHEMES = new Set([
   "javascript",
@@ -8,81 +8,83 @@ const BLOCKED_SCHEMES = new Set([
   "blob",
   "about",
   "filesystem",
+  "view-source",
   "ws",
   "wss",
   "ftp",
   "mailto",
   "tel",
   "sms",
-  "intent",
   "chrome",
   "chrome-extension",
-  "view-source",
+  "intent",
 ]);
-const SCHEME = /^[a-z][a-z0-9+.-]*$/;
-const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
-function isControl(char: string): boolean {
-  const code = char.charCodeAt(0);
-  return code < 32 || code === 127;
+const PRIVATE_SCHEME = /^[a-z][a-z0-9+.-]*$/;
+
+export type RedirectKind = "https" | "loopback" | "app";
+
+function hasControlOrSpace(value: string): boolean {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code <= 0x20 || code === 0x7f) return true;
+  }
+  return false;
 }
 
-export type RedirectKind = "https" | "loopback" | "private";
-
-function parsed(uri: string): URL | null {
-  if (!uri || uri.length > MAX_REDIRECT_URI_LENGTH || /\s/.test(uri) || [...uri].some(isControl)) return null;
-  if (!URL.canParse(uri)) return null;
-  return new URL(uri);
+function hostOf(url: URL): string {
+  return url.hostname.replace(/^\[|\]$/g, "").toLowerCase();
 }
 
-export function isLoopbackHost(hostname: string): boolean {
-  return LOOPBACK_HOSTS.has(hostname.toLowerCase());
+function isLoopbackHost(host: string): boolean {
+  const bare = host.replace(/^\[|\]$/g, "").toLowerCase();
+  return bare === "localhost" || bare === "::1" || /^127(?:\.\d{1,3}){3}$/.test(bare);
 }
 
-export function redirectKind(uri: string): RedirectKind | null {
-  const url = parsed(uri);
-  if (!url || url.hash || uri.includes("#")) return null;
+export function redirectKind(raw: string): RedirectKind | null {
+  if (!raw || raw.length > MAX_URI_LENGTH || hasControlOrSpace(raw) || raw.includes("#")) return null;
+  if (!URL.canParse(raw)) return null;
+  const url = new URL(raw);
   if (url.username || url.password) return null;
   const scheme = url.protocol.slice(0, -1).toLowerCase();
   if (scheme === "https") return url.hostname ? "https" : null;
-  if (scheme === "http") return isLoopbackHost(url.hostname) ? "loopback" : null;
-  if (!SCHEME.test(scheme) || BLOCKED_SCHEMES.has(scheme)) return null;
-  return "private";
+  if (scheme === "http") return url.hostname && isLoopbackHost(hostOf(url)) ? "loopback" : null;
+  if (!PRIVATE_SCHEME.test(scheme) || BLOCKED_SCHEMES.has(scheme)) return null;
+  return "app";
 }
 
-export function validRedirectUri(uri: string): boolean {
-  return redirectKind(uri) !== null;
+function loopbackKey(raw: string): string | null {
+  if (redirectKind(raw) !== "loopback") return null;
+  const url = new URL(raw);
+  return `${hostOf(url)}|${url.pathname}|${url.search}`;
 }
 
-function withoutPort(url: URL): string {
-  const copy = new URL(url.toString());
-  copy.port = "";
-  return copy.toString();
-}
-
-export function redirectMatches(registered: readonly string[], requested: string): boolean {
-  const kind = redirectKind(requested);
-  if (!kind) return false;
+export function redirectUriMatches(registered: readonly string[], requested: string): boolean {
+  if (!redirectKind(requested)) return false;
   if (registered.includes(requested)) return true;
-  if (kind !== "loopback") return false;
-  const asked = new URL(requested);
-  return registered.some((candidate) => {
-    if (redirectKind(candidate) !== "loopback") return false;
-    const known = new URL(candidate);
-    return known.hostname === asked.hostname && withoutPort(known) === withoutPort(asked);
-  });
+  const key = loopbackKey(requested);
+  return key !== null && registered.some((uri) => loopbackKey(uri) === key);
 }
 
-export function redirectHost(uri: string): string {
-  const kind = redirectKind(uri);
-  if (!kind) return "";
-  const url = new URL(uri);
-  if (kind === "private") return `${url.protocol}//${url.host}`.replace(/\/\/$/, "");
-  return url.hostname.toLowerCase();
+export function chooseRedirectUri(registered: readonly string[], requested: string): string | null {
+  if (!requested) return registered.length === 1 && redirectKind(registered[0]!) ? registered[0]! : null;
+  return redirectUriMatches(registered, requested) ? requested : null;
 }
 
-export function withParams(uri: string, params: Record<string, string>): string {
-  const url = new URL(uri);
-  for (const [name, value] of Object.entries(params)) if (value !== "") url.searchParams.set(name, value);
+export function redirectDisplay(raw: string): { host: string; scheme: string; loopback: boolean } {
+  const url = new URL(raw);
+  const kind = redirectKind(raw);
+  return {
+    host: kind === "app" ? url.host || url.pathname.split("/")[0] || "" : url.host,
+    scheme: url.protocol.slice(0, -1).toLowerCase(),
+    loopback: kind === "loopback",
+  };
+}
+
+export function withQuery(base: string, params: Record<string, string>): string {
+  const url = new URL(base);
+  for (const [name, value] of Object.entries(params)) {
+    if (value) url.searchParams.set(name, value);
+  }
   return url.toString();
 }

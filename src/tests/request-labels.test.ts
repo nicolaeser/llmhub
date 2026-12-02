@@ -62,6 +62,9 @@ function keyView(): VirtualKeyView {
     paused_until: "",
     log_content: true,
     account_ids: [],
+    mcp_server_ids: [],
+    knowledge_store_ids: [],
+    kind: "api",
     created_at: "",
   };
 }

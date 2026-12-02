@@ -21,7 +21,6 @@ export type WorkerHealth = {
 
 export type MaintenanceSweepResult = {
   sessions: number;
-  oauthRecords: number;
   resetTokens: number;
   loginAttempts: number;
   tempBudgets: number;
@@ -53,6 +52,7 @@ export type MaintenanceSweepResult = {
   kickoffs: number;
   connectLinks: number;
   connectPurged: number;
+  oauth: number;
 };
 
 export type RetentionTable =

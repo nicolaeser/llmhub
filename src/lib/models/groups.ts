@@ -21,6 +21,7 @@ import {
   discoveredOf,
   priceForUpstream,
 } from "@/lib/gateway/upstreams/provider-prices";
+import { sameBaseUrl, upstreamBaseUrl } from "@/lib/gateway/upstreams/base-url";
 import {
   clockMinute,
   isTimeZone,
@@ -32,6 +33,7 @@ import {
 } from "@/lib/gateway/billing/price-schedule";
 import type { ContextWindowView, DeploymentInput, ModelVariant, PriceWindow } from "@/types/models";
 import type { ContextIndex, WindowRoute } from "@/types/routing";
+import type { Permission } from "@/types/auth";
 import { money } from "@/lib/utils/money";
 
 
@@ -327,12 +329,50 @@ function depCreateData(groupAlias: string, d: DeploymentInput) {
   return { groupAlias, ...depFields(d) };
 }
 
+type StoredRoute = { id: string; kind: string; baseUrl: string; providerId: string | null };
+
+async function routedDeployments(
+  deps: DeploymentInput[],
+  stored: StoredRoute[],
+  canRouteProviders: boolean,
+): Promise<DeploymentInput[]> {
+  const ids = [...new Set(deps.flatMap((d) => (d.providerId ? [d.providerId] : [])))];
+  const providers = ids.length
+    ? await db.orm.public.ProviderConnection.where((provider) => provider.id.in(ids))
+        .select("id", "kind", "baseUrl")
+        .all()
+    : [];
+  const byId = new Map(providers.map((row) => [row.id, row]));
+  return deps.map((d) => {
+    const providerId = d.providerId || null;
+    const kept = d.id ? stored.find((row) => row.id === d.id && row.providerId === providerId) : undefined;
+    const requested = d.baseUrl.trim();
+    const unchanged = kept !== undefined && sameBaseUrl(kept.baseUrl, requested);
+    if (!providerId) return { ...d, baseUrl: unchanged ? kept.baseUrl : upstreamBaseUrl(requested) };
+    const provider = byId.get(providerId);
+    if (!provider) throw new Error("NOT_FOUND");
+    const kind = kindOf(d.kind);
+    const custom = requested && !sameBaseUrl(requested, provider.baseUrl) ? requested : "";
+    const kindKept = kind === provider.kind || kept?.kind === kind;
+    if (!canRouteProviders && !(kindKept && (!custom || unchanged))) throw new Error("PROVIDER_ROUTE_LOCKED");
+    return { ...d, kind, baseUrl: !custom ? "" : unchanged ? kept.baseUrl : upstreamBaseUrl(custom) };
+  });
+}
+
+function canRouteProviders(permissions: readonly Permission[]): boolean {
+  return hasPerm(permissions, PERMISSIONS.PROVIDERS_MANAGE);
+}
+
 export async function loadModels() {
   const session = await requirePlatformPermission(PERMISSIONS.MODELS_READ);
   const canManage = hasPerm(session.permissions, PERMISSIONS.MODELS_MANAGE);
   const priced = canManage || hasPerm(session.permissions, PERMISSIONS.PRICING_READ);
   const models = await payload();
-  return { ...(priced ? models : withoutPurchaseCosts(models)), canManage };
+  return {
+    ...(priced ? models : withoutPurchaseCosts(models)),
+    canManage,
+    canManageProviders: canManage && canRouteProviders(session.permissions),
+  };
 }
 
 async function assertNotVariant(alias: string): Promise<void> {
@@ -418,9 +458,12 @@ export async function createModelGroup(input: {
   const variants = variantsOf(input.variants);
   await assertVariantsFree(alias, variants);
   const extraNames = await extraNamesFor(alias, input.extraNames);
-  const deployments = await withCatalogPrices(
+  const routes = await routedDeployments(
     (input.deployments ?? []).filter((d) => d.model.trim()),
+    [],
+    canRouteProviders(session.permissions),
   );
+  const deployments = await withCatalogPrices(routes);
   const windows = priceWindowsOf(input.priceWindows) ?? [];
   await db.orm.public.ModelGroup.create({
     alias,
@@ -487,6 +530,9 @@ export async function updateModelGroup(input: {
   await assertVariantsFree(alias, variants.filter((variant) => !known.includes(variant)));
   const extraNames =
     input.extraNames === undefined ? extraNamesOf(existing.extraNames) : await extraNamesFor(alias, input.extraNames);
+  const routes = input.deployments
+    ? await routedDeployments(input.deployments, existing.deployments, canRouteProviders(session.permissions))
+    : undefined;
   await db.transaction(async (tx) => {
     const updated = await tx.orm.public.ModelGroup.where({ alias }).update({
       enabled: input.enabled ?? existing.enabled,
@@ -514,11 +560,11 @@ export async function updateModelGroup(input: {
       }
     }
   });
-  if (input.deployments) {
-    const priced = await withCatalogPrices(input.deployments);
+  if (routes) {
+    const priced = await withCatalogPrices(routes);
     const keep = [...new Set(priced.map((d) => d.id).filter((id): id is string => Boolean(id)))];
-    const routes = db.orm.public.Deployment.where({ groupAlias: alias });
-    await (keep.length ? routes.where((route) => route.id.notIn(keep)) : routes).deleteAndCount();
+    const stored = db.orm.public.Deployment.where({ groupAlias: alias });
+    await (keep.length ? stored.where((route) => route.id.notIn(keep)) : stored).deleteAndCount();
     for (const d of priced) {
       const data = depCreateData(alias, d);
       if (d.id && existing.deployments.some((x) => x.id === d.id)) {

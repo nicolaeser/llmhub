@@ -209,7 +209,7 @@ test("structured content goes only to protocol eras that know it", async () => {
     tools,
     signal,
   );
-  assert.deepEqual(seen, ["", "2025-06-18", "2025-11-25", "2026-07-28"]);
+  assert.deepEqual(seen, ["2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"]);
 });
 
 function searchContext(include: string[] | null): FileSearchContext {

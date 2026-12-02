@@ -27,7 +27,7 @@ const passedThrough = (res: Response) => res.headers.get("x-middleware-next") ==
 test("the proxy matcher leaves API, gateway, SCIM, SSO, and internal routes to their own authentication", async () => {
   const { unstable_doesMiddlewareMatch } = await import("next/experimental/testing/server");
   const matches = (url: string) => unstable_doesMiddlewareMatch({ config, url });
-  for (const path of ["/", "/keys", "/account/login", "/internal-api/setup", "/internal-api/setup/step", "/de/usage", "/oauth/consent", "/de/oauth/consent"]) {
+  for (const path of ["/", "/keys", "/account/login", "/account/authorize", "/internal-api/setup", "/internal-api/setup/step", "/de/usage"]) {
     assert.equal(matches(path), true, path);
   }
   for (const path of [
@@ -38,12 +38,12 @@ test("the proxy matcher leaves API, gateway, SCIM, SSO, and internal routes to t
     "/scim/v2/Users",
     "/sso/login",
     "/sso/callback",
-    "/.well-known/oauth-authorization-server",
-    "/.well-known/oauth-protected-resource/api/v1/mcp",
     "/oauth/authorize",
     "/oauth/token",
     "/oauth/register",
     "/oauth/revoke",
+    "/.well-known/oauth-authorization-server",
+    "/.well-known/oauth-protected-resource/api/v1/mcp",
     "/internal-api/account/logout",
     "/internal-api/health",
     "/internal-api/setupx",

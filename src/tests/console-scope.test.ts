@@ -101,7 +101,7 @@ test("guardrail overrides in the company scope only list and edit that company",
   const whereOf = (model: string) => JSON.parse(JSON.stringify(recordedDb.called(model, "all")[0]?.where)) as unknown;
   assert.deepEqual(whereOf("Team"), [{ orgId: COMPANY_ID }]);
   assert.deepEqual(whereOf("Project"), [{ orgId: COMPANY_ID }]);
-  assert.deepEqual(whereOf("VirtualKey"), [{ orgId: COMPANY_ID }]);
+  assert.deepEqual(whereOf("VirtualKey"), [{ orgId: COMPANY_ID, kind: "api" }]);
   assert.deepEqual(whereOf("PolicyOverride"), [
     {
       fn: "or",

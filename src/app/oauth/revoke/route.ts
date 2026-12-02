@@ -1,12 +1,15 @@
-import { corsPreflight } from "@/lib/oauth/errors";
-import { revocationResponse } from "@/lib/oauth/http";
+import { oauthErrorResponse, oauthJson, preflight, readParams, requestClientKey } from "@/lib/oauth/http";
+import { revocationEndpoint } from "@/lib/oauth/token";
 
 export const dynamic = "force-dynamic";
 
-export function POST(req: Request) {
-  return revocationResponse(req);
+export async function POST(req: Request) {
+  try {
+    await revocationEndpoint(req, await readParams(req), requestClientKey(req));
+    return oauthJson({});
+  } catch (err) {
+    return oauthErrorResponse(err);
+  }
 }
 
-export function OPTIONS() {
-  return corsPreflight();
-}
+export const OPTIONS = preflight;

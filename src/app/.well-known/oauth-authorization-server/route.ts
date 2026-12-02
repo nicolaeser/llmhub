@@ -1,12 +1,11 @@
-import { corsPreflight } from "@/lib/oauth/errors";
-import { authorizationServerResponse } from "@/lib/oauth/http";
+import { preflight, publicJson } from "@/lib/oauth/http";
+import { oauthIssuer } from "@/lib/oauth/issuer";
+import { authorizationServerMetadata } from "@/lib/oauth/metadata";
 
 export const dynamic = "force-dynamic";
 
 export function GET() {
-  return authorizationServerResponse();
+  return publicJson(authorizationServerMetadata(oauthIssuer()));
 }
 
-export function OPTIONS() {
-  return corsPreflight();
-}
+export const OPTIONS = preflight;

@@ -1,23 +1,50 @@
-export type OAuthScope = "mcp:read" | "mcp:write";
+import type {
+  McpAccessLevel,
+  McpEndpointScope,
+  McpGrantableKnowledgeBase,
+  McpServerKind,
+  McpTokenKnowledgeBase,
+  McpTokenTarget,
+  McpTokenTargetOption,
+  SystemPermissionChoice,
+} from "@/types/mcp";
 
-export type OAuthResource = "hub" | "integrations";
+export type OAuthClientSource = "registered" | "metadata";
 
-export type OAuthClientKind = "dynamic" | "metadata";
+export type OAuthTokenAuthMethod = "none" | "client_secret_post" | "client_secret_basic";
 
 export type OAuthClientRecord = {
   id: string;
-  kind: OAuthClientKind;
+  source: OAuthClientSource;
   name: string;
   uri: string;
   logoUri: string;
   redirectUris: string[];
-  host: string;
-  revoked: boolean;
+  grantTypes: string[];
+  tokenAuthMethod: OAuthTokenAuthMethod;
+  secretHash: string;
 };
 
-export type OAuthServerSettings = {
-  enabled: boolean;
-  registration: boolean;
+export type OAuthClientMetadataInput = {
+  redirect_uris?: unknown;
+  client_name?: unknown;
+  client_uri?: unknown;
+  logo_uri?: unknown;
+  grant_types?: unknown;
+  response_types?: unknown;
+  token_endpoint_auth_method?: unknown;
+  scope?: unknown;
+  software_id?: unknown;
+  software_version?: unknown;
+};
+
+export type OAuthClientMetadata = {
+  name: string;
+  uri: string;
+  logoUri: string;
+  redirectUris: string[];
+  grantTypes: string[];
+  tokenAuthMethod: OAuthTokenAuthMethod;
 };
 
 export type OAuthErrorCode =
@@ -30,77 +57,95 @@ export type OAuthErrorCode =
   | "invalid_scope"
   | "invalid_target"
   | "access_denied"
+  | "server_error"
+  | "temporarily_unavailable"
   | "invalid_redirect_uri"
   | "invalid_client_metadata"
-  | "temporarily_unavailable"
-  | "slow_down";
+  | "unsupported_token_type";
 
-export type OAuthPrincipal = {
-  clientId: string;
-  grantId: string;
-  scopes: OAuthScope[];
+export type OAuthAuthorizeOutcome =
+  | { kind: "consent"; requestId: string }
+  | { kind: "redirect"; location: string }
+  | { kind: "error"; reason: OAuthPageError };
+
+export type OAuthPageError =
+  | "client_unknown"
+  | "client_metadata"
+  | "redirect_uri"
+  | "request_invalid"
+  | "request_expired"
+  | "resource_missing"
+  | "rate_limited";
+
+export type OAuthTokenSet = {
+  access_token: string;
+  token_type: "Bearer";
+  expires_in: number;
+  refresh_token: string;
+  scope: string;
 };
 
-export type AuthorizeOutcome =
-  | { kind: "page"; error: OAuthErrorCode; detail: string }
-  | { kind: "redirect"; url: string };
-
-export type ConsentKeyOption = {
+export type OAuthServerOption = {
   id: string;
-  alias: string;
-  prefix: string;
-  company: string;
+  name: string;
+  description: string;
+  kind: McpServerKind;
+  maxAccess: McpAccessLevel;
+  usefulFrom: McpAccessLevel;
+  toolCount: number;
 };
 
-export type ConsentView = {
-  request: string;
+export type OAuthLifetime = 1 | 7 | 30 | 90 | 365;
+
+export type OAuthConsentView = {
+  requestId: string;
   client: {
     name: string;
-    kind: OAuthClientKind;
-    host: string;
+    clientId: string;
     uri: string;
+    logo: string;
     redirectHost: string;
+    redirectScheme: string;
     loopback: boolean;
+    verified: boolean;
   };
-  resource: OAuthResource;
-  resourceUrl: string;
-  scopes: OAuthScope[];
-  keys: ConsentKeyOption[];
-  canCreateKey: boolean;
-  account: { username: string; email: string };
+  endpoint: McpEndpointScope;
+  resource: string;
+  account: { name: string; email: string };
+  canIssue: boolean;
+  targets: McpTokenTargetOption[];
+  systemChoices: SystemPermissionChoice[];
+  lifetimes: readonly OAuthLifetime[];
+  defaultLifetime: OAuthLifetime;
 };
 
-export type ConsentDecision = { redirect: string };
+export type OAuthConsentServers = {
+  servers: OAuthServerOption[];
+  knowledgeBases: McpGrantableKnowledgeBase[];
+  locked: boolean;
+};
+
+export type OAuthConsentResult = { redirect: string };
 
 export type OAuthGrantView = {
   id: string;
-  client: { id: string; name: string; host: string; kind: OAuthClientKind };
-  key: { id: string; alias: string; prefix: string };
-  user: { id: string; username: string } | null;
-  resource: OAuthResource | null;
-  scopes: OAuthScope[];
+  clientName: string;
+  clientId: string;
+  clientVerified: boolean;
+  userName: string;
+  own: boolean;
+  targetKind: McpTokenTarget["kind"];
+  targetName: string;
+  company: string;
+  endpoint: McpEndpointScope | null;
+  servers: { id: string; name: string; access: string }[];
+  knowledgeBases: McpTokenKnowledgeBase[];
   createdAt: string;
-  lastUsedAt: string | null;
+  lastUsedAt: string;
+  expiresAt: string;
 };
 
-export type OAuthClientView = {
-  id: string;
-  name: string;
-  host: string;
-  kind: OAuthClientKind;
-  redirectUris: string[];
-  grants: number;
-  revoked: boolean;
-  createdAt: string;
-  lastUsedAt: string | null;
-};
-
-export type OAuthAdminView = {
-  platform: boolean;
-  canManage: boolean;
-  settings: OAuthServerSettings;
-  companies: { id: string; alias: string; enabled: boolean }[];
-  clients: OAuthClientView[];
+export type OAuthGrantList = {
   grants: OAuthGrantView[];
-  discovery: { issuer: string; resources: { resource: OAuthResource; url: string }[] };
+  canManageOthers: boolean;
 };

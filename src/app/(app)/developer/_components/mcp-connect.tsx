@@ -4,34 +4,61 @@ import { useState, useTransition, type ReactNode } from "react";
 import { Alert, buttonVariants, Card, Disclosure, DisclosureGroup, RadioGroup, Separator } from "@heroui/react";
 import { KeyRound } from "lucide-react";
 import { useTranslations } from "next-intl";
+import ChoiceCards from "@/components/console/choice-cards";
+import MultiPicker from "@/components/console/multi-picker";
 import { Link } from "@/i18n/routing";
 import { useOrigin } from "@/lib/hooks/use-origin";
 import { setSearchParams, useSearchParam } from "@/lib/hooks/use-search-param";
 import type { ConnectGuideData } from "@/types/api-ref";
+import type { McpEndpointEntry } from "@/types/mcp";
 import { KEY_CHECK_CODES, KEY_PLACEHOLDER, type ConnectShell, type GuideCode } from "./connect-guides";
 import { CodeBlock, KeyField, Section, ShellTabs, StepItem, ToolCard, useDetectedShell, ValueRow } from "./connect-parts";
-import { MCP_TOOLS, MCP_TOOLS_LIST, mcpGuide, mcpTool, mcpUrls, type McpStep } from "./mcp-guides";
+import {
+  isKnowledgeEntry,
+  MCP_AUTH_MODES,
+  MCP_TOOLS,
+  mcpAuthMode,
+  mcpDiscoveryUrl,
+  mcpGuide,
+  mcpTool,
+  SERVER_PLACEHOLDER,
+  serverEntry,
+  type McpField,
+  type McpStep,
+} from "./mcp-guides";
 import { useStoredKey } from "./stored-key";
 
-const MCP_HELP_TOPICS = ["key", "endpoint", "noTools", "sse", "twice", "network", "home"] as const;
+const MCP_HELP_TOPICS = ["key", "endpoint", "noTools", "limit", "signin", "sse", "twice", "network", "home"] as const;
 
 const SHARED_HELP_TOPICS = new Set<string>(["key", "home"]);
 
-type McpCheck = { key: string } & ({ ok: true; tools: number } | { ok: false; code: string });
+type McpCheck = { key: string } & ({ ok: true; servers: McpEndpointEntry[] } | { ok: false; code: string });
+
+function endpointEntries(value: unknown): McpEndpointEntry[] | null {
+  const data = (value as { data?: unknown } | null)?.data;
+  if (!Array.isArray(data)) return null;
+  return data.flatMap((item) => {
+    const entry = item as Partial<McpEndpointEntry> | null;
+    if (!entry || typeof entry.id !== "string" || typeof entry.name !== "string" || typeof entry.path !== "string") return [];
+    return [
+      {
+        id: entry.id,
+        name: entry.name,
+        title: typeof entry.title === "string" ? entry.title : entry.name,
+        description: typeof entry.description === "string" ? entry.description : "",
+        tools: typeof entry.tools === "number" ? entry.tools : 0,
+        path: entry.path,
+      },
+    ];
+  });
+}
 
 async function checkMcpKey(key: string, url: string): Promise<McpCheck> {
   try {
-    const res = await fetch(url, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify(MCP_TOOLS_LIST),
-    });
-    const body = (await res.json().catch(() => null)) as {
-      result?: { tools?: unknown };
-      error?: { code?: unknown };
-    } | null;
-    const tools = body?.result?.tools;
-    if (res.ok && Array.isArray(tools)) return { key, ok: true, tools: tools.length };
+    const res = await fetch(url, { headers: { Authorization: `Bearer ${key}`, Accept: "application/json" } });
+    const body = (await res.json().catch(() => null)) as { error?: { code?: unknown } } | null;
+    const servers = res.ok ? endpointEntries(body)?.filter((entry) => !isKnowledgeEntry(entry)) : null;
+    if (servers) return { key, ok: true, servers };
     const code = typeof body?.error?.code === "string" ? body.error.code : "";
     return { key, ok: false, code: KEY_CHECK_CODES.find((known) => known === code) ?? "other" };
   } catch {
@@ -39,9 +66,13 @@ async function checkMcpKey(key: string, url: string): Promise<McpCheck> {
   }
 }
 
+function toolTotal(servers: McpEndpointEntry[]): number {
+  return servers.reduce((sum, server) => sum + server.tools, 0);
+}
+
 function checkStatus(check: McpCheck): "success" | "warning" | "danger" {
   if (!check.ok) return "danger";
-  return check.tools ? "success" : "warning";
+  return toolTotal(check.servers) ? "success" : "warning";
 }
 
 export default function McpConnect({ data, canSeeMcp }: { data: ConnectGuideData; canSeeMcp: boolean }) {
@@ -54,12 +85,17 @@ export default function McpConnect({ data, canSeeMcp }: { data: ConnectGuideData
   const [apiKey, setApiKey] = useStoredKey(false);
   const [check, setCheck] = useState<McpCheck | null>(null);
   const [checking, startCheck] = useTransition();
+  const [picked, setPicked] = useState<string[] | null>(null);
+  const auth = mcpAuthMode(useSearchParam("auth"));
 
   const shell = shellChoice ?? detectedShell;
-  const urls = mcpUrls(origin);
   const key = apiKey.trim();
   const currentCheck = check && check.key === key ? check : null;
-  const guide = mcpGuide(tool.id, { origin, key: key || KEY_PLACEHOLDER, shell });
+  const servers = currentCheck?.ok ? currentCheck.servers : [];
+  const chosen = picked === null ? servers : servers.filter((server) => picked.includes(server.id));
+  const entries = chosen.map((server) => serverEntry(origin, server));
+  const guide = mcpGuide(tool.id, { origin, key: key || KEY_PLACEHOLDER, shell, auth, entries });
+  const shownEntries = Math.max(1, entries.length);
   const toolName = t(`mcp.tools.${tool.id}.name`);
   const manage = canSeeMcp ? "yes" : "no";
 
@@ -81,14 +117,26 @@ export default function McpConnect({ data, canSeeMcp }: { data: ConnectGuideData
   function runCheck() {
     if (!key || checking) return;
     startCheck(async () => {
-      setCheck(await checkMcpKey(key, urls.endpoint));
+      setCheck(await checkMcpKey(key, mcpDiscoveryUrl(origin)));
+      setPicked(null);
     });
   }
 
   function stepText(step: McpStep) {
     if (step.id === "check") return t("mcp.check");
-    return t.rich(`mcp.tools.${tool.id}.steps.${step.id}`, rich);
+    return t.rich(`mcp.tools.${tool.id}.steps.${step.id}`, { ...rich, count: shownEntries });
   }
+
+  function fieldLabel(field: McpField) {
+    const label = t("mcp.fields", { field: field.id });
+    return field.entry ? t("mcp.fieldOf", { label, name: field.entry }) : label;
+  }
+
+  const serverItems = servers.map((server) => ({
+    id: server.id,
+    label: server.title,
+    detail: t("mcp.servers.detail", { name: server.name, count: server.tools }),
+  }));
 
   function codeBlock(code: GuideCode) {
     return (
@@ -96,6 +144,9 @@ export default function McpConnect({ data, canSeeMcp }: { data: ConnectGuideData
         <CodeBlock code={code} copyLabel={tCommon("copy")} downloadLabel={t("setup.download")} />
         {code.text.includes(KEY_PLACEHOLDER) ? (
           <p className="text-xs text-muted">{t("setup.replaceKey", { placeholder: KEY_PLACEHOLDER })}</p>
+        ) : null}
+        {code.text.includes(SERVER_PLACEHOLDER) ? (
+          <p className="text-xs text-muted">{t("mcp.replaceServer", { placeholder: SERVER_PLACEHOLDER })}</p>
         ) : null}
       </>
     );
@@ -141,7 +192,6 @@ export default function McpConnect({ data, canSeeMcp }: { data: ConnectGuideData
       </Section>
 
       <Section number={2} title={t("access.title")} description={t("access.description")}>
-        <ValueRow label={t("mcp.access.url")} value={urls.endpoint} hint={t("mcp.access.urlHint")} copyLabel={tCommon("copy")} />
         <p className="text-sm text-muted">{t.rich("mcp.access.tools", { ...rich, manage })}</p>
 
         <Separator />
@@ -161,6 +211,7 @@ export default function McpConnect({ data, canSeeMcp }: { data: ConnectGuideData
           <KeyField value={apiKey} onChange={setApiKey} checking={checking} onCheck={runCheck} />
           <p className="text-xs text-muted">{t("access.keyHint")}</p>
           {data.keyCount > 0 || key ? createKeyLink : null}
+          {auth === "oauth" ? <p className="text-xs text-muted">{t("mcp.auth.keyHint")}</p> : null}
           {currentCheck ? (
             <Alert status={checkStatus(currentCheck)}>
               <Alert.Indicator />
@@ -169,8 +220,8 @@ export default function McpConnect({ data, canSeeMcp }: { data: ConnectGuideData
                 <Alert.Description>
                   {currentCheck.ok ? (
                     <>
-                      {t("mcp.result.ok", { count: currentCheck.tools })}
-                      {currentCheck.tools ? null : <> {t.rich("mcp.result.none", { ...rich, manage })}</>}
+                      {t("mcp.result.ok", { servers: currentCheck.servers.length, tools: toolTotal(currentCheck.servers) })}
+                      {toolTotal(currentCheck.servers) ? null : <> {t.rich("mcp.result.none", { ...rich, manage })}</>}
                     </>
                   ) : (
                     t("mcp.result.fail", { code: currentCheck.code })
@@ -179,6 +230,32 @@ export default function McpConnect({ data, canSeeMcp }: { data: ConnectGuideData
               </Alert.Content>
             </Alert>
           ) : null}
+        </div>
+
+        <Separator />
+
+        <div className="space-y-5">
+          <ChoiceCards
+            label={t("mcp.auth.label")}
+            value={auth}
+            columns={2}
+            options={MCP_AUTH_MODES.map((mode) => ({ id: mode, label: t("mcp.auth.option", { mode }), hint: t("mcp.auth.hint", { mode }) }))}
+            onChange={(next) => setSearchParams({ auth: next === "oauth" ? next : null })}
+          />
+          {servers.length ? (
+            <MultiPicker
+              label={t("mcp.servers.label")}
+              description={chosen.length ? t("mcp.servers.description") : t("mcp.servers.noneSelected")}
+              placeholder={t("mcp.servers.placeholder")}
+              searchLabel={t("mcp.servers.search")}
+              emptyLabel={t("mcp.servers.empty")}
+              items={serverItems}
+              selected={chosen.map((server) => server.id)}
+              onChange={setPicked}
+            />
+          ) : (
+            <p className="text-sm text-muted">{t("mcp.servers.pending")}</p>
+          )}
         </div>
       </Section>
 
@@ -196,12 +273,15 @@ export default function McpConnect({ data, canSeeMcp }: { data: ConnectGuideData
               {step.fields ? (
                 <Card variant="secondary" className="gap-4">
                   {step.fields.map((field) => (
-                    <ValueRow key={field.id} label={t("mcp.fields", { field: field.id })} value={field.value} copyLabel={tCommon("copy")} />
+                    <ValueRow key={`${field.entry ?? ""}:${field.id}`} label={fieldLabel(field)} value={field.value} copyLabel={tCommon("copy")} />
                   ))}
                 </Card>
               ) : null}
               {step.fields?.some((field) => field.value.includes(KEY_PLACEHOLDER)) ? (
                 <p className="text-xs text-muted">{t("setup.replaceKey", { placeholder: KEY_PLACEHOLDER })}</p>
+              ) : null}
+              {step.fields?.some((field) => field.value.includes(SERVER_PLACEHOLDER)) ? (
+                <p className="text-xs text-muted">{t("mcp.replaceServer", { placeholder: SERVER_PLACEHOLDER })}</p>
               ) : null}
             </StepItem>
           ))}
@@ -216,7 +296,7 @@ export default function McpConnect({ data, canSeeMcp }: { data: ConnectGuideData
                 <li key={note.id}>
                   {note.id === "persist"
                     ? t("persist", { shell })
-                    : t.rich(`mcp.tools.${tool.id}.notes.${note.id}`, { ...rich, ...note.args })}
+                    : t.rich(`mcp.tools.${tool.id}.notes.${note.id}`, { ...rich, count: shownEntries, ...note.args })}
                 </li>
               ))}
             </ul>

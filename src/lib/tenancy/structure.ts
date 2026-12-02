@@ -69,7 +69,7 @@ async function structurePayload(session: AuthenticatedSession, only?: string): P
       .select(...HOLDER_FIELDS, "username", "orgId")
       .all(),
     seesKeys
-      ? db.orm.public.VirtualKey.where({ ...keyScope(session), ...inScope })
+      ? db.orm.public.VirtualKey.where({ ...keyScope(session), ...inScope, kind: "api" })
           .orderBy((row) => row.keyAlias.asc())
           .all()
       : Promise.resolve([]),
@@ -229,7 +229,7 @@ export async function loadCompanyDirectory(): Promise<CompanyDirectory> {
     db.orm.public.Project.groupBy("orgId").aggregate((aggregate) => ({ count: aggregate.count() })),
     db.orm.public.Member.groupBy("orgId").aggregate((aggregate) => ({ count: aggregate.count() })),
     canSeeKeys
-      ? db.orm.public.VirtualKey.where(keyScope(session))
+      ? db.orm.public.VirtualKey.where({ ...keyScope(session), kind: "api" })
           .groupBy("orgId")
           .aggregate((aggregate) => ({ count: aggregate.count() }))
       : Promise.resolve([]),

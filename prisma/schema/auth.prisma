@@ -41,8 +41,8 @@ model User {
   vectorStores    VectorStore[]
   identities      UserIdentity[]
   scimGroups      ScimGroupMember[]
-  oauthRequests   OAuthAuthorization[]
-  oauthGrants     OAuthGrant[]
+  oauthAuthorizations OAuthAuthorization[]
+  oauthGrants         OAuthGrant[]
 
   @@index([roleId])
   @@index([orgId])
@@ -291,82 +291,4 @@ model LoginAttempt {
   createdAt DateTime @default(now())
 
   @@index([key, createdAt])
-}
-
-model OAuthClient {
-  id              String    @id
-  kind            String    @default("dynamic")
-  name            String    @default("")
-  uri             String    @default("")
-  logoUri         String    @default("")
-  redirectUris    String[]  @default([])
-  host            String    @default("")
-  softwareId      String    @default("")
-  softwareVersion String    @default("")
-  fetchedAt       DateTime?
-  revokedAt       DateTime?
-  lastUsedAt      DateTime?
-  createdAt       DateTime  @default(now())
-
-  authorizations OAuthAuthorization[]
-  grants         OAuthGrant[]
-
-  @@index([createdAt])
-}
-
-model OAuthAuthorization {
-  id            String      @id
-  clientId      String
-  client        OAuthClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  redirectUri   String
-  state         String      @default("")
-  codeChallenge String
-  resource      String
-  scope         String      @default("")
-  userId        String?
-  user          User?       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  keyId         String?
-  key           VirtualKey? @relation(fields: [keyId], references: [id], onDelete: Cascade)
-  codeHash      String?     @unique
-  usedAt        DateTime?
-  grantId       String?
-  expiresAt     DateTime
-  createdAt     DateTime    @default(now())
-
-  @@index([clientId])
-  @@index([userId])
-  @@index([keyId])
-  @@index([expiresAt])
-}
-
-model OAuthGrant {
-  id         String       @id @default(cuid())
-  clientId   String
-  client     OAuthClient  @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  userId     String
-  user       User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  keyId      String
-  key        VirtualKey   @relation(fields: [keyId], references: [id], onDelete: Cascade)
-  resource   String
-  scope      String       @default("")
-  lastUsedAt DateTime?
-  createdAt  DateTime     @default(now())
-  tokens     OAuthToken[]
-
-  @@index([clientId])
-  @@index([userId])
-  @@index([keyId])
-}
-
-model OAuthToken {
-  hash      String     @id
-  grantId   String
-  grant     OAuthGrant @relation(fields: [grantId], references: [id], onDelete: Cascade)
-  kind      String
-  expiresAt DateTime
-  usedAt    DateTime?
-  createdAt DateTime   @default(now())
-
-  @@index([grantId])
-  @@index([expiresAt])
 }

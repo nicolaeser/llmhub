@@ -30,20 +30,27 @@ export function storeIn(fns: Logic, store: Record<keyof VectorStoreOwner, OwnerF
   );
 }
 
-export function ownedStores(principal: Principal): StoreMatch {
-  const owner = storeOwner(principal);
+function ownerStores(owner: VectorStoreOwner): StoreMatch {
   if (owner.projectId) return { orgId: owner.orgId, projectId: owner.projectId };
   if (owner.memberId) return { orgId: owner.orgId, memberId: owner.memberId };
   return { orgId: owner.orgId, userId: owner.userId, projectId: null, memberId: null };
+}
+
+export function ownedStores(principal: Principal): StoreMatch {
+  return ownerStores(storeOwner(principal));
 }
 
 export function companyStores(orgId: string): StoreMatch {
   return { orgId, projectId: null, memberId: null, userId: null };
 }
 
+export function ownerReadableStores(owner: VectorStoreOwner): StoreMatch[] {
+  const own = ownerStores(owner);
+  return owner.orgId ? [own, companyStores(owner.orgId)] : [own];
+}
+
 export function readableStores(principal: Principal): StoreMatch[] {
-  const own = ownedStores(principal);
-  return principal.orgId ? [own, companyStores(principal.orgId)] : [own];
+  return ownerReadableStores(storeOwner(principal));
 }
 
 export function scopeOf(row: VectorStoreOwner): VectorScope {

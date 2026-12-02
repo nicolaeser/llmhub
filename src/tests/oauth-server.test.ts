@@ -1,238 +1,316 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import test from "node:test";
-import { pkceChallenge } from "@/lib/crypto";
-import { authenticateBearer } from "@/lib/gateway/access/principal";
-import { GateError } from "@/lib/gateway/errors";
-import { answerMcp } from "@/lib/mcp/endpoint";
+import { parseClientMetadata, isMetadataClientId } from "@/lib/oauth/clients";
+import { clientCredentials, OAuthError, readParams } from "@/lib/oauth/http";
+import { authorizationServerMetadata, protectedResourceMetadata } from "@/lib/oauth/metadata";
+import { chooseRedirectUri, redirectDisplay, redirectKind, redirectUriMatches, withQuery } from "@/lib/oauth/redirect-uri";
+import {
+  audienceCovers,
+  bearerChallenge,
+  endpointScopeOfPath,
+  issuerOf,
+  parseResource,
+  resourceMetadataUrl,
+} from "@/lib/oauth/resource";
 import {
   isAccessToken,
+  isAuthorizationCode,
   isOAuthToken,
-  parseScopes,
-  resourceForPath,
-  resourceMetadataUrl,
-  resourceOf,
-  scopeString,
-  scopesOf,
-} from "@/lib/oauth/config";
-import { isMetadataClientId } from "@/lib/oauth/clients";
-import { OAuthError } from "@/lib/oauth/errors";
-import { bearerChallengeHeader, requireToolScope } from "@/lib/oauth/mcp-gate";
-import { authorizationServerMetadata, protectedResourceMetadata } from "@/lib/oauth/metadata";
-import { redirectHost, redirectKind, redirectMatches, validRedirectUri, withParams } from "@/lib/oauth/redirect-uri";
-import { normalizeOAuthSettings } from "@/lib/oauth/settings";
-import { basicClientId, newToken, requestClientId } from "@/lib/oauth/tokens";
-import { clientMetadataSchema } from "@/schemas/oauth";
-import type { McpEndpointTools } from "@/lib/mcp/endpoint";
-import type { Principal } from "@/types/gateway";
+  isRefreshToken,
+  newAccessToken,
+  newAuthorizationCode,
+  newRefreshToken,
+  validChallenge,
+  verifierMatches,
+} from "@/lib/oauth/tokens";
 
-const BASE = "https://hub.example";
+const ISSUER = "https://hub.example.com";
 
-test("authorization server metadata names every endpoint under the configured app URL", () => {
-  const doc = authorizationServerMetadata({ enabled: true, registration: true }, `${BASE}/`);
-  assert.equal(doc.issuer, BASE);
-  assert.equal(doc.authorization_endpoint, `${BASE}/oauth/authorize`);
-  assert.equal(doc.token_endpoint, `${BASE}/oauth/token`);
-  assert.equal(doc.registration_endpoint, `${BASE}/oauth/register`);
-  assert.equal(doc.revocation_endpoint, `${BASE}/oauth/revoke`);
-  assert.deepEqual(doc.code_challenge_methods_supported, ["S256"]);
-  assert.deepEqual(doc.grant_types_supported, ["authorization_code", "refresh_token"]);
-  assert.deepEqual(doc.token_endpoint_auth_methods_supported, ["none"]);
-  assert.deepEqual(doc.response_types_supported, ["code"]);
-  assert.equal(doc.client_id_metadata_document_supported, true);
-  assert.equal(doc.authorization_response_iss_parameter_supported, true);
-  assert.deepEqual(doc.scopes_supported, ["mcp:read", "mcp:write"]);
-  assert.equal("registration_endpoint" in authorizationServerMetadata({ enabled: true, registration: false }, BASE), false);
+const oauthFailure = (code: string) => (err: unknown) => err instanceof OAuthError && err.code === code;
+
+test("the issuer is the origin of the public app URL", () => {
+  assert.equal(issuerOf("https://hub.example.com/"), ISSUER);
+  assert.equal(issuerOf("HTTPS://Hub.Example.com:443/console"), ISSUER);
+  assert.equal(issuerOf("http://localhost:3000"), "http://localhost:3000");
+  assert.equal(issuerOf("not a url"), "");
 });
 
-test("protected resource metadata binds each MCP endpoint to the hub as its authorization server", () => {
-  assert.deepEqual(protectedResourceMetadata("hub", BASE), {
-    resource: `${BASE}/api/v1/mcp`,
-    authorization_servers: [BASE],
-    scopes_supported: ["mcp:read", "mcp:write"],
-    bearer_methods_supported: ["header"],
-    resource_name: "LLM Hub MCP",
-    resource_documentation: `${BASE}/developer?tab=connect&mode=mcp`,
-  });
-  assert.equal(protectedResourceMetadata("integrations", BASE).resource, `${BASE}/api/v1/integrations/mcp`);
-  assert.equal(resourceMetadataUrl("hub", BASE), `${BASE}/.well-known/oauth-protected-resource/api/v1/mcp`);
-  assert.equal(resourceMetadataUrl("integrations", BASE), `${BASE}/.well-known/oauth-protected-resource/api/v1/integrations/mcp`);
-  assert.equal(resourceForPath("api/v1/mcp"), "hub");
-  assert.equal(resourceForPath("/api/v1/integrations/mcp/"), "integrations");
-  assert.equal(resourceForPath("api/v1/chat/completions"), null);
-  assert.equal(resourceOf(`${BASE}/api/v1/mcp/`, BASE), "hub");
-  assert.equal(resourceOf(`${BASE}/api/v1/mcp/sse`, BASE), null);
-  assert.equal(resourceOf("https://evil.example/api/v1/mcp", BASE), null);
+test("MCP paths map to exactly one endpoint scope", () => {
+  assert.equal(endpointScopeOfPath("/api/v1/mcp"), null);
+  assert.equal(endpointScopeOfPath("/api/v1/mcp/sse"), null);
+  assert.equal(endpointScopeOfPath("/api/v1/mcp/messages"), null);
+  assert.equal(endpointScopeOfPath("/api/v1/mcp/servers"), null);
+  assert.deepEqual(endpointScopeOfPath("/api/v1/mcp/cm1abc"), { kind: "server", serverId: "cm1abc" });
+  assert.deepEqual(endpointScopeOfPath("/api/v1/mcp/cm1abc/sse"), { kind: "server", serverId: "cm1abc" });
+  assert.deepEqual(endpointScopeOfPath("/api/v1/mcp/cm1abc/messages"), { kind: "server", serverId: "cm1abc" });
+  assert.equal(endpointScopeOfPath("/api/v1/mcp/cm1abc/other"), null);
+  assert.equal(endpointScopeOfPath("/api/v1/mcp/bad%2Fid"), null);
+  assert.deepEqual(endpointScopeOfPath("/api/v1/mcpkb"), { kind: "kb" });
+  assert.deepEqual(endpointScopeOfPath("/api/v1/mcpkb/sse"), { kind: "kb" });
+  assert.deepEqual(endpointScopeOfPath("/api/v1/mcpkb/messages"), { kind: "kb" });
+  assert.deepEqual(endpointScopeOfPath("/api/v1/mcpkb/vs_abc"), { kind: "kb", storeId: "vs_abc" });
+  assert.deepEqual(endpointScopeOfPath("/api/v1/mcpkb/vs_abc/messages"), { kind: "kb", storeId: "vs_abc" });
+  assert.equal(endpointScopeOfPath("/api/v1/mcpkb/vs_abc/x/y"), null);
+  assert.deepEqual(endpointScopeOfPath("/api/v1/mcpsys"), { kind: "system" });
+  assert.deepEqual(endpointScopeOfPath("/api/v1/mcpsys/sse"), { kind: "system" });
+  assert.equal(endpointScopeOfPath("/api/v1/mcpsys/other"), null);
+  assert.equal(endpointScopeOfPath("/api/v1/mcpx"), null);
+  assert.equal(endpointScopeOfPath("/api/v1/chat/completions"), null);
+  assert.equal(endpointScopeOfPath("/api/subscription/v1/mcp"), null);
 });
 
-test("redirect URIs are https, loopback http, or registered private-use schemes", () => {
-  for (const uri of [
-    "https://claude.ai/api/mcp/auth_callback",
-    "http://127.0.0.1:33418/callback",
-    "http://localhost:6274/oauth/callback",
-    "http://[::1]:8080/cb",
-    "cursor://anysphere.cursor-retrieval/oauth/callback",
-    "com.example.app:/oauth2redirect",
+test("resource indicators must name a canonical MCP endpoint of this hub", () => {
+  assert.deepEqual(parseResource(`${ISSUER}/api/v1/mcp/s1`, ISSUER), { resource: `${ISSUER}/api/v1/mcp/s1`, scope: { kind: "server", serverId: "s1" } });
+  assert.deepEqual(parseResource("HTTPS://HUB.example.com/api/v1/mcp/s1/", ISSUER)?.resource, `${ISSUER}/api/v1/mcp/s1`);
+  assert.deepEqual(parseResource(`${ISSUER}/api/v1/mcpkb`, ISSUER)?.scope, { kind: "kb" });
+  assert.deepEqual(parseResource(`${ISSUER}/api/v1/mcpkb/vs_1`, ISSUER)?.scope, { kind: "kb", storeId: "vs_1" });
+  assert.deepEqual(parseResource(`${ISSUER}/api/v1/mcpsys`, ISSUER)?.scope, { kind: "system" });
+  for (const bad of [
+    ISSUER,
+    `${ISSUER}/api/v1/mcp`,
+    "https://other.example.com/api/v1/mcp/s1",
+    "http://hub.example.com/api/v1/mcp/s1",
+    `${ISSUER}/api/v1/mcp/s1#frag`,
+    `${ISSUER}/api/v1/mcp/s1?x=1`,
+    `${ISSUER}/api/v1/mcp/sse`,
+    `${ISSUER}/api/v1/mcp/servers`,
+    `${ISSUER}/api/v1/mcp/s1/sse`,
+    `${ISSUER}/api/v1/mcpkb/sse`,
+    `${ISSUER}/api/v1/mcpkb/vs_1/messages`,
+    `${ISSUER}/api/v1/mcpsys/sse`,
+    `${ISSUER}/api/v1/chat/completions`,
+    `https://user@hub.example.com/api/v1/mcp/s1`,
+    "hub.example.com/api/v1/mcp/s1",
+    "",
   ]) {
-    assert.equal(validRedirectUri(uri), true, uri);
+    assert.equal(parseResource(bad, ISSUER), null, bad);
   }
-  for (const uri of [
+});
+
+test("a token audience covers only the endpoint it was issued for", () => {
+  const server = `${ISSUER}/api/v1/mcp/s1`;
+  const allKb = `${ISSUER}/api/v1/mcpkb`;
+  const oneKb = `${ISSUER}/api/v1/mcpkb/vs_1`;
+  const system = `${ISSUER}/api/v1/mcpsys`;
+  assert.equal(audienceCovers(server, ISSUER, "/api/v1/mcp/s1"), true);
+  assert.equal(audienceCovers(server, ISSUER, "/api/v1/mcp/s1/sse"), true);
+  assert.equal(audienceCovers(server, ISSUER, "/api/v1/mcp/s1/messages"), true);
+  assert.equal(audienceCovers(server, ISSUER, "/api/v1/mcp/s2"), false);
+  assert.equal(audienceCovers(server, ISSUER, "/api/v1/mcp"), false);
+  assert.equal(audienceCovers(server, ISSUER, "/api/v1/mcpkb"), false);
+  assert.equal(audienceCovers(server, ISSUER, "/api/v1/chat/completions"), false);
+  assert.equal(audienceCovers(allKb, ISSUER, "/api/v1/mcpkb/sse"), true);
+  assert.equal(audienceCovers(allKb, ISSUER, "/api/v1/mcpkb/vs_1"), false);
+  assert.equal(audienceCovers(oneKb, ISSUER, "/api/v1/mcpkb/vs_1/messages"), true);
+  assert.equal(audienceCovers(oneKb, ISSUER, "/api/v1/mcpkb/vs_2"), false);
+  assert.equal(audienceCovers(oneKb, ISSUER, "/api/v1/mcpkb"), false);
+  assert.equal(audienceCovers(system, ISSUER, "/api/v1/mcpsys/messages"), true);
+  assert.equal(audienceCovers(system, ISSUER, "/api/v1/mcp"), false);
+  assert.equal(audienceCovers(ISSUER, ISSUER, "/api/v1/mcp"), false);
+  assert.equal(audienceCovers(`${ISSUER}/api/v1/mcp`, ISSUER, "/api/v1/mcp"), false);
+  assert.equal(audienceCovers(server, "https://moved.example.com", "/api/v1/mcp/s1"), false);
+  assert.equal(audienceCovers(server, ISSUER, ""), false);
+});
+
+test("the 401 challenge points to the endpoint's protected resource metadata", () => {
+  assert.equal(
+    resourceMetadataUrl(ISSUER, { kind: "server", serverId: "s1" }),
+    `${ISSUER}/.well-known/oauth-protected-resource/api/v1/mcp/s1`,
+  );
+  assert.equal(
+    bearerChallenge(ISSUER, { kind: "system" }),
+    `Bearer resource_metadata="${ISSUER}/.well-known/oauth-protected-resource/api/v1/mcpsys", scope="mcp"`,
+  );
+  assert.equal(
+    bearerChallenge(ISSUER, { kind: "kb", storeId: "vs_1" }, { code: "invalid_token", description: 'access "token" expired' }),
+    `Bearer resource_metadata="${ISSUER}/.well-known/oauth-protected-resource/api/v1/mcpkb/vs_1", scope="mcp", error="invalid_token", error_description="access token expired"`,
+  );
+});
+
+test("metadata documents advertise PKCE S256, CIMD, the iss parameter, and this issuer", () => {
+  const server = authorizationServerMetadata(ISSUER);
+  assert.equal(server.issuer, ISSUER);
+  assert.equal(server.authorization_endpoint, `${ISSUER}/oauth/authorize`);
+  assert.equal(server.token_endpoint, `${ISSUER}/oauth/token`);
+  assert.equal(server.registration_endpoint, `${ISSUER}/oauth/register`);
+  assert.equal(server.revocation_endpoint, `${ISSUER}/oauth/revoke`);
+  assert.deepEqual(server.code_challenge_methods_supported, ["S256"]);
+  assert.deepEqual(server.response_types_supported, ["code"]);
+  assert.equal(server.client_id_metadata_document_supported, true);
+  assert.equal(server.authorization_response_iss_parameter_supported, true);
+  assert.ok(server.token_endpoint_auth_methods_supported.includes("none"));
+  const resource = protectedResourceMetadata(ISSUER, `${ISSUER}/api/v1/mcp/s1`);
+  assert.equal(resource.resource, `${ISSUER}/api/v1/mcp/s1`);
+  assert.deepEqual(resource.authorization_servers, [ISSUER]);
+  assert.deepEqual(resource.bearer_methods_supported, ["header"]);
+  assert.ok(!resource.scopes_supported.includes("offline_access"));
+});
+
+test("redirect URIs allow https, loopback http on any port, and app schemes, never dangerous ones", () => {
+  assert.equal(redirectKind("https://claude.ai/api/mcp/auth_callback"), "https");
+  assert.equal(redirectKind("http://localhost:33418/callback"), "loopback");
+  assert.equal(redirectKind("http://127.0.0.1/callback"), "loopback");
+  assert.equal(redirectKind("http://[::1]:8080/cb"), "loopback");
+  assert.equal(redirectKind("cursor://anysphere.cursor-mcp/oauth/callback"), "app");
+  assert.equal(redirectKind("com.example.app:/oauth"), "app");
+  for (const bad of [
     "http://example.com/callback",
-    "http://10.0.0.5/callback",
-    "https://user:pass@example.com/cb",
-    "https://example.com/cb#fragment",
+    "http://localhost.evil.com/cb",
+    "http://127.0.0.1.evil.com/cb",
     "javascript:alert(1)",
+    "JavaScript:alert(1)",
     "data:text/html,hi",
     "file:///etc/passwd",
-    "https://exa mple.com/cb",
-    "https://example.com/\ncb",
+    "vbscript:x",
+    "https://user:pass@example.com/cb",
+    "https://example.com/cb#frag",
+    "https://example.com/c b",
+    "https://example.com/cb\n",
+    "relative/path",
     "",
-    `https://example.com/${"a".repeat(2100)}`,
   ]) {
-    assert.equal(validRedirectUri(uri), false, uri);
+    assert.equal(redirectKind(bad), null, bad);
   }
-  assert.equal(redirectKind("http://127.0.0.1:1/x"), "loopback");
-  assert.equal(redirectKind("https://a.example/x"), "https");
-  assert.equal(redirectKind("vscode://callback"), "private");
 });
 
-test("redirect matching is exact except for the port of loopback addresses", () => {
-  const registered = ["http://127.0.0.1:3000/callback", "https://app.example/cb", "cursor://anysphere.cursor-retrieval/oauth/callback"];
-  assert.equal(redirectMatches(registered, "http://127.0.0.1:51234/callback"), true);
-  assert.equal(redirectMatches(registered, "http://127.0.0.1/callback"), true);
-  assert.equal(redirectMatches(registered, "http://127.0.0.1:51234/other"), false);
-  assert.equal(redirectMatches(registered, "http://localhost:3000/callback"), false);
-  assert.equal(redirectMatches(registered, "https://app.example/cb"), true);
-  assert.equal(redirectMatches(registered, "https://app.example/cb/"), false);
-  assert.equal(redirectMatches(registered, "https://app.example:8443/cb"), false);
-  assert.equal(redirectMatches(registered, "https://app.example/cb?x=1"), false);
-  assert.equal(redirectMatches(registered, "cursor://anysphere.cursor-retrieval/oauth/callback"), true);
-  assert.equal(redirectMatches(registered, "cursor://anysphere.cursor-retrieval/oauth/other"), false);
-  assert.equal(redirectHost("https://Claude.AI/api/cb"), "claude.ai");
-  assert.equal(redirectHost("cursor://anysphere.cursor-retrieval/x"), "cursor://anysphere.cursor-retrieval");
-  const answered = new URL(withParams("https://app.example/cb?keep=1", { code: "c", state: "", iss: BASE }));
-  assert.equal(answered.searchParams.get("keep"), "1");
-  assert.equal(answered.searchParams.has("state"), false);
-  assert.equal(answered.searchParams.get("iss"), BASE);
+test("redirect matching is exact except for the loopback port", () => {
+  const registered = ["http://127.0.0.1/callback", "https://app.example.com/cb", "http://localhost:3000/cb?x=1"];
+  assert.equal(redirectUriMatches(registered, "https://app.example.com/cb"), true);
+  assert.equal(redirectUriMatches(registered, "https://app.example.com/cb/"), false);
+  assert.equal(redirectUriMatches(registered, "https://app.example.com/cb?next=evil"), false);
+  assert.equal(redirectUriMatches(registered, "http://127.0.0.1:49152/callback"), true);
+  assert.equal(redirectUriMatches(registered, "http://127.0.0.1:49152/other"), false);
+  assert.equal(redirectUriMatches(registered, "http://localhost:49152/callback"), false);
+  assert.equal(redirectUriMatches(registered, "http://localhost:9999/cb?x=1"), true);
+  assert.equal(redirectUriMatches(registered, "http://localhost:9999/cb?x=2"), false);
+  assert.equal(chooseRedirectUri(["https://only.example.com/cb"], ""), "https://only.example.com/cb");
+  assert.equal(chooseRedirectUri(registered, ""), null);
+  assert.equal(chooseRedirectUri(registered, "https://evil.example.com/cb"), null);
 });
 
-test("PKCE uses SHA-256 in base64url without padding", () => {
-  const verifier = "a".repeat(43);
-  assert.equal(pkceChallenge(verifier), createHash("sha256").update(verifier).digest("base64url"));
-  assert.match(pkceChallenge(verifier), /^[A-Za-z0-9_-]{43}$/);
+test("redirects carry their query parameters and describe their target", () => {
+  assert.equal(
+    withQuery("http://127.0.0.1:5000/cb?keep=1", { code: "abc", state: "s t", iss: ISSUER, empty: "" }),
+    "http://127.0.0.1:5000/cb?keep=1&code=abc&state=s+t&iss=https%3A%2F%2Fhub.example.com",
+  );
+  assert.match(withQuery("cursor://anysphere.cursor-mcp/oauth/callback", { code: "c" }), /^cursor:\/\/anysphere\.cursor-mcp\/oauth\/callback\?code=c$/);
+  assert.deepEqual(redirectDisplay("http://localhost:4000/cb"), { host: "localhost:4000", scheme: "http", loopback: true });
+  assert.deepEqual(redirectDisplay("cursor://anysphere.cursor-mcp/cb"), { host: "anysphere.cursor-mcp", scheme: "cursor", loopback: false });
 });
 
-test("scopes parse to the known set and default to everything", () => {
-  assert.deepEqual(parseScopes(""), ["mcp:read", "mcp:write"]);
-  assert.deepEqual(parseScopes("mcp:write mcp:read mcp:read"), ["mcp:read", "mcp:write"]);
-  assert.deepEqual(parseScopes("mcp:read"), ["mcp:read"]);
-  assert.equal(parseScopes("mcp:read admin"), null);
-  assert.equal(scopeString(["mcp:write", "mcp:read", "other"]), "mcp:read mcp:write");
-  assert.deepEqual(scopesOf("mcp:read  something"), ["mcp:read"]);
+test("PKCE accepts only S256 challenges and the matching verifier", () => {
+  const verifier = randomBytes(32).toString("base64url");
+  const challenge = createHash("sha256").update(verifier).digest("base64url");
+  assert.equal(validChallenge(challenge), true);
+  assert.equal(verifierMatches(verifier, challenge), true);
+  assert.equal(verifierMatches(`${verifier}x`, challenge), false);
+  assert.equal(verifierMatches(verifier, verifier.slice(0, 43)), false);
+  assert.equal(verifierMatches("short", challenge), false);
+  assert.equal(verifierMatches("a".repeat(129), challenge), false);
+  assert.equal(validChallenge("plain-challenge"), false);
+  assert.equal(validChallenge(`${challenge}=`), false);
 });
 
-test("tokens carry recognizable prefixes and 256 bits of randomness", () => {
-  const access = newToken("lha_");
-  assert.match(access, /^lha_[A-Za-z0-9_-]{43}$/);
-  assert.notEqual(newToken("lha_"), access);
+test("opaque tokens carry distinct prefixes", () => {
+  const access = newAccessToken();
+  const refresh = newRefreshToken();
+  const code = newAuthorizationCode();
+  assert.match(access, /^lho_at_[A-Za-z0-9_-]{43}$/);
   assert.equal(isAccessToken(access), true);
-  assert.equal(isOAuthToken("lhr_abc"), true);
-  assert.equal(isOAuthToken("sk-hub-abc"), false);
-  assert.equal(isAccessToken("lhr_abc"), false);
+  assert.equal(isRefreshToken(access), false);
+  assert.equal(isRefreshToken(refresh), true);
+  assert.equal(isAuthorizationCode(code), true);
+  assert.equal(isOAuthToken(access) && isOAuthToken(refresh), true);
+  assert.equal(isOAuthToken("sk-hub-123"), false);
+  assert.notEqual(newAccessToken(), access);
 });
 
-test("public clients identify with client_id in the body or Basic, never with a secret", () => {
-  const basic = (value: string) => new Headers({ authorization: `Basic ${Buffer.from(value).toString("base64")}` });
-  assert.equal(requestClientId(new URLSearchParams({ client_id: "mcp_a" }), new Headers()), "mcp_a");
-  assert.equal(requestClientId(new URLSearchParams(), basic("mcp_b:")), "mcp_b");
-  assert.equal(basicClientId(basic("https%3A%2F%2Fapp.example%2Fc.json:").get("authorization")), "https://app.example/c.json");
-  assert.equal(basicClientId(null), null);
-  const rejects = (form: URLSearchParams, headers = new Headers(), code = "invalid_client") =>
-    assert.throws(() => requestClientId(form, headers), (err) => err instanceof OAuthError && err.code === code);
-  rejects(new URLSearchParams());
-  rejects(new URLSearchParams({ client_id: "a", client_secret: "s" }));
-  rejects(new URLSearchParams({ client_id: "a" }), basic("b:"), "invalid_request");
-  rejects(new URLSearchParams([["client_id", "a"], ["client_id", "b"]]), new Headers(), "invalid_request");
-  rejects(new URLSearchParams(), new Headers({ authorization: "Bearer x" }));
-});
-
-test("metadata document client ids are https URLs with a path", () => {
-  assert.equal(isMetadataClientId("https://app.example/oauth/client.json"), true);
-  assert.equal(isMetadataClientId("https://app.example/"), false);
-  assert.equal(isMetadataClientId("http://app.example/client.json"), false);
-  assert.equal(isMetadataClientId("https://app.example/c.json#x"), false);
-  assert.equal(isMetadataClientId("mcp_abc"), false);
-});
-
-test("client registration metadata needs valid redirect URIs", () => {
-  assert.equal(clientMetadataSchema.safeParse({ redirect_uris: ["https://a.example/cb"] }).success, true);
-  assert.equal(clientMetadataSchema.safeParse({ redirect_uris: [] }).success, false);
-  assert.equal(clientMetadataSchema.safeParse({ redirect_uris: ["http://a.example/cb"] }).success, false);
-  assert.equal(clientMetadataSchema.safeParse({ redirect_uris: ["https://a.example/cb"], logo_uri: "http://x" }).success, false);
-  assert.equal(clientMetadataSchema.safeParse({ redirect_uris: Array(11).fill("https://a.example/cb") }).success, false);
-});
-
-test("WWW-Authenticate challenges point at the resource metadata and name the failure", () => {
-  const base = { resource: "hub" as const, base: BASE };
-  assert.equal(
-    bearerChallengeHeader({ ...base, status: 401, presented: false, failure: null }),
-    `Bearer resource_metadata="${BASE}/.well-known/oauth-protected-resource/api/v1/mcp", scope="mcp:read mcp:write"`,
-  );
-  assert.equal(
-    bearerChallengeHeader({ ...base, status: 401, presented: true, failure: new GateError(401, "invalid_token", "expired") }),
-    `Bearer resource_metadata="${BASE}/.well-known/oauth-protected-resource/api/v1/mcp", scope="mcp:read mcp:write", error="invalid_token"`,
-  );
-  assert.equal(
-    bearerChallengeHeader({ ...base, status: 403, presented: true, failure: new GateError(403, "insufficient_scope", 'needs "write"') }),
-    `Bearer error="insufficient_scope", scope="mcp:read mcp:write", resource_metadata="${BASE}/.well-known/oauth-protected-resource/api/v1/mcp", error_description="needs write"`,
-  );
-  assert.equal(bearerChallengeHeader({ ...base, status: 403, presented: true, failure: new GateError(403, "key_paused", "x") }), null);
-});
-
-test("write tools need the mcp:write scope only for OAuth callers", () => {
-  const principal = (scopes: ("mcp:read" | "mcp:write")[] | null): Principal => ({
-    actor: "k",
-    teamId: "",
-    orgId: "",
-    userId: "",
-    memberId: "",
-    models: [],
-    routeLimits: {},
-    ...(scopes ? { connectedApp: { clientId: "c", grantId: "g", scopes } } : {}),
-  });
-  assert.doesNotThrow(() => requireToolScope(principal(null), false));
-  assert.doesNotThrow(() => requireToolScope(principal(["mcp:read"]), true));
-  assert.doesNotThrow(() => requireToolScope(principal(["mcp:read", "mcp:write"]), false));
-  assert.throws(() => requireToolScope(principal(["mcp:read"]), false), (err) => err instanceof GateError && err.code === "insufficient_scope" && err.status === 403);
-});
-
-test("an insufficient scope escapes the JSON-RPC envelope so the route can answer 403", async () => {
-  const tools: McpEndpointTools = {
-    info: { name: "t", version: "1" },
-    async list() {
-      return [];
+test("client registration metadata is validated and cleaned", () => {
+  const parsed = parseClientMetadata(
+    {
+      client_name: " Claude‮ Code\u0007 ",
+      redirect_uris: ["http://localhost:1234/callback", "http://localhost:1234/callback"],
+      grant_types: ["authorization_code", "refresh_token"],
+      response_types: ["code"],
+      token_endpoint_auth_method: "none",
+      logo_uri: "javascript:alert(1)",
+      client_uri: "https://claude.ai",
     },
-    async call() {
-      throw new GateError(403, "insufficient_scope", "this tool needs the mcp:write scope");
-    },
-  };
-  await assert.rejects(
-    answerMcp({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "x" } }, new Headers(), tools, AbortSignal.timeout(1000)),
-    (err) => err instanceof GateError && err.code === "insufficient_scope",
+    "registered",
   );
-  const other: McpEndpointTools = { ...tools, async call() { throw new GateError(403, "permission_denied", "no"); } };
-  const reply = await answerMcp({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "x" } }, new Headers(), other, AbortSignal.timeout(1000));
-  assert.equal(reply.status, 200);
+  assert.equal(parsed.name, "Claude Code");
+  assert.deepEqual(parsed.redirectUris, ["http://localhost:1234/callback"]);
+  assert.equal(parsed.logoUri, "");
+  assert.equal(parsed.uri, "https://claude.ai/");
+  assert.equal(parsed.tokenAuthMethod, "none");
+  assert.equal(parseClientMetadata({ redirect_uris: ["https://a.example/cb"] }, "registered").tokenAuthMethod, "none");
+  assert.equal(
+    parseClientMetadata({ redirect_uris: ["https://a.example/cb"], token_endpoint_auth_method: "client_secret_basic" }, "registered")
+      .tokenAuthMethod,
+    "client_secret_basic",
+  );
+  assert.throws(() => parseClientMetadata({ redirect_uris: [] }, "registered"), oauthFailure("invalid_redirect_uri"));
+  assert.throws(() => parseClientMetadata({ redirect_uris: ["http://evil.example/cb"] }, "registered"), oauthFailure("invalid_redirect_uri"));
+  assert.throws(() => parseClientMetadata({ redirect_uris: "https://a.example/cb" }, "registered"), oauthFailure("invalid_client_metadata"));
+  assert.throws(
+    () => parseClientMetadata({ redirect_uris: ["https://a.example/cb"], grant_types: ["client_credentials"] }, "registered"),
+    oauthFailure("invalid_client_metadata"),
+  );
+  assert.throws(
+    () => parseClientMetadata({ redirect_uris: ["https://a.example/cb"], response_types: ["token"] }, "registered"),
+    oauthFailure("invalid_client_metadata"),
+  );
+  assert.throws(() => parseClientMetadata([], "registered"), oauthFailure("invalid_client_metadata"));
 });
 
-test("OAuth tokens are refused outside the MCP endpoints before any lookup", async () => {
-  for (const token of ["lha_abc", "lhr_abc"]) {
-    await assert.rejects(authenticateBearer(token), (err) => err instanceof GateError && err.status === 401 && /MCP endpoints/.test(err.message));
+test("client ID metadata documents need a name, no secret method, and a safe https URL", () => {
+  assert.throws(() => parseClientMetadata({ redirect_uris: ["https://a.example/cb"] }, "metadata"), oauthFailure("invalid_client_metadata"));
+  assert.throws(
+    () =>
+      parseClientMetadata(
+        { client_name: "App", redirect_uris: ["https://a.example/cb"], token_endpoint_auth_method: "client_secret_post" },
+        "metadata",
+      ),
+    oauthFailure("invalid_client_metadata"),
+  );
+  assert.equal(isMetadataClientId("https://claude.ai/oauth/claude-code-client-metadata"), true);
+  for (const bad of [
+    "https://claude.ai",
+    "https://claude.ai/",
+    "http://claude.ai/client.json",
+    "https://user@claude.ai/client.json",
+    "https://claude.ai/client.json#x",
+    "https://claude.ai/a/../client.json",
+    "https://127.0.0.1/client.json",
+    "https://10.0.0.5/client.json",
+    "https://localhost/client.json",
+    "https://169.254.169.254/latest/meta-data",
+    "lho_client_abc",
+  ]) {
+    assert.equal(isMetadataClientId(bad), false, bad);
   }
 });
 
-test("stored OAuth settings fall back to the defaults field by field", () => {
-  assert.deepEqual(normalizeOAuthSettings(null), { enabled: true, registration: true });
-  assert.deepEqual(normalizeOAuthSettings({ enabled: false }), { enabled: false, registration: true });
-  assert.deepEqual(normalizeOAuthSettings({ enabled: "no", registration: false }), { enabled: true, registration: false });
+test("client credentials come from the form or HTTP Basic, never both", () => {
+  const form = (fields: Record<string, string>) => new URLSearchParams(fields);
+  const req = (authorization?: string) => new Request("https://hub.example.com/oauth/token", { method: "POST", headers: authorization ? { authorization } : {} });
+  assert.deepEqual(clientCredentials(req(), form({ client_id: "c1" })), { clientId: "c1", secret: "", method: "none" });
+  assert.deepEqual(clientCredentials(req(), form({ client_id: "c1", client_secret: "s" })), { clientId: "c1", secret: "s", method: "client_secret_post" });
+  const basic = `Basic ${Buffer.from("c%3A1:p%40ss").toString("base64")}`;
+  assert.deepEqual(clientCredentials(req(basic), form({})), { clientId: "c:1", secret: "p@ss", method: "client_secret_basic" });
+  assert.throws(() => clientCredentials(req(basic), form({ client_secret: "x" })), oauthFailure("invalid_request"));
+  assert.throws(() => clientCredentials(req(basic), form({ client_id: "other" })), oauthFailure("invalid_client"));
+  assert.throws(() => clientCredentials(req(), form({})), oauthFailure("invalid_client"));
+  assert.throws(() => clientCredentials(req(), new URLSearchParams("client_id=a&client_id=b")), oauthFailure("invalid_request"));
+});
+
+test("token requests read form bodies and refuse other media types", async () => {
+  const post = (body: string, type: string) =>
+    new Request("https://hub.example.com/oauth/token", { method: "POST", headers: { "content-type": type }, body });
+  const params = await readParams(post("grant_type=refresh_token&refresh_token=x", "application/x-www-form-urlencoded;charset=UTF-8"));
+  assert.equal(params.get("grant_type"), "refresh_token");
+  assert.equal((await readParams(post('{"token":"t"}', "application/json"))).get("token"), "t");
+  await assert.rejects(readParams(post("x", "text/plain")), oauthFailure("invalid_request"));
+  await assert.rejects(readParams(post("{", "application/json")), oauthFailure("invalid_request"));
 });

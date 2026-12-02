@@ -12,12 +12,13 @@ import { setSearchParams, useSearchParam } from "@/lib/hooks/use-search-param";
 import type { ConnectGuideData } from "@/types/api-ref";
 import { KEY_PLACEHOLDER, MODEL_PLACEHOLDER, type ConnectShell, type GuideCode } from "./connect-guides";
 import { CodeBlock, KeyField, Section, ShellTabs, StepItem, ToolCard, useDetectedShell, ValueRow } from "./connect-parts";
-import { MCP_TOOLS_LIST, mcpUrls } from "./mcp-guides";
+import { MCP_TOOLS_LIST, type KnowledgeStoreRef } from "./mcp-guides";
 import {
   KNOWLEDGE_CLIENTS,
   knowledgeClient,
   knowledgeClientShell,
   knowledgeGuide,
+  knowledgeGuideEntries,
   STORE_PLACEHOLDER,
   vectorStoresUrl,
   type KnowledgeStep,
@@ -25,29 +26,37 @@ import {
 import { useStoredKey } from "./stored-key";
 
 const STORE_ID = /^vs_[A-Za-z0-9_-]{1,64}$/;
-const SEARCH_TOOL_SUFFIX = "__search_knowledge";
+const SEARCH_TOOL = "search_knowledge";
 const CHAT_EXTENSION_EXAMPLE = '{"type": "file_search", "vector_store_ids": ["vs_…"]}';
 
-type KnowledgeCheck = { key: string; stores: string } & ({ ok: true; servers: number; readable: number; total: number } | { ok: false });
+type KnowledgeCheck = { key: string; stores: string } & ({ ok: true; mcp: number; readable: number; total: number } | { ok: false });
+
+type McpAnswer = { ok: boolean; search: boolean };
 
 async function readableStore(origin: string, key: string, id: string): Promise<boolean> {
   const res = await fetch(`${vectorStoresUrl(origin)}/${encodeURIComponent(id)}`, { headers: { Authorization: `Bearer ${key}` } });
   return res.ok;
 }
 
-async function checkKnowledge(origin: string, key: string, storeIds: string[]): Promise<KnowledgeCheck> {
-  const stores = storeIds.join(",");
+async function mcpAnswer(url: string, key: string): Promise<McpAnswer> {
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify(MCP_TOOLS_LIST),
+  });
+  const body = (await res.json().catch(() => null)) as { result?: { tools?: { name?: unknown }[] } } | null;
+  const tools = Array.isArray(body?.result?.tools) ? body.result.tools : null;
+  return { ok: res.status === 404 || Boolean(res.ok && tools), search: Boolean(tools?.some((tool) => tool.name === SEARCH_TOOL)) };
+}
+
+async function checkKnowledge(origin: string, key: string, refs: KnowledgeStoreRef[]): Promise<KnowledgeCheck> {
+  const stores = refs.map((ref) => ref.id).join(",");
   try {
-    const res = await fetch(mcpUrls(origin).endpoint, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify(MCP_TOOLS_LIST),
-    });
-    const body = (await res.json().catch(() => null)) as { result?: { tools?: { name?: unknown }[] } } | null;
-    if (!res.ok || !Array.isArray(body?.result?.tools)) return { key, stores, ok: false };
-    const servers = body.result.tools.filter((tool) => typeof tool.name === "string" && tool.name.endsWith(SEARCH_TOOL_SUFFIX)).length;
-    const readable = (await Promise.all(storeIds.map((id) => readableStore(origin, key, id)))).filter(Boolean).length;
-    return { key, stores, ok: true, servers, readable, total: storeIds.length };
+    const answers = await Promise.all(knowledgeGuideEntries({ origin, stores: refs }).map((entry) => mcpAnswer(entry.url, key)));
+    if (answers.some((answer) => !answer.ok)) return { key, stores, ok: false };
+    const mcp = answers.filter((answer) => answer.search).length;
+    const readable = (await Promise.all(refs.map((ref) => readableStore(origin, key, ref.id)))).filter(Boolean).length;
+    return { key, stores, ok: true, mcp, readable, total: refs.length };
   } catch {
     return { key, stores, ok: false };
   }
@@ -70,8 +79,9 @@ export default function KnowledgeConnect({ data, canSeeMcp }: { data: ConnectGui
   const key = apiKey.trim();
   const listed = data.knowledgeBases.length > 0;
   const storeIds = listed ? picked : STORE_ID.test(typed.trim()) ? [typed.trim()] : [];
+  const stores = storeIds.map((id) => ({ id, name: data.knowledgeBases.find((base) => base.id === id)?.name ?? "" }));
   const model = data.models.api[0] ?? MODEL_PLACEHOLDER;
-  const guide = knowledgeGuide(client, { origin, key: key || KEY_PLACEHOLDER, model, storeIds, shell });
+  const guide = knowledgeGuide(client, { origin, key: key || KEY_PLACEHOLDER, model, stores, shell });
   const clientName = t(`knowledge.clients.${client}.name`);
   const manage = canSeeMcp ? "yes" : "no";
   const currentCheck = check && check.key === key && check.stores === storeIds.join(",") ? check : null;
@@ -79,7 +89,7 @@ export default function KnowledgeConnect({ data, canSeeMcp }: { data: ConnectGui
   function runCheck() {
     if (!key || checking) return;
     startCheck(async () => {
-      setCheck(await checkKnowledge(origin, key, storeIds));
+      setCheck(await checkKnowledge(origin, key, stores));
     });
   }
 
@@ -193,13 +203,13 @@ export default function KnowledgeConnect({ data, canSeeMcp }: { data: ConnectGui
           <KeyField value={apiKey} onChange={setApiKey} checking={checking} onCheck={runCheck} />
           <p className="text-xs text-muted">{t("access.keyHint")}</p>
           {currentCheck ? (
-            <Alert status={!currentCheck.ok ? "danger" : currentCheck.servers || currentCheck.readable ? "success" : "warning"}>
+            <Alert status={!currentCheck.ok ? "danger" : currentCheck.mcp || currentCheck.readable ? "success" : "warning"}>
               <Alert.Indicator />
               <Alert.Content>
                 <Alert.Title>{t("result.title", { ok: currentCheck.ok ? "yes" : "no" })}</Alert.Title>
                 <Alert.Description>
                   {currentCheck.ok
-                    ? t("knowledge.result", { servers: currentCheck.servers, readable: currentCheck.readable, total: currentCheck.total })
+                    ? t("knowledge.result", { mcp: currentCheck.mcp, readable: currentCheck.readable, total: currentCheck.total })
                     : t("knowledge.resultFail")}
                 </Alert.Description>
               </Alert.Content>
@@ -228,7 +238,12 @@ export default function KnowledgeConnect({ data, canSeeMcp }: { data: ConnectGui
               {step.fields ? (
                 <Card variant="secondary" className="gap-4">
                   {step.fields.map((field) => (
-                    <ValueRow key={field.id} label={t("mcp.fields", { field: field.id })} value={field.value} copyLabel={tCommon("copy")} />
+                    <ValueRow
+                      key={`${field.entry ?? ""}:${field.id}`}
+                      label={field.entry ? t("mcp.fieldOf", { label: t("mcp.fields", { field: field.id }), name: field.entry }) : t("mcp.fields", { field: field.id })}
+                      value={field.value}
+                      copyLabel={tCommon("copy")}
+                    />
                   ))}
                 </Card>
               ) : null}

@@ -14,6 +14,7 @@ import { COMPATIBILITY_MIGRATION, CONTENT_SIZE_MIGRATION, LEGACY_MIGRATIONS } fr
 import { assertDisposableDatabaseUrl, TEST_APP_SECRET } from "../support/service-env";
 import { PRISMA_MIGRATION_LOCK } from "../../../scripts/recover-compatibility.mjs";
 import { BOOT_MIGRATION_LOCK } from "../../../scripts/migrate-deploy.mjs";
+import { MCP_LEGACY_DROP_MIGRATION } from "../../../scripts/mcp-access-preflight.mjs";
 
 const execute = promisify(execFile);
 const root = fileURLToPath(new URL("../../../", import.meta.url));
@@ -426,4 +427,77 @@ test("compatibility recovery refuses a partially applied regular migration", { t
   assert.deepEqual((await h.query(database, 'SELECT * FROM "_prisma_migrations" ORDER BY started_at')).rows, before);
   assert.equal((await h.query(database, `SELECT count(*)::int AS n FROM information_schema.columns
     WHERE table_schema = 'public' AND table_name = 'RequestLogContent' AND column_name = 'partial'`)).rows[0].n, 1);
+});
+
+const MCP_LEVELS_MIGRATION = "20261124094042_mcp_access_levels";
+const RELEASED_HEAD_MIGRATION = "20261201110000_knowledge_document_bytes";
+
+async function migrationFolders() {
+  return (await readdir(migrations, { withFileTypes: true })).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort();
+}
+
+async function mcpFixture(h: Harness, database: Database, access: string | null) {
+  await h.query(database, `
+    INSERT INTO "Organization" ("id", "alias") VALUES ('mcp-company', 'MCP company');
+    INSERT INTO "McpServer" ("id", "name", "url", "updatedAt") VALUES ('mcp-server', 'MCP server', 'https://mcp.example.test/mcp', now());
+    INSERT INTO "McpRole" ("id", "serverId", "key", "name", "actions", "updatedAt") VALUES ('mcp-role', 'mcp-server', 'reader', 'Reader', ARRAY['read'], now());
+  `);
+  if (access === null) {
+    await h.query(database, `INSERT INTO "McpAssignment" ("id", "serverId", "orgId", "mode", "blockedTools", "roleId")
+      VALUES ('mcp-rule', 'mcp-server', 'mcp-company', 'allow', ARRAY['purge'], 'mcp-role')`);
+    return;
+  }
+  await h.query(database, `INSERT INTO "McpAssignment" ("id", "serverId", "orgId", "mode", "access", "extraTools", "blockedTools", "blockedActions", "roleId")
+    VALUES ('mcp-rule', 'mcp-server', 'mcp-company', 'allow', $1, ARRAY['close'], ARRAY['purge'], ARRAY['delete'], 'mcp-role')`, [access]);
+}
+
+async function appliedMigrations(h: Harness, database: Database) {
+  return (await h.query(database, `SELECT migration_name FROM "_prisma_migrations"
+    WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL ORDER BY migration_name`)).rows.map((row) => row.migration_name);
+}
+
+test("dropping the legacy MCP access model keeps converted rules and refuses unconverted ones without changes", { timeout }, async (t) => {
+  const folders = await migrationFolders();
+  assert.ok(folders.includes(RELEASED_HEAD_MIGRATION) && folders.includes(MCP_LEGACY_DROP_MIGRATION));
+  assert.ok(MCP_LEGACY_DROP_MIGRATION > RELEASED_HEAD_MIGRATION);
+  const h = await harness(t);
+  const released = await h.config(folders.filter((name) => name <= RELEASED_HEAD_MIGRATION), "mcp-released");
+  const beforeLevels = await h.config(folders.filter((name) => name < MCP_LEVELS_MIGRATION), "mcp-before-levels");
+
+  const convertedDb = await h.create();
+  await h.prisma(convertedDb, ["migrate", "deploy"], released.file);
+  await mcpFixture(h, convertedDb, "read");
+  await h.boot(convertedDb);
+  await assertCurrent(h, convertedDb);
+  const kept = await h.query(convertedDb, `SELECT "id", "serverId", "orgId", "access", "extraTools", "blockedTools" FROM "McpAssignment"`);
+  assert.deepEqual(kept.rows, [{ id: "mcp-rule", serverId: "mcp-server", orgId: "mcp-company", access: "read", extraTools: ["close"], blockedTools: ["purge"] }]);
+  const gone = await h.query(convertedDb, `SELECT to_regclass('"McpRole"') AS role, (SELECT count(*)::int FROM pg_attribute
+    WHERE attrelid = '"McpAssignment"'::regclass AND attname IN ('mode', 'blockedActions', 'roleId') AND NOT attisdropped) AS columns`);
+  assert.deepEqual(gone.rows[0], { role: null, columns: 0 });
+
+  for (const [label, config, access, count] of [
+    ["unconverted", released, "", "1 MCP access rule was"],
+    ["before-levels", beforeLevels, null, "1 MCP access rule was"],
+  ] as const) {
+    const database = await h.create();
+    await h.prisma(database, ["migrate", "deploy"], config.file);
+    await mcpFixture(h, database, access);
+    const history = await appliedMigrations(h, database);
+    const rows = (await h.query(database, `SELECT * FROM "McpAssignment"`)).rows;
+    await assert.rejects(h.boot(database), (error: unknown) => {
+      const stderr = String((error as { stderr?: string }).stderr);
+      assert.match(stderr, new RegExp(`${count} never converted to access levels`), label);
+      assert.match(stderr, /Start any LLM Hub release from v2026\.11\.24 up to the release before this one/);
+      return true;
+    });
+    assert.deepEqual(await appliedMigrations(h, database), history, label);
+    assert.deepEqual((await h.query(database, `SELECT * FROM "McpAssignment"`)).rows, rows, label);
+    assert.equal((await h.query(database, `SELECT count(*)::int AS n FROM "McpRole"`)).rows[0].n, 1, label);
+    if (label === "unconverted") {
+      await h.query(database, `UPDATE "McpAssignment" SET "access" = 'inherit' WHERE "id" = 'mcp-rule'`);
+      await h.boot(database);
+      await assertCurrent(h, database);
+      assert.equal((await h.query(database, `SELECT "access" FROM "McpAssignment"`)).rows[0].access, "inherit");
+    }
+  }
 });

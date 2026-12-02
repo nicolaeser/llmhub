@@ -45,7 +45,8 @@ export async function assignmentOptions(): Promise<AssignmentOptions> {
       .include("org", (org) => org.select("alias"))
       .orderBy((member) => member.name.asc())
       .all(),
-    db.orm.public.VirtualKey.select("id", "keyAlias", "prefix")
+    db.orm.public.VirtualKey.where({ kind: "api" })
+      .select("id", "keyAlias", "prefix")
       .include("org", (org) => org.select("alias"))
       .orderBy((key) => key.createdAt.desc())
       .limit(OPTION_LIMIT)

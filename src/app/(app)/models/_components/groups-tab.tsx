@@ -47,7 +47,12 @@ export default function GroupsTab() {
   const query = typed ?? groupParam ?? "";
   const formState = useOverlayState();
   const removeState = useOverlayState();
-  const page = useActionData<{ groups: ModelGroupView[]; providers: ProviderOpt[]; canManage: boolean }>(loadModelsAction);
+  const page = useActionData<{
+    groups: ModelGroupView[];
+    providers: ProviderOpt[];
+    canManage: boolean;
+    canManageProviders: boolean;
+  }>(loadModelsAction);
   const { data, setData } = page;
   const summarize = useGroupSummary(data?.providers ?? []);
 
@@ -59,7 +64,7 @@ export default function GroupsTab() {
     return <PageStatus state={page} />;
   }
 
-  const { groups, providers, canManage } = data;
+  const { groups, providers, canManage, canManageProviders } = data;
   const rows = groups.map((group) => ({
     group,
     text: summarize({
@@ -398,6 +403,7 @@ export default function GroupsTab() {
             state={formState}
             editing={editing}
             providers={providers}
+            canManageProviders={canManageProviders}
             models={groups.map((group) => ({
               alias: group.alias,
               label: group.displayName || group.alias,

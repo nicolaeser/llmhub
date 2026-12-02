@@ -7,6 +7,8 @@ import type { KeyHolds, KeyLastUse, VirtualKeyView } from "@/types/keys";
 import { money } from "@/lib/utils/money";
 import { accessTimeZoneOf, accessWindowsOf, allowedEndpointsOf } from "@/lib/gateway/access/key-restrictions";
 import { longestPause, pauseView, rowPause } from "@/lib/keys/pause";
+import { keyKindOf } from "@/lib/keys/kind";
+import { textList } from "@/lib/utils/lists";
 
 function jsonArray(v: unknown): string[] {
   return Array.isArray(v)
@@ -18,6 +20,7 @@ export function toKeyView(row: {
   id: string;
   prefix: string;
   keyAlias: string;
+  kind: string;
   userId: string | null;
   teamId: string | null;
   orgId: string | null;
@@ -40,12 +43,15 @@ export function toKeyView(row: {
   pausedUntil: Date | null;
   logContent: boolean;
   accountIds: readonly (string | null)[] | null;
+  mcpServerIds: readonly (string | null)[] | null;
+  knowledgeStoreIds: readonly (string | null)[] | null;
   createdAt: Date;
   templates: { templateId: string }[];
 }): VirtualKeyView {
   const pause = pauseView(row, new Date());
   return {
     token_id: row.id,
+    kind: keyKindOf(row.kind),
     key_name: row.prefix,
     key_alias: row.keyAlias,
     user_id: row.userId ?? "",
@@ -70,7 +76,9 @@ export function toKeyView(row: {
     paused: pause.paused,
     paused_until: pause.pausedUntil,
     log_content: row.logContent,
-    account_ids: jsonArray(row.accountIds),
+    account_ids: textList(row.accountIds),
+    mcp_server_ids: textList(row.mcpServerIds),
+    knowledge_store_ids: textList(row.knowledgeStoreIds),
     created_at: row.createdAt.toISOString(),
   };
 }
@@ -136,7 +144,7 @@ export async function keyHolds(keys: readonly VirtualKeyView[], now = new Date()
 function scopedKeyRows(session: AuthenticatedSession) {
   const scope = keyScope(session);
   return db.orm.public.VirtualKey.include("templates", (templates) => templates.select("templateId"))
-    .where({ orgId: scope.orgId, userId: scope.userId })
+    .where({ orgId: scope.orgId, userId: scope.userId, kind: "api" })
     .orderBy((key) => key.createdAt.desc())
     .all();
 }

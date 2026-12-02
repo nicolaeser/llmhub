@@ -50,6 +50,9 @@ function view(over: Partial<VirtualKeyView> = {}): VirtualKeyView {
     paused_until: "",
     log_content: true,
     account_ids: [],
+    mcp_server_ids: [],
+    knowledge_store_ids: [],
+    kind: "api",
     created_at: "2026-10-30T00:00:00.000Z",
     ...over,
   };

@@ -8,6 +8,8 @@ import { requirePermission } from "@/lib/auth/guards";
 import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
 import { companyOf, inCompany, keyVisibleTo, setupLinks, spendScope } from "@/lib/auth/scope";
 import { managesMcpRules } from "@/lib/mcp/scope";
+import { serverIdsChange } from "@/lib/mcp/key-access";
+import { API_KEY_PREFIX, keyKindOf, MCP_TOKEN_PREFIX } from "@/lib/keys/kind";
 import { keyHolds, keyReferences, listKeysWithLastUse, toKeyView } from "@/lib/keys/view";
 import { pauseEnd, pauseSnapshot } from "@/lib/keys/pause";
 import { readsTemplates } from "@/lib/models/templates";
@@ -16,6 +18,7 @@ import { writeAudit } from "@/lib/audit";
 import { usageTotals, usageWindowStart } from "@/lib/usage/usage-totals";
 import { loadBudget } from "@/lib/tenancy/budgets";
 import { money } from "@/lib/utils/money";
+import { textList } from "@/lib/utils/lists";
 import { isInternalKey } from "@/lib/gateway/access/key-tenancy";
 import { loadModelPolicies, TEMPLATE_RULE_FIELDS } from "@/lib/gateway/access/model-access";
 import { templateModels, templateRulesOf } from "@/lib/gateway/access/model-policy";
@@ -56,6 +59,16 @@ async function metersConnectShare(keyId: string): Promise<boolean> {
 
 async function refuseConnectShareKey(keyId: string): Promise<void> {
   if (await metersConnectShare(keyId)) throw new Error("CONNECT_SHARE_KEY");
+}
+
+function refuseNonApiKey(row: { kind: string }): void {
+  if (keyKindOf(row.kind) !== "api") throw new Error("NOT_FOUND");
+}
+
+function secretPrefixOf(kind: string): string {
+  const resolved = keyKindOf(kind);
+  if (resolved === "oauth") throw new Error("NOT_FOUND");
+  return resolved === "mcp" ? MCP_TOKEN_PREFIX : API_KEY_PREFIX;
 }
 
 function parseKeyInput<T>(schema: ZodType<T>, raw: unknown): T {
@@ -127,7 +140,8 @@ export async function createKey(raw: unknown) {
   };
   const templates = await keyTemplates(input.templateIds);
   const accountIds = await keyAccounts(session, input.accountIds);
-  const secret = `sk-hub-${randomToken()}`;
+  const mcpServerIds = (await serverIdsChange(session, input.mcpServerIds, [])) ?? [];
+  const secret = `${API_KEY_PREFIX}${randomToken()}`;
   const row = await keysWithTemplates().create({
     hash: digest(secret),
     prefix: secret.slice(0, 12),
@@ -147,6 +161,7 @@ export async function createKey(raw: unknown) {
     accessTimeZone: input.accessTimeZone,
     logContent: input.logContent,
     accountIds,
+    mcpServerIds,
     expiresAt: input.days ? new Date(Date.now() + input.days * 86400000) : null,
   });
   await writeAudit({
@@ -165,6 +180,7 @@ export async function createKey(raw: unknown) {
       accessTimeZone: input.accessTimeZone,
       logContent: input.logContent,
       accountIds,
+      mcpServerIds,
     },
   });
   return { key: { ...toKeyView(row), key: secret } };
@@ -175,6 +191,7 @@ export async function updateKey(raw: unknown) {
   const input = parseKeyInput(updateKeySchema, raw);
   const existing = await db.orm.public.VirtualKey.where({ id: input.id }).first();
   if (!existing || !keyVisibleTo(session, existing)) throw new Error("NOT_FOUND");
+  refuseNonApiKey(existing);
   if ((input.projectId || input.memberId) && (await metersConnectShare(existing.id))) throw new Error("CONNECT_SHARE_KEY");
   const bound = await keyBinding(session, input.projectId, input.memberId, existing);
   const tenancy =
@@ -183,7 +200,8 @@ export async function updateKey(raw: unknown) {
       ? { projectId: null, memberId: null, teamId: null, orgId: existing.orgId }
       : { projectId: null, memberId: null, teamId: null, orgId: companyOf(session), userId: session.user.id });
   const templates = await keyTemplates(input.templateIds);
-  const accountIds = await keyAccounts(session, input.accountIds, existing.accountIds?.flatMap((id) => id ?? []) ?? []);
+  const accountIds = await keyAccounts(session, input.accountIds, textList(existing.accountIds));
+  const mcpServerIds = await serverIdsChange(session, input.mcpServerIds, textList(existing.mcpServerIds));
   const after = {
     keyAlias: input.alias,
     ...tenancy,
@@ -197,6 +215,7 @@ export async function updateKey(raw: unknown) {
     accessTimeZone: input.accessTimeZone,
     logContent: input.logContent,
     accountIds,
+    ...(mcpServerIds ? { mcpServerIds } : {}),
     blocked: input.blocked,
   };
   const row = await db.transaction(async (tx) => {
@@ -268,12 +287,16 @@ export async function rotateKey(id: string) {
   const session = await requirePermission(PERMISSIONS.KEYS_MANAGE);
   if (!id) throw new Error("MISSING_ID");
   const existing = await db.orm.public.VirtualKey.where({ id }).first();
-  if (!existing || !keyVisibleTo(session, existing)) {
+  if (!existing || !keyVisibleTo(session, existing) || keyKindOf(existing.kind) === "oauth") {
     throw new Error("NOT_FOUND");
   }
   await refuseConnectShareKey(existing.id);
-  const secret = `sk-hub-${randomToken()}`;
-  const row = await keysWithTemplates().where({ id }).update({
+  return rotateKeySecret(existing, session.user.id);
+}
+
+export async function rotateKeySecret(existing: { id: string; kind: string; hash: string }, actor: string) {
+  const secret = `${secretPrefixOf(existing.kind)}${randomToken()}`;
+  const row = await keysWithTemplates().where({ id: existing.id }).update({
     prevHash: existing.hash,
     prevHashUntil: new Date(Date.now() + 60 * 60 * 1000),
     hash: digest(secret),
@@ -281,11 +304,11 @@ export async function rotateKey(id: string) {
   });
   if (!row) throw new Error("NOT_FOUND");
   await writeAudit({
-    actor: session.user.id,
+    actor,
     action: "key.rotate",
     objectType: "key",
     objectId: row.id,
-    after: { prefix: row.prefix },
+    after: { kind: row.kind, prefix: row.prefix },
   });
   return { key: { ...toKeyView(row), key: secret } };
 }
@@ -304,7 +327,7 @@ export async function revokeKey(id: string) {
     action: "key.revoke",
     objectType: "key",
     objectId: existing.id,
-    after: { alias: existing.keyAlias, prefix: existing.prefix },
+    after: { kind: existing.kind, alias: existing.keyAlias, prefix: existing.prefix },
   });
   return { id: existing.id };
 }
@@ -344,6 +367,7 @@ export async function loadKeyDetail(id: string): Promise<KeyDetail> {
     .where({ id: id.trim() })
     .first();
   if (!row || !keyVisibleTo(session, row)) throw new Error("NOT_FOUND");
+  refuseNonApiKey(row);
   return {
     key: toKeyView(row),
     templates: row.templates

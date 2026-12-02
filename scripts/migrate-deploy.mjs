@@ -1,12 +1,13 @@
 import { runPrisma, runPrismaOrm, validateMigrationEnv } from "./prisma-runner.mjs";
 import { recoverCompatibility } from "./recover-compatibility.mjs";
+import { checkMcpAccess, McpAccessRefused, preflightBusy, preflightRetryable } from "./mcp-access-preflight.mjs";
 export { runPrisma, runPrismaOrm, validateMigrationEnv } from "./prisma-runner.mjs";
 import path from "node:path";
 import { clearInterval, setInterval } from "node:timers";
 import { pathToFileURL } from "node:url";
 import pg from "pg";
 
-export const LEGACY_BASELINE = "20261201T1332_baseline";
+export const LEGACY_BASELINE = "20261202T1504_baseline";
 export const BOOT_MIGRATION_LOCK = 72707370;
 const DATABASE_CONNECT_ATTEMPTS = 10;
 const DATABASE_CONNECT_DELAY_MS = 3_000;
@@ -98,10 +99,25 @@ function resultEnvelope(output) {
   return null;
 }
 
-async function deployLegacy({ env, run, wait, write, attempts, delayMs, onStatus, recover }) {
+async function deployLegacy({ env, run, wait, write, attempts, delayMs, onStatus, recover, preflight }) {
   let schemaChanged = "unknown";
   let recoveryAttempted = false;
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    if (preflight) {
+      try {
+        await preflight({ env });
+      } catch (error) {
+        if (error instanceof McpAccessRefused) throw error;
+        if (preflightRetryable(error) && attempt < attempts) {
+          write(preflightBusy(error)
+            ? `[migrate] another start is migrating the database, retrying (${attempt}/${attempts})`
+            : `[migrate] database not ready, retrying (${attempt}/${attempts})`);
+          await wait(delayMs);
+          continue;
+        }
+        throw new Error(`The MCP access check before migrating failed (${error?.code ?? "unknown"}). Nothing was migrated; the web server cannot start.`, { cause: error });
+      }
+    }
     let streamed = false;
     let outputTail = "";
     const heartbeat = setInterval(() => write("[migrate] Still running. Large content copies can take time; keep PostgreSQL running and automatic updates paused."), 30_000);
@@ -170,6 +186,7 @@ export async function migrateDatabase({
   delayMs = DATABASE_CONNECT_DELAY_MS,
   onStatus = (status) => { void status; },
   recover = run === runPrisma ? recoverCompatibility : null,
+  preflight = run === runPrisma ? checkMcpAccess : null,
 } = {}) {
   validateMigrationEnv(env);
   const schemaProblem = databaseSchemaProblem(env.DATABASE_URL);
@@ -182,7 +199,7 @@ export async function migrateDatabase({
     if (!state.marker) {
       if (state.legacy) {
         write("[migrate] Completing the Prisma 7 migration history before handing the database to Prisma 8.");
-        const legacy = await deployLegacy({ env, run, wait, write, attempts, delayMs, onStatus, recover });
+        const legacy = await deployLegacy({ env, run, wait, write, attempts, delayMs, onStatus, recover, preflight });
         schemaChanged = legacy.schemaChanged;
         const signed = await runOrmStep(runOrm, ["db", "sign", "--contract", LEGACY_BASELINE, "--no-advance-ref"], env, write);
         if (!signed.ok) {

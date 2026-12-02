@@ -4,6 +4,7 @@ import { modelAlias } from "@/lib/gateway/catalog/model-alias";
 import { KEY_ENDPOINTS, MAX_ACCESS_WINDOWS } from "@/lib/gateway/access/key-restrictions";
 import { clockMinute, isTimeZone, WEEKDAYS } from "@/lib/gateway/billing/price-schedule";
 import { MAX_PAUSE_HOURS } from "@/lib/keys/pause";
+import { keyMcpServerIdsSchema } from "@/schemas/mcp";
 
 export const MAX_KEY_ACCOUNTS = 200;
 
@@ -53,6 +54,7 @@ const keyFields = {
   accessTimeZone: accessTimeZoneSchema.default("UTC"),
   logContent: z.boolean().default(true),
   accountIds: keyAccountIdsSchema.default([]),
+  mcpServerIds: keyMcpServerIdsSchema.optional(),
 };
 
 export const createKeySchema = z.object({

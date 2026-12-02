@@ -2,7 +2,7 @@
   "title": "Account and security",
   "subtitle": "Your sign-in methods, active sessions, and security activity.",
   "owner": "Owner",
-  "tabs": "{tab, select, security {Sign-in} sessions {Sessions and activity} keys {Management API keys} preferences {Display} apps {Connected apps} other {}}",
+  "tabs": "{tab, select, security {Sign-in} sessions {Sessions and activity} keys {Management API keys} preferences {Display} other {}}",
   "credentials": {
     "title": "Your API keys are disabled",
     "body": "Access was removed at the identity provider on {date}, so your API keys, management keys and playground access stopped working. {canRestore, select, true {You signed in again with a role and can enable them again.} other {Sign in again through the identity provider once you have a role, or ask an administrator.}}",
@@ -135,9 +135,7 @@
       "emergencySignIn": "Signed in locally with emergency access",
       "ssoRefused": "Sign-in through an identity provider of another company was refused",
       "managementKeyCreated": "Management API key created",
-      "managementKeyRevoked": "Management API key revoked",
-      "oauthAppConnected": "App connected to MCP with OAuth",
-      "oauthAppRevoked": "Connected app removed"
+      "managementKeyRevoked": "Management API key revoked"
     }
   }
 }

@@ -2,7 +2,6 @@ import "server-only";
 
 import { maintainContentStorage } from "@/lib/gateway/request-logs/content-storage";
 import { purgeAuthRecords } from "@/lib/auth/cleanup";
-import { purgeOAuthRecords } from "@/lib/oauth/cleanup";
 import { ATTEMPT_RETENTION_MS } from "@/lib/auth/throttle";
 import db from "@/lib/db/prisma";
 import { sweepExpiredHolds } from "@/lib/gateway/billing/budget-hold";
@@ -16,6 +15,7 @@ import { refreshDueLimits } from "@/lib/providers/limit-refresh";
 import { runWindowKickoffs } from "@/lib/providers/window-kickoff";
 import { syncDueConnectLinks } from "@/lib/connect/link-sync";
 import { purgeLateShareActivity } from "@/lib/connect/share-purge";
+import { pruneOAuth } from "@/lib/oauth/prune";
 import { crossedThresholds, forecastBudget } from "@/lib/usage/forecast";
 import { purgeStoredObjects } from "@/lib/gateway/storage/objects";
 import { purgeIdempotencyKeys } from "@/lib/gateway/storage/idempotency";
@@ -97,11 +97,9 @@ export async function runMaintenanceSweep(
       }),
     ]);
   const auth = await purgeAuthRecords(now);
-  const oauthRecords = await purgeOAuthRecords(now);
 
   const result: MaintenanceSweepResult = {
     sessions: sessions + auth.sessions,
-    oauthRecords,
     resetTokens,
     loginAttempts,
     tempBudgets,
@@ -133,6 +131,7 @@ export async function runMaintenanceSweep(
     kickoffs: 0,
     connectLinks: 0,
     connectPurged: 0,
+    oauth: 0,
   };
 
   const enterprise = await sweepSettings();
@@ -179,6 +178,7 @@ export async function runMaintenanceSweep(
   result.kickoffs = await runSweepJob("window_kickoffs", () => runWindowKickoffs(now.getTime()));
   result.connectLinks = await runSweepJob("connect_links", () => syncDueConnectLinks(now.getTime()));
   result.connectPurged = await runSweepJob("connect_share_purge", () => purgeLateShareActivity(now.getTime()));
+  result.oauth = await runSweepJob("oauth", () => pruneOAuth(now));
   return result;
 }
 

@@ -204,6 +204,9 @@ function ownerPrincipal(pii: PiiPolicy): Principal {
     paused_until: "",
     log_content: false,
     account_ids: [],
+    mcp_server_ids: [],
+    knowledge_store_ids: [],
+    kind: "api",
     created_at: "",
   };
   return {

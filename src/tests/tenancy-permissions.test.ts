@@ -334,7 +334,7 @@ test("company policy summaries need settings:read and stay inside the caller's c
   ]);
   assert.deepEqual(whereOf("Team"), [{ orgId: COMPANY_ID }]);
   assert.deepEqual(whereOf("Project"), [{ orgId: COMPANY_ID }]);
-  assert.deepEqual(whereOf("VirtualKey"), [{ userId: "u1", orgId: COMPANY_ID }]);
+  assert.deepEqual(whereOf("VirtualKey"), [{ userId: "u1", orgId: COMPANY_ID, kind: "api" }]);
   assert.equal(JSON.stringify(summary).includes("EMAIL_ADDRESS"), false);
 });
 

@@ -37,6 +37,8 @@
     "extraNamesHint": "Comma-separated, for example claude-haiku-5.5. Requests with these names go to this model, and /api/v1/models lists them too. Access, usage, and budgets count toward this model.",
     "strategy": "Load-balance mode",
     "baseUrl": "API base URL",
+    "baseUrlOverrideHint": "Leave empty to use the provider's address. Requests to this endpoint carry the provider's credentials.",
+    "baseUrlLockedHint": "Only users who can manage providers can change this address.",
     "upstream": "Upstream model id",
     "weight": "Weight",
     "retries": "Retries",

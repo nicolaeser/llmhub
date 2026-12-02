@@ -1,113 +1,114 @@
 import "server-only";
-import { allowServing } from "@/lib/gateway/access/gate";
-import { GateError } from "@/lib/gateway/errors";
+import { NextResponse } from "next/server";
 import { isPayloadTooLarge, readText } from "@/lib/http/api";
-import { errorFields } from "@/lib/logging/format";
-import { logger } from "@/lib/logging/logger";
-import { beginAuthorization } from "@/lib/oauth/authorize";
-import { registerClient } from "@/lib/oauth/clients";
-import { resourceForPath } from "@/lib/oauth/config";
-import { OAuthError, isOAuthError, oauthErrorResponse, oauthJson, OAUTH_CORS_HEADERS } from "@/lib/oauth/errors";
-import { authorizationServerMetadata, protectedResourceMetadata } from "@/lib/oauth/metadata";
-import { oauthSettings } from "@/lib/oauth/settings";
-import { exchangeToken, revokeToken } from "@/lib/oauth/tokens";
-import { parseJsonOrNull } from "@/lib/utils/json";
+import { clientBucket, clientIp } from "@/lib/http/client-ip";
+import { MAX_REQUEST_BYTES } from "@/lib/oauth/constants";
+import type { OAuthErrorCode } from "@/types/oauth";
 
-const MAX_FORM_BYTES = 16 * 1024;
-const MAX_REGISTRATION_BYTES = 64 * 1024;
-const METADATA_CACHE = "public, max-age=300";
+export const CORS_HEADERS: Record<string, string> = {
+  "access-control-allow-origin": "*",
+  "access-control-allow-methods": "GET, POST, OPTIONS",
+  "access-control-allow-headers": "authorization, content-type, mcp-protocol-version",
+  "access-control-max-age": "86400",
+};
 
-async function guarded(work: () => Promise<Response>): Promise<Response> {
-  try {
-    allowServing();
-    return await work();
-  } catch (err) {
-    if (isOAuthError(err)) return oauthErrorResponse(err);
-    if (isPayloadTooLarge(err)) return oauthErrorResponse(new OAuthError("invalid_request", "request body is too large", 413));
-    if (err instanceof GateError) {
-      return oauthErrorResponse(new OAuthError("temporarily_unavailable", "the hub is restarting", 503));
+const NO_STORE = { "cache-control": "no-store", pragma: "no-cache" };
+
+export class OAuthError extends Error {
+  constructor(
+    readonly code: OAuthErrorCode,
+    readonly description: string,
+    readonly status = 400,
+  ) {
+    super(description);
+    this.name = "OAuthError";
+  }
+}
+
+export function oauthJson(body: unknown, status = 200, headers: Record<string, string> = {}): NextResponse {
+  return NextResponse.json(body, { status, headers: { ...CORS_HEADERS, ...NO_STORE, ...headers } });
+}
+
+export function publicJson(body: unknown): NextResponse {
+  return NextResponse.json(body, { headers: { ...CORS_HEADERS, "cache-control": "public, max-age=300" } });
+}
+
+export function oauthErrorResponse(err: unknown): NextResponse {
+  if (err instanceof OAuthError) {
+    const headers: Record<string, string> =
+      err.status === 401 ? { "www-authenticate": 'Basic realm="oauth", charset="UTF-8"' } : {};
+    return oauthJson({ error: err.code, error_description: err.description }, err.status, headers);
+  }
+  if (isPayloadTooLarge(err)) return oauthJson({ error: "invalid_request", error_description: "request body is too large" }, 413);
+  if (err instanceof Error && err.message === "RATE_LIMITED") {
+    return oauthJson({ error: "temporarily_unavailable", error_description: "too many requests" }, 429, { "retry-after": "60" });
+  }
+  return oauthJson({ error: "server_error", error_description: "internal server error" }, 500);
+}
+
+export function preflight(): NextResponse {
+  return new NextResponse(null, { status: 204, headers: CORS_HEADERS });
+}
+
+export function requestClientKey(req: Request): string {
+  return clientBucket(clientIp(req.headers));
+}
+
+export async function readParams(req: Request): Promise<URLSearchParams> {
+  const contentType = (req.headers.get("content-type") ?? "").toLowerCase();
+  const text = await readText(req, MAX_REQUEST_BYTES);
+  if (contentType.startsWith("application/x-www-form-urlencoded")) return new URLSearchParams(text);
+  if (contentType.startsWith("application/json")) {
+    let parsed: unknown;
+    try {
+      parsed = text ? JSON.parse(text) : {};
+    } catch {
+      throw new OAuthError("invalid_request", "request body must be valid JSON");
     }
-    logger.error("oauth.endpoint_failed", errorFields(err));
-    return oauthErrorResponse(new OAuthError("temporarily_unavailable", "internal error", 500));
-  }
-}
-
-async function readFormBody(req: Request): Promise<URLSearchParams> {
-  const type = (req.headers.get("content-type") ?? "").toLowerCase();
-  if (!type.startsWith("application/x-www-form-urlencoded")) {
-    throw new OAuthError("invalid_request", "the body must be application/x-www-form-urlencoded");
-  }
-  return new URLSearchParams(await readText(req, MAX_FORM_BYTES));
-}
-
-export function authorizationServerResponse(): Promise<Response> {
-  return guarded(async () => {
-    const settings = await oauthSettings();
-    if (!settings.enabled) return oauthJson({ error: "not_found" }, 404);
-    return Response.json(authorizationServerMetadata(settings), {
-      headers: { ...OAUTH_CORS_HEADERS, "Cache-Control": METADATA_CACHE },
-    });
-  });
-}
-
-export function protectedResourceResponse(path: string): Promise<Response> {
-  return guarded(async () => {
-    const resource = resourceForPath(path || "/api/v1/mcp");
-    const settings = await oauthSettings();
-    if (!resource || !settings.enabled) return oauthJson({ error: "not_found" }, 404);
-    return Response.json(protectedResourceMetadata(resource), {
-      headers: { ...OAUTH_CORS_HEADERS, "Cache-Control": METADATA_CACHE },
-    });
-  });
-}
-
-function plainPage(status: number, text: string): Response {
-  return new Response(text, {
-    status,
-    headers: {
-      "Content-Type": "text/plain; charset=utf-8",
-      "Cache-Control": "no-store",
-      "X-Content-Type-Options": "nosniff",
-      "Referrer-Policy": "no-referrer",
-    },
-  });
-}
-
-export async function authorizeResponse(req: Request): Promise<Response> {
-  try {
-    allowServing();
-    const outcome = await beginAuthorization(new URL(req.url).searchParams, req.headers);
-    if (outcome.kind === "redirect") {
-      return new Response(null, {
-        status: 302,
-        headers: { Location: outcome.url, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" },
-      });
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new OAuthError("invalid_request", "request body must be an object");
     }
-    const status = outcome.error === "temporarily_unavailable" ? 429 : 400;
-    return plainPage(status, `This sign-in request cannot continue (${outcome.error}): ${outcome.detail}.`);
-  } catch (err) {
-    logger.error("oauth.authorize_failed", errorFields(err));
-    return plainPage(500, "This sign-in request cannot continue right now.");
+    const params = new URLSearchParams();
+    for (const [name, value] of Object.entries(parsed)) {
+      if (typeof value === "string") params.set(name, value);
+    }
+    return params;
+  }
+  throw new OAuthError("invalid_request", "use application/x-www-form-urlencoded");
+}
+
+export function singleParam(params: URLSearchParams, name: string): string {
+  const values = params.getAll(name);
+  if (values.length > 1) throw new OAuthError("invalid_request", `${name} must not repeat`);
+  return values[0] ?? "";
+}
+
+function decodeBasicPart(value: string): string {
+  try {
+    return decodeURIComponent(value.replace(/\+/g, " "));
+  } catch {
+    throw new OAuthError("invalid_client", "malformed client credentials", 401);
   }
 }
 
-export function tokenResponse(req: Request): Promise<Response> {
-  return guarded(async () => oauthJson(await exchangeToken(await readFormBody(req), req.headers)));
-}
+export type ClientCredentials = { clientId: string; secret: string; method: "none" | "client_secret_post" | "client_secret_basic" };
 
-export function revocationResponse(req: Request): Promise<Response> {
-  return guarded(async () => {
-    await revokeToken(await readFormBody(req), req.headers);
-    return oauthJson({});
-  });
-}
-
-export function registrationResponse(req: Request): Promise<Response> {
-  return guarded(async () => {
-    const type = (req.headers.get("content-type") ?? "").toLowerCase();
-    if (!type.startsWith("application/json")) throw new OAuthError("invalid_client_metadata", "the body must be JSON");
-    const body = parseJsonOrNull(await readText(req, MAX_REGISTRATION_BYTES));
-    if (!body || typeof body !== "object" || Array.isArray(body)) throw new OAuthError("invalid_client_metadata", "the body must be a JSON object");
-    return oauthJson(await registerClient(body, req.headers), 201);
-  });
+export function clientCredentials(req: Request, params: URLSearchParams): ClientCredentials {
+  const header = req.headers.get("authorization") ?? "";
+  const basic = /^Basic\s+([A-Za-z0-9+/=]+)\s*$/i.exec(header);
+  const formId = singleParam(params, "client_id");
+  const formSecret = singleParam(params, "client_secret");
+  if (basic) {
+    if (formSecret) throw new OAuthError("invalid_request", "use one client authentication method");
+    const decoded = Buffer.from(basic[1]!, "base64").toString("utf8");
+    const split = decoded.indexOf(":");
+    if (split < 0) throw new OAuthError("invalid_client", "malformed client credentials", 401);
+    const clientId = decodeBasicPart(decoded.slice(0, split));
+    if (formId && formId !== clientId) throw new OAuthError("invalid_client", "client_id does not match", 401);
+    return { clientId, secret: decodeBasicPart(decoded.slice(split + 1)), method: "client_secret_basic" };
+  }
+  if (!formId) throw new OAuthError("invalid_client", "client_id is required", 401);
+  return formSecret
+    ? { clientId: formId, secret: formSecret, method: "client_secret_post" }
+    : { clientId: formId, secret: "", method: "none" };
 }

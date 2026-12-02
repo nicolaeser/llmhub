@@ -1,210 +1,98 @@
 import "server-only";
 import db from "@/lib/db/prisma";
-import { asStringArray } from "@/lib/gateway/core";
-import { writeAudit } from "@/lib/audit";
-import { AuthError } from "@/lib/auth/errors";
-import { requireActor } from "@/lib/auth/guards";
-import { recordSecurityEvent, userActor } from "@/lib/auth/security-events";
-import { requestMeta } from "@/lib/auth/session";
-import { companyOf } from "@/lib/auth/scope";
-import { logger } from "@/lib/logging/logger";
-import { mcpAccess } from "@/lib/mcp/scope";
-import { MCP_RESOURCE_PATHS, issuer, resourceOf, resourceUrl, scopesOf } from "@/lib/oauth/config";
-import { oauthSettings, storeOAuthSettings } from "@/lib/oauth/settings";
-import { companyOAuthSchema, oauthIdSchema, oauthSettingsSchema } from "@/schemas/oauth";
+import { requireConsoleUser } from "@/lib/oauth/actor";
+import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
+import { keyScope } from "@/lib/auth/scope";
+import { oauthIssuer } from "@/lib/oauth/issuer";
+import { parseResource } from "@/lib/oauth/resource";
+import { revokeGrant } from "@/lib/oauth/token";
+import { textList } from "@/lib/utils/lists";
+import { oauthGrantIdSchema } from "@/schemas/oauth";
 import type { AuthenticatedSession } from "@/types/auth";
-import type { OAuthAdminView, OAuthClientKind, OAuthClientView, OAuthGrantView, OAuthResource } from "@/types/oauth";
+import type { OAuthGrantList, OAuthGrantView } from "@/types/oauth";
 
-const MAX_LISTED = 500;
+function managesOthers(session: AuthenticatedSession): boolean {
+  return hasPerm(session.permissions, PERMISSIONS.KEYS_MANAGE);
+}
 
-function parse<T>(schema: { safeParse(value: unknown): { success: true; data: T } | { success: false } }, raw: unknown): T {
-  const parsed = schema.safeParse(raw);
+function visibleGrants(session: AuthenticatedSession) {
+  const userId = session.user.id;
+  if (!managesOthers(session)) return db.orm.public.OAuthGrant.where({ userId });
+  const scope = keyScope(session);
+  return db.orm.public.OAuthGrant.where((grant, { fns }) => fns.or(grant.userId.eq(userId), grant.key.some(scope)));
+}
+
+async function grantRows(session: AuthenticatedSession) {
+  return visibleGrants(session)
+    .where((grant) => grant.expiresAt.gt(new Date()))
+    .orderBy((grant) => grant.createdAt.desc())
+    .limit(500)
+    .select("id", "userId", "resource", "createdAt", "lastUsedAt", "expiresAt")
+    .include("client", (client) => client.select("id", "name", "source"))
+    .include("user", (user) => user.select("username"))
+    .include("key", (key) =>
+      key
+        .select("memberId", "projectId", "knowledgeStoreIds")
+        .include("member", (member) => member.select("name"))
+        .include("project", (project) => project.select("alias"))
+        .include("org", (org) => org.select("alias"))
+        .include("mcp", (rule) => rule.select("serverId", "access").include("server", (server) => server.select("name"))),
+    )
+    .all();
+}
+
+type GrantRow = Awaited<ReturnType<typeof grantRows>>[number];
+
+function viewOf(row: GrantRow, session: AuthenticatedSession, issuer: string, stores: ReadonlyMap<string, string>): OAuthGrantView | null {
+  const { key, client, user } = row;
+  if (!key || !client || !user) return null;
+  const targetKind = key.memberId ? "member" : key.projectId ? "project" : "self";
+  return {
+    id: row.id,
+    clientName: client.name,
+    clientId: client.id,
+    clientVerified: client.source === "metadata",
+    userName: user.username,
+    own: row.userId === session.user.id,
+    targetKind,
+    targetName: key.member?.name ?? key.project?.alias ?? user.username,
+    company: key.org?.alias ?? "",
+    endpoint: parseResource(row.resource, issuer)?.scope ?? null,
+    servers: key.mcp.map((rule) => ({ id: rule.serverId, name: rule.server?.name ?? "", access: rule.access })),
+    knowledgeBases: textList(key.knowledgeStoreIds).map((id) => ({ id, name: stores.get(id) ?? "" })),
+    createdAt: row.createdAt.toISOString(),
+    lastUsedAt: row.lastUsedAt?.toISOString() ?? "",
+    expiresAt: row.expiresAt.toISOString(),
+  };
+}
+
+async function listFor(session: AuthenticatedSession): Promise<OAuthGrantList> {
+  const rows = await grantRows(session);
+  const issuer = oauthIssuer();
+  const storeIds = [...new Set(rows.flatMap((row) => textList(row.key?.knowledgeStoreIds)))];
+  const stores = storeIds.length
+    ? await db.orm.public.VectorStore.where((store) => store.id.in(storeIds)).select("id", "name").all()
+    : [];
+  const names = new Map(stores.map((store) => [store.id, store.name || store.id]));
+  return {
+    grants: rows.flatMap((row) => {
+      const view = viewOf(row, session, issuer, names);
+      return view ? [view] : [];
+    }),
+    canManageOthers: managesOthers(session),
+  };
+}
+
+export async function loadConnectedApps(): Promise<OAuthGrantList> {
+  return listFor(await requireConsoleUser());
+}
+
+export async function revokeConnectedApp(rawId: unknown): Promise<OAuthGrantList> {
+  const session = await requireConsoleUser();
+  const parsed = oauthGrantIdSchema.safeParse(rawId);
   if (!parsed.success) throw new Error("VALIDATION");
-  return parsed.data;
-}
-
-function kindOf(value: string): OAuthClientKind {
-  return value === "metadata" ? "metadata" : "dynamic";
-}
-
-function grantRows() {
-  return db.orm.public.OAuthGrant.select("id", "clientId", "userId", "keyId", "resource", "scope", "createdAt", "lastUsedAt")
-    .include("client", (client) => client.select("id", "name", "kind", "host"))
-    .include("key", (key) => key.select("id", "keyAlias", "prefix", "orgId"))
-    .include("user", (user) => user.select("id", "username"));
-}
-
-type GrantRow = Awaited<ReturnType<ReturnType<typeof grantRows>["all"]>>[number];
-
-function grantView(row: GrantRow, withUser: boolean): OAuthGrantView {
-  return {
-    id: row.id,
-    client: {
-      id: row.clientId,
-      name: row.client?.name ?? "",
-      host: row.client ? (kindOf(row.client.kind) === "metadata" ? new URL(row.client.id).hostname : row.client.host) : "",
-      kind: kindOf(row.client?.kind ?? ""),
-    },
-    key: { id: row.keyId, alias: row.key?.keyAlias ?? "", prefix: row.key?.prefix ?? "" },
-    user: withUser && row.user ? { id: row.user.id, username: row.user.username } : null,
-    resource: resourceOf(row.resource),
-    scopes: scopesOf(row.scope),
-    createdAt: row.createdAt.toISOString(),
-    lastUsedAt: row.lastUsedAt?.toISOString() ?? null,
-  };
-}
-
-export async function listOwnGrants(): Promise<{ grants: OAuthGrantView[] }> {
-  const session = await requireActor();
-  const rows = await grantRows()
-    .where({ userId: session.user.id })
-    .orderBy((grant) => grant.createdAt.desc())
-    .limit(MAX_LISTED)
-    .all();
-  return { grants: rows.map((row) => grantView(row, false)) };
-}
-
-async function auditRevoke(session: AuthenticatedSession, row: GrantRow, action: string): Promise<void> {
-  await writeAudit({
-    actor: session.user.id,
-    action,
-    objectType: "oauth_grant",
-    objectId: row.id,
-    before: { clientId: row.clientId, userId: row.userId, keyId: row.keyId, resource: row.resource, scope: row.scope },
-  });
-  logger.info("oauth.grant_revoked", { grantId: row.id, clientId: row.clientId, by: session.user.id });
-}
-
-export async function revokeOwnGrant(raw: unknown): Promise<{ grants: OAuthGrantView[] }> {
-  const session = await requireActor();
-  const { id } = parse(oauthIdSchema, raw);
-  const row = await grantRows().where({ id, userId: session.user.id }).first();
-  if (!row) throw new Error("NOT_FOUND");
-  const removed = await db.orm.public.OAuthGrant.where({ id, userId: session.user.id }).deleteAndCount();
-  if (!removed) throw new Error("NOT_FOUND");
-  await auditRevoke(session, row, "oauth.grant_revoke");
-  await recordSecurityEvent(session.user.id, userActor(session.user.id), "oauth_app.revoked", (await requestMeta()).ipAddress);
-  return listOwnGrants();
-}
-
-function adminScope(session: AuthenticatedSession) {
-  const company = companyOf(session);
-  const access = mcpAccess(session, company);
-  if (!access.canInstall) throw new AuthError("FORBIDDEN");
-  return { company, canManage: access.canManage };
-}
-
-async function adminGrants(company: string | null): Promise<OAuthGrantView[]> {
-  const rows = await (company ? grantRows().where((grant) => grant.key.some({ orgId: company })) : grantRows())
-    .orderBy((grant) => grant.createdAt.desc())
-    .limit(MAX_LISTED)
-    .all();
-  return rows.map((row) => grantView(row, true));
-}
-
-async function adminClients(): Promise<OAuthClientView[]> {
-  const rows = await db.orm.public.OAuthClient.select("id", "name", "kind", "host", "redirectUris", "revokedAt", "createdAt", "lastUsedAt")
-    .orderBy((client) => client.createdAt.desc())
-    .limit(MAX_LISTED)
-    .all();
-  const counts = await db.orm.public.OAuthGrant.groupBy("clientId").aggregate((aggregate) => ({ grants: aggregate.count() }));
-  const byClient = new Map(counts.map((row) => [row.clientId, row.grants]));
-  return rows.map((row) => ({
-    id: row.id,
-    name: row.name,
-    host: kindOf(row.kind) === "metadata" ? new URL(row.id).hostname : row.host,
-    kind: kindOf(row.kind),
-    redirectUris: asStringArray(row.redirectUris),
-    grants: byClient.get(row.id) ?? 0,
-    revoked: row.revokedAt !== null,
-    createdAt: row.createdAt.toISOString(),
-    lastUsedAt: row.lastUsedAt?.toISOString() ?? null,
-  }));
-}
-
-export async function loadOAuthAdmin(): Promise<OAuthAdminView> {
-  const session = await requireActor();
-  const { company, canManage } = adminScope(session);
-  const orgs = company
-    ? await db.orm.public.Organization.where({ id: company }).select("id", "alias", "oauthApps").all()
-    : canManage
-      ? await db.orm.public.Organization.select("id", "alias", "oauthApps").orderBy((org) => org.alias.asc()).limit(MAX_LISTED).all()
-      : [];
-  return {
-    platform: !company,
-    canManage,
-    settings: await oauthSettings(),
-    companies: orgs.map((org) => ({ id: org.id, alias: org.alias, enabled: org.oauthApps })),
-    clients: canManage ? await adminClients() : [],
-    grants: await adminGrants(company),
-    discovery: {
-      issuer: issuer(),
-      resources: (Object.keys(MCP_RESOURCE_PATHS) as OAuthResource[]).map((resource) => ({ resource, url: resourceUrl(resource) })),
-    },
-  };
-}
-
-export async function revokeGrantAsAdmin(raw: unknown): Promise<OAuthAdminView> {
-  const session = await requireActor();
-  const { company } = adminScope(session);
-  const { id } = parse(oauthIdSchema, raw);
-  const scoped = company ? grantRows().where({ id }).where((grant) => grant.key.some({ orgId: company })) : grantRows().where({ id });
-  const row = await scoped.first();
-  if (!row) throw new Error("NOT_FOUND");
-  const removed = await db.orm.public.OAuthGrant.where({ id: row.id }).deleteAndCount();
-  if (!removed) throw new Error("NOT_FOUND");
-  await auditRevoke(session, row, "oauth.grant_admin_revoke");
-  return loadOAuthAdmin();
-}
-
-export async function revokeOAuthClient(raw: unknown): Promise<OAuthAdminView> {
-  const session = await requireActor();
-  const { canManage } = adminScope(session);
-  if (!canManage) throw new AuthError("FORBIDDEN");
-  const { id } = parse(oauthIdSchema, raw);
-  const client = await db.orm.public.OAuthClient.where({ id }).select("id", "name", "kind", "revokedAt").first();
-  if (!client) throw new Error("NOT_FOUND");
-  const revoked = await db.transaction(async (tx) => {
-    await tx.orm.public.OAuthClient.where({ id }).updateAndCount({ revokedAt: client.revokedAt ?? new Date() });
-    await tx.orm.public.OAuthAuthorization.where({ clientId: id }).deleteAndCount();
-    return tx.orm.public.OAuthGrant.where({ clientId: id }).deleteAndCount();
-  });
-  await writeAudit({
-    actor: session.user.id,
-    action: "oauth.client_revoke",
-    objectType: "oauth_client",
-    objectId: id,
-    before: { name: client.name, kind: client.kind },
-    after: { revokedGrants: revoked },
-  });
-  logger.info("oauth.client_revoked", { clientId: id, grants: revoked });
-  return loadOAuthAdmin();
-}
-
-export async function saveOAuthSettings(raw: unknown): Promise<OAuthAdminView> {
-  const session = await requireActor();
-  const { canManage } = adminScope(session);
-  if (!canManage) throw new AuthError("FORBIDDEN");
-  const input = parse(oauthSettingsSchema, raw);
-  const before = await oauthSettings();
-  await storeOAuthSettings(input);
-  await writeAudit({ actor: session.user.id, action: "oauth.settings", objectType: "setting", objectId: "oauth_server", before, after: input });
-  return loadOAuthAdmin();
-}
-
-export async function setCompanyOAuthApps(raw: unknown): Promise<OAuthAdminView> {
-  const session = await requireActor();
-  const { company, canManage } = adminScope(session);
-  const input = parse(companyOAuthSchema, raw);
-  if (company ? company !== input.orgId : !canManage) throw new AuthError("FORBIDDEN");
-  const updated = await db.orm.public.Organization.where({ id: input.orgId }).updateAndCount({ oauthApps: input.enabled });
-  if (!updated) throw new Error("NOT_FOUND");
-  await writeAudit({
-    actor: session.user.id,
-    action: "org.oauth_apps",
-    objectType: "org",
-    objectId: input.orgId,
-    after: { enabled: input.enabled },
-  });
-  return loadOAuthAdmin();
+  const grant = await visibleGrants(session).where({ id: parsed.data }).select("id").first();
+  if (!grant) throw new Error("OAUTH_GRANT_NOT_FOUND");
+  await revokeGrant(grant.id, session.user.id, "console");
+  return listFor(session);
 }

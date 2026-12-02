@@ -100,7 +100,6 @@ export async function writeRequestLog(entry: RequestLogEntry): Promise<void> {
     projectId: entry.principal.key?.project_id ?? "",
     memberId: entry.principal.memberId,
   };
-  const appClientId = entry.principal.connectedApp?.clientId ?? "";
   const meta = {
     model: entry.model,
     endpoint: trace?.endpoint ?? "",
@@ -135,7 +134,6 @@ export async function writeRequestLog(entry: RequestLogEntry): Promise<void> {
       const created = await tx.orm.public.RequestLog.create({
         ...dims,
         ...meta,
-        oauthClientId: appClientId,
         cost: String(entry.cost),
         ...(piiRestore ? { piiRestore } : {}),
       });
@@ -189,7 +187,6 @@ export async function writeRequestLog(entry: RequestLogEntry): Promise<void> {
       labels: labelRecord(entry.labels ?? []),
       session_id: meta.sessionId,
       agent: meta.agent,
-      app_client_id: appClientId,
       pii_mode: meta.piiMode,
       pii_input: meta.piiInput,
       pii_output: meta.piiOutput,

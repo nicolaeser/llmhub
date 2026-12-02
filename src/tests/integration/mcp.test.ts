@@ -3,7 +3,6 @@ import { after, test } from "node:test";
 import db from "@/lib/db/prisma";
 import { isUniqueViolation } from "@/lib/db/errors";
 import { runAsPrincipal } from "@/lib/auth/delegation";
-import { adoptMcpAccessLevels } from "@/lib/bootstrap/mcp-access-levels";
 import { saveMcpPermissions } from "@/lib/mcp/catalog";
 import { loadKeyMcpAccess, saveKeyMcpAccess } from "@/lib/mcp/key-access";
 import {
@@ -141,7 +140,7 @@ test("MCP access levels reach down the tenancy chain and lower levels only narro
   }
 });
 
-test("tool classification sorts tools into levels and old role rules are adopted at boot", async () => {
+test("tool classification sorts tools into levels", async () => {
   const owner = await ownerSession();
   const org = await db.orm.public.Organization.create({ alias: uniqueName("org") });
   const key = await db.orm.public.VirtualKey.create({ hash: uniqueName("hash"), prefix: "sk-it", orgId: org.id });
@@ -189,40 +188,12 @@ test("tool classification sorts tools into levels and old role rules are adopted
       .orderBy((row) => row.keyId.asc())
       .all();
     assert.deepEqual(
-      rows.map((row) => [row.access, row.mode, row.blockedActions]),
+      rows.map((row) => [row.access, row.extraTools, row.blockedTools]),
       [
-        ["all", "allow", []],
-        ["write", "allow", ["delete"]],
+        ["all", [], []],
+        ["write", [], []],
       ],
     );
-
-    await db.orm.public.McpAssignment.where({ serverId: server.id }).deleteAndCount();
-    const reader = await db.orm.public.McpRole.create({
-      serverId: server.id,
-      key: "reader",
-      name: "Reader",
-      actions: ["read"],
-      tools: ["purge"],
-      builtin: true,
-    });
-    await db.orm.public.McpAssignment.createAndCount([
-      { serverId: server.id, orgId: org.id, mode: "allow", roleId: reader.id },
-      { serverId: server.id, keyId: key.id, mode: "block", blockedActions: ["delete"] },
-    ]);
-    assert.equal(await reached(), null);
-    assert.equal(await adoptMcpAccessLevels(), 2);
-    assert.equal(await adoptMcpAccessLevels(), 0);
-    const adopted = await db.orm.public.McpAssignment.where({ serverId: server.id })
-      .orderBy((row) => row.keyId.asc())
-      .all();
-    assert.deepEqual(
-      adopted.map((row) => [row.access, row.extraTools, row.blockedTools]),
-      [
-        ["inherit", [], ["purge"]],
-        ["read", ["purge"], []],
-      ],
-    );
-    assert.deepEqual(await reached(), ["list"]);
   } finally {
     await db.orm.public.McpServer.where({ id: server.id }).delete();
     await db.orm.public.VirtualKey.where({ id: key.id }).delete();
@@ -256,7 +227,7 @@ test("a key's own level narrows, grants, or blocks a server tool by tool", async
       saveMcpAssignments({ serverId: server!.id, defaultAccess: "none", assignments: [{ scope: "org", id: org.id, access: "all" }] }),
     );
     const before = await runAsPrincipal(owner, () => loadKeyMcpAccess(key.id));
-    assert.deepEqual(before.chain, chain);
+    assert.deepEqual(before.chain, { ...chain, serverIds: [], keyNarrowsOnly: false });
     const entry = before.servers.find((row) => row.serverId === server!.id)!;
     assert.equal(entry.rule, null);
     assert.deepEqual(entry.inherited.map((rule) => [rule.scope, rule.access]), [["org", "all"]]);

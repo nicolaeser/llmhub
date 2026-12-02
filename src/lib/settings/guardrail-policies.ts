@@ -116,7 +116,7 @@ async function loadDirectory(session: Session): Promise<TargetDirectory> {
       .orderBy((project) => project.alias.asc())
       .all(),
     keyTargets()
-      .where(keyScope(session))
+      .where({ ...keyScope(session), kind: "api" })
       .orderBy((key) => key.keyAlias.asc())
       .all(),
   ]);
@@ -306,7 +306,7 @@ export async function loadCompanyPolicies(orgId: string): Promise<CompanyPolicie
       .select("id", "alias")
       .orderBy((project) => project.alias.asc())
       .all(),
-    db.orm.public.VirtualKey.where({ ...keyScope(session), orgId: id })
+    db.orm.public.VirtualKey.where({ ...keyScope(session), orgId: id, kind: "api" })
       .select("id", "keyAlias", "prefix")
       .orderBy((key) => key.keyAlias.asc())
       .all(),

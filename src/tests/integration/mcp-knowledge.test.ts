@@ -15,7 +15,7 @@ import { encodeTerms, termBag } from "@/lib/rag/lexical";
 import { PLAYGROUND_SOURCES_OBJECT } from "@/lib/rag/playground-sources";
 import { encodeVector, normalizeVector } from "@/lib/rag/vectors";
 import { POST as chatCompletions } from "@/app/api/v1/chat/completions/route";
-import { POST as hubMcp } from "@/app/api/v1/mcp/route";
+import { POST as serverMcp } from "@/app/api/v1/mcp/[serverId]/route";
 import { POST as messages } from "@/app/api/v1/messages/route";
 import { POST as responses } from "@/app/api/v1/responses/route";
 import { POST as playground } from "@/app/internal-api/playground/chat/route";
@@ -174,15 +174,19 @@ function bearer(secret: string, path: string, body: JsonMap, headers: Record<str
 
 const MODERN_META = { "io.modelcontextprotocol/protocolVersion": MCP_PROTOCOL_VERSION, "io.modelcontextprotocol/clientCapabilities": {} };
 
-async function rpc(secret: string, method: string, params: JsonMap, era: "2024-11-05" | "2025-06-18" | "modern"): Promise<JsonMap> {
+type KnowledgeServer = "docs" | "hr";
+
+async function rpc(secret: string, server: KnowledgeServer, method: string, params: JsonMap, era: "2024-11-05" | "2025-06-18" | "modern"): Promise<JsonMap> {
   const headers: Record<string, string> =
     era === "modern"
       ? { "MCP-Protocol-Version": MCP_PROTOCOL_VERSION, "Mcp-Method": method, ...(method === "tools/call" ? { "Mcp-Name": String(params.name) } : {}) }
       : era === "2025-06-18"
         ? { "MCP-Protocol-Version": era }
         : {};
-  const res = await hubMcp(
-    bearer(secret, "/api/v1/mcp", { jsonrpc: "2.0", id: 1, method, params: era === "modern" ? { ...params, _meta: MODERN_META } : params }, headers),
+  const serverId = ids[server];
+  const res = await serverMcp(
+    bearer(secret, `/api/v1/mcp/${serverId}`, { jsonrpc: "2.0", id: 1, method, params: era === "modern" ? { ...params, _meta: MODERN_META } : params }, headers),
+    { params: Promise.resolve({ serverId }) },
   );
   assert.equal(res.status, 200);
   const json = (await res.json()) as { result?: JsonMap; error?: JsonMap };
@@ -190,13 +194,13 @@ async function rpc(secret: string, method: string, params: JsonMap, era: "2024-1
   return json.result;
 }
 
-async function toolNames(secret: string, era: "2024-11-05" | "modern"): Promise<string[]> {
-  const result = await rpc(secret, "tools/list", {}, era);
+async function toolNames(secret: string, server: KnowledgeServer, era: "2024-11-05" | "modern"): Promise<string[]> {
+  const result = await rpc(secret, server, "tools/list", {}, era);
   return (result.tools as JsonMap[]).map((tool) => String(tool.name)).sort();
 }
 
-async function callTool(secret: string, name: string, args: JsonMap, era: "2024-11-05" | "2025-06-18" | "modern" = "modern") {
-  const result = await rpc(secret, "tools/call", { name, arguments: args }, era);
+async function callTool(secret: string, server: KnowledgeServer, name: string, args: JsonMap, era: "2024-11-05" | "2025-06-18" | "modern" = "modern") {
+  const result = await rpc(secret, server, "tools/call", { name, arguments: args }, era);
   const text = ((result.content as JsonMap[])[0]?.text as string) ?? "";
   return { text, isError: result.isError === true, structured: result.structuredContent as JsonMap | undefined };
 }
@@ -342,43 +346,44 @@ test("assignments at company, team, project, person, and key level resolve the k
   assert.deepEqual(union, [names.docs, names.hr]);
 });
 
-test("the hub MCP endpoint lists the union of knowledge tools in the oldest and newest protocol eras", async () => {
-  const expected = [
-    `mcp__${names.docs}__list_documents`,
-    `mcp__${names.docs}__list_knowledge_bases`,
-    `mcp__${names.docs}__read_document`,
-    `mcp__${names.docs}__search_knowledge`,
-    `mcp__${names.hr}__list_knowledge_bases`,
-    `mcp__${names.hr}__search_knowledge`,
-  ];
-  assert.deepEqual(await toolNames(secrets.a, "2024-11-05"), expected);
-  assert.deepEqual(await toolNames(secrets.a, "modern"), expected);
-  const modern = await rpc(secrets.a, "tools/list", {}, "modern");
-  const search = (modern.tools as JsonMap[]).find((tool) => tool.name === `mcp__${names.docs}__search_knowledge`)!;
+test("each knowledge server endpoint lists its own tools in the oldest and newest protocol eras", async () => {
+  const docs = ["list_documents", "list_knowledge_bases", "read_document", "search_knowledge"];
+  const hr = ["list_knowledge_bases", "search_knowledge"];
+  assert.deepEqual(await toolNames(secrets.a, "docs", "2024-11-05"), docs);
+  assert.deepEqual(await toolNames(secrets.a, "docs", "modern"), docs);
+  assert.deepEqual(await toolNames(secrets.a, "hr", "2024-11-05"), hr);
+  assert.deepEqual(await toolNames(secrets.a, "hr", "modern"), hr);
+  const modern = await rpc(secrets.a, "docs", "tools/list", {}, "modern");
+  const search = (modern.tools as JsonMap[]).find((tool) => tool.name === "search_knowledge")!;
   assert.deepEqual(search.annotations, { readOnlyHint: true });
   assert.equal((search.inputSchema as JsonMap).type, "object");
-  assert.deepEqual(await toolNames(secrets.b, "2024-11-05"), expected.filter((name) => name.startsWith(`mcp__${names.docs}__`)));
+  assert.deepEqual(await toolNames(secrets.b, "docs", "2024-11-05"), docs);
+  const unreachable = await serverMcp(
+    bearer(secrets.b, `/api/v1/mcp/${ids.hr}`, { jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    { params: Promise.resolve({ serverId: ids.hr }) },
+  );
+  assert.equal(unreachable.status, 404);
 });
 
 test("each caller only ever sees the knowledge bases of its own company, and expired ones never", async () => {
-  const listed = await callTool(secrets.a, `mcp__${names.docs}__list_knowledge_bases`, {});
+  const listed = await callTool(secrets.a, "docs", "list_knowledge_bases", {});
   assert.equal(listed.isError, false, listed.text);
   assert.deepEqual((listed.structured?.knowledge_bases as JsonMap[]).map((base) => [base.id, base.name, base.documents]), [[stores.travel, "Travel policy", 1]]);
   assert.doesNotMatch(listed.text, /Globex|Other project/);
-  const hr = await callTool(secrets.a, `mcp__${names.hr}__list_knowledge_bases`, {});
+  const hr = await callTool(secrets.a, "hr", "list_knowledge_bases", {});
   assert.deepEqual((hr.structured?.knowledge_bases as JsonMap[]).map((base) => base.id), [stores.hr]);
-  const fromB = await callTool(secrets.b, `mcp__${names.docs}__list_knowledge_bases`, {});
+  const fromB = await callTool(secrets.b, "docs", "list_knowledge_bases", {});
   assert.deepEqual((fromB.structured?.knowledge_bases as JsonMap[]).map((base) => base.id), [stores.globex]);
 
-  const probing = await callTool(secrets.a, `mcp__${names.docs}__search_knowledge`, { query: "train", knowledge_base_ids: [stores.globex] });
+  const probing = await callTool(secrets.a, "docs", "search_knowledge", { query: "train", knowledge_base_ids: [stores.globex] });
   assert.equal(probing.isError, true);
   assert.doesNotMatch(probing.text, /Globex secrets|platform nine/);
-  const reading = await callTool(secrets.a, `mcp__${names.docs}__list_documents`, { knowledge_base_id: stores.project });
+  const reading = await callTool(secrets.a, "docs", "list_documents", { knowledge_base_id: stores.project });
   assert.deepEqual([reading.isError, /Knowledge base not found/.test(reading.text)], [true, true]);
 });
 
 test("search_knowledge returns cited passages, bills the caller, and adds structured content only for newer eras", async () => {
-  const modern = await callTool(secrets.a, `mcp__${names.docs}__search_knowledge`, { query: "train tickets" });
+  const modern = await callTool(secrets.a, "docs", "search_knowledge", { query: "train tickets" });
   assert.equal(modern.isError, false, modern.text);
   assert.doesNotMatch(modern.text, /Globex|platform nine|first class|another team/);
   const results = modern.structured?.results as JsonMap[];
@@ -390,9 +395,9 @@ test("search_knowledge returns cited passages, bills the caller, and adds struct
   assert.ok(results.every((result) => result.knowledge_base_id === stores.travel));
   assert.match(modern.text, /source="https:\/\/intranet\.example\/travel"/);
 
-  const middle = await callTool(secrets.a, `mcp__${names.docs}__search_knowledge`, { queries: ["train tickets"] }, "2025-06-18");
+  const middle = await callTool(secrets.a, "docs", "search_knowledge", { queries: ["train tickets"] }, "2025-06-18");
   assert.ok(middle.structured);
-  const oldest = await callTool(secrets.a, `mcp__${names.docs}__search_knowledge`, { query: "train tickets" }, "2024-11-05");
+  const oldest = await callTool(secrets.a, "docs", "search_knowledge", { query: "train tickets" }, "2024-11-05");
   assert.equal(oldest.isError, false);
   assert.equal(oldest.structured, undefined);
   assert.match(oldest.text, /Train tickets: second class/);
@@ -401,25 +406,25 @@ test("search_knowledge returns cited passages, bills the caller, and adds struct
   assert.ok(billed.length >= 3);
   assert.ok(billed.every((row) => row.endpoint === "mcp:knowledge" && row.status === 200));
 
-  const hr = await callTool(secrets.a, `mcp__${names.hr}__search_knowledge`, { query: "salary review", max_results: 10 });
+  const hr = await callTool(secrets.a, "hr", "search_knowledge", { query: "salary review", max_results: 10 });
   assert.equal(hr.isError, false, hr.text);
   const hrResults = hr.structured?.results as JsonMap[];
   assert.ok(hrResults.length >= 1 && hrResults.length <= 3);
   assert.ok(hrResults.every((result) => result.knowledge_base_id === stores.hr));
-  const invalid = await callTool(secrets.a, `mcp__${names.hr}__search_knowledge`, { query: "salary", max_results: 0 });
+  const invalid = await callTool(secrets.a, "hr", "search_knowledge", { query: "salary", max_results: 0 });
   assert.deepEqual([invalid.isError, /Invalid arguments/.test(invalid.text)], [true, true]);
 });
 
 test("read_document pages through chunks and list_documents pages through documents", async () => {
-  const listed = await callTool(secrets.a, `mcp__${names.docs}__list_documents`, { knowledge_base_id: stores.travel, limit: 1 });
+  const listed = await callTool(secrets.a, "docs", "list_documents", { knowledge_base_id: stores.travel, limit: 1 });
   const documents = listed.structured?.documents as JsonMap[];
   assert.deepEqual([documents.length, documents[0]?.title, listed.structured?.next_offset], [1, "Travel policy", null]);
-  const first = await callTool(secrets.a, `mcp__${names.docs}__read_document`, { knowledge_base_id: stores.travel, document_id: documents[0]!.id, limit: 1 });
+  const first = await callTool(secrets.a, "docs", "read_document", { knowledge_base_id: stores.travel, document_id: documents[0]!.id, limit: 1 });
   assert.deepEqual([first.structured?.returned, first.structured?.total_chunks, first.structured?.next_offset], [1, 2, 1]);
   assert.match(first.text, /More text follows: call read_document again with offset 1/);
-  const second = await callTool(secrets.a, `mcp__${names.docs}__read_document`, { knowledge_base_id: stores.travel, document_id: documents[0]!.id, offset: 1 });
+  const second = await callTool(secrets.a, "docs", "read_document", { knowledge_base_id: stores.travel, document_id: documents[0]!.id, offset: 1 });
   assert.deepEqual([second.structured?.text, second.structured?.next_offset], ["Flights need approval from a manager.", null]);
-  const missing = await callTool(secrets.a, `mcp__${names.docs}__read_document`, { knowledge_base_id: stores.travel, document_id: "file_missing" });
+  const missing = await callTool(secrets.a, "docs", "read_document", { knowledge_base_id: stores.travel, document_id: "file_missing" });
   assert.deepEqual([missing.isError, missing.text], [true, "Document not found in this knowledge base."]);
 });
 
@@ -556,8 +561,40 @@ test("the playground searches only knowledge bases of the user's company and str
 
 test("switching a server to every readable store still stays inside the caller's company", async () => {
   await runAsPrincipal(owner, () => updateKnowledgeMcpServer({ id: ids.docs, name: names.docs, allStores: true, maxResults: 5, allowRead: true }));
-  const listed = await callTool(secrets.a, `mcp__${names.docs}__list_knowledge_bases`, {});
+  const listed = await callTool(secrets.a, "docs", "list_knowledge_bases", {});
   assert.deepEqual((listed.structured?.knowledge_bases as JsonMap[]).map((base) => base.id).sort(), [stores.hr, stores.travel].sort());
-  const fromB = await callTool(secrets.b, `mcp__${names.docs}__list_knowledge_bases`, {});
+  const fromB = await callTool(secrets.b, "docs", "list_knowledge_bases", {});
   assert.deepEqual((fromB.structured?.knowledge_bases as JsonMap[]).map((base) => base.id), [stores.globex]);
+});
+
+test("knowledge resources, prompts, and completion stay inside the caller's readable stores", async () => {
+  const own = await rpc(secrets.a, "docs", "resources/list", {}, "2025-06-18");
+  const listed = (own.resources as JsonMap[]).map((resource) => String(resource.uri));
+  assert.deepEqual([...new Set(listed.map((uri) => uri.split("/")[2]))].sort(), [stores.hr, stores.travel].sort());
+  const uris = listed.filter((uri) => uri.startsWith(`llmhub-kb://${stores.travel}/`));
+  assert.equal(uris.length, 1);
+  const fromB = await rpc(secrets.b, "docs", "resources/list", {}, "modern");
+  const foreign = (fromB.resources as JsonMap[]).map((resource) => String(resource.uri));
+  assert.equal(foreign.length, 1);
+  assert.ok(foreign[0]!.startsWith(`llmhub-kb://${stores.globex}/`));
+  assert.equal(fromB.cacheScope, "private");
+
+  const read = await rpc(secrets.a, "docs", "resources/read", { uri: uris[0] }, "2025-06-18");
+  assert.match(String((read.contents as JsonMap[])[0]!.text), /Train tickets: second class is reimbursed\.\n\nFlights need approval/);
+  const probe = await serverMcp(
+    bearer(secrets.a, `/api/v1/mcp/${ids.docs}`, { jsonrpc: "2.0", id: 1, method: "resources/read", params: { uri: foreign[0] } }),
+    { params: Promise.resolve({ serverId: ids.docs }) },
+  );
+  const refused = (await probe.json()) as { error?: JsonMap };
+  assert.equal(refused.error?.code, -32002);
+  assert.doesNotMatch(JSON.stringify(refused), /platform nine/);
+
+  const prompt = await rpc(secrets.a, "docs", "prompts/get", { name: "summarize_document", arguments: { knowledge_base_id: stores.travel, document_id: uris[0]!.split("/").pop() } }, "2025-06-18");
+  assert.match(JSON.stringify(prompt.messages), /second class is reimbursed/);
+  const completion = await rpc(secrets.a, "docs", "completion/complete", { ref: { type: "ref/prompt", name: "summarize_document" }, argument: { name: "knowledge_base_id", value: "" } }, "2025-06-18");
+  assert.deepEqual([...((completion.completion as JsonMap).values as string[])].sort(), [stores.hr, stores.travel].sort());
+
+  const hr = await rpc(secrets.a, "hr", "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } }, "2024-11-05");
+  assert.equal((hr.capabilities as JsonMap).resources, undefined);
+  assert.equal((hr.capabilities as JsonMap).prompts, undefined);
 });

@@ -2,6 +2,8 @@ import type { AssignmentScope, AssignmentSource } from "@/types/providers";
 import type { JsonMap, Principal } from "@/types/gateway";
 import type { OutputGuard } from "@/types/guardrails";
 import type { VectorScope } from "@/types/rag";
+import type { KeyKind } from "@/types/keys";
+import type { Permission } from "@/types/auth";
 
 export type McpStaticAuthType = "none" | "bearer" | "basic" | "header" | "query";
 
@@ -81,6 +83,9 @@ export type McpToolSpec = {
   inputSchema: JsonMap;
   action?: McpToolAction;
   hint?: McpToolAction;
+  outputSchema?: JsonMap;
+  icons?: JsonMap[];
+  annotations?: JsonMap;
 };
 
 export type McpToolActions = Record<string, McpToolAction>;
@@ -358,6 +363,8 @@ export type McpChain = {
   projectId: string;
   memberId: string;
   keyId: string;
+  serverIds?: readonly string[];
+  keyNarrowsOnly?: boolean;
 };
 
 export type McpServerPolicy = {
@@ -374,6 +381,7 @@ export type McpEffectiveServer = {
   serverId: string;
   serverName: string;
   tools: McpToolSpec[];
+  level?: McpAccessLevel;
 };
 
 export type McpBoundTool = {
@@ -393,6 +401,7 @@ export type McpToolOutcome = {
   isError: boolean;
   structured?: JsonMap;
   item?: JsonMap;
+  content?: JsonMap[];
 };
 
 export type McpToolCall = {
@@ -402,7 +411,7 @@ export type McpToolCall = {
 };
 
 export type McpExecutor = {
-  call(bound: McpBoundTool, args: JsonMap, signal: AbortSignal): Promise<McpToolOutcome>;
+  call(bound: McpBoundTool, args: JsonMap, signal: AbortSignal, hooks?: McpRpcHooks): Promise<McpToolOutcome>;
   timeoutMs(bound: McpBoundTool): number;
   close(): Promise<void>;
 };
@@ -703,6 +712,8 @@ export type McpKeyServerAccess = {
 export type McpKeyAccess = {
   keyId: string;
   label: string;
+  keyKind: KeyKind;
+  serverIds: string[];
   company: string;
   chain: McpChain;
   servers: McpKeyServerAccess[];
@@ -714,4 +725,129 @@ export type McpCompanyServers = {
   company: { id: string; alias: string };
   servers: McpServerView[];
   canInstall: boolean;
+};
+
+export type McpEndpointScope =
+  | { kind: "server"; serverId: string }
+  | { kind: "kb"; storeId?: string }
+  | { kind: "system" };
+
+type McpAccessKeyKind = Exclude<KeyKind, "api">;
+
+export type McpAccessKeyInput = {
+  kind: McpAccessKeyKind;
+  name: string;
+  orgId?: string | null;
+  memberId?: string | null;
+  projectId?: string | null;
+  userId?: string | null;
+  serverIds: string[];
+  access: Record<string, McpRuleAccess>;
+  expiresAt?: Date | null;
+  allowedIps?: string[];
+  systemPermissions?: Permission[];
+  knowledgeStoreIds?: string[];
+  actor: string;
+};
+
+export type McpIssuedAccessKey = { keyId: string; prefix: string; secret?: string };
+
+export type McpTokenTarget = { kind: "self" } | { kind: "member"; id: string } | { kind: "project"; id: string };
+
+export type McpTokenTargetOption = { target: McpTokenTarget; label: string; detail: string };
+
+export type McpGrantableServer = {
+  serverId: string;
+  name: string;
+  description: string;
+  kind: McpServerKind;
+  level: McpAccessLevel;
+  usefulFrom: McpAccessLevel;
+  toolCount: number;
+};
+
+export type McpTokenKnowledgeBase = { id: string; name: string };
+
+export type McpGrantableKnowledgeBase = {
+  id: string;
+  name: string;
+  description: string;
+  scope: VectorScope;
+};
+
+type McpTokenServerGrant = { serverId: string; access: McpRuleAccess };
+
+export type McpTokenIssue = {
+  kind: McpAccessKeyKind;
+  target: McpTokenTarget;
+  name: string;
+  servers: McpTokenServerGrant[];
+  expiresAt: Date | null;
+  allowedIps?: string[];
+  systemPermissions?: string[];
+  knowledgeStoreIds?: string[];
+};
+
+export type McpTokenStatus = "active" | "expired" | "blocked" | "paused";
+
+type McpTokenOwnerKind = "self" | "user" | "member" | "project";
+
+export type McpTokenView = {
+  id: string;
+  kind: McpAccessKeyKind;
+  name: string;
+  prefix: string;
+  owner: { kind: McpTokenOwnerKind; label: string };
+  servers: { serverId: string; name: string; access: McpRuleAccess }[];
+  systemPermissions: Permission[];
+  knowledgeBases: McpTokenKnowledgeBase[];
+  allowedIps: string[];
+  createdAt: string;
+  lastUsedAt: string;
+  expiresAt: string;
+  status: McpTokenStatus;
+};
+
+export type McpTokensPage = {
+  tokens: McpTokenView[];
+  targets: McpTokenTargetOption[];
+  systemChoices: SystemPermissionChoice[];
+  canManage: boolean;
+  canManageOthers: boolean;
+  canEditAccess: boolean;
+};
+
+export type McpIssuedToken = { token: McpTokenView; secret: string };
+
+export type McpEndpointEntry = {
+  id: string;
+  name: string;
+  title: string;
+  description: string;
+  tools: number;
+  path: string;
+};
+
+export type McpEndpointList = { object: "list"; data: McpEndpointEntry[] };
+
+export type SystemMcpArea = "usage" | "catalog" | "manage" | "structure";
+
+export type SystemPermissionChoice = { permission: Permission; area: SystemMcpArea; write: boolean };
+
+export type McpLogLevel = "debug" | "info" | "notice" | "warning" | "error" | "critical" | "alert" | "emergency";
+
+export type McpPage = { items: JsonMap[]; nextCursor?: string };
+
+export type McpListenFilter = {
+  toolsListChanged?: boolean;
+  promptsListChanged?: boolean;
+  resourcesListChanged?: boolean;
+  resourceSubscriptions?: string[];
+};
+
+export type McpRpcHooks = {
+  onNotification?(message: JsonRpcMessage): void;
+  onRequest?(message: JsonRpcMessage): Promise<JsonMap | null>;
+  onInputRequired?(requests: JsonMap): Promise<JsonMap | null>;
+  progressToken?: string;
 };

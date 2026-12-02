@@ -1,460 +1,362 @@
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
-import { after, afterEach, test } from "node:test";
+import { createHash, randomBytes } from "node:crypto";
+import { after, test } from "node:test";
 import db from "@/lib/db/prisma";
-import { containsPattern, prefixPattern } from "@/lib/db/like";
-import { pkceChallenge } from "@/lib/crypto";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { gateRequest } from "@/lib/gateway/access/gate";
+import { authenticateBearer } from "@/lib/gateway/access/principal";
 import { GateError } from "@/lib/gateway/errors";
-import { approveConsent, denyConsent, loadConsent } from "@/lib/oauth/authorize";
-import { resolveClient } from "@/lib/oauth/clients";
-import { purgeOAuthRecords } from "@/lib/oauth/cleanup";
-import { OAuthError } from "@/lib/oauth/errors";
-import { listOwnGrants, loadOAuthAdmin, revokeGrantAsAdmin, revokeOAuthClient, revokeOwnGrant, saveOAuthSettings, setCompanyOAuthApps } from "@/lib/oauth/grants";
-import { OAUTH_SETTINGS_KEY } from "@/lib/oauth/settings";
-import type { Row } from "@/lib/db/types";
-import type { McpFetch } from "@/types/mcp";
-import type { AuthenticatedSession } from "@/types/auth";
-import { closeDatabase } from "./support/database";
-import { preserveSetting, sessionOf, TestData } from "./support/fixtures";
+import { startAuthorization } from "@/lib/oauth/authorize";
+import { registerClient } from "@/lib/oauth/clients";
+import { approveConsent, denyConsent, loadConsent, loadConsentServers } from "@/lib/oauth/consent";
+import { loadConnectedApps, revokeConnectedApp } from "@/lib/oauth/grants";
+import { OAuthError } from "@/lib/oauth/http";
+import { oauthIssuer } from "@/lib/oauth/issuer";
+import { pruneOAuth } from "@/lib/oauth/prune";
+import { revocationEndpoint, tokenEndpoint } from "@/lib/oauth/token";
+import type { Permission } from "@/types/auth";
+import type { OAuthTokenSet } from "@/types/oauth";
+import { closeDatabase, uniqueName } from "./support/database";
+import { sessionOf, TestData } from "./support/fixtures";
 
-const APP = "http://localhost:3000";
-const HUB = `${APP}/api/v1/mcp`;
-const REDIRECT = "http://127.0.0.1:43123/callback";
+after(closeDatabase);
 
-const data = new TestData();
-let address = 0;
+const MANAGER: Permission[] = ["keys:read", "keys:manage", "tenancy:read", "tenancy:manage"];
+const REDIRECT = "http://127.0.0.1/callback";
+const TOOLS = ["search", "save"].map((name) => ({ name, title: "", description: name, inputSchema: { type: "object" } }));
 
-function clientAddress(): string {
-  address += 1;
-  return `203.0.113.${address}`;
-}
-const clientIds: string[] = [];
-const serverIds: string[] = [];
+const oauthFailure = (code: string) => (err: unknown) => err instanceof OAuthError && err.code === code;
+const failsWith = (code: string) => (err: unknown) => err instanceof Error && err.message === code;
+const unauthorized = (err: unknown) => err instanceof GateError && err.status === 401;
 
-afterEach(async () => {
-  if (serverIds.length) await db.orm.public.McpServer.where((row) => row.id.in(serverIds.splice(0))).deleteAndCount();
-  if (clientIds.length) await db.orm.public.OAuthClient.where((row) => row.id.in(clientIds.splice(0))).deleteAndCount();
-  await db.orm.public.GatewayAuditLog.where((row) => row.action.like(prefixPattern("oauth."))).deleteAndCount();
-  await data.cleanup();
-});
-
-after(async () => {
-  await closeDatabase();
-});
-
-function verifier(): string {
-  return randomBytes(48).toString("base64url");
+function pkce() {
+  const verifier = randomBytes(32).toString("base64url");
+  return { verifier, challenge: createHash("sha256").update(verifier).digest("base64url") };
 }
 
-function form(values: Record<string, string>): Request {
-  return new Request(`${APP}/oauth/token`, {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams(values).toString(),
+function serverRow(label: string) {
+  return db.orm.public.McpServer.create({
+    name: uniqueName(label).slice(0, 40),
+    url: "http://127.0.0.1:1/mcp",
+    internal: true,
+    tools: TOOLS,
+    toolActions: { search: "read", save: "write" },
+    refreshedAt: new Date(),
   });
 }
 
-async function register(redirectUris = [REDIRECT], name = "Test App"): Promise<string> {
-  const { POST } = await import("@/app/oauth/register/route");
-  const res = await POST(
-    new Request(`${APP}/oauth/register`, {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-forwarded-for": clientAddress() },
-      body: JSON.stringify({ client_name: name, redirect_uris: redirectUris, token_endpoint_auth_method: "client_secret_post" }),
+function tokenRequest(fields: Record<string, string>) {
+  return tokenEndpoint(new Request("http://hub.local/oauth/token", { method: "POST" }), new URLSearchParams(fields), uniqueName("ip"));
+}
+
+function bearer(path: string, token: string) {
+  return gateRequest(new Request(`http://hub.local${path}`, { method: "POST", headers: { authorization: `Bearer ${token}` } }));
+}
+
+async function authorize(clientId: string, resource: string, challenge: string, extra: Record<string, string> = {}) {
+  return startAuthorization(
+    new URLSearchParams({
+      response_type: "code",
+      client_id: clientId,
+      redirect_uri: "http://127.0.0.1:43123/callback",
+      code_challenge: challenge,
+      code_challenge_method: "S256",
+      state: "state-123",
+      resource,
+      ...extra,
     }),
-  );
-  assert.equal(res.status, 201);
-  const body = (await res.json()) as { client_id: string; token_endpoint_auth_method: string; redirect_uris: string[] };
-  assert.equal(body.token_endpoint_auth_method, "none");
-  assert.deepEqual(body.redirect_uris, redirectUris);
-  clientIds.push(body.client_id);
-  return body.client_id;
-}
-
-async function authorize(params: Record<string, string>): Promise<Response> {
-  const { GET } = await import("@/app/oauth/authorize/route");
-  const url = new URL(`${APP}/oauth/authorize`);
-  for (const [name, value] of Object.entries(params)) url.searchParams.set(name, value);
-  return GET(new Request(url, { headers: { "x-forwarded-for": clientAddress() } }));
-}
-
-async function consentHandle(clientId: string, challenge: string, extra: Record<string, string> = {}): Promise<string> {
-  const res = await authorize({
-    response_type: "code",
-    client_id: clientId,
-    redirect_uri: "http://127.0.0.1:50999/callback",
-    code_challenge: challenge,
-    code_challenge_method: "S256",
-    resource: HUB,
-    state: "st-1",
-    ...extra,
-  });
-  assert.equal(res.status, 302);
-  const location = new URL(res.headers.get("location") ?? "");
-  assert.equal(location.pathname, "/oauth/consent");
-  return location.searchParams.get("request") ?? "";
-}
-
-async function token(values: Record<string, string>) {
-  const { POST } = await import("@/app/oauth/token/route");
-  const res = await POST(form(values));
-  return { res, body: (await res.json()) as Record<string, unknown> };
-}
-
-async function issue(session: AuthenticatedSession, clientId: string, keyId: string, options: { readOnly?: boolean } = {}) {
-  const proof = verifier();
-  const request = await consentHandle(clientId, pkceChallenge(proof));
-  const decision = await runAsPrincipal(session, () => approveConsent({ request, keyId, readOnly: options.readOnly ?? false }));
-  const back = new URL(decision.redirect);
-  assert.equal(back.searchParams.get("state"), "st-1");
-  assert.equal(back.searchParams.get("iss"), APP);
-  const exchanged = await token({
-    grant_type: "authorization_code",
-    code: back.searchParams.get("code") ?? "",
-    redirect_uri: "http://127.0.0.1:50999/callback",
-    code_verifier: proof,
-    client_id: clientId,
-    resource: HUB,
-  });
-  assert.equal(exchanged.res.status, 200, JSON.stringify(exchanged.body));
-  assert.equal(exchanged.res.headers.get("cache-control"), "no-store");
-  return exchanged.body as { access_token: string; refresh_token: string; scope: string; expires_in: number };
-}
-
-async function mcp(path: "/api/v1/mcp" | "/api/v1/integrations/mcp", auth: string | null, body: Record<string, unknown> = { method: "tools/list" }) {
-  const route = path === "/api/v1/mcp" ? await import("@/app/api/v1/mcp/route") : await import("@/app/api/v1/integrations/mcp/route");
-  return route.POST(
-    new Request(`${APP}${path}`, {
-      method: "POST",
-      headers: { "content-type": "application/json", ...(auth ? { authorization: `Bearer ${auth}` } : {}) },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, ...body }),
-    }),
+    uniqueName("ip"),
   );
 }
 
-async function person(): Promise<{ user: Row<"User">; session: AuthenticatedSession; keyId: string }> {
-  const user = await data.user();
-  const key = await data.key({ userId: user.id });
-  return { user, session: sessionOf(user, { permissions: ["keys:manage", "mcp:read"] }), keyId: key.id };
-}
-
-test("a self-registered client gets consent, calls the MCP endpoint, rotates its refresh token, and is revoked", async () => {
-  const { user, session, keyId } = await person();
-  const clientId = await register();
-  const proof = verifier();
-  const request = await consentHandle(clientId, pkceChallenge(proof));
-  const view = await runAsPrincipal(session, () => loadConsent({ request }));
-  assert.equal(view.client.name, "Test App");
-  assert.equal(view.client.loopback, true);
-  assert.equal(view.resource, "hub");
-  assert.deepEqual(view.scopes, ["mcp:read", "mcp:write"]);
-  assert.ok(view.keys.some((key) => key.id === keyId));
-
-  const stranger = await data.user();
-  const strangerKey = await data.key({ userId: stranger.id });
-  await assert.rejects(
-    runAsPrincipal(session, () => approveConsent({ request, keyId: strangerKey.id })),
-    (err) => err instanceof Error && err.message === "OAUTH_KEY_NOT_ALLOWED",
-  );
-
-  const decision = await runAsPrincipal(session, () => approveConsent({ request, keyId }));
-  const code = new URL(decision.redirect).searchParams.get("code") ?? "";
-  await assert.rejects(
-    runAsPrincipal(session, () => approveConsent({ request, keyId })),
-    (err) => err instanceof Error && err.message === "OAUTH_REQUEST_INVALID",
-  );
-  const wrongVerifier = await token({
-    grant_type: "authorization_code",
-    code,
-    redirect_uri: "http://127.0.0.1:50999/callback",
-    code_verifier: verifier(),
-    client_id: clientId,
-  });
-  assert.equal(wrongVerifier.res.status, 400);
-  assert.equal(wrongVerifier.body.error, "invalid_grant");
-  const exchanged = await token({
-    grant_type: "authorization_code",
-    code,
-    redirect_uri: "http://127.0.0.1:50999/callback",
-    code_verifier: proof,
-    client_id: clientId,
-  });
-  assert.equal(exchanged.res.status, 200);
-  const tokens = exchanged.body as { access_token: string; refresh_token: string; token_type: string; scope: string };
-  assert.match(tokens.access_token, /^lha_[A-Za-z0-9_-]{43}$/);
-  assert.match(tokens.refresh_token, /^lhr_[A-Za-z0-9_-]{43}$/);
-  assert.equal(tokens.token_type, "Bearer");
-  assert.equal(tokens.scope, "mcp:read mcp:write");
-  const stored = await db.orm.public.OAuthToken.where({ kind: "access" }).where((row) => row.grant.some({ userId: user.id })).all();
-  assert.equal(stored.length, 1);
-  assert.notEqual(stored[0]!.hash, tokens.access_token);
-
-  const listed = await mcp("/api/v1/mcp", tokens.access_token);
-  assert.equal(listed.status, 200);
-  assert.deepEqual(((await listed.json()) as { result: { tools: unknown[] } }).result.tools, []);
-
-  await assert.rejects(
-    gateRequest(new Request(`${APP}/api/v1/chat/completions`, { headers: { authorization: `Bearer ${tokens.access_token}` } })),
-    (err) => err instanceof GateError && err.status === 401 && /MCP endpoints/.test(err.message),
-  );
-  const otherResource = await mcp("/api/v1/integrations/mcp", tokens.access_token);
-  assert.equal(otherResource.status, 401);
-  assert.match(otherResource.headers.get("www-authenticate") ?? "", /error="invalid_token"/);
-  assert.match(otherResource.headers.get("www-authenticate") ?? "", /oauth-protected-resource\/api\/v1\/integrations\/mcp/);
-
-  const missing = await mcp("/api/v1/mcp", null);
-  assert.equal(missing.status, 401);
-  assert.equal(
-    missing.headers.get("www-authenticate"),
-    `Bearer resource_metadata="${APP}/.well-known/oauth-protected-resource/api/v1/mcp", scope="mcp:read mcp:write"`,
-  );
-
-  const refreshed = await token({ grant_type: "refresh_token", refresh_token: tokens.refresh_token, client_id: clientId });
-  assert.equal(refreshed.res.status, 200);
-  const next = refreshed.body as { access_token: string; refresh_token: string };
-  assert.notEqual(next.refresh_token, tokens.refresh_token);
-  assert.equal((await mcp("/api/v1/mcp", next.access_token)).status, 200);
-
-  const reused = await token({ grant_type: "refresh_token", refresh_token: tokens.refresh_token, client_id: clientId });
-  assert.equal(reused.res.status, 400);
-  assert.equal(reused.body.error, "invalid_grant");
-  assert.equal((await mcp("/api/v1/mcp", next.access_token)).status, 401);
-  assert.equal((await token({ grant_type: "refresh_token", refresh_token: next.refresh_token, client_id: clientId })).res.status, 400);
-  assert.equal((await db.orm.public.GatewayAuditLog.where({ action: "oauth.family_revoke" }).where((row) => row.beforeJson.like(containsPattern(user.id))).all()).length, 1);
-
-  const second = await issue(session, clientId, keyId);
-  const { POST: revoke } = await import("@/app/oauth/revoke/route");
-  const revoked = await revoke(
-    new Request(`${APP}/oauth/revoke`, {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ token: second.refresh_token, token_type_hint: "refresh_token", client_id: clientId }).toString(),
-    }),
-  );
-  assert.equal(revoked.status, 200);
-  assert.equal((await mcp("/api/v1/mcp", second.access_token)).status, 401);
-  assert.equal((await runAsPrincipal(session, () => listOwnGrants())).grants.length, 0);
-});
-
-test("an authorization code works once even when two exchanges race, and reuse revokes the grant", async () => {
-  const { session, keyId } = await person();
-  const clientId = await register();
-  const proof = verifier();
-  const request = await consentHandle(clientId, pkceChallenge(proof));
-  const decision = await runAsPrincipal(session, () => approveConsent({ request, keyId }));
-  const code = new URL(decision.redirect).searchParams.get("code") ?? "";
-  const exchange = () =>
-    token({ grant_type: "authorization_code", code, redirect_uri: "http://127.0.0.1:50999/callback", code_verifier: proof, client_id: clientId });
-  const results = await Promise.all([exchange(), exchange(), exchange()]);
-  const statuses = results.map((result) => result.res.status).sort();
-  assert.deepEqual(statuses, [200, 400, 400]);
-  const winner = results.find((result) => result.res.status === 200)!.body as { access_token: string };
-  assert.equal((await mcp("/api/v1/mcp", winner.access_token)).status, 401);
-  assert.equal(await db.orm.public.OAuthGrant.where({ clientId }).aggregate((agg) => ({ n: agg.count() })).then((row) => row.n), 0);
-
-  const late = await exchange();
-  assert.equal(late.res.status, 400);
-  assert.equal(late.body.error, "invalid_grant");
-});
-
-test("bad authorization requests never reach the consent screen", async () => {
-  const { session } = await person();
-  const clientId = await register();
-  const challenge = pkceChallenge(verifier());
-  const base = {
-    response_type: "code",
-    client_id: clientId,
-    redirect_uri: REDIRECT,
-    code_challenge: challenge,
-    code_challenge_method: "S256",
-    resource: HUB,
-    state: "s",
-  };
-  const unknown = await authorize({ ...base, client_id: "mcp_unknown" });
-  assert.equal(unknown.status, 400);
-  assert.equal(unknown.headers.get("location"), null);
-  const foreignRedirect = await authorize({ ...base, redirect_uri: "https://evil.example/callback" });
-  assert.equal(foreignRedirect.status, 400);
-  assert.equal(foreignRedirect.headers.get("location"), null);
-
-  const errorOf = async (params: Record<string, string>) => {
-    const res = await authorize(params);
-    assert.equal(res.status, 302);
-    const location = new URL(res.headers.get("location") ?? "");
-    assert.equal(location.origin + location.pathname, REDIRECT);
-    assert.equal(location.searchParams.get("iss"), APP);
-    assert.equal(location.searchParams.get("state"), "s");
-    return location.searchParams.get("error");
-  };
-  assert.equal(await errorOf({ ...base, code_challenge_method: "plain" }), "invalid_request");
-  const noChallenge: Record<string, string> = { ...base };
-  delete noChallenge.code_challenge;
-  assert.equal(await errorOf(noChallenge), "invalid_request");
-  assert.equal(await errorOf({ ...base, resource: "https://other.example/mcp" }), "invalid_target");
-  const noResource: Record<string, string> = { ...base };
-  delete noResource.resource;
-  assert.equal(await errorOf(noResource), "invalid_target");
-  assert.equal(await errorOf({ ...base, scope: "admin" }), "invalid_scope");
-  assert.equal(await errorOf({ ...base, response_type: "token" }), "unsupported_response_type");
-
-  const request = await consentHandle(clientId, challenge);
-  const denied = await runAsPrincipal(session, () => denyConsent({ request }));
-  const back = new URL(denied.redirect);
-  assert.equal(back.searchParams.get("error"), "access_denied");
-  assert.equal(back.searchParams.get("iss"), APP);
-  await assert.rejects(runAsPrincipal(session, () => loadConsent({ request })), (err) => err instanceof Error && err.message === "OAUTH_REQUEST_INVALID");
-});
-
-test("tokens stop working when they expire, the user is blocked, the key is disabled, or OAuth is switched off", async () => {
-  const restore = await preserveSetting(OAUTH_SETTINGS_KEY);
+test("an MCP client registers, gets consent, exchanges a PKCE code once, and uses an audience-bound token", async () => {
+  const data = new TestData();
+  const [shared, other] = await Promise.all([serverRow("oauth-a"), serverRow("oauth-b")]);
+  let clientId = "";
   try {
-    const { user, session, keyId } = await person();
-    const clientId = await register();
-    const tokens = await issue(session, clientId, keyId);
-    assert.equal((await mcp("/api/v1/mcp", tokens.access_token)).status, 200);
+    const org = await data.org();
+    const user = await data.user({ orgId: org.id });
+    const admin = sessionOf(user, { permissions: MANAGER });
+    const viewer = sessionOf(await data.user({ orgId: org.id }), { permissions: ["keys:read"] });
+    await db.orm.public.McpAssignment.createAndCount([
+      { serverId: shared.id, orgId: org.id, access: "all" },
+      { serverId: other.id, orgId: org.id, access: "read" },
+    ]);
+    const issuer = oauthIssuer();
+    const resource = `${issuer}/api/v1/mcp/${shared.id}`;
 
-    await db.orm.public.User.where({ id: user.id }).update({ blocked: true });
-    assert.equal((await mcp("/api/v1/mcp", tokens.access_token)).status, 401);
-    assert.equal((await token({ grant_type: "refresh_token", refresh_token: tokens.refresh_token, client_id: clientId })).body.error, "invalid_grant");
-    await db.orm.public.User.where({ id: user.id }).update({ blocked: false });
-    assert.equal((await mcp("/api/v1/mcp", tokens.access_token)).status, 200);
-
-    await db.orm.public.VirtualKey.where({ id: keyId }).update({ blocked: true });
-    assert.equal((await mcp("/api/v1/mcp", tokens.access_token)).status, 401);
-    await db.orm.public.VirtualKey.where({ id: keyId }).update({ blocked: false });
-    await db.orm.public.VirtualKey.where({ id: keyId }).update({ expiresAt: new Date(Date.now() - 1000) });
-    assert.equal((await mcp("/api/v1/mcp", tokens.access_token)).status, 401);
-    await db.orm.public.VirtualKey.where({ id: keyId }).update({ expiresAt: null });
-    assert.equal((await mcp("/api/v1/mcp", tokens.access_token)).status, 200);
-
-    const owner = sessionOf(await data.user({ isOwner: true }), { owner: true });
-    await runAsPrincipal(owner, () => saveOAuthSettings({ enabled: false, registration: true }));
-    const off = await mcp("/api/v1/mcp", tokens.access_token);
-    assert.equal(off.status, 401);
-    assert.match(off.headers.get("www-authenticate") ?? "", /error="invalid_token"/);
-    const { GET: metadata } = await import("@/app/.well-known/oauth-authorization-server/route");
-    assert.equal((await metadata()).status, 404);
-    await runAsPrincipal(owner, () => saveOAuthSettings({ enabled: true, registration: false }));
-    const { POST: registerRoute } = await import("@/app/oauth/register/route");
-    const refused = await registerRoute(
-      new Request(`${APP}/oauth/register`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ redirect_uris: [REDIRECT] }),
-      }),
+    const registered = await registerClient(
+      { client_name: "IT client", redirect_uris: [REDIRECT], grant_types: ["authorization_code", "refresh_token"], token_endpoint_auth_method: "none" },
+      uniqueName("ip"),
     );
-    assert.equal(refused.status, 403);
-    const doc = (await (await metadata()).json()) as Record<string, unknown>;
-    assert.equal(doc.registration_endpoint, undefined);
-    assert.equal((await mcp("/api/v1/mcp", tokens.access_token)).status, 200);
+    clientId = registered.client_id;
+    assert.match(clientId, /^lho_client_/);
+    assert.equal("client_secret" in registered, false);
 
-    await db.orm.public.OAuthToken.where({ kind: "access" }).where((row) => row.grant.some({ userId: user.id })).updateAndCount({
-      expiresAt: new Date(Date.now() - 1000),
+    const { verifier, challenge } = pkce();
+    assert.deepEqual(await authorize(clientId, resource, challenge, { redirect_uri: "http://127.0.0.1:1/other" }), {
+      kind: "error",
+      reason: "redirect_uri",
     });
-    assert.equal((await mcp("/api/v1/mcp", tokens.access_token)).status, 401);
-    assert.ok((await purgeOAuthRecords()) >= 1);
+    assert.deepEqual(await authorize("lho_client_unknown", resource, challenge), { kind: "error", reason: "client_unknown" });
+    const noPkce = await authorize(clientId, resource, challenge, { code_challenge_method: "plain" });
+    assert.equal(noPkce.kind, "redirect");
+    const noPkceUrl = new URL(noPkce.kind === "redirect" ? noPkce.location : "");
+    assert.equal(noPkceUrl.searchParams.get("error"), "invalid_request");
+    assert.equal(noPkceUrl.searchParams.get("state"), "state-123");
+    assert.equal(noPkceUrl.searchParams.get("iss"), issuer);
+    const badTarget = await authorize(clientId, "https://evil.example/api/v1/mcp", challenge);
+    assert.equal(badTarget.kind === "redirect" && new URL(badTarget.location).searchParams.get("error"), "invalid_target");
+    const combined = await authorize(clientId, `${issuer}/api/v1/mcp`, challenge);
+    assert.equal(combined.kind === "redirect" && new URL(combined.location).searchParams.get("error"), "invalid_target");
+    const noResource = await authorize(clientId, resource, challenge, { resource: "" });
+    assert.equal(noResource.kind === "redirect" && new URL(noResource.location).searchParams.get("error"), "invalid_target");
+
+    const started = await authorize(clientId, resource, challenge);
+    assert.equal(started.kind, "consent");
+    const requestId = started.kind === "consent" ? started.requestId : "";
+
+    const view = await runAsPrincipal(admin, () => loadConsent(requestId));
+    assert.deepEqual(view.endpoint, { kind: "server", serverId: shared.id });
+    assert.equal(view.client.verified, false);
+    assert.equal(view.client.loopback, true);
+    assert.equal(view.canIssue, true);
+    const offered = await runAsPrincipal(admin, () => loadConsentServers({ requestId, target: { kind: "self" } }));
+    assert.equal(offered.locked, true);
+    assert.deepEqual(offered.servers.map((server) => server.id), [shared.id]);
+    await assert.rejects(
+      runAsPrincipal(admin, () =>
+        approveConsent({ requestId, target: { kind: "self" }, servers: [{ id: other.id, access: "read" }], lifetimeDays: 30 }),
+      ),
+      failsWith("VALIDATION"),
+    );
+    await assert.rejects(
+      runAsPrincipal(viewer, () =>
+        approveConsent({ requestId, target: { kind: "self" }, servers: [{ id: shared.id, access: "read" }], lifetimeDays: 30 }),
+      ),
+    );
+
+    const approved = await runAsPrincipal(admin, () =>
+      approveConsent({ requestId, target: { kind: "self" }, servers: [{ id: shared.id, access: "read" }], lifetimeDays: 30 }),
+    );
+    const callback = new URL(approved.redirect);
+    assert.equal(`${callback.origin}${callback.pathname}`, "http://127.0.0.1:43123/callback");
+    assert.equal(callback.searchParams.get("state"), "state-123");
+    assert.equal(callback.searchParams.get("iss"), issuer);
+    const code = callback.searchParams.get("code") ?? "";
+    assert.match(code, /^lho_ac_/);
+    await assert.rejects(
+      runAsPrincipal(admin, () =>
+        approveConsent({ requestId, target: { kind: "self" }, servers: [{ id: shared.id, access: "read" }], lifetimeDays: 30 }),
+      ),
+      failsWith("OAUTH_REQUEST_EXPIRED"),
+    );
+
+    const exchange = { grant_type: "authorization_code", client_id: clientId, code, redirect_uri: "http://127.0.0.1:43123/callback" };
+    await assert.rejects(tokenRequest({ ...exchange, code_verifier: pkce().verifier }), oauthFailure("invalid_grant"));
+    await assert.rejects(tokenRequest({ ...exchange, code_verifier: verifier, resource: `${issuer}/api/v1/mcp` }), oauthFailure("invalid_target"));
+    await assert.rejects(tokenRequest({ ...exchange, client_id: "lho_client_other", code_verifier: verifier }), oauthFailure("invalid_client"));
+    const tokens: OAuthTokenSet = await tokenRequest({ ...exchange, code_verifier: verifier, resource });
+    assert.match(tokens.access_token, /^lho_at_/);
+    assert.match(tokens.refresh_token, /^lho_rt_/);
+    assert.equal(tokens.token_type, "Bearer");
+    assert.ok(tokens.expires_in > 3500 && tokens.expires_in <= 3600);
+
+    const grant = await db.orm.public.OAuthGrant.where({ clientId }).include("key").firstOrThrow();
+    assert.equal(grant.key?.kind, "oauth");
+    assert.deepEqual(grant.key?.mcpServerIds, [shared.id]);
+    const stored = await db.orm.public.OAuthToken.where({ grantId: grant.id }).all();
+    assert.ok(stored.every((row) => row.hash !== tokens.access_token && row.hash !== tokens.refresh_token));
+    assert.ok(await db.orm.public.GatewayAuditLog.where({ action: "oauth.consent", objectId: grant.id }).first());
+
+    const principal = await bearer(`/api/v1/mcp/${shared.id}`, tokens.access_token);
+    assert.equal(principal.key?.token_id, grant.keyId);
+    await bearer(`/api/v1/mcp/${shared.id}/messages`, tokens.access_token);
+    await assert.rejects(bearer(`/api/v1/mcp/${other.id}`, tokens.access_token), unauthorized);
+    await assert.rejects(bearer("/api/v1/mcp", tokens.access_token), unauthorized);
+    await assert.rejects(bearer("/api/v1/chat/completions", tokens.access_token), unauthorized);
+    await assert.rejects(bearer(`/api/v1/mcp/${shared.id}`, tokens.refresh_token), unauthorized);
+    await assert.rejects(authenticateBearer(tokens.access_token, "subscription", `/api/v1/mcp/${shared.id}`), unauthorized);
+
+    const apps = await runAsPrincipal(admin, () => loadConnectedApps());
+    assert.deepEqual(apps.grants.map((row) => [row.id, row.own, row.servers.map((server) => server.access)]), [[grant.id, true, ["read"]]]);
+    assert.deepEqual((await runAsPrincipal(viewer, () => loadConnectedApps())).grants, []);
+    await assert.rejects(runAsPrincipal(viewer, () => revokeConnectedApp(grant.id)), failsWith("OAUTH_GRANT_NOT_FOUND"));
+
+    await assert.rejects(tokenRequest({ ...exchange, code_verifier: verifier }), oauthFailure("invalid_grant"));
+    assert.equal(await db.orm.public.OAuthGrant.where({ id: grant.id }).first(), null);
+    assert.equal(await db.orm.public.VirtualKey.where({ id: grant.keyId }).first(), null);
+    await assert.rejects(bearer(`/api/v1/mcp/${shared.id}`, tokens.access_token), unauthorized);
   } finally {
-    await restore();
+    await db.orm.public.OAuthClient.where({ id: clientId }).deleteAndCount();
+    await db.orm.public.McpServer.where((server) => server.id.in([shared.id, other.id])).deleteAndCount();
+    await data.cleanup();
   }
 });
 
-test("a company that turns connected apps off blocks consent and existing tokens", async () => {
-  const org = await data.org();
-  const user = await data.user({ orgId: org.id });
-  const key = await data.key({ userId: user.id, orgId: org.id });
-  const session = sessionOf(user, { permissions: ["keys:manage", "mcp:install", "mcp:read"] });
-  const clientId = await register();
-  const tokens = await issue(session, clientId, key.id);
-  assert.equal((await mcp("/api/v1/mcp", tokens.access_token)).status, 200);
+test("refresh tokens rotate, a replay after the grace window revokes the grant, and clients can revoke", async () => {
+  const data = new TestData();
+  const server = await serverRow("oauth-refresh");
+  let clientId = "";
+  try {
+    const org = await data.org();
+    const admin = sessionOf(await data.user({ orgId: org.id }), { permissions: MANAGER });
+    await db.orm.public.McpAssignment.create({ serverId: server.id, orgId: org.id, access: "all" });
+    const path = `/api/v1/mcp/${server.id}`;
+    const resource = `${oauthIssuer()}${path}`;
+    clientId = (await registerClient({ client_name: "Refresh client", redirect_uris: [REDIRECT] }, uniqueName("ip"))).client_id;
 
-  const admin = await runAsPrincipal(session, () => setCompanyOAuthApps({ orgId: org.id, enabled: false }));
-  assert.deepEqual(admin.companies, [{ id: org.id, alias: org.alias, enabled: false }]);
-  assert.equal(admin.clients.length, 0);
-  assert.equal((await mcp("/api/v1/mcp", tokens.access_token)).status, 401);
-  const request = await consentHandle(clientId, pkceChallenge(verifier()));
-  await assert.rejects(runAsPrincipal(session, () => loadConsent({ request })), (err) => err instanceof Error && err.message === "OAUTH_DISABLED");
-  const otherOrg = await data.org();
-  await assert.rejects(runAsPrincipal(session, () => setCompanyOAuthApps({ orgId: otherOrg.id, enabled: true })), (err) => err instanceof Error && err.message === "FORBIDDEN");
-  await runAsPrincipal(session, () => setCompanyOAuthApps({ orgId: org.id, enabled: true }));
-  assert.equal((await mcp("/api/v1/mcp", tokens.access_token)).status, 200);
+    async function connect(): Promise<OAuthTokenSet> {
+      const { verifier, challenge } = pkce();
+      const started = await authorize(clientId, resource, challenge);
+      assert.equal(started.kind, "consent");
+      const requestId = started.kind === "consent" ? started.requestId : "";
+      const servers = await runAsPrincipal(admin, () => loadConsentServers({ requestId, target: { kind: "self" } }));
+      assert.equal(servers.locked, true);
+      const offered = servers.servers.find((row) => row.id === server.id);
+      assert.ok(offered);
+      const access = offered.usefulFrom;
+      const { redirect } = await runAsPrincipal(admin, () =>
+        approveConsent({ requestId, target: { kind: "self" }, servers: [{ id: server.id, access }], lifetimeDays: 1 }),
+      );
+      const code = new URL(redirect).searchParams.get("code") ?? "";
+      return tokenRequest({ grant_type: "authorization_code", client_id: clientId, code, code_verifier: verifier, redirect_uri: "http://127.0.0.1:43123/callback" });
+    }
 
-  const visible = await runAsPrincipal(session, () => loadOAuthAdmin());
-  assert.equal(visible.grants.length, 1);
-  assert.equal(visible.grants[0]!.user?.id, user.id);
-  await runAsPrincipal(session, () => revokeGrantAsAdmin({ id: visible.grants[0]!.id }));
-  assert.equal((await mcp("/api/v1/mcp", tokens.access_token)).status, 401);
-  assert.equal((await db.orm.public.GatewayAuditLog.where({ action: "oauth.grant_admin_revoke", actor: user.id }).all()).length, 1);
+    const first = await connect();
+    await bearer(path, first.access_token);
+    await bearer(`${path}/sse`, first.access_token);
+    await assert.rejects(bearer("/api/v1/mcp", first.access_token), unauthorized);
+
+    const rotated = await tokenRequest({ grant_type: "refresh_token", client_id: clientId, refresh_token: first.refresh_token });
+    assert.notEqual(rotated.refresh_token, first.refresh_token);
+    await bearer(path, rotated.access_token);
+    await assert.rejects(
+      tokenRequest({ grant_type: "refresh_token", client_id: clientId, refresh_token: first.refresh_token }),
+      oauthFailure("invalid_grant"),
+    );
+    const grant = await db.orm.public.OAuthGrant.where({ clientId }).firstOrThrow();
+    assert.ok(grant.expiresAt.getTime() - Date.now() <= 24 * 60 * 60 * 1000);
+    await db.orm.public.OAuthToken.where({ grantId: grant.id })
+      .where((token) => token.usedAt.isNotNull())
+      .updateAndCount({ usedAt: new Date(Date.now() - 60_000) });
+    await assert.rejects(
+      tokenRequest({ grant_type: "refresh_token", client_id: clientId, refresh_token: first.refresh_token }),
+      oauthFailure("invalid_grant"),
+    );
+    assert.equal(await db.orm.public.OAuthGrant.where({ id: grant.id }).first(), null);
+    await assert.rejects(bearer(path, rotated.access_token), unauthorized);
+
+    const second = await connect();
+    await revocationEndpoint(
+      new Request("http://hub.local/oauth/revoke", { method: "POST" }),
+      new URLSearchParams({ client_id: "lho_client_other", token: second.refresh_token }),
+      uniqueName("ip"),
+    ).catch(() => undefined);
+    await bearer(path, second.access_token);
+    await revocationEndpoint(
+      new Request("http://hub.local/oauth/revoke", { method: "POST" }),
+      new URLSearchParams({ client_id: clientId, token: second.refresh_token }),
+      uniqueName("ip"),
+    );
+    await assert.rejects(bearer(path, second.access_token), unauthorized);
+
+    const third = await connect();
+    const thirdGrant = await db.orm.public.OAuthGrant.where({ clientId }).firstOrThrow();
+    const after = await runAsPrincipal(admin, () => revokeConnectedApp(thirdGrant.id));
+    assert.deepEqual(after.grants, []);
+    await assert.rejects(bearer(path, third.access_token), unauthorized);
+    assert.ok(await db.orm.public.GatewayAuditLog.where({ action: "oauth.revoke", objectId: thirdGrant.id }).first());
+
+    const { challenge } = pkce();
+    const denied = await authorize(clientId, resource, challenge);
+    const deniedId = denied.kind === "consent" ? denied.requestId : "";
+    const { redirect } = await runAsPrincipal(admin, () => denyConsent(deniedId));
+    assert.equal(new URL(redirect).searchParams.get("error"), "access_denied");
+    await assert.rejects(runAsPrincipal(admin, () => loadConsent(deniedId)), failsWith("OAUTH_REQUEST_EXPIRED"));
+
+    await db.orm.public.OAuthClient.where({ id: clientId }).updateAndCount({ lastUsedAt: new Date(Date.now() - 40 * 24 * 60 * 60 * 1000) });
+    await pruneOAuth();
+    assert.equal(await db.orm.public.OAuthClient.where({ id: clientId }).first(), null);
+  } finally {
+    await db.orm.public.OAuthClient.where({ id: clientId }).deleteAndCount();
+    await db.orm.public.McpServer.where({ id: server.id }).deleteAndCount();
+    await data.cleanup();
+  }
 });
 
-test("a read-only grant is stopped with insufficient_scope before a write tool runs", async () => {
-  const { session, keyId } = await person();
-  const server = await db.orm.public.McpServer.create({
-    name: `it-oauth-scope-${randomBytes(4).toString("hex")}`,
-    url: "https://tools.example/mcp",
-    global: true,
-    tools: [
-      { name: "lookup", inputSchema: { type: "object" } },
-      { name: "erase", inputSchema: { type: "object" } },
-    ],
-    toolActions: { lookup: "read", erase: "write" },
-    refreshedAt: new Date(),
-  });
-  serverIds.push(server.id);
-  const clientId = await register();
-  const tokens = await issue(session, clientId, keyId, { readOnly: true });
-  assert.equal(tokens.scope, "mcp:read");
-  const listed = (await (await mcp("/api/v1/mcp", tokens.access_token)).json()) as { result: { tools: { name: string }[] } };
-  const erase = listed.result.tools.find((tool) => tool.name.endsWith("erase"));
-  assert.ok(erase);
-  const refused = await mcp("/api/v1/mcp", tokens.access_token, { method: "tools/call", params: { name: erase.name, arguments: {} } });
-  assert.equal(refused.status, 403);
-  const challenge = refused.headers.get("www-authenticate") ?? "";
-  assert.match(challenge, /^Bearer error="insufficient_scope", scope="mcp:read mcp:write"/);
-  assert.match(challenge, /resource_metadata="http:\/\/localhost:3000\/\.well-known\/oauth-protected-resource\/api\/v1\/mcp"/);
-});
+test("a knowledge base resource gets consent for exactly that knowledge base and a token bound to its address", async () => {
+  const data = new TestData();
+  const server = await serverRow("oauth-kb");
+  let clientId = "";
+  try {
+    const org = await data.org();
+    const foreignOrg = await data.org();
+    const user = await data.user({ orgId: org.id });
+    const admin = sessionOf(user, { permissions: MANAGER });
+    await db.orm.public.McpAssignment.create({ serverId: server.id, orgId: org.id, access: "all" });
+    const store = (orgId: string, name: string) =>
+      db.orm.public.VectorStore.create({ id: `vs_${uniqueName("kb").replace(/-/g, "")}`, orgId, name, embeddingModel: "text-embedding-3-small" });
+    const [handbook, wiki, foreign] = await Promise.all([store(org.id, "Handbook"), store(org.id, "Wiki"), store(foreignOrg.id, "Foreign")]);
+    const issuer = oauthIssuer();
+    const resource = `${issuer}/api/v1/mcpkb/${handbook.id}`;
+    const registered = await registerClient(
+      { client_name: "KB client", redirect_uris: [REDIRECT], grant_types: ["authorization_code", "refresh_token"], token_endpoint_auth_method: "none" },
+      uniqueName("ip"),
+    );
+    clientId = registered.client_id;
 
-test("own and admin revocation, client revocation, and metadata-document clients", async () => {
-  const { session, keyId } = await person();
-  const clientId = await register();
-  await issue(session, clientId, keyId);
-  const own = await runAsPrincipal(session, () => listOwnGrants());
-  assert.equal(own.grants.length, 1);
-  assert.equal(own.grants[0]!.client.name, "Test App");
-  assert.equal((await runAsPrincipal(session, () => revokeOwnGrant({ id: own.grants[0]!.id }))).grants.length, 0);
+    const { verifier, challenge } = pkce();
+    const foreignStart = await authorize(clientId, `${issuer}/api/v1/mcpkb/${foreign.id}`, challenge);
+    assert.equal(foreignStart.kind, "consent");
+    const foreignId = foreignStart.kind === "consent" ? foreignStart.requestId : "";
+    const foreignOffer = await runAsPrincipal(admin, () => loadConsentServers({ requestId: foreignId, target: { kind: "self" } }));
+    assert.deepEqual(foreignOffer, { servers: [], knowledgeBases: [], locked: true });
+    await assert.rejects(
+      runAsPrincipal(admin, () => approveConsent({ requestId: foreignId, target: { kind: "self" }, servers: [], knowledgeBases: [foreign.id], lifetimeDays: 1 })),
+      failsWith("VALIDATION"),
+    );
 
-  const second = await issue(session, clientId, keyId);
-  const owner = sessionOf(await data.user({ isOwner: true }), { owner: true });
-  const platform = await runAsPrincipal(owner, () => loadOAuthAdmin());
-  assert.ok(platform.clients.some((client) => client.id === clientId && client.grants === 1));
-  await runAsPrincipal(owner, () => revokeOAuthClient({ id: clientId }));
-  assert.equal((await mcp("/api/v1/mcp", second.access_token)).status, 401);
-  const blocked = await authorize({
-    response_type: "code",
-    client_id: clientId,
-    redirect_uri: REDIRECT,
-    code_challenge: pkceChallenge(verifier()),
-    code_challenge_method: "S256",
-    resource: HUB,
-  });
-  assert.equal(blocked.status, 400);
+    const started = await authorize(clientId, resource, challenge);
+    const requestId = started.kind === "consent" ? started.requestId : "";
+    const view = await runAsPrincipal(admin, () => loadConsent(requestId));
+    assert.deepEqual(view.endpoint, { kind: "kb", storeId: handbook.id });
+    assert.deepEqual(view.systemChoices, []);
+    const offered = await runAsPrincipal(admin, () => loadConsentServers({ requestId, target: { kind: "self" } }));
+    assert.equal(offered.locked, true);
+    assert.deepEqual(offered.servers, []);
+    assert.deepEqual(offered.knowledgeBases.map((base) => base.id), [handbook.id]);
+    const approve = (input: Record<string, unknown>) =>
+      runAsPrincipal(admin, () => approveConsent({ requestId, target: { kind: "self" }, servers: [], lifetimeDays: 1, ...input }));
+    await assert.rejects(approve({ knowledgeBases: [] }), failsWith("OAUTH_KNOWLEDGE_REQUIRED"));
+    await assert.rejects(approve({ knowledgeBases: [wiki.id] }), failsWith("VALIDATION"));
+    await assert.rejects(approve({ knowledgeBases: [handbook.id], servers: [{ id: server.id, access: "read" }] }), failsWith("VALIDATION"));
+    const approved = await approve({ knowledgeBases: [handbook.id] });
+    const code = new URL(approved.redirect).searchParams.get("code") ?? "";
+    const tokens: OAuthTokenSet = await tokenRequest({
+      grant_type: "authorization_code",
+      client_id: clientId,
+      code,
+      redirect_uri: "http://127.0.0.1:43123/callback",
+      code_verifier: verifier,
+      resource,
+    });
 
-  const documentId = `https://app-${randomBytes(4).toString("hex")}.example/oauth/client.json`;
-  clientIds.push(documentId);
-  let fetched = 0;
-  const document = { client_id: documentId, client_name: "Doc App", redirect_uris: ["https://app.example/cb"] };
-  const fetch: McpFetch = async () => {
-    fetched += 1;
-    return Response.json(document);
-  };
-  const resolved = await resolveClient(documentId, { fetch });
-  assert.equal(resolved?.kind, "metadata");
-  assert.equal(resolved?.host, new URL(documentId).hostname);
-  await resolveClient(documentId, { fetch });
-  assert.equal(fetched, 1);
-  const lying: McpFetch = async () => Response.json({ ...document, client_id: "https://other.example/c.json" });
-  await assert.rejects(resolveClient(`${documentId}x`, { fetch: lying }), (err) => err instanceof OAuthError && err.code === "invalid_client");
-  const confidential: McpFetch = async () => Response.json({ ...document, client_id: `${documentId}y`, token_endpoint_auth_method: "private_key_jwt" });
-  await assert.rejects(resolveClient(`${documentId}y`, { fetch: confidential }), (err) => err instanceof OAuthError && err.code === "invalid_client");
+    const grant = await db.orm.public.OAuthGrant.where({ clientId }).include("key").firstOrThrow();
+    assert.deepEqual(grant.key?.knowledgeStoreIds, [handbook.id]);
+    assert.deepEqual(grant.key?.mcpServerIds, []);
+    const principal = await bearer(`/api/v1/mcpkb/${handbook.id}`, tokens.access_token);
+    assert.equal(principal.key?.token_id, grant.keyId);
+    await bearer(`/api/v1/mcpkb/${handbook.id}/sse`, tokens.access_token);
+    await assert.rejects(bearer("/api/v1/mcpkb", tokens.access_token), unauthorized);
+    await assert.rejects(bearer(`/api/v1/mcpkb/${wiki.id}`, tokens.access_token), unauthorized);
+    await assert.rejects(bearer(`/api/v1/mcp/${server.id}`, tokens.access_token), unauthorized);
+
+    const apps = await runAsPrincipal(admin, () => loadConnectedApps());
+    assert.deepEqual(apps.grants.map((row) => row.knowledgeBases), [[{ id: handbook.id, name: "Handbook" }]]);
+  } finally {
+    await db.orm.public.OAuthClient.where({ id: clientId }).deleteAndCount();
+    await db.orm.public.McpServer.where({ id: server.id }).deleteAndCount();
+    await data.cleanup();
+  }
 });

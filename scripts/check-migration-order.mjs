@@ -10,7 +10,7 @@ const PACKAGES = "prisma/contract-migrations/app";
 const FOLDER = /^(\d{14})_[a-z0-9_]+$/;
 const PACKAGE = /^(\d{8}T\d{4})_[a-z0-9_]+$/;
 const DEFAULT_BASE = "origin/main";
-export const FINAL_LEGACY_MIGRATION = "20261201110000_knowledge_document_bytes";
+export const FINAL_LEGACY_MIGRATION = "20261202103933_drop_mcp_legacy_access";
 
 function timestampOf(folder) {
   return FOLDER.exec(folder)?.[1] ?? null;

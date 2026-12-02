@@ -53,6 +53,7 @@ COPY --from=builder --chown=node:node /app/src/generated/prisma ./src/generated/
 COPY --chown=node:node prisma7.config.ts ./
 COPY --chown=node:node prisma.config.ts scripts/start.mjs scripts/startup-status.mjs scripts/prisma-runner.mjs scripts/migrate-deploy.mjs scripts/updater.mjs scripts/redactor.mjs ./
 COPY --chown=node:node scripts/recover-compatibility.mjs ./
+COPY --chown=node:node scripts/mcp-access-preflight.mjs ./
 COPY --chown=node:node scripts/updater ./updater
 COPY --chown=node:node scripts/redactor ./redactor
 COPY --from=builder --chown=node:node /app/.next/keeper ./keeper

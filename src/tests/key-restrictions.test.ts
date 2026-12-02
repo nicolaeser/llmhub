@@ -4,13 +4,14 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { GateError } from "@/lib/gateway/errors";
-import { allowAccessTime, allowEndpoint } from "@/lib/gateway/access/gate";
+import { allowAccessTime, allowEndpoint, allowKeyKind } from "@/lib/gateway/access/gate";
 import {
   accessOpen,
   accessWindowsOf,
   allowedEndpointsOf,
   endpointAllowed,
   endpointOf,
+  kindAllowsEndpoint,
 } from "@/lib/gateway/access/key-restrictions";
 import { sessionPrincipal } from "@/lib/gateway/access/principal";
 import { apiKeyCreateSchema, apiKeyUpdateSchema } from "@/schemas/management";
@@ -59,6 +60,9 @@ function keyPrincipal(over: Partial<VirtualKeyView>): Principal {
     paused_until: "",
     log_content: true,
     account_ids: [],
+    mcp_server_ids: [],
+    knowledge_store_ids: [],
+    kind: "api",
     created_at: "",
     ...over,
   };
@@ -76,6 +80,8 @@ test("every /v1 route belongs to an endpoint group except the always-open model 
   assert.equal(endpointOf("/v1/responses/x/input_items"), "chat");
   assert.equal(endpointOf("/v1/images/edits"), "images");
   assert.equal(endpointOf("/v1/mcp"), "mcp");
+  assert.equal(endpointOf("/v1/mcpkb/vs_1"), "mcp");
+  assert.equal(endpointOf("/v1/mcpsys"), "mcp");
   assert.equal(endpointOf("/v1/constructor"), null);
 });
 
@@ -187,4 +193,44 @@ test("key schemas validate endpoints, windows, and time zones", () => {
   assert.equal(api.access_time_zone, "UTC");
   assert.equal(apiKeyUpdateSchema.safeParse({ access_windows: [{ days: ["mon"], start: "08:00" }] }).success, false);
   assert.equal(apiKeyUpdateSchema.safeParse({ access_windows: [{ days: ["mon"], start: "08:00", end: "17:00", tz: "UTC" }] }).success, false);
+});
+
+test("MCP and OAuth access tokens only pass the gate on the MCP endpoints of the API pool", () => {
+  const paths = ["/v1/mcp", "/v1/mcp/s1", "/v1/mcp/servers", "/v1/mcp/sse", "/v1/mcp/messages", "/v1/mcpkb", "/v1/mcpkb/vs_1/sse", "/v1/mcpsys"];
+  const refused = [
+    "/v1/chat/completions",
+    "/v1/responses",
+    "/v1/messages",
+    "/v1/models",
+    "/v1/embeddings",
+    "/v1/integrations/mcp",
+    "/v1/files",
+    "/v1/vector_stores",
+    "/v1/mcpx",
+    "/v2/mcp",
+  ];
+  for (const kind of ["mcp", "oauth"] as const) {
+    const token = keyPrincipal({ kind });
+    for (const path of paths) {
+      assert.equal(kindAllowsEndpoint(kind, path), true, `${kind} ${path}`);
+      assert.doesNotThrow(() => allowKeyKind(token, path, "api"));
+      assert.throws(() => allowKeyKind(token, path, "subscription"), (err: unknown) => err instanceof GateError && err.status === 403);
+    }
+    for (const path of refused) {
+      assert.equal(kindAllowsEndpoint(kind, path), false, `${kind} ${path}`);
+      assert.throws(
+        () => allowKeyKind(token, path, "api"),
+        (err: unknown) => err instanceof GateError && err.code === "endpoint_not_allowed",
+        `${kind} ${path}`,
+      );
+    }
+    const shared = { ...token, connect: {} } as Principal;
+    assert.throws(() => allowKeyKind(shared, "/v1/mcp", "api"), GateError);
+  }
+  const apiKey = keyPrincipal({ kind: "api" });
+  for (const path of [...paths, ...refused]) {
+    assert.equal(kindAllowsEndpoint("api", path), true);
+    assert.doesNotThrow(() => allowKeyKind(apiKey, path, "api"));
+  }
+  assert.doesNotThrow(() => allowKeyKind(sessionPrincipal({ id: "u", orgId: null }), "/v1/chat/completions", "api"));
 });

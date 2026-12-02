@@ -19,7 +19,6 @@ import {
   rotateAccountRecoveryCodes,
 } from "@/lib/auth/account-console";
 import { runAction } from "@/lib/http/action-result";
-import { listOwnGrants, revokeOwnGrant } from "@/lib/oauth/grants";
 
 export async function loadSecurityOverviewAction(...args: Parameters<typeof loadSecurityOverview>) {
   return runAction(() => loadSecurityOverview(...args));
@@ -83,12 +82,4 @@ export async function createManagementKeyAction(...args: Parameters<typeof creat
 
 export async function revokeManagementKeyAction(...args: Parameters<typeof revokeOwnManagementKey>) {
   return runAction(() => revokeOwnManagementKey(...args));
-}
-
-export async function loadConnectedAppsAction(...args: Parameters<typeof listOwnGrants>) {
-  return runAction(() => listOwnGrants(...args));
-}
-
-export async function revokeConnectedAppAction(...args: Parameters<typeof revokeOwnGrant>) {
-  return runAction(() => revokeOwnGrant(...args));
 }

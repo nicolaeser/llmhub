@@ -49,7 +49,7 @@ The date comes from the built commit's committer timestamp and the suffix is its
 
 ## Rollback
 
-Migrations are forward-only. For a schema-incompatible image rollback, restore the pre-upgrade backup. Failed migrations require explicit Prisma recovery using the current image; see [database-migration.md](database-migration.md). Plan the compatibility content-copy upgrade with enough free space and a maintenance window; automatic update readiness expires after ten minutes.
+Migrations are forward-only. For a schema-incompatible image rollback, restore the pre-upgrade backup. Failed migrations require explicit Prisma recovery using the current image; see [database-migration.md](database-migration.md). Plan the compatibility content-copy upgrade with enough free space and a maintenance window; automatic update readiness expires after ten minutes. A database last started on an image older than v2026.11.24 that still holds MCP access rules must start a release from v2026.11.24 to v2026.12.01 once before updating past `20261202103933_drop_mcp_legacy_access`; the migrate-deploy preflight refuses until then.
 
 ## Definition of done
 

@@ -34,6 +34,9 @@ function keyRow(overrides: Record<string, unknown> = {}) {
     hash: "hash",
     prefix: "sk-hub-abcde",
     keyAlias: "bot",
+    kind: "api",
+    mcpServerIds: [],
+    knowledgeStoreIds: [],
     userId: "u-other",
     teamId: "t1",
     orgId: "o1",
@@ -132,7 +135,7 @@ test("the keys page names only the tenants and owners of visible keys without te
   const reader = await runAsPrincipal(principal(["keys:read"]), () => loadKeysPage());
   const ids = (values: string[]) => ({ field: "id", op: "in", args: [values] });
   const everything = { fn: "and", args: [] };
-  assert.deepEqual(whereOf("VirtualKey"), [{ userId: "u-self" }]);
+  assert.deepEqual(whereOf("VirtualKey"), [{ userId: "u-self", kind: "api" }]);
   assert.deepEqual(whereOf("Organization"), [ids(["o1"])]);
   assert.deepEqual(whereOf("Team"), [{}, ids(["t1"])]);
   assert.deepEqual(whereOf("Project"), [{}, ids(["p1"])]);
@@ -161,7 +164,7 @@ test("the keys page names only the tenants and owners of visible keys without te
 
   recordedDb.reset({ VirtualKey: { all: () => [] } });
   const company = await runAsPrincipal(principal(["keys:read"], { orgId: COMPANY_ID }), () => loadKeysPage());
-  assert.deepEqual(whereOf("VirtualKey"), [{ orgId: COMPANY_ID, userId: "u-self" }]);
+  assert.deepEqual(whereOf("VirtualKey"), [{ orgId: COMPANY_ID, userId: "u-self", kind: "api" }]);
   assert.deepEqual(whereOf("Organization"), [{ field: "id", op: "eq", args: [COMPANY_ID] }]);
   assert.equal(recordedDb.called("Project").length, 0);
   assert.deepEqual(whereOf("User"), [{ orgId: COMPANY_ID }, ids(["u-self"])]);

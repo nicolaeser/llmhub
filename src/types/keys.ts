@@ -25,6 +25,8 @@ export type KeyOptions = KeyChoices & {
 
 export type KeyBindingKind = "project" | "member" | "internal";
 
+export type KeyKind = "api" | "mcp" | "oauth";
+
 export type KeyPreset = { kind: Exclude<KeyBindingKind, "internal">; id: string };
 
 export type KeyPlace = { org: string; team: string };
@@ -54,6 +56,7 @@ export type AccessWindowDraft = AccessWindow & { key: number };
 export type VirtualKeyView = {
   token_id: string;
   key?: string;
+  kind: KeyKind;
   key_name: string;
   key_alias: string;
   user_id: string;
@@ -79,6 +82,8 @@ export type VirtualKeyView = {
   paused_until: string;
   log_content: boolean;
   account_ids: string[];
+  mcp_server_ids: string[];
+  knowledge_store_ids: string[];
   created_at: string;
 };
 
@@ -101,6 +106,7 @@ export type KeyFieldsInput = {
   accessTimeZone: string;
   logContent: boolean;
   accountIds: string[];
+  mcpServerIds?: string[];
 };
 
 export type KeyCreateInput = KeyFieldsInput & { days: number };

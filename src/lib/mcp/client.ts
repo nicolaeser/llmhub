@@ -13,6 +13,7 @@ import type {
   McpConnection,
   McpEra,
   McpFetch,
+  McpRpcHooks,
   McpToolAction,
   McpToolOutcome,
   McpToolSpec,
@@ -31,6 +32,11 @@ const MAX_PAGES = 20;
 const MAX_TOOL_NAME = 128;
 const MAX_DESCRIPTION = 2_000;
 const MAX_SCHEMA_BYTES = 32_000;
+const MAX_ICONS = 8;
+const MAX_ICON_SRC = 16_384;
+const MAX_CONTENT_ITEMS = 64;
+const MAX_INPUT_ROUNDS = 3;
+const ANNOTATION_FLAGS = ["readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"];
 const MAX_ERROR_BODY_BYTES = 64 * 1024;
 const MAX_RESUMES = 5;
 const DEFAULT_RETRY_MS = 1_000;
@@ -128,6 +134,39 @@ function nameOf(info: JsonMap | null): string {
   return typeof info?.name === "string" ? clip(info.name, 200) : "";
 }
 
+function iconsOf(value: unknown): JsonMap[] {
+  const list = Array.isArray(value) ? value : [];
+  const out: JsonMap[] = [];
+  for (const item of list) {
+    const icon = asMap(item);
+    const src = typeof icon?.src === "string" ? icon.src : "";
+    if (!icon || !src || src.length > MAX_ICON_SRC || !/^(https:|data:image\/)/i.test(src)) continue;
+    out.push({
+      src,
+      ...(typeof icon.mimeType === "string" ? { mimeType: clip(icon.mimeType, 100) } : {}),
+      ...(Array.isArray(icon.sizes) ? { sizes: icon.sizes.filter((size) => typeof size === "string").slice(0, 8) } : {}),
+      ...(icon.theme === "light" || icon.theme === "dark" ? { theme: icon.theme } : {}),
+    });
+    if (out.length >= MAX_ICONS) break;
+  }
+  return out;
+}
+
+function annotationsOf(value: unknown): JsonMap | undefined {
+  const map = asMap(value);
+  if (!map) return undefined;
+  const out: JsonMap = {};
+  if (typeof map.title === "string") out.title = clip(map.title, 200);
+  for (const flag of ANNOTATION_FLAGS) if (typeof map[flag] === "boolean") out[flag] = map[flag];
+  return Object.keys(out).length ? out : undefined;
+}
+
+function outputSchemaOf(value: unknown): JsonMap | undefined {
+  const schema = asMap(value);
+  if (!schema || JSON.stringify(schema).length > MAX_SCHEMA_BYTES) return undefined;
+  return schema;
+}
+
 function legacyReply(message: JsonRpcMessage): JsonMap | null {
   if (message.id === undefined || message.id === null || typeof message.method !== "string") return null;
   if (message.method === "ping") return { jsonrpc: "2.0", id: message.id, result: {} };
@@ -154,6 +193,9 @@ export function toolSpecs(raw: unknown, onReject?: (name: string, reason: string
     seen.add(name);
     const action = isToolAction(tool.action) ? tool.action : undefined;
     const hint = !action && isToolAction(tool.hint) ? tool.hint : undefined;
+    const outputSchema = outputSchemaOf(tool.outputSchema);
+    const icons = iconsOf(tool.icons);
+    const annotations = annotationsOf(tool.annotations);
     out.push({
       name,
       title: typeof tool.title === "string" ? clip(tool.title, 200) : "",
@@ -161,6 +203,9 @@ export function toolSpecs(raw: unknown, onReject?: (name: string, reason: string
       inputSchema: schema.type === "object" ? schema : { ...schema, type: "object" },
       ...(action ? { action } : {}),
       ...(hint ? { hint } : {}),
+      ...(outputSchema ? { outputSchema } : {}),
+      ...(icons.length ? { icons } : {}),
+      ...(annotations ? { annotations } : {}),
     });
     if (out.length >= MCP_MAX_TOOLS) break;
   }
@@ -210,17 +255,26 @@ function contentText(item: JsonMap): string {
 
 export function toolOutcome(result: unknown): McpToolOutcome {
   const rec = asMap(result) ?? {};
-  const content = Array.isArray(rec.content) ? rec.content : [];
-  const parts = content.flatMap((item) => {
+  const content = (Array.isArray(rec.content) ? rec.content : []).flatMap((item) => {
     const map = asMap(item);
-    const text = map ? contentText(map) : "";
+    return map && typeof map.type === "string" ? [map] : [];
+  });
+  const parts = content.flatMap((item) => {
+    const text = contentText(item);
     return text ? [text] : [];
   });
   let text = parts.join("\n\n");
   if (!text && rec.structuredContent !== undefined) text = JSON.stringify(rec.structuredContent);
   const isError = rec.isError === true;
   if (!text) text = isError ? "The tool reported an error without details." : "The tool returned no content.";
-  return { text: truncate(text), isError };
+  const structured = asMap(rec.structuredContent);
+  const rich = content.some((item) => item.type !== "text") || text.length > MCP_MAX_TOOL_RESULT_CHARS;
+  return {
+    text: truncate(text),
+    isError,
+    ...(structured ? { structured } : {}),
+    ...(rich ? { content: content.slice(0, MAX_CONTENT_ITEMS) } : {}),
+  };
 }
 
 export class McpClient {
@@ -233,6 +287,8 @@ export class McpClient {
   private ready: Promise<string> | null = null;
   private channel: SseChannel | null = null;
   private modernReason: McpError | null = null;
+  private capabilities: JsonMap | null = null;
+  private hooks: McpRpcHooks | null = null;
   private readonly tried = new Set<McpEra>();
   private readonly auth: McpAuth;
   private readonly timeoutMs: number;
@@ -243,6 +299,10 @@ export class McpClient {
     this.era = eraOf(options.connection);
     this.timeoutMs = options.timeoutMs ?? MCP_REQUEST_TIMEOUT_MS;
     this.maxBytes = options.maxBytes ?? MCP_MAX_RESPONSE_BYTES;
+  }
+
+  get serverCapabilities(): JsonMap | null {
+    return this.capabilities;
   }
 
   get connection(): McpConnection | null {
@@ -295,7 +355,12 @@ export class McpClient {
   }
 
   private async answer(message: JsonRpcMessage, signal: AbortSignal): Promise<void> {
-    const reply = legacyReply(message);
+    if (message.id === undefined || message.id === null) {
+      if (typeof message.method === "string") this.hooks?.onNotification?.(message);
+      return;
+    }
+    const relayed = typeof message.method === "string" && this.hooks?.onRequest ? await this.hooks.onRequest(message).catch(() => null) : null;
+    const reply = relayed ? { jsonrpc: "2.0", id: message.id, result: relayed } : legacyReply(message);
     if (!reply) return;
     const res = await this.send("POST", this.options.url, this.legacyHeaders(), JSON.stringify(reply), signal).catch(
       () => null,
@@ -330,6 +395,7 @@ export class McpClient {
         for (const message of parseMessages(event.data)) {
           if (isAnswer(message, id)) return message;
           if (legacy) await this.answer(message, signal);
+          else if (typeof message.method === "string" && message.id === undefined) this.hooks?.onNotification?.(message);
         }
       }
       if (!legacy || lastEventId === null || resumes >= MAX_RESUMES) break;
@@ -358,6 +424,20 @@ export class McpClient {
   }
 
   private async modern(method: string, params: JsonMap, outer?: AbortSignal, extra: Record<string, string> = {}): Promise<JsonMap> {
+    let current = params;
+    for (let round = 0; ; round++) {
+      const result = await this.modernOnce(method, current, outer, extra);
+      if (result.resultType !== "input_required") return complete(result);
+      const requests = asMap(result.inputRequests) ?? {};
+      const state = typeof result.requestState === "string" ? { requestState: result.requestState } : {};
+      const needed = Object.keys(requests).length > 0;
+      const responses = !needed ? {} : round < MAX_INPUT_ROUNDS && this.hooks?.onInputRequired ? await this.hooks.onInputRequired(requests) : null;
+      if (!responses || round >= MAX_INPUT_ROUNDS) throw new McpError("MCP_INPUT_REQUIRED");
+      current = { ...params, ...(needed ? { inputResponses: responses } : {}), ...state };
+    }
+  }
+
+  private async modernOnce(method: string, params: JsonMap, outer?: AbortSignal, extra: Record<string, string> = {}): Promise<JsonMap> {
     const id = this.nextId++;
     const signal = this.signal(outer);
     const meta = {
@@ -380,7 +460,7 @@ export class McpClient {
     if (!res.ok) throw this.modernFailure(res.status, await this.errorBody(res), method);
     const message = await this.response(res, id, signal, false);
     if (message.error) throw this.modernFailure(200, message, method);
-    return complete(message.result);
+    return asMap(message.result) ?? {};
   }
 
   private sessionHeaders(): Record<string, string> {
@@ -402,7 +482,32 @@ export class McpClient {
     return reason;
   }
 
+  private async sideStream(signal: AbortSignal): Promise<void> {
+    const headers = { ...this.sessionHeaders(), Accept: "text/event-stream" };
+    const res = await this.send("GET", this.options.url, headers, undefined, signal).catch(() => null);
+    const type = (res?.headers.get("content-type") ?? "").toLowerCase();
+    if (!res?.ok || !res.body || !type.includes("text/event-stream")) {
+      await cancelQuietly(res?.body);
+      return;
+    }
+    for await (const event of sseEvents(res.body, { total: this.maxBytes, event: this.maxBytes })) {
+      if (!event.data.trim()) continue;
+      for (const message of parseMessages(event.data)) if (typeof message.method === "string") await this.answer(message, signal);
+    }
+  }
+
   private async legacyExchange(method: string, params: JsonMap, outer?: AbortSignal): Promise<JsonMap> {
+    const listening = this.hooks?.onRequest && this.sessionId && method !== "initialize" ? new AbortController() : null;
+    if (!listening) return this.legacyExchangeOnce(method, params, outer);
+    void this.sideStream(AbortSignal.any([this.signal(outer), listening.signal])).catch(() => undefined);
+    try {
+      return await this.legacyExchangeOnce(method, params, outer);
+    } finally {
+      listening.abort();
+    }
+  }
+
+  private async legacyExchangeOnce(method: string, params: JsonMap, outer?: AbortSignal): Promise<JsonMap> {
     const id = this.nextId++;
     const signal = this.signal(outer);
     const initialize = method === "initialize";
@@ -441,7 +546,8 @@ export class McpClient {
   }
 
   private initializeParams(): JsonMap {
-    return { protocolVersion: this.requested, capabilities: {}, clientInfo: CLIENT_INFO };
+    const elicitation = asMap(this.options.capabilities?.elicitation);
+    return { protocolVersion: this.requested, capabilities: elicitation ? { elicitation } : {}, clientInfo: CLIENT_INFO };
   }
 
   private negotiate(result: JsonMap): void {
@@ -455,6 +561,7 @@ export class McpClient {
     this.negotiated = "";
     const result = await this.legacyExchange("initialize", this.initializeParams(), outer);
     this.negotiate(result);
+    this.capabilities = asMap(result.capabilities) ?? {};
     await this.legacyNotify("notifications/initialized", outer);
     return nameOf(asMap(result.serverInfo));
   }
@@ -483,6 +590,7 @@ export class McpClient {
     if (message.error) throw rpcError(message);
     const result = complete(message.result);
     this.negotiate(result);
+    this.capabilities = asMap(result.capabilities) ?? {};
     await channel.post({ jsonrpc: "2.0", method: "notifications/initialized" }, signal);
     return nameOf(asMap(result.serverInfo));
   }
@@ -559,8 +667,25 @@ export class McpClient {
     return this.run(async (era) => {
       if (era !== "modern") return this.handshake(era, outer);
       const result = await this.modern("server/discover", {}, outer);
+      this.capabilities = asMap(result.capabilities) ?? {};
       return nameOf(asMap(asMap(result._meta)?.[META_SERVER]));
     });
+  }
+
+  async describe(outer?: AbortSignal): Promise<JsonMap> {
+    if (!this.capabilities) await this.discover(outer);
+    return this.capabilities ?? {};
+  }
+
+  async rpc(method: string, params: JsonMap, outer?: AbortSignal, hooks?: McpRpcHooks): Promise<JsonMap> {
+    const previous = this.hooks;
+    this.hooks = hooks ?? null;
+    try {
+      const meta = hooks?.progressToken ? { _meta: { ...(asMap(params._meta) ?? {}), progressToken: hooks.progressToken } } : {};
+      return await this.request(method, { ...params, ...meta }, outer);
+    } finally {
+      this.hooks = previous;
+    }
   }
 
   async listTools(outer?: AbortSignal, onReject?: (name: string, reason: string) => void): Promise<McpToolSpec[]> {
@@ -575,9 +700,17 @@ export class McpClient {
     return toolSpecs(raw.map(remoteTool), onReject);
   }
 
-  async callTool(name: string, args: JsonMap, outer?: AbortSignal, schema?: JsonMap): Promise<McpToolOutcome> {
-    const call = (input: JsonMap | undefined) =>
-      this.request("tools/call", { name, arguments: args }, outer, input ? paramHeaders(headerParams(input) ?? [], args) : {});
+  async callTool(name: string, args: JsonMap, outer?: AbortSignal, schema?: JsonMap, hooks?: McpRpcHooks): Promise<McpToolOutcome> {
+    const meta = hooks?.progressToken ? { _meta: { progressToken: hooks.progressToken } } : {};
+    const call = async (input: JsonMap | undefined) => {
+      const previous = this.hooks;
+      this.hooks = hooks ?? null;
+      try {
+        return await this.request("tools/call", { name, arguments: args, ...meta }, outer, input ? paramHeaders(headerParams(input) ?? [], args) : {});
+      } finally {
+        this.hooks = previous;
+      }
+    };
     try {
       return toolOutcome(await call(schema));
     } catch (err) {

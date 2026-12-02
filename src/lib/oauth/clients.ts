@@ -1,214 +1,348 @@
 import "server-only";
-import { randomBytes } from "node:crypto";
 import db from "@/lib/db/prisma";
-import { asStringArray } from "@/lib/gateway/core";
-import { clientBucket, clientIp } from "@/lib/http/client-ip";
+import { digest } from "@/lib/crypto";
 import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
-import { readLimitedText } from "@/lib/mcp/sse";
 import { guardedFetch } from "@/lib/mcp/transport";
-import { METADATA_FRESH_MS, METADATA_STALE_MS, parseScopes } from "@/lib/oauth/config";
-import { OAuthError } from "@/lib/oauth/errors";
-import { redirectHost } from "@/lib/oauth/redirect-uri";
-import { oauthSettings } from "@/lib/oauth/settings";
+import { checkServerUrl } from "@/lib/mcp/url-guard";
+import { textList } from "@/lib/utils/lists";
 import { allowRequest } from "@/lib/rate-limit/window";
-import { parseJsonOrNull } from "@/lib/utils/json";
-import { cancelQuietly } from "@/lib/utils/streams";
-import { clientMetadataSchema, metadataDocumentSchema } from "@/schemas/oauth";
-import type { McpFetch } from "@/types/mcp";
-import type { OAuthClientKind, OAuthClientRecord } from "@/types/oauth";
-import type { z } from "zod";
+import {
+  CLIENT_METADATA_DEFAULT_CACHE_MS,
+  CLIENT_METADATA_FAILURE_BACKOFF_MS,
+  CLIENT_METADATA_FETCH_LIMIT,
+  CLIENT_METADATA_MAX_BYTES,
+  CLIENT_METADATA_MAX_CACHE_MS,
+  CLIENT_METADATA_MIN_CACHE_MS,
+  CLIENT_METADATA_TIMEOUT_MS,
+  MAX_CLIENT_NAME,
+  MAX_REDIRECT_URIS,
+  MAX_URI_LENGTH,
+  REGISTER_LIMIT,
+} from "@/lib/oauth/constants";
+import { OAuthError } from "@/lib/oauth/http";
+import { redirectKind } from "@/lib/oauth/redirect-uri";
+import { newClientSecret, newRegisteredClientId } from "@/lib/oauth/tokens";
+import type {
+  OAuthClientMetadata,
+  OAuthClientMetadataInput,
+  OAuthClientRecord,
+  OAuthClientSource,
+  OAuthTokenAuthMethod,
+} from "@/types/oauth";
 
-export const METADATA_MAX_BYTES = 64 * 1024;
-export const METADATA_TIMEOUT_MS = 5_000;
-export const REGISTER_LIMIT_PER_CLIENT = 10;
-export const REGISTER_LIMIT_GLOBAL = 200;
-const REGISTER_WINDOW_MS = 60 * 60 * 1000;
-const SUPPORTED_GRANTS = new Set(["authorization_code", "refresh_token"]);
-const DYNAMIC_ID_BYTES = 18;
+const LOGO_MAX_BYTES = 64 * 1024;
+const LOGO_TTL_MS = 60 * 60 * 1000;
+const LOGO_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
+const LOGO_CACHE_LIMIT = 200;
+const GRANT_TYPES = new Set(["authorization_code", "refresh_token"]);
+const SECRET_METHODS = new Set<OAuthTokenAuthMethod>(["client_secret_post", "client_secret_basic"]);
 
-type ClientMetadata = z.infer<typeof clientMetadataSchema>;
+const FAILED_DOCUMENT_LIMIT = 1000;
 
-type ClientRow = {
+const logos = new Map<string, { value: string; until: number }>();
+const pendingDocuments = new Map<string, Promise<OAuthClientRecord>>();
+const failedDocuments = new Map<string, number>();
+
+function cleanText(value: unknown, max: number): string {
+  if (typeof value !== "string") return "";
+  let out = "";
+  for (const char of value.normalize("NFC")) {
+    const code = char.codePointAt(0) ?? 0;
+    if (code < 0x20 || (code >= 0x7f && code < 0xa0) || (code >= 0x202a && code <= 0x202e) || (code >= 0x2066 && code <= 0x2069)) continue;
+    out += char;
+  }
+  return out.trim().slice(0, max);
+}
+
+function httpsUri(value: unknown): string {
+  if (typeof value !== "string" || value.length > MAX_URI_LENGTH || !URL.canParse(value)) return "";
+  const url = new URL(value);
+  return url.protocol === "https:" && !url.username && !url.password ? url.toString() : "";
+}
+
+function stringList(value: unknown): string[] | null {
+  if (value === undefined) return null;
+  if (!Array.isArray(value) || !value.every((item) => typeof item === "string")) {
+    throw new OAuthError("invalid_client_metadata", "lists must hold strings");
+  }
+  return value as string[];
+}
+
+function authMethodOf(value: unknown, source: OAuthClientSource): OAuthTokenAuthMethod {
+  if (value === undefined || value === "none") return "none";
+  if (source === "registered" && (value === "client_secret_post" || value === "client_secret_basic")) return value;
+  throw new OAuthError("invalid_client_metadata", "token_endpoint_auth_method is not supported");
+}
+
+export function parseClientMetadata(raw: unknown, source: OAuthClientSource): OAuthClientMetadata {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new OAuthError("invalid_client_metadata", "client metadata must be a JSON object");
+  }
+  const input = raw as OAuthClientMetadataInput;
+  const redirectUris = stringList(input.redirect_uris) ?? [];
+  if (!redirectUris.length || redirectUris.length > MAX_REDIRECT_URIS) {
+    throw new OAuthError("invalid_redirect_uri", `register between 1 and ${MAX_REDIRECT_URIS} redirect_uris`);
+  }
+  if (redirectUris.some((uri) => !redirectKind(uri))) {
+    throw new OAuthError("invalid_redirect_uri", "redirect URIs must use https, a loopback http address, or an app scheme");
+  }
+  const grantTypes = stringList(input.grant_types) ?? ["authorization_code"];
+  if (!grantTypes.includes("authorization_code") || grantTypes.some((grant) => !GRANT_TYPES.has(grant))) {
+    throw new OAuthError("invalid_client_metadata", "only authorization_code and refresh_token are supported");
+  }
+  const responseTypes = stringList(input.response_types) ?? ["code"];
+  if (responseTypes.length !== 1 || responseTypes[0] !== "code") {
+    throw new OAuthError("invalid_client_metadata", "only the code response type is supported");
+  }
+  const name = cleanText(input.client_name, MAX_CLIENT_NAME);
+  if (source === "metadata" && !name) throw new OAuthError("invalid_client_metadata", "client_name is required");
+  return {
+    name,
+    uri: httpsUri(input.client_uri),
+    logoUri: httpsUri(input.logo_uri),
+    redirectUris: [...new Set(redirectUris)],
+    grantTypes: [...new Set(grantTypes)],
+    tokenAuthMethod: authMethodOf(input.token_endpoint_auth_method, source),
+  };
+}
+
+function neverUsedRegistrations() {
+  return db.orm.public.OAuthClient.where({ source: "registered", lastUsedAt: null }).where((client) => client.grants.none());
+}
+
+async function makeRoomForRegistration(): Promise<void> {
+  const { waiting } = await neverUsedRegistrations().aggregate((aggregate) => ({ waiting: aggregate.count() }));
+  const excess = waiting - REGISTER_LIMIT.neverUsed + 1;
+  if (excess <= 0) return;
+  const oldest = await neverUsedRegistrations()
+    .orderBy((client) => client.createdAt.asc())
+    .limit(excess)
+    .select("id")
+    .all();
+  const ids = oldest.map((row) => row.id);
+  const evicted = await neverUsedRegistrations()
+    .where((client) => client.id.in(ids))
+    .deleteAndCount();
+  logger.warn("oauth.registrations_evicted", { count: evicted });
+}
+
+export async function registerClient(raw: unknown, clientKey: string) {
+  if (!(await allowRequest(`oauth-register:${clientKey}`, REGISTER_LIMIT.perClient, REGISTER_LIMIT.windowMs))) throw new Error("RATE_LIMITED");
+  const metadata = parseClientMetadata(raw, "registered");
+  await makeRoomForRegistration();
+  const id = newRegisteredClientId();
+  const secret = SECRET_METHODS.has(metadata.tokenAuthMethod) ? newClientSecret() : "";
+  const row = await db.orm.public.OAuthClient.select("createdAt").create({
+    id,
+    source: "registered",
+    name: metadata.name,
+    uri: metadata.uri,
+    logoUri: metadata.logoUri,
+    redirectUris: metadata.redirectUris,
+    grantTypes: metadata.grantTypes,
+    tokenAuthMethod: metadata.tokenAuthMethod,
+    secretHash: secret ? digest(secret) : "",
+  });
+  logger.info("oauth.client_registered", { clientId: id, redirects: metadata.redirectUris.length, authMethod: metadata.tokenAuthMethod });
+  return {
+    client_id: id,
+    client_id_issued_at: Math.floor(row.createdAt.getTime() / 1000),
+    ...(secret ? { client_secret: secret, client_secret_expires_at: 0 } : {}),
+    client_name: metadata.name || undefined,
+    client_uri: metadata.uri || undefined,
+    logo_uri: metadata.logoUri || undefined,
+    redirect_uris: metadata.redirectUris,
+    grant_types: metadata.grantTypes,
+    response_types: ["code"],
+    token_endpoint_auth_method: metadata.tokenAuthMethod,
+  };
+}
+
+export function isMetadataClientId(clientId: string): boolean {
+  if (clientId.length > MAX_URI_LENGTH || !clientId.startsWith("https://") || !URL.canParse(clientId)) return false;
+  const url = new URL(clientId);
+  if (url.username || url.password || url.hash || clientId.includes("#")) return false;
+  if (url.pathname === "/" || !url.pathname) return false;
+  if (url.pathname.split("/").some((segment) => segment === "." || segment === ".." || /^%2e{1,2}$/i.test(segment))) return false;
+  return url.toString() === clientId && checkServerUrl(clientId, false).ok;
+}
+
+function cacheMs(header: string | null): number {
+  const value = (header ?? "").toLowerCase();
+  if (/no-store|no-cache/.test(value)) return CLIENT_METADATA_MIN_CACHE_MS;
+  const age = /(?:^|,)\s*max-age\s*=\s*(\d+)/.exec(value);
+  const ms = age ? Number(age[1]) * 1000 : CLIENT_METADATA_DEFAULT_CACHE_MS;
+  return Math.min(CLIENT_METADATA_MAX_CACHE_MS, Math.max(CLIENT_METADATA_MIN_CACHE_MS, ms));
+}
+
+async function readCappedBytes(res: Response, limit: number): Promise<Uint8Array> {
+  if (!res.body) return new Uint8Array();
+  const declared = Number(res.headers.get("content-length") ?? "0");
+  if (declared > limit) {
+    await res.body.cancel().catch(() => undefined);
+    throw new Error("TOO_LARGE");
+  }
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > limit) {
+      await reader.cancel().catch(() => undefined);
+      throw new Error("TOO_LARGE");
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks);
+}
+
+async function fetchMetadataDocument(clientId: string): Promise<OAuthClientRecord> {
+  const res = await guardedFetch(false)(clientId, {
+    method: "GET",
+    headers: { accept: "application/json" },
+    signal: AbortSignal.timeout(CLIENT_METADATA_TIMEOUT_MS),
+  });
+  if (res.status !== 200) {
+    await res.body?.cancel().catch(() => undefined);
+    throw new OAuthError("invalid_client", `client metadata document answered ${res.status}`);
+  }
+  let document: unknown;
+  try {
+    document = JSON.parse(Buffer.from(await readCappedBytes(res, CLIENT_METADATA_MAX_BYTES)).toString("utf8"));
+  } catch {
+    throw new OAuthError("invalid_client", "client metadata document is not valid JSON within 5 KB");
+  }
+  if (!document || typeof document !== "object" || (document as { client_id?: unknown }).client_id !== clientId) {
+    throw new OAuthError("invalid_client", "client_id in the metadata document does not match its URL");
+  }
+  const metadata = parseClientMetadata(document, "metadata");
+  const data = {
+    source: "metadata",
+    name: metadata.name,
+    uri: metadata.uri,
+    logoUri: metadata.logoUri,
+    redirectUris: metadata.redirectUris,
+    grantTypes: metadata.grantTypes,
+    tokenAuthMethod: "none",
+    secretHash: "",
+    metadataExpiresAt: new Date(Date.now() + cacheMs(res.headers.get("cache-control"))),
+  };
+  const row = await db.orm.public.OAuthClient.upsert({ create: { id: clientId, ...data }, update: data });
+  return recordOf(row);
+}
+
+function recordOf(row: {
   id: string;
-  kind: string;
+  source: string;
   name: string;
   uri: string;
   logoUri: string;
   redirectUris: readonly (string | null)[] | null;
-  host: string;
-  revokedAt: Date | null;
-  fetchedAt: Date | null;
-};
-
-export function isMetadataClientId(clientId: string): boolean {
-  if (!URL.canParse(clientId)) return false;
-  const url = new URL(clientId);
-  return url.protocol === "https:" && url.pathname !== "/" && !url.hash && !url.username && !url.password;
-}
-
-function kindOf(value: string): OAuthClientKind {
-  return value === "metadata" ? "metadata" : "dynamic";
-}
-
-function recordOf(row: ClientRow): OAuthClientRecord {
+  grantTypes: readonly (string | null)[] | null;
+  tokenAuthMethod: string;
+  secretHash: string;
+}): OAuthClientRecord {
+  const method = row.tokenAuthMethod;
   return {
     id: row.id,
-    kind: kindOf(row.kind),
+    source: row.source === "metadata" ? "metadata" : "registered",
     name: row.name,
     uri: row.uri,
     logoUri: row.logoUri,
-    redirectUris: asStringArray(row.redirectUris),
-    host: row.host,
-    revoked: row.revokedAt !== null,
+    redirectUris: textList(row.redirectUris),
+    grantTypes: textList(row.grantTypes),
+    tokenAuthMethod: method === "client_secret_post" || method === "client_secret_basic" ? method : "none",
+    secretHash: row.secretHash,
   };
 }
 
-export function clientHost(kind: OAuthClientKind, id: string, redirectUris: readonly string[]): string {
-  if (kind === "metadata") return new URL(id).hostname.toLowerCase();
-  return [...new Set(redirectUris.map(redirectHost).filter(Boolean))].join(", ");
-}
-
-function checkPublicClient(metadata: ClientMetadata): void {
-  const grants = metadata.grant_types ?? ["authorization_code"];
-  if (!grants.includes("authorization_code") || grants.some((grant) => !SUPPORTED_GRANTS.has(grant))) {
-    throw new OAuthError("invalid_client_metadata", "grant_types must be authorization_code with optional refresh_token");
-  }
-  const responses = metadata.response_types ?? ["code"];
-  if (responses.length !== 1 || responses[0] !== "code") {
-    throw new OAuthError("invalid_client_metadata", "response_types must be [\"code\"]");
-  }
-  if (metadata.scope !== undefined && parseScopes(metadata.scope) === null) {
-    throw new OAuthError("invalid_client_metadata", "unknown scope");
-  }
-}
-
-function metadataError(err: z.ZodError): OAuthError {
-  const issue = err.issues[0];
-  const field = issue?.path[0];
-  if (field === "redirect_uris") return new OAuthError("invalid_redirect_uri", "redirect_uris must hold 1 to 10 valid redirect URIs");
-  return new OAuthError("invalid_client_metadata", typeof field === "string" ? `invalid ${field}` : "invalid client metadata");
-}
-
-function grantTypes(metadata: ClientMetadata): string[] {
-  return metadata.grant_types?.length ? metadata.grant_types : ["authorization_code", "refresh_token"];
-}
-
-export async function registerClient(body: unknown, headers: Headers, now = new Date()) {
-  const settings = await oauthSettings();
-  if (!settings.enabled || !settings.registration) {
-    throw new OAuthError("access_denied", "dynamic client registration is turned off", 403);
-  }
-  const bucket = clientBucket(clientIp(headers));
-  const [perClient, overall] = await Promise.all([
-    allowRequest(`oauth-register:${bucket}`, REGISTER_LIMIT_PER_CLIENT, REGISTER_WINDOW_MS),
-    allowRequest("oauth-register", REGISTER_LIMIT_GLOBAL, REGISTER_WINDOW_MS),
-  ]);
-  if (!perClient || !overall) throw new OAuthError("slow_down", "too many client registrations", 429);
-  const parsed = clientMetadataSchema.safeParse(body);
-  if (!parsed.success) throw metadataError(parsed.error);
-  const metadata = parsed.data;
-  checkPublicClient(metadata);
-  const id = `mcp_${randomBytes(DYNAMIC_ID_BYTES).toString("base64url")}`;
-  const name = metadata.client_name?.trim() || "";
-  const row = await db.orm.public.OAuthClient.create({
-    id,
-    kind: "dynamic",
-    name,
-    uri: metadata.client_uri ?? "",
-    logoUri: metadata.logo_uri ?? "",
-    redirectUris: metadata.redirect_uris,
-    host: clientHost("dynamic", id, metadata.redirect_uris),
-    softwareId: metadata.software_id ?? "",
-    softwareVersion: metadata.software_version ?? "",
-    createdAt: now,
-  });
-  logger.info("oauth.client_registered", { clientId: row.id, kind: "dynamic", redirects: metadata.redirect_uris.length });
-  return {
-    client_id: row.id,
-    client_id_issued_at: Math.floor(row.createdAt.getTime() / 1000),
-    ...(name ? { client_name: name } : {}),
-    ...(row.uri ? { client_uri: row.uri } : {}),
-    ...(row.logoUri ? { logo_uri: row.logoUri } : {}),
-    redirect_uris: asStringArray(row.redirectUris),
-    grant_types: grantTypes(metadata),
-    response_types: ["code"],
-    token_endpoint_auth_method: "none",
-    ...(metadata.scope ? { scope: metadata.scope } : {}),
-  };
-}
-
-async function fetchMetadataDocument(clientId: string, fetch: McpFetch): Promise<ClientMetadata> {
-  const res = await fetch(clientId, {
-    method: "GET",
-    headers: { Accept: "application/json" },
-    signal: AbortSignal.timeout(METADATA_TIMEOUT_MS),
-  });
-  if (!res.ok) {
-    await cancelQuietly(res.body);
-    throw new OAuthError("invalid_client", `client metadata document answered ${res.status}`);
-  }
-  const declared = Number(res.headers.get("content-length") ?? "0");
-  if (declared > METADATA_MAX_BYTES) {
-    await cancelQuietly(res.body);
-    throw new OAuthError("invalid_client", "client metadata document is too large");
-  }
-  const text = await readLimitedText(res, METADATA_MAX_BYTES);
-  const parsed = metadataDocumentSchema.safeParse(parseJsonOrNull(text));
-  if (!parsed.success) throw new OAuthError("invalid_client", "client metadata document is invalid");
-  if (parsed.data.client_id !== clientId) throw new OAuthError("invalid_client", "client metadata document names another client_id");
-  const method = parsed.data.token_endpoint_auth_method ?? "none";
-  if (method !== "none") throw new OAuthError("invalid_client", "only public clients (token_endpoint_auth_method none) are supported");
-  checkPublicClient(parsed.data);
-  return parsed.data;
-}
-
-async function refreshMetadataClient(clientId: string, cached: ClientRow | null, fetch: McpFetch, now: Date): Promise<OAuthClientRecord> {
-  let metadata: ClientMetadata;
-  try {
-    metadata = await fetchMetadataDocument(clientId, fetch);
-  } catch (err) {
-    const usable = cached?.fetchedAt && now.getTime() - cached.fetchedAt.getTime() < METADATA_STALE_MS;
-    logger.warn("oauth.client_metadata_failed", {
-      host: new URL(clientId).hostname,
-      cached: Boolean(usable),
-      ...(err instanceof OAuthError ? { code: err.code, detail: err.description } : errorFields(err)),
-    });
-    if (cached && usable) return recordOf(cached);
-    if (err instanceof OAuthError) throw err;
-    throw new OAuthError("invalid_client", "client metadata document could not be fetched");
-  }
-  const fields = {
-    kind: "metadata",
-    name: metadata.client_name?.trim() || "",
-    uri: metadata.client_uri ?? "",
-    logoUri: metadata.logo_uri ?? "",
-    redirectUris: metadata.redirect_uris,
-    host: clientHost("metadata", clientId, metadata.redirect_uris),
-    softwareId: metadata.software_id ?? "",
-    softwareVersion: metadata.software_version ?? "",
-    fetchedAt: now,
-  };
-  const row = await db.orm.public.OAuthClient.upsert({ create: { id: clientId, ...fields, createdAt: now }, update: fields });
-  return recordOf(row);
-}
-
-export async function resolveClient(
-  clientId: string,
-  options: { fetch?: McpFetch; now?: Date; refresh?: boolean } = {},
-): Promise<OAuthClientRecord | null> {
-  if (!clientId || clientId.length > 2048) return null;
-  const now = options.now ?? new Date();
-  const row = await db.orm.public.OAuthClient.where({ id: clientId }).first();
-  if (row?.revokedAt) return recordOf(row);
-  if (!isMetadataClientId(clientId)) return row && kindOf(row.kind) === "dynamic" ? recordOf(row) : null;
-  const fresh = row?.fetchedAt && now.getTime() - row.fetchedAt.getTime() < METADATA_FRESH_MS;
-  if (row && fresh && !options.refresh) return recordOf(row);
-  return refreshMetadataClient(clientId, row, options.fetch ?? guardedFetch(false), now);
-}
-
-export async function knownClient(clientId: string): Promise<OAuthClientRecord | null> {
-  if (!clientId || clientId.length > 2048) return null;
-  const row = await db.orm.public.OAuthClient.where({ id: clientId }).first();
+export async function findClient(clientId: string): Promise<OAuthClientRecord | null> {
+  if (!clientId || clientId.length > MAX_URI_LENGTH) return null;
+  const row = await db.orm.public.OAuthClient.first({ id: clientId });
   return row ? recordOf(row) : null;
+}
+
+function recentlyFailed(clientId: string, now: number): boolean {
+  const until = failedDocuments.get(clientId);
+  if (until === undefined) return false;
+  if (until > now) return true;
+  failedDocuments.delete(clientId);
+  return false;
+}
+
+function rememberFailure(clientId: string, now: number): void {
+  if (failedDocuments.size >= FAILED_DOCUMENT_LIMIT) {
+    for (const [id, until] of failedDocuments) if (until <= now) failedDocuments.delete(id);
+    if (failedDocuments.size >= FAILED_DOCUMENT_LIMIT) failedDocuments.delete(failedDocuments.keys().next().value!);
+  }
+  failedDocuments.set(clientId, now + CLIENT_METADATA_FAILURE_BACKOFF_MS);
+}
+
+async function mayFetchDocument(clientKey: string): Promise<boolean> {
+  const { perClient, overall, windowMs } = CLIENT_METADATA_FETCH_LIMIT;
+  if (!(await allowRequest(`oauth-client-metadata:${clientKey}`, perClient, windowMs))) return false;
+  return allowRequest("oauth-client-metadata:all", overall, windowMs);
+}
+
+export async function resolveClient(clientId: string, clientKey: string): Promise<OAuthClientRecord | null> {
+  if (!clientId || clientId.length > MAX_URI_LENGTH) return null;
+  const row = await db.orm.public.OAuthClient.first({ id: clientId });
+  if (row && (row.source !== "metadata" || (row.metadataExpiresAt && row.metadataExpiresAt > new Date()))) {
+    return recordOf(row);
+  }
+  if (!isMetadataClientId(clientId)) return null;
+  const running = pendingDocuments.get(clientId);
+  if (running) return running;
+  const now = Date.now();
+  if (recentlyFailed(clientId, now)) throw new OAuthError("invalid_client", "client metadata document could not be loaded recently");
+  if (!(await mayFetchDocument(clientKey))) {
+    if (row) return recordOf(row);
+    throw new OAuthError("temporarily_unavailable", "too many client metadata documents to load right now", 429);
+  }
+  const load = fetchMetadataDocument(clientId).finally(() => pendingDocuments.delete(clientId));
+  pendingDocuments.set(clientId, load);
+  try {
+    return await load;
+  } catch (err) {
+    rememberFailure(clientId, now);
+    logger.warn("oauth.client_metadata_failed", { host: new URL(clientId).host, ...errorFields(err) });
+    if (err instanceof OAuthError) throw err;
+    throw new OAuthError("invalid_client", "client metadata document could not be loaded");
+  }
+}
+
+export function forgetClientMetadataFailures(): void {
+  failedDocuments.clear();
+}
+
+export async function touchClient(clientId: string): Promise<void> {
+  await db.orm.public.OAuthClient.where({ id: clientId }).updateAndCount({ lastUsedAt: new Date() });
+}
+
+export async function clientLogo(client: Pick<OAuthClientRecord, "source" | "logoUri">): Promise<string> {
+  if (client.source !== "metadata" || !client.logoUri) return "";
+  const cached = logos.get(client.logoUri);
+  if (cached && cached.until > Date.now()) return cached.value;
+  let value = "";
+  try {
+    const res = await guardedFetch(false)(client.logoUri, {
+      method: "GET",
+      headers: { accept: "image/png, image/jpeg, image/webp, image/gif" },
+      signal: AbortSignal.timeout(CLIENT_METADATA_TIMEOUT_MS),
+    });
+    const type = (res.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
+    if (res.status === 200 && LOGO_TYPES.has(type)) {
+      value = `data:${type};base64,${Buffer.from(await readCappedBytes(res, LOGO_MAX_BYTES)).toString("base64")}`;
+    } else {
+      await res.body?.cancel().catch(() => undefined);
+    }
+  } catch {
+    value = "";
+  }
+  if (logos.size >= LOGO_CACHE_LIMIT) logos.clear();
+  logos.set(client.logoUri, { value, until: Date.now() + LOGO_TTL_MS });
+  return value;
 }

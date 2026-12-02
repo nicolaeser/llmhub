@@ -290,9 +290,13 @@ test("migrations finish the frozen Prisma 7 history, sign the baseline, and appl
   assert.match(runner, /"db", "migrate", "--no-advance-ref"/);
   assert.doesNotMatch(runner, /"resolve"|"reset"|"db", "push"|"db", "update"|\b(?:INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE)\b/);
   assert.match(runner, /recoverCompatibility/);
+  assert.match(runner, /checkMcpAccess/);
   assert.match(await file("scripts/prisma-runner.mjs"), /APP_SECRET/);
   const baseline = /LEGACY_BASELINE = "([^"]+)"/.exec(runner)?.[1] ?? "";
   assert.ok(existsSync(path.join(root, "prisma/contract-migrations/app", baseline, "migration.json")), baseline);
+  const preflight = await file("scripts/mcp-access-preflight.mjs");
+  assert.match(preflight, /default_transaction_read_only = on/);
+  assert.doesNotMatch(preflight, /\b(?:INSERT|UPDATE|DELETE|ALTER|DROP|CREATE|TRUNCATE)\b|"resolve"|runPrisma/);
 });
 
 test("the image ships the explicit compatibility recovery tool and its database driver", async () => {
@@ -302,6 +306,7 @@ test("the image ships the explicit compatibility recovery tool and its database 
   assert.match(dockerfile, /COPY --from=builder --chown=node:node \/app\/src\/generated\/prisma \.\/src\/generated\/prisma\n/);
   assert.match(dockerfile, /COPY --chown=node:node prisma7\.config\.ts \.\/\n/);
   assert.match(dockerfile, /COPY --chown=node:node scripts\/recover-compatibility\.mjs \.\//);
+  assert.match(dockerfile, /COPY --chown=node:node scripts\/mcp-access-preflight\.mjs \.\//);
 });
 
 test("image context excludes secrets and local build output", async () => {

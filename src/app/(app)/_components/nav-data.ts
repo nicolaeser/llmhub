@@ -85,7 +85,7 @@ export const NAV: NavSection[] = [
         labelKey: "items.mcp",
         scope: "both",
         icon: Blocks,
-        permission: [PERMISSIONS.SETTINGS_READ, PERMISSIONS.MCP_READ],
+        permission: [PERMISSIONS.SETTINGS_READ, PERMISSIONS.MCP_READ, PERMISSIONS.MCP_CONNECT],
       },
     ],
   },

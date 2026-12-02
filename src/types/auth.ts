@@ -47,6 +47,7 @@ export type Permission =
   | "integrations:publish"
   | "integrations:credentials"
   | "mcp:read"
+  | "mcp:connect"
   | "mcp:install"
   | "mcp:manage"
   | "knowledge:read"
@@ -111,7 +112,7 @@ export type AuthenticatedSession = {
   isOwner: boolean;
   role: SessionRole | null;
   permissions: Permission[];
-  secondFactor: SessionFactor | "MANAGEMENT_KEY";
+  secondFactor: SessionFactor | "MANAGEMENT_KEY" | "MCP_TOKEN";
   ipAddress: string | null;
   userAgent: string | null;
   workspaceOrgId?: string | null;

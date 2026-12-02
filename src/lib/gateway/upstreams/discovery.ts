@@ -17,6 +17,7 @@ import { GateError } from "@/lib/gateway/errors";
 import { readJsonOr } from "@/lib/utils/json";
 import { discoveredOf, parsePricing, reportedContext } from "@/lib/gateway/upstreams/provider-prices";
 import { errorFields } from "@/lib/logging/format";
+import { outboundBlocked } from "@/lib/http/outbound-guard";
 import { logger } from "@/lib/logging/logger";
 import { modelRole } from "@/lib/models/model-role";
 import { money } from "@/lib/utils/money";
@@ -134,8 +135,8 @@ export async function fetchProviderModels(
   const resp = await fetch(url, {
     headers,
     signal: AbortSignal.timeout(30_000),
-  }).catch(() => {
-    throw new Error("UPSTREAM_FAILED");
+  }).catch((error: unknown) => {
+    throw new Error(outboundBlocked(error) ? "UPSTREAM_URL_BLOCKED" : "UPSTREAM_FAILED");
   });
   const json = await readJsonOr(resp, {});
   if (!resp.ok) {

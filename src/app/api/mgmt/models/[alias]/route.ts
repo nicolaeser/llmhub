@@ -19,7 +19,11 @@ export const GET = managementRoute<{ alias: string }>(PERMISSIONS.MODELS_READ, a
 
 export const PATCH = managementRoute<{ alias: string }>(PERMISSIONS.MODELS_MANAGE, async ({ req, params }) => {
   const body = await readBody(req, modelAliasUpdateSchema);
-  const existing = await db.orm.public.ModelGroup.where({ alias: modelAlias(params.alias) }).first();
+  const existing = await db.orm.public.ModelGroup.include("deployments", (deployments) =>
+    deployments.select("id", "kind", "baseUrl", "providerId"),
+  )
+    .where({ alias: modelAlias(params.alias) })
+    .first();
   if (!existing) throw notFound("model alias");
   const group = await updateModelGroup({
       alias: existing.alias,
@@ -40,7 +44,7 @@ export const PATCH = managementRoute<{ alias: string }>(PERMISSIONS.MODELS_MANAG
       numRetries: body.num_retries ?? existing.numRetries,
       overflowGroup: body.overflow_group ?? existing.overflowGroup,
       fallbackGroups: body.fallback_groups ?? asStringArray(existing.fallbackGroups),
-      deployments: body.deployments ? await deploymentInputs(body.deployments) : undefined,
+      deployments: body.deployments ? await deploymentInputs(body.deployments, existing.deployments) : undefined,
     });
   return respond(serializeModelAlias(group));
 });

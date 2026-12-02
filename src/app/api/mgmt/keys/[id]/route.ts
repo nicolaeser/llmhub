@@ -4,6 +4,7 @@ import db from "@/lib/db/prisma";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { keyVisibleTo } from "@/lib/auth/scope";
 import { managementRoute, notFound, readBody, respond } from "@/lib/management/http";
+import { requireApiKeyKind } from "@/lib/management/keys";
 import { serializeApiKey } from "@/lib/management/serialize";
 import { apiKeyUpdateSchema } from "@/schemas/management";
 
@@ -39,12 +40,14 @@ export const PATCH = managementRoute<{ id: string }>(PERMISSIONS.KEYS_MANAGE, as
       accessTimeZone: body.access_time_zone ?? current.access_time_zone,
       logContent: body.log_content ?? current.log_content,
       accountIds: body.account_ids ?? current.account_ids,
+      mcpServerIds: body.mcp_server_ids,
       blocked: body.blocked ?? current.blocked,
     });
   return respond(serializeApiKey(updated.key));
 });
 
 export const DELETE = managementRoute<{ id: string }>(PERMISSIONS.KEYS_MANAGE, async ({ params }) => {
+  await requireApiKeyKind(params.id);
   const revoked = await revokeKey(params.id);
   return respond({ object: "api_key", id: revoked.id, deleted: true });
 });

@@ -10,7 +10,7 @@ import { sessionKnowledgeAccess } from "@/lib/rag/access";
 import type { AuthenticatedSession } from "@/types/auth";
 import type { ConnectGuideData, ConnectKnowledgeBase } from "@/types/api-ref";
 
-export const MAX_GUIDE_KNOWLEDGE_BASES = 200;
+const MAX_GUIDE_KNOWLEDGE_BASES = 200;
 
 async function guideKnowledgeBases(session: AuthenticatedSession): Promise<ConnectKnowledgeBase[]> {
   const sees = hasPerm(session.permissions, PERMISSIONS.KNOWLEDGE_READ) || hasPerm(session.permissions, PERMISSIONS.KNOWLEDGE_MANAGE);
@@ -25,7 +25,7 @@ async function guideKnowledgeBases(session: AuthenticatedSession): Promise<Conne
 
 async function scopedKeyCount(session: AuthenticatedSession): Promise<number> {
   const scope = keyScope(session);
-  const counted = await db.orm.public.VirtualKey.where({ orgId: scope.orgId, userId: scope.userId }).aggregate((aggregate) => ({
+  const counted = await db.orm.public.VirtualKey.where({ orgId: scope.orgId, userId: scope.userId, kind: "api" }).aggregate((aggregate) => ({
     keys: aggregate.count(),
   }));
   return counted.keys;
