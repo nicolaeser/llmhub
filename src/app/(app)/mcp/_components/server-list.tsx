@@ -10,7 +10,7 @@ import { columnSort, descriptorOf, sortByColumn, type ColumnSort } from "@/compo
 import { setSearchParams, useSearchParam } from "@/lib/hooks/use-search-param";
 import type { McpServerView } from "@/types/mcp";
 import ServerActions, { type ServerFlags, type ServerHandlers } from "./server-actions";
-import { ServerAccess, ServerKindChips, ServerName, ServerStatus, ServerStatusChip, ServerStatusLine, ServerTools } from "./server-row";
+import { hasStatusLine, ServerAccess, ServerEndpoint, ServerKindChips, ServerName, ServerStatus, ServerStatusChip, ServerStatusLine, ServerTools } from "./server-row";
 import { inFilter, matchesQuery, SERVER_FILTERS, serverFilterOf } from "./server-view";
 
 const SEARCH_FROM = 6;
@@ -43,51 +43,52 @@ export default function ServerList({
     }
     return null;
   });
-  const showActions = flags.canManage || flags.canAssign || flags.canInstall;
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-        {servers.length >= SEARCH_FROM ? (
-          <SearchField value={query} onChange={setQuery} aria-label={t("list.search")} className="w-full sm:max-w-xs">
-            <SearchField.Group>
-              <SearchField.SearchIcon />
-              <SearchField.Input placeholder={t("list.search")} />
-              <SearchField.ClearButton aria-label={tCommon("close")} />
-            </SearchField.Group>
-          </SearchField>
-        ) : null}
-        <Select
-          aria-label={t("list.filter")}
-          className="w-full sm:w-56"
-          selectedKey={filter}
-          onSelectionChange={(key) => {
-            const next = serverFilterOf(String(key));
-            setSearchParams({ status: next === "all" ? null : next, tab: null });
-          }}
-        >
-          <Select.Trigger>
-            <Select.Value />
-            <Select.Indicator />
-          </Select.Trigger>
-          <Select.Popover>
-            <ListBox aria-label={t("list.filter")}>
-              {SERVER_FILTERS.map((id) => {
-                const label = t("list.filterOption", {
-                  filter: id,
-                  count: servers.filter((server) => inFilter(server, id)).length,
-                });
-                return (
-                  <ListBox.Item key={id} id={id} textValue={label}>
-                    {label}
-                    <ListBox.ItemIndicator />
-                  </ListBox.Item>
-                );
-              })}
-            </ListBox>
-          </Select.Popover>
-        </Select>
-      </div>
+      {servers.length >= SEARCH_FROM || filter !== "all" ? (
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+          {servers.length >= SEARCH_FROM ? (
+            <SearchField value={query} onChange={setQuery} aria-label={t("list.search")} className="w-full sm:max-w-xs">
+              <SearchField.Group>
+                <SearchField.SearchIcon />
+                <SearchField.Input placeholder={t("list.search")} />
+                <SearchField.ClearButton aria-label={tCommon("close")} />
+              </SearchField.Group>
+            </SearchField>
+          ) : null}
+          <Select
+            aria-label={t("list.filter")}
+            className="w-full sm:w-56"
+            selectedKey={filter}
+            onSelectionChange={(key) => {
+              const next = serverFilterOf(String(key));
+              setSearchParams({ status: next === "all" ? null : next, tab: null });
+            }}
+          >
+            <Select.Trigger>
+              <Select.Value />
+              <Select.Indicator />
+            </Select.Trigger>
+            <Select.Popover>
+              <ListBox aria-label={t("list.filter")}>
+                {SERVER_FILTERS.map((id) => {
+                  const label = t("list.filterOption", {
+                    filter: id,
+                    count: servers.filter((server) => inFilter(server, id)).length,
+                  });
+                  return (
+                    <ListBox.Item key={id} id={id} textValue={label}>
+                      {label}
+                      <ListBox.ItemIndicator />
+                    </ListBox.Item>
+                  );
+                })}
+              </ListBox>
+            </Select.Popover>
+          </Select>
+        </div>
+      ) : null}
       {rows.length === 0 ? (
         <EmptyState icon={SearchX} title={t("list.noMatchesTitle")} description={t("list.noMatches")} />
       ) : (
@@ -97,7 +98,7 @@ export default function ServerList({
               <RowCard
                 key={server.id}
                 title={server.name}
-                description={server.description || (server.url ? <span className="font-mono text-xs break-all">{server.url}</span> : undefined)}
+                description={server.description || undefined}
                 aside={<ServerStatusChip server={server} />}
                 chips={
                   server.kind !== "remote" || server.template || server.internal ? (
@@ -105,14 +106,17 @@ export default function ServerList({
                   ) : undefined
                 }
                 details={[
-                  { label: t("list.columns", { column: "status" }), value: <ServerStatusLine server={server} />, wide: true },
+                  { label: t("connect.address"), value: <ServerEndpoint server={server} />, wide: true },
+                  ...(hasStatusLine(server)
+                    ? [{ label: t("list.columns", { column: "status" }), value: <ServerStatusLine server={server} />, wide: true }]
+                    : []),
                   { label: t("list.columns", { column: "tools" }), value: <ServerTools server={server} /> },
                   {
                     label: t("list.columns", { column: "access" }),
                     value: <ServerAccess server={server} companyId={flags.companyId} />,
                   },
                 ]}
-                actions={showActions ? <ServerActions server={server} flags={flags} handlers={handlers} /> : undefined}
+                actions={<ServerActions server={server} flags={flags} handlers={handlers} />}
               />
             ))}
           </RowCards>
@@ -152,11 +156,9 @@ export default function ServerList({
                       </Table.SortableColumnHeader>
                     )}
                   </Table.Column>
-                  {showActions ? (
-                    <Table.Column>
-                      <span className="sr-only">{tCommon("actions")}</span>
-                    </Table.Column>
-                  ) : null}
+                  <Table.Column>
+                    <span className="sr-only">{tCommon("actions")}</span>
+                  </Table.Column>
                 </Table.Header>
                 <Table.Body>
                   {shown.map((server) => (
@@ -173,11 +175,9 @@ export default function ServerList({
                       <Table.Cell>
                         <ServerAccess server={server} companyId={flags.companyId} />
                       </Table.Cell>
-                      {showActions ? (
-                        <Table.Cell>
-                          <ServerActions server={server} flags={flags} handlers={handlers} />
-                        </Table.Cell>
-                      ) : null}
+                      <Table.Cell>
+                        <ServerActions server={server} flags={flags} handlers={handlers} />
+                      </Table.Cell>
                     </Table.Row>
                   ))}
                 </Table.Body>
@@ -186,7 +186,6 @@ export default function ServerList({
           </Table>
         </>
       )}
-      <p className="text-xs text-muted">{t("list.endpoint")}</p>
     </div>
   );
 }

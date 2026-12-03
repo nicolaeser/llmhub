@@ -1,12 +1,12 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Button, Card, Chip, SearchField, Spinner, Table, toast, useOverlayState } from "@heroui/react";
-import { Plug, Unplug } from "lucide-react";
+import { Button, Chip, SearchField, Spinner, Table, toast, useOverlayState } from "@heroui/react";
+import { Plug, SearchX, Unplug } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import ConfirmDialog from "@/components/console/confirm-dialog";
 import EmptyState from "@/components/console/empty-state";
-import PageStatus, { LoadError } from "@/components/console/page-status";
+import { LoadError, SectionLoading } from "@/components/console/page-status";
 import RowCard, { RowCards, TABLE_FROM_LG } from "@/components/console/row-cards";
 import { useErrorToast } from "@/components/console/use-error-toast";
 import { useActionData } from "@/lib/hooks/use-action-data";
@@ -14,6 +14,7 @@ import { useClock } from "@/lib/hooks/use-clock";
 import { isActionFail } from "@/lib/http/action-result";
 import type { OAuthGrantView } from "@/types/oauth";
 import { loadConnectedAppsAction, revokeConnectedAppAction } from "../_action";
+import SectionHeading from "./section-heading";
 
 const SEARCH_FROM = 6;
 
@@ -42,7 +43,14 @@ export default function AppsTab() {
   const [busy, startBusy] = useTransition();
   const confirmState = useOverlayState();
 
-  if (!data) return <PageStatus state={page} filters={1} />;
+  if (!data) {
+    return (
+      <section className="space-y-4" aria-labelledby="mcp-apps">
+        <SectionHeading id="mcp-apps" title={t("title")} hint={t("hint")} />
+        {page.error ? <LoadError state={page} /> : <SectionLoading shape="table" rows={2} />}
+      </section>
+    );
+  }
 
   const needle = query.trim().toLowerCase();
   const visible = data.grants.filter((grant) => matches(grant, needle));
@@ -125,7 +133,8 @@ export default function AppsTab() {
   );
 
   return (
-    <div className="space-y-4">
+    <section className="space-y-4" aria-labelledby="mcp-apps">
+      <SectionHeading id="mcp-apps" title={t("title")} hint={t("hint")} />
       <LoadError state={page} />
       {data.grants.length === 0 ? (
         <EmptyState icon={Plug} title={t("emptyTitle")} description={t("empty")} />
@@ -139,15 +148,9 @@ export default function AppsTab() {
                 <SearchField.ClearButton aria-label={tCommon("close")} />
               </SearchField.Group>
             </SearchField>
-          ) : (
-            <p className="max-w-2xl text-sm text-muted">{t("hint")}</p>
-          )}
+          ) : null}
           {visible.length === 0 ? (
-            <Card>
-              <Card.Content>
-                <p className="text-sm text-muted">{t("noMatches")}</p>
-              </Card.Content>
-            </Card>
+            <EmptyState icon={SearchX} title={t("noMatches")} description={t("noMatchesHint")} />
           ) : (
             <>
               <RowCards label={t("title")}>
@@ -156,11 +159,11 @@ export default function AppsTab() {
                     key={grant.id}
                     title={nameOf(grant)}
                     description={t("connectedOn", { date: format.dateTime(new Date(grant.createdAt), "short") })}
-                    chips={verified(grant)}
+                    aside={verified(grant)}
                     details={[
+                      { label: t("columns.servers"), value: servers(grant), wide: true },
                       { label: t("columns.for"), value: owner(grant) },
                       { label: t("columns.lastUsed"), value: lastUsed(grant) },
-                      { label: t("columns.servers"), value: servers(grant), wide: true },
                       { label: t("columns.expires"), value: expires(grant) },
                     ]}
                     actions={action(grant)}
@@ -172,8 +175,8 @@ export default function AppsTab() {
                   <Table.Content aria-label={t("title")} className="min-w-3xl">
                     <Table.Header>
                       <Table.Column isRowHeader>{t("columns.app")}</Table.Column>
-                      <Table.Column>{t("columns.for")}</Table.Column>
                       <Table.Column>{t("columns.servers")}</Table.Column>
+                      <Table.Column>{t("columns.for")}</Table.Column>
                       <Table.Column>{t("columns.lastUsed")}</Table.Column>
                       <Table.Column>{t("columns.expires")}</Table.Column>
                       <Table.Column>
@@ -185,18 +188,20 @@ export default function AppsTab() {
                         <Table.Row key={grant.id} id={grant.id}>
                           <Table.Cell>
                             <div className="min-w-0 space-y-1">
-                              <p className="text-sm font-medium break-words text-foreground">{nameOf(grant)}</p>
-                              {verified(grant)}
+                              <div className="flex flex-wrap items-center gap-2">
+                                <p className="text-sm font-medium break-words text-foreground">{nameOf(grant)}</p>
+                                {verified(grant)}
+                              </div>
                               <p className="text-xs text-muted">
                                 {t("connectedOn", { date: format.dateTime(new Date(grant.createdAt), "short") })}
                               </p>
                             </div>
                           </Table.Cell>
                           <Table.Cell>
-                            <div className="min-w-0 text-sm">{owner(grant)}</div>
+                            <div className="max-w-xs">{servers(grant)}</div>
                           </Table.Cell>
                           <Table.Cell>
-                            <div className="max-w-xs">{servers(grant)}</div>
+                            <div className="min-w-0 text-sm">{owner(grant)}</div>
                           </Table.Cell>
                           <Table.Cell>
                             <span className="text-sm whitespace-nowrap">{lastUsed(grant)}</span>
@@ -226,6 +231,6 @@ export default function AppsTab() {
         pending={busy}
         onConfirm={disconnect}
       />
-    </div>
+    </section>
   );
 }

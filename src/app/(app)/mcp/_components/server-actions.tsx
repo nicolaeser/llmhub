@@ -8,6 +8,7 @@ import {
   LogOut,
   MoreHorizontal,
   Pencil,
+  PlugZap,
   Power,
   RefreshCw,
   Shield,
@@ -18,6 +19,7 @@ import {
 import { useTranslations } from "next-intl";
 import ConfirmDialog from "@/components/console/confirm-dialog";
 import { useErrorToast } from "@/components/console/use-error-toast";
+import { setSearchParams } from "@/lib/hooks/use-search-param";
 import { isActionFail } from "@/lib/http/action-result";
 import type { McpServerView } from "@/types/mcp";
 import {
@@ -27,6 +29,7 @@ import {
   setMcpServerEnabledAction,
   startMcpOAuthAction,
 } from "../_action";
+import { connectParams } from "./connect-target";
 import { companyConnected } from "./server-view";
 
 export type ServerFlags = {
@@ -187,6 +190,17 @@ export default function ServerActions({
         <Button size="sm" variant="secondary" onPress={() => handlers.onInstall(server)}>
           <KeyRound size={14} aria-hidden />
           {t("list.connectKey")}
+        </Button>
+      ) : null}
+      {server.enabled ? (
+        <Button
+          size="sm"
+          variant="secondary"
+          aria-label={t("list.connectLabel", { name: server.name })}
+          onPress={() => setSearchParams(connectParams({ kind: "server", serverId: server.id }))}
+        >
+          <PlugZap size={14} aria-hidden />
+          {t("list.connect")}
         </Button>
       ) : null}
       {actions.length ? (

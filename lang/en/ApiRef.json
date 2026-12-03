@@ -1,16 +1,5 @@
 {
-  "title": "API reference",
-  "subtitle": "Point the OpenAI or Anthropic SDK at this gateway, or automate the console through /api/mgmt. Test any listed path.",
-  "connectHint": "Setting up Claude Code, Cursor, or another tool? <connect>Connect a tool</connect> walks you through it step by step.",
   "empty": "No matching endpoints.",
-  "baseUrl": "baseURL",
-  "baseUrlFor": "{client, select, anthropic {baseURL for Anthropic SDKs and Claude Code} other {baseURL for OpenAI SDKs}}",
-  "sdkTitle": "{style, select, openai {OpenAI SDK} anthropic {Anthropic SDK} subscription {Subscriptions} management {Management API} other {API}}",
-  "sdkDescription": "{style, select, openai {Chat, Responses with file_search, embeddings, vector stores, images, audio, files, and batches.} anthropic {Messages and token counting with native Anthropic requests and errors.} subscription {Chat, Responses, Messages, and models served only by signed-in ChatGPT, Claude, Google Antigravity, and SuperGrok subscriptions.} management {Keys, model aliases, providers, tenancy, budgets, markups, usage, and logs.} other {Gateway endpoints.}}",
-  "auth": "Authenticate with Authorization: Bearer and an API key from the console.",
-  "anthropicAuth": "Use this URL as baseURL; the SDK adds /v1/messages. Send the same API key as Authorization: Bearer, which current Anthropic SDKs use, or as x-api-key; either header or both work. anthropic-version {version} and {legacy} are both accepted, and anthropic-beta passes through.",
-  "subscriptionAuth": "Use the same API keys as on /api/v1. Requests here reach only subscription providers, and /api/v1 never uses them. Anthropic SDKs and Claude Code add /v1/messages themselves, so give them the URL without /v1. For Claude Code, set it as ANTHROPIC_BASE_URL and the key as ANTHROPIC_AUTH_TOKEN. Normal models are also available here with the prefix api/ (for example api/claude-sonnet-4-6); they bill at API prices. List /models to see both.",
-  "managementAuth": "Send Authorization: Bearer with a management key (sk-mgmt-…) from <account>your account page</account>. Errors use RFC 9457 problem details.",
   "examplesLabel": "Request examples",
   "curlTitle": "{style, select, anthropic {Anthropic Messages} management {Management API} other {Chat completions}}",
   "curl": "curl {origin}/api/v1/chat/completions \\\n  -H \"Authorization: Bearer sk-hub-…\" \\\n  -H \"Content-Type: application/json\" \\\n  -d {body}",
@@ -28,7 +17,7 @@
   },
   "style": "{style, select, openai {OpenAI} anthropic {Anthropic} dual {OpenAI and Anthropic} management {Management} other {Other}}",
   "endpoints": "Endpoints",
-  "headersHint": "Models with session affinity keep each conversation on one of their endpoints. Clients may send x-session-affinity to choose the grouping themselves; responses of those models carry the endpoint's ID in x-llmhub-deployment.",
+  "headersHint": "{count, number} endpoints. Session-affinity headers appear where they apply.",
   "header": "{direction, select, request {Request: <code>{name}</code>} other {Response: <code>{name}</code>}}",
   "errorsTitle": "Errors",
   "errorsHint": "Every error has a stable code and an x-request-id header. Quote the request id when you report a problem.",
@@ -37,10 +26,6 @@
   "errorShapeHint": "{style, select, anthropic {Used on /api/v1/messages and on any /api/v1 request that sends anthropic-version.} management {Used on /api/mgmt and console endpoints: application/problem+json (RFC 9457). The type links to the code below.} other {Used on the other /api/v1 endpoints. param names the offending field when known.}}",
   "problemCodes": "Problem codes",
   "gatewayCodes": "Gateway codes",
-  "keysTitle": "Your key prefixes",
-  "keysHint": "Prefixes only. Full secrets are shown once when a key is created.",
-  "noKeys": "No API keys yet.",
-  "keyAlias": "Alias",
   "tryTitle": "Try this endpoint",
   "tryAria": "Try {method} {path}",
   "tryHint": "{surface, select, management {Sends a live request to the management API with your management key.} other {Sends a live request to this gateway. Leave the key empty to send as your signed-in operator.}}",
@@ -59,5 +44,15 @@
   "latency": "{ms, number, integer} ms",
   "statusCode": "{status, number, integer}",
   "binaryResponse": "Binary response ({type}), {bytes, number, integer} bytes.",
-  "tryError": "{code, select, MISSING_PARAM {Fill every path parameter.} UNKNOWN_ENDPOINT {That path is not in the catalog.} INVALID_PATH {That path is not allowed.} INVALID_JSON {Body must be valid JSON.} UNAUTHORIZED {Sign in to use the console.} FORBIDDEN {You cannot send test requests with this role.} PAYLOAD_TOO_LARGE {Request body is too large.} UPSTREAM_FAILED {The gateway did not respond.} MANAGEMENT_KEY_REQUIRED {Paste a management key (sk-mgmt-…) to call /api/mgmt.} other {Request failed.}}"
+  "tryError": "{code, select, MISSING_PARAM {Fill every path parameter.} UNKNOWN_ENDPOINT {That path is not in the catalog.} INVALID_PATH {That path is not allowed.} INVALID_JSON {Body must be valid JSON.} UNAUTHORIZED {Sign in to use the console.} FORBIDDEN {You cannot send test requests with this role.} PAYLOAD_TOO_LARGE {Request body is too large.} UPSTREAM_FAILED {The gateway did not respond.} MANAGEMENT_KEY_REQUIRED {Paste a management key (sk-mgmt-…) to call /api/mgmt.} other {Request failed.}}",
+  "base": {
+    "title": "Base URLs",
+    "description": "Every SDK route takes the same API key as Authorization: Bearer.",
+    "connect": "Set up a tool",
+    "name": "{base, select, openai {OpenAI SDK} anthropic {Anthropic SDK} subscriptionOpenai {Subscriptions, OpenAI} subscriptionAnthropic {Subscriptions, Anthropic} management {Management API} mcpServer {MCP server} mcpKnowledge {Knowledge bases} mcpSystem {LLM Hub system} other {API}}",
+    "hint": "{base, select, openai {Chat, Responses, embeddings, files, images, audio, and batches.} anthropic {Messages; the SDK adds /v1/messages. Bearer or x-api-key, anthropic-version {version} or {legacy}.} subscriptionOpenai {Only signed-in subscriptions answer; the prefix api/ reaches API models.} subscriptionAnthropic {The same for Anthropic SDKs and Claude Code, without /v1.} management {Takes a management key (sk-mgmt-…) from <account>your account</account>; errors are RFC 9457 problem details.} mcpServer {One endpoint per MCP server, addressed by its ID.} mcpKnowledge {Searches every readable knowledge base; append /vs_… for one.} mcpSystem {The hub itself as MCP tools, limited to your permissions.} other {}}",
+    "mcpTitle": "MCP endpoints",
+    "mcpLink": "Connect on the MCP page"
+  },
+  "allCodes": "All error codes ({count, number})"
 }

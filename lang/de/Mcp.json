@@ -1,8 +1,7 @@
 {
   "title": "MCP-Server",
-  "subtitle": "Gib Modellen Tools aus anderen Systemen, etwa einem Ticketsystem oder deiner eigenen API. Das Gateway führt die Tools aus und entscheidet, wer sie nutzen darf.",
+  "subtitle": "Gib Agenten und Modellen Tools aus anderen Systemen. Jeder Server bekommt eine eigene MCP-Adresse.",
   "add": "Server hinzufügen",
-  "useInTools": "In deinen Tools nutzen",
   "readOnly": "Du kannst MCP-Server ansehen. Zum Ändern brauchst du die Berechtigung, MCP zu verwalten.",
   "installOnly": "Du kannst einen API-Key des Unternehmens hinterlegen und den Zugriff innerhalb des Unternehmens festlegen. Den Server selbst zu ändern braucht die Berechtigung, MCP zu verwalten.",
   "empty": {
@@ -13,8 +12,6 @@
   "protocol": "{era, select, modern {Zustandsloses MCP, Version {version}} legacy {MCP mit Sessions, Version {version}} sse {Altes HTTP+SSE, Version {version}} other {Protokoll nicht erkannt}}",
   "toolCount": "{count, plural, =0 {Keine Tools} one {# Tool} other {# Tools}}",
   "allowedCount": "{allowed, number} von {count, plural, one {# Tool} other {# Tools}} aktiv",
-  "refreshed": "Tools geladen {when}",
-  "neverRefreshed": "Tools noch nicht geladen",
   "internal": "Intern",
   "hosted": "Aus API-Dokumentation",
   "action": "{action, select, read {Lesen} write {Schreiben} delete {Löschen} other {Aktion}}",
@@ -291,7 +288,7 @@
     "action": "{state, select, connected {Verbindung bearbeiten} paused {Verbindung bearbeiten} other {Verbinden}}"
   },
   "addChoice": "{choice, select, build {Aus API-Doku bauen} knowledge {Wissens-Tools hinzufügen} media {Medien-Tools hinzufügen} other {Server verbinden}}",
-  "addChoiceHint": "{choice, select, build {MCP Anything liest die Dokumentation einer HTTP-API und macht aus ihren Aufrufen Tools.} knowledge {Lässt Agenten Wissensdatenbanken über MCP durchsuchen und lesen, zuweisbar wie jeder Server.} media {Lässt Chat-Modelle mit Modellen dieses Gateways Bilder, Sprache und Videos erzeugen und Audio transkribieren.} other {Füge einen laufenden MCP-Server über seine Adresse hinzu.}}",
+  "addChoiceHint": "{choice, select, build {MCP Anything liest die Dokumentation einer HTTP-API und macht aus ihren Aufrufen Tools.} knowledge {Lässt Agenten Wissensbasen über MCP durchsuchen und lesen, zuweisbar wie jeder Server.} media {Lässt Chat-Modelle mit Modellen dieses Gateways Bilder, Sprache und Videos erzeugen und Audio transkribieren.} other {Füge einen laufenden MCP-Server über seine Adresse hinzu.}}",
   "list": {
     "search": "Server durchsuchen",
     "filter": "Anzeigen",
@@ -299,7 +296,6 @@
     "noMatchesTitle": "Kein Server gefunden",
     "noMatches": "Versuche eine andere Suche oder zeige alle Server.",
     "columns": "{column, select, server {Server} status {Status} tools {Tools} access {Wer ihn nutzen darf} other {{column}}}",
-    "endpoint": "Erlaubte API-Keys bekommen diese Tools bei jedem Modellaufruf und über POST /api/v1/mcp.",
     "signInHint": "Melde dich einmal an, um die Verbindung abzuschließen.",
     "disabledHint": "Bietet keine Tools an, bis du ihn aktivierst.",
     "access": "{level, select, none {{allowed, plural, =0 {Noch niemand} one {{first}} other {{first} und {more, number} weitere}}} read {Alle: Lesen} write {Alle: Lesen und Schreiben} other {Alle}}",
@@ -307,7 +303,10 @@
     "connectKey": "API-Key verbinden",
     "menu": "Aktionen für {name}",
     "menuItem": "{action, select, edit {Bearbeiten} access {Wer ihn nutzen darf} permissions {Tool-Einstufung} install {{company, select, true {API-Key des Unternehmens} other {API-Keys der Unternehmen}}} reload {Tools neu laden} signin {Erneut anmelden} signout {Abmelden} enable {Aktivieren} disable {Deaktivieren} delete {Löschen} other {{action}}}",
-    "toggled": "{enabled, select, true {Server aktiviert} other {Server deaktiviert}}"
+    "toggled": "{enabled, select, true {Server aktiviert} other {Server deaktiviert}}",
+    "connect": "Verbinden",
+    "connectLabel": "{name} verbinden",
+    "copyEndpoint": "MCP-Adresse von {name} kopieren"
   },
   "media": {
     "title": "{mode, select, edit {{name} bearbeiten} other {Medien-Tools hinzufügen}}",
@@ -325,22 +324,22 @@
   },
   "knowledge": {
     "title": "{mode, select, edit {{name} bearbeiten} other {Wissens-Tools hinzufügen}}",
-    "description": "Lässt Agenten Wissensdatenbanken über MCP durchsuchen und lesen. Weise den Server wie jeden anderen einer Firma, einem Team, einem Projekt, einer Person oder einem Key zu.",
+    "description": "Lässt Agenten Wissensbasen über MCP durchsuchen und lesen. Weise den Server wie jeden anderen einer Firma, einem Team, einem Projekt, einer Person oder einem Key zu.",
     "badge": "Wissen",
     "nameHint": "Wird Teil der Tool-Namen, zum Beispiel hub__product_docs__search_knowledge. Nutze pro Thema einen kurzen Namen.",
     "descriptionPlaceholder": "Zum Beispiel: Produkthandbücher und Release Notes",
-    "coverage": "Wissensdatenbanken",
-    "coverageChoice": "{coverage, select, all {Alles, was der Aufrufer lesen darf} other {Ausgewählte Wissensdatenbanken}}",
-    "coverageHint": "{coverage, select, all {Firmen-Wissensdatenbanken der Firma des Aufrufers plus seine eigenen Projekt- oder persönlichen.} other {Nur die unten gewählten Wissensdatenbanken und nur für Aufrufer, die sie lesen dürfen.}}",
-    "stores": "Wissensdatenbanken wählen",
-    "storesHint": "Bis zu {max}. Mehrere Server können verschiedene Wissensdatenbanken binden, zum Beispiel einer für Produktdoku und einer für das HR-Handbuch.",
-    "storesPlaceholder": "Wissensdatenbanken suchen",
-    "storesSearch": "Wissensdatenbanken suchen",
-    "storesEmpty": "Keine passende Wissensdatenbank",
+    "coverage": "Wissensbasen",
+    "coverageChoice": "{coverage, select, all {Alles, was der Aufrufer lesen darf} other {Ausgewählte Wissensbasen}}",
+    "coverageHint": "{coverage, select, all {Firmen-Wissensbasen der Firma des Aufrufers plus seine eigenen Projekt- oder persönlichen.} other {Nur die unten gewählten Wissensbasen und nur für Aufrufer, die sie lesen dürfen.}}",
+    "stores": "Wissensbasen wählen",
+    "storesHint": "Bis zu {max}. Mehrere Server können verschiedene Wissensbasen binden, zum Beispiel einer für Produktdoku und einer für das HR-Handbuch.",
+    "storesPlaceholder": "Wissensbasen suchen",
+    "storesSearch": "Wissensbasen suchen",
+    "storesEmpty": "Keine passende Wissensbasis",
     "storeDetail": "{scope, select, organization {Firma} project {Projekt} member {Person} other {Benutzer}} · {company}",
-    "noStores": "Für dich ist keine Wissensdatenbank sichtbar. Lege unter Wissen eine an oder lass dir die Leseberechtigung für Wissen geben.",
-    "dropped": "{count, plural, one {Eine früher gebundene Wissensdatenbank existiert nicht mehr und wird beim Speichern entfernt.} other {# früher gebundene Wissensdatenbanken existieren nicht mehr und werden beim Speichern entfernt.}}",
-    "isolation": "{coverage, select, all {Jeder Aufrufer sieht nur Wissensdatenbanken seiner eigenen Firma; das wird bei jedem Aufruf geprüft.} other {Diese Wissensdatenbanken gehören zu mehreren Firmen. Jeder Aufrufer sieht nur die seiner eigenen Firma; das wird bei jedem Aufruf geprüft.}}",
+    "noStores": "Für dich ist keine Wissensbasis sichtbar. Lege unter Wissen eine an oder lass dir die Leseberechtigung für Wissen geben.",
+    "dropped": "{count, plural, one {Eine früher gebundene Wissensbasis existiert nicht mehr und wird beim Speichern entfernt.} other {# früher gebundene Wissensbasen existieren nicht mehr und werden beim Speichern entfernt.}}",
+    "isolation": "{coverage, select, all {Jeder Aufrufer sieht nur Wissensbasen seiner eigenen Firma; das wird bei jedem Aufruf geprüft.} other {Diese Wissensbasen gehören zu mehreren Firmen. Jeder Aufrufer sieht nur die seiner eigenen Firma; das wird bei jedem Aufruf geprüft.}}",
     "maxResults": "Passagen pro Suche",
     "maxResultsHint": "Das Modell kann weniger anfordern. Höchstens {max}.",
     "allowRead": "Ganze Dokumente lesen erlauben",
@@ -351,22 +350,22 @@
   "agentAccess": {
     "title": "Mit Agenten nutzen",
     "description": "Agenten erreichen {name} als MCP-Tools oder mit OpenAIs file_search. Jeder Aufruf wird gegen die Firma des Aufrufers geprüft.",
-    "id": "ID der Wissensdatenbank",
-    "copyId": "ID der Wissensdatenbank kopieren",
+    "id": "ID der Wissensbasis",
+    "copyId": "ID der Wissensbasis kopieren",
     "path": "{path, select, mcp {MCP-Tools} other {OpenAI file_search}}",
-    "pathBody": "{path, select, mcp {Füge unter MCP Wissens-Tools hinzu, binde diese Wissensdatenbank und weise den Server einer Firma, einem Team, einem Projekt, einer Person oder einem Key zu. Funktioniert in Claude Code, Codex und jedem MCP-Client.} other {Übergib die ID als vector_store_ids in der Responses-API oder durchsuche sie mit /v1/vector_stores. Firmen-Wissensdatenbanken sind für jeden Key der Firma lesbar, Projekt-Wissensdatenbanken für die Keys dieses Projekts.}}",
-    "pathAction": "{path, select, mcp {MCP öffnen} other {Anleitung öffnen}}"
+    "pathBody": "{path, select, mcp {Verbinde diese Wissensbasis mit Claude Code, Codex, Cursor oder einem anderen MCP-Client, über ihre eigene Adresse.} other {Gib die ID als vector_store_ids in der Responses-API an oder durchsuche sie mit /v1/vector_stores.}}",
+    "pathAction": "{path, select, mcp {Verbinden} other {Anleitung öffnen}}"
   },
-  "tab": "{tab, select, servers {Server} tokens {Zugriffstokens} apps {Verbundene Apps} other {Tab}}",
+  "tab": "{tab, select, servers {Server} access {Zugänge} other {Tab}}",
   "tokens": {
     "title": "Zugriffstokens",
-    "hint": "Mit Zugriffstokens nutzt ein MCP-Client die Server, die du auswählst. Sie können keine Modelle aufrufen und nie mehr erreichen, als ihr Besitzer darf.",
+    "hint": "Für Clients, die sich mit einem Token anmelden. Jedes Token gilt nur für die Adressen, die du ihm gibst.",
     "search": "Tokens suchen",
-    "noMatches": "Kein Token passt zu dieser Suche.",
+    "noMatches": "Kein Token gefunden",
     "emptyTitle": "Noch keine Zugriffstokens",
-    "empty": "{create, select, yes {Erstelle ein Token für einen MCP-Client wie eine IDE oder einen Agenten. Es funktioniert nur an den MCP-Endpunkten der ausgewählten Server und nie mit mehr Rechten als sein Besitzer.} other {Zugriffstokens erscheinen hier, sobald jemand mit der Berechtigung, API-Keys zu verwalten, eines erstellt.}}",
+    "empty": "{create, select, yes {Erstell ein Token für einen MCP-Client, der sich nicht im Browser anmelden kann. Es erreicht nie mehr, als sein Besitzer darf.} other {Tokens erscheinen hier, sobald jemand mit der Berechtigung dazu eins erstellt.}}",
     "status": "{status, select, active {Aktiv} paused {Pausiert} expired {Abgelaufen} blocked {Gesperrt} other {Unbekannt}}",
-    "ownerKind": "{kind, select, self {Du} user {Konsolenbenutzer} member {Person} project {Projekt} other {Besitzer}}",
+    "ownerKind": "{kind, select, self {Du} user {Konsolen-Benutzer} member {Person} project {Projekt} other {Besitzer}}",
     "removedServer": "Entfernter Server",
     "knowledgeChip": "Wissen: {name}",
     "neverUsed": "Nie benutzt",
@@ -393,10 +392,8 @@
     "create": {
       "open": "Token erstellen",
       "title": "Zugriffstoken erstellen",
-      "description": "Ein Token für einen MCP-Client, beschränkt auf die Server, die du auswählst.",
+      "description": "Für einen MCP-Client. Es bekommt nie mehr, als sein Besitzer darf.",
       "submit": "Token erstellen",
-      "basics": "Name und Besitzer",
-      "basicsHint": "Der Besitzer bestimmt, welche Server das Token erreichen kann und wem die Nutzung berechnet wird.",
       "name": "Name",
       "namePlaceholder": "Cursor auf meinem Laptop",
       "nameHint": "Benenne den Client oder das Gerät, damit du es später wiedererkennst.",
@@ -405,47 +402,53 @@
       "ownerKind": "{kind, select, self {Dein eigener Zugriff} member {Person in {company}} project {Projekt in {company}} other {Besitzer}}",
       "ownerHint": "Das Token bekommt nie mehr, als sein Besitzer darf. Die Nutzung zählt zu den Budgets des Besitzers.",
       "servers": "Server",
-      "serversHint": "Wähle die Server, die dieses Token nutzen darf. Behalte den Zugriff des Besitzers oder schränke ihn pro Server ein.",
+      "serversHint": "Der Zugriff des Besitzers ist die Obergrenze.",
       "noServersTitle": "Keine Server verfügbar",
       "noServers": "Dieser Besitzer hat noch keinen Zugriff auf MCP-Server. Gib zuerst unter Server Zugriff und erstelle dann das Token.",
-      "ceiling": "{count, plural, one {Bis {level}, # Tool} other {Bis {level}, # Tools}}",
+      "ceiling": "{count, plural, one {Bis {level} · # Tool} other {Bis {level} · # Tools}}",
       "ceilingSource": "den Zugriff des Besitzers",
-      "knowledge": "Wissensdatenbanken",
-      "knowledgeHint": "Optional. Wähle die Wissensdatenbanken, die dieses Token unter den Wissensadressen durchsuchen darf.",
-      "knowledgeLabel": "Wissensdatenbanken",
-      "knowledgeFieldHint": "Das Token erreicht nur diese, unter /api/v1/mcpkb und der eigenen Adresse jeder Wissensdatenbank, und nur solange der Besitzer sie lesen darf.",
-      "knowledgeSearch": "Wissensdatenbanken suchen",
-      "knowledgeEmpty": "Keine passende Wissensdatenbank",
-      "limits": "Ablauf und Netzwerk",
-      "limitsHint": "Optional. Lass das Token ablaufen und nimm Aufrufe nur von bekannten Adressen an."
+      "knowledge": "Wissensbasen",
+      "knowledgeHint": "Wissensbasen über die Wissensadressen durchsuchen.",
+      "knowledgeLabel": "Wissensbasen",
+      "knowledgeFieldHint": "Nur solange der Besitzer sie lesen darf.",
+      "knowledgeSearch": "Wissensbasen suchen",
+      "knowledgeEmpty": "Keine passende Wissensbasis",
+      "access": "Name und Server",
+      "accessHint": "Benenne das Token und wähl die Server, die es nutzen darf.",
+      "extras": "Mehr Zugriff",
+      "extrasHint": "Optional: Wissensbasen, LLM Hub selbst, Ablauf und Netzwerk.",
+      "levelFor": "Zugriff auf {name}",
+      "levelInherit": "Wie der Besitzer (bis {level})",
+      "noServersExtras": "Der Besitzer hat keinen Zugriff auf MCP-Server. Geh weiter, um dem Token Wissensbasen oder LLM Hub zu geben.",
+      "picked": "{count, number} ausgewählt",
+      "advanced": "Erweitert",
+      "advancedHint": "Ablauf und erlaubte IP-Adressen."
     },
     "secret": {
       "title": "{rotated, select, yes {Neues Secret für {name}} other {{name} ist bereit}}",
       "subtitle": "{rotated, select, yes {Aktualisiere deine Clients innerhalb einer Stunde. Danach funktioniert das alte Secret nicht mehr.} other {Kopiere das Token und trage es in deinem MCP-Client ein.}}",
-      "onceTitle": "Kopiere das Token jetzt",
       "onceHint": "Das vollständige Token wird nur dieses eine Mal angezeigt. Wenn du es verlierst, rotiere das Secret, um ein neues zu erhalten.",
       "tokenLabel": "Zugriffstoken",
       "copyToken": "Token kopieren",
-      "endpoints": "Server-Endpunkte",
-      "endpointsHint": "Jeder Server hat seinen eigenen MCP-Endpunkt. Sende das Token als Bearer-Token.",
+      "endpoints": "Hier funktioniert es",
+      "endpointsHint": "Richte für eine Adresse ein Tool ein. Das Token wird automatisch eingesetzt.",
       "removed": "Entfernter Server",
       "copyUrl": "Endpunkt von {name} kopieren",
-      "config": "Client-Konfiguration",
-      "configHint": "Füge das in einen MCP-Client ein, der eine mcpServers-Konfiguration liest.",
-      "copyConfig": "Konfiguration kopieren",
-      "guides": "Anleitungen für jedes Tool",
-      "done": "Ich habe das Token kopiert"
-    }
+      "done": "Ich habe das Token kopiert",
+      "endpointsCopyHint": "Schick das Token als Bearer-Token an diese Adressen.",
+      "setup": "Einrichten"
+    },
+    "noMatchesHint": "Versuch eine andere Suche."
   },
   "system": {
     "area": "{area, select, usage {Nutzung und Budgets} catalog {Katalog und Status} manage {Verwaltung} structure {Benutzer und Struktur} other {Sonstiges}}",
-    "areaHint": "{area, select, usage {Kosten, Budgets und Limits von Abo-Konten lesen.} catalog {Modelle, Deployments, Provider, Aufschläge und Metadaten der Anfrage-Logs lesen.} manage {API-Keys, Budgets, Modelle, Provider-Einstellungen, Aufschläge und MCP-Zuweisungen verwalten.} structure {Firmen, Abteilungen, Projekte, Personen und Konsolenbenutzer lesen und verwalten.} other {}}",
+    "areaHint": "{area, select, usage {Kosten, Budgets und Limits von Abo-Konten lesen.} catalog {Modelle, Deployments, Anbieter, Aufschläge und Metadaten der Anfrage-Logs lesen.} manage {API-Keys, Budgets, Modelle, Anbieter-Einstellungen, Aufschläge und MCP-Zuweisungen verwalten.} structure {Unternehmen, Abteilungen, Projekte, Personen und Konsolen-Benutzer lesen und verwalten.} other {}}",
     "selectArea": "{all, select, yes {Alle abwählen} other {Alle auswählen}}",
     "mode": "{write, select, yes {Ändert Daten} other {Nur lesen}}",
-    "noChoicesTitle": "Keine Systemrechte vergebbar",
+    "noChoicesTitle": "Keine Systemberechtigungen vergebbar",
     "noChoices": "Deine Rolle hat keine der Berechtigungen, die die LLM-Hub-Systemtools nutzen. Dieses Token erreicht daher nur MCP-Server.",
-    "step": "Systemzugriff",
-    "stepHint": "Optional. Der Client kann LLM Hub selbst über {path} nutzen, mit deinem Konto und den Rechten, die du hier auswählst.",
+    "step": "LLM-Hub-System",
+    "stepHint": "Mit LLM Hub selbst arbeiten, in deinem Namen.",
     "selfOnly": "Systemzugriff handelt mit deinem eigenen Konsolenkonto und ist daher nur verfügbar, wenn du selbst Eigentümer des Tokens bist.",
     "capped": "Jeder Aufruf prüft zusätzlich deine aktuelle Rolle. Verlierst du später eine Berechtigung, verschwinden die passenden Tools aus dem Token.",
     "chip": "{count, plural, one {System: # Berechtigung} other {System: # Berechtigungen}}",
@@ -453,7 +456,7 @@
       "spendRead": "Nutzungsübersicht und Metadaten der Anfrage-Logs",
       "spendReadAll": "Nutzung und Logs aller im Bereich, dazu das Audit-Log",
       "modelsRead": "Modelle mit Routing und Preisen",
-      "providersRead": "Provider, Anmeldestatus und Abo-Limits",
+      "providersRead": "Anbieter, Anmeldestatus und Abo-Limits",
       "pricingRead": "Preisaufschläge",
       "keysRead": "Deine API-Keys und ihre Limits",
       "keysReadAll": "Alle API-Keys im Bereich statt nur deiner eigenen",
@@ -461,14 +464,128 @@
       "keysManage": "API-Keys anlegen, ändern, pausieren, rotieren und widerrufen",
       "budgetsManage": "Budgets, befristete Aufstockungen und Warnschwellen setzen",
       "modelsManage": "Modelle und ihre Deployments anlegen, ändern, ausschalten und löschen",
-      "providersManage": "Provider-Namen, Ein/Aus, Parallelität und Modellimporte, niemals Zugangsdaten",
+      "providersManage": "Anbieter-Namen, Ein/Aus, Parallelität und Modellimporte, niemals Zugangsdaten",
       "pricingManage": "Preisaufschläge anlegen, ändern und löschen",
-      "mcpInstall": "MCP-Zuweisungen innerhalb deiner Firma ändern",
+      "mcpInstall": "MCP-Zuweisungen innerhalb deines Unternehmens ändern",
       "mcpManage": "MCP-Zuweisungen für die ganze Plattform ändern",
-      "tenancyRead": "Firmen, Abteilungen, Projekte, Personen und Budgets",
-      "usersRead": "Konsolenbenutzer mit Rolle und Anmeldestatus",
+      "tenancyRead": "Unternehmen, Abteilungen, Projekte, Personen und Budgets",
+      "usersRead": "Konsolen-Benutzer mit Rolle und Anmeldestatus",
       "tenancyManage": "Struktureinträge anlegen, ändern, pausieren und löschen",
-      "usersManage": "Konsolenbenutzer anlegen, ihre Rolle ändern, sperren und entsperren, im Rahmen der Rechte dieses Tokens"
-    }
+      "usersManage": "Konsolen-Benutzer anlegen, ihre Rolle ändern, sperren und entsperren, im Rahmen der Berechtigungen dieses Tokens"
+    },
+    "areaCount": "{count, number} / {total, number}"
+  },
+  "builtIn": {
+    "title": "In LLM Hub eingebaut",
+    "description": "Adressen, die der Hub selbst bereitstellt, ohne externen Server.",
+    "name": "{id, select, system {LLM-Hub-System} other {Wissensbasen}}",
+    "hint": "{id, select, system {Arbeite mit LLM Hub selbst, etwa Nutzung, Keys und Modellen, im Rahmen deiner Berechtigungen.} other {Durchsuche deine Wissensbasen: eine Adresse für alle oder eine pro Wissensbasis.}}"
+  },
+  "connect": {
+    "title": "{name} verbinden",
+    "description": "Trag diese Adresse in deinen MCP-Client ein.",
+    "address": "MCP-Adresse",
+    "copyAddress": "MCP-Adresse kopieren",
+    "store": "Wissensbasis",
+    "storeAll": "Alle Wissensbasen",
+    "storeHint": "{all, select, yes {Ein Eintrag durchsucht alle Wissensbasen, die der Zugang erreicht.} other {Dieser Eintrag durchsucht nur diese Wissensbasis.}}",
+    "tool": "Dein Tool",
+    "toolName": "{tool, select, claudeCode {Claude Code} codex {Codex CLI} opencode {OpenCode} cursor {Cursor} vscode {VS Code} claudeDesktop {Claude Desktop} gemini {Gemini CLI} other {Anderer Client}}",
+    "auth": "Anmeldung",
+    "authOption": "{mode, select, oauth {Im Browser anmelden (empfohlen)} other {Mit Zugriffstoken}}",
+    "authHint": "{mode, select, oauth {Das Tool öffnet einmal den Hub und du bestätigst. Kein Geheimnis in der Konfiguration.} other {Das Token steht in der Konfiguration. Klappt mit jedem Client.}}",
+    "oauthNeedsPermission": "Zum Bestätigen im Browser brauchst du die Berechtigung, MCP für dich zu verbinden. Frag deinen Admin oder nutz ein Zugriffstoken.",
+    "setup": "{tool} einrichten",
+    "field": "{field, select, url {MCP-Adresse} header {Header-Name} value {Header-Wert} name {Name} other {Wert}}",
+    "tokenMissing": "Erstell oder füg oben ein Token ein, dann steht es hier.",
+    "help": "Funktioniert nicht?",
+    "sse": "SSE-Adresse",
+    "topics": {
+      "noTools": {
+        "title": "Verbunden, aber keine Tools",
+        "body": "Der Hub bietet nur an, was der Zugang nutzen darf. Prüf, wer den Server nutzen darf, und lass das Tool seine Tool-Liste neu laden."
+      },
+      "auth": {
+        "title": "{mode, select, oauth {Anmeldung im Browser klappt nicht} other {401 oder ungültiges Token}}",
+        "body": "{mode, select, oauth {Zum Bestätigen brauchst du ein Konsolenkonto mit Zwei-Faktor-Anmeldung und die Berechtigung, MCP zu verbinden. Jede Adresse fragt nach einer eigenen Anmeldung.} other {Kopier das ganze Token ohne Leerzeichen. Ein Token gilt nur für die Adressen, für die es erstellt wurde, und widerrufen oder abgelaufen funktioniert es sofort nicht mehr.}}"
+      },
+      "network": {
+        "title": "Zeitüberschreitung oder Verbindung abgelehnt",
+        "body": "Das Tool verbindet sich von deinem Rechner, die Hub-Adresse muss also von dort erreichbar sein. localhost klappt nur auf demselben Rechner."
+      },
+      "sse": {
+        "title": "Das Tool kann nur SSE",
+        "body": "Ältere Clients nutzen HTTP+SSE von 2024. Nimm stattdessen diese Adresse; die Anmeldung bleibt gleich."
+      }
+    },
+    "token": {
+      "create": "Token erstellen",
+      "createHint": "{kind, select, server {Ein neues Token nur für diesen Server, 90 Tage gültig.} kb {Ein neues Token für {count, plural, one {diese Wissensbasis} other {# Wissensbasen}}, 90 Tage gültig.} other {Ein neues Token, das in LLM Hub nur lesen darf, 90 Tage gültig.}}",
+      "name": "Name des Tokens",
+      "paste": "Oder füg ein vorhandenes Token ein",
+      "pasteLabel": "Vorhandenes Token",
+      "use": "Übernehmen",
+      "created": "Token „{name}“ erstellt",
+      "pasted": "Dein Token steht im Snippet",
+      "once": "Wird nur jetzt angezeigt. Es steht schon im Snippet unten.",
+      "copy": "Token kopieren",
+      "change": "Ändern",
+      "loading": "Prüfe, was ein Token erreichen darf",
+      "noAccess": "{kind, select, server {Du hast selbst keinen Zugriff auf diesen Server, also kann ein Token ihn nicht weitergeben.} kb {Du kannst hier selbst keine Wissensbasis lesen, also kann ein Token keine weitergeben.} other {Deine Rolle hat keine Berechtigung, die ein System-Token nutzen könnte.}}",
+      "cannotCreate": "Zum Erstellen brauchst du die Berechtigung, MCP zu verbinden. Füg ein Token ein, das du von deinem Admin bekommen hast."
+    },
+    "steps": {
+      "claudeCode": {
+        "run": "Führ das im Terminal aus.",
+        "verify": "Starte <code>claude</code> und tippe <code>/mcp</code>. Der Eintrag zeigt seine Tools.",
+        "signin": "Starte <code>claude</code>, tippe <code>/mcp</code>, wähl den Eintrag und dann <b>Authenticate</b>. Bestätige im Browser."
+      },
+      "codex": {
+        "config": "Füg das am Ende von <code>~/.codex/config.toml</code> ein.",
+        "env": "Leg das Token als Umgebungsvariable ab.",
+        "login": "Melde dich einmal an und bestätige im Browser.",
+        "verify": "Starte <code>codex</code> und tippe <code>/mcp</code>. Der Eintrag zeigt seine Tools."
+      },
+      "opencode": {
+        "config": "Füg das in <code>~/.config/opencode/opencode.json</code> ein. Gibt es schon einen <code>mcp</code>-Block, nur den Eintrag.",
+        "verify": "Starte <code>opencode</code>. Die Tools sind sofort da.",
+        "signin": "Melde dich einmal an und bestätige im Browser."
+      },
+      "cursor": {
+        "config": "Füg das in <code>~/.cursor/mcp.json</code> ein. Gibt es schon einen <code>mcpServers</code>-Block, nur den Eintrag.",
+        "verify": "Öffne <b>Cursor Settings → Tools & MCP</b>. Der Eintrag hat einen grünen Punkt.",
+        "signin": "Öffne <b>Cursor Settings → Tools & MCP</b>, melde dich neben dem Eintrag an und bestätige im Browser."
+      },
+      "vscode": {
+        "open": "Führ in der Befehlspalette <b>MCP: Open User Configuration</b> aus.",
+        "config": "Füg das ein. Gibt es schon einen <code>servers</code>-Block, nur den Eintrag.",
+        "verify": "Führ <b>MCP: List Servers</b> aus. Der Eintrag läuft.",
+        "signin": "Starte den Eintrag. VS Code fragt nach einer Anmeldung; bestätige im Browser."
+      },
+      "claudeDesktop": {
+        "connectors": "Öffne <b>Settings → Connectors</b> und klick auf <b>Add custom connector</b>.",
+        "fields": "Trag diese Werte ein.",
+        "connect": "Klick auf <b>Connect</b> und bestätige im Browser. Der Hub muss per HTTPS aus dem Internet erreichbar sein.",
+        "open": "Öffne <b>Settings → Developer → Edit Config</b>. Die Brücke braucht Node.js.",
+        "config": "Füg das ein. Gibt es schon einen <code>mcpServers</code>-Block, nur den Eintrag.",
+        "restart": "Beende Claude Desktop ganz und starte es neu."
+      },
+      "gemini": {
+        "config": "Füg das in <code>~/.gemini/settings.json</code> ein. Gibt es schon einen <code>mcpServers</code>-Block, nur den Eintrag.",
+        "verify": "Starte <code>gemini</code> und tippe <code>/mcp</code>. Der Eintrag zeigt seine Tools.",
+        "signin": "Starte <code>gemini</code> und führ das aus. Bestätige im Browser."
+      },
+      "other": {
+        "fields": "Trag diese Werte ein und wähl Streamable HTTP als Transport.",
+        "test": "Prüf im Terminal, dass das Token Tools erreicht.",
+        "signin": "Wähl OAuth als Anmeldung. Der Client findet die Anmeldung des Hubs selbst."
+      }
+    },
+    "missing": "Server nicht gefunden",
+    "missingHint": "Er wurde entfernt, oder du siehst ihn in diesem Bereich nicht.",
+    "shell": "Shell",
+    "shellName": "{shell, select, windows {Windows PowerShell} other {macOS und Linux}}",
+    "fileSearch": "Ohne MCP: OpenAI file_search",
+    "fileSearchHint": "Das OpenAI-SDK durchsucht dieselbe Wissensbasis mit dem file_search-Tool. Ersetz {key} durch einen API-Key des Hubs und {model} durch ein Chat-Modell."
   }
 }

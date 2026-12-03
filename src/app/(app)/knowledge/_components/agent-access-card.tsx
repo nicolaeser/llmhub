@@ -14,7 +14,7 @@ const PATHS: readonly { id: "mcp" | "fileSearch"; icon: LucideIcon }[] = [
 
 export default function AgentAccessCard({ storeId, storeName }: { storeId: string; storeName: string }) {
   const t = useTranslations("Mcp.agentAccess");
-  const guide = `/developer?tab=connect&mode=knowledge&store=${encodeURIComponent(storeId)}`;
+  const connect = `/mcp?connect=kb&store=${encodeURIComponent(storeId)}`;
   return (
     <Card render={(props) => <section {...props} />} aria-label={t("title")}>
       <Card.Header className="flex-row items-start gap-3">
@@ -37,7 +37,7 @@ export default function AgentAccessCard({ storeId, storeName }: { storeId: strin
               <div className="min-w-0 flex-1 space-y-2">
                 <p className="text-sm font-medium text-foreground">{t("path", { path: id })}</p>
                 <p className="text-sm text-muted">{t("pathBody", { path: id })}</p>
-                <Link href={id === "mcp" ? "/mcp" : guide} className={buttonVariants({ size: "sm", variant: "secondary" })}>
+                <Link href={connect} className={buttonVariants({ size: "sm", variant: "secondary" })}>
                   {t("pathAction", { path: id })}
                   <ArrowUpRight size={14} aria-hidden />
                 </Link>

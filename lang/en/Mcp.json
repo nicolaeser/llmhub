@@ -1,8 +1,7 @@
 {
   "title": "MCP servers",
-  "subtitle": "Give models tools from other systems, such as a ticket tracker or your own API. The gateway runs the tools and decides who may use them.",
+  "subtitle": "Give agents and models tools from other systems. Every server gets its own MCP address.",
   "add": "Add server",
-  "useInTools": "Use in your tools",
   "readOnly": "You can view MCP servers. Changing them needs the permission to manage MCP.",
   "installOnly": "You can connect a company API key and set access inside your company. Changing the server itself needs permission to manage MCP.",
   "empty": {
@@ -13,8 +12,6 @@
   "protocol": "{era, select, modern {Stateless MCP, version {version}} legacy {MCP with sessions, version {version}} sse {Legacy HTTP+SSE, version {version}} other {Protocol not detected}}",
   "toolCount": "{count, plural, =0 {No tools} one {# tool} other {# tools}}",
   "allowedCount": "{allowed, number} of {count, plural, one {# tool} other {# tools}} on",
-  "refreshed": "Tools loaded {when}",
-  "neverRefreshed": "Tools not loaded yet",
   "internal": "Internal",
   "hosted": "Built from API docs",
   "action": "{action, select, read {Read} write {Write} delete {Delete} other {Action}}",
@@ -299,7 +296,6 @@
     "noMatchesTitle": "No server matches",
     "noMatches": "Try another search, or show all servers.",
     "columns": "{column, select, server {Server} status {Status} tools {Tools} access {Who can use it} other {{column}}}",
-    "endpoint": "Allowed API keys get these tools on every model call and through POST /api/v1/mcp.",
     "signInHint": "Sign in once to finish connecting.",
     "disabledHint": "Offers no tools until you enable it.",
     "access": "{level, select, none {{allowed, plural, =0 {Nobody yet} one {{first}} other {{first} and {more, number} more}}} read {Everyone: read} write {Everyone: read and write} other {Everyone}}",
@@ -307,7 +303,10 @@
     "connectKey": "Connect API key",
     "menu": "Actions for {name}",
     "menuItem": "{action, select, edit {Edit} access {Who can use it} permissions {Tool classification} install {{company, select, true {Company API key} other {Company API keys}}} reload {Reload tools} signin {Sign in again} signout {Sign out} enable {Enable} disable {Disable} delete {Delete} other {{action}}}",
-    "toggled": "{enabled, select, true {Server enabled} other {Server disabled}}"
+    "toggled": "{enabled, select, true {Server enabled} other {Server disabled}}",
+    "connect": "Connect",
+    "connectLabel": "Connect {name}",
+    "copyEndpoint": "Copy the MCP address of {name}"
   },
   "media": {
     "title": "{mode, select, edit {Edit {name}} other {Add media tools}}",
@@ -354,17 +353,17 @@
     "id": "Knowledge base id",
     "copyId": "Copy knowledge base id",
     "path": "{path, select, mcp {MCP tools} other {OpenAI file_search}}",
-    "pathBody": "{path, select, mcp {Add knowledge tools under MCP, bind this knowledge base, and assign the server to a company, team, project, person, or key. Works in Claude Code, Codex, and any MCP client.} other {Pass the id as vector_store_ids in the Responses API or search it with /v1/vector_stores. Company knowledge bases are readable by every key of the company, project ones by that project’s keys.}}",
-    "pathAction": "{path, select, mcp {Open MCP} other {Open the guide}}"
+    "pathBody": "{path, select, mcp {Connect this knowledge base to Claude Code, Codex, Cursor, or any MCP client at its own address.} other {Pass the id as vector_store_ids in the Responses API or search it with /v1/vector_stores.}}",
+    "pathAction": "{path, select, mcp {Connect} other {Open the guide}}"
   },
-  "tab": "{tab, select, servers {Servers} tokens {Access tokens} apps {Connected apps} other {Tab}}",
+  "tab": "{tab, select, servers {Servers} access {Access} other {Tab}}",
   "tokens": {
     "title": "Access tokens",
-    "hint": "Access tokens let an MCP client use the servers you pick. They cannot call models and never reach more than their owner may use.",
+    "hint": "For clients that sign in with a token. Each token works only on the addresses picked for it.",
     "search": "Search tokens",
-    "noMatches": "No token matches this search.",
+    "noMatches": "No token matches",
     "emptyTitle": "No access tokens yet",
-    "empty": "{create, select, yes {Create a token for an MCP client such as an IDE or an agent. It works only on the MCP endpoints of the servers you pick, never more than its owner may use.} other {Access tokens appear here once someone with permission to manage API keys creates one.}}",
+    "empty": "{create, select, yes {Create a token for an MCP client that cannot sign in through the browser. It never reaches more than its owner may use.} other {Tokens appear here once someone with permission creates one.}}",
     "status": "{status, select, active {Active} paused {Paused} expired {Expired} blocked {Blocked} other {Unknown}}",
     "ownerKind": "{kind, select, self {You} user {Console user} member {Person} project {Project} other {Owner}}",
     "removedServer": "Removed server",
@@ -393,10 +392,8 @@
     "create": {
       "open": "Create token",
       "title": "Create an access token",
-      "description": "A token for one MCP client, limited to the servers you pick.",
+      "description": "For one MCP client. It never gets more than its owner may use.",
       "submit": "Create token",
-      "basics": "Name and owner",
-      "basicsHint": "The owner decides which servers the token can reach and where its usage is billed.",
       "name": "Name",
       "namePlaceholder": "Cursor on my laptop",
       "nameHint": "Name the client or device so you recognize it later.",
@@ -405,37 +402,43 @@
       "ownerKind": "{kind, select, self {Your own access} member {Person in {company}} project {Project in {company}} other {Owner}}",
       "ownerHint": "The token never gets more than its owner may use. Usage counts toward the owner's budgets.",
       "servers": "Servers",
-      "serversHint": "Pick the servers this token may use. Keep the owner's access or narrow it per server.",
+      "serversHint": "The owner's access is the upper limit.",
       "noServersTitle": "No servers available",
       "noServers": "This owner has no MCP server access yet. Grant access under Servers first, then create the token.",
-      "ceiling": "{count, plural, one {Up to {level}, # tool} other {Up to {level}, # tools}}",
+      "ceiling": "{count, plural, one {Up to {level} · # tool} other {Up to {level} · # tools}}",
       "ceilingSource": "the owner's access",
       "knowledge": "Knowledge bases",
-      "knowledgeHint": "Optional. Pick the knowledge bases this token may search at the knowledge addresses.",
+      "knowledgeHint": "Search knowledge bases at the knowledge addresses.",
       "knowledgeLabel": "Knowledge bases",
-      "knowledgeFieldHint": "The token reaches only these, at /api/v1/mcpkb and each one's own address, and only while the owner may read them.",
+      "knowledgeFieldHint": "Only while the owner may read them.",
       "knowledgeSearch": "Search knowledge bases",
       "knowledgeEmpty": "No matching knowledge base",
-      "limits": "Expiry and network",
-      "limitsHint": "Optional. Let the token expire and accept calls only from known addresses."
+      "access": "Name and servers",
+      "accessHint": "Name the token and pick the servers it may use.",
+      "extras": "More access",
+      "extrasHint": "Optional: knowledge bases, LLM Hub itself, expiry, and network.",
+      "levelFor": "Access to {name}",
+      "levelInherit": "Owner's access (up to {level})",
+      "noServersExtras": "The owner has no MCP server access. Continue to give the token knowledge bases or LLM Hub access.",
+      "picked": "{count, number} picked",
+      "advanced": "Advanced",
+      "advancedHint": "Expiry and allowed IP addresses."
     },
     "secret": {
       "title": "{rotated, select, yes {New secret for {name}} other {{name} is ready}}",
       "subtitle": "{rotated, select, yes {Update your clients within one hour. After that the old secret stops working.} other {Copy the token and add it to your MCP client.}}",
-      "onceTitle": "Copy the token now",
       "onceHint": "The full token is shown only this once. If you lose it, rotate the secret to get a new one.",
       "tokenLabel": "Access token",
       "copyToken": "Copy token",
-      "endpoints": "Server endpoints",
-      "endpointsHint": "Each server has its own MCP endpoint. Send the token as a bearer token.",
+      "endpoints": "Where it works",
+      "endpointsHint": "Set up a tool for an address. The token goes in automatically.",
       "removed": "Removed server",
       "copyUrl": "Copy the endpoint of {name}",
-      "config": "Client configuration",
-      "configHint": "Paste this into an MCP client that reads an mcpServers configuration.",
-      "copyConfig": "Copy configuration",
-      "guides": "Setup guides for each tool",
-      "done": "I have copied the token"
-    }
+      "done": "I have copied the token",
+      "endpointsCopyHint": "Send the token as a bearer token to these addresses.",
+      "setup": "Set up"
+    },
+    "noMatchesHint": "Try another search."
   },
   "system": {
     "area": "{area, select, usage {Usage and budgets} catalog {Catalog and status} manage {Management} structure {Users and structure} other {Other}}",
@@ -444,8 +447,8 @@
     "mode": "{write, select, yes {Changes data} other {Read only}}",
     "noChoicesTitle": "No system permissions to grant",
     "noChoices": "Your role holds none of the permissions LLM Hub system tools use, so this token can only reach MCP servers.",
-    "step": "System access",
-    "stepHint": "Optional. Lets the client use LLM Hub itself through {path}, acting as you with the permissions you pick here.",
+    "step": "LLM Hub system",
+    "stepHint": "Work with LLM Hub itself, acting as you.",
     "selfOnly": "System access acts as your own console account, so it is only available when you are the owner of the token.",
     "capped": "Each call also checks your current role. If you lose a permission later, the matching tools disappear from the token.",
     "chip": "{count, plural, one {System: # permission} other {System: # permissions}}",
@@ -469,6 +472,120 @@
       "usersRead": "Console users with role and sign-in status",
       "tenancyManage": "Create, change, pause, and delete structure entries",
       "usersManage": "Create console users, change their role, block and unblock them, within this token's permissions"
-    }
+    },
+    "areaCount": "{count, number} / {total, number}"
+  },
+  "builtIn": {
+    "title": "Built into LLM Hub",
+    "description": "Addresses the hub serves itself, without an external server.",
+    "name": "{id, select, system {LLM Hub system} other {Knowledge bases}}",
+    "hint": "{id, select, system {Work with LLM Hub itself, such as usage, keys, and models, within your own permissions.} other {Search your knowledge bases: one address for all, or one per knowledge base.}}"
+  },
+  "connect": {
+    "title": "Connect {name}",
+    "description": "Add this address to your MCP client.",
+    "address": "MCP address",
+    "copyAddress": "Copy MCP address",
+    "store": "Knowledge base",
+    "storeAll": "All knowledge bases",
+    "storeHint": "{all, select, yes {One entry searches every knowledge base the sign-in reaches.} other {This entry searches only this knowledge base.}}",
+    "tool": "Your tool",
+    "toolName": "{tool, select, claudeCode {Claude Code} codex {Codex CLI} opencode {OpenCode} cursor {Cursor} vscode {VS Code} claudeDesktop {Claude Desktop} gemini {Gemini CLI} other {Other client}}",
+    "auth": "Sign-in",
+    "authOption": "{mode, select, oauth {Sign in with the browser (recommended)} other {With an access token}}",
+    "authHint": "{mode, select, oauth {The tool opens the hub once and you approve. No secret in the config.} other {The token goes into the config. Works with every client.}}",
+    "oauthNeedsPermission": "Approving in the browser needs the permission to connect MCP for yourself. Ask your admin, or use an access token.",
+    "setup": "Set up {tool}",
+    "field": "{field, select, url {MCP address} header {Header name} value {Header value} name {Name} other {Value}}",
+    "tokenMissing": "Create or paste a token above, and it appears here.",
+    "help": "Not working?",
+    "sse": "SSE address",
+    "topics": {
+      "noTools": {
+        "title": "Connected, but no tools",
+        "body": "The hub only offers what the sign-in may use. Check who may use this server, then let the tool reload its tool list."
+      },
+      "auth": {
+        "title": "{mode, select, oauth {Browser sign-in fails} other {401 or invalid token}}",
+        "body": "{mode, select, oauth {Approving needs a console account with two-factor sign-in and the permission to connect MCP. Each address asks for its own sign-in.} other {Copy the whole token without spaces. A token works only on the addresses it was created for, and a revoked or expired one stops at once.}}"
+      },
+      "network": {
+        "title": "Timeout or connection refused",
+        "body": "The tool connects from your computer, so the hub address must be reachable from there. localhost only works on the same computer."
+      },
+      "sse": {
+        "title": "The tool only speaks SSE",
+        "body": "Older clients use HTTP+SSE from 2024. Use this address instead; the sign-in stays the same."
+      }
+    },
+    "token": {
+      "create": "Create token",
+      "createHint": "{kind, select, server {A new token for this server only, valid for 90 days.} kb {A new token for {count, plural, one {this knowledge base} other {# knowledge bases}}, valid for 90 days.} other {A new token that may only read in LLM Hub, valid for 90 days.}}",
+      "name": "Token name",
+      "paste": "Or paste a token you already have",
+      "pasteLabel": "Existing token",
+      "use": "Use",
+      "created": "Token {name} created",
+      "pasted": "Your token is in the snippet",
+      "once": "Shown only now. It is already in the snippet below.",
+      "copy": "Copy token",
+      "change": "Change",
+      "loading": "Checking what a token may reach",
+      "noAccess": "{kind, select, server {You have no access to this server yourself, so a token cannot pass it on.} kb {You cannot read a knowledge base here yourself, so a token cannot pass one on.} other {Your role has no permission a system token could use.}}",
+      "cannotCreate": "Creating tokens needs the permission to connect MCP. Paste a token you got from your admin."
+    },
+    "steps": {
+      "claudeCode": {
+        "run": "Run this in a terminal.",
+        "verify": "Start <code>claude</code> and type <code>/mcp</code>. The entry shows its tools.",
+        "signin": "Start <code>claude</code>, type <code>/mcp</code>, pick the entry, and choose <b>Authenticate</b>. Approve in the browser."
+      },
+      "codex": {
+        "config": "Add this to the end of <code>~/.codex/config.toml</code>.",
+        "env": "Save the token as an environment variable.",
+        "login": "Sign in once and approve in the browser.",
+        "verify": "Start <code>codex</code> and type <code>/mcp</code>. The entry shows its tools."
+      },
+      "opencode": {
+        "config": "Paste this into <code>~/.config/opencode/opencode.json</code>. If it has an <code>mcp</code> block, add only the entry.",
+        "verify": "Start <code>opencode</code>. The tools are there right away.",
+        "signin": "Sign in once and approve in the browser."
+      },
+      "cursor": {
+        "config": "Paste this into <code>~/.cursor/mcp.json</code>. If it has an <code>mcpServers</code> block, add only the entry.",
+        "verify": "Open <b>Cursor Settings → Tools & MCP</b>. The entry shows a green dot.",
+        "signin": "Open <b>Cursor Settings → Tools & MCP</b>, sign in next to the entry, and approve in the browser."
+      },
+      "vscode": {
+        "open": "Run <b>MCP: Open User Configuration</b> from the Command Palette.",
+        "config": "Paste this. If the file has a <code>servers</code> block, add only the entry.",
+        "verify": "Run <b>MCP: List Servers</b>. The entry shows as running.",
+        "signin": "Start the entry. VS Code asks you to sign in; approve in the browser."
+      },
+      "claudeDesktop": {
+        "connectors": "Open <b>Settings → Connectors</b> and click <b>Add custom connector</b>.",
+        "fields": "Enter these values.",
+        "connect": "Click <b>Connect</b> and approve in the browser. The hub must be reachable from the internet over HTTPS.",
+        "open": "Open <b>Settings → Developer → Edit Config</b>. The bridge needs Node.js.",
+        "config": "Paste this. If the file has an <code>mcpServers</code> block, add only the entry.",
+        "restart": "Quit Claude Desktop completely and start it again."
+      },
+      "gemini": {
+        "config": "Paste this into <code>~/.gemini/settings.json</code>. If it has an <code>mcpServers</code> block, add only the entry.",
+        "verify": "Start <code>gemini</code> and type <code>/mcp</code>. The entry shows its tools.",
+        "signin": "Start <code>gemini</code> and run this. Approve in the browser."
+      },
+      "other": {
+        "fields": "Enter these values and choose Streamable HTTP as the transport.",
+        "test": "Check from a terminal that the token reaches tools.",
+        "signin": "Choose OAuth as the sign-in. The client finds the hub's sign-in by itself."
+      }
+    },
+    "missing": "Server not found",
+    "missingHint": "It was removed, or you cannot see it in this scope.",
+    "shell": "Shell",
+    "shellName": "{shell, select, windows {Windows PowerShell} other {macOS and Linux}}",
+    "fileSearch": "Without MCP: OpenAI file_search",
+    "fileSearchHint": "The OpenAI SDK can search the same knowledge base with the hosted file_search tool. Replace {key} with a hub API key and {model} with a chat model."
   }
 }
