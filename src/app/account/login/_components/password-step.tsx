@@ -13,7 +13,9 @@ import {
   passkeyAssertion,
   usePasskeySupport,
 } from "@/components/security/webauthn";
+import type { SsoProviderOption } from "@/types/identity-providers";
 import type { LoginResult } from "@/types/security";
+import SsoOptions from "./sso-options";
 import {
   passwordSignInAction,
   passwordlessOptionsAction,
@@ -24,6 +26,8 @@ export default function PasswordStep({
   ssoEnabled,
   ssoOnly,
   ssoProvider,
+  ssoProviders,
+  ssoDiscovery,
   passkeysEnabled,
   passwordResetEnabled,
   returnParam,
@@ -32,6 +36,8 @@ export default function PasswordStep({
   ssoEnabled: boolean;
   ssoOnly: boolean;
   ssoProvider: string;
+  ssoProviders: SsoProviderOption[];
+  ssoDiscovery: boolean;
   passkeysEnabled: boolean;
   passwordResetEnabled: boolean;
   returnParam: string | null;
@@ -139,18 +145,17 @@ export default function PasswordStep({
     </Form>
   );
 
-  const ssoButton = (
-    <Button
-      variant={ssoOnly ? "primary" : "secondary"}
-      fullWidth
-      size="lg"
+  const ssoOptions = (
+    <SsoOptions
+      providers={ssoProviders}
+      discovery={ssoDiscovery}
+      ssoEnabled={ssoEnabled}
+      primary={ssoOnly}
+      email={email}
+      standalone={ssoOnly}
       isDisabled={busy}
-      onPress={() => {
-        window.location.assign(withReturnQuery("/sso/login", returnParam));
-      }}
-    >
-      {t("sso")}
-    </Button>
+      returnParam={returnParam}
+    />
   );
 
   const passkeyButton =
@@ -180,7 +185,7 @@ export default function PasswordStep({
     return (
       <div className="space-y-5">
         <p className="text-sm text-muted">{t("ssoOnlyHint")}</p>
-        {ssoButton}
+        {ssoOptions}
         <Disclosure>
           <Disclosure.Heading>
             <Disclosure.Trigger className="flex w-full items-center justify-between gap-2 text-sm text-muted">
@@ -208,7 +213,7 @@ export default function PasswordStep({
             {t("or")}
           </p>
           {passkeyButton}
-          {ssoEnabled ? ssoButton : null}
+          {ssoEnabled ? ssoOptions : null}
         </div>
       ) : null}
     </>

@@ -2,28 +2,39 @@
 
 import { useState, useTransition } from "react";
 import {
+  Alert,
+  Button,
+  Card,
   Description,
   Input,
   Label,
   ListBox,
   Select,
+  Spinner,
   Switch,
   TextField,
   toast,
   type useOverlayState,
 } from "@heroui/react";
+import { LogIn, LogOut } from "lucide-react";
 import { useTranslations } from "next-intl";
 import FormDialog from "@/components/console/form-dialog";
 import { useErrorToast } from "@/components/console/use-error-toast";
 import { isActionFail } from "@/lib/http/action-result";
-import { MCP_STATIC_AUTH_TYPES, authNameValid, authUsesName, installedAuthName } from "@/schemas/mcp";
+import { MCP_AUTH_TYPES, MCP_STATIC_AUTH_TYPES, authNameValid, authUsesName, installedAuthName } from "@/schemas/mcp";
 import type { ActionFail } from "@/types/actions";
-import type { McpInstallationView, McpServerView, McpStaticAuthType } from "@/types/mcp";
+import type { McpAuthType, McpInstallationView, McpServerView } from "@/types/mcp";
 
 type ServerResult = Promise<{ server: McpServerView } | ActionFail>;
+type InstallationTarget = { serverId: string; orgId: string };
 
-function installAuth(value: string | undefined): McpStaticAuthType {
+function installAuth(value: string | undefined, oauth: boolean): McpAuthType {
+  if (value === "oauth") return oauth ? "oauth" : "bearer";
   return MCP_STATIC_AUTH_TYPES.find((type) => type === value) ?? "bearer";
+}
+
+function oauthOffered(server: McpServerView | null): boolean {
+  return Boolean(server && server.kind === "remote" && server.authType === "oauth" && server.oauthGrant === "authorization_code");
 }
 
 function urlOk(baseUrl: string): boolean {
@@ -39,6 +50,8 @@ export default function InstallDialog({
   onInstall,
   onTemplate,
   onSaved,
+  onSignIn,
+  onSignOut,
 }: {
   state: ReturnType<typeof useOverlayState>;
   server: McpServerView | null;
@@ -50,12 +63,14 @@ export default function InstallDialog({
     orgId: string;
     enabled: boolean;
     baseUrl: string;
-    authType: McpStaticAuthType;
+    authType: McpAuthType;
     authHeader: string;
     secret: string;
   }) => ServerResult;
   onTemplate?: (input: { id: string; template: boolean }) => ServerResult;
   onSaved: (server: McpServerView) => void;
+  onSignIn?: (input: InstallationTarget) => Promise<{ url: string } | ActionFail>;
+  onSignOut?: (input: InstallationTarget) => ServerResult;
 }) {
   const t = useTranslations("Mcp");
   const tCommon = useTranslations("Common");
@@ -65,31 +80,62 @@ export default function InstallDialog({
   const [orgId, setOrgId] = useState(initialOrg);
   const [enabled, setEnabled] = useState(initial?.enabled ?? true);
   const [baseUrl, setBaseUrl] = useState(initial?.baseUrl ?? "");
-  const [authType, setAuthType] = useState<McpStaticAuthType>(installAuth(initial?.authType ?? server?.authType));
+  const oauth = oauthOffered(server);
+  const authTypes = oauth ? MCP_AUTH_TYPES : MCP_STATIC_AUTH_TYPES;
+  const [authType, setAuthType] = useState<McpAuthType>(installAuth(initial?.authType ?? server?.authType, oauth));
   const [authHeader, setAuthHeader] = useState(initial?.authHeader ?? "");
   const [secret, setSecret] = useState("");
   const [shared, setShared] = useState(server?.template ?? false);
   const [pending, start] = useTransition();
   const current = server?.installations.find((row) => row.orgId === orgId) ?? null;
   const keepsSecret = Boolean(current?.hasSecret && current.authType === authType);
-  const needsSecret = enabled && authType !== "none" && !secret.trim() && !keepsSecret;
+  const usesSecret = authType !== "none" && authType !== "oauth";
+  const needsSecret = enabled && usesSecret && !secret.trim() && !keepsSecret;
+  const [signing, startSigning] = useTransition();
+  const savedOAuth = current?.authType === "oauth";
+  const login = savedOAuth ? current?.oauth ?? null : null;
   const togglesTemplate = Boolean(canManage && onTemplate);
   const connect = (togglesTemplate ? shared : Boolean(server?.template)) && Boolean(orgId);
   const defaultName = server ? installedAuthName(authType, "", server) : "";
   const fieldsOk = authNameValid(authType, authHeader.trim() || defaultName) && urlOk(baseUrl) && !needsSecret;
   const templateChanged = Boolean(togglesTemplate && server && shared !== server.template);
 
-  function apply(row: McpInstallationView | null, fallback: McpStaticAuthType) {
+  function apply(row: McpInstallationView | null, fallback: string) {
     setEnabled(row?.enabled ?? true);
     setBaseUrl(row?.baseUrl ?? "");
-    setAuthType(installAuth(row?.authType ?? fallback));
+    setAuthType(installAuth(row?.authType ?? fallback, oauth));
     setAuthHeader(row?.authHeader ?? "");
     setSecret("");
   }
 
   function chooseOrg(next: string) {
     setOrgId(next);
-    apply(server?.installations.find((row) => row.orgId === next) ?? null, installAuth(server?.authType));
+    apply(server?.installations.find((row) => row.orgId === next) ?? null, server?.authType ?? "bearer");
+  }
+
+  function signIn() {
+    if (!server || !onSignIn) return;
+    startSigning(async () => {
+      const result = await onSignIn({ serverId: server.id, orgId });
+      if (isActionFail(result)) {
+        showError(result.error);
+        return;
+      }
+      window.location.assign(result.url);
+    });
+  }
+
+  function signOut() {
+    if (!server || !onSignOut) return;
+    startSigning(async () => {
+      const result = await onSignOut({ serverId: server.id, orgId });
+      if (isActionFail(result)) {
+        showError(result.error);
+        return;
+      }
+      onSaved(result.server);
+      toast(t("oauth.signedOut"), { variant: "success" });
+    });
   }
 
   function save(close: () => void) {
@@ -119,6 +165,15 @@ export default function InstallDialog({
           return;
         }
         latest = saved.server;
+        const signedInNow = latest.installations.find((row) => row.orgId === orgId)?.oauth?.status === "active";
+        if (authType === "oauth" && enabled && onSignIn && !signedInNow) {
+          const started = await onSignIn({ serverId: server.id, orgId });
+          if (!isActionFail(started)) {
+            window.location.assign(started.url);
+            return;
+          }
+          showError(started.error);
+        }
       }
       if (onTemplate && togglesTemplate && !shared && server.template) {
         const flipped = await onTemplate({ id: server.id, template: false });
@@ -195,7 +250,7 @@ export default function InstallDialog({
         fullWidth
         selectedKey={authType}
         onSelectionChange={(key) => {
-          const next = MCP_STATIC_AUTH_TYPES.find((item) => item === String(key));
+          const next = authTypes.find((item) => item === String(key));
           if (next) setAuthType(next);
         }}
         isDisabled={pending || !orgId}
@@ -207,7 +262,7 @@ export default function InstallDialog({
         </Select.Trigger>
         <Select.Popover>
           <ListBox aria-label={t("install.authType")}>
-            {MCP_STATIC_AUTH_TYPES.map((item) => (
+            {authTypes.map((item) => (
               <ListBox.Item key={item} id={item} textValue={t("install.authOption", { type: item })}>
                 {t("install.authOption", { type: item })}
                 <ListBox.ItemIndicator />
@@ -234,7 +289,42 @@ export default function InstallDialog({
           {defaultName ? <Description>{t("install.nameDefault", { type: authType, name: defaultName })}</Description> : null}
         </TextField>
       ) : null}
-      {authType !== "none" ? (
+      {authType === "oauth" ? (
+        <Card variant="secondary" className="gap-3">
+          <p className="text-sm text-foreground">
+            {t("install.oauthState", { state: login ? login.status : savedOAuth ? "none" : "unsaved" })}
+          </p>
+          {login?.needsScope ? (
+            <Alert status="warning">
+              <Alert.Indicator />
+              <Alert.Content>
+                <Alert.Description>{t("oauth.needsScope", { scope: login.needsScope })}</Alert.Description>
+              </Alert.Content>
+            </Alert>
+          ) : null}
+          {savedOAuth && onSignIn ? (
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="secondary" isPending={signing} isDisabled={pending} onPress={signIn}>
+                {({ isPending }) => (
+                  <>
+                    {isPending ? <Spinner color="current" size="sm" /> : <LogIn size={14} aria-hidden />}
+                    {t("oauth.signIn", { again: login?.needsScope ? "more" : login ? "true" : "false" })}
+                  </>
+                )}
+              </Button>
+              {login && onSignOut ? (
+                <Button size="sm" variant="ghost" isDisabled={pending || signing} onPress={signOut}>
+                  <LogOut size={14} aria-hidden />
+                  {t("oauth.signOut")}
+                </Button>
+              ) : null}
+            </div>
+          ) : (
+            <p className="text-xs text-muted">{t("install.oauthHint", { saved: String(savedOAuth) })}</p>
+          )}
+        </Card>
+      ) : null}
+      {usesSecret ? (
         <TextField fullWidth value={secret} onChange={setSecret} isDisabled={pending || !orgId} isRequired={needsSecret}>
           <Label>{t("install.secret", { type: authType })}</Label>
           <Input type="password" autoComplete="off" placeholder={keepsSecret ? t("install.secretKeep") : ""} />

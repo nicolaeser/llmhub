@@ -1,5 +1,6 @@
 import { API_KEY, chatReply, errorOf, gateway, gatewayRequest, resetGateway } from "./support/gateway-harness";
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb } from "./support/recorded-db";
+import { whereValue } from "./support/recorded-where";
 import { listSourceFiles } from "./route-view-policy";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -155,10 +156,11 @@ const platformAdmin = session([PERMISSIONS.SETTINGS_READ, PERMISSIONS.SETTINGS_M
 
 function settingsWith(values: Record<string, string>) {
   return {
-    setting: {
-      findUnique: ({ where }: { where: { key: string } }) => {
-        if (where.key === "enterprise") return { key: where.key, value: JSON.stringify(gateway.enterprise) };
-        return where.key in values ? { key: where.key, value: values[where.key] } : null;
+    Setting: {
+      first: (call: { where: unknown[] }) => {
+        const key = String(whereValue(call.where, "key"));
+        if (key === "enterprise") return { key, value: JSON.stringify(gateway.enterprise) };
+        return key in values ? { key, value: values[key] } : null;
       },
     },
   };
@@ -169,10 +171,10 @@ function upstreamHosts(): string[] {
 }
 
 function systemRows(endpoint: string) {
-  const usage = recordedPrisma.called("usageDaily", "upsert").map((call) => (call.args as { where: { slice: JsonMap } }).where.slice);
-  const logs = recordedPrisma
-    .called("requestLog", "create")
-    .map((call) => (call.args as { data: JsonMap }).data)
+  const usage = recordedDb.called("UsageDaily", "add").map((call) => call.args[0] as JsonMap);
+  const logs = recordedDb
+    .called("RequestLog", "create")
+    .map((call) => (call.data as JsonMap))
     .filter((row) => row.endpoint === endpoint);
   return { usage, logs };
 }
@@ -224,7 +226,7 @@ test("the feature model registry reads every admin-chosen model from its setting
     catalog_jev: { enabled: true, model: "jev-private", api_key: "" },
     vector_stores: { embedding_model: "text-embed-public", embedding_dimensions: 0, ocr_model: "ocr-x", rerank_model: "rerank-private" },
   };
-  recordedPrisma.reset(settingsWith({ [BUILDER_MODEL_KEY]: "chat-private" }));
+  recordedDb.reset(settingsWith({ [BUILDER_MODEL_KEY]: "chat-private" }));
   assert.deepEqual([...FEATURE_MODELS.keys()].sort(), ["cache", "catalog", "knowledge", "mcp_builder", "pii"]);
   assert.deepEqual(featureRoles("knowledge"), ["embedding", "ocr", "rerank"]);
   assert.deepEqual(featureRoles("mcp_builder"), ["chat"]);
@@ -239,7 +241,7 @@ test("the feature model registry reads every admin-chosen model from its setting
   assert.equal(ROLE_KIND.jev, "chat");
 
   gateway.enterprise = {};
-  recordedPrisma.reset();
+  recordedDb.reset();
   assert.equal(await featureModel("catalog", "jev"), "jev-latest");
   assert.equal(await featureModel("mcp_builder", "chat"), "");
 });
@@ -301,7 +303,7 @@ test("the MCP builder drafts on internal routes, never a subscription, and is me
   const input = { template: "custom", instruction: "Read pets", docs: "GET /pets lists every pet." };
 
   resetGateway();
-  recordedPrisma.reset(settingsWith({ [BUILDER_MODEL_KEY]: "chat-private" }));
+  recordedDb.reset(settingsWith({ [BUILDER_MODEL_KEY]: "chat-private" }));
   gateway.reply = () => chatReply(draft);
   const result = await runAsPrincipal(platformAdmin, () => draftMcpServer(input));
   assert.deepEqual(result.tools.map((tool) => tool.name), ["list_pets"]);
@@ -310,7 +312,7 @@ test("the MCP builder drafts on internal routes, never a subscription, and is me
   assertSystemMetered("internal:mcp_builder", "chat-private");
 
   resetGateway();
-  recordedPrisma.reset(settingsWith({ [BUILDER_MODEL_KEY]: "chat-plan" }));
+  recordedDb.reset(settingsWith({ [BUILDER_MODEL_KEY]: "chat-plan" }));
   await assert.rejects(runAsPrincipal(platformAdmin, () => draftMcpServer(input)), /MCP_BUILDER_MODEL/);
   await assert.rejects(runAsPrincipal(platformAdmin, () => setBuilderModel("chat-plan")), /MCP_BUILDER_MODEL/);
   assert.deepEqual(gateway.upstream, []);
@@ -403,7 +405,7 @@ test("the semantic cache embeds with the admin-chosen model on internal routes f
   const first = await lookup(caller(), "text-embed-private");
   assert.ok(first.slot.semantic);
   assert.deepEqual(upstreamHosts(), ["private-embed.test"]);
-  const usage = recordedPrisma.called("usageDaily", "upsert").map((call) => (call.args as { where: { slice: JsonMap } }).where.slice);
+  const usage = recordedDb.called("UsageDaily", "add").map((call) => call.args[0] as JsonMap);
   assert.deepEqual(usage.map((slice) => [slice.keyId, slice.model]), [["key-1", "text-embed-private"]]);
 
   resetGateway();
@@ -446,7 +448,7 @@ test("store models run on internal routes while caller-chosen RAG models stay on
   const vectors = await embedTexts({ principal: restricted, endpoint: "/v1/vector_stores/vs_1/search", model: "text-embed-private", dimensions: 0, texts: ["hi"] });
   assert.equal(vectors.length, 1);
   assert.deepEqual(upstreamHosts(), ["private-embed.test"]);
-  const metered = recordedPrisma.called("requestLog", "create").map((call) => (call.args as { data: JsonMap }).data);
+  const metered = recordedDb.called("RequestLog", "create").map((call) => (call.data as JsonMap));
   assert.deepEqual(metered.map((row) => [row.keyId, row.endpoint]), [["key-1", "/v1/vector_stores/vs_1/search"]]);
 
   resetGateway();
@@ -615,7 +617,7 @@ test("request headers never turn an /api/v1 call into a system call that reaches
   assert.equal(principal.trace?.endpoint, "/api/v1/embeddings");
 
   resetGateway();
-  recordedPrisma.reset({ virtualKey: { findFirst: () => null } });
+  recordedDb.reset({ VirtualKey: { first: () => null } });
   for (const token of ["system:catalog", "system:mcp_builder", "internal:model_test"]) {
     const req = new Request("http://hub.local/api/v1/embeddings", {
       method: "POST",

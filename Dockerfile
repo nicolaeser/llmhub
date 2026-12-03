@@ -15,13 +15,14 @@ RUN --mount=type=cache,target=/root/.npm \
     node -e 'const fs = require("node:fs"); \
       const pkg = JSON.parse(fs.readFileSync("package.json", "utf8")); \
       const all = { ...pkg.dependencies, ...pkg.devDependencies }; \
-      const keep = ["prisma", "dotenv", "pg"]; \
+      const keep = ["prisma", "@prisma/orm-postgres", "@prisma/orm-framework", "@prisma/orm-toolchain", "@prisma/prisma7", "temporal-polyfill", "dotenv", "pg"]; \
       for (const name of keep) if (!all[name]) throw new Error(name + " is missing from package.json"); \
       fs.writeFileSync("package.json", JSON.stringify({ name: pkg.name, private: true, \
         dependencies: Object.fromEntries(keep.map((name) => [name, all[name]])), \
         overrides: pkg.overrides, allowScripts: { prisma: true, "@prisma/engines": true } }));' \
   && npm install --omit=dev --no-audit --no-fund \
-  && node node_modules/prisma/build/index.js --version
+  && node node_modules/prisma/dist/prisma.js --version \
+  && node node_modules/@prisma/prisma7/build/prisma7.js --version
 
 FROM base AS builder
 COPY --from=deps /app/node_modules ./node_modules
@@ -29,7 +30,7 @@ COPY . .
 ARG NEXT_PUBLIC_SENTRY_DSN=
 RUN DATABASE_URL=postgresql://build:build@localhost:5432/build \
     APP_SECRET=build-only-placeholder-not-a-secret-000000 \
-    sh -c "npx prisma generate && npm run build && npm run keeper:build"
+    sh -c "npx prisma contract emit && npm run build && npm run keeper:build"
 
 FROM base AS runner
 LABEL org.opencontainers.image.title="LLM Hub" \
@@ -47,6 +48,9 @@ COPY --from=builder --chown=node:node /app/.next/static ./.next/static
 COPY --from=builder --chown=node:node /app/public ./public
 COPY --chown=node:node prisma/schema ./prisma/schema
 COPY --chown=node:node prisma/migrations ./prisma/migrations
+COPY --chown=node:node prisma/contract-migrations ./prisma/contract-migrations
+COPY --from=builder --chown=node:node /app/src/generated/prisma ./src/generated/prisma
+COPY --chown=node:node prisma7.config.ts ./
 COPY --chown=node:node prisma.config.ts scripts/start.mjs scripts/startup-status.mjs scripts/prisma-runner.mjs scripts/migrate-deploy.mjs scripts/updater.mjs scripts/redactor.mjs ./
 COPY --chown=node:node scripts/recover-compatibility.mjs ./
 COPY --chown=node:node scripts/mcp-access-preflight.mjs ./

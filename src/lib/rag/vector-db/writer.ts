@@ -1,5 +1,5 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { decodeTerms } from "@/lib/rag/lexical";
 import type { VectorRuntime } from "@/lib/rag/vector-db/client";
 import { VectorAbort } from "@/lib/rag/vector-db/errors";
@@ -89,21 +89,17 @@ export function mirroredChunk(
   return { chunkId: row.id, position: row.position, embedding, hashes: bag.hashes, freqs: bag.freqs, length: bag.length };
 }
 
-async function readMainPage(key: FileKey, after: string | null) {
-  return prisma.vectorChunk.findMany({
-    where: key,
-    orderBy: [{ position: "asc" }, { id: "asc" }],
-    take: READ_PAGE,
-    ...(after ? { cursor: { id: after }, skip: 1 } : {}),
-    select: { id: true, position: true, embedding: true, terms: true },
-  });
+async function readMainPage(key: FileKey, after: { position: number; id: string } | null) {
+  return db.orm.public.VectorChunk.where(key)
+    .orderBy([(chunk) => chunk.position.asc(), (chunk) => chunk.id.asc()])
+    .cursor(after ?? {})
+    .limit(READ_PAGE)
+    .select("id", "position", "embedding", "terms")
+    .all();
 }
 
 async function mainFileMatches(key: FileKey, expected: MirrorExpectation, written: number): Promise<boolean> {
-  const file = await prisma.vectorStoreFile.findUnique({
-    where: { storeId_fileId: key },
-    select: { status: true, indexedAt: true, chunkCount: true },
-  });
+  const file = await db.orm.public.VectorStoreFile.where(key).select("status", "indexedAt", "chunkCount").first();
   return Boolean(
     file &&
       file.status === "completed" &&
@@ -126,7 +122,7 @@ export async function mirrorFile(
     await removeFileRows(session, key.storeId, [key.fileId]);
     let written = 0;
     let totalLength = 0;
-    let after: string | null = null;
+    let after: { position: number; id: string } | null = null;
     for (;;) {
       const rows = await readMainPage(key, after);
       const chunks = rows.flatMap((row) => mirroredChunk(row, dims) ?? []);
@@ -134,7 +130,8 @@ export async function mirrorFile(
       written += chunks.length;
       for (const chunk of chunks) totalLength += chunk.length;
       if (rows.length < READ_PAGE) break;
-      after = rows[rows.length - 1]!.id;
+      const last = rows[rows.length - 1]!;
+      after = { position: last.position, id: last.id };
     }
     if (expected && !(await mainFileMatches(key, expected, written))) throw new VectorAbort("file_changed");
     if (written) {
@@ -151,10 +148,10 @@ export async function confirmFiles(runtime: VectorRuntime, storeId: string, file
   return runtime.db.transaction(async (session) => {
     await lockFiles(session, storeId, fileIds);
     const mirrored = await session.query(LEXICAL_IDS_SQL, [storeId, fileIds]);
-    const main = await prisma.vectorChunk.findMany({
-      where: { storeId, fileId: { in: fileIds } },
-      select: { id: true, fileId: true },
-    });
+    const main = await db.orm.public.VectorChunk.where({ storeId })
+      .where((chunk) => chunk.fileId.in(fileIds))
+      .select("id", "fileId")
+      .all();
     const idsOf = (rows: { fileId: string; id: string }[]) => {
       const grouped = new Map<string, Set<string>>();
       for (const row of rows) grouped.set(row.fileId, (grouped.get(row.fileId) ?? new Set()).add(row.id));

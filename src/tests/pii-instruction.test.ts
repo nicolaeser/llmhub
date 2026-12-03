@@ -9,7 +9,8 @@ import {
   setOverride,
   UPSTREAM,
 } from "./support/gateway-harness";
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb } from "./support/recorded-db";
+import { whereValue } from "./support/recorded-where";
 import { setRequest } from "./support/next-headers-stub";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -41,16 +42,16 @@ function withPolicy(pii: PiiPolicy): void {
   resetGateway();
   gateway.key = { ...gateway.key, logContent: true };
   setKeyOverride({ pii });
-  recordedPrisma.handlers = {
-    user: {
-      findUnique: ({ where }: { where: { id: string } }) =>
-        where.id === gateway.key.userId
+  recordedDb.handlers = {
+    User: {
+      first: (call) =>
+        whereValue(call.where, "id") === gateway.key.userId
           ? {
-              id: where.id,
+              id: gateway.key.userId,
               blocked: false,
               orgId: null,
-              spend: 0,
-              maxBudget: 0,
+              spend: "0",
+              maxBudget: "0",
               budgetDuration: "",
               spendResetAt: null,
               createdAt: new Date(0),
@@ -141,9 +142,7 @@ function instructionCount(value: unknown): number {
 }
 
 function loggedRequests(): unknown[] {
-  return recordedPrisma
-    .called("requestLog", "create")
-    .map((call) => (call.args as { data: { contents?: { create: { request?: unknown } } } }).data.contents?.create.request);
+  return recordedDb.called("RequestLogContent", "create").map((call) => (call.data as { request?: unknown }).request);
 }
 
 async function post(path: string, body: JsonMap): Promise<Response> {
@@ -598,9 +597,9 @@ test("the playground instructs the model in restore mode", async () => {
   const { POST } = await import("@/app/internal-api/playground/chat/route");
   resetGateway();
   setRequest({ cookies: { [SESSION_COOKIE]: await signSessionToken("c".repeat(64)) } });
-  recordedPrisma.handlers = {
-    session: {
-      findUnique: () => ({
+  recordedDb.handlers = {
+    Session: {
+      first: () => ({
         id: "s1",
         expiresAt: new Date(Date.now() + 3_600_000),
         lastActive: new Date(),
@@ -619,8 +618,8 @@ test("the playground instructs the model in restore mode", async () => {
         },
       }),
     },
-    organization: {
-      findUnique: () => ({
+    Organization: {
+      first: () => ({
         id: "o1",
         spend: 0,
         maxBudget: 0,

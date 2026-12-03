@@ -1,10 +1,11 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { digest } from "@/lib/crypto";
 import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
 import { guardedFetch } from "@/lib/mcp/transport";
 import { checkServerUrl } from "@/lib/mcp/url-guard";
+import { textList } from "@/lib/utils/lists";
 import { allowRequest } from "@/lib/rate-limit/window";
 import {
   CLIENT_METADATA_DEFAULT_CACHE_MS,
@@ -106,20 +107,24 @@ export function parseClientMetadata(raw: unknown, source: OAuthClientSource): OA
   };
 }
 
-const NEVER_USED_REGISTRATION = { source: "registered", lastUsedAt: null, grants: { none: {} } } as const;
+function neverUsedRegistrations() {
+  return db.orm.public.OAuthClient.where({ source: "registered", lastUsedAt: null }).where((client) => client.grants.none());
+}
 
 async function makeRoomForRegistration(): Promise<void> {
-  const waiting = await prisma.oAuthClient.count({ where: NEVER_USED_REGISTRATION });
+  const { waiting } = await neverUsedRegistrations().aggregate((aggregate) => ({ waiting: aggregate.count() }));
   const excess = waiting - REGISTER_LIMIT.neverUsed + 1;
   if (excess <= 0) return;
-  const oldest = await prisma.oAuthClient.findMany({
-    where: NEVER_USED_REGISTRATION,
-    orderBy: { createdAt: "asc" },
-    take: excess,
-    select: { id: true },
-  });
-  const evicted = await prisma.oAuthClient.deleteMany({ where: { ...NEVER_USED_REGISTRATION, id: { in: oldest.map((row) => row.id) } } });
-  logger.warn("oauth.registrations_evicted", { count: evicted.count });
+  const oldest = await neverUsedRegistrations()
+    .orderBy((client) => client.createdAt.asc())
+    .limit(excess)
+    .select("id")
+    .all();
+  const ids = oldest.map((row) => row.id);
+  const evicted = await neverUsedRegistrations()
+    .where((client) => client.id.in(ids))
+    .deleteAndCount();
+  logger.warn("oauth.registrations_evicted", { count: evicted });
 }
 
 export async function registerClient(raw: unknown, clientKey: string) {
@@ -128,18 +133,16 @@ export async function registerClient(raw: unknown, clientKey: string) {
   await makeRoomForRegistration();
   const id = newRegisteredClientId();
   const secret = SECRET_METHODS.has(metadata.tokenAuthMethod) ? newClientSecret() : "";
-  const row = await prisma.oAuthClient.create({
-    data: {
-      id,
-      source: "registered",
-      name: metadata.name,
-      uri: metadata.uri,
-      logoUri: metadata.logoUri,
-      redirectUris: metadata.redirectUris,
-      grantTypes: metadata.grantTypes,
-      tokenAuthMethod: metadata.tokenAuthMethod,
-      secretHash: secret ? digest(secret) : "",
-    },
+  const row = await db.orm.public.OAuthClient.select("createdAt").create({
+    id,
+    source: "registered",
+    name: metadata.name,
+    uri: metadata.uri,
+    logoUri: metadata.logoUri,
+    redirectUris: metadata.redirectUris,
+    grantTypes: metadata.grantTypes,
+    tokenAuthMethod: metadata.tokenAuthMethod,
+    secretHash: secret ? digest(secret) : "",
   });
   logger.info("oauth.client_registered", { clientId: id, redirects: metadata.redirectUris.length, authMethod: metadata.tokenAuthMethod });
   return {
@@ -227,7 +230,7 @@ async function fetchMetadataDocument(clientId: string): Promise<OAuthClientRecor
     secretHash: "",
     metadataExpiresAt: new Date(Date.now() + cacheMs(res.headers.get("cache-control"))),
   };
-  const row = await prisma.oAuthClient.upsert({ where: { id: clientId }, create: { id: clientId, ...data }, update: data });
+  const row = await db.orm.public.OAuthClient.upsert({ create: { id: clientId, ...data }, update: data });
   return recordOf(row);
 }
 
@@ -237,8 +240,8 @@ function recordOf(row: {
   name: string;
   uri: string;
   logoUri: string;
-  redirectUris: string[];
-  grantTypes: string[];
+  redirectUris: readonly (string | null)[] | null;
+  grantTypes: readonly (string | null)[] | null;
   tokenAuthMethod: string;
   secretHash: string;
 }): OAuthClientRecord {
@@ -249,8 +252,8 @@ function recordOf(row: {
     name: row.name,
     uri: row.uri,
     logoUri: row.logoUri,
-    redirectUris: row.redirectUris,
-    grantTypes: row.grantTypes,
+    redirectUris: textList(row.redirectUris),
+    grantTypes: textList(row.grantTypes),
     tokenAuthMethod: method === "client_secret_post" || method === "client_secret_basic" ? method : "none",
     secretHash: row.secretHash,
   };
@@ -258,7 +261,7 @@ function recordOf(row: {
 
 export async function findClient(clientId: string): Promise<OAuthClientRecord | null> {
   if (!clientId || clientId.length > MAX_URI_LENGTH) return null;
-  const row = await prisma.oAuthClient.findUnique({ where: { id: clientId } });
+  const row = await db.orm.public.OAuthClient.first({ id: clientId });
   return row ? recordOf(row) : null;
 }
 
@@ -286,7 +289,7 @@ async function mayFetchDocument(clientKey: string): Promise<boolean> {
 
 export async function resolveClient(clientId: string, clientKey: string): Promise<OAuthClientRecord | null> {
   if (!clientId || clientId.length > MAX_URI_LENGTH) return null;
-  const row = await prisma.oAuthClient.findUnique({ where: { id: clientId } });
+  const row = await db.orm.public.OAuthClient.first({ id: clientId });
   if (row && (row.source !== "metadata" || (row.metadataExpiresAt && row.metadataExpiresAt > new Date()))) {
     return recordOf(row);
   }
@@ -316,7 +319,7 @@ export function forgetClientMetadataFailures(): void {
 }
 
 export async function touchClient(clientId: string): Promise<void> {
-  await prisma.oAuthClient.updateMany({ where: { id: clientId }, data: { lastUsedAt: new Date() } });
+  await db.orm.public.OAuthClient.where({ id: clientId }).updateAndCount({ lastUsedAt: new Date() });
 }
 
 export async function clientLogo(client: Pick<OAuthClientRecord, "source" | "logoUri">): Promise<string> {

@@ -30,7 +30,7 @@ import type { KnowledgeConnectionList } from "@/types/knowledge-sync";
 import { createSyncSourceAction, listKnowledgeConnectionsAction, updateSyncSourceAction } from "../_action";
 import ConnectionForm from "./connection-form";
 import { ConnectionStatusChip, ConnectionSummary, PROVIDER_ICONS } from "./connection-meta";
-import { ProviderGallery, usesSignIn, useSignIn } from "./connections-dialog";
+import { ProviderGallery, ReauthNotice, usesSignIn, useSignIn } from "./connections-dialog";
 import FolderPicker from "./folder-picker";
 import SyncLocation, { locationOf, locationReady, useLocationLabel, type SyncLocationValue } from "./sync-location";
 
@@ -60,6 +60,7 @@ function ConnectionNotice({ storeId, connection }: { storeId: string; connection
           <div>
             <Alert.Title>{t("sync.needsAuthTitle")}</Alert.Title>
             <Alert.Description>{t("sync.needsAuth")}</Alert.Description>
+            {connection.grant ? <ReauthNotice connection={connection} /> : null}
           </div>
           {usesSignIn(connection) ? (
             <Button size="sm" onPress={() => signIn(connection.id)} isPending={pending}>

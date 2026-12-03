@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test, { beforeEach } from "node:test";
 import type { JsonMap } from "@/types/gateway";
 import type { ResolvedDeployment } from "@/types/routing";
+import { recordedDb } from "./support/recorded-db";
+import { matchesWhere } from "./support/db-match";
 
 const ACCOUNTS = [
   { id: "acct-a", weight: 10 },
@@ -50,14 +52,11 @@ function groupRow(alias: string, kind: string, options: { numRetries?: number; s
 
 const groups = new Map<string, ReturnType<typeof groupRow>>();
 
-(globalThis as { prisma?: unknown }).prisma = {
-  modelGroup: { findUnique: async ({ where }: { where: { alias: string } }) => groups.get(where.alias) ?? null },
-  providerConnection: { findMany: async () => [], findUnique: async () => null },
-  deployment: { findMany: async () => [] },
-  providerLogin: { findUnique: async () => null },
-  accountRouting: { findMany: async () => [{ kind: "claude", strategy: "inherit" }] },
-  setting: { findUnique: async () => null },
-  gatewayAuditLog: { create: async () => ({}) },
+recordedDb.base = {
+  ModelGroup: {
+    first: (call) => [...groups.values()].find((group) => matchesWhere(group, call.where)) ?? null,
+  },
+  AccountRouting: { all: () => [{ kind: "claude", strategy: "inherit" }] },
 };
 
 delete process.env.REDIS_URL;

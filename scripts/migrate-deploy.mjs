@@ -1,14 +1,18 @@
-import { runPrisma, validateMigrationEnv } from "./prisma-runner.mjs";
+import { runPrisma, runPrismaOrm, validateMigrationEnv } from "./prisma-runner.mjs";
 import { recoverCompatibility } from "./recover-compatibility.mjs";
 import { checkMcpAccess, McpAccessRefused, preflightBusy, preflightRetryable } from "./mcp-access-preflight.mjs";
-export { runPrisma, validateMigrationEnv } from "./prisma-runner.mjs";
+export { runPrisma, runPrismaOrm, validateMigrationEnv } from "./prisma-runner.mjs";
 import path from "node:path";
 import { clearInterval, setInterval } from "node:timers";
 import { pathToFileURL } from "node:url";
+import pg from "pg";
 
+export const LEGACY_BASELINE = "20261202T1504_baseline";
+export const BOOT_MIGRATION_LOCK = 72707370;
 const DATABASE_CONNECT_ATTEMPTS = 10;
 const DATABASE_CONNECT_DELAY_MS = 3_000;
 const RETRYABLE = /\bP(?:1001|1002|1017)\b/;
+const RETRYABLE_CONNECTION = new Set(["ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "EHOSTUNREACH", "ENOTFOUND", "EAI_AGAIN", "57P03"]);
 const CONCURRENT_SCHEMA_CREATION = [/\bP2002\b[^\n]*`nspname`/, /Schema engine error:\s*ERROR: schema "[^"\n]+" already exists/];
 
 function concurrentSchemaCreation(output) {
@@ -25,18 +29,77 @@ export function migrationFailureHelp(output) {
   return "Database migrations failed; the web server cannot start.";
 }
 
-export async function migrateDatabase({
-  env = process.env,
-  run = runPrisma,
-  wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-  write = (message) => console.log(message),
-  attempts = DATABASE_CONNECT_ATTEMPTS,
-  delayMs = DATABASE_CONNECT_DELAY_MS,
-  onStatus = (status) => { void status; },
-  recover = run === runPrisma ? recoverCompatibility : null,
-  preflight = run === runPrisma ? checkMcpAccess : null,
-} = {}) {
-  validateMigrationEnv(env);
+export function databaseSchemaProblem(url) {
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return "DATABASE_URL is not a valid PostgreSQL URL.";
+  }
+  const schema = parsed.searchParams.get("schema");
+  if (schema && schema !== "public") {
+    return `DATABASE_URL selects the PostgreSQL schema "${schema}". LLM Hub keeps its tables in the public schema; remove the schema parameter.`;
+  }
+  return null;
+}
+
+function connectionRetryable(error) {
+  return Boolean(error && typeof error === "object" && "code" in error && RETRYABLE_CONNECTION.has(String(error.code)));
+}
+
+export async function openDatabase(env) {
+  const client = new pg.Client({ connectionString: env.DATABASE_URL });
+  await client.connect();
+  return {
+    async lock() {
+      await client.query("SELECT pg_advisory_lock($1)", [BOOT_MIGRATION_LOCK]);
+    },
+    async state() {
+      const { rows } = await client.query(`SELECT
+        to_regclass('public."_prisma_migrations"') IS NOT NULL AS legacy,
+        to_regclass('prisma_contract.marker') IS NOT NULL AS signed,
+        EXISTS (
+          SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+          WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'S') AND c.relname <> '_prisma_migrations'
+        ) AS occupied`);
+      const [state] = rows;
+      const marker = state.signed
+        ? (await client.query("SELECT core_hash FROM prisma_contract.marker WHERE space = 'app'")).rows[0]?.core_hash ?? null
+        : null;
+      return { legacy: state.legacy, occupied: state.occupied, marker };
+    },
+    async close() {
+      await client.end();
+    },
+  };
+}
+
+async function connect({ env, open, wait, write, attempts, delayMs }) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await open(env);
+    } catch (error) {
+      if (!connectionRetryable(error) || attempt >= attempts) throw error;
+      write(`[migrate] database not ready, retrying (${attempt}/${attempts})`);
+      await wait(delayMs);
+    }
+  }
+}
+
+function resultEnvelope(output) {
+  const lines = output.split("\n").filter((line) => line.startsWith("{"));
+  for (const line of lines.reverse()) {
+    try {
+      const parsed = JSON.parse(line);
+      if (parsed.kind === "result") return parsed.envelope;
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
+async function deployLegacy({ env, run, wait, write, attempts, delayMs, onStatus, recover, preflight }) {
   let schemaChanged = "unknown";
   let recoveryAttempted = false;
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
@@ -98,6 +161,67 @@ export async function migrateDatabase({
     throw new Error(migrationFailureHelp(result.output));
   }
   throw new Error("Database migration attempts exhausted");
+}
+
+async function runOrmStep(runOrm, args, env, write) {
+  const result = await runOrm([...args, "--json"], env, () => {});
+  const envelope = resultEnvelope(result.output);
+  const summary = envelope?.result?.summary ?? envelope?.summary;
+  if (summary) write(`[migrate] ${summary}`);
+  if (result.code !== 0) {
+    write(result.output.trimEnd());
+    return { ok: false, envelope };
+  }
+  return { ok: true, envelope };
+}
+
+export async function migrateDatabase({
+  env = process.env,
+  run = runPrisma,
+  runOrm = runPrismaOrm,
+  open = openDatabase,
+  wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  write = (message) => console.log(message),
+  attempts = DATABASE_CONNECT_ATTEMPTS,
+  delayMs = DATABASE_CONNECT_DELAY_MS,
+  onStatus = (status) => { void status; },
+  recover = run === runPrisma ? recoverCompatibility : null,
+  preflight = run === runPrisma ? checkMcpAccess : null,
+} = {}) {
+  validateMigrationEnv(env);
+  const schemaProblem = databaseSchemaProblem(env.DATABASE_URL);
+  if (schemaProblem) throw new Error(schemaProblem);
+  const database = await connect({ env, open, wait, write, attempts, delayMs });
+  try {
+    await database.lock();
+    const state = await database.state();
+    let schemaChanged = false;
+    if (!state.marker) {
+      if (state.legacy) {
+        write("[migrate] Completing the Prisma 7 migration history before handing the database to Prisma 8.");
+        const legacy = await deployLegacy({ env, run, wait, write, attempts, delayMs, onStatus, recover, preflight });
+        schemaChanged = legacy.schemaChanged;
+        const signed = await runOrmStep(runOrm, ["db", "sign", "--contract", LEGACY_BASELINE, "--no-advance-ref"], env, write);
+        if (!signed.ok) {
+          throw new Error("The database does not match the schema of the published Prisma 7 migrations, so it was not handed to Prisma 8. Nothing was changed. Back it up and compare it with the published schema before restarting.");
+        }
+        write("[migrate] Signed the database with the Prisma 8 baseline.");
+      } else if (state.occupied) {
+        throw new Error(migrationFailureHelp("P3005"));
+      }
+    }
+    const migrated = await runOrmStep(runOrm, ["db", "migrate", "--no-advance-ref"], env, write);
+    if (!migrated.ok) {
+      throw new Error("Applying the Prisma 8 migrations failed and was rolled back; the web server cannot start. Back up the database and inspect the output above before restarting.");
+    }
+    const applied = migrated.envelope?.result?.migrationsApplied;
+    if (applied === undefined && schemaChanged !== true) schemaChanged = "unknown";
+    else if (applied > 0) schemaChanged = true;
+    onStatus({ schemaChanged });
+    return { schemaChanged };
+  } finally {
+    await database.close();
+  }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {

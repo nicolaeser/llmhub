@@ -5,6 +5,9 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
+const RAW_SQL_MODULES = new Set(["lib/db/sql.ts", "lib/db/rollups.ts"]);
+const RAW_SQL = /\.raw\s*\.\s*sql\b|\bfns\s*\.\s*raw\b|\braw\s*\([^)]*\)\s*`|relational-core\/expression|\$(?:queryRaw|executeRaw)(?:Unsafe|Typed)?\b/;
+const PRISMA_7 = /@prisma\/client|@prisma\/adapter-pg|generated\/prisma\/client|generated\/prisma\/sql|\bPrisma\.[A-Z]/;
 
 function sourceFiles(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -14,9 +17,18 @@ function sourceFiles(directory: string): string[] {
   });
 }
 
-test("application database access has no raw Prisma SQL or TypedSQL exceptions", () => {
-  const violations = sourceFiles(root).filter((file) =>
-    /\$(?:queryRaw|executeRaw)(?:Unsafe|Typed)?\b|@prisma\/client\/sql|generated\/prisma\/sql/.test(readFileSync(file, "utf8")),
-  );
-  assert.deepEqual(violations.map((file) => path.relative(root, file)), []);
+function relative(file: string): string {
+  return path.relative(root, file).split(path.sep).join("/");
+}
+
+test("raw SQL stays in the database helper modules", () => {
+  const violations = sourceFiles(root)
+    .filter((file) => !RAW_SQL_MODULES.has(relative(file)))
+    .filter((file) => RAW_SQL.test(readFileSync(file, "utf8")));
+  assert.deepEqual(violations.map(relative), []);
+});
+
+test("application code uses only the Prisma 8 client", () => {
+  const violations = sourceFiles(root).filter((file) => PRISMA_7.test(readFileSync(file, "utf8")));
+  assert.deepEqual(violations.map(relative), []);
 });

@@ -1,5 +1,6 @@
 import { API_KEY, chatReply, gateway, gatewayRequest, groupRow, MODEL, resetGateway, UPSTREAM, type UpstreamCall } from "./support/gateway-harness";
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb, type DbCall } from "./support/recorded-db";
+import { matchesWhere } from "./support/db-match";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import test from "node:test";
@@ -83,23 +84,27 @@ function setup(reply: (call: UpstreamCall) => Response) {
   for (const model of [IMAGE_MODEL, SPEECH_MODEL, VIDEO_MODEL, STT_MODEL]) gateway.groups.set(model, groupRow(model));
   gateway.reply = reply;
   const stored: StoredRow[] = [];
-  recordedPrisma.handlers = {
-    mcpServer: { findMany: () => [mediaServerRow()] },
-    storedObject: {
-      create: ({ data }: { data: JsonMap }) => {
-        const row = { id: `obj${stored.length + 1}`, createdAt: new Date(0), payload: null, ...data } as StoredRow;
+  recordedDb.handlers = {
+    McpServer: { first: () => mediaServerRow(), all: () => [mediaServerRow()] },
+    StoredObject: {
+      create: (call: DbCall) => {
+        const row = { id: `obj${stored.length + 1}`, createdAt: new Date(0), payload: null, ...(call.data as JsonMap) } as StoredRow;
         stored.push(row);
         return row;
       },
-      findUnique: ({ where }: { where: { id: string } }) => stored.find((row) => row.id === where.id) ?? null,
-      update: ({ where, data }: { where: { id: string }; data: JsonMap }) => {
-        const row = stored.find((item) => item.id === where.id);
-        if (row) Object.assign(row, data);
-        return row;
+      first: (call: DbCall) => stored.find((row) => matchesWhere(row, call.where)) ?? null,
+      update: (call: DbCall) => {
+        const row = stored.find((item) => matchesWhere(item, call.where));
+        if (row) Object.assign(row, call.data);
+        return row ?? null;
       },
     },
   };
   return stored;
+}
+
+function mediaServers(row: JsonMap) {
+  return { first: () => row, all: () => [row] };
 }
 
 async function toolNames(): Promise<Map<string, string>> {
@@ -239,7 +244,7 @@ test("the media download route refuses unsigned requests before reading data", a
   const { GET } = await import("@/app/api/media/[id]/route");
   const res = await GET(new Request("https://hub.test/api/media/obj1"), { params: Promise.resolve({ id: "obj1" }) });
   assert.equal(res.status, 403);
-  assert.equal(recordedPrisma.called("storedObject").length, 0);
+  assert.equal(recordedDb.called("StoredObject").length, 0);
 });
 
 test("text_to_speech stores the audio and uses the configured voice", async () => {
@@ -349,10 +354,10 @@ test("media tools without a configured model are refused", async () => {
 });
 
 async function bookedLogs(count: number) {
-  for (let wait = 0; wait < 400 && recordedPrisma.called("requestLog", "create").length < count; wait++) {
+  for (let wait = 0; wait < 400 && recordedDb.called("RequestLog", "create").length < count; wait++) {
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
-  return recordedPrisma.called("requestLog", "create").map((call) => (call.args as { data: JsonMap }).data);
+  return recordedDb.called("RequestLog", "create").map((call) => call.data as JsonMap);
 }
 
 test("transcribe_audio checks ownership of file_id even when a valid media link is passed too", async () => {
@@ -484,11 +489,11 @@ test("transcribe_audio logs plain-text upstream responses", async () => {
       : new Response(PIXEL, { headers: { "content-type": "audio/wav" } }),
   );
   gateway.key = { ...gateway.key, logContent: true };
-  recordedPrisma.handlers.user = {
-    findUnique: ({ where }: { where: { id: string } }) =>
-      where.id === gateway.key.userId
-        ? { id: where.id, blocked: false, orgId: null, spend: 0, maxBudget: 0, budgetDuration: "", spendResetAt: null, createdAt: new Date(0), logContent: true }
-        : null,
+  recordedDb.handlers.User = {
+    first: (call: DbCall) => {
+      const user = { id: gateway.key.userId, blocked: false, orgId: null, spend: 0, maxBudget: 0, budgetDuration: "", spendResetAt: null, createdAt: new Date(0), logContent: true };
+      return matchesWhere(user, call.where) ? user : null;
+    },
   };
   const { gateRequest } = await import("@/lib/gateway/access/gate");
   const principal = await gateRequest(gatewayRequest("/api/v1/mcp", {}));
@@ -501,8 +506,12 @@ test("transcribe_audio logs plain-text upstream responses", async () => {
   );
   assert.equal(outcome.isError, false, outcome.text);
   assert.deepEqual(JSON.parse(outcome.text), { text: "plain transcript" });
-  const [log] = await bookedLogs(1);
-  assert.equal(((log?.contents as JsonMap)?.create as JsonMap)?.response, "plain transcript");
+  await bookedLogs(1);
+  for (let wait = 0; wait < 400 && !recordedDb.called("RequestLogContent", "create").length; wait++) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  const [content] = recordedDb.called("RequestLogContent", "create");
+  assert.equal((content?.data as JsonMap | undefined)?.response, "plain transcript");
 });
 
 test("get_video stores filename extension derived from content-type", async () => {
@@ -738,12 +747,12 @@ test("access levels reach the media tools by their read and write classes", asyn
   for (const [access, tools] of levels) {
     setup(imageReply);
     const rule = { serverId: "media1", orgId: null, teamId: null, projectId: null, memberId: null, keyId: gateway.key.id, access, extraTools: [], blockedTools: [] };
-    recordedPrisma.handlers.mcpServer = { findMany: () => [{ ...mediaServerRow(), global: false, globalAccess: "all", assignments: [rule] }] };
+    recordedDb.handlers.McpServer = mediaServers({ ...mediaServerRow(), global: false, globalAccess: "all", assignments: [rule] });
     assert.deepEqual([...(await toolNames()).keys()], tools, access);
   }
   setup(imageReply);
   const rule = { serverId: "media1", orgId: null, teamId: null, projectId: null, memberId: null, keyId: gateway.key.id, access: "read", extraTools: [GENERATE_IMAGE_TOOL], blockedTools: [TRANSCRIBE_AUDIO_TOOL] };
-  recordedPrisma.handlers.mcpServer = { findMany: () => [{ ...mediaServerRow(), global: false, globalAccess: "all", assignments: [rule] }] };
+  recordedDb.handlers.McpServer = mediaServers({ ...mediaServerRow(), global: false, globalAccess: "all", assignments: [rule] });
   assert.deepEqual([...(await toolNames()).keys()], [GENERATE_IMAGE_TOOL, GET_VIDEO_TOOL]);
   const blocked = await hub({ method: "tools/call", params: { name: TRANSCRIBE_AUDIO_TOOL, arguments: { url: "https://cdn.example.com/a.wav" } } });
   assert.match(String((blocked.error as JsonMap).message), /Unknown tool/);

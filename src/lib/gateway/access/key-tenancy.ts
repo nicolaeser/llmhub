@@ -1,12 +1,11 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { longestPause, rowPause } from "@/lib/keys/pause";
 import type { KeyBindingRow, KeyTenancy } from "@/types/keys";
 import type { HeldPause } from "@/types/structure";
 
 const EMPTY: KeyTenancy = { userId: "", memberId: "", projectId: "", teamId: "", orgId: "" };
 
-const PAUSE_SELECT = { paused: true, pausedUntil: true } as const;
 
 export function isInternalKey(row: Pick<KeyBindingRow, "memberId" | "projectId">): boolean {
   return !row.memberId && !row.projectId;
@@ -17,10 +16,9 @@ export async function resolveKeyTenancy(
   now = new Date(),
 ): Promise<{ tenancy: KeyTenancy; active: boolean; pause: HeldPause | null }> {
   if (row.memberId) {
-    const member = await prisma.member.findUnique({
-      where: { id: row.memberId },
-      select: { orgId: true, teamId: true, blocked: true, ...PAUSE_SELECT },
-    });
+    const member = await db.orm.public.Member.select("orgId", "teamId", "blocked", "paused", "pausedUntil")
+      .where({ id: row.memberId })
+      .first();
     return {
       tenancy: { ...EMPTY, memberId: row.memberId, teamId: member?.teamId ?? "", orgId: member?.orgId ?? "" },
       active: Boolean(member && !member.blocked),
@@ -28,10 +26,9 @@ export async function resolveKeyTenancy(
     };
   }
   if (row.projectId) {
-    const project = await prisma.project.findUnique({
-      where: { id: row.projectId },
-      select: { orgId: true, teamId: true, ...PAUSE_SELECT },
-    });
+    const project = await db.orm.public.Project.select("orgId", "teamId", "paused", "pausedUntil")
+      .where({ id: row.projectId })
+      .first();
     return {
       tenancy: { ...EMPTY, projectId: row.projectId, teamId: project?.teamId ?? "", orgId: project?.orgId ?? "" },
       active: Boolean(project),
@@ -39,10 +36,7 @@ export async function resolveKeyTenancy(
     };
   }
   const owner = row.userId
-    ? await prisma.user.findUnique({
-        where: { id: row.userId },
-        select: { id: true, blocked: true, credentialsSuspendedAt: true, orgId: true },
-      })
+    ? await db.orm.public.User.select("id", "blocked", "credentialsSuspendedAt", "orgId").where({ id: row.userId }).first()
     : null;
   return {
     tenancy: { ...EMPTY, userId: owner?.id ?? "", orgId: owner?.orgId ?? "" },
@@ -56,8 +50,8 @@ export async function placePause(
   now = new Date(),
 ): Promise<HeldPause | null> {
   const [team, org] = await Promise.all([
-    tenancy.teamId ? prisma.team.findUnique({ where: { id: tenancy.teamId }, select: PAUSE_SELECT }) : null,
-    tenancy.orgId ? prisma.organization.findUnique({ where: { id: tenancy.orgId }, select: PAUSE_SELECT }) : null,
+    tenancy.teamId ? db.orm.public.Team.select("paused", "pausedUntil").where({ id: tenancy.teamId }).first() : null,
+    tenancy.orgId ? db.orm.public.Organization.select("paused", "pausedUntil").where({ id: tenancy.orgId }).first() : null,
   ]);
   return longestPause([rowPause("team", team, now), rowPause("org", org, now)]);
 }

@@ -1,5 +1,5 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { digest } from "@/lib/crypto";
 import { isConnectToken } from "@/lib/connect/protocol";
 import { oauthBearerKey } from "@/lib/oauth/bearer";
@@ -7,7 +7,7 @@ import { isOAuthToken } from "@/lib/oauth/tokens";
 import { toKeyView } from "@/lib/keys/view";
 import { effectivePermissions, hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
 import { isTryBearer, verifyTryBearer } from "@/lib/gateway/access/try-bearer";
-import { modelAccess, templateRuleSelect } from "@/lib/gateway/access/model-access";
+import { modelAccess, TEMPLATE_RULE_FIELDS } from "@/lib/gateway/access/model-access";
 import { dataRuleOf, templateRulesOf } from "@/lib/gateway/access/model-policy";
 import { GateError } from "@/lib/gateway/errors";
 import { isManagementKey } from "@/lib/management/scope";
@@ -29,20 +29,22 @@ export function sessionPrincipal(user: { id: string; orgId: string | null }): Pr
   };
 }
 
-const keyInclude = {
-  templates: { select: { templateId: true, template: { select: templateRuleSelect } } },
-} as const;
-
 type KeyRow = Omit<Parameters<typeof toKeyView>[0], "templates"> & {
-  templates: { templateId: string; template: Parameters<typeof templateRulesOf>[0] }[];
+  templates: { templateId: string; template: Parameters<typeof templateRulesOf>[0] | null }[];
 };
+
+function keysWithTemplates() {
+  return db.orm.public.VirtualKey.include("templates", (templates) =>
+    templates.select("templateId").include("template", (template) => template.select(...TEMPLATE_RULE_FIELDS)),
+  );
+}
 
 async function principalFromKey(row: KeyRow): Promise<Principal | null> {
   const now = new Date();
   const { tenancy, active, pause } = await resolveKeyTenancy(row, now);
   if (!active) return null;
   const key: VirtualKeyView = toKeyView(row);
-  const templates = row.templates.map((link) => templateRulesOf(link.template));
+  const templates = row.templates.flatMap((link) => (link.template ? [templateRulesOf(link.template)] : []));
   const [access, place] = await Promise.all([modelAccess(key.models, templates), placePause(tenancy, now)]);
   const scopePause = longestPause([pause, place]);
   return {
@@ -60,11 +62,11 @@ async function principalFromKey(row: KeyRow): Promise<Principal | null> {
 }
 
 export async function shareKeyPrincipal(keyId: string): Promise<Principal | null> {
-  const row: KeyRow | null = await prisma.virtualKey.findUnique({ where: { id: keyId }, include: keyInclude });
+  const row: KeyRow | null = await keysWithTemplates().where({ id: keyId }).first();
   if (!row || row.blocked || (row.expiresAt && row.expiresAt < new Date())) return null;
   if (row.userId || row.projectId || row.memberId) return null;
   const key: VirtualKeyView = toKeyView(row);
-  const templates = row.templates.map((link) => templateRulesOf(link.template));
+  const templates = row.templates.flatMap((link) => (link.template ? [templateRulesOf(link.template)] : []));
   const access = await modelAccess(key.models, templates);
   return {
     actor: row.prefix,
@@ -80,10 +82,7 @@ export async function shareKeyPrincipal(keyId: string): Promise<Principal | null
 }
 
 export async function keyPrincipal(keyId: string): Promise<Principal | null> {
-  const row = await prisma.virtualKey.findUnique({
-    where: { id: keyId },
-    include: keyInclude,
-  });
+  const row = await keysWithTemplates().where({ id: keyId }).first();
   if (!row || row.blocked || (row.expiresAt && row.expiresAt < new Date())) return null;
   return principalFromKey(row);
 }
@@ -107,10 +106,9 @@ export async function authenticateBearer(token: string, pool: PublicPool = "api"
   if (isTryBearer(token)) {
     const parsed = verifyTryBearer(token);
     if (!parsed) throw new GateError(401, "invalid_api_key", "invalid api key");
-    const user = await prisma.user.findUnique({
-      where: { id: parsed.userId },
-      include: { role: { select: { permissions: true } } },
-    });
+    const user = await db.orm.public.User.include("role", (role) => role.select("permissions"))
+      .where({ id: parsed.userId })
+      .first();
     if (!user || user.blocked || user.credentialsSuspendedAt) {
       throw new GateError(401, "invalid_api_key", "invalid api key");
     }
@@ -129,15 +127,10 @@ export async function authenticateBearer(token: string, pool: PublicPool = "api"
   }
 
   const hash = digest(token);
-  const row = await prisma.virtualKey.findFirst({
-    where: {
-      OR: [
-        { hash },
-        { prevHash: hash, prevHashUntil: { gt: new Date() } },
-      ],
-    },
-    include: keyInclude,
-  });
+  const now = new Date();
+  const row = await keysWithTemplates()
+    .where((key, { fns }) => fns.or(key.hash.eq(hash), fns.and(key.prevHash.eq(hash), key.prevHashUntil.gt(now))))
+    .first();
   if (row && !row.blocked && (!row.expiresAt || row.expiresAt >= new Date())) {
     const principal = await principalFromKey(row);
     if (principal) return principal;

@@ -1,5 +1,5 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { logger } from "@/lib/logging/logger";
 import { allowRequest } from "@/lib/rate-limit/window";
 import { resolveClient, touchClient } from "@/lib/oauth/clients";
@@ -88,17 +88,15 @@ export async function startAuthorization(query: URLSearchParams, clientKey: stri
   if (!parsed) return fail("invalid_target", "resource must be an MCP endpoint of this hub");
 
   const id = newRequestId();
-  await prisma.oAuthAuthorization.create({
-    data: {
-      id,
-      clientId: client.id,
-      redirectUri: requestedRedirect,
-      codeChallenge,
-      resource: parsed.resource,
-      scope: (query.get("scope") ?? "").slice(0, 512),
-      state,
-      expiresAt: new Date(Date.now() + AUTHORIZATION_REQUEST_TTL_MS),
-    },
+  await db.orm.public.OAuthAuthorization.select("id").create({
+    id,
+    clientId: client.id,
+    redirectUri: requestedRedirect,
+    codeChallenge,
+    resource: parsed.resource,
+    scope: (query.get("scope") ?? "").slice(0, 512),
+    state,
+    expiresAt: new Date(Date.now() + AUTHORIZATION_REQUEST_TTL_MS),
   });
   await touchClient(client.id);
   logger.info("oauth.authorize_started", { clientId: client.id, source: client.source });

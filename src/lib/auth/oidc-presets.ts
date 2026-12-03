@@ -120,3 +120,17 @@ export function suggestedIssuer(discovered: string): string | null {
   if (!discovered.trim() || issuerHasPlaceholder(discovered)) return null;
   return entraV2Issuer(discovered) ?? trimIssuer(discovered);
 }
+
+export function providerSlug(name: string): string {
+  return name
+    .normalize("NFKD")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40)
+    .replace(/-+$/g, "");
+}
+
+export function emailDomains(raw: string): string[] {
+  return [...new Set(raw.split(/[\s,;]+/).map((domain) => domain.trim().toLowerCase()).filter(Boolean))];
+}

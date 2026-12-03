@@ -1,6 +1,6 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
-import { storedSelect, type StoredRow } from "@/lib/gateway/catalog/catalog-entries";
+import db from "@/lib/db/prisma";
+import { STORED_FIELDS, type StoredRow } from "@/lib/gateway/catalog/catalog-entries";
 import { CATALOG_REFRESH_MS, getCatalogState, jevErrorOutdated } from "@/lib/gateway/catalog/catalog-state";
 import { jevRoute } from "@/lib/gateway/catalog/jev";
 import { catalogStatus, splitTag, trustedKind } from "@/lib/gateway/catalog/model-catalog";
@@ -70,12 +70,11 @@ async function withCurrentJev(state: CatalogState | null, settings: JevSettings 
 
 export async function loadCatalogView(): Promise<Omit<CatalogView, "canManage" | "canConfigure">> {
   const [rows, providers, groups, state, enterprise] = await Promise.all([
-    prisma.catalogEntry.findMany({ select: storedSelect }),
-    prisma.providerConnection.findMany({ select: { id: true, name: true, kind: true } }),
-    prisma.modelGroup.findMany({
-      orderBy: { alias: "asc" },
-      select: { alias: true, enabled: true, vendor: true, displayName: true, autoRoutes: true },
-    }),
+    db.orm.public.CatalogEntry.select(...STORED_FIELDS).all(),
+    db.orm.public.ProviderConnection.select("id", "name", "kind").all(),
+    db.orm.public.ModelGroup.select("alias", "enabled", "vendor", "displayName", "autoRoutes")
+      .orderBy((group) => group.alias.asc())
+      .all(),
     getCatalogState(),
     getEnterprise(),
   ]);

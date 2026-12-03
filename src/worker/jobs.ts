@@ -3,7 +3,7 @@ import "server-only";
 import { maintainContentStorage } from "@/lib/gateway/request-logs/content-storage";
 import { purgeAuthRecords } from "@/lib/auth/cleanup";
 import { ATTEMPT_RETENTION_MS } from "@/lib/auth/throttle";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { sweepExpiredHolds } from "@/lib/gateway/billing/budget-hold";
 import { fireAlert } from "@/lib/alerts/notify";
 import { runPendingBatches } from "@/lib/gateway/endpoints/batches";
@@ -84,31 +84,27 @@ export async function runMaintenanceSweep(
   const attemptCutoff = new Date(now.getTime() - ATTEMPT_RETENTION_MS);
   const [sessions, resetTokens, loginAttempts, tempBudgets, budgetHolds, rotatedKeys] =
     await Promise.all([
-      prisma.session.deleteMany({ where: { expiresAt: { lt: now } } }),
-      prisma.passwordResetToken.deleteMany({
-        where: {
-          OR: [{ expiresAt: { lt: now } }, { usedAt: { not: null } }],
-        },
-      }),
-      prisma.loginAttempt.deleteMany({
-        where: { createdAt: { lt: attemptCutoff } },
-      }),
-      prisma.tempBudget.deleteMany({ where: { until: { lt: now } } }),
+      db.orm.public.Session.where((session) => session.expiresAt.lt(now)).deleteAndCount(),
+      db.orm.public.PasswordResetToken.where((token, { fns }) =>
+        fns.or(token.expiresAt.lt(now), token.usedAt.isNotNull()),
+      ).deleteAndCount(),
+      db.orm.public.LoginAttempt.where((attempt) => attempt.createdAt.lt(attemptCutoff)).deleteAndCount(),
+      db.orm.public.TempBudget.where((boost) => boost.until.lt(now)).deleteAndCount(),
       sweepExpiredHolds(now),
-      prisma.virtualKey.updateMany({
-        where: { prevHashUntil: { not: null, lt: now } },
-        data: { prevHash: "", prevHashUntil: null },
+      db.orm.public.VirtualKey.where((key, { fns }) => fns.and(key.prevHashUntil.isNotNull(), key.prevHashUntil.lt(now))).updateAndCount({
+        prevHash: "",
+        prevHashUntil: null,
       }),
     ]);
   const auth = await purgeAuthRecords(now);
 
   const result: MaintenanceSweepResult = {
-    sessions: sessions.count + auth.sessions,
-    resetTokens: resetTokens.count,
-    loginAttempts: loginAttempts.count,
-    tempBudgets: tempBudgets.count,
+    sessions: sessions + auth.sessions,
+    resetTokens,
+    loginAttempts,
+    tempBudgets,
     budgetHolds,
-    rotatedKeys: rotatedKeys.count,
+    rotatedKeys,
     requestLogs: 0,
     requestContents: 0,
     contentRows: 0,
@@ -186,42 +182,42 @@ export async function runMaintenanceSweep(
   return result;
 }
 
-const RESET_SELECT = { id: true, budgetDuration: true, spendResetAt: true, createdAt: true } as const;
+const RESET_FIELDS = ["id", "budgetDuration", "spendResetAt", "createdAt"] as const;
 
 async function resetElapsedPeriods(
   rows: SpendResetRow[],
   now: Date,
-  reset: (where: { id: string; spendResetAt: Date | null }) => Promise<{ count: number }>,
+  reset: (where: { id: string; spendResetAt: Date | null }) => Promise<number>,
 ): Promise<number> {
   const { periodElapsed } = await import("@/lib/gateway/billing/period");
   let n = 0;
   for (const row of rows) {
     if (!periodElapsed(row.budgetDuration, row.spendResetAt, now, row.createdAt)) continue;
-    n += (await reset({ id: row.id, spendResetAt: row.spendResetAt })).count;
+    n += await reset({ id: row.id, spendResetAt: row.spendResetAt });
   }
   return n;
 }
 
 export async function runSpendResets(now = new Date()): Promise<number> {
-  const data = { spend: 0, spendResetAt: now };
+  const data = { spend: "0", spendResetAt: now };
   let n = 0;
-  n += await resetElapsedPeriods(await prisma.virtualKey.findMany({ select: RESET_SELECT }), now, (where) =>
-    prisma.virtualKey.updateMany({ where, data }),
+  n += await resetElapsedPeriods(await db.orm.public.VirtualKey.select(...RESET_FIELDS).all(), now, (where) =>
+    db.orm.public.VirtualKey.where(where).updateAndCount(data),
   );
-  n += await resetElapsedPeriods(await prisma.user.findMany({ select: RESET_SELECT }), now, (where) =>
-    prisma.user.updateMany({ where, data }),
+  n += await resetElapsedPeriods(await db.orm.public.User.select(...RESET_FIELDS).all(), now, (where) =>
+    db.orm.public.User.where(where).updateAndCount(data),
   );
-  n += await resetElapsedPeriods(await prisma.member.findMany({ select: RESET_SELECT }), now, (where) =>
-    prisma.member.updateMany({ where, data }),
+  n += await resetElapsedPeriods(await db.orm.public.Member.select(...RESET_FIELDS).all(), now, (where) =>
+    db.orm.public.Member.where(where).updateAndCount(data),
   );
-  n += await resetElapsedPeriods(await prisma.team.findMany({ select: RESET_SELECT }), now, (where) =>
-    prisma.team.updateMany({ where, data }),
+  n += await resetElapsedPeriods(await db.orm.public.Team.select(...RESET_FIELDS).all(), now, (where) =>
+    db.orm.public.Team.where(where).updateAndCount(data),
   );
-  n += await resetElapsedPeriods(await prisma.organization.findMany({ select: RESET_SELECT }), now, (where) =>
-    prisma.organization.updateMany({ where, data }),
+  n += await resetElapsedPeriods(await db.orm.public.Organization.select(...RESET_FIELDS).all(), now, (where) =>
+    db.orm.public.Organization.where(where).updateAndCount(data),
   );
-  n += await resetElapsedPeriods(await prisma.project.findMany({ select: RESET_SELECT }), now, (where) =>
-    prisma.project.updateMany({ where, data }),
+  n += await resetElapsedPeriods(await db.orm.public.Project.select(...RESET_FIELDS).all(), now, (where) =>
+    db.orm.public.Project.where(where).updateAndCount(data),
   );
   return n;
 }
@@ -233,32 +229,16 @@ export async function runBudgetAlerts(): Promise<number> {
     : [50, 80, 100];
   const state = await getAlertState("budget");
   const [keys, users, members, teams, orgs, projects] = await Promise.all([
-    prisma.virtualKey.findMany({
-      select: {
-        id: true,
-        keyAlias: true,
-        prefix: true,
-        spend: true,
-        maxBudget: true,
-      },
-    }),
-    prisma.user.findMany({
-      where: { maxBudget: { gt: 0 } },
-      select: { id: true, username: true, spend: true, maxBudget: true },
-    }),
-    prisma.member.findMany({
-      where: { maxBudget: { gt: 0 } },
-      select: { id: true, name: true, spend: true, maxBudget: true },
-    }),
-    prisma.team.findMany({
-      select: { id: true, alias: true, spend: true, maxBudget: true },
-    }),
-    prisma.organization.findMany({
-      select: { id: true, alias: true, spend: true, maxBudget: true },
-    }),
-    prisma.project.findMany({
-      select: { id: true, alias: true, spend: true, maxBudget: true },
-    }),
+    db.orm.public.VirtualKey.select("id", "keyAlias", "prefix", "spend", "maxBudget").all(),
+    db.orm.public.User.select("id", "username", "spend", "maxBudget")
+      .where((user) => user.maxBudget.gt("0"))
+      .all(),
+    db.orm.public.Member.select("id", "name", "spend", "maxBudget")
+      .where((member) => member.maxBudget.gt("0"))
+      .all(),
+    db.orm.public.Team.select("id", "alias", "spend", "maxBudget").all(),
+    db.orm.public.Organization.select("id", "alias", "spend", "maxBudget").all(),
+    db.orm.public.Project.select("id", "alias", "spend", "maxBudget").all(),
   ]);
   const entities = [
     ...keys.map((k) => ({
@@ -320,18 +300,16 @@ export async function runBudgetAlerts(): Promise<number> {
       "budget_threshold",
       `${entity.kind} ${entity.alias} crossed ${highest}% (${entity.spend}/${entity.cap})`,
     );
-    await prisma.gatewayAuditLog.create({
-      data: {
-        actor: "worker",
-        action: "budget_alert",
-        objectType: entity.kind,
-        objectId: entity.id,
-        afterJson: JSON.stringify({
-          threshold: highest,
-          spend: money(entity.spend),
-          cap: entity.cap,
-        }),
-      },
+    await db.orm.public.GatewayAuditLog.create({
+      actor: "worker",
+      action: "budget_alert",
+      objectType: entity.kind,
+      objectId: entity.id,
+      afterJson: JSON.stringify({
+        threshold: highest,
+        spend: money(entity.spend),
+        cap: entity.cap,
+      }),
     });
     state[key] = stamp;
     fired += 1;

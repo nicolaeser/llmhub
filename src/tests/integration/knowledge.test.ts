@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, afterEach, before, test } from "node:test";
 import { cookies } from "next/headers";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { env } from "@/lib/env";
 import { SESSION_COOKIE } from "@/lib/auth/cookie";
 import { runAsPrincipal } from "@/lib/auth/delegation";
@@ -112,17 +112,15 @@ async function embeddingModel(owner: AuthenticatedSession): Promise<{ alias: str
     createProvider({ name: uniqueName("upstream"), kind: "openai_compat", baseUrl: UPSTREAM, apiKey: "sk-upstream" }),
   );
   stopLocalCatalogTasks();
-  await prisma.modelGroup.create({
-    data: {
-      alias,
-      deployments: { create: [{ kind: "openai_compat", providerId: created.provider.id, model: "text-embedding-3-small" }] },
-    },
+  await db.orm.public.ModelGroup.create({
+    alias,
+    deployments: (relation) => relation.create([{ kind: "openai_compat", providerId: created.provider.id, model: "text-embedding-3-small" }]),
   });
   return {
     alias,
     cleanup: async () => {
-      await prisma.modelGroup.deleteMany({ where: { alias } });
-      await prisma.providerConnection.deleteMany({ where: { id: created.provider.id } });
+      await db.orm.public.ModelGroup.where({ alias }).deleteAndCount();
+      await db.orm.public.ProviderConnection.where({ id: created.provider.id }).deleteAndCount();
     },
   };
 }
@@ -151,8 +149,8 @@ function storeInput(orgId: string, model: string, extra: Record<string, unknown>
 
 async function purgeStores(ids: string[]) {
   for (const id of ids) {
-    await prisma.storedObject.deleteMany({ where: { owner: consoleFileOwner(id) } });
-    await prisma.vectorStore.deleteMany({ where: { id } });
+    await db.orm.public.StoredObject.where({ owner: consoleFileOwner(id) }).deleteAndCount();
+    await db.orm.public.VectorStore.where({ id }).deleteAndCount();
   }
 }
 
@@ -181,26 +179,26 @@ function bearer(secret: string, path: string, method: "GET" | "POST", body?: Jso
 test("roles that could manage companies gain knowledge permissions exactly once", async () => {
   const restoreMarker = await preserveSetting(KNOWLEDGE_PERMISSIONS_ADOPTED);
   const roles = await Promise.all([
-    prisma.role.create({ data: { name: uniqueName("role"), permissions: ["tenancy:read", "tenancy:manage"] } }),
-    prisma.role.create({ data: { name: uniqueName("role"), permissions: ["tenancy:read", "keys:read"] } }),
-    prisma.role.create({ data: { name: uniqueName("role"), permissions: ["keys:read"] } }),
+    db.orm.public.Role.create({ name: uniqueName("role"), permissions: ["tenancy:read", "tenancy:manage"] }),
+    db.orm.public.Role.create({ name: uniqueName("role"), permissions: ["tenancy:read", "keys:read"] }),
+    db.orm.public.Role.create({ name: uniqueName("role"), permissions: ["keys:read"] }),
   ]);
   try {
-    await prisma.setting.deleteMany({ where: { key: KNOWLEDGE_PERMISSIONS_ADOPTED } });
+    await db.orm.public.Setting.where({ key: KNOWLEDGE_PERMISSIONS_ADOPTED }).deleteAndCount();
     assert.ok((await adoptKnowledgePermissions()) >= 2);
-    const after = await prisma.role.findMany({ where: { id: { in: roles.map((role) => role.id) } } });
+    const after = await db.orm.public.Role.where((role) => role.id.in(roles.map((row) => row.id))).all();
     const byId = new Map(after.map((role) => [role.id, role]));
     assert.deepEqual(byId.get(roles[0]!.id)?.permissions, ["tenancy:read", "tenancy:manage", "knowledge:read", "knowledge:manage"]);
     assert.deepEqual(byId.get(roles[1]!.id)?.permissions, ["keys:read", "tenancy:read", "knowledge:read"]);
     assert.deepEqual(byId.get(roles[2]!.id)?.permissions, ["keys:read"]);
     assert.equal(byId.get(roles[0]!.id)?.revision, roles[0]!.revision + 1);
 
-    await prisma.role.update({ where: { id: roles[1]!.id }, data: { permissions: ["keys:read", "tenancy:read"] } });
+    await db.orm.public.Role.where({ id: roles[1]!.id }).update({ permissions: ["keys:read", "tenancy:read"] });
     assert.equal(await adoptKnowledgePermissions(), 0);
-    const kept = await prisma.role.findUniqueOrThrow({ where: { id: roles[1]!.id } });
+    const kept = await db.orm.public.Role.where({ id: roles[1]!.id }).firstOrThrow();
     assert.deepEqual(kept.permissions, ["keys:read", "tenancy:read"]);
   } finally {
-    await prisma.role.deleteMany({ where: { id: { in: roles.map((role) => role.id) } } });
+    await db.orm.public.Role.where((role) => role.id.in(roles.map((row) => row.id))).deleteAndCount();
     await restoreMarker();
   }
 });
@@ -304,10 +302,8 @@ test("console stores, folders, text documents, storage limits, and expiry behave
       }),
     );
     assert.equal(edited.replaced, created.document.fileId);
-    assert.equal(await prisma.storedObject.count({ where: { id: created.document.fileId } }), 0);
-    const ingestBy = (await prisma.vectorStoreFile.findUniqueOrThrow({
-      where: { storeId_fileId: { storeId: store.id, fileId: edited.document.fileId } },
-    })).ingestBy as JsonMap;
+    assert.equal((await db.orm.public.StoredObject.where({ id: created.document.fileId }).aggregate((aggregate) => ({ rows: aggregate.count() }))).rows, 0);
+    const ingestBy = (await db.orm.public.VectorStoreFile.where({ storeId: store.id, fileId: edited.document.fileId }).firstOrThrow()).ingestBy as JsonMap;
     assert.deepEqual([ingestBy.kind, ingestBy.storeId], ["store", store.id]);
 
     const moved = await runAsPrincipal(owner, () =>
@@ -350,7 +346,7 @@ test("console stores, folders, text documents, storage limits, and expiry behave
     );
 
     const longAgo = new Date(Date.now() - 100 * 86_400_000);
-    await prisma.vectorStore.update({ where: { id: store.id }, data: { lastActiveAt: longAgo, expiresAt: new Date(Date.now() + 86_400_000) } });
+    await db.orm.public.VectorStore.where({ id: store.id }).update({ lastActiveAt: longAgo, expiresAt: new Date(Date.now() + 86_400_000) });
     const unchanged = await runAsPrincipal(owner, () => updateKnowledge({
       id: store.id,
       name: store.name,
@@ -377,15 +373,22 @@ test("console stores, folders, text documents, storage limits, and expiry behave
     const removed = await runAsPrincipal(owner, () => deleteKnowledgeFolder({ storeId: store.id, id: guides.id }));
     assert.deepEqual(new Set(removed.folderIds), new Set([guides.id, deep.id]));
     assert.equal(removed.removed, 2);
-    assert.equal(await prisma.storedObject.count({ where: { id: { in: [inDeep.document.fileId, edited.document.fileId] } } }), 0);
-    assert.equal(await prisma.knowledgeFolder.count({ where: { storeId: store.id } }), 0);
+    assert.equal(
+      (
+        await db.orm.public.StoredObject.where((object) => object.id.in([inDeep.document.fileId, edited.document.fileId])).aggregate(
+          (aggregate) => ({ rows: aggregate.count() }),
+        )
+      ).rows,
+      0,
+    );
+    assert.equal((await db.orm.public.KnowledgeFolder.where({ storeId: store.id }).aggregate((aggregate) => ({ rows: aggregate.count() }))).rows, 0);
 
     const last = await runAsPrincipal(owner, () => saveKnowledgeText({ storeId: store.id, folderId: null, title: "Last", content: "Bye" }));
     const bulk = await runAsPrincipal(owner, () => removeKnowledgeDocuments({ storeId: store.id, fileIds: [last.document.fileId] }));
     assert.equal(bulk.removed, 1);
     await runAsPrincipal(owner, () => saveKnowledgeText({ storeId: store.id, folderId: null, title: "Kept", content: "Stay" }));
     await runAsPrincipal(owner, () => deleteKnowledge(store.id));
-    assert.equal(await prisma.storedObject.count({ where: { owner: consoleFileOwner(store.id) } }), 0);
+    assert.equal((await db.orm.public.StoredObject.where({ owner: consoleFileOwner(store.id) }).aggregate((aggregate) => ({ rows: aggregate.count() }))).rows, 0);
   } finally {
     await purgeStores(storeIds);
     await model.cleanup();
@@ -409,7 +412,7 @@ test("a company session cannot read or change another company's stores, folders,
     await rejectsWith(runAsPrincipal(session, () => createKnowledge(storeInput(orgB.id, model.alias))), "FORBIDDEN");
     const folder = (await runAsPrincipal(owner, () => createKnowledgeFolder({ storeId: foreign.id, parentId: null, name: "B" }))).folder;
     const text = await runAsPrincipal(owner, () => saveKnowledgeText({ storeId: foreign.id, folderId: null, title: "B", content: "secret" }));
-    const source = await prisma.knowledgeSource.create({ data: { storeId: foreign.id, kind: "crawl", name: "B site" } });
+    const source = await db.orm.public.KnowledgeSource.create({ storeId: foreign.id, kind: "crawl", name: "B site" });
 
     await rejectsWith(runAsPrincipal(session, () => loadKnowledgeStore(foreign.id)), "NOT_FOUND");
     await rejectsWith(runAsPrincipal(session, () => deleteKnowledge(foreign.id)), "NOT_FOUND");
@@ -425,7 +428,7 @@ test("a company session cannot read or change another company's stores, folders,
     );
     const removed = await runAsPrincipal(session, () => removeKnowledgeDocuments({ storeId: own.id, fileIds: [text.document.fileId] }));
     assert.equal(removed.removed, 0);
-    assert.equal(await prisma.storedObject.count({ where: { id: text.document.fileId } }), 1);
+    assert.equal((await db.orm.public.StoredObject.where({ id: text.document.fileId }).aggregate((aggregate) => ({ rows: aggregate.count() }))).rows, 1);
     const visible = await runAsPrincipal(session, () => loadKnowledge());
     assert.deepEqual(visible.stores.map((store) => store.id), [own.id]);
   } finally {
@@ -450,10 +453,10 @@ test("the upload route files a document, ingest indexes it for a blocked uploade
     storeIds.push(store.id);
     const folder = (await runAsPrincipal(owner, () => createKnowledgeFolder({ storeId: store.id, parentId: null, name: "Docs" }))).folder;
 
-    const role = await prisma.role.create({ data: { name: uniqueName("role"), permissions: MANAGE } });
+    const role = await db.orm.public.Role.create({ name: uniqueName("role"), permissions: MANAGE });
     roleIds.push(role.id);
     const uploader = await data.user({ orgId: org.id });
-    await prisma.user.update({ where: { id: uploader.id }, data: { roleId: role.id } });
+    await db.orm.public.User.where({ id: uploader.id }).update({ roleId: role.id });
     const { cookie } = await createSession(uploader.id, "TOTP", { ipAddress: null, userAgent: null });
     setRequestHeaders({});
     (await cookies()).set(SESSION_COOKIE, cookie);
@@ -469,19 +472,19 @@ test("the upload route files a document, ingest indexes it for a blocked uploade
     const uploaded = (await res.json()) as { store: VectorStoreView; document: { fileId: string; folderId: string; createdBy: string } };
     assert.deepEqual([uploaded.document.folderId, uploaded.document.createdBy], [folder.id, uploader.id]);
 
-    await prisma.user.update({ where: { id: uploader.id }, data: { blocked: true } });
+    await db.orm.public.User.where({ id: uploader.id }).update({ blocked: true });
     kickIngest();
     const row = await waitFor(
-      () => prisma.vectorStoreFile.findUniqueOrThrow({ where: { storeId_fileId: { storeId: store.id, fileId: uploaded.document.fileId } } }),
+      () => db.orm.public.VectorStoreFile.where({ storeId: store.id, fileId: uploaded.document.fileId }).firstOrThrow(),
       (value) => value.status !== "in_progress",
     );
     assert.equal(row.status, "completed", JSON.stringify(row.lastError));
     assert.ok(row.chunkCount > 0 && row.bytes > 0);
-    const usage = await prisma.usageDaily.findFirst({ where: { projectId: project.id, model: model.alias } });
+    const usage = await db.orm.public.UsageDaily.where({ projectId: project.id, model: model.alias }).first();
     assert.ok(usage, "embedding usage is booked to the store's project");
 
-    await prisma.vectorStore.update({ where: { id: store.id }, data: { storageLimitMb: 1 } });
-    await prisma.user.update({ where: { id: uploader.id }, data: { blocked: false } });
+    await db.orm.public.VectorStore.where({ id: store.id }).update({ storageLimitMb: 1 });
+    await db.orm.public.User.where({ id: uploader.id }).update({ blocked: false });
     const tooBig = new FormData();
     tooBig.append("file", new File(["y".repeat(1_200_000)], "big.txt", { type: "text/plain" }));
     const limited = await uploadRoute(
@@ -500,11 +503,11 @@ test("the upload route files a document, ingest indexes it for a blocked uploade
     assert.equal(hits[0]?.file_id, uploaded.document.fileId);
   } finally {
     await purgeStores(storeIds);
-    await prisma.usageDaily.deleteMany({ where: { model: model.alias } });
-    await prisma.requestLog.deleteMany({ where: { model: model.alias } });
+    await db.orm.public.UsageDaily.where({ model: model.alias }).deleteAndCount();
+    await db.orm.public.RequestLog.where({ model: model.alias }).deleteAndCount();
     await model.cleanup();
     await data.cleanup();
-    await prisma.role.deleteMany({ where: { id: { in: roleIds } } });
+    await db.orm.public.Role.where((role) => role.id.in(roleIds)).deleteAndCount();
   }
 });
 
@@ -519,7 +522,7 @@ test("re-attaching a file while it ingests lets only the newest generation write
       createKnowledge(storeInput(org.id, model.alias, { chunkMaxTokens: 4000, chunkOverlapTokens: 0 })),
     );
     storeIds.push(store.id);
-    const row = await prisma.vectorStore.findUniqueOrThrow({ where: { id: store.id } });
+    const row = await db.orm.public.VectorStore.where({ id: store.id }).firstOrThrow();
     const text = Array.from({ length: 120 }, (_, i) => `Sentence number ${i} talks about foxes and dogs.`).join(" ");
     const stalled = holdNextEmbedding();
     const calls = embedCalls;
@@ -534,7 +537,7 @@ test("re-attaching a file while it ingests lets only the newest generation write
       createdBy: owner.user.id,
     });
     await stalled.reached;
-    const before = await prisma.vectorStoreFile.findUniqueOrThrow({ where: { storeId_fileId: { storeId: store.id, fileId: first.fileId } } });
+    const before = await db.orm.public.VectorStoreFile.where({ storeId: store.id, fileId: first.fileId }).firstOrThrow();
     await attachFiles({
       store: row,
       fileOwner: consoleFileOwner(store.id),
@@ -544,25 +547,25 @@ test("re-attaching a file while it ingests lets only the newest generation write
     });
     kickIngest();
     const winner = await waitFor(
-      () => prisma.vectorStoreFile.findUniqueOrThrow({ where: { storeId_fileId: { storeId: store.id, fileId: first.fileId } } }),
+      () => db.orm.public.VectorStoreFile.where({ storeId: store.id, fileId: first.fileId }).firstOrThrow(),
       (value) => value.status === "completed",
     );
     assert.equal(winner.status, "completed");
     assert.equal(winner.generation, before.generation + 1);
-    const winnerChunks = await prisma.vectorChunk.count({ where: { storeId: store.id, fileId: first.fileId } });
+    const winnerChunks = (await db.orm.public.VectorChunk.where({ storeId: store.id, fileId: first.fileId }).aggregate((aggregate) => ({ rows: aggregate.count() }))).rows;
     assert.ok(winnerChunks > 1);
 
     stalled.release();
     await stalled.passed;
     await new Promise((resolve) => setTimeout(resolve, 500));
-    const settled = await prisma.vectorStoreFile.findUniqueOrThrow({ where: { storeId_fileId: { storeId: store.id, fileId: first.fileId } } });
+    const settled = await db.orm.public.VectorStoreFile.where({ storeId: store.id, fileId: first.fileId }).firstOrThrow();
     assert.deepEqual([settled.status, settled.chunkCount, settled.generation], ["completed", winnerChunks, winner.generation]);
-    assert.equal(await prisma.vectorChunk.count({ where: { storeId: store.id, fileId: first.fileId } }), winnerChunks);
+    assert.equal((await db.orm.public.VectorChunk.where({ storeId: store.id, fileId: first.fileId }).aggregate((aggregate) => ({ rows: aggregate.count() }))).rows, winnerChunks);
     assert.ok(embedCalls > calls);
   } finally {
     await purgeStores(storeIds);
-    await prisma.usageDaily.deleteMany({ where: { model: model.alias } });
-    await prisma.requestLog.deleteMany({ where: { model: model.alias } });
+    await db.orm.public.UsageDaily.where({ model: model.alias }).deleteAndCount();
+    await db.orm.public.RequestLog.where({ model: model.alias }).deleteAndCount();
     await model.cleanup();
     await data.cleanup();
   }

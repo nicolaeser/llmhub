@@ -1,6 +1,8 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
-import { Prisma } from "@/generated/prisma/client";
+import type { Condition } from "@prisma/orm-postgres/orm-client";
+import db, { type Tx } from "@/lib/db/prisma";
+import { atomic } from "@/lib/db/sql";
+import type { RowInput } from "@/lib/db/types";
 import { assertBudget } from "@/lib/gateway/billing/billing";
 import { GateError } from "@/lib/gateway/errors";
 import { getObject } from "@/lib/gateway/storage/objects";
@@ -26,12 +28,17 @@ const EMBED_BATCH_CHARS = 300_000;
 const INSERT_BATCH = 200;
 const CONCURRENCY = 2;
 const COMMIT_TIMEOUT_MS = 120_000;
-const COMMIT_WAIT_MS = 10_000;
 const STATE_KEY = Symbol.for("llmhub.rag.ingest");
 
 type FileKey = { storeId: string; fileId: string };
 
 type Claim = { key: FileKey; generation: number };
+
+type FileChanges = Partial<RowInput<"VectorStoreFile">>;
+
+type LeaseFields = { leaseUntil: { isNull(): Condition; lt(value: Date): Condition } };
+
+type Logic = { and(...conditions: Condition[]): Condition; or(...conditions: Condition[]): Condition };
 
 class IngestFailure extends Error {
   constructor(readonly error: VectorFileError) {
@@ -43,20 +50,23 @@ function fail(code: VectorFileError["code"], message: string): never {
   throw new IngestFailure({ code, message });
 }
 
-function claimable(now: Date): Prisma.VectorStoreFileWhereInput {
-  return { status: "in_progress", OR: [{ leaseUntil: null }, { leaseUntil: { lt: now } }] };
+function leaseFree(now: Date) {
+  return (file: LeaseFields, { fns }: { fns: Logic }) => fns.or(file.leaseUntil.isNull(), file.leaseUntil.lt(now));
 }
 
-function owned(claim: Claim): Prisma.VectorStoreFileWhereInput {
+function claimable(now: Date) {
+  return db.orm.public.VectorStoreFile.where({ status: "in_progress" }).where(leaseFree(now));
+}
+
+function owned(claim: Claim) {
   return { ...claim.key, generation: claim.generation, status: "in_progress" };
 }
 
 async function renewLease(claim: Claim): Promise<boolean> {
-  const renewed = await prisma.vectorStoreFile.updateMany({
-    where: owned(claim),
-    data: { leaseUntil: new Date(Date.now() + LEASE_MS) },
+  const renewed = await db.orm.public.VectorStoreFile.where(owned(claim)).updateAndCount({
+    leaseUntil: new Date(Date.now() + LEASE_MS),
   });
-  return renewed.count === 1;
+  return renewed === 1;
 }
 
 function embedBatches(chunks: TextChunk[]): TextChunk[][] {
@@ -138,20 +148,15 @@ async function embedChunks(
 }
 
 async function settleDimensions(storeId: string, dims: number): Promise<void> {
-  await prisma.vectorStore.updateMany({ where: { id: storeId, dimensions: 0 }, data: { dimensions: dims } });
-  const store = await prisma.vectorStore.findUnique({ where: { id: storeId }, select: { dimensions: true } });
+  await db.orm.public.VectorStore.where({ id: storeId, dimensions: 0 }).updateAndCount({ dimensions: dims });
+  const store = await db.orm.public.VectorStore.where({ id: storeId }).select("dimensions").first();
   if (store && store.dimensions !== dims) {
     fail("server_error", `the embedding model returned ${dims} dimensions but this vector store uses ${store.dimensions}`);
   }
 }
 
-async function writeChunks(
-  db: Prisma.TransactionClient,
-  key: FileKey,
-  chunks: TextChunk[],
-  vectors: Float32Array[],
-): Promise<number> {
-  await db.vectorChunk.deleteMany({ where: key });
+async function writeChunks(tx: Tx, key: FileKey, chunks: TextChunk[], vectors: Float32Array[]): Promise<number> {
+  await tx.orm.public.VectorChunk.where(key).deleteAndCount();
   let bytes = 0;
   for (let i = 0; i < chunks.length; i += INSERT_BATCH) {
     const data = chunks.slice(i, i + INSERT_BATCH).map((chunk, offset) => {
@@ -167,45 +172,42 @@ async function writeChunks(
         terms: new Uint8Array(terms),
       };
     });
-    await db.vectorChunk.createMany({ data });
+    await tx.orm.public.VectorChunk.createAndCount(data);
   }
   return bytes;
 }
 
 async function commitChunks(claim: Claim, chunks: TextChunk[], vectors: Float32Array[]): Promise<number | null> {
-  return prisma.$transaction(
+  return db.transaction(
     async (tx) => {
-      const held = await tx.vectorStoreFile.updateMany({
-        where: owned(claim),
-        data: { leaseUntil: new Date(Date.now() + LEASE_MS) },
+      const held = await tx.orm.public.VectorStoreFile.where(owned(claim)).updateAndCount({
+        leaseUntil: new Date(Date.now() + LEASE_MS),
       });
-      if (held.count !== 1) return null;
+      if (held !== 1) return null;
       return writeChunks(tx, claim.key, chunks, vectors);
     },
-    { maxWait: COMMIT_WAIT_MS, timeout: COMMIT_TIMEOUT_MS },
+    { timeout: COMMIT_TIMEOUT_MS },
   );
 }
 
-async function finish(claim: Claim, data: Prisma.VectorStoreFileUpdateManyMutationInput): Promise<boolean> {
-  const done = await prisma.vectorStoreFile.updateMany({ where: owned(claim), data });
+async function finish(claim: Claim, data: FileChanges): Promise<boolean> {
+  const done = await db.orm.public.VectorStoreFile.where(owned(claim)).updateAndCount(data);
   evictFiles(claim.key.storeId, [claim.key.fileId]);
-  if (done.count === 0) {
-    await prisma.$transaction(async (tx) => {
-      const row = await tx.vectorStoreFile.findUnique({
-        where: { storeId_fileId: claim.key },
-        select: { generation: true, status: true },
-      });
+  if (done === 0) {
+    await db.transaction(async (tx) => {
+      const row = await tx.orm.public.VectorStoreFile.where(claim.key).select("generation", "status").first();
       if (row && row.generation === claim.generation && row.status !== "in_progress" && row.status !== "completed") {
-        await tx.vectorChunk.deleteMany({ where: claim.key });
+        await tx.orm.public.VectorChunk.where(claim.key).deleteAndCount();
       }
     });
   }
-  return done.count === 1;
+  return done === 1;
 }
 
 async function ingest(claim: Claim): Promise<void> {
   const key = claim.key;
-  const row = await prisma.vectorStoreFile.findUnique({ where: { storeId_fileId: key }, include: { store: true } });
+  const found = await db.orm.public.VectorStoreFile.where(key).include("store").first();
+  const row = found?.store ? { ...found, store: found.store } : null;
   if (!row || row.status !== "in_progress" || row.generation !== claim.generation) return;
   try {
     if (row.attempts > MAX_ATTEMPTS) fail("server_error", "the file could not be processed after several attempts");
@@ -229,16 +231,16 @@ async function ingest(claim: Claim): Promise<void> {
       usageBytes,
       chunkCount: chunks.length,
       indexedAt: new Date(),
-      lastError: Prisma.DbNull,
+      lastError: null,
       leaseUntil: null,
     });
     if (done) await touchStores([row.store]);
   } catch (err) {
     const outcome = classify(err, row.attempts);
     if (outcome.retry) {
-      await prisma.vectorStoreFile.updateMany({
-        where: owned(claim),
-        data: { leaseUntil: new Date(Date.now() + RETRY_BASE_MS * Math.max(1, row.attempts)), lastError: outcome.error },
+      await db.orm.public.VectorStoreFile.where(owned(claim)).updateAndCount({
+        leaseUntil: new Date(Date.now() + RETRY_BASE_MS * Math.max(1, row.attempts)),
+        lastError: outcome.error,
       });
       return;
     }
@@ -249,18 +251,28 @@ async function ingest(claim: Claim): Promise<void> {
 async function claimNext(): Promise<Claim | null> {
   for (let tries = 0; tries < 5; tries++) {
     const now = new Date();
-    const next = await prisma.vectorStoreFile.findFirst({
-      where: claimable(now),
-      orderBy: { createdAt: "asc" },
-      select: { storeId: true, fileId: true, generation: true },
-    });
+    const next = await claimable(now)
+      .orderBy((file) => file.createdAt.asc())
+      .select("storeId", "fileId", "generation")
+      .first();
     if (!next) return null;
     const key = { storeId: next.storeId, fileId: next.fileId };
-    const claimed = await prisma.vectorStoreFile.updateMany({
-      where: { ...key, generation: next.generation, ...claimable(now) },
-      data: { leaseUntil: new Date(now.getTime() + LEASE_MS), attempts: { increment: 1 } },
+    const claimed = await db.transaction(async (tx) => {
+      const locked = await tx.orm.public.VectorStoreFile.where({ ...key, generation: next.generation, status: "in_progress" })
+        .where(leaseFree(now))
+        .select("generation")
+        .forUpdate()
+        .first();
+      if (!locked) return 0;
+      return atomic.increment(
+        tx,
+        "VectorStoreFile",
+        { ...key, generation: next.generation, status: "in_progress" },
+        { attempts: 1 },
+        { leaseUntil: new Date(now.getTime() + LEASE_MS) },
+      );
     });
-    if (claimed.count === 1) return { key, generation: next.generation };
+    if (claimed === 1) return { key, generation: next.generation };
   }
   return null;
 }
@@ -298,7 +310,7 @@ export function kickIngest(): void {
 }
 
 export async function runPendingIngests(): Promise<number> {
-  const pending = await prisma.vectorStoreFile.count({ where: claimable(new Date()) });
+  const { count: pending } = await claimable(new Date()).aggregate((aggregate) => ({ count: aggregate.count() }));
   if (pending) kickIngest();
   return pending;
 }

@@ -71,9 +71,45 @@ export const oidcSettingsSchema = z.object({
   app_roles: z.boolean(),
 });
 
-export const signInSaveSchema = oidcSettingsSchema.extend({ role_fields_touched: z.boolean() });
+export const IDENTITY_PROVIDER_SLUG = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
 
-export const appRolesModeSchema = z.object({ on: z.boolean() }).strict();
+const providerId = z.string().trim().min(1).max(64);
+
+export const identityProviderSchema = z.object({
+  name: z.string().trim().min(1).max(60),
+  slug: z.string().trim().toLowerCase().regex(IDENTITY_PROVIDER_SLUG),
+  preset: z.enum(OIDC_PROVIDER_IDS),
+  issuer: issuerUrl.refine(Boolean),
+  client_id: text.refine(Boolean),
+  client_secret: z.string().trim().max(2000),
+  clear_client_secret: z.boolean(),
+  scopes: oidcSettingsSchema.shape.scopes,
+  groups_claim: oidcSettingsSchema.shape.groups_claim,
+  role_mappings: oidcSettingsSchema.shape.role_mappings,
+  default_role_id: roleId,
+  default_org_id: roleId,
+  org_id: roleId,
+  domains: z.array(domain).max(MAX_ALLOWED_DOMAINS),
+  show_on_login: z.boolean(),
+  enabled: z.boolean(),
+  sso_only: z.boolean(),
+  role_fields_touched: z.boolean(),
+});
+
+export const identityProviderUpdateSchema = identityProviderSchema.extend({ id: providerId });
+
+export const identityProviderRefSchema = z.object({ id: providerId }).strict();
+
+export const identityProviderToggleSchema = z.object({ id: providerId, enabled: z.boolean() }).strict();
+
+export const appRolesModeSchema = z.object({ id: providerId, on: z.boolean() }).strict();
+
+export const scimTokenRequestSchema = z.object({ id: providerId, code: z.string().trim().min(1).max(64) }).strict();
+
+export const ssoDiscoverySchema = z.object({
+  email: z.string().trim().toLowerCase().max(320).email(),
+  return: z.string().max(2000).optional(),
+});
 
 export const storageSettingsSchema = z.object({
   preset: z.enum(S3_PRESET_IDS),

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { AuthError } from "@/lib/auth/errors";
 import { roleTemplates } from "@/lib/auth/permissions";
@@ -26,13 +26,11 @@ const authError = (code: string) => (err: unknown) => err instanceof AuthError &
 const OPERATOR = [...roleTemplates.operator];
 
 async function roleWith(permissions: readonly Permission[]) {
-  return prisma.role.create({ data: { name: uniqueName("role"), permissions: [...permissions] } });
+  return db.orm.public.Role.create({ name: uniqueName("role"), permissions: [...permissions] });
 }
 
 async function openSession(userId: string) {
-  return prisma.session.create({
-    data: { userId, tokenHash: uniqueName("token"), secondFactor: "TOTP", expiresAt: new Date(Date.now() + 86_400_000) },
-  });
+  return db.orm.public.Session.create({ userId, tokenHash: uniqueName("token"), secondFactor: "TOTP", expiresAt: new Date(Date.now() + 86_400_000) });
 }
 
 test("console user changes protect the owner, the actor, and stronger accounts", async () => {
@@ -45,7 +43,7 @@ test("console user changes protect the owner, the actor, and stronger accounts",
     const stronger = await data.user();
     const strongerRole = await roleWith(roleTemplates.admin);
     roles.push(strongerRole.id);
-    await prisma.user.update({ where: { id: stronger.id }, data: { roleId: strongerRole.id } });
+    await db.orm.public.User.where({ id: stronger.id }).update({ roleId: strongerRole.id });
     const peer = await data.user();
     await openSession(peer.id);
 
@@ -58,16 +56,19 @@ test("console user changes protect the owner, the actor, and stronger accounts",
       await assert.rejects(setUserContentLogging(actor, target, false), authError(code), code);
       await assert.rejects(deleteUser(actor, target), authError(code), code);
     }
-    assert.equal(await prisma.user.count({ where: { id: { in: [owner.id, actorUser.id, stronger.id] }, blocked: false } }), 3);
+    assert.equal(
+      (await db.orm.public.User.where({ blocked: false }).where((row) => row.id.in([owner.id, actorUser.id, stronger.id])).all()).length,
+      3,
+    );
 
     await setUserBlocked(actor, peer.id, true);
-    const blocked = await prisma.user.findUniqueOrThrow({ where: { id: peer.id } });
+    const blocked = await db.orm.public.User.where({ id: peer.id }).firstOrThrow();
     assert.equal(blocked.blocked, true);
-    assert.equal(await prisma.session.count({ where: { userId: peer.id } }), 0);
-    assert.equal(await prisma.userSecurityEvent.count({ where: { userId: peer.id, action: "account.blocked" } }), 1);
+    assert.equal((await db.orm.public.Session.where({ userId: peer.id }).all()).length, 0);
+    assert.equal((await db.orm.public.UserSecurityEvent.where({ userId: peer.id, action: "account.blocked" }).all()).length, 1);
   } finally {
     await data.cleanup();
-    await prisma.role.deleteMany({ where: { id: { in: roles } } });
+    await db.orm.public.Role.where((row) => row.id.in(roles)).deleteAndCount();
   }
 });
 
@@ -92,13 +93,13 @@ test("new console users get only roles within the actor's permissions and unique
     const fresh = input();
     const { id } = await createUser(actor, fresh);
     data.ownUser(id);
-    const created = await prisma.user.findUniqueOrThrow({ where: { id } });
+    const created = await db.orm.public.User.where({ id }).firstOrThrow();
     assert.equal(created.roleId, allowed.id);
     assert.equal(created.mustChangePassword, true);
     assert.equal(created.isOwner, false);
   } finally {
     await data.cleanup();
-    await prisma.role.deleteMany({ where: { id: { in: roles } } });
+    await db.orm.public.Role.where((row) => row.id.in(roles)).deleteAndCount();
   }
 });
 
@@ -128,13 +129,13 @@ test("console user actions need users:manage, and security actions need users:se
     for (const call of securityCalls) {
       assert.deepEqual(await runAsPrincipal(manager, call), forbidden);
     }
-    assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: target.id } })).blocked, false);
-    assert.equal(await prisma.session.count({ where: { userId: target.id } }), 1);
+    assert.equal((await db.orm.public.User.where({ id: target.id }).firstOrThrow()).blocked, false);
+    assert.equal((await db.orm.public.Session.where({ userId: target.id }).all()).length, 1);
 
     const security = sessionOf(await data.user(), { permissions: ["users:read", "users:security"] });
     const revoked = await runAsPrincipal(security, () => revokeUserSessionsAction(target.id));
     assert.equal("users" in revoked && Array.isArray(revoked.users), true);
-    assert.equal(await prisma.session.count({ where: { userId: target.id } }), 0);
+    assert.equal((await db.orm.public.Session.where({ userId: target.id }).all()).length, 0);
   } finally {
     await data.cleanup();
   }
@@ -157,7 +158,7 @@ test("role management needs roles:manage and cannot grant beyond the actor", asy
       createRoleAction({ name, description: null, permissions: ["keys:read", "settings:manage"] }),
     );
     assert.deepEqual(beyond, { ok: false, error: "INVALID_SCOPE", message: "INVALID_SCOPE" });
-    assert.equal(await prisma.role.count({ where: { name } }), 0);
+    assert.equal((await db.orm.public.Role.where({ name }).all()).length, 0);
 
     const created = await runAsPrincipal(rolesAdmin, () =>
       createRoleAction({ name, description: null, permissions: ["keys:read"] }),
@@ -168,6 +169,6 @@ test("role management needs roles:manage and cannot grant beyond the actor", asy
     assert.deepEqual(await runAsPrincipal(rolesAdmin, () => deleteRoleAction(created.role.id)), { id: created.role.id });
   } finally {
     await data.cleanup();
-    await prisma.role.deleteMany({ where: { name } });
+    await db.orm.public.Role.where({ name }).deleteAndCount();
   }
 });

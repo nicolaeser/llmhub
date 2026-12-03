@@ -1,4 +1,4 @@
-import type { Role, User } from "@/generated/prisma/client";
+import type { Row } from "@/lib/db/types";
 import type { SessionFactor } from "@/types/security";
 import type { KeyObject } from "node:crypto";
 import type { z } from "zod";
@@ -103,12 +103,12 @@ export type AuthErrorCode =
   | "EMERGENCY_ACCESS_LIMIT"
   | "NOT_FOUND";
 
-type SessionRole = Pick<Role, "id" | "templateKey" | "name">;
+type SessionRole = Pick<Row<"Role">, "id" | "templateKey" | "name">;
 
 export type AuthenticatedSession = {
   error: false;
   sessionId: string;
-  user: User;
+  user: Row<"User">;
   isOwner: boolean;
   role: SessionRole | null;
   permissions: Permission[];
@@ -213,6 +213,7 @@ export type OidcState = {
   verifier: string;
   codeChallenge: string;
   returnPath: string;
+  providerId: string;
   cookie: string;
 };
 
@@ -221,13 +222,14 @@ export type VerifiedOidcState = {
   verifier: string;
   returnPath: string;
   purpose: OidcStatePurpose;
+  providerId: string;
 };
 
 export type TargetRow = {
   id: string;
   isOwner: boolean;
   orgId: string | null;
-  role: { permissions: string[] } | null;
+  role: { permissions: readonly (string | null)[] | null } | null;
 };
 
 export type OidcSettings = z.infer<typeof oidcSettingsSchema>;
@@ -252,7 +254,11 @@ export type OidcIdentity = {
   externalIds: string[];
 };
 
-export type LocalSignInPolicy = { ssoOnly: boolean; rolesFromProvider: boolean; issuers: string[] };
+export type LocalSignInRule = { ssoOnly: boolean; rolesFromProvider: boolean; issuers: string[] };
+
+export type CompanySignInRule = LocalSignInRule & { orgId: string };
+
+export type LocalSignInPolicy = LocalSignInRule & { companies: CompanySignInRule[] };
 
 export type OidcGrant = { identity: OidcIdentity; sid: string; refreshToken: string };
 
@@ -262,7 +268,7 @@ export type OidcRefresh =
 
 export type SsoAccessHelp = { provider: string; requestAccessUrl: string };
 
-export type SsoFailure = "owner" | "domain" | "conflict" | "email" | "no_role";
+export type SsoFailure = "owner" | "domain" | "conflict" | "email" | "no_role" | "company";
 
 export type JwkKeyType = "RSA" | "EC" | "OKP";
 

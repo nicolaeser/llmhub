@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { S3_PRESET_IDS } from "@/lib/s3/presets";
-import type { ConnectionProvider, SourceSchedule } from "@/types/knowledge";
+import type { ConnectionAuthMode, ConnectionAuthType, ConnectionProvider, SourceSchedule } from "@/types/knowledge";
 import type { ProviderInfo } from "@/types/knowledge-sync";
 
 export const CONNECTION_PROVIDERS = [
@@ -24,28 +24,90 @@ export const DEFAULT_FILE_MB = 25;
 export const PROVIDER_INFO: Record<ConnectionProvider, ProviderInfo> = {
   s3: { provider: "s3", authType: "static", oauth: false, baseUrl: "optional" },
   webdav: { provider: "webdav", authType: "static", oauth: false, baseUrl: "required" },
-  git: { provider: "git", authType: "static", oauth: false, baseUrl: "optional" },
+  git: { provider: "git", authType: "static", oauth: true, baseUrl: "optional" },
   google_drive: { provider: "google_drive", authType: "oauth", oauth: true, baseUrl: "none" },
   onedrive: { provider: "onedrive", authType: "oauth", oauth: true, baseUrl: "none" },
-  confluence: { provider: "confluence", authType: "static", oauth: false, baseUrl: "required" },
-  notion: { provider: "notion", authType: "static", oauth: false, baseUrl: "none" },
+  confluence: { provider: "confluence", authType: "static", oauth: true, baseUrl: "required" },
+  notion: { provider: "notion", authType: "static", oauth: true, baseUrl: "none" },
   wikijs: { provider: "wikijs", authType: "static", oauth: false, baseUrl: "required" },
 };
 
-export const SECRET_FIELDS: Record<ConnectionProvider, readonly string[]> = {
+export const AUTH_MODES: Record<ConnectionProvider, readonly ConnectionAuthMode[]> = {
+  s3: ["static"],
+  webdav: ["static"],
+  git: ["static", "oauth"],
+  google_drive: ["oauth", "service_account"],
+  onedrive: ["oauth", "app_secret", "app_certificate"],
+  confluence: ["static", "oauth"],
+  notion: ["static", "oauth"],
+  wikijs: ["static"],
+};
+
+export const STATIC_SECRET_FIELDS: Record<ConnectionProvider, readonly string[]> = {
   s3: ["secretAccessKey"],
   webdav: ["password"],
   git: ["token"],
-  google_drive: ["clientSecret"],
-  onedrive: ["clientSecret"],
+  google_drive: [],
+  onedrive: [],
   confluence: ["token"],
   notion: ["token"],
   wikijs: ["apiKey"],
 };
 
+export const MODE_SECRET_FIELDS: Record<Exclude<ConnectionAuthMode, "static">, readonly string[]> = {
+  oauth: ["clientSecret"],
+  app_secret: ["clientSecret"],
+  app_certificate: ["privateKey"],
+  service_account: ["serviceAccountKey"],
+};
+
+export const MAX_SCOPES = 30;
+
+export function secretFieldsFor(provider: ConnectionProvider, mode: ConnectionAuthMode): readonly string[] {
+  return mode === "static" ? STATIC_SECRET_FIELDS[provider] : MODE_SECRET_FIELDS[mode];
+}
+
+export function authTypeOfMode(mode: ConnectionAuthMode): ConnectionAuthType {
+  return mode === "static" ? "static" : "oauth";
+}
+
+export function authModeOf(provider: ConnectionProvider, authType: string, config: Record<string, unknown>): ConnectionAuthMode {
+  if (provider === "google_drive") return config.mode === "service_account" ? "service_account" : "oauth";
+  if (provider === "onedrive") {
+    if (config.mode !== "app") return "oauth";
+    return config.credential === "certificate" ? "app_certificate" : "app_secret";
+  }
+  if (!AUTH_MODES[provider].includes("oauth")) return "static";
+  return authType === "oauth" ? "oauth" : "static";
+}
+
+export function modeConfig(provider: ConnectionProvider, mode: ConnectionAuthMode): Record<string, string> {
+  if (provider === "google_drive") return { mode: mode === "service_account" ? "service_account" : "user" };
+  if (provider === "onedrive") {
+    if (mode === "oauth") return { mode: "delegated" };
+    return { mode: "app", credential: mode === "app_certificate" ? "certificate" : "secret" };
+  }
+  return {};
+}
+
+export function usesSignIn(mode: ConnectionAuthMode): boolean {
+  return mode === "oauth";
+}
+
 const short = z.string().trim().max(200);
 const urlText = z.string().trim().max(2048);
 const slugText = z.string().trim().max(512);
+
+export const scopeSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(200)
+  .regex(/^[\x21\x23-\x5B\x5D-\x7E]+$/);
+
+export const scopeListSchema = z.array(scopeSchema).max(MAX_SCOPES).default([]);
+
+const clientIdText = z.string().trim().max(512).default("");
 
 export const providerConfigSchemas = {
   s3: z.object({
@@ -63,12 +125,19 @@ export const providerConfigSchemas = {
   git: z.object({
     flavor: z.enum(["github", "gitlab"]),
     baseUrl: urlText.default(""),
+    clientId: clientIdText,
+    appType: z.enum(["oauth_app", "github_app"]).default("oauth_app"),
+    scopes: scopeListSchema,
   }),
   google_drive: z.object({
-    clientId: z.string().trim().min(1).max(512),
+    mode: z.enum(["user", "service_account"]).default("user"),
+    clientId: clientIdText,
+    subject: z.string().trim().max(320).default(""),
+    scopes: scopeListSchema,
   }),
   onedrive: z.object({
     mode: z.enum(["delegated", "app"]).default("delegated"),
+    credential: z.enum(["secret", "certificate"]).default("secret"),
     tenantId: z
       .string()
       .trim()
@@ -76,19 +145,32 @@ export const providerConfigSchemas = {
       .max(128)
       .regex(/^[A-Za-z0-9][A-Za-z0-9.-]*$/),
     clientId: z.string().trim().min(1).max(128),
+    thumbprint: z
+      .string()
+      .trim()
+      .max(95)
+      .transform((value) => value.replace(/[\s:]/g, "").toUpperCase())
+      .default(""),
+    scopes: scopeListSchema,
   }),
   confluence: z.object({
     flavor: z.enum(["cloud", "datacenter"]),
-    baseUrl: urlText.min(1),
+    baseUrl: urlText.default(""),
     email: z.string().trim().max(320).default(""),
+    clientId: clientIdText,
+    scopes: scopeListSchema,
   }),
-  notion: z.object({}),
+  notion: z.object({
+    clientId: clientIdText,
+  }),
   wikijs: z.object({
     baseUrl: urlText.min(1),
   }),
 } satisfies Record<ConnectionProvider, z.ZodType>;
 
-export const secretInputSchema = z.record(z.string().min(1).max(64), z.string().max(8192)).default({});
+export const AUTH_MODE_VALUES = ["static", "oauth", "app_secret", "app_certificate", "service_account"] as const satisfies readonly ConnectionAuthMode[];
+
+export const secretInputSchema = z.record(z.string().min(1).max(64), z.string().max(16384)).default({});
 
 const connectionStoreIdSchema = z.string().trim().min(1).max(64);
 
@@ -101,6 +183,7 @@ export const connectionCreateSchema = z.object({
   config: z.record(z.string(), z.unknown()).default({}),
   secret: secretInputSchema,
   internal: z.boolean().default(false),
+  authMode: z.enum(AUTH_MODE_VALUES).optional(),
 });
 
 export const connectionUpdateSchema = z.object({
@@ -109,9 +192,15 @@ export const connectionUpdateSchema = z.object({
   config: z.record(z.string(), z.unknown()).default({}),
   secret: secretInputSchema,
   internal: z.boolean().default(false),
+  authMode: z.enum(AUTH_MODE_VALUES).optional(),
 });
 
 export const connectionIdSchema = z.string().trim().min(1).max(64);
+
+export const connectionSiteSchema = z.object({
+  id: z.string().trim().min(1).max(64),
+  siteId: z.string().trim().min(1).max(64),
+});
 
 export const oauthStartSchema = z.object({ id: connectionIdSchema, storeId: connectionStoreIdSchema });
 

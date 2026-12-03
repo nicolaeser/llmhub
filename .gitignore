@@ -1,6 +1,10 @@
 /node_modules
 /.next/
 /src/generated/
+/.agents/
+/.claude/skills/
+/.cursor/
+/.devin/
 /rustfs-data/
 /postgres-data/
 /redis-data/

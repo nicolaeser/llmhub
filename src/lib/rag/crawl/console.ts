@@ -1,5 +1,5 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { writeAudit } from "@/lib/audit";
 import { requireKnowledge } from "@/lib/rag/access";
 import { visibleStore } from "@/lib/rag/console";
@@ -93,7 +93,7 @@ export async function createCrawlSource(raw: unknown): Promise<KnowledgeSourceVi
 export async function updateCrawlSource(raw: unknown): Promise<KnowledgeSourceView> {
   const session = await requireKnowledge("manage");
   const input = parseInput(updateCrawlSourceSchema, raw);
-  const row = await prisma.knowledgeSource.findUnique({ where: { id: input.id } });
+  const row = await db.orm.public.KnowledgeSource.where({ id: input.id }).first();
   if (!row || row.kind !== "crawl") throw new Error("NOT_FOUND");
   await visibleStore(session, row.storeId);
   assertCrawlUrl(input.config.url);

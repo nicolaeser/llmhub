@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { appendFile, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -105,13 +106,13 @@ test("the Prisma CLI stage keeps the project overrides so its closure gets the p
   assert.match(stage, /overrides: pkg\.overrides/);
 });
 
-test("the dependency stage skips the postinstall generate that the builder runs with the schema", async () => {
+test("the dependency stage skips the postinstall contract emit that the builder runs with the schema", async () => {
   const [dockerfile, pkg] = await Promise.all([file("Dockerfile"), file("package.json")]);
-  assert.equal(JSON.parse(pkg).scripts.postinstall, "prisma generate");
+  assert.equal(JSON.parse(pkg).scripts.postinstall, "prisma contract emit");
   const deps = dockerfile.slice(dockerfile.indexOf("AS deps"), dockerfile.indexOf("AS prismacli"));
   assert.match(deps, /npm ci --ignore-scripts/);
   const builder = dockerfile.slice(dockerfile.indexOf("AS builder"), dockerfile.indexOf("AS runner"));
-  assert.match(builder, /npx prisma generate && npm run build/);
+  assert.match(builder, /npx prisma contract emit && npm run build/);
 });
 
 test("CI bakes the release version into the image as BUILD_ID", async () => {
@@ -210,7 +211,8 @@ test("CI migrates a real Postgres, checks schema drift, and runs integration tes
   assert.match(quality, /image: postgres:18-alpine/);
   const steps = [
     "node scripts/migrate-deploy.mjs",
-    "npx prisma migrate diff --from-config-datasource --to-schema prisma/schema --exit-code",
+    "npx prisma migration check",
+    "npx prisma db verify --strict",
     "npm run test:migrations",
     "npm test",
     "npm run test:integration",
@@ -281,13 +283,17 @@ test("the container starts through the supervisor, which migrates before the web
   assert.doesNotMatch(dockerfile, /ENTRYPOINT|seed/);
 });
 
-test("migrations use Prisma deploy and delegate recovery to the guarded compatibility verifier", async () => {
+test("migrations finish the frozen Prisma 7 history, sign the baseline, and apply Prisma 8 migrations without rewriting records", async () => {
   const runner = await file("scripts/migrate-deploy.mjs");
   assert.match(runner, /"migrate", "deploy"/);
-  assert.doesNotMatch(runner, /_prisma_migrations|pg_advisory|"resolve"|"reset"|"db", "push"/);
+  assert.match(runner, /"db", "sign", "--contract", LEGACY_BASELINE, "--no-advance-ref"/);
+  assert.match(runner, /"db", "migrate", "--no-advance-ref"/);
+  assert.doesNotMatch(runner, /"resolve"|"reset"|"db", "push"|"db", "update"|\b(?:INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE)\b/);
   assert.match(runner, /recoverCompatibility/);
   assert.match(runner, /checkMcpAccess/);
   assert.match(await file("scripts/prisma-runner.mjs"), /APP_SECRET/);
+  const baseline = /LEGACY_BASELINE = "([^"]+)"/.exec(runner)?.[1] ?? "";
+  assert.ok(existsSync(path.join(root, "prisma/contract-migrations/app", baseline, "migration.json")), baseline);
   const preflight = await file("scripts/mcp-access-preflight.mjs");
   assert.match(preflight, /default_transaction_read_only = on/);
   assert.doesNotMatch(preflight, /\b(?:INSERT|UPDATE|DELETE|ALTER|DROP|CREATE|TRUNCATE)\b|"resolve"|runPrisma/);
@@ -295,7 +301,10 @@ test("migrations use Prisma deploy and delegate recovery to the guarded compatib
 
 test("the image ships the explicit compatibility recovery tool and its database driver", async () => {
   const dockerfile = await file("Dockerfile");
-  assert.match(dockerfile, /const keep = \["prisma", "dotenv", "pg"\]/);
+  assert.match(dockerfile, /const keep = \["prisma", "@prisma\/orm-postgres", "@prisma\/orm-framework", "@prisma\/orm-toolchain", "@prisma\/prisma7", "temporal-polyfill", "dotenv", "pg"\]/);
+  assert.match(dockerfile, /COPY --chown=node:node prisma\/contract-migrations \.\/prisma\/contract-migrations\n/);
+  assert.match(dockerfile, /COPY --from=builder --chown=node:node \/app\/src\/generated\/prisma \.\/src\/generated\/prisma\n/);
+  assert.match(dockerfile, /COPY --chown=node:node prisma7\.config\.ts \.\/\n/);
   assert.match(dockerfile, /COPY --chown=node:node scripts\/recover-compatibility\.mjs \.\//);
   assert.match(dockerfile, /COPY --chown=node:node scripts\/mcp-access-preflight\.mjs \.\//);
 });

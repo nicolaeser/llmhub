@@ -336,6 +336,7 @@ export class McpClient {
       const challenge = bearerChallenge(res.headers.get("www-authenticate"));
       await cancelQuietly(res.body);
       if (res.status === 403 && challenge?.error === "insufficient_scope") {
+        await this.auth.insufficientScope?.(challenge.scope).catch(() => undefined);
         throw new McpError("MCP_AUTH_SCOPE", challenge.scope, { challenge });
       }
       if (res.status === 401 && !retried && (await this.auth.rejected(challenge, signal))) {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { env } from "@/lib/env";
 import { AuthError } from "@/lib/auth/errors";
 import { finishPasskeyRegistration, startPasskeyRegistration } from "@/lib/auth/account-security";
@@ -29,14 +29,12 @@ function fromClient() {
 
 async function storedPasskey(userId: string) {
   const authenticator = softwareAuthenticator(new URL(env.NEXT_PUBLIC_APP_URL).origin);
-  const passkey = await prisma.userPasskey.create({
-    data: {
-      userId,
-      credentialId: authenticator.credentialId,
-      credentialIdHash: digest(authenticator.credentialId),
-      publicKey: authenticator.coseKey,
-      name: "security key",
-    },
+  const passkey = await db.orm.public.UserPasskey.create({
+    userId,
+    credentialId: authenticator.credentialId,
+    credentialIdHash: digest(authenticator.credentialId),
+    publicKey: authenticator.coseKey,
+    name: "security key",
   });
   return { authenticator, passkey };
 }
@@ -62,16 +60,16 @@ test("registering a passkey needs user verification and consumes its challenge o
       finishPasskeyRegistration(session, { name: "laptop", response: authenticator.attestation(first.challenge) }),
       authError("PASSKEY_CHALLENGE_EXPIRED"),
     );
-    assert.equal(await prisma.userPasskey.count({ where: { userId: user.id } }), 0);
+    assert.equal((await db.orm.public.UserPasskey.where({ userId: user.id }).all()).length, 0);
 
     const second = await startPasskeyRegistration(session, { code: await totpCode(secret, 1) });
     const registered = await finishPasskeyRegistration(session, {
       name: "laptop",
       response: authenticator.attestation(second.challenge),
     });
-    const stored = await prisma.userPasskey.findUniqueOrThrow({ where: { id: registered.id } });
+    const stored = await db.orm.public.UserPasskey.where({ id: registered.id }).firstOrThrow();
     assert.equal(stored.credentialId, authenticator.credentialId);
-    assert.equal(await prisma.userSecurityEvent.count({ where: { userId: user.id, action: "passkey.added" } }), 1);
+    assert.equal((await db.orm.public.UserSecurityEvent.where({ userId: user.id, action: "passkey.added" }).all()).length, 1);
   } finally {
     await data.cleanup();
   }
@@ -98,10 +96,10 @@ test("a passkey completes the second step of a password sign-in", async () => {
 
     assert.deepEqual(result, { step: "done", method: "PASSKEY", recoveryCodesRemaining: null });
     assert.deepEqual(
-      (await prisma.session.findMany({ where: { userId: user.id } })).map((row) => row.secondFactor),
+      (await db.orm.public.Session.where({ userId: user.id }).all()).map((row) => row.secondFactor),
       ["PASSKEY"],
     );
-    assert.equal((await prisma.userPasskey.findUniqueOrThrow({ where: { id: passkey.id } })).counter, BigInt(1));
+    assert.equal((await db.orm.public.UserPasskey.where({ id: passkey.id }).firstOrThrow()).counter, BigInt(1));
   } finally {
     await data.cleanup();
   }
@@ -121,7 +119,7 @@ test("a passkey assertion advances the counter once and failures count against t
     ]);
 
     assert.deepEqual(results.map((result) => result.status).sort(), ["fulfilled", "rejected"]);
-    assert.equal((await prisma.userPasskey.findUniqueOrThrow({ where: { id: passkey.id } })).counter, BigInt(5));
+    assert.equal((await db.orm.public.UserPasskey.where({ id: passkey.id }).firstOrThrow()).counter, BigInt(5));
     const failuresBefore = await secondFactorFailures(user.id);
     await assert.rejects(
       verifyPasskeyAssertion(assertion, challenge, false, user.id),
@@ -162,7 +160,7 @@ test("passwordless sign-in requires user verification and an enrolled second fac
       verifyPasswordless({ response: authenticator.assertion(unenrolled.challenge, { counter: 2 }) }),
       authError("PASSKEY_VERIFICATION_FAILED"),
     );
-    assert.equal(await prisma.session.count({ where: { userId: user.id } }), 0);
+    assert.equal((await db.orm.public.Session.where({ userId: user.id }).all()).length, 0);
 
     await enrollTotp(user.id);
     const verified = await passwordlessOptions();
@@ -175,7 +173,7 @@ test("passwordless sign-in requires user verification and an enrolled second fac
       authError("PASSKEY_CHALLENGE_EXPIRED"),
     );
     assert.deepEqual(
-      (await prisma.session.findMany({ where: { userId: user.id } })).map((row) => row.secondFactor),
+      (await db.orm.public.Session.where({ userId: user.id }).all()).map((row) => row.secondFactor),
       ["PASSKEY"],
     );
   } finally {

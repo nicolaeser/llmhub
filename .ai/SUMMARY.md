@@ -31,7 +31,7 @@ Load `BASE.md` first. Then open only the documents below that match the task.
 ## Playbooks
 
 - [playbooks/build-ui.md](playbooks/build-ui.md) — Steps to change a screen onto STYLE.md and HeroUI primitives; load when implementing or restyling UI.
-- [playbooks/database-migration.md](playbooks/database-migration.md) — Forward-only generated Prisma migrations and the legacy compatibility boundary; load when shipping schema SQL.
+- [playbooks/database-migration.md](playbooks/database-migration.md) — Forward-only Prisma 8 migration packages, the frozen Prisma 7 history, and the handover of existing databases; load when shipping schema changes or touching database boot.
 - [playbooks/release-deploy.md](playbooks/release-deploy.md) — Feature/integration/release branches, image tags, migrate-on-start, and probes; load when releasing or debugging boot.
 - [playbooks/update-ai-context.md](playbooks/update-ai-context.md) — Re-audit this system; load when maintaining `.ai/`.
 

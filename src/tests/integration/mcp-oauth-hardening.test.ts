@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { after, test } from "node:test";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { ApiProblem } from "@/lib/http/problem";
 import { MCP_TOKEN_PREFIX } from "@/lib/keys/kind";
@@ -32,16 +32,18 @@ const failsWith = (code: string) => (err: unknown) => err instanceof Error && er
 const TOOLS = ["search"].map((name) => ({ name, title: "", description: name, inputSchema: { type: "object" } }));
 
 function serverRow(label: string) {
-  return prisma.mcpServer.create({
-    data: {
-      name: uniqueName(label).slice(0, 40),
-      url: "http://127.0.0.1:1/mcp",
-      internal: true,
-      tools: TOOLS,
-      toolActions: { search: "read" },
-      refreshedAt: new Date(),
-    },
+  return db.orm.public.McpServer.create({
+    name: uniqueName(label).slice(0, 40),
+    url: "http://127.0.0.1:1/mcp",
+    internal: true,
+    tools: TOOLS,
+    toolActions: { search: "read" },
+    refreshedAt: new Date(),
   });
+}
+
+function keyRow(id: string) {
+  return db.orm.public.VirtualKey.where({ id }).firstOrThrow();
 }
 
 function challenge(): string {
@@ -100,7 +102,7 @@ test("authorization errors redirect without consent only to loopback addresses, 
     assert.equal(location.searchParams.get("error"), "invalid_request");
     assert.equal(location.searchParams.get("state"), "state-1");
   } finally {
-    await prisma.oAuthClient.deleteMany({ where: { id: { in: clientIds } } });
+    await db.orm.public.OAuthClient.where((client) => client.id.in(clientIds)).deleteAndCount();
   }
 });
 
@@ -110,7 +112,7 @@ test("OAuth grant keys keep the servers the user consented to and stay out of ke
   try {
     const org = await data.org();
     const owner = sessionOf(await data.user({ orgId: org.id }), { permissions: MANAGER });
-    await prisma.mcpAssignment.createMany({ data: [granted, extra].map((server) => ({ serverId: server.id, orgId: org.id, access: "all" })) });
+    await db.orm.public.McpAssignment.createAndCount([granted, extra].map((server) => ({ serverId: server.id, orgId: org.id, access: "all" })));
     const oauthKey = await issueMcpAccessKey({
       kind: "oauth",
       name: "OAuth app",
@@ -130,7 +132,7 @@ test("OAuth grant keys keep the servers the user consented to and stay out of ke
       runAsPrincipal(owner, () => saveKeyMcpAccess({ keyId: oauthKey.keyId, servers: [], serverIds: [granted.id, extra.id] })),
       failsWith("NOT_FOUND"),
     );
-    assert.deepEqual((await prisma.virtualKey.findUniqueOrThrow({ where: { id: oauthKey.keyId } })).mcpServerIds, [granted.id]);
+    assert.deepEqual((await keyRow(oauthKey.keyId)).mcpServerIds, [granted.id]);
 
     const token = await runAsPrincipal(owner, () =>
       createMcpToken({ name: uniqueName("token"), target: { kind: "self" }, servers: [{ serverId: granted.id, access: "inherit" }], days: 0, allowedIps: [] }),
@@ -142,18 +144,18 @@ test("OAuth grant keys keep the servers the user consented to and stay out of ke
     await requireApiKeyKind(apiKey.id);
     await requireApiKeyKind(uniqueName("missing"));
 
-    const grantKey = await prisma.virtualKey.findUniqueOrThrow({ where: { id: oauthKey.keyId } });
+    const grantKey = await keyRow(oauthKey.keyId);
     await assert.rejects(runAsPrincipal(owner, () => rotateKey(oauthKey.keyId)), failsWith("NOT_FOUND"));
-    const untouched = await prisma.virtualKey.findUniqueOrThrow({ where: { id: oauthKey.keyId } });
+    const untouched = await keyRow(oauthKey.keyId);
     assert.deepEqual([untouched.hash, untouched.prefix, untouched.prevHash], [grantKey.hash, grantKey.prefix, grantKey.prevHash]);
-    const before = await prisma.virtualKey.findUniqueOrThrow({ where: { id: token.token.id } });
+    const before = await keyRow(token.token.id);
     const rotated = await runAsPrincipal(owner, () => rotateKey(token.token.id));
     assert.ok(rotated.key.key.startsWith(MCP_TOKEN_PREFIX));
-    const after = await prisma.virtualKey.findUniqueOrThrow({ where: { id: token.token.id } });
+    const after = await keyRow(token.token.id);
     assert.equal(after.prevHash, before.hash);
     assert.notEqual(after.hash, before.hash);
   } finally {
-    await prisma.mcpServer.deleteMany({ where: { id: { in: [granted.id, extra.id] } } });
+    await db.orm.public.McpServer.where((server) => server.id.in([granted.id, extra.id])).deleteAndCount();
     await data.cleanup();
   }
 });
@@ -164,12 +166,12 @@ test("every authenticated MCP request marks its access token as used", async () 
   try {
     const org = await data.org();
     const owner = sessionOf(await data.user({ orgId: org.id }), { permissions: MANAGER });
-    await prisma.mcpAssignment.create({ data: { serverId: server.id, orgId: org.id, access: "all" } });
+    await db.orm.public.McpAssignment.create({ serverId: server.id, orgId: org.id, access: "all" });
     const issued = await runAsPrincipal(owner, () =>
       createMcpToken({ name: uniqueName("token"), target: { kind: "self" }, servers: [{ serverId: server.id, access: "inherit" }], days: 0, allowedIps: [] }),
     );
     const scope: McpEndpointScope = { kind: "server", serverId: server.id };
-    assert.equal((await prisma.virtualKey.findUniqueOrThrow({ where: { id: issued.token.id } })).lastUsedAt, null);
+    assert.equal((await keyRow(issued.token.id)).lastUsedAt, null);
 
     const res = await serveMcpRoute(
       new Request(`http://hub.local${mcpEndpointPath(scope)}`, { method: "POST", headers: { authorization: `Bearer ${issued.secret}` } }),
@@ -179,12 +181,12 @@ test("every authenticated MCP request marks its access token as used", async () 
     assert.equal(res.status, 200);
     let lastUsedAt: Date | null = null;
     for (let attempt = 0; attempt < 40 && !lastUsedAt; attempt += 1) {
-      lastUsedAt = (await prisma.virtualKey.findUniqueOrThrow({ where: { id: issued.token.id } })).lastUsedAt;
+      lastUsedAt = (await keyRow(issued.token.id)).lastUsedAt;
       if (!lastUsedAt) await new Promise((resolve) => setTimeout(resolve, 50));
     }
     assert.ok(lastUsedAt && Date.now() - lastUsedAt.getTime() < 60_000);
   } finally {
-    await prisma.mcpServer.deleteMany({ where: { id: server.id } });
+    await db.orm.public.McpServer.where({ id: server.id }).deleteAndCount();
     await data.cleanup();
   }
 });
@@ -201,7 +203,7 @@ test("the token endpoint requires redirect_uri exactly when the authorization re
   try {
     const org = await data.org();
     const owner = sessionOf(await data.user({ orgId: org.id }), { permissions: MANAGER });
-    await prisma.mcpAssignment.create({ data: { serverId: server.id, orgId: org.id, access: "all" } });
+    await db.orm.public.McpAssignment.create({ serverId: server.id, orgId: org.id, access: "all" });
     const redirect = "http://127.0.0.1/callback";
     clientId = (await registerClient({ client_name: "Redirect binding", redirect_uris: [redirect] }, uniqueName("ip"))).client_id;
     const resource = resourceOfScope(oauthIssuer(), { kind: "server", serverId: server.id });
@@ -237,8 +239,8 @@ test("the token endpoint requires redirect_uri exactly when the authorization re
     const wrong = await code(null);
     await assert.rejects(exchange({ code: wrong.code, code_verifier: wrong.verifier, redirect_uri: "https://evil.example/cb" }), invalidGrant);
   } finally {
-    await prisma.oAuthClient.deleteMany({ where: { id: clientId } });
-    await prisma.mcpServer.deleteMany({ where: { id: server.id } });
+    await db.orm.public.OAuthClient.where({ id: clientId }).deleteAndCount();
+    await db.orm.public.McpServer.where({ id: server.id }).deleteAndCount();
     await data.cleanup();
   }
 });
@@ -253,13 +255,17 @@ test("registration is limited per IP and evicts the oldest never-used registrati
   const ip = uniqueName("ip");
   const created: string[] = [];
   try {
-    await prisma.oAuthClient.createMany({ data: filler });
+    await db.orm.public.OAuthClient.createAndCount(filler);
     const first = await registerClient({ client_name: "After the flood", redirect_uris: ["http://127.0.0.1/cb"] }, ip);
     created.push(first.client_id);
-    const neverUsed = { source: "registered", lastUsedAt: null, grants: { none: {} } } as const;
-    assert.ok((await prisma.oAuthClient.count({ where: neverUsed })) <= REGISTER_LIMIT.neverUsed);
-    assert.equal(await prisma.oAuthClient.count({ where: { id: first.client_id } }), 1);
-    assert.ok((await prisma.oAuthClient.count({ where: { id: { in: filler.map((row) => row.id) } } })) < filler.length);
+    const neverUsed = db.orm.public.OAuthClient.where({ source: "registered", lastUsedAt: null }).where((client) => client.grants.none());
+    assert.ok((await neverUsed.aggregate((aggregate) => ({ rows: aggregate.count() }))).rows <= REGISTER_LIMIT.neverUsed);
+    assert.equal((await db.orm.public.OAuthClient.where({ id: first.client_id }).aggregate((aggregate) => ({ rows: aggregate.count() }))).rows, 1);
+    const fillerIds = filler.map((row) => row.id);
+    assert.ok(
+      (await db.orm.public.OAuthClient.where((client) => client.id.in(fillerIds)).aggregate((aggregate) => ({ rows: aggregate.count() }))).rows <
+        filler.length,
+    );
 
     for (let index = 1; index < REGISTER_LIMIT.perClient; index += 1) {
       created.push((await registerClient({ client_name: "Same IP", redirect_uris: ["http://127.0.0.1/cb"] }, ip)).client_id);
@@ -267,7 +273,8 @@ test("registration is limited per IP and evicts the oldest never-used registrati
     await assert.rejects(registerClient({ client_name: "One too many", redirect_uris: ["http://127.0.0.1/cb"] }, ip), failsWith("RATE_LIMITED"));
     created.push((await registerClient({ client_name: "Other IP", redirect_uris: ["http://127.0.0.1/cb"] }, uniqueName("ip"))).client_id);
   } finally {
-    await prisma.oAuthClient.deleteMany({ where: { id: { in: [...created, ...filler.map((row) => row.id)] } } });
+    const ids = [...created, ...filler.map((row) => row.id)];
+    await db.orm.public.OAuthClient.where((client) => client.id.in(ids)).deleteAndCount();
   }
 });
 
@@ -276,14 +283,12 @@ test("client metadata documents are fetched within a per-IP and global budget, w
   const ip = uniqueName("ip");
   forgetClientMetadataFailures();
   try {
-    await prisma.oAuthClient.create({
-      data: {
-        id: stale,
-        source: "metadata",
-        name: "Stale client",
-        redirectUris: ["http://127.0.0.1/cb"],
-        metadataExpiresAt: new Date(Date.now() - 60_000),
-      },
+    await db.orm.public.OAuthClient.create({
+      id: stale,
+      source: "metadata",
+      name: "Stale client",
+      redirectUris: ["http://127.0.0.1/cb"],
+      metadataExpiresAt: new Date(Date.now() - 60_000),
     });
     const failure = (code: string) => (err: unknown) => err instanceof OAuthError && err.code === code;
     const documents = Array.from({ length: CLIENT_METADATA_FETCH_LIMIT.perClient }, (_, index) => `https://client.invalid/${index}/oauth-client.json`);
@@ -297,7 +302,7 @@ test("client metadata documents are fetched within a per-IP and global budget, w
     );
   } finally {
     forgetClientMetadataFailures();
-    await prisma.oAuthClient.deleteMany({ where: { id: stale } });
+    await db.orm.public.OAuthClient.where({ id: stale }).deleteAndCount();
   }
 });
 
@@ -305,15 +310,13 @@ test("the consent page names no server or knowledge base the user cannot grant",
   const data = new TestData();
   const [foreign, own] = await Promise.all([
     serverRow("hard-foreign"),
-    prisma.mcpServer.create({
-      data: {
-        name: uniqueName("hard-own").slice(0, 40),
-        url: "http://127.0.0.1:1/mcp",
-        internal: true,
-        tools: ["save", "purge"].map((name) => ({ name, title: "", description: name, inputSchema: { type: "object" } })),
-        toolActions: { save: "write", purge: "delete" },
-        refreshedAt: new Date(),
-      },
+    db.orm.public.McpServer.create({
+      name: uniqueName("hard-own").slice(0, 40),
+      url: "http://127.0.0.1:1/mcp",
+      internal: true,
+      tools: ["save", "purge"].map((name) => ({ name, title: "", description: name, inputSchema: { type: "object" } })),
+      toolActions: { save: "write", purge: "delete" },
+      refreshedAt: new Date(),
     }),
   ]);
   const clientIds: string[] = [];
@@ -321,12 +324,10 @@ test("the consent page names no server or knowledge base the user cannot grant",
     const org = await data.org();
     const otherOrg = await data.org();
     const owner = sessionOf(await data.user({ orgId: org.id }), { permissions: ["mcp:connect"] });
-    await prisma.mcpAssignment.createMany({
-      data: [
-        { serverId: foreign.id, orgId: otherOrg.id, access: "all" },
-        { serverId: own.id, orgId: org.id, access: "all" },
-      ],
-    });
+    await db.orm.public.McpAssignment.createAndCount([
+      { serverId: foreign.id, orgId: otherOrg.id, access: "all" },
+      { serverId: own.id, orgId: org.id, access: "all" },
+    ]);
     const client = await registerClient({ client_name: "Leak check", redirect_uris: ["http://127.0.0.1/cb"] }, uniqueName("ip"));
     clientIds.push(client.client_id);
     const open = async (serverId: string) => {
@@ -361,8 +362,8 @@ test("the consent page names no server or knowledge base the user cannot grant",
     const granted = await open(own.id);
     assert.deepEqual(granted.offer.servers.map((server) => [server.id, server.maxAccess, server.usefulFrom]), [[own.id, "all", "write"]]);
   } finally {
-    await prisma.oAuthClient.deleteMany({ where: { id: { in: clientIds } } });
-    await prisma.mcpServer.deleteMany({ where: { id: { in: [foreign.id, own.id] } } });
+    await db.orm.public.OAuthClient.where((client) => client.id.in(clientIds)).deleteAndCount();
+    await db.orm.public.McpServer.where((server) => server.id.in([foreign.id, own.id])).deleteAndCount();
     await data.cleanup();
   }
 });

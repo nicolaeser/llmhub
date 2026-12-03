@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { permissions } from "@/lib/auth/permissions";
 import { keyPrincipal } from "@/lib/gateway/access/principal";
@@ -68,7 +68,7 @@ test("each part is inherited on its own along key, project, department, and comp
     assert.deepEqual([target?.orgId, target?.teamId, target?.projectId], [org.id, team.id, project.id]);
 
     await runAsPrincipal(admin, () => removePolicyOverride({ scope: "team", id: team.id }));
-    assert.equal(await prisma.policyOverride.count({ where: { teamId: team.id } }), 0);
+    assert.equal((await db.orm.public.PolicyOverride.where({ teamId: team.id }).all()).length, 0);
     const fallback = await resolvePolicies((await keyPrincipal(key.id))!);
     assert.deepEqual(fallback.guardrails.rules.map((row) => row.name), ["company"]);
 
@@ -88,10 +88,10 @@ test("each part is inherited on its own along key, project, department, and comp
     );
 
     await save("key", key.id, {});
-    assert.equal(await prisma.policyOverride.count({ where: { keyId: key.id } }), 0);
+    assert.equal((await db.orm.public.PolicyOverride.where({ keyId: key.id }).all()).length, 0);
     await save("key", key.id, { rules: [] });
-    await prisma.virtualKey.delete({ where: { id: key.id } });
-    assert.equal(await prisma.policyOverride.count({ where: { keyId: key.id } }), 0);
+    await db.orm.public.VirtualKey.where({ id: key.id }).delete();
+    assert.equal((await db.orm.public.PolicyOverride.where({ keyId: key.id }).all()).length, 0);
   } finally {
     await data.cleanup();
   }
@@ -108,7 +108,9 @@ test("the company scope edits only that company's overrides", async () => {
     const save = saver(admin);
     await assert.rejects(save("org", other.id, { pii: BLOCK_EMAIL }), /NOT_FOUND/);
     await assert.rejects(save("team", otherTeam.id, { pii: BLOCK_EMAIL }), /NOT_FOUND/);
-    const leaked = await prisma.policyOverride.count({ where: { OR: [{ orgId: other.id }, { teamId: otherTeam.id }] } });
+    const leaked = (
+      await db.orm.public.PolicyOverride.where((row, { fns }) => fns.or(row.orgId.eq(other.id), row.teamId.eq(otherTeam.id))).all()
+    ).length;
     assert.equal(leaked, 0);
 
     await save("org", own.id, { pii: BLOCK_EMAIL });
@@ -144,9 +146,9 @@ test("policy writes enforce one target without database-only constraints", async
     await Promise.all(targets.map((ref) => save({ ...sections, ...ref,
       orgId: org.id, teamId: team.id, projectId: project.id, keyId: key.id,
     })));
-    const rows = await prisma.policyOverride.findMany({
-      where: { OR: [{ orgId: org.id }, { teamId: team.id }, { projectId: project.id }, { keyId: key.id }] },
-    });
+    const rows = await db.orm.public.PolicyOverride.where((row, { fns }) =>
+      fns.or(row.orgId.eq(org.id), row.teamId.eq(team.id), row.projectId.eq(project.id), row.keyId.eq(key.id)),
+    ).all();
     assert.equal(rows.length, 4);
     for (const row of rows) assert.equal([row.orgId, row.teamId, row.projectId, row.keyId].filter(Boolean).length, 1);
   } finally {

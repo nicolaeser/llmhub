@@ -2,8 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { SignInSession } from "@/types/providers";
 
-(globalThis as { prisma?: unknown }).prisma = {};
-
 function session(account: string, accountId: string): SignInSession {
   return {
     account,

@@ -1,5 +1,5 @@
 import { gateway, gatewayRequest, resetGateway } from "./support/gateway-harness";
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { sealTokens } from "@/lib/gateway/upstreams/credentials";
@@ -97,9 +97,9 @@ function setup() {
   resetGateway();
   gateway.groups.clear();
   gateway.groups.set(ALIAS, codexGroup());
-  recordedPrisma.handlers = {
-    providerLogin: {
-      findUnique: () => ({
+  recordedDb.handlers = {
+    ProviderLogin: {
+      first: () => ({
         providerId: "provider-codex",
         account: "test@example.com",
         plan: "plus",

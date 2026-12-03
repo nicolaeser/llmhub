@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { loadLogs } from "@/lib/gateway/request-logs/explorer";
 import { listSessions, loadLogSession, loadLogSessions } from "@/lib/gateway/request-logs/sessions";
@@ -28,7 +28,7 @@ test("agent sessions sum their requests per session, key, and user inside the vi
     const platformUser = await data.user();
     const [first, second, apiKey] = await Promise.all(
       ["claude", "claude", "openai"].map((kind) =>
-        prisma.providerConnection.create({ data: { name: uniqueName(kind), kind } }),
+        db.orm.public.ProviderConnection.create({ name: uniqueName(kind), kind }),
       ),
     );
     providerIds.push(first!.id, second!.id, apiKey!.id);
@@ -36,20 +36,20 @@ test("agent sessions sum their requests per session, key, and user inside the vi
     const started = Date.now() - 3_600_000;
     const at = (seconds: number) => new Date(started + seconds * 1000);
     const homeRun = { orgId: home.id, keyId: keyA, userId: companyUser.id, sessionId: run, agent: "claude_code" };
-    await prisma.requestLog.createMany({
-      data: [
-        { ...homeRun, createdAt: at(0), latencyMs: 2_000, model: opus, provider: "claude", providerId: first!.id, status: 200, cost: 0.5, promptTokens: 100, completionTokens: 10 },
-        { ...homeRun, createdAt: at(10), latencyMs: 300, model: haiku, provider: "claude", providerId: first!.id, status: 200, cost: 0.5, promptTokens: 100, completionTokens: 10 },
-        { ...homeRun, createdAt: at(20), latencyMs: 300, model: gpt, provider: "openai", providerId: apiKey!.id, status: 200, cost: 0.5, promptTokens: 100, completionTokens: 10 },
-        { ...homeRun, createdAt: at(30), latencyMs: 300, model: opus, provider: "claude", providerId: second!.id, status: 429, outcome: "error", cost: 0.5, promptTokens: 100, completionTokens: 10 },
-        { ...homeRun, createdAt: at(40), latencyMs: 300, model: opus, provider: "claude", providerId: second!.id, status: 200, cost: 0.5, promptTokens: 100, completionTokens: 10, cacheReadTokens: 40 },
-        { ...homeRun, createdAt: at(50), latencyMs: 300, model: opus, provider: "claude", providerId: first!.id, status: 499, outcome: "cancelled", cost: 0.5, promptTokens: 100, completionTokens: 10 },
-        { orgId: away.id, keyId: keyB, userId: awayUser.id, sessionId: run, createdAt: at(5), model: opus, status: 200, cost: 9 },
-        { orgId: away.id, keyId: keyB, userId: awayUser.id, sessionId: run, createdAt: at(15), model: opus, status: 200, cost: 9 },
-        { orgId: home.id, keyId: keyA, userId: companyUser.id, sessionId: other, agent: "codex", createdAt: new Date(Date.now() - 60_000), model: gpt, status: 200, cost: 1 },
-        { orgId: home.id, keyId: keyA, userId: companyUser.id, sessionId: "", createdAt: at(1), model: gpt, status: 200, cost: 7 },
+    await db.orm.public.RequestLog.createAndCount(
+      [
+        { ...homeRun, createdAt: at(0), latencyMs: 2_000, model: opus, provider: "claude", providerId: first!.id, status: 200, cost: "0.5", promptTokens: 100, completionTokens: 10 },
+        { ...homeRun, createdAt: at(10), latencyMs: 300, model: haiku, provider: "claude", providerId: first!.id, status: 200, cost: "0.5", promptTokens: 100, completionTokens: 10 },
+        { ...homeRun, createdAt: at(20), latencyMs: 300, model: gpt, provider: "openai", providerId: apiKey!.id, status: 200, cost: "0.5", promptTokens: 100, completionTokens: 10 },
+        { ...homeRun, createdAt: at(30), latencyMs: 300, model: opus, provider: "claude", providerId: second!.id, status: 429, outcome: "error", cost: "0.5", promptTokens: 100, completionTokens: 10 },
+        { ...homeRun, createdAt: at(40), latencyMs: 300, model: opus, provider: "claude", providerId: second!.id, status: 200, cost: "0.5", promptTokens: 100, completionTokens: 10, cacheReadTokens: 40 },
+        { ...homeRun, createdAt: at(50), latencyMs: 300, model: opus, provider: "claude", providerId: first!.id, status: 499, outcome: "cancelled", cost: "0.5", promptTokens: 100, completionTokens: 10 },
+        { orgId: away.id, keyId: keyB, userId: awayUser.id, sessionId: run, createdAt: at(5), model: opus, status: 200, cost: "9" },
+        { orgId: away.id, keyId: keyB, userId: awayUser.id, sessionId: run, createdAt: at(15), model: opus, status: 200, cost: "9" },
+        { orgId: home.id, keyId: keyA, userId: companyUser.id, sessionId: other, agent: "codex", createdAt: new Date(Date.now() - 60_000), model: gpt, status: 200, cost: "1" },
+        { orgId: home.id, keyId: keyA, userId: companyUser.id, sessionId: "", createdAt: at(1), model: gpt, status: 200, cost: "7" },
       ],
-    });
+    );
 
     const company = sessionOf(companyUser, { permissions: ["spend:read", "spend:read-all"] });
     const platform = sessionOf(platformUser, { permissions: ["spend:read", "spend:read-all", "providers:read"] });
@@ -141,8 +141,8 @@ test("agent sessions sum their requests per session, key, and user inside the vi
     const exported = await listSessions({ orgId: home.id }, parseLogFilters({ keyId: keyA }), 0, 1_000);
     assert.deepEqual(exported.map((row) => row.sessionId), [other, run]);
   } finally {
-    await prisma.requestLog.deleteMany({ where: { OR: [{ sessionId: { in: [run, other] } }, { model: { in: [opus, haiku, gpt] } }] } });
-    await prisma.providerConnection.deleteMany({ where: { id: { in: providerIds } } });
+    await db.orm.public.RequestLog.where((row, { fns }) => fns.or(row.sessionId.in([run, other]), row.model.in([opus, haiku, gpt]))).deleteAndCount();
+    if (providerIds.length) await db.orm.public.ProviderConnection.where((row) => row.id.in(providerIds)).deleteAndCount();
     await data.cleanup();
   }
 });

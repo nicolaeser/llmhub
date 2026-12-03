@@ -1,4 +1,5 @@
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb } from "./support/recorded-db";
+import { setRequest } from "./support/next-headers-stub";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { setupStepsFor } from "@/app/(app)/companies/_components/tree-model";
@@ -45,7 +46,7 @@ test("MCP access flags follow the permission and keep server management in the p
   assert.deepEqual(mcpAccess(companyUser, COMPANY_ID), { canManage: false, canInstall: true, canAssign: true });
 });
 
-test("MCP server changes refuse the company scope and callers without a manage permission before reading data", async () => {
+test("MCP server changes refuse the company scope and callers without a manage permission, and OAuth callbacks without the caller's pending sign-in, before reading data", async () => {
   const servers = await import("@/lib/mcp/servers");
   const catalog = await import("@/lib/mcp/catalog");
   const probe = await import("@/lib/mcp/server-probe");
@@ -60,7 +61,6 @@ test("MCP server changes refuse the company scope and callers without a manage p
     ["probeMcpServer", () => probe.probeMcpServer({})],
     ["refreshMcpServer", () => probe.refreshMcpServer("srv1")],
     ["startMcpOAuth", () => oauth.startMcpOAuth("srv1")],
-    ["completeMcpOAuth", () => oauth.completeMcpOAuth({})],
     ["disconnectMcpOAuth", () => oauth.disconnectMcpOAuth("srv1")],
     ["setBuilderModel", () => builder.setBuilderModel("")],
     ["draftMcpServer", () => builder.draftMcpServer({})],
@@ -68,20 +68,29 @@ test("MCP server changes refuse the company scope and callers without a manage p
     ["setMcpTemplate", () => catalog.setMcpTemplate({})],
   ];
   for (const [name, call] of guarded) {
-    recordedPrisma.reset();
+    recordedDb.reset();
     await assert.rejects(runAsPrincipal(ownerCompanyView, call), /PLATFORM_ONLY/, name);
     await assert.rejects(runAsPrincipal(operator, call), /FORBIDDEN/, name);
     await assert.rejects(runAsPrincipal(companyUser, call), /FORBIDDEN/, name);
-    assert.deepEqual(recordedPrisma.calls, [], name);
+    assert.deepEqual(recordedDb.calls, [], name);
   }
-  recordedPrisma.reset();
+  setRequest();
+  for (const caller of [ownerCompanyView, operator, companyUser, mcpManager]) {
+    recordedDb.reset();
+    await assert.rejects(
+      runAsPrincipal(caller, () => oauth.completeMcpOAuth({ state: "forged", code: "stolen" })),
+      /MCP_OAUTH_STATE/,
+    );
+    assert.deepEqual(recordedDb.calls, []);
+  }
+  recordedDb.reset();
   await assert.rejects(runAsPrincipal(mcpManager, () => servers.deleteMcpServer("srv1")), /NOT_FOUND/);
-  assert.equal(recordedPrisma.called("mcpServer", "findUnique").length, 1);
+  assert.equal(recordedDb.called("McpServer", "first").length, 1);
 });
 
 test("company access rules only touch servers the company can see", async () => {
   const { saveMcpAssignments } = await import("@/lib/mcp/servers");
-  recordedPrisma.reset({ mcpServer: { count: () => 0 } });
+  recordedDb.reset();
   await assert.rejects(
     runAsPrincipal(companyUser, () =>
       saveMcpAssignments({
@@ -92,28 +101,28 @@ test("company access rules only touch servers the company can see", async () => 
     ),
     /NOT_FOUND/,
   );
-  const [visibility] = recordedPrisma.called("mcpServer", "count");
-  assert.equal(JSON.stringify(visibility?.args).includes(COMPANY_ID), true);
-  assert.equal(recordedPrisma.called("mcpAssignment").length, 0);
+  const [visibility] = recordedDb.called("McpServer", "first");
+  assert.equal(JSON.stringify(visibility?.where).includes(COMPANY_ID), true);
+  assert.equal(recordedDb.called("McpAssignment").length, 0);
 });
 
 test("the MCP page loads builder models and companies only for callers who use them", async () => {
   const { loadMcpServerList } = await import("@/lib/mcp/servers");
-  recordedPrisma.reset();
+  recordedDb.reset();
   const view = await runAsPrincipal(viewer, () => loadMcpServerList());
   assert.equal(view.canManage, false);
   assert.equal(view.canAssign, false);
   assert.deepEqual(view.models, []);
   assert.deepEqual(view.companies, []);
   assert.equal(view.redirectUri, "");
-  assert.equal(recordedPrisma.called("setting").length + recordedPrisma.called("modelGroup").length, 0);
-  assert.equal(recordedPrisma.called("organization").length, 0);
+  assert.equal(recordedDb.called("Setting").length + recordedDb.called("ModelGroup").length, 0);
+  assert.equal(recordedDb.called("Organization").length, 0);
 
-  recordedPrisma.reset();
+  recordedDb.reset();
   const companyView = await runAsPrincipal(ownerCompanyView, () => loadMcpServerList());
   assert.equal(companyView.canManage, false);
   assert.equal(companyView.canInstall, true);
-  assert.equal(recordedPrisma.called("modelGroup").length, 0);
+  assert.equal(recordedDb.called("ModelGroup").length, 0);
 });
 
 test("the setup checklist skips the company step in the company scope and the budget step without budgets:manage", () => {
@@ -125,7 +134,7 @@ test("the setup checklist skips the company step in the company scope and the bu
 
 test("the company structure hides keys and MCP for callers who may not read them", async () => {
   const { loadStructure } = await import("@/lib/tenancy/structure");
-  recordedPrisma.reset();
+  recordedDb.reset();
   const tenancyOnly = await runAsPrincipal(principal({ permissions: ["tenancy:read"] }), () => loadStructure());
   assert.equal(tenancyOnly.canSeeKeys, false);
   assert.equal(tenancyOnly.canSeeMcp, false);
@@ -134,9 +143,9 @@ test("the company structure hides keys and MCP for callers who may not read them
   assert.equal(tenancyOnly.canManageKeys, false);
   assert.equal(tenancyOnly.canCreateKeys, false);
   assert.equal(tenancyOnly.canMcp, false);
-  assert.equal(recordedPrisma.called("virtualKey").length, 0);
+  assert.equal(recordedDb.called("VirtualKey").length, 0);
 
-  recordedPrisma.reset();
+  recordedDb.reset();
   const shown = await runAsPrincipal(viewer, () => loadStructure());
   assert.equal(shown.canSeeKeys, true);
   assert.equal(shown.canSeeMcp, true);
@@ -147,14 +156,14 @@ test("the company structure hides keys and MCP for callers who may not read them
 
 test("key dialog options need keys:manage and key details keys:read before reading data", async () => {
   const { loadKeyDetail, loadKeyOptions } = await import("@/lib/keys/manage");
-  recordedPrisma.reset();
+  recordedDb.reset();
   await assert.rejects(runAsPrincipal(viewer, () => loadKeyOptions()), /FORBIDDEN/);
   await assert.rejects(runAsPrincipal(principal({ permissions: ["tenancy:read"] }), () => loadKeyDetail("k1")), /FORBIDDEN/);
-  assert.deepEqual(recordedPrisma.calls, []);
+  assert.deepEqual(recordedDb.calls, []);
   await assert.rejects(runAsPrincipal(viewer, () => loadKeyDetail(" ")), /MISSING_ID/);
   await assert.rejects(runAsPrincipal(viewer, () => loadKeyDetail("missing")), /NOT_FOUND/);
 
-  recordedPrisma.reset();
+  recordedDb.reset();
   const platform = await runAsPrincipal(owner, () => loadKeyOptions());
   assert.equal(platform.canTemplates, true);
   const company = await runAsPrincipal(companyUser, () => loadKeyOptions());
@@ -176,7 +185,7 @@ test("the company structure grants key actions with the same permissions as the 
     [owner, { manage: true, create: true, mcp: true }],
   ];
   for (const [session, expected] of cases) {
-    recordedPrisma.reset();
+    recordedDb.reset();
     const payload = await runAsPrincipal(session, () => loadStructure());
     assert.deepEqual(
       { manage: payload.canManageKeys, create: payload.canCreateKeys, mcp: payload.canMcp },
@@ -196,7 +205,7 @@ test("the company structure links the alert settings only for platform callers w
     [companyUser, false],
   ];
   for (const [session, linked] of cases) {
-    recordedPrisma.reset();
+    recordedDb.reset();
     const payload = await runAsPrincipal(session, () => loadStructure());
     assert.equal(payload.canSeeSettings, linked);
     assert.deepEqual(payload.thresholds, [50, 80, 100]);
@@ -216,7 +225,7 @@ test("the company structure lists console users, usage links, and policies only 
     [companyUser, { users: false, usage: true, policies: false }],
   ];
   for (const [session, expected] of cases) {
-    recordedPrisma.reset();
+    recordedDb.reset();
     const payload = await runAsPrincipal(session, () => loadStructure());
     assert.deepEqual(
       { users: payload.canSeeUsers, usage: payload.canSeeUsage, policies: payload.canSeePolicies },
@@ -228,22 +237,22 @@ test("the company structure lists console users, usage links, and policies only 
 
 test("company policy summaries need settings:read and stay inside the caller's company and key scope", async () => {
   const { loadCompanyPolicies } = await import("@/lib/settings/guardrail-policies");
-  recordedPrisma.reset();
+  recordedDb.reset();
   await assert.rejects(
     runAsPrincipal(principal({ permissions: ["tenancy:read", "spend:read"] }), () => loadCompanyPolicies(COMPANY_ID)),
     /FORBIDDEN/,
   );
   await assert.rejects(runAsPrincipal(ownerCompanyView, () => loadCompanyPolicies("orgother001")), /NOT_FOUND/);
   await assert.rejects(runAsPrincipal(viewer, () => loadCompanyPolicies(" ")), /MISSING_ID/);
-  assert.deepEqual(recordedPrisma.calls, []);
+  assert.deepEqual(recordedDb.calls, []);
 
-  recordedPrisma.reset();
+  recordedDb.reset();
   await assert.rejects(runAsPrincipal(viewer, () => loadCompanyPolicies("missing")), /NOT_FOUND/);
 
-  recordedPrisma.reset({
-    organization: { findUnique: () => ({ id: COMPANY_ID }) },
-    policyOverride: {
-      findMany: () => [
+  recordedDb.reset({
+    Organization: { first: () => ({ id: COMPANY_ID }) },
+    PolicyOverride: {
+      all: () => [
         {
           orgId: COMPANY_ID,
           teamId: null,
@@ -276,14 +285,14 @@ test("company policy summaries need settings:read and stay inside the caller's c
         },
       ],
     },
-    team: { findMany: () => [{ id: "t1", alias: "Ops" }] },
-    project: {
-      findMany: () => [
+    Team: { all: () => [{ id: "t1", alias: "Ops" }] },
+    Project: {
+      all: () => [
         { id: "p1", alias: "Bot" },
         { id: "p2", alias: "Plain" },
       ],
     },
-    virtualKey: { findMany: () => [{ id: "k1", keyAlias: "", prefix: "sk-hub-k1" }] },
+    VirtualKey: { all: () => [{ id: "k1", keyAlias: "", prefix: "sk-hub-k1" }] },
   });
   const summary = await runAsPrincipal(viewer, () => loadCompanyPolicies(COMPANY_ID));
   assert.deepEqual(
@@ -311,26 +320,31 @@ test("company policy summaries need settings:read and stay inside the caller's c
       ],
     ],
   );
-  assert.deepEqual((recordedPrisma.called("policyOverride", "findMany")[0]?.args as { where: unknown }).where, {
-    OR: [{ orgId: COMPANY_ID }, { team: { orgId: COMPANY_ID } }, { project: { orgId: COMPANY_ID } }, { key: { orgId: COMPANY_ID } }],
-  });
-  assert.deepEqual((recordedPrisma.called("team", "findMany")[0]?.args as { where: unknown }).where, { orgId: COMPANY_ID });
-  assert.deepEqual((recordedPrisma.called("project", "findMany")[0]?.args as { where: unknown }).where, { orgId: COMPANY_ID });
-  assert.deepEqual((recordedPrisma.called("virtualKey", "findMany")[0]?.args as { where: unknown }).where, {
-    userId: "u1",
-    orgId: COMPANY_ID,
-    kind: "api",
-  });
+  const whereOf = (model: string) => JSON.parse(JSON.stringify(recordedDb.called(model, "all")[0]?.where)) as unknown;
+  assert.deepEqual(whereOf("PolicyOverride"), [
+    {
+      fn: "or",
+      args: [
+        { field: "orgId", op: "eq", args: [COMPANY_ID] },
+        { field: "team", op: "some", args: [{ orgId: COMPANY_ID }] },
+        { field: "project", op: "some", args: [{ orgId: COMPANY_ID }] },
+        { field: "key", op: "some", args: [{ orgId: COMPANY_ID }] },
+      ],
+    },
+  ]);
+  assert.deepEqual(whereOf("Team"), [{ orgId: COMPANY_ID }]);
+  assert.deepEqual(whereOf("Project"), [{ orgId: COMPANY_ID }]);
+  assert.deepEqual(whereOf("VirtualKey"), [{ userId: "u1", orgId: COMPANY_ID, kind: "api" }]);
   assert.equal(JSON.stringify(summary).includes("EMAIL_ADDRESS"), false);
 });
 
 test("budget details need budgets:manage and keep console users in the platform scope before reading data", async () => {
   const { loadBudget } = await import("@/lib/tenancy/budgets");
-  recordedPrisma.reset();
+  recordedDb.reset();
   await assert.rejects(runAsPrincipal(viewer, () => loadBudget({ kind: "team", id: "t1" })), /FORBIDDEN/);
   await assert.rejects(runAsPrincipal(ownerCompanyView, () => loadBudget({ kind: "user", id: "u2" })), /PLATFORM_ONLY/);
   await assert.rejects(runAsPrincipal(companyUser, () => loadBudget({ kind: "org", id: COMPANY_ID })), /PLATFORM_ONLY/);
-  assert.deepEqual(recordedPrisma.calls, []);
+  assert.deepEqual(recordedDb.calls, []);
   await assert.rejects(
     runAsPrincipal(owner, () => loadBudget({ kind: "nope" as BudgetKind, id: "x" })),
     /UNKNOWN_ENTITY_TYPE/,
@@ -342,18 +356,18 @@ test("budget details need budgets:manage and keep console users in the platform 
 test("read-only knowledge and guardrail views leave out what only editing needs", async () => {
   const { loadKnowledge } = await import("@/lib/rag/knowledge");
   const { loadGuardrails } = await import("@/lib/settings/guardrail-policies");
-  recordedPrisma.reset();
+  recordedDb.reset();
   const knowledge = await runAsPrincipal(viewer, () => loadKnowledge());
   assert.equal(knowledge.canManage, false);
   assert.deepEqual(knowledge.models, []);
-  assert.equal(recordedPrisma.called("modelGroup").length, 0);
+  assert.equal(recordedDb.called("ModelGroup").length, 0);
 
-  recordedPrisma.reset({ organization: { findMany: () => [{ id: COMPANY_ID, alias: "Acme" }] } });
+  recordedDb.reset({ Organization: { all: () => [{ id: COMPANY_ID, alias: "Acme" }] } });
   const guardrails = await runAsPrincipal(viewer, () => loadGuardrails());
   assert.equal(guardrails.canManage, false);
   assert.deepEqual(guardrails.targets, []);
 
-  recordedPrisma.reset({ organization: { findMany: () => [{ id: COMPANY_ID, alias: "Acme" }] } });
+  recordedDb.reset({ Organization: { all: () => [{ id: COMPANY_ID, alias: "Acme" }] } });
   const managed = await runAsPrincipal(owner, () => loadGuardrails());
   assert.equal(managed.targets.length, 1);
 });

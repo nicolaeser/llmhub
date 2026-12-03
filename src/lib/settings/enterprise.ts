@@ -1,5 +1,5 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { open, seal } from "@/lib/crypto";
 import {
   asBool,
@@ -480,7 +480,7 @@ export function normalizeS3(raw: unknown): S3Settings {
 }
 
 async function readJson(key: string): Promise<unknown | null> {
-  const row = await prisma.setting.findUnique({ where: { key } });
+  const row = await db.orm.public.Setting.where({ key }).first();
   if (!row) return null;
   try {
     return JSON.parse(row.value) as unknown;
@@ -491,11 +491,7 @@ async function readJson(key: string): Promise<unknown | null> {
 
 async function writeJson(key: string, value: unknown): Promise<void> {
   const serialized = JSON.stringify(value);
-  await prisma.setting.upsert({
-    where: { key },
-    update: { value: serialized },
-    create: { key, value: serialized },
-  });
+  await db.orm.public.Setting.upsert({ create: { key, value: serialized }, update: { value: serialized } });
 }
 
 export async function getEnterprise(): Promise<Enterprise> {
@@ -533,16 +529,7 @@ export async function getPlatformPolicies(): Promise<PlatformPolicies> {
   return platformPoliciesOf(await getEnterprise());
 }
 
-export const POLICY_OVERRIDE_SELECT = {
-  orgId: true,
-  teamId: true,
-  projectId: true,
-  keyId: true,
-  pii: true,
-  injection: true,
-  secrets: true,
-  rules: true,
-} as const;
+export const POLICY_OVERRIDE_FIELDS = ["orgId", "teamId", "projectId", "keyId", "pii", "injection", "secrets", "rules"] as const;
 
 export type PolicyOverrideRow = {
   orgId: string | null;
@@ -572,6 +559,13 @@ export function policyRefOf(row: PolicyOverrideRow): PolicyRef | null {
   return null;
 }
 
+export function policyColumn(ref: PolicyRef): "orgId" | "teamId" | "projectId" | "keyId" {
+  if (ref.scope === "org") return "orgId";
+  if (ref.scope === "team") return "teamId";
+  if (ref.scope === "project") return "projectId";
+  return "keyId";
+}
+
 export function policyWhere(
   ref: PolicyRef,
 ): { orgId: string } | { teamId: string } | { projectId: string } | { keyId: string } {
@@ -596,10 +590,9 @@ function principalChain(principal: Principal): PolicyRef[] {
 
 export async function chainOverrides(chain: readonly PolicyRef[]) {
   if (!chain.length) return [];
-  const rows = await prisma.policyOverride.findMany({
-    where: { OR: chain.map(policyWhere) },
-    select: POLICY_OVERRIDE_SELECT,
-  });
+  const rows = await db.orm.public.PolicyOverride.where((row, { fns }) => fns.or(...chain.map((ref) => row[policyColumn(ref)].eq(ref.id))))
+    .select(...POLICY_OVERRIDE_FIELDS)
+    .all();
   return chainLayers(chain, (ref) => {
     const row = rows.find((candidate) => {
       const owner = policyRefOf(candidate);

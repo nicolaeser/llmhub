@@ -1,4 +1,4 @@
-import type { Prisma } from "@/generated/prisma/client";
+import type { JsonValue, Row } from "@/lib/db/types";
 import type { AuthenticatedSession } from "@/types/auth";
 import type { VectorFileError, VectorFileStatus, VectorStoreRow, VectorStoreView } from "@/types/rag";
 
@@ -24,13 +24,27 @@ export type ConnectionProvider =
 
 export type ConnectionAuthType = "static" | "oauth";
 
+export type ConnectionAuthMode = "static" | "oauth" | "app_secret" | "app_certificate" | "service_account";
+
+export type ConnectionSite = { id: string; name: string; url: string };
+
+export type ConnectionGrantView = {
+  scopes: string[];
+  requested: string[];
+  by: string;
+  byName: string;
+  at: string | null;
+  refreshable: boolean;
+  expiresAt: string | null;
+};
+
 export type ConnectionStatus = "unverified" | "connected" | "error" | "needs_auth";
 
-export type KnowledgeFolderRow = Prisma.KnowledgeFolderGetPayload<object>;
+export type KnowledgeFolderRow = Row<"KnowledgeFolder">;
 
-export type KnowledgeSourceRow = Prisma.KnowledgeSourceGetPayload<object>;
+export type KnowledgeSourceRow = Row<"KnowledgeSource">;
 
-export type KnowledgeConnectionRow = Prisma.KnowledgeConnectionGetPayload<object>;
+export type KnowledgeConnectionRow = Row<"KnowledgeConnection">;
 
 export type SourceStats = {
   discovered: number;
@@ -74,10 +88,10 @@ export type SourceRunContext = {
   upsert: (document: SourceDocumentInput) => Promise<SourceDocumentOutcome>;
   known: () => Promise<Map<string, { fileId: string; remoteVersion: string; contentHash: string }>>;
   remove: (externalIds: string[]) => Promise<number>;
-  saveCursor: (cursor: Prisma.InputJsonValue) => Promise<void>;
+  saveCursor: (cursor: JsonValue) => Promise<void>;
 };
 
-export type SourceRunResult = { stats: Partial<SourceStats>; cursor?: Prisma.InputJsonValue; more?: boolean };
+export type SourceRunResult = { stats: Partial<SourceStats>; cursor?: JsonValue; more?: boolean };
 
 export type SourceRunner = (ctx: SourceRunContext) => Promise<SourceRunResult>;
 
@@ -87,7 +101,7 @@ export type SourceInput = {
   connectionId: string | null;
   kind: SourceKind;
   name: string;
-  config: Prisma.InputJsonValue;
+  config: JsonValue;
   schedule: SourceSchedule;
   autoRemove: boolean;
   autoDiscover: boolean;
@@ -156,8 +170,11 @@ export type KnowledgeConnectionView = {
   provider: ConnectionProvider;
   name: string;
   authType: ConnectionAuthType;
+  authMode: ConnectionAuthMode;
   config: Record<string, unknown>;
   hasSecret: boolean;
+  grant: ConnectionGrantView | null;
+  sites: ConnectionSite[];
   status: ConnectionStatus;
   lastError: string;
   checkedAt: string | null;

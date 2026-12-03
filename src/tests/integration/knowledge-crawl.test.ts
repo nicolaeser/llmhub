@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, test } from "node:test";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { createCrawlSource, previewCrawlSource, updateCrawlSource } from "@/lib/rag/crawl/console";
@@ -17,8 +17,12 @@ const data = new TestData();
 after(async () => {
   for (let tries = 0; tries < 50; tries += 1) {
     const busy =
-      (await prisma.knowledgeSource.count({ where: { status: { in: ["queued", "running"] }, kind: "crawl", name: { not: "docs" } } })) +
-      (await prisma.vectorStoreFile.count({ where: { status: "in_progress", origin: "url" } }));
+      (
+        await db.orm.public.KnowledgeSource.where({ kind: "crawl" })
+          .where((source, { fns }) => fns.and(source.status.in(["queued", "running"]), source.name.neq("docs")))
+          .aggregate((aggregate) => ({ rows: aggregate.count() }))
+      ).rows +
+      ((await db.orm.public.VectorStoreFile.where({ status: "in_progress", origin: "url" }).aggregate((aggregate) => ({ rows: aggregate.count() }))).rows);
     if (!busy) break;
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
@@ -28,7 +32,7 @@ after(async () => {
 });
 
 async function store(orgId: string) {
-  return prisma.vectorStore.create({ data: { id: `vs_${randomUUID()}`, orgId, embeddingModel: "embed-test", name: "kb" } });
+  return db.orm.public.VectorStore.create({ id: `vs_${randomUUID()}`, orgId, embeddingModel: "embed-test", name: "kb" });
 }
 
 const config = (url: string) => ({ mode: "site", url, maxUrls: 50, include: [{ type: "glob", value: "/docs/*" }] });
@@ -38,7 +42,7 @@ test("crawl sources are created and edited only inside the caller's company and 
   const other = await data.org();
   const own = await store(company.id);
   const foreign = await store(other.id);
-  const otherFolder = await prisma.knowledgeFolder.create({ data: { storeId: foreign.id, name: "elsewhere" } });
+  const otherFolder = await db.orm.public.KnowledgeFolder.create({ storeId: foreign.id, name: "elsewhere" });
   const manager = sessionOf(await data.user({ orgId: company.id }), { permissions: [PERMISSIONS.KNOWLEDGE_MANAGE] });
   const reader = sessionOf(await data.user({ orgId: company.id }), { permissions: [PERMISSIONS.KNOWLEDGE_READ] });
   const outsider = sessionOf(await data.user({ orgId: other.id }), { permissions: [PERMISSIONS.KNOWLEDGE_MANAGE] });
@@ -52,7 +56,7 @@ test("crawl sources are created and edited only inside the caller's company and 
   assert.equal(created.config.url, "https://docs.example.invalid/docs/");
   assert.equal(created.schedule, "weekly");
   assert.equal(created.autoRemove, true);
-  const audit = await prisma.gatewayAuditLog.findFirst({ where: { action: "knowledge_source.create", objectId: created.id } });
+  const audit = await db.orm.public.GatewayAuditLog.where({ action: "knowledge_source.create", objectId: created.id }).first();
   assert.ok(audit);
   assert.equal(audit.actor, manager.user.id);
 
@@ -91,7 +95,7 @@ test("crawl sources are created and edited only inside the caller's company and 
   assert.equal(updated.config.maxUrls, 10_000);
   assert.equal(updated.schedule, "manual");
   assert.equal(updated.autoDiscover, false);
-  assert.ok(await prisma.gatewayAuditLog.findFirst({ where: { action: "knowledge_source.update", objectId: created.id } }));
+  assert.ok(await db.orm.public.GatewayAuditLog.where({ action: "knowledge_source.update", objectId: created.id }).first());
 });
 
 test("crawl source input is validated before anything is stored or fetched", async () => {
@@ -113,23 +117,21 @@ test("crawl source input is validated before anything is stored or fetched", asy
     runAsPrincipal(manager, () => previewCrawlSource({ storeId: own.id, mode: "site", url: "http://192.168.1.1/" })),
     /CRAWL_URL_BLOCKED/,
   );
-  assert.equal(await prisma.knowledgeSource.count({ where: { storeId: own.id } }), 0);
+  assert.equal((await db.orm.public.KnowledgeSource.where({ storeId: own.id }).aggregate((aggregate) => ({ rows: aggregate.count() }))).rows, 0);
 });
 
 test("a crawl run stores pages as url documents of its source and removes them through the document service", async () => {
   const company = await data.org();
   const own = await store(company.id);
   const user = await data.user({ orgId: company.id });
-  const source = await prisma.knowledgeSource.create({
-    data: {
-      storeId: own.id,
-      kind: "crawl",
-      name: "docs",
-      config: { mode: "single", url: "https://docs.example.com/start" },
-      autoRemove: true,
-      createdBy: user.id,
-      status: "running",
-    },
+  const source = await db.orm.public.KnowledgeSource.create({
+    storeId: own.id,
+    kind: "crawl",
+    name: "docs",
+    config: { mode: "single", url: "https://docs.example.com/start" },
+    autoRemove: true,
+    createdBy: user.id,
+    status: "running",
   });
   let status = 200;
   const transport: CrawlTransport = async (request) => {
@@ -158,17 +160,17 @@ test("a crawl run stores pages as url documents of its source and removes them t
   });
   const first = await runCrawl(context(source), deps);
   assert.equal(first.stats.added, 1);
-  const file = await prisma.vectorStoreFile.findFirst({ where: { storeId: own.id, sourceId: source.id } });
+  const file = await db.orm.public.VectorStoreFile.where({ storeId: own.id, sourceId: source.id }).first();
   assert.ok(file);
   assert.equal(file.origin, "url");
   assert.equal(file.externalId, "https://docs.example.com/start");
   assert.equal(file.title, "Start here");
   assert.equal(file.remoteVersion, '"e1"\n');
-  const object = await prisma.storedObject.findUnique({ where: { id: file.fileId }, select: { filename: true, contentType: true } });
+  const object = await db.orm.public.StoredObject.where({ id: file.fileId }).select("filename", "contentType").first();
   assert.deepEqual(object, { filename: "start.md", contentType: "text/markdown" });
 
   status = 404;
   const gone = await runCrawl(context(source), deps);
   assert.equal(gone.stats.removed, 1);
-  assert.equal(await prisma.vectorStoreFile.count({ where: { storeId: own.id, sourceId: source.id } }), 0);
+  assert.equal((await db.orm.public.VectorStoreFile.where({ storeId: own.id, sourceId: source.id }).aggregate((aggregate) => ({ rows: aggregate.count() }))).rows, 0);
 });

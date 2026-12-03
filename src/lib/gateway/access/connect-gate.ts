@@ -1,5 +1,5 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { digest } from "@/lib/crypto";
 import { CONNECT_ACCOUNT_HEADER, isConnectToken } from "@/lib/connect/protocol";
 import { admitRequest, allowServing } from "@/lib/gateway/access/gate";
@@ -23,18 +23,10 @@ async function shareByToken(token: string, now = Date.now()): Promise<ConnectSha
   const hash = digest(token);
   const cached = shares.get(hash);
   if (cached && now - cached.at < SHARE_TTL_MS) return cached.share;
-  const row = await prisma.connectShare.findUnique({
-    where: { secretHash: hash },
-    select: {
-      id: true,
-      label: true,
-      keyId: true,
-      enabled: true,
-      usageCeiling: true,
-      confirmedAt: true,
-      accounts: { select: { providerId: true } },
-    },
-  });
+  const row = await db.orm.public.ConnectShare.select("id", "label", "keyId", "enabled", "usageCeiling", "confirmedAt")
+    .include("accounts", (accounts) => accounts.select("providerId"))
+    .where({ secretHash: hash })
+    .first();
   if (!row) {
     shares.delete(hash);
     return null;
@@ -55,9 +47,8 @@ async function shareByToken(token: string, now = Date.now()): Promise<ConnectSha
 
 async function confirmShare(share: ConnectShareAuth, token: string): Promise<void> {
   if (share.confirmed) return;
-  await prisma.connectShare.updateMany({
-    where: { id: share.id, secretHash: digest(token), confirmedAt: null },
-    data: { confirmedAt: new Date() },
+  await db.orm.public.ConnectShare.where({ id: share.id, secretHash: digest(token), confirmedAt: null }).updateAndCount({
+    confirmedAt: new Date(),
   });
   share.confirmed = true;
 }

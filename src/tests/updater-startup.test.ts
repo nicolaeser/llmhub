@@ -75,13 +75,15 @@ test("durable status changes boot identity and preserves schema risk through res
 
 test("Prisma no-op evidence is distinguished from applied and ambiguous migrations", async () => {
   const env = { NODE_ENV: "production" as const, DATABASE_URL: "postgresql://test@localhost/test", APP_SECRET: "a".repeat(32) };
+  const open = async () => ({ lock: async () => {}, state: async () => ({ legacy: true, occupied: true, marker: null }), close: async () => {} });
+  const runOrm = async () => ({ code: 0, signal: null, output: `${JSON.stringify({ kind: "result", envelope: { ok: true, result: { migrationsApplied: 0 } } })}\n` });
   const cases: [string, boolean | "unknown"][] = [["No pending migrations to apply.", false], ["Applying migration x\nAll migrations applied.", true], ["", "unknown"]];
   for (const [output, expected] of cases) {
-    const result = await migrateDatabase({ env, write: () => {}, run: async () => ({ code: 0, signal: null, output }) });
+    const result = await migrateDatabase({ env, open, runOrm, write: () => {}, run: async () => ({ code: 0, signal: null, output }) });
     assert.equal(result?.schemaChanged, expected);
   }
   const observed: unknown[] = [];
-  const result = await migrateDatabase({ env, write: () => {}, onStatus: (status: unknown) => observed.push(status),
+  const result = await migrateDatabase({ env, open, runOrm, write: () => {}, onStatus: (status: unknown) => observed.push(status),
     run: async (_args: unknown, _env: unknown, output: (chunk: string) => void) => {
       output("Applying mig"); output("ration x\n");
       return { code: 0, signal: null, output: "No pending migrations to apply." };

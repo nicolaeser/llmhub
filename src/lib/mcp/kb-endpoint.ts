@@ -1,5 +1,5 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { GateError } from "@/lib/gateway/errors";
 import { mcpOnlyKind } from "@/lib/keys/kind";
 import { logger } from "@/lib/logging/logger";
@@ -16,7 +16,7 @@ import { kbFeatures } from "@/lib/mcp/kb-resources";
 import { callKnowledge, KNOWLEDGE_TOOL_TIMEOUT_MS, knowledgeStoresFor, knowledgeToolSpecs } from "@/lib/mcp/knowledge-tools";
 import { KB_ENTRY_NAME, kbServerName, uniqueSlugs } from "@/lib/mcp/server-slug";
 import { assertKnowledgeEnabled } from "@/lib/rag/access";
-import { ownerReadableStores, scopeOf } from "@/lib/rag/scope";
+import { ownerReadableStores, scopeOf, storeIn } from "@/lib/rag/scope";
 import { DEFAULT_KNOWLEDGE_RESULTS, MAX_KNOWLEDGE_SERVER_STORES } from "@/schemas/mcp";
 import type { JsonMap, Principal } from "@/types/gateway";
 import type { McpEndpointEntry, McpGrantableKnowledgeBase, McpKnowledgeSpec } from "@/types/mcp";
@@ -150,12 +150,13 @@ const GRANTABLE_LIMIT = 500;
 
 export async function grantableKnowledgeBases(owner: VectorStoreOwner, now = new Date()): Promise<McpGrantableKnowledgeBase[]> {
   if (!(await knowledgeOpen(owner.orgId))) return [];
-  const rows = await prisma.vectorStore.findMany({
-    where: { AND: [ownerReadableStores(owner), { OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] }] },
-    select: { id: true, name: true, description: true, orgId: true, projectId: true, memberId: true, userId: true },
-    orderBy: [{ name: "asc" }, { id: "asc" }],
-    take: GRANTABLE_LIMIT,
-  });
+  const rows = await db.orm.public.VectorStore.where((store, { fns }) =>
+    fns.and(storeIn(fns, store, ownerReadableStores(owner)), fns.or(store.expiresAt.isNull(), store.expiresAt.gt(now))),
+  )
+    .select("id", "name", "description", "orgId", "projectId", "memberId", "userId")
+    .orderBy([(store) => store.name.asc(), (store) => store.id.asc()])
+    .limit(GRANTABLE_LIMIT)
+    .all();
   return rows
     .filter((row) => (row.orgId ?? null) === owner.orgId)
     .map((row) => ({ id: row.id, name: row.name, description: clipped(row.description, MAX_DESCRIPTION_CHARS), scope: scopeOf(row) }));

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
+import { money } from "@/lib/utils/money";
 import { assertBudget, recordUsage } from "@/lib/gateway/billing/billing";
 import { HOLD_TTL_MS, sweepExpiredHolds } from "@/lib/gateway/billing/budget-hold";
 import { capRequestCost, costFilter } from "@/lib/gateway/billing/cost-cap";
@@ -80,14 +81,21 @@ function assertTokens(actual: unknown, expected: number): void {
 }
 
 async function heldFor(orgId: string): Promise<number> {
-  const rows = await prisma.budgetHold.findMany({ where: { entityType: "org", entityId: orgId } });
-  return rows.reduce((sum, row) => sum + row.amount.toNumber(), 0);
+  const rows = await db.orm.public.BudgetHold.where({ entityType: "org", entityId: orgId }).all();
+  return rows.reduce((sum, row) => sum + money(row.amount), 0);
+}
+
+async function holdCount(holdIds: string[]): Promise<number> {
+  const counted = await db.orm.public.BudgetHold.where((hold) => hold.holdId.in(holdIds)).aggregate((aggregate) => ({
+    holds: aggregate.count(),
+  }));
+  return counted.holds;
 }
 
 async function removeUsage(orgId: string): Promise<void> {
-  await prisma.spendEvent.deleteMany({ where: { orgId } });
-  await prisma.usageDaily.deleteMany({ where: { orgId } });
-  await prisma.requestLog.deleteMany({ where: { orgId } });
+  await db.orm.public.SpendEvent.where({ orgId }).deleteAndCount();
+  await db.orm.public.UsageDaily.where({ orgId }).deleteAndCount();
+  await db.orm.public.RequestLog.where({ orgId }).deleteAndCount();
 }
 
 test("parallel requests never hold more than a hard budget has left and the last one is shortened", async () => {
@@ -124,8 +132,8 @@ test("parallel requests never hold more than a hard budget has left and the last
       latencyMs: 5,
     });
     assert.deepEqual(settled.principal.trace!.holds, []);
-    assert.equal(await prisma.budgetHold.count({ where: { holdId: { in: before } } }), 0);
-    const spend = (await prisma.organization.findUniqueOrThrow({ where: { id: org.id } })).spend.toNumber();
+    assert.equal(await holdCount(before), 0);
+    const spend = money((await db.orm.public.Organization.where({ id: org.id }).firstOrThrow()).spend);
     assert.ok(Math.abs(spend - 0.1) < 1e-9);
 
     const next = await admitted(org.id, chat(8000));
@@ -150,7 +158,7 @@ test("a retry on another deployment releases the earlier hold and restores the c
     const cheap: ResolvedDeployment = { ...deployment, id: "it-hold-cheap", cost_output_per_1k: 0.01 };
     await holdRequestBudget(plan, cheap, { ...group, deployments: [cheap], mapped: [cheap] });
     assert.equal(plan.body.max_tokens, 20_000);
-    assert.equal(await prisma.budgetHold.count({ where: { holdId: { in: first } } }), 0);
+    assert.equal(await holdCount(first), 0);
     assert.ok(Math.abs((await heldFor(org.id)) - 0.2) < 1e-9);
   } finally {
     await data.cleanup();
@@ -161,13 +169,13 @@ test("a capped soft budget admits below its limit and holds up to the allowed ov
   const data = new TestData();
   const org = await data.org({ maxBudget: 1, budgetMode: "soft", budgetOverrunPct: 50 });
   try {
-    await prisma.organization.update({ where: { id: org.id }, data: { spend: 0.9 } });
+    await db.orm.public.Organization.where({ id: org.id }).update({ spend: "0.9" });
     const { plan } = await admitted(org.id, chat(10_000));
     assert.ok(Math.abs(plan.ceilings[0]!.limit - 1.5) < 1e-9);
     await holdRequestBudget(plan, deployment, group);
     assertTokens(plan.body.max_tokens, 6000);
 
-    await prisma.organization.update({ where: { id: org.id }, data: { spend: 1 } });
+    await db.orm.public.Organization.where({ id: org.id }).update({ spend: "1" });
     await assert.rejects(admitted(org.id, chat(10)), (err: unknown) => err instanceof GateError && err.code === "budget_exceeded");
   } finally {
     await data.cleanup();
@@ -179,15 +187,19 @@ test("expired holds stop counting and the sweep removes them", async () => {
   const org = await data.org({ maxBudget: 1, budgetMode: "hard" });
   try {
     const past = new Date(Date.now() - HOLD_TTL_MS - 1_000);
-    await prisma.budgetHold.create({
-      data: { holdId: "it-expired", entityType: "org", entityId: org.id, amount: 1, expiresAt: new Date(past.getTime() + 1) },
+    await db.orm.public.BudgetHold.create({
+      holdId: "it-expired",
+      entityType: "org",
+      entityId: org.id,
+      amount: "1",
+      expiresAt: new Date(past.getTime() + 1),
     });
     const { plan } = await admitted(org.id, chat(5000));
     await holdRequestBudget(plan, deployment, group);
     assert.equal(plan.body.max_tokens, 5000);
 
     assert.ok((await sweepExpiredHolds(new Date())) >= 1);
-    assert.equal(await prisma.budgetHold.count({ where: { holdId: "it-expired" } }), 0);
+    assert.equal(await holdCount(["it-expired"]), 0);
   } finally {
     await data.cleanup();
   }

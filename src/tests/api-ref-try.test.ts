@@ -1,28 +1,19 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { GateError } from "@/lib/gateway/errors";
+import { recordedDb } from "./support/recorded-db";
+import { matchesWhere } from "./support/db-match";
 
 type User = { id: string; orgId: string | null; isOwner: boolean; blocked: boolean; role: { permissions: string[] } | null };
 
-const lookups: { model: string; method: string; args: unknown }[] = [];
 const users = new Map<string, User>();
 
-(globalThis as { prisma?: unknown }).prisma = new Proxy(
-  {},
-  {
-    get: (_target, model: string) =>
-      new Proxy(
-        {},
-        {
-          get: (_inner, method: string) => async (args: { where?: { id?: string } }) => {
-            lookups.push({ model, method, args });
-            if (model === "user" && method === "findUnique") return users.get(args.where?.id ?? "") ?? null;
-            return null;
-          },
-        },
-      ),
+recordedDb.base = {
+  User: {
+    first: (call) => [...users.values()].find((user) => matchesWhere(user, call.where)) ?? null,
   },
-);
+};
+const lookups = recordedDb.calls;
 
 const upstreamCalls: string[] = [];
 globalThis.fetch = (async (input: string | URL | Request) => {
@@ -80,7 +71,7 @@ test("authenticateBearer turns a console try bearer into the signed-in user's pr
   assert.equal(principal.key, undefined);
   assert.deepEqual(
     lookups.map((call) => `${call.model}.${call.method}`),
-    ["user.findUnique"],
+    ["User.first"],
   );
 });
 

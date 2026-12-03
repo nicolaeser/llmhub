@@ -1,4 +1,4 @@
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { deleteModelGroup, loadModels, updateModelGroup } from "@/lib/models/groups";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { asStringArray } from "@/lib/gateway/core";
@@ -19,10 +19,11 @@ export const GET = managementRoute<{ alias: string }>(PERMISSIONS.MODELS_READ, a
 
 export const PATCH = managementRoute<{ alias: string }>(PERMISSIONS.MODELS_MANAGE, async ({ req, params }) => {
   const body = await readBody(req, modelAliasUpdateSchema);
-  const existing = await prisma.modelGroup.findUnique({
-    where: { alias: modelAlias(params.alias) },
-    include: { deployments: { select: { id: true, kind: true, baseUrl: true, providerId: true } } },
-  });
+  const existing = await db.orm.public.ModelGroup.include("deployments", (deployments) =>
+    deployments.select("id", "kind", "baseUrl", "providerId"),
+  )
+    .where({ alias: modelAlias(params.alias) })
+    .first();
   if (!existing) throw notFound("model alias");
   const group = await updateModelGroup({
       alias: existing.alias,

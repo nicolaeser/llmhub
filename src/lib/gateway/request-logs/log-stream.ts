@@ -1,9 +1,9 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
 import { spendScopeKey } from "@/lib/auth/scope";
 import { requestLogLabels, requestLogRow } from "@/lib/gateway/request-logs/request-log-detail";
-import { OUTSIDE_CONNECT, requestLogWhere } from "@/lib/gateway/request-logs/request-log-query";
+import { outsideConnect, requestLogWhere } from "@/lib/gateway/request-logs/request-log-where";
 import { activityMatches, runningMatches } from "@/lib/gateway/request-logs/log-live";
 import {
   runningEntries,
@@ -36,12 +36,13 @@ export type LogStreamSources = {
 };
 
 async function loadRows(filters: LogFilterValues, scope: SpendScope, afterMs: number): Promise<LogRowBatch> {
-  const rows = await prisma.requestLog.findMany({
-    where: { AND: [requestLogWhere(filters, scope), OUTSIDE_CONNECT, { createdAt: { gt: new Date(afterMs) } }] },
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    take: LOG_STREAM_ROW_LIMIT,
-    include: { contents: { select: { logId: true }, take: 1 } },
-  });
+  const rows = await db.orm.public.RequestLog.include("contents", (contents) => contents.select("logId").limit(1))
+    .where(requestLogWhere(filters, scope))
+    .where(outsideConnect)
+    .where((log) => log.createdAt.gt(new Date(afterMs)))
+    .orderBy([(log) => log.createdAt.desc(), (log) => log.id.desc()])
+    .limit(LOG_STREAM_ROW_LIMIT)
+    .all();
   const names = await requestLogLabels(rows);
   return {
     rows: rows.map((row) => requestLogRow(row, names)),

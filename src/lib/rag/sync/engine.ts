@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { pathSelected, recordOf, stringsOf, syncableName, textOf } from "@/lib/rag/sync/files";
 import { SyncError, syncCodeOf } from "@/lib/rag/sync/http";
-import type { Prisma } from "@/generated/prisma/client";
+import type { JsonValue } from "@/lib/db/types";
 import type { SourceRunContext, SourceRunResult, SourceStats } from "@/types/knowledge";
 import type { ConnectorContext, JsonState, SyncConnector, SyncCursor, SyncItem } from "@/types/knowledge-sync";
 
@@ -54,8 +54,8 @@ function fatalFetch(err: unknown): boolean {
   return code === "CONNECTION_UNREACHABLE" && err instanceof SyncError && err.status === 0;
 }
 
-function toJson(cursor: SyncCursor): Prisma.InputJsonValue {
-  return JSON.parse(JSON.stringify(cursor)) as Prisma.InputJsonValue;
+function toJson(cursor: SyncCursor): JsonValue {
+  return JSON.parse(JSON.stringify(cursor)) as JsonValue;
 }
 
 export async function runConnector(input: {

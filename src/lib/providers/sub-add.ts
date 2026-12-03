@@ -1,9 +1,10 @@
 import "server-only";
 import type { ZodType } from "zod";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { requestMeta } from "@/lib/auth/session";
 import { assertRequestRate } from "@/lib/auth/throttle";
 import { env } from "@/lib/env";
+import { asStringArray } from "@/lib/gateway/core";
 import { antigravityClientSecret } from "@/lib/gateway/upstreams/antigravity-config";
 import { isSignInKind, signInKinds, signInMethod } from "@/lib/gateway/upstreams/provider-kinds";
 import { checkSignInSession } from "@/lib/gateway/upstreams/subscription-limits";
@@ -28,7 +29,7 @@ import {
   SUB_ADD_LOGIN_INVALID,
   SUB_ADD_LOGIN_UNVERIFIED,
   SUB_ADD_UNAVAILABLE,
-  subAddAccountSelect,
+  subAddAccounts,
   subAddAccountViews,
   subAddTokenHash,
   subAddUid,
@@ -117,12 +118,11 @@ async function offeredKinds(kinds: string[]): Promise<SignInKind[]> {
 }
 
 async function usableLink(token: string, now = Date.now()): Promise<SubAddLinkRecord> {
-  const link = await prisma.subAddLink.findUnique({
-    where: { tokenHash: subAddTokenHash(token) },
-    select: { id: true, label: true, kinds: true, manageable: true, expiresAt: true, maxAccounts: true, added: true },
-  });
+  const link = await db.orm.public.SubAddLink.where({ tokenHash: subAddTokenHash(token) })
+    .select("id", "label", "kinds", "manageable", "expiresAt", "maxAccounts", "added")
+    .first();
   if (!link || subAddStatus(link, now) !== "active") throw new Error(SUB_ADD_UNAVAILABLE);
-  return link;
+  return { ...link, kinds: asStringArray(link.kinds) };
 }
 
 async function verifiedRenewal(kind: SignInKind, session: SignInSession): Promise<boolean> {
@@ -248,11 +248,11 @@ export async function completeSubAddSignIn(raw: unknown): Promise<SubAddStep> {
 }
 
 async function contributions(manageHash: string): Promise<SubAddContributions> {
-  const rows = await prisma.subAddAccount.findMany({
-    where: { manageHash },
-    select: subAddAccountSelect,
-    orderBy: { createdAt: "asc" },
-  });
+  const rows = await subAddAccounts()
+    .where({ manageHash })
+    .orderBy((account) => account.createdAt.asc())
+    .all();
+
   return { instance: instanceName(), accounts: subAddAccountViews(rows) };
 }
 

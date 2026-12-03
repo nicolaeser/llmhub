@@ -1,4 +1,5 @@
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb } from "./support/recorded-db";
+import { matchesWhere } from "./support/db-match";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { MCP_PROTOCOL_VERSION } from "@/lib/mcp/client";
@@ -79,26 +80,17 @@ const HANDBOOK_KB = store("vs_a", "Handbook", "Company handbook.");
 const WIKI_KB = store("vs_b", "Team Wiki", "Engineering wiki.");
 const FOREIGN_KB = store("vs_x", "Other company", "", "org2");
 
-function idFilters(where: unknown): string[][] {
-  if (!where || typeof where !== "object") return [];
-  const node = where as { AND?: unknown[]; id?: { in?: string[] } };
-  return [...(node.id?.in ? [node.id.in] : []), ...(node.AND ?? []).flatMap(idFilters)];
-}
-
 function catalog(rows: ReturnType<typeof server>[], stores: ReturnType<typeof store>[] = []) {
-  recordedPrisma.reset({
-    mcpServer: { findMany: () => rows },
-    vectorStore: {
-      findMany: (args: { where?: unknown }) => stores.filter((row) => idFilters(args.where).every((ids) => ids.includes(row.id))),
-    },
+  recordedDb.reset({
+    McpServer: { first: () => rows[0] ?? null, all: () => rows },
+    VectorStore: { all: (call) => stores.filter((row) => matchesWhere(row, call.where)) },
   });
 }
 
 function serverLoads(): number {
-  return recordedPrisma.called("mcpServer", "findMany").filter((call) => {
-    const select = (call.args as { select?: JsonMap }).select;
-    return Boolean(select && "assignments" in select);
-  }).length;
+  return recordedDb
+    .called("McpServer", "all")
+    .filter((call) => call.steps.some((step) => step.method === "include" && step.args[0] === "assignments")).length;
 }
 
 async function tools(scope: McpEndpointScope) {

@@ -3,50 +3,19 @@ import { createHmac } from "node:crypto";
 import test, { afterEach, beforeEach } from "node:test";
 import { Queue } from "bullmq";
 import type { WebhookJobData } from "@/types/jobs";
+import { recordedDb } from "./support/recorded-db";
+import { matchesWhere } from "./support/db-match";
 
 type Row = Record<string, unknown>;
-type Args = { where?: Row; data?: Row; select?: Row };
-type Call = { model: string; method: string; args: Args };
 
-const calls: Call[] = [];
 let enterprise: Row = {};
 
-function fakeModel(model: string) {
-  return new Proxy(
-    {},
-    {
-      get: (_target, method: string) => async (args: Args = {}) => {
-        calls.push({ model, method, args });
-        if (model === "setting" && method === "findUnique") {
-          return args.where?.key === "enterprise" ? { key: "enterprise", value: JSON.stringify(enterprise) } : null;
-        }
-        if (model === "setting" && method === "createMany") {
-          const rows = args.data as unknown as Row[];
-          return { count: rows.filter((row) => row.key !== "model_catalog_lock").length };
-        }
-        if (method === "deleteMany" || method === "updateMany") return { count: 0 };
-        if (method === "findMany" || method === "groupBy") return [];
-        if (method === "count") return 0;
-        if (method === "create" || method === "upsert") return { id: `${model}_1`, ...args.data };
-        return null;
-      },
-    },
-  );
-}
-
-const fakes = new Map<string, ReturnType<typeof fakeModel>>();
-
-(globalThis as { prisma?: unknown }).prisma = new Proxy(
-  {},
-  {
-    get: (_target, model: string) => {
-      if (model.startsWith("$")) return async () => [];
-      const fake = fakes.get(model) ?? fakeModel(model);
-      fakes.set(model, fake);
-      return fake;
-    },
+recordedDb.base = {
+  Setting: {
+    first: (call) => (matchesWhere({ key: "enterprise" }, call.where) ? { key: "enterprise", value: JSON.stringify(enterprise) } : null),
+    createAndCount: (call) => (call.data as Row[]).filter((row) => row.key !== "model_catalog_lock").length,
   },
-);
+};
 process.env.REDIS_URL = "redis://127.0.0.1:9";
 delete process.env.SMTP_URL;
 
@@ -54,7 +23,7 @@ const realFetch = globalThis.fetch;
 let delivered: { url: string; headers: Record<string, string>; body: string }[] = [];
 
 beforeEach(() => {
-  calls.length = 0;
+  recordedDb.reset();
   enterprise = {};
   delivered = [];
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -74,9 +43,10 @@ afterEach(() => {
 const HOOK = { id: "ops", url: "https://hooks.example.test/ops", secret: "whsec-ops-signing", events: ["budget_threshold"] };
 
 function audits(action: string): Row[] {
-  return calls
-    .filter((call) => call.model === "gatewayAuditLog" && call.method === "create" && call.args.data?.action === action)
-    .map((call) => JSON.parse(String(call.args.data?.afterJson)));
+  return recordedDb
+    .called("GatewayAuditLog", "create")
+    .filter((call) => (call.data as Row).action === action)
+    .map((call) => JSON.parse(String((call.data as Row).afterJson)));
 }
 
 test("the processors are the maintenance sweep, the model sync, webhook delivery, and the compliance archive", async () => {
@@ -87,24 +57,27 @@ test("the processors are the maintenance sweep, the model sync, webhook delivery
 test("processMaintenance runs the sweep, which runs budget alerts once", async () => {
   const { processMaintenance } = await import("@/lib/jobs/processors");
   await processMaintenance();
-  for (const model of ["session", "passwordResetToken", "loginAttempt", "tempBudget"]) {
-    assert.ok(calls.some((call) => call.model === model && call.method === "deleteMany"), model);
+  for (const model of ["Session", "PasswordResetToken", "LoginAttempt", "TempBudget"]) {
+    assert.ok(recordedDb.called(model, "deleteAndCount").length, model);
   }
-  const budgetPasses = calls.filter(
-    (call) => call.model === "project" && call.method === "findMany" && call.args.select?.alias,
-  );
+  const budgetPasses = recordedDb
+    .called("Project", "all")
+    .filter((call) => call.steps.some((step) => step.method === "select" && step.args.includes("alias")));
   assert.equal(budgetPasses.length, 1);
 });
 
 test("processModelSync runs the catalog sync behind its lock", async () => {
   const { processModelSync } = await import("@/lib/jobs/processors");
   await processModelSync({ data: {} } as Parameters<typeof processModelSync>[0]);
-  const settings = calls.filter((call) => call.model === "setting");
-  assert.deepEqual(settings.slice(0, 2).map((call) => [call.method, call.args.where?.key ?? (call.args.data as unknown as Row[])[0]?.key]), [
-    ["findUnique", "model_catalog_state"],
-    ["createMany", "model_catalog_lock"],
-  ]);
-  assert.equal(calls.some((call) => call.model === "providerConnection"), false);
+  const settings = recordedDb.called("Setting");
+  assert.deepEqual(
+    settings.slice(0, 2).map((call) => [call.method, (call.where[0] as Row | undefined)?.key ?? (call.data as Row[])[0]?.key]),
+    [
+      ["first", "model_catalog_state"],
+      ["createAndCount", "model_catalog_lock"],
+    ],
+  );
+  assert.equal(recordedDb.called("ProviderConnection").length, 0);
 });
 
 test("a provider task that meets a running refresh waits in the queue instead of failing", async () => {

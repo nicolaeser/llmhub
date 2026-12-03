@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { after, before, test } from "node:test";
 import { Pool } from "pg";
+import { prefixPattern } from "@/lib/db/like";
 import { assertDisposableDatabaseUrl, services } from "../support/service-env";
 import type { Attributes, SearchableStore, SearchRequest } from "@/types/rag";
 import type { RankedChunk, VectorStoreQuery } from "@/types/vector-index";
@@ -19,7 +20,7 @@ if (vectorUrl) {
 }
 
 type Modules = {
-  prisma: (typeof import("@/lib/db/prisma"))["default"];
+  db: (typeof import("@/lib/db/prisma"))["default"];
   index: typeof import("@/lib/rag/vector-index");
   search: typeof import("@/lib/rag/search");
   health: typeof import("@/lib/rag/vector-db/health");
@@ -37,7 +38,7 @@ let admin: Pool;
 before(async () => {
   if (!vectorUrl) return;
   m = {
-    prisma: (await import("@/lib/db/prisma")).default,
+    db: (await import("@/lib/db/prisma")).default,
     index: await import("@/lib/rag/vector-index"),
     search: await import("@/lib/rag/search"),
     health: await import("@/lib/rag/vector-db/health"),
@@ -49,7 +50,7 @@ before(async () => {
     closeDatabase: (await import("./support/database")).closeDatabase,
   };
   admin = new Pool({ connectionString: vectorUrl, max: 2 });
-  await m.prisma.vectorStore.deleteMany({ where: { id: { startsWith: "vs_it_" } } });
+  await m.db.orm.public.VectorStore.where((store) => store.id.like(prefixPattern("vs_it_"))).deleteAndCount();
   await dropVectorTables();
 });
 
@@ -83,8 +84,10 @@ function chunkText(next: () => number): string {
 }
 
 async function createStore(): Promise<SearchableStore> {
-  const row = await m.prisma.vectorStore.create({
-    data: { id: `vs_it_${randomBytes(6).toString("hex")}`, embeddingModel: "it-embed", dimensions: DIMS },
+  const row = await m.db.orm.public.VectorStore.create({
+    id: `vs_it_${randomBytes(6).toString("hex")}`,
+    embeddingModel: "it-embed",
+    dimensions: DIMS,
   });
   return {
     id: row.id,
@@ -100,8 +103,8 @@ async function writeChunks(storeId: string, fileId: string, seed: number, count:
   const next = seeded(seed);
   const chunks = Array.from({ length: count }, (_, position) => ({ position, text: chunkText(next), vector: embedding(next) }));
   for (let i = 0; i < chunks.length; i += 500) {
-    await m.prisma.vectorChunk.createMany({
-      data: chunks.slice(i, i + 500).map((chunk) => ({
+    await m.db.orm.public.VectorChunk.createAndCount(
+      chunks.slice(i, i + 500).map((chunk) => ({
         storeId,
         fileId,
         position: chunk.position,
@@ -110,7 +113,7 @@ async function writeChunks(storeId: string, fileId: string, seed: number, count:
         embedding: new Uint8Array(m.vectors.encodeVector(chunk.vector)),
         terms: new Uint8Array(m.lexical.encodeTerms(m.lexical.termBag(chunk.text))),
       })),
-    });
+    );
   }
   return chunks;
 }
@@ -119,20 +122,18 @@ async function seedFile(
   store: SearchableStore,
   input: { seed: number; count: number; attributes?: Attributes; status?: string },
 ): Promise<{ fileId: string; chunks: { position: number; text: string; vector: Float32Array }[] }> {
-  const object = await m.prisma.storedObject.create({ data: { kind: "file", filename: `it-${input.seed}.txt` } });
+  const object = await m.db.orm.public.StoredObject.create({ kind: "file", filename: `it-${input.seed}.txt` });
   const completed = (input.status ?? "completed") === "completed";
-  await m.prisma.vectorStoreFile.create({
-    data: {
-      storeId: store.id,
-      fileId: object.id,
-      status: input.status ?? "completed",
-      filename: `it-${input.seed}.txt`,
-      attributes: input.attributes ?? {},
-      chunkMaxTokens: 800,
-      chunkOverlapTokens: 400,
-      chunkCount: completed ? input.count : 0,
-      indexedAt: completed ? new Date() : null,
-    },
+  await m.db.orm.public.VectorStoreFile.create({
+    storeId: store.id,
+    fileId: object.id,
+    status: input.status ?? "completed",
+    filename: `it-${input.seed}.txt`,
+    attributes: input.attributes ?? {},
+    chunkMaxTokens: 800,
+    chunkOverlapTokens: 400,
+    chunkCount: completed ? input.count : 0,
+    indexedAt: completed ? new Date() : null,
   });
   return { fileId: object.id, chunks: await writeChunks(store.id, object.id, input.seed, input.count) };
 }
@@ -243,7 +244,7 @@ test("the backfill copies existing files and health reports its progress", { ski
   const after = await m.index.vectorHealth();
   assert.deepEqual([after.state, after.pendingChunks], ["ready", 0]);
   const stamps = await admin.query("SELECT file_id, stamp, chunk_count FROM kb_files WHERE store_id = $1", [storeA.id]);
-  const main = await m.prisma.vectorStoreFile.findMany({ where: { storeId: storeA.id }, select: { fileId: true, indexedAt: true } });
+  const main = await m.db.orm.public.VectorStoreFile.where({ storeId: storeA.id }).select("fileId", "indexedAt").all();
   assert.equal(stamps.rows.length, 3);
   for (const row of stamps.rows) {
     const file = main.find((item) => item.fileId === row.file_id);
@@ -276,7 +277,7 @@ test("large stores search through HNSW with an iterative scan and stay close to 
   }
   const vectorOnly = request([WORDS[0]!], { ranking: m.rank.rankingOptions({ ranker: "none" }) });
   await compareBackends(await storeQuery(store, vectorOnly, 300), 8);
-  await m.prisma.vectorStore.delete({ where: { id: store.id } });
+  await m.db.orm.public.VectorStore.where({ id: store.id }).delete();
   await m.index.dropStoreVectors(store.id);
   assert.equal(await vectorRows(store.id), 0);
 });
@@ -288,18 +289,15 @@ test("hook writes are confirmed on first search and a stale file falls back unti
   const pending = await admin.query("SELECT stamp, chunk_count FROM kb_files WHERE store_id = $1 AND file_id = $2", [storeA.id, file.fileId]);
   assert.deepEqual([Number(pending.rows[0]?.stamp), Number(pending.rows[0]?.chunk_count)], [0, 20]);
   const indexedAt = new Date();
-  await m.prisma.vectorStoreFile.update({
-    where: { storeId_fileId: key },
-    data: { status: "completed", chunkCount: 20, indexedAt },
-  });
+  await m.db.orm.public.VectorStoreFile.where(key).update({ status: "completed", chunkCount: 20, indexedAt });
   const req = request([`${WORDS[0]} ${WORDS[2]}`]);
   await compareBackends(await storeQuery(storeA, req, 400), 9);
   const confirmed = await admin.query("SELECT stamp FROM kb_files WHERE store_id = $1 AND file_id = $2", [storeA.id, file.fileId]);
   assert.equal(Number(confirmed.rows[0]?.stamp), indexedAt.getTime());
 
-  await m.prisma.vectorChunk.deleteMany({ where: key });
+  await m.db.orm.public.VectorChunk.where(key).deleteAndCount();
   await writeChunks(storeA.id, file.fileId, 32, 20);
-  await m.prisma.vectorStoreFile.update({ where: { storeId_fileId: key }, data: { indexedAt: new Date(indexedAt.getTime() + 1000) } });
+  await m.db.orm.public.VectorStoreFile.where(key).update({ indexedAt: new Date(indexedAt.getTime() + 1000) });
   assert.equal(await m.index.searchVectorIndex(await storeQuery(storeA, req, 401)), null);
   const dirty = await admin.query("SELECT key FROM kb_meta WHERE key = $1", [`dirty_store:${storeA.id}`]);
   assert.equal(dirty.rows.length, 1);
@@ -313,7 +311,7 @@ test("dropped files, deleted files, and dropped stores leave no vector rows", { 
   assert.ok((await vectorRows(storeA.id, first!.fileId)) > 0);
   await m.index.dropFileVectors(storeA.id, [first!.fileId]);
   assert.equal(await vectorRows(storeA.id, first!.fileId), 0);
-  await m.prisma.vectorStoreFile.delete({ where: { storeId_fileId: { storeId: storeA.id, fileId: second!.fileId } } });
+  await m.db.orm.public.VectorStoreFile.where({ storeId: storeA.id, fileId: second!.fileId }).delete();
   await m.index.syncVectorIndex();
   assert.equal(await vectorRows(storeA.id, second!.fileId), 0);
 });

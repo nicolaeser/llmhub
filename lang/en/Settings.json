@@ -56,8 +56,6 @@
   },
   "signIn": {
     "scim": {
-      "title": "SCIM provisioning",
-      "subtitle": "Your identity provider creates, updates, and blocks console users and groups through SCIM 2.0. Creating the token needs every permission because group rules can assign any role.",
       "endpoint": "Base URL",
       "token": "Bearer token",
       "state": "{set, select, true {Active} other {Not created}}",
@@ -65,31 +63,29 @@
       "issueDescription": "{set, select, true {Confirm with your authenticator. The current token stops working immediately.} other {Confirm with your authenticator. The token is shown only once.}}",
       "revoke": "Revoke token",
       "revokeDescription": "Confirm with your authenticator. SCIM requests fail until you create a new token.",
-      "tokenTitle": "Copy the token now",
+      "tokenTitle": "Copy the SCIM token of {name} now",
       "tokenHint": "It is shown only once. Paste it into your identity provider as the bearer token.",
       "copy": "Copy token",
       "issued": "SCIM token created",
       "revoked": "SCIM token revoked",
-      "manageHint": "Only users who hold every permission can create or revoke the SCIM token.",
+      "manageHint": "Only users who hold every permission can create or revoke SCIM tokens.",
       "copyEndpoint": "Copy SCIM base URL",
-      "groups": "Provisioned groups",
-      "groupCount": "{count, plural, =0 {None} one {# group} other {# groups}}",
-      "mappingHint": "Point your provider at /Users and /Groups below this URL. Groups use the same rules as single sign-on, and provisioned users land on the same account when they sign in."
+      "mappingHint": "Point each provider at /Users and /Groups below this URL with its own token. A company provider's token only sees people and groups of its company.",
+      "since": "Active since {at}",
+      "issueFor": "{set, select, true {Replace the SCIM token of {name}} other {Create a SCIM token for {name}}}",
+      "revokeFor": "Revoke the SCIM token of {name}",
+      "dismiss": "Done",
+      "legacyTitle": "SCIM token without an identity provider",
+      "legacyBody": "A SCIM token created before identity providers still works for every user and group. Create a token on an identity provider and revoke this one."
     },
-    "description": "Single sign-on with OpenID Connect, group to role rules, and SCIM provisioning. The owner always keeps password sign-in with two-factor authentication.",
+    "description": "Single sign-on with OpenID Connect through one or more identity providers, each for the whole platform or bound to one company, with group to role rules and SCIM provisioning. The owner always keeps password sign-in with two-factor authentication.",
     "sso": {
-      "title": "Single sign-on",
-      "subtitle": "Connect an OpenID Connect identity provider. The client secret stays in the environment as OIDC_CLIENT_SECRET.",
-      "enabled": "Sign in with OpenID Connect",
-      "enabledHint": "{ready, select, true {OIDC_CLIENT_SECRET is set.} other {Set OIDC_CLIENT_SECRET in the environment first.}}",
       "provider": "Identity provider",
       "issuer": "Issuer URL",
       "issuerHint": "The provider publishes /.well-known/openid-configuration below this URL.",
       "check": "Check issuer",
       "clientId": "Client ID",
-      "displayName": "Provider name",
       "displayNamePlaceholder": "Name people know",
-      "displayNameHint": "Shown to people, for example in Managed by and sign-in messages. Empty uses the issuer host.",
       "scopes": "Scopes",
       "scopesHint": "openid is always requested. Add groups when your provider needs a scope for the groups claim. app_roles is added automatically when the provider offers it."
     },
@@ -112,7 +108,6 @@
       "stateHint": "{state, select, on {{provider} decides who may sign in and with which role. Give people the Admin or Viewer role for this app there.} lost {People without a default role cannot sign in. Turn this off, or offer app roles at {provider} again.} first {When you save, {provider} decides who may sign in and with which role, because this is the first sign-in setup. You can turn it off afterwards.} available {Turn this on to let {provider} decide who may sign in and with which role. Until then, sign-in works as configured below.} absent {Roles come from group rules or the default role below.} checking {LLM Hub reads the provider's discovery document.} other {LLM Hub checks the issuer URL on its own. If it cannot reach it, the message above says why.}}",
       "mode": "Roles come from {provider}",
       "consequence": "People without a role in {provider} lose access at their next sign-in. Open sessions end after 7 days without activity at the latest.",
-      "saveFirst": "Save your changes first.",
       "toast": "{on, select, true {Roles now come from {provider}.} other {Roles no longer come from {provider}.}}",
       "missing": "Missing. Restore it under Console users, Roles.",
       "check": {
@@ -127,29 +122,21 @@
         "role": "Role in LLM Hub",
         "can": "What it can do"
       },
-      "footer": "The highest role wins. Operator and Finance work as soon as you add them as roles of this app at your provider. Other values are ignored unless a group rule below maps them."
+      "footer": "The highest role wins. Operator and Finance work as soon as you add them as roles of this app at your provider. Other values are ignored unless a group rule below maps them.",
+      "dialogTitle": "Roles from {provider}"
     },
     "checklist": {
-      "title": "Setup checklist",
-      "subtitle": "Register LLM Hub at your provider as a confidential web application with the authorization code flow.",
-      "step": "{step, select, callback {{position}. Register this redirect URI at the provider} logout {{position}. Register this back-channel logout URL at the provider} secret {{position}. Put the client secret into OIDC_CLIENT_SECRET} client {{position}. Enter the issuer URL and client ID} issuer {{position}. Check the issuer} enabled {{position}. Turn on sign-in with OpenID Connect} other {{position}.}}",
-      "state": "{ok, select, true {Done} other {Open}}",
       "copyCallback": "Copy redirect URI",
       "copyLogout": "Copy back-channel logout URL",
-      "logoutHint": "Optional but recommended. When someone signs out at the provider or loses access there, the provider calls this URL and LLM Hub ends their sessions at once. With roles from the provider, LLM Hub also checks every session with the provider every 5 minutes.",
-      "secretHint": "Restart LLM Hub after changing the environment. The secret is never stored in the database or shown here."
+      "logoutHint": "Optional but recommended. When someone signs out at the provider or loses access there, the provider calls this URL and LLM Hub ends their sessions at once. With roles from the provider, LLM Hub also checks every session with the provider every 5 minutes."
     },
     "accounts": {
-      "title": "Accounts and roles",
-      "subtitle": "Applies to console users who sign in with SSO or are provisioned through SCIM.",
       "defaultRole": "Default role for people without a role",
       "noDefault": "{appRoles, select, true {None: refuse sign-in} other {Viewer (built-in)}}",
       "defaultRoleHint": "{appRoles, select, true {For people whose provider sends no known app role and no matching group. With None, their sign-in is refused.} other {New accounts get this role when no group rule matches.}}",
       "defaultCompany": "Default company",
       "platform": "None (platform user)",
-      "defaultCompanyHint": "New accounts are limited to this company. Existing accounts keep theirs.",
-      "domains": "Allowed email domains",
-      "domainsHint": "Separate with commas. Leave empty to allow every account your provider signs in."
+      "defaultCompanyHint": "New accounts are limited to this company. Existing accounts keep theirs."
     },
     "mapping": {
       "title": "Group to role rules",
@@ -164,15 +151,100 @@
       "add": "Add rule"
     },
     "ssoOnly": {
-      "title": "SSO only",
-      "subtitle": "Hide password sign-in for everyone except the owner.",
-      "enabled": "Only allow single sign-on",
-      "hint": "{ready, select, true {Password sign-in, passkey sign-in, and self-registration stop for everyone except the owner, who keeps password and two-factor authentication as a fallback.} other {Finish the single sign-on setup first so nobody gets locked out.}}"
+      "enabled": "Only allow single sign-on"
     },
     "matching": {
       "title": "How accounts are matched",
-      "body": "Sign-in first looks for an account already linked to the subject at this issuer, then for an account whose SCIM external ID equals the subject or the Entra object ID, then for the verified email address. The first match is linked permanently. An account already linked to another subject of the same issuer is refused."
-    }
+      "body": "Sign-in first looks for an account already linked to the subject at this issuer, then for an account whose SCIM external ID equals the subject or the Entra object ID, then for the verified email address. The first match is linked permanently. An account already linked to another subject of the same issuer is refused, and a provider bound to a company refuses accounts of other companies."
+    },
+    "providers": {
+      "title": "Identity providers",
+      "subtitle": "Each provider signs people in with OpenID Connect. A provider bound to a company only signs in and creates accounts of that company.",
+      "add": "Add identity provider",
+      "emptyTitle": "No identity provider yet",
+      "emptyBody": "Add an OpenID Connect provider such as Microsoft Entra ID, Okta, or Keycloak. People then sign in with it, and SCIM can create their accounts.",
+      "summary": "{company, select, other {{company}} __none {Platform}} · {domains, plural, =0 {any email domain} one {{firstDomain}} other {{firstDomain} and # more}} · {people, plural, =0 {nobody linked yet} one {# person linked} other {# people linked}}",
+      "status": "{status, select, active {Active} disabled {Disabled} incomplete {Incomplete} other {Unknown}}",
+      "ssoOnly": "SSO only",
+      "appRoles": "Roles from provider",
+      "scim": "SCIM",
+      "actions": "Actions for {name}",
+      "edit": "Edit",
+      "roles": "Roles from provider",
+      "toggle": "{enabled, select, true {Disable} other {Enable}}",
+      "toggled": "{enabled, select, true {{name} is enabled.} other {{name} is disabled.}}",
+      "anyDomain": "Any email domain",
+      "columns": {
+        "provider": "Provider",
+        "company": "Company",
+        "domains": "Email domains",
+        "status": "Status",
+        "actions": "Actions",
+        "issuer": "Issuer"
+      }
+    },
+    "endpoints": {
+      "title": "Setup at your provider",
+      "subtitle": "Register LLM Hub at each provider as a confidential web application with the authorization code flow. Every provider uses the same addresses.",
+      "callback": "Redirect URI",
+      "logout": "Back-channel logout URL"
+    },
+    "dialog": {
+      "title": "{created, select, true {Add identity provider} other {Edit {name}}}",
+      "description": "Connect an OpenID Connect provider and decide whom it may sign in.",
+      "submit": "{created, select, true {Add provider} other {Save provider}}",
+      "saved": "{created, select, true {{name} was added.} other {{name} was saved.}}",
+      "steps": {
+        "connection": "Connection",
+        "company": "Company",
+        "roles": "Roles",
+        "policy": "Sign-in"
+      },
+      "stepHints": {
+        "connection": "Issuer, client ID, and client secret from the app you registered at the provider.",
+        "company": "Bind the provider to one company, or let it sign in people of the whole platform.",
+        "roles": "Which role people get when they sign in through this provider.",
+        "policy": "Turn the provider on and decide whether password sign-in stays available."
+      },
+      "name": "Name",
+      "nameHint": "Shown on the sign-in button and in messages such as Managed by.",
+      "slug": "Short name",
+      "slugHint": "Lowercase letters, digits, and dashes. Sign-in links use /sso/login?provider={slug}.",
+      "secret": "Client secret",
+      "secretKeep": "Stored, leave empty to keep it",
+      "secretState": "{state, select, entered {Stored encrypted when you save. It is never shown again.} stored {A secret is stored encrypted. Enter a new one to replace it.} environment {Empty uses OIDC_CLIENT_SECRET from the server environment.} other {Enter the client secret. A provider bound to a company always needs its own secret.}}",
+      "clearSecret": "Remove the stored secret",
+      "clearSecretHint": "{company, select, true {A provider bound to a company needs a secret, so enter a new one.} other {The provider then uses OIDC_CLIENT_SECRET from the server environment.}}",
+      "company": "Company",
+      "platform": "Whole platform",
+      "platformHint": "Signs in people of every company and platform users.",
+      "companyOption": "Signs in only people of this company.",
+      "companyHint": "{bound, select, true {Only people of {company} sign in through this provider, and new accounts join {company}.} other {People of any company and platform users can sign in through this provider.}}",
+      "bindingTitle": "Bound to {company}",
+      "bindingBody": "Accounts of other companies and platform users are refused through this provider. Its SCIM token only sees people and groups of {company}.",
+      "domains": "Email domains",
+      "domainsHint": "Separate with commas. Only these domains may sign in here, and Continue with SSO on the sign-in page sends them to this provider. A domain belongs to one provider at most.",
+      "noDomainsTitle": "Any email address can sign in",
+      "noDomainsBody": "Without email domains, this provider may create accounts in {company} for any address it confirms. Add the domains of {company} to limit it.",
+      "showOnLogin": "Show a button on the sign-in page",
+      "showOnLoginHint": "Without the button, people reach {name} by entering their email under Continue with SSO.",
+      "thisProvider": "this provider",
+      "enabled": "Allow sign-in through this provider",
+      "enabledHint": "A disabled provider keeps its settings and SCIM token, but nobody can sign in through it.",
+      "ssoOnlyHint": "{bound, select, true {People of {company} can no longer sign in with a password or passkey. Emergency-access accounts and the owner keep their local sign-in.} other {Password and passkey sign-in and self-registration stop for everyone except emergency-access accounts and the owner.}}",
+      "ssoOnlyDisabled": "SSO only takes effect while the provider is enabled and complete."
+    },
+    "delete": {
+      "action": "Delete provider",
+      "title": "Delete {name}?",
+      "description": "Nobody can sign in through this provider anymore. Accounts stay and keep their roles.",
+      "cancel": "Keep provider",
+      "done": "{name} was deleted.",
+      "sessions": "{count, plural, one {# open session started through this provider ends now.} other {# open sessions started through this provider end now.}}",
+      "groups": "{count, plural, one {# SCIM group of this provider is deleted with it.} other {# SCIM groups of this provider are deleted with it.}}",
+      "identities": "{count, plural, one {# linked account keeps its access through other providers or local sign-in.} other {# linked accounts keep their access through other providers or local sign-in.}}"
+    },
+    "errors": "{code, select, DOMAIN_TAKEN {Another identity provider already claims one of these email domains.} SLUG_TAKEN {Another identity provider already uses this short name.} CLIENT_SECRET_REQUIRED {Enter the client secret. A provider bound to a company needs its own secret.} SSO_NOT_READY {Complete and enable this provider first: issuer, client ID, and client secret.} other {Something went wrong. Try again.}}"
   },
   "storage": {
     "description": "Files, batch outputs, videos, and log archives go to S3-compatible storage when a bucket and keys are set. Otherwise they stay in Postgres.",

@@ -1,6 +1,6 @@
 import "server-only";
 
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { requirePlatformPermission } from "@/lib/auth/guards";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { writeAudit } from "@/lib/audit";
@@ -20,7 +20,7 @@ import { isActionCode } from "@/lib/http/action-result";
 import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
 import { matchingConnection, pruneSupersededLogins } from "@/lib/providers/account-match";
-import { providerAuditAfter, providerInclude, publicProvider } from "@/lib/providers/connections";
+import { loadProviderRecord, providerAuditAfter, publicProvider, saveProviderLogin } from "@/lib/providers/connections";
 import { authFileImportSchema, signInFileSchema } from "@/schemas/providers";
 import type {
   AuthFileAccount,
@@ -104,19 +104,23 @@ async function storeAccount(
   const baseUrl = spec?.default_base_url ?? "";
   const login = loginData(session);
   const existing = await matchingConnection(kind, session);
-  const row = existing
-    ? await prisma.providerConnection.update({
-        where: { id: existing },
-        data: {
-          ...(baseUrl ? { baseUrl } : {}),
-          login: { upsert: { create: login, update: { ...login, version: { increment: 1 } } } },
-        },
-        include: providerInclude,
+  const id = existing
+    ? await db.transaction(async (tx) => {
+        if (baseUrl) await tx.orm.public.ProviderConnection.where({ id: existing }).update({ baseUrl });
+        await saveProviderLogin(tx, existing, login);
+        return existing;
       })
-    : await prisma.providerConnection.create({
-        data: { name: spec?.name ?? kind, kind, baseUrl, apiKey: "", login: { create: login } },
-        include: providerInclude,
-      });
+    : (
+        await db.orm.public.ProviderConnection.create({
+          name: spec?.name ?? kind,
+          kind,
+          baseUrl,
+          apiKey: "",
+          login: (relation) => relation.create(login),
+        })
+      ).id;
+  const row = await loadProviderRecord(id);
+
   const status = existing ? "updated" : "created";
   if (existing) await reactivateAccount(row.id);
   await writeAudit({

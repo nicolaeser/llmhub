@@ -1,5 +1,5 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 
 const PURGE_CHUNK = 1_000;
 export const CONNECT_LATE_WRITES_MS = 60 * 60_000;
@@ -7,13 +7,13 @@ export const SHARE_DELETE_ACTION = "connect_share.delete";
 
 async function deleteInChunks(
   load: () => Promise<{ id: string }[]>,
-  remove: (ids: string[]) => Promise<{ count: number }>,
+  remove: (ids: string[]) => Promise<number>,
 ): Promise<number> {
   let removed = 0;
   for (;;) {
     const ids = (await load()).map((row) => row.id);
     if (!ids.length) return removed;
-    removed += (await remove(ids)).count;
+    removed += await remove(ids);
     if (ids.length < PURGE_CHUNK) return removed;
   }
 }
@@ -21,23 +21,34 @@ async function deleteInChunks(
 export async function purgeShareActivity(keyIds: readonly string[]): Promise<number> {
   const ids = [...new Set(keyIds.filter(Boolean))];
   if (!ids.length) return 0;
-  const byKey = { keyId: { in: ids } };
-  const held = { entityType: "key", entityId: { in: ids } };
   const logs = await deleteInChunks(
-    () => prisma.requestLog.findMany({ where: byKey, select: { id: true }, take: PURGE_CHUNK }),
-    (chunk) => prisma.requestLog.deleteMany({ where: { id: { in: chunk } } }),
+    async () =>
+      await db.orm.public.RequestLog.where((log) => log.keyId.in(ids))
+        .select("id")
+        .limit(PURGE_CHUNK)
+        .all(),
+    (chunk) => db.orm.public.RequestLog.where((log) => log.id.in(chunk)).deleteAndCount(),
   );
   const spend = await deleteInChunks(
-    () => prisma.spendEvent.findMany({ where: byKey, select: { id: true }, take: PURGE_CHUNK }),
-    (chunk) => prisma.spendEvent.deleteMany({ where: { id: { in: chunk } } }),
+    async () =>
+      await db.orm.public.SpendEvent.where((event) => event.keyId.in(ids))
+        .select("id")
+        .limit(PURGE_CHUNK)
+        .all(),
+    (chunk) => db.orm.public.SpendEvent.where((event) => event.id.in(chunk)).deleteAndCount(),
   );
-  const rest = await prisma.$transaction([
-    prisma.usageDaily.deleteMany({ where: byKey }),
-    prisma.usageLabelDaily.deleteMany({ where: byKey }),
-    prisma.budgetHold.deleteMany({ where: held }),
-    prisma.tempBudget.deleteMany({ where: held }),
-  ]);
-  return rest.reduce((sum, result) => sum + result.count, logs + spend);
+  const rest = await db.transaction(async (tx) => {
+    const usage = await tx.orm.public.UsageDaily.where((row) => row.keyId.in(ids)).deleteAndCount();
+    const labels = await tx.orm.public.UsageLabelDaily.where((row) => row.keyId.in(ids)).deleteAndCount();
+    const holds = await tx.orm.public.BudgetHold.where({ entityType: "key" })
+      .where((hold) => hold.entityId.in(ids))
+      .deleteAndCount();
+    const budgets = await tx.orm.public.TempBudget.where({ entityType: "key" })
+      .where((budget) => budget.entityId.in(ids))
+      .deleteAndCount();
+    return usage + labels + holds + budgets;
+  });
+  return rest + logs + spend;
 }
 
 function deletedKeyId(beforeJson: string): string {
@@ -51,15 +62,16 @@ function deletedKeyId(beforeJson: string): string {
 }
 
 export async function purgeLateShareActivity(now = Date.now()): Promise<number> {
-  const deleted = await prisma.gatewayAuditLog.findMany({
-    where: { objectType: "connect_share", action: SHARE_DELETE_ACTION, createdAt: { gte: new Date(now - CONNECT_LATE_WRITES_MS) } },
-    select: { beforeJson: true },
-  });
+  const deleted = await db.orm.public.GatewayAuditLog.where({ objectType: "connect_share", action: SHARE_DELETE_ACTION })
+    .where((entry) => entry.createdAt.gte(new Date(now - CONNECT_LATE_WRITES_MS)))
+    .select("beforeJson")
+    .all();
   const keyIds = [...new Set(deleted.map((row) => deletedKeyId(row.beforeJson)).filter(Boolean))];
   if (!keyIds.length) return 0;
   const [log, usage] = await Promise.all([
-    prisma.requestLog.findFirst({ where: { keyId: { in: keyIds } }, select: { id: true } }),
-    prisma.spendEvent.findFirst({ where: { keyId: { in: keyIds } }, select: { id: true } }),
+    db.orm.public.RequestLog.where((entry) => entry.keyId.in(keyIds)).select("id").first(),
+    db.orm.public.SpendEvent.where((event) => event.keyId.in(keyIds)).select("id").first(),
   ]);
+
   return log || usage ? purgeShareActivity(keyIds) : 0;
 }

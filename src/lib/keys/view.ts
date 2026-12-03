@@ -1,6 +1,6 @@
 import "server-only";
 
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import type { AuthenticatedSession } from "@/types/auth";
 import { keyScope } from "@/lib/auth/scope";
 import type { KeyHolds, KeyLastUse, VirtualKeyView } from "@/types/keys";
@@ -8,7 +8,7 @@ import { money } from "@/lib/utils/money";
 import { accessTimeZoneOf, accessWindowsOf, allowedEndpointsOf } from "@/lib/gateway/access/key-restrictions";
 import { longestPause, pauseView, rowPause } from "@/lib/keys/pause";
 import { keyKindOf } from "@/lib/keys/kind";
-import type { Prisma } from "@/generated/prisma/client";
+import { textList } from "@/lib/utils/lists";
 
 function jsonArray(v: unknown): string[] {
   return Array.isArray(v)
@@ -27,11 +27,11 @@ export function toKeyView(row: {
   projectId: string | null;
   memberId: string | null;
   models: unknown;
-  maxBudget: Prisma.Decimal;
-  spend: Prisma.Decimal;
+  maxBudget: string;
+  spend: string;
   rpmLimit: number;
   tpmLimit: number;
-  maxRequestCost: Prisma.Decimal;
+  maxRequestCost: string;
   budgetDuration: string;
   expiresAt: Date | null;
   allowedIps: unknown;
@@ -42,9 +42,9 @@ export function toKeyView(row: {
   paused: boolean;
   pausedUntil: Date | null;
   logContent: boolean;
-  accountIds: string[];
-  mcpServerIds: string[];
-  knowledgeStoreIds: string[];
+  accountIds: readonly (string | null)[] | null;
+  mcpServerIds: readonly (string | null)[] | null;
+  knowledgeStoreIds: readonly (string | null)[] | null;
   createdAt: Date;
   templates: { templateId: string }[];
 }): VirtualKeyView {
@@ -76,9 +76,9 @@ export function toKeyView(row: {
     paused: pause.paused,
     paused_until: pause.pausedUntil,
     log_content: row.logContent,
-    account_ids: row.accountIds,
-    mcp_server_ids: row.mcpServerIds,
-    knowledge_store_ids: row.knowledgeStoreIds,
+    account_ids: textList(row.accountIds),
+    mcp_server_ids: textList(row.mcpServerIds),
+    knowledge_store_ids: textList(row.knowledgeStoreIds),
     created_at: row.createdAt.toISOString(),
   };
 }
@@ -96,17 +96,35 @@ export function keyReferences(keys: readonly VirtualKeyView[], selfId: string) {
 
 export async function keyHolds(keys: readonly VirtualKeyView[], now = new Date()): Promise<KeyHolds> {
   const refs = keyReferences(keys, "");
-  const where = (ids: string[]) => ({
-    id: { in: ids },
-    paused: true,
-    OR: [{ pausedUntil: null }, { pausedUntil: { gt: now } }],
-  });
-  const select = { id: true, paused: true, pausedUntil: true } as const;
   const [members, projects, teams, orgs] = await Promise.all([
-    refs.members.length ? prisma.member.findMany({ where: where(refs.members), select }) : [],
-    refs.projects.length ? prisma.project.findMany({ where: where(refs.projects), select }) : [],
-    refs.teams.length ? prisma.team.findMany({ where: where(refs.teams), select }) : [],
-    refs.orgs.length ? prisma.organization.findMany({ where: where(refs.orgs), select }) : [],
+    refs.members.length
+      ? db.orm.public.Member.select("id", "paused", "pausedUntil")
+          .where((row, { fns }) =>
+            fns.and(row.id.in(refs.members), row.paused.eq(true), fns.or(row.pausedUntil.isNull(), row.pausedUntil.gt(now))),
+          )
+          .all()
+      : [],
+    refs.projects.length
+      ? db.orm.public.Project.select("id", "paused", "pausedUntil")
+          .where((row, { fns }) =>
+            fns.and(row.id.in(refs.projects), row.paused.eq(true), fns.or(row.pausedUntil.isNull(), row.pausedUntil.gt(now))),
+          )
+          .all()
+      : [],
+    refs.teams.length
+      ? db.orm.public.Team.select("id", "paused", "pausedUntil")
+          .where((row, { fns }) =>
+            fns.and(row.id.in(refs.teams), row.paused.eq(true), fns.or(row.pausedUntil.isNull(), row.pausedUntil.gt(now))),
+          )
+          .all()
+      : [],
+    refs.orgs.length
+      ? db.orm.public.Organization.select("id", "paused", "pausedUntil")
+          .where((row, { fns }) =>
+            fns.and(row.id.in(refs.orgs), row.paused.eq(true), fns.or(row.pausedUntil.isNull(), row.pausedUntil.gt(now))),
+          )
+          .all()
+      : [],
   ]);
   const byId = <T extends { id: string }>(rows: T[]) => new Map(rows.map((row) => [row.id, row]));
   const [member, project, team, org] = [byId(members), byId(projects), byId(teams), byId(orgs)];
@@ -124,11 +142,11 @@ export async function keyHolds(keys: readonly VirtualKeyView[], now = new Date()
 }
 
 function scopedKeyRows(session: AuthenticatedSession) {
-  return prisma.virtualKey.findMany({
-    where: { ...keyScope(session), kind: "api" },
-    orderBy: { createdAt: "desc" },
-    include: { templates: { select: { templateId: true } } },
-  });
+  const scope = keyScope(session);
+  return db.orm.public.VirtualKey.include("templates", (templates) => templates.select("templateId"))
+    .where({ orgId: scope.orgId, userId: scope.userId, kind: "api" })
+    .orderBy((key) => key.createdAt.desc())
+    .all();
 }
 
 export async function listKeys(session: AuthenticatedSession) {

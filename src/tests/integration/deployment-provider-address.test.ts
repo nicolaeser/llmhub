@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { digest } from "@/lib/crypto";
@@ -20,8 +20,12 @@ const PROVIDER_MANAGER: Permission[] = [...MODELS_ONLY, PERMISSIONS.PROVIDERS_RE
 
 async function managementKey(ownerId: string, permissions: Permission[]): Promise<string> {
   const secret = `sk-mgmt-${uniqueName("secret")}`;
-  await prisma.managementKey.create({
-    data: { userId: ownerId, name: uniqueName("mgmt"), prefix: secret.slice(0, 16), hash: digest(secret), permissions },
+  await db.orm.public.ManagementKey.create({
+    userId: ownerId,
+    name: uniqueName("mgmt"),
+    prefix: secret.slice(0, 16),
+    hash: digest(secret),
+    permissions,
   });
   return secret;
 }
@@ -35,17 +39,19 @@ function call(secret: string, method: string, path: string, body: unknown): Requ
 }
 
 async function storedRoutes(alias: string) {
-  return prisma.deployment.findMany({
-    where: { groupAlias: alias },
-    select: { id: true, kind: true, baseUrl: true, providerId: true, model: true },
-    orderBy: { model: "asc" },
-  });
+  return db.orm.public.Deployment.where({ groupAlias: alias })
+    .select("id", "kind", "baseUrl", "providerId", "model")
+    .orderBy((route) => route.model.asc())
+    .all();
 }
 
 test("/api/mgmt/models refuses a provider deployment pointed elsewhere unless the key can manage providers", async () => {
   const data = new TestData();
-  const provider = await prisma.providerConnection.create({
-    data: { name: uniqueName("provider"), kind: "openai", baseUrl: PROVIDER_URL, apiKey: "sealed-example" },
+  const provider = await db.orm.public.ProviderConnection.create({
+    name: uniqueName("provider"),
+    kind: "openai",
+    baseUrl: PROVIDER_URL,
+    apiKey: "sealed-example",
   });
   const aliases = [uniqueName("locked"), uniqueName("plain"), uniqueName("override")];
   try {
@@ -63,14 +69,14 @@ test("/api/mgmt/models refuses a provider deployment pointed elsewhere unless th
     );
     assert.equal(refused.status, 403);
     assert.equal((await refused.json()).code, "PROVIDER_ROUTE_LOCKED");
-    assert.equal(await prisma.modelGroup.count({ where: { alias: aliases[0] } }), 0);
+    assert.equal(await db.orm.public.ModelGroup.where({ alias: aliases[0]! }).first(), null);
 
     const kindRefused = await createAlias(
       call(modelsKey, "POST", "/api/mgmt/models", { alias: aliases[0], deployments: [{ ...deployment, kind: "anthropic" }] }),
       { params: Promise.resolve({}) },
     );
     assert.equal(kindRefused.status, 403);
-    assert.equal(await prisma.modelGroup.count({ where: { alias: aliases[0] } }), 0);
+    assert.equal(await db.orm.public.ModelGroup.where({ alias: aliases[0]! }).first(), null);
 
     const plain = await createAlias(
       call(modelsKey, "POST", "/api/mgmt/models", { alias: aliases[1], deployments: [deployment] }),
@@ -134,16 +140,19 @@ test("/api/mgmt/models refuses a provider deployment pointed elsewhere unless th
     assert.equal(moved.status, 200);
     assert.equal((await storedRoutes(aliases[2]!))[0]?.baseUrl, "");
   } finally {
-    await prisma.modelGroup.deleteMany({ where: { alias: { in: aliases } } });
-    await prisma.providerConnection.delete({ where: { id: provider.id } });
+    await db.orm.public.ModelGroup.where((group) => group.alias.in(aliases)).deleteAndCount();
+    await db.orm.public.ProviderConnection.where({ id: provider.id }).deleteAndCount();
     await data.cleanup();
   }
 });
 
 test("console callers see whether they may override a provider address and the service enforces it", async () => {
   const data = new TestData();
-  const provider = await prisma.providerConnection.create({
-    data: { name: uniqueName("provider"), kind: "openai", baseUrl: PROVIDER_URL, apiKey: "sealed-example" },
+  const provider = await db.orm.public.ProviderConnection.create({
+    name: uniqueName("provider"),
+    kind: "openai",
+    baseUrl: PROVIDER_URL,
+    apiKey: "sealed-example",
   });
   const alias = uniqueName("console");
   try {
@@ -175,8 +184,8 @@ test("console callers see whether they may override a provider address and the s
     );
     assert.equal((await storedRoutes(alias))[0]?.model, "gpt-renamed");
   } finally {
-    await prisma.modelGroup.deleteMany({ where: { alias } });
-    await prisma.providerConnection.delete({ where: { id: provider.id } });
+    await db.orm.public.ModelGroup.where({ alias }).deleteAndCount();
+    await db.orm.public.ProviderConnection.where({ id: provider.id }).deleteAndCount();
     await data.cleanup();
   }
 });

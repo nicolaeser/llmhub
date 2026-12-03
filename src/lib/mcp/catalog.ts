@@ -1,5 +1,6 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
+import type { JsonValue } from "@/lib/db/types";
 import { writeAudit } from "@/lib/audit";
 import { AuthError } from "@/lib/auth/errors";
 import { requireActor } from "@/lib/auth/guards";
@@ -8,15 +9,29 @@ import { seal } from "@/lib/crypto";
 import { toolSpecs } from "@/lib/mcp/client";
 import { toolActionsOf } from "@/lib/mcp/resolve";
 import { mcpAccess, requireMcpManager } from "@/lib/mcp/scope";
-import { installedAuthType } from "@/lib/mcp/toolset";
+import { installAuthTypeOf, installationOAuthAllowed } from "@/lib/mcp/toolset";
+import { revokeAndForget } from "@/lib/mcp/oauth-revoke";
 import { checkServerUrl } from "@/lib/mcp/url-guard";
 import { authNameValid, authUsesName, installedAuthName, mcpInstallationSchema, mcpPermissionsSchema, mcpTemplateSchema } from "@/schemas/mcp";
-import type { McpInstallationView } from "@/types/mcp";
+import type { McpInstallationView, McpOAuthView } from "@/types/mcp";
 
 function parse<T>(schema: { safeParse(value: unknown): { success: true; data: T } | { success: false } }, value: unknown): T {
   const parsed = schema.safeParse(value);
   if (!parsed.success) throw new Error("VALIDATION");
   return parsed.data;
+}
+
+type LoginRow = { status: string; scope: string; needsScope: string; expiresAt: Date | null; connectedAt: Date };
+
+export function loginView(login: LoginRow | null): McpOAuthView | null {
+  if (!login) return null;
+  return {
+    status: login.status === "active" ? "active" : "expired",
+    scope: login.scope,
+    needsScope: login.needsScope,
+    expiresAt: login.expiresAt?.toISOString() ?? null,
+    connectedAt: login.connectedAt.toISOString(),
+  };
 }
 
 export function installationViews(
@@ -29,6 +44,7 @@ export function installationViews(
     authHeader: string;
     authSecret: string;
     org: { alias: string } | null;
+    oauthLogin?: LoginRow | null;
   }[],
   companyId: string | null,
 ): McpInstallationView[] {
@@ -40,23 +56,24 @@ export function installationViews(
       orgLabel: row.org?.alias || row.orgId,
       enabled: row.enabled,
       baseUrl: row.baseUrl,
-      authType: installedAuthType(row.authType),
+      authType: installAuthTypeOf(row.authType),
       authHeader: row.authHeader,
       hasSecret: Boolean(row.authSecret),
+      oauth: row.authType === "oauth" ? loginView(row.oauthLogin ?? null) : null,
     }));
 }
 
 export async function saveMcpPermissions(raw: unknown) {
   const session = await requireMcpManager();
   const input = parse(mcpPermissionsSchema, raw);
-  const server = await prisma.mcpServer.findUnique({
-    where: { id: input.serverId },
-    select: { id: true, tools: true, toolActions: true },
-  });
+  const server = await db.orm.public.McpServer.where({ id: input.serverId }).select("id", "tools", "toolActions").first();
   if (!server) throw new Error("NOT_FOUND");
   const known = new Set(toolSpecs(server.tools).map((tool) => tool.name));
   const toolActions = Object.fromEntries(Object.entries(input.toolActions).filter(([name]) => known.has(name)));
-  await prisma.mcpServer.update({ where: { id: server.id }, data: { toolActions } });
+  const saved = await db.orm.public.McpServer.where({ id: server.id })
+    .select("id")
+    .update({ toolActions: toolActions as JsonValue });
+  if (!saved) throw new Error("NOT_FOUND");
   await writeAudit({
     actor: session.user.id,
     action: "mcp_server.permissions",
@@ -71,10 +88,11 @@ export async function saveMcpPermissions(raw: unknown) {
 export async function setMcpTemplate(raw: unknown) {
   const session = await requireMcpManager();
   const input = parse(mcpTemplateSchema, raw);
-  const server = await prisma.mcpServer.findUnique({ where: { id: input.id }, select: { id: true, template: true, kind: true } });
+  const server = await db.orm.public.McpServer.where({ id: input.id }).select("id", "template", "kind").first();
   if (!server) throw new Error("NOT_FOUND");
   if (input.template && (server.kind === "media" || server.kind === "knowledge")) throw new Error("VALIDATION");
-  await prisma.mcpServer.update({ where: { id: server.id }, data: { template: input.template } });
+  const saved = await db.orm.public.McpServer.where({ id: server.id }).select("id").update({ template: input.template });
+  if (!saved) throw new Error("NOT_FOUND");
   await writeAudit({
     actor: session.user.id,
     action: "mcp_server.template",
@@ -92,12 +110,12 @@ export async function saveMcpInstallation(raw: unknown) {
   if (!mcpAccess(session, company).canInstall) throw new AuthError("FORBIDDEN");
   const input = parse(mcpInstallationSchema, raw);
   if (company && company !== input.orgId) throw new AuthError("FORBIDDEN");
-  const server = await prisma.mcpServer.findUnique({
-    where: { id: input.serverId },
-    select: { id: true, template: true, internal: true, kind: true, authType: true, authHeader: true },
-  });
+  const server = await db.orm.public.McpServer.where({ id: input.serverId })
+    .select("id", "template", "internal", "kind", "authType", "authHeader", "oauthGrant")
+    .first();
   if (!server) throw new Error("NOT_FOUND");
   if (!server.template || server.kind === "media" || server.kind === "knowledge") throw new Error("VALIDATION");
+  if (input.authType === "oauth" && !installationOAuthAllowed(server)) throw new Error("VALIDATION");
   if (input.baseUrl) {
     const verdict = checkServerUrl(input.baseUrl, server.internal);
     if (!verdict.ok) throw new Error(verdict.code);
@@ -106,32 +124,25 @@ export async function saveMcpInstallation(raw: unknown) {
   if (!authNameValid(input.authType, authHeader || installedAuthName(input.authType, "", server))) {
     throw new Error("VALIDATION");
   }
-  const previous = await prisma.mcpInstallation.findUnique({
-    where: { serverId_orgId: { serverId: input.serverId, orgId: input.orgId } },
-    select: { authSecret: true, authType: true },
-  });
+  const previous = await db.orm.public.McpInstallation.where({ serverId: input.serverId, orgId: input.orgId })
+    .select("id", "authSecret", "authType")
+    .first();
+  if (previous?.authType === "oauth" && input.authType !== "oauth") {
+    await revokeAndForget({ serverId: input.serverId, installationId: previous.id }, server.internal);
+  }
   let authSecret = previous && previous.authType === input.authType ? previous.authSecret : "";
-  if (input.authType === "none") authSecret = "";
-  if (input.secret.trim()) authSecret = seal(input.secret.trim());
-  if (input.enabled && input.authType !== "none" && !authSecret) throw new Error("MCP_SECRET_REQUIRED");
-  await prisma.mcpInstallation.upsert({
-    where: { serverId_orgId: { serverId: input.serverId, orgId: input.orgId } },
-    create: {
-      serverId: input.serverId,
-      orgId: input.orgId,
-      enabled: input.enabled,
-      baseUrl: input.baseUrl,
-      authType: input.authType,
-      authHeader,
-      authSecret,
-    },
-    update: {
-      enabled: input.enabled,
-      baseUrl: input.baseUrl,
-      authType: input.authType,
-      authHeader,
-      authSecret,
-    },
+  if (input.authType === "none" || input.authType === "oauth") authSecret = "";
+  else if (input.secret.trim()) authSecret = seal(input.secret.trim());
+  if (input.enabled && input.authType !== "none" && input.authType !== "oauth" && !authSecret) throw new Error("MCP_SECRET_REQUIRED");
+  const settings = { enabled: input.enabled, baseUrl: input.baseUrl, authType: input.authType, authHeader, authSecret };
+  await db.transaction(async (tx) => {
+    const created = await tx.orm.public.McpInstallation.createAndCount(
+      [{ serverId: input.serverId, orgId: input.orgId, ...settings }],
+      { onConflict: "skip", conflictOn: ["serverId", "orgId"] },
+    );
+    if (!created) {
+      await tx.orm.public.McpInstallation.where({ serverId: input.serverId, orgId: input.orgId }).updateAndCount(settings);
+    }
   });
   await writeAudit({
     actor: session.user.id,

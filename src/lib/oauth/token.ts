@@ -1,5 +1,5 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { writeAudit } from "@/lib/audit";
 import { logger } from "@/lib/logging/logger";
 import { revokeMcpAccessKey } from "@/lib/mcp/access-tokens";
@@ -49,10 +49,10 @@ function matchingResource(params: URLSearchParams, granted: string): void {
 }
 
 export async function revokeGrant(grantId: string, actor: string, reason: string): Promise<boolean> {
-  const grant = await prisma.oAuthGrant.findUnique({ where: { id: grantId }, select: { id: true, keyId: true, clientId: true } });
+  const grant = await db.orm.public.OAuthGrant.where({ id: grantId }).select("id", "keyId", "clientId").first();
   if (!grant) return false;
   const revoked = await revokeMcpAccessKey(grant.keyId, actor);
-  await prisma.oAuthGrant.deleteMany({ where: { id: grant.id } });
+  await db.orm.public.OAuthGrant.where({ id: grant.id }).deleteAndCount();
   await writeAudit({
     actor,
     action: "oauth.revoke",
@@ -69,12 +69,10 @@ async function issueTokens(grant: { id: string; expiresAt: Date }): Promise<OAut
   const refresh = newRefreshToken();
   const accessUntil = Math.min(now + ACCESS_TOKEN_TTL_S * 1000, grant.expiresAt.getTime());
   const refreshUntil = Math.min(now + REFRESH_TOKEN_IDLE_MS, grant.expiresAt.getTime());
-  await prisma.oAuthToken.createMany({
-    data: [
-      { grantId: grant.id, kind: "access", hash: tokenHash(access), expiresAt: new Date(accessUntil) },
-      { grantId: grant.id, kind: "refresh", hash: tokenHash(refresh), expiresAt: new Date(refreshUntil) },
-    ],
-  });
+  await db.orm.public.OAuthToken.createAndCount([
+    { grantId: grant.id, kind: "access", hash: tokenHash(access), expiresAt: new Date(accessUntil) },
+    { grantId: grant.id, kind: "refresh", hash: tokenHash(refresh), expiresAt: new Date(refreshUntil) },
+  ]);
   return {
     access_token: access,
     token_type: "Bearer",
@@ -90,10 +88,9 @@ async function exchangeCode(client: OAuthClientRecord, params: URLSearchParams):
   const redirectUri = singleParam(params, "redirect_uri");
   if (!code || !verifier) throw new OAuthError("invalid_request", "code and code_verifier are required");
   if (!isAuthorizationCode(code)) throw new OAuthError("invalid_grant", "invalid authorization code");
-  const row = await prisma.oAuthAuthorization.findUnique({
-    where: { codeHash: tokenHash(code) },
-    include: { grant: { select: { id: true, expiresAt: true } } },
-  });
+  const row = await db.orm.public.OAuthAuthorization.where({ codeHash: tokenHash(code) })
+    .include("grant", (grant) => grant.select("id", "expiresAt"))
+    .first();
   if (!row || !row.grant || row.clientId !== client.id) throw new OAuthError("invalid_grant", "invalid authorization code");
   if (row.usedAt) {
     await revokeGrant(row.grant.id, "oauth", "code_reuse");
@@ -106,8 +103,8 @@ async function exchangeCode(client: OAuthClientRecord, params: URLSearchParams):
   }
   if (!verifierMatches(verifier, row.codeChallenge)) throw new OAuthError("invalid_grant", "code_verifier does not match");
   matchingResource(params, row.resource);
-  const claimed = await prisma.oAuthAuthorization.updateMany({ where: { id: row.id, usedAt: null }, data: { usedAt: new Date() } });
-  if (claimed.count !== 1) {
+  const claimed = await db.orm.public.OAuthAuthorization.where({ id: row.id, usedAt: null }).updateAndCount({ usedAt: new Date() });
+  if (claimed !== 1) {
     await revokeGrant(row.grant.id, "oauth", "code_reuse");
     throw new OAuthError("invalid_grant", "authorization code was already used");
   }
@@ -126,24 +123,24 @@ async function rotateRefresh(client: OAuthClientRecord, params: URLSearchParams)
   const refresh = singleParam(params, "refresh_token");
   if (!refresh) throw new OAuthError("invalid_request", "refresh_token is required");
   if (!isRefreshToken(refresh)) throw new OAuthError("invalid_grant", "invalid refresh token");
-  const row = await prisma.oAuthToken.findUnique({
-    where: { hash: tokenHash(refresh) },
-    include: { grant: { select: { id: true, clientId: true, resource: true, expiresAt: true } } },
-  });
-  if (!row || row.kind !== "refresh" || row.grant.clientId !== client.id) throw new OAuthError("invalid_grant", "invalid refresh token");
+  const row = await db.orm.public.OAuthToken.where({ hash: tokenHash(refresh) })
+    .include("grant", (grant) => grant.select("id", "clientId", "resource", "expiresAt"))
+    .first();
+  if (!row?.grant || row.kind !== "refresh" || row.grant.clientId !== client.id) throw new OAuthError("invalid_grant", "invalid refresh token");
+  const grant = row.grant;
   const now = new Date();
   if (row.usedAt) {
     if (now.getTime() - row.usedAt.getTime() > REFRESH_REUSE_GRACE_MS) {
-      await revokeGrant(row.grant.id, "oauth", "refresh_reuse");
-      logger.warn("oauth.refresh_reuse", { clientId: client.id, grantId: row.grant.id });
+      await revokeGrant(grant.id, "oauth", "refresh_reuse");
+      logger.warn("oauth.refresh_reuse", { clientId: client.id, grantId: grant.id });
     }
     throw new OAuthError("invalid_grant", "refresh token was already used");
   }
-  if (row.expiresAt <= now || row.grant.expiresAt <= now) throw new OAuthError("invalid_grant", "refresh token expired");
-  matchingResource(params, row.grant.resource);
-  const claimed = await prisma.oAuthToken.updateMany({ where: { id: row.id, usedAt: null }, data: { usedAt: now } });
-  if (claimed.count !== 1) throw new OAuthError("invalid_grant", "refresh token was already used");
-  return issueTokens(row.grant);
+  if (row.expiresAt <= now || grant.expiresAt <= now) throw new OAuthError("invalid_grant", "refresh token expired");
+  matchingResource(params, grant.resource);
+  const claimed = await db.orm.public.OAuthToken.where({ id: row.id, usedAt: null }).updateAndCount({ usedAt: now });
+  if (claimed !== 1) throw new OAuthError("invalid_grant", "refresh token was already used");
+  return issueTokens(grant);
 }
 
 export async function tokenEndpoint(req: Request, params: URLSearchParams, clientKey: string): Promise<OAuthTokenSet> {
@@ -164,11 +161,11 @@ export async function revocationEndpoint(req: Request, params: URLSearchParams, 
   const token = singleParam(params, "token");
   if (!token) throw new OAuthError("invalid_request", "token is required");
   if (!isOAuthToken(token)) return;
-  const row = await prisma.oAuthToken.findUnique({
-    where: { hash: tokenHash(token) },
-    select: { id: true, kind: true, grant: { select: { id: true, clientId: true } } },
-  });
-  if (!row || row.grant.clientId !== client.id) return;
+  const row = await db.orm.public.OAuthToken.where({ hash: tokenHash(token) })
+    .select("id", "kind")
+    .include("grant", (grant) => grant.select("id", "clientId"))
+    .first();
+  if (!row?.grant || row.grant.clientId !== client.id) return;
   if (row.kind === "refresh") await revokeGrant(row.grant.id, "oauth", "client_revoked");
-  else await prisma.oAuthToken.deleteMany({ where: { id: row.id } });
+  else await db.orm.public.OAuthToken.where({ id: row.id }).deleteAndCount();
 }

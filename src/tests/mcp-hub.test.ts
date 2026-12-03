@@ -1,4 +1,4 @@
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { MCP_LEGACY_PROTOCOL_VERSION, MCP_PROTOCOL_VERSION } from "@/lib/mcp/client";
@@ -28,9 +28,10 @@ function tool(name: string, action?: string) {
 }
 
 function reset() {
-  recordedPrisma.reset({
-    mcpServer: {
-      findMany: () => [
+  recordedDb.reset({
+    McpServer: {
+      first: () => ({ id: "pets" }),
+      all: () => [
         {
           id: "pets",
           name: "Pets",

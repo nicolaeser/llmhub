@@ -4,17 +4,25 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { after, before, test } from "node:test";
 import { cookies } from "next/headers";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { McpError } from "@/lib/mcp/errors";
 import { MCP_OAUTH_PENDING_COOKIE } from "@/lib/mcp/oauth";
-import { completeMcpOAuth, disconnectMcpOAuth, startMcpOAuth } from "@/lib/mcp/server-oauth";
+import { saveMcpInstallation } from "@/lib/mcp/catalog";
+import {
+  completeMcpOAuth,
+  disconnectInstallationOAuth,
+  disconnectMcpOAuth,
+  startInstallationOAuth,
+  startMcpOAuth,
+} from "@/lib/mcp/server-oauth";
 import { probeMcpServer } from "@/lib/mcp/server-probe";
-import { createMcpServer, loadMcpServerList, updateMcpServer } from "@/lib/mcp/servers";
+import { createMcpServer, deleteMcpServer, loadMcpServerList, updateMcpServer } from "@/lib/mcp/servers";
 import { createExecutor, loadMcpServers, serverRecord } from "@/lib/mcp/toolset";
 import type { JsonMap } from "@/types/gateway";
 import type { McpBoundTool } from "@/types/mcp";
-import { closeDatabase, ownerSession, uniqueName } from "./support/database";
+import { closeDatabase, createUser, ownerSession, uniqueName } from "./support/database";
+import { sessionOf } from "./support/fixtures";
 
 type Code = { clientId: string; challenge: string; redirectUri: string; resource: string; scope: string };
 
@@ -27,6 +35,8 @@ const state = {
   issued: 0,
   refuseRefresh: false,
   mcpAuth: [] as string[],
+  revoked: [] as string[],
+  scopeNeeded: "",
 };
 
 const base = () => `http://127.0.0.1:${state.port}`;
@@ -97,6 +107,11 @@ function mcp(req: IncomingMessage, res: ServerResponse, body: JsonMap) {
     res.end();
     return;
   }
+  if (state.scopeNeeded && body.method === "tools/call") {
+    res.writeHead(403, { "WWW-Authenticate": `Bearer error="insufficient_scope", scope="${state.scopeNeeded}"` });
+    res.end();
+    return;
+  }
   const result: JsonMap =
     body.method === "server/discover"
       ? { supportedVersions: ["2026-07-28"], capabilities: { tools: {} }, _meta: { "io.modelcontextprotocol/serverInfo": { name: "Vault" } } }
@@ -120,6 +135,7 @@ const server = createServer(async (req, res) => {
       authorization_endpoint: `${issuer()}/authorize`,
       token_endpoint: `${issuer()}/token`,
       registration_endpoint: `${issuer()}/register`,
+      revocation_endpoint: `${issuer()}/revoke`,
       code_challenge_methods_supported: ["S256"],
       token_endpoint_auth_methods_supported: ["client_secret_basic"],
       scopes_supported: ["tools:read", "offline_access"],
@@ -133,10 +149,16 @@ const server = createServer(async (req, res) => {
     return json(res, 201, { client_id: id, client_secret: `${id}-secret`, token_endpoint_auth_method: "client_secret_basic" });
   }
   if (req.method === "POST" && path === "/auth/token") return token(req, res, new URLSearchParams(raw));
+  if (req.method === "POST" && path === "/auth/revoke") {
+    const client = basicClient(req);
+    if (!client || state.clients.get(client.id)?.secret !== client.secret) return json(res, 401, { error: "invalid_client" });
+    state.revoked.push(new URLSearchParams(raw).get("token") ?? "");
+    return json(res, 200, {});
+  }
   json(res, 404, { error: "not_found" });
 });
 
-function approve(authorizeUrl: string) {
+function approve(authorizeUrl: string, scope = "tools:read offline_access") {
   const url = new URL(authorizeUrl);
   const params = url.searchParams;
   const clientId = params.get("client_id") ?? "";
@@ -145,7 +167,7 @@ function approve(authorizeUrl: string) {
   assert.ok(state.clients.get(clientId)?.redirectUris.includes(redirectUri));
   assert.equal(params.get("code_challenge_method"), "S256");
   assert.equal(params.get("resource"), `${base()}/mcp`);
-  assert.equal(params.get("scope"), "tools:read offline_access");
+  assert.equal(params.get("scope"), scope);
   const code = `code-${state.codes.size + state.issued + 1}`;
   state.codes.set(code, {
     clientId,
@@ -165,7 +187,7 @@ const bound = (serverId: string): McpBoundTool => ({
 });
 
 async function callTool(serverId: string) {
-  const row = await prisma.mcpServer.findUniqueOrThrow({ where: { id: serverId } });
+  const row = await db.orm.public.McpServer.where({ id: serverId }).firstOrThrow();
   const executor = createExecutor(new Map([[serverId, serverRecord(row)]]));
   try {
     return await executor.call(bound(serverId), { key: "alpha" }, AbortSignal.timeout(10_000));
@@ -232,30 +254,30 @@ test("an operator signs in to an OAuth MCP server and the gateway keeps the toke
     assert.equal(done.server.oauth?.status, "active");
     assert.equal(done.server.oauth?.scope, "tools:read");
 
-    const login = await prisma.mcpOAuthLogin.findUniqueOrThrow({ where: { serverId: id } });
+    const login = await db.orm.public.McpOAuthLogin.where({ serverId: id }).firstOrThrow();
     assert.ok(login.tokens.startsWith("enc1:") && login.client.startsWith("enc1:"));
     assert.ok(!login.tokens.includes("at-") && !login.client.includes("secret"));
     assert.equal(login.issuer, issuer());
-    assert.equal(await prisma.gatewayAuditLog.count({ where: { objectId: id, action: "mcp_server.oauth_connect" } }), 1);
+    assert.equal((await db.orm.public.GatewayAuditLog.where({ objectId: id, action: "mcp_server.oauth_connect" }).all()).length, 1);
 
     assert.deepEqual(await callTool(id), { text: "value of alpha", isError: false });
     const firstToken = state.mcpAuth.at(-1);
 
-    await prisma.mcpOAuthLogin.update({ where: { serverId: id }, data: { expiresAt: new Date(Date.now() - 1_000) } });
+    await db.orm.public.McpOAuthLogin.where({ serverId: id }).update({ expiresAt: new Date(Date.now() - 1_000) });
     assert.deepEqual(await callTool(id), { text: "value of alpha", isError: false });
-    const renewed = await prisma.mcpOAuthLogin.findUniqueOrThrow({ where: { serverId: id } });
+    const renewed = await db.orm.public.McpOAuthLogin.where({ serverId: id }).firstOrThrow();
     assert.equal(renewed.version, login.version + 1);
     assert.notEqual(state.mcpAuth.at(-1), firstToken);
 
     state.access.delete(String(state.mcpAuth.at(-1)).replace(/^Bearer /, ""));
     assert.deepEqual(await callTool(id), { text: "value of alpha", isError: false });
-    assert.equal((await prisma.mcpOAuthLogin.findUniqueOrThrow({ where: { serverId: id } })).version, login.version + 2);
+    assert.equal((await db.orm.public.McpOAuthLogin.where({ serverId: id }).firstOrThrow()).version, login.version + 2);
 
     state.refuseRefresh = true;
-    await prisma.mcpOAuthLogin.update({ where: { serverId: id }, data: { expiresAt: new Date(Date.now() - 1_000) } });
+    await db.orm.public.McpOAuthLogin.where({ serverId: id }).update({ expiresAt: new Date(Date.now() - 1_000) });
     await assert.rejects(callTool(id), (err) => err instanceof McpError && err.code === "MCP_AUTH_REQUIRED");
     state.refuseRefresh = false;
-    assert.equal((await prisma.mcpOAuthLogin.findUniqueOrThrow({ where: { serverId: id } })).status, "expired");
+    assert.equal((await db.orm.public.McpOAuthLogin.where({ serverId: id }).firstOrThrow()).status, "expired");
     const listed = await runAsPrincipal(owner, () => loadMcpServerList());
     assert.equal(listed.servers.find((row) => row.id === id)?.status, "signin");
     assert.equal(listed.redirectUri, "http://localhost:3000/internal-api/mcp/oauth/callback");
@@ -274,20 +296,23 @@ test("an operator signs in to an OAuth MCP server and the gateway keeps the toke
     );
 
     const chain = { orgId: "", teamId: "", projectId: "", memberId: "", keyId: "" };
-    await prisma.mcpServer.update({ where: { id }, data: { global: true } });
+    await db.orm.public.McpServer.where({ id }).update({ global: true });
     assert.equal((await loadMcpServers(chain)).servers.some((row) => row.serverId === id), false);
-    await prisma.mcpOAuthLogin.update({ where: { serverId: id }, data: { status: "active" } });
+    await db.orm.public.McpOAuthLogin.where({ serverId: id }).update({ status: "active" });
     assert.equal((await loadMcpServers(chain)).servers.some((row) => row.serverId === id), true);
 
+    const revokedBefore = state.revoked.length;
     const signedOut = await runAsPrincipal(owner, () => disconnectMcpOAuth(id));
+    assert.equal(state.revoked.length, revokedBefore + 1);
+    assert.match(state.revoked.at(-1) ?? "", /^rt-/);
     assert.equal(signedOut.server.status, "signin");
     assert.equal(signedOut.server.oauth, null);
-    assert.equal(await prisma.mcpOAuthLogin.count({ where: { serverId: id } }), 0);
+    assert.equal((await db.orm.public.McpOAuthLogin.where({ serverId: id }).all()).length, 0);
     assert.equal((await loadMcpServers(chain)).servers.some((row) => row.serverId === id), false);
   } finally {
-    await prisma.mcpServer.deleteMany({ where: { id: { in: ids } } });
-    await prisma.gatewayAuditLog.deleteMany({ where: { objectType: "mcp_server", actor: owner.user.id } });
-    await prisma.user.delete({ where: { id: owner.user.id } });
+    await db.orm.public.McpServer.where((row) => row.id.in(ids)).deleteAndCount();
+    await db.orm.public.GatewayAuditLog.where({ objectType: "mcp_server", actor: owner.user.id }).deleteAndCount();
+    await db.orm.public.User.where({ id: owner.user.id }).delete();
   }
 });
 
@@ -307,7 +332,10 @@ test("client credentials connect without a person and reset when the server chan
       }),
     );
     assert.equal(trial.connected, true);
-    assert.equal(await prisma.mcpOAuthLogin.count({ where: { server: { url: `${base()}/mcp` }, issuer: issuer() } }), 0);
+    const leftover = await db.orm.public.McpOAuthLogin.where({ issuer: issuer() })
+      .where((login) => login.server.some({ url: `${base()}/mcp` }))
+      .all();
+    assert.equal(leftover.length, 0);
 
     await assert.rejects(
       runAsPrincipal(owner, () => createMcpServer(input({ oauthGrant: "client_credentials", oauthClientId: "m2m" }))),
@@ -320,21 +348,106 @@ test("client credentials connect without a person and reset when the server chan
     ids.push(id);
     assert.equal(created.server.status, "connected");
     assert.equal(created.server.oauth?.status, "active");
-    const login = await prisma.mcpOAuthLogin.findUniqueOrThrow({ where: { serverId: id } });
+    const login = await db.orm.public.McpOAuthLogin.where({ serverId: id }).firstOrThrow();
     assert.equal(login.issuer, issuer());
 
-    await prisma.mcpOAuthLogin.update({ where: { serverId: id }, data: { expiresAt: new Date(Date.now() - 1_000) } });
+    await db.orm.public.McpOAuthLogin.where({ serverId: id }).update({ expiresAt: new Date(Date.now() - 1_000) });
     assert.deepEqual(await callTool(id), { text: "value of alpha", isError: false });
-    assert.ok((await prisma.mcpOAuthLogin.findUniqueOrThrow({ where: { serverId: id } })).version > login.version);
+    assert.ok((await db.orm.public.McpOAuthLogin.where({ serverId: id }).firstOrThrow()).version > login.version);
 
     const updated = await runAsPrincipal(owner, () =>
       updateMcpServer({ id, ...input({ name: created.server.name, oauthGrant: "client_credentials", oauthClientId: "other" }) }),
     );
     assert.equal(updated.server.lastError, "MCP_OAUTH_TOKEN");
-    assert.equal(await prisma.mcpOAuthLogin.count({ where: { serverId: id } }), 0);
+    assert.equal((await db.orm.public.McpOAuthLogin.where({ serverId: id }).all()).length, 0);
   } finally {
-    await prisma.mcpServer.deleteMany({ where: { id: { in: ids } } });
-    await prisma.gatewayAuditLog.deleteMany({ where: { objectType: "mcp_server", actor: owner.user.id } });
-    await prisma.user.delete({ where: { id: owner.user.id } });
+    await db.orm.public.McpServer.where((row) => row.id.in(ids)).deleteAndCount();
+    await db.orm.public.GatewayAuditLog.where({ objectType: "mcp_server", actor: owner.user.id }).deleteAndCount();
+    await db.orm.public.User.where({ id: owner.user.id }).delete();
+  }
+});
+
+test("a company signs in to a template server with its own account, steps up on insufficient_scope, and revokes on sign-out", async () => {
+  const owner = await ownerSession();
+  const org = await db.orm.public.Organization.create({ alias: uniqueName("org") });
+  const other = await db.orm.public.Organization.create({ alias: uniqueName("org") });
+  const admin = sessionOf(await createUser({ orgId: org.id }), { permissions: ["mcp:read", "mcp:install"] });
+  const outsider = sessionOf(await createUser({ orgId: other.id }), { permissions: ["mcp:read", "mcp:install"] });
+  const ids: string[] = [];
+  try {
+    const created = await runAsPrincipal(owner, () => createMcpServer(input()));
+    const id = created.server.id;
+    ids.push(id);
+    await db.orm.public.McpServer.where({ id }).update({ template: true, global: true });
+
+    await runAsPrincipal(admin, () =>
+      saveMcpInstallation({ serverId: id, orgId: org.id, enabled: true, baseUrl: "", authType: "oauth", authHeader: "", secret: "" }),
+    );
+    await assert.rejects(runAsPrincipal(outsider, () => startInstallationOAuth({ serverId: id, orgId: org.id })), /FORBIDDEN/);
+    const chain = { orgId: org.id, teamId: "", projectId: "", memberId: "", keyId: "" };
+    assert.equal((await loadMcpServers(chain)).servers.some((row) => row.serverId === id), false);
+
+    const started = await runAsPrincipal(admin, () => startInstallationOAuth({ serverId: id, orgId: org.id }));
+    const done = await runAsPrincipal(admin, () => completeMcpOAuth(approve(started.url)));
+    const installation = done.server.installations.find((row) => row.orgId === org.id);
+    assert.equal(installation?.authType, "oauth");
+    assert.equal(installation?.oauth?.status, "active");
+    assert.equal((await db.orm.public.McpOAuthLogin.where({ serverId: id }).all()).length, 0);
+    const login = await db.orm.public.McpInstallationLogin.where({ installationId: installation!.id }).firstOrThrow();
+    assert.ok(login.tokens.startsWith("enc1:"));
+    assert.equal(login.connectedById, admin.user.id);
+    assert.equal(login.revocationEndpoint, `${issuer()}/revoke`);
+    assert.equal(
+      (await db.orm.public.GatewayAuditLog.where({ objectId: id, action: "mcp_installation.oauth_connect" }).all()).length,
+      1,
+    );
+
+    const loaded = await loadMcpServers(chain);
+    assert.equal(loaded.servers.some((row) => row.serverId === id), true);
+    assert.equal(loaded.records.get(id)?.installationId, installation!.id);
+    const otherChain = { ...chain, orgId: other.id };
+    assert.equal((await loadMcpServers(otherChain)).servers.some((row) => row.serverId === id), false);
+    const executor = createExecutor(loaded.records);
+    try {
+      assert.deepEqual(await executor.call(bound(id), { key: "alpha" }, AbortSignal.timeout(10_000)), { text: "value of alpha", isError: false });
+    } finally {
+      await executor.close();
+    }
+
+    state.scopeNeeded = "tools:read tools:write";
+    const stepUp = createExecutor(loaded.records);
+    try {
+      await assert.rejects(stepUp.call(bound(id), { key: "alpha" }, AbortSignal.timeout(10_000)), (err) => err instanceof McpError && err.code === "MCP_AUTH_SCOPE");
+    } finally {
+      await stepUp.close();
+      state.scopeNeeded = "";
+    }
+    const needing = await db.orm.public.McpInstallationLogin.where({ installationId: installation!.id }).firstOrThrow();
+    assert.equal(needing.needsScope, "tools:read tools:write");
+    const listed = await runAsPrincipal(admin, () => loadMcpServerList());
+    assert.equal(listed.servers.find((row) => row.id === id)?.installations[0]?.oauth?.needsScope, "tools:read tools:write");
+
+    const again = await runAsPrincipal(admin, () => startInstallationOAuth({ serverId: id, orgId: org.id }));
+    await runAsPrincipal(admin, () => completeMcpOAuth(approve(again.url, "tools:read tools:write offline_access")));
+    assert.equal((await db.orm.public.McpInstallationLogin.where({ installationId: installation!.id }).firstOrThrow()).needsScope, "");
+
+    const revokedBefore = state.revoked.length;
+    const signedOut = await runAsPrincipal(admin, () => disconnectInstallationOAuth({ serverId: id, orgId: org.id }));
+    assert.equal(state.revoked.length, revokedBefore + 1);
+    assert.equal(signedOut.server.installations[0]?.oauth, null);
+    assert.equal((await db.orm.public.McpInstallationLogin.where({ installationId: installation!.id }).all()).length, 0);
+    assert.equal((await loadMcpServers(chain)).servers.some((row) => row.serverId === id), false);
+
+    const third = await runAsPrincipal(admin, () => startInstallationOAuth({ serverId: id, orgId: org.id }));
+    await runAsPrincipal(admin, () => completeMcpOAuth(approve(third.url)));
+    const beforeDelete = state.revoked.length;
+    await runAsPrincipal(owner, () => deleteMcpServer(id));
+    ids.length = 0;
+    assert.equal(state.revoked.length, beforeDelete + 1);
+  } finally {
+    await db.orm.public.McpServer.where((row) => row.id.in(ids)).deleteAndCount();
+    await db.orm.public.GatewayAuditLog.where((row) => row.actor.in([owner.user.id, admin.user.id, outsider.user.id])).deleteAndCount();
+    await db.orm.public.User.where((row) => row.id.in([owner.user.id, admin.user.id, outsider.user.id])).deleteAndCount();
+    await db.orm.public.Organization.where((row) => row.id.in([org.id, other.id])).deleteAndCount();
   }
 });

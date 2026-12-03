@@ -1,7 +1,7 @@
 import "server-only";
 
-import type { Prisma } from "@/generated/prisma/client";
-import prisma from "@/lib/db/prisma";
+import db, { type Queryable } from "@/lib/db/prisma";
+import { escapeLike } from "@/lib/db/like";
 import { writeAudit } from "@/lib/audit";
 import { scheduleCatalogTask } from "@/lib/gateway/catalog/catalog-tasks";
 import { openTokens } from "@/lib/gateway/upstreams/credentials";
@@ -45,15 +45,16 @@ export function preferredLogin(rows: StoredLogin[], accountId: string): StoredLo
 export async function matchingConnection(
   kind: SignInKind,
   session: SignInSession,
-  db: Prisma.TransactionClient = prisma,
+  q: Queryable = db,
 ): Promise<string | null> {
   const account = session.account.trim();
   if (!account) return null;
-  const rows = await db.providerConnection.findMany({
-    where: { kind, login: { is: { account: { equals: account, mode: "insensitive" } } } },
-    select: { id: true, login: { select: { tokens: true, status: true } } },
-    orderBy: { createdAt: "asc" },
-  });
+  const rows = await q.orm.public.ProviderConnection.where({ kind })
+    .where((provider) => provider.login.some((login) => login.account.ilike(escapeLike(account))))
+    .select("id")
+    .include("login", (login) => login.select("tokens", "status"))
+    .orderBy((provider) => provider.createdAt.asc())
+    .all();
   const stored = rows.map((row) => ({
     id: row.id,
     accountId: row.login ? storedAccountId(row.login.tokens, row.id) : "",
@@ -63,30 +64,33 @@ export async function matchingConnection(
 }
 
 async function moveShares(from: string, to: string): Promise<void> {
-  const shares = await prisma.connectShareAccount.findMany({ where: { providerId: from }, select: { shareId: true } });
+  const shares = await db.orm.public.ConnectShareAccount.where({ providerId: from }).select("shareId").all();
   if (!shares.length) return;
-  await prisma.connectShareAccount.createMany({
-    data: shares.map((share) => ({ shareId: share.shareId, providerId: to })),
-    skipDuplicates: true,
-  });
+  await db.orm.public.ConnectShareAccount.createAndCount(
+    shares.map((share) => ({ shareId: share.shareId, providerId: to })),
+    { onConflict: "skip" },
+  );
 }
 
 export async function pruneSupersededLogins(actor: string): Promise<string[]> {
-  const expired = await prisma.providerLogin.findMany({
-    where: { status: "expired", account: { not: "" } },
-    select: { providerId: true, account: true, tokens: true, provider: { select: { kind: true } } },
-    orderBy: { createdAt: "asc" },
-    take: SUPERSEDED_BATCH,
-  });
+  const expired = (
+    await db.orm.public.ProviderLogin.where({ status: "expired" })
+      .where((login) => login.account.neq(""))
+      .select("providerId", "account", "tokens")
+      .include("provider", (provider) => provider.select("kind"))
+      .orderBy((login) => login.createdAt.asc())
+      .limit(SUPERSEDED_BATCH)
+      .all()
+  ).flatMap(({ provider, ...row }) => (provider ? [{ ...row, kind: provider.kind }] : []));
   if (!expired.length) return [];
-  const active = await prisma.providerLogin.findMany({
-    where: {
-      status: "active",
-      account: { not: "" },
-      provider: { kind: { in: [...new Set(expired.map((row) => row.provider.kind))] } },
-    },
-    select: { providerId: true, account: true, tokens: true, provider: { select: { kind: true } } },
-  });
+  const kinds = [...new Set(expired.map((row) => row.kind))];
+  const active = (
+    await db.orm.public.ProviderLogin.where({ status: "active" })
+      .where((login, { fns }) => fns.and(login.account.neq(""), login.provider.some((provider) => provider.kind.in(kinds))))
+      .select("providerId", "account", "tokens")
+      .include("provider", (provider) => provider.select("kind"))
+      .all()
+  ).flatMap(({ provider, ...row }) => (provider ? [{ ...row, kind: provider.kind }] : []));
   const removed: string[] = [];
   for (const row of expired) {
     const account = row.account.trim().toLowerCase();
@@ -94,7 +98,8 @@ export async function pruneSupersededLogins(actor: string): Promise<string[]> {
     const successor = active.find(
       (candidate) =>
         candidate.providerId !== row.providerId &&
-        candidate.provider.kind === row.provider.kind &&
+        candidate.kind === row.kind &&
+
         candidate.account.trim().toLowerCase() === account &&
         sameAccountId(accountId, storedAccountId(candidate.tokens, candidate.providerId)),
     );

@@ -1,6 +1,6 @@
 import { toKeyView } from "@/lib/keys/view";
 import { loadKeysPage, revokeKey, updateKey } from "@/lib/keys/manage";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { keyVisibleTo } from "@/lib/auth/scope";
 import { managementRoute, notFound, readBody, respond } from "@/lib/management/http";
@@ -18,10 +18,9 @@ export const GET = managementRoute<{ id: string }>(PERMISSIONS.KEYS_READ, async 
 
 export const PATCH = managementRoute<{ id: string }>(PERMISSIONS.KEYS_MANAGE, async ({ req, principal, params }) => {
   const body = await readBody(req, apiKeyUpdateSchema);
-  const row = await prisma.virtualKey.findUnique({
-    where: { id: params.id },
-    include: { templates: { select: { templateId: true } } },
-  });
+  const row = await db.orm.public.VirtualKey.include("templates", (templates) => templates.select("templateId"))
+    .where({ id: params.id })
+    .first();
   if (!row || !keyVisibleTo(principal, row)) throw notFound("key");
   const current = toKeyView(row);
   const rebinds = body.project_id !== undefined || body.member_id !== undefined;

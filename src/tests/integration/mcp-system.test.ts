@@ -2,7 +2,7 @@ import { capturedMail } from "./support/smtp-capture";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { NextRequest } from "next/server";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { digest } from "@/lib/crypto";
 import { env } from "@/lib/env";
 import { POST as resetPassword } from "@/app/internal-api/account/reset-password/route";
@@ -59,7 +59,13 @@ function items(result: JsonMap): JsonMap[] {
 }
 
 async function roleWith(permissions: Permission[]) {
-  return prisma.role.create({ data: { name: uniqueName("role"), permissions } });
+  return db.orm.public.Role.create({ name: uniqueName("role"), permissions });
+}
+
+async function withRole(userId: string, roleId: string) {
+  const user = await db.orm.public.User.where({ id: userId }).update({ roleId });
+  assert.ok(user);
+  return user;
 }
 
 test("mcpsys tools follow the token's account, its current role, and its company", async () => {
@@ -71,7 +77,7 @@ test("mcpsys tools follow the token's account, its current role, and its company
     const role = await roleWith(["keys:read", "keys:manage", "tenancy:read", "spend:read"]);
     roleIds.push(role.id);
     const created = await data.user({ orgId: orgA.id });
-    const userA = await prisma.user.update({ where: { id: created.id }, data: { roleId: role.id } });
+    const userA = await withRole(created.id, role.id);
     const session = sessionOf(userA, { permissions: role.permissions as Permission[] });
     const create = (extra: Record<string, unknown>) =>
       runAsPrincipal(session, () => createMcpToken({ name: uniqueName("sys"), target: { kind: "self" }, servers: [], ...extra }));
@@ -125,7 +131,7 @@ test("mcpsys tools follow the token's account, its current role, and its company
     const crossCompany = await call(principal, "manage_revoke_key", { id: keyB.id, confirm: true });
     assert.equal(crossCompany.isError, true);
     assert.match(text(crossCompany), /^NOT_FOUND/);
-    assert.ok(await prisma.virtualKey.findUnique({ where: { id: keyB.id } }));
+    assert.ok(await db.orm.public.VirtualKey.where({ id: keyB.id }).first());
     assert.match(text(await call(principal, "manage_revoke_key", { id: issued.token.id, confirm: true })), /^NOT_FOUND/);
 
     const made = await call(principal, "manage_create_key", { alias: uniqueName("via-mcp").slice(0, 60) });
@@ -137,18 +143,18 @@ test("mcpsys tools follow the token's account, its current role, and its company
     assert.ok(items(listing).some((row) => row.id === madeKey.id));
     assert.ok(items(listing).every((row) => !("key" in row)));
     assert.ok(!text(listing).includes(madeKey.key));
-    const stored = await prisma.virtualKey.findUniqueOrThrow({ where: { id: madeKey.id }, select: { hash: true } });
+    const stored = await db.orm.public.VirtualKey.where({ id: madeKey.id }).select("hash").firstOrThrow();
     assert.ok(!text(listing).includes(stored.hash));
 
-    const audit = await prisma.gatewayAuditLog.findFirstOrThrow({ where: { objectId: madeKey.id, action: "key.create" } });
+    const audit = await db.orm.public.GatewayAuditLog.where({ objectId: madeKey.id, action: "key.create" }).firstOrThrow();
     assert.equal(audit.actor, userA.id);
     assert.deepEqual(JSON.parse(audit.afterJson).via, { channel: "mcp", keyId: issued.token.id, keyKind: "mcp", tool: "manage_create_key" });
 
     const revoked = await call(principal, "manage_revoke_key", { id: madeKey.id, confirm: true });
     assert.equal(revoked.isError, false, text(revoked));
-    assert.equal(await prisma.virtualKey.findUnique({ where: { id: madeKey.id } }), null);
+    assert.equal(await db.orm.public.VirtualKey.where({ id: madeKey.id }).first(), null);
 
-    await prisma.role.update({ where: { id: role.id }, data: { permissions: ["keys:read", "tenancy:read"] } });
+    await db.orm.public.Role.where({ id: role.id }).updateAndCount({ permissions: ["keys:read", "tenancy:read"] });
     const narrowed = await gate(issued.secret);
     const remaining = await names(narrowed);
     assert.ok(!remaining.includes("manage_create_key"));
@@ -158,18 +164,18 @@ test("mcpsys tools follow the token's account, its current role, and its company
       (err: unknown) => err instanceof McpEndpointError && /Unknown tool/.test(err.message),
     );
 
-    await prisma.role.update({ where: { id: role.id }, data: { permissions: ["spend:read"] } });
+    await db.orm.public.Role.where({ id: role.id }).updateAndCount({ permissions: ["spend:read"] });
     assert.deepEqual(await names(await gate(issued.secret)), []);
 
-    await prisma.role.update({ where: { id: role.id }, data: { permissions: ["tenancy:read"] } });
-    await prisma.user.update({ where: { id: userA.id }, data: { blocked: true } });
+    await db.orm.public.Role.where({ id: role.id }).updateAndCount({ permissions: ["tenancy:read"] });
+    await db.orm.public.User.where({ id: userA.id }).updateAndCount({ blocked: true });
     await assert.rejects(gate(issued.secret), (err: unknown) => err instanceof GateError && err.status === 401);
     const stale = await keyPrincipal(issued.token.id);
     if (stale) assert.deepEqual(await names(stale), []);
 
-    await prisma.user.update({ where: { id: userA.id }, data: { blocked: false } });
+    await db.orm.public.User.where({ id: userA.id }).updateAndCount({ blocked: false });
     const apiKey = await data.key({ userId: userA.id, orgId: orgA.id });
-    await prisma.virtualKey.update({ where: { id: apiKey.id }, data: { systemPermissions: ["tenancy:read"] } });
+    await db.orm.public.VirtualKey.where({ id: apiKey.id }).updateAndCount({ systemPermissions: ["tenancy:read"] });
     const apiPrincipal = await keyPrincipal(apiKey.id);
     assert.ok(apiPrincipal);
     assert.deepEqual(await names(apiPrincipal), []);
@@ -177,7 +183,7 @@ test("mcpsys tools follow the token's account, its current role, and its company
     assert.equal(await systemMcpAvailable(apiPrincipal), false);
   } finally {
     await data.cleanup();
-    await prisma.role.deleteMany({ where: { id: { in: roleIds } } });
+    await db.orm.public.Role.where((row) => row.id.in(roleIds)).deleteAndCount();
   }
 });
 
@@ -190,7 +196,7 @@ test("platform accounts see every company, OAuth grants carry system access, and
     const role = await roleWith(["tenancy:read", "users:read"]);
     roleIds.push(role.id);
     const created = await data.user();
-    const admin = await prisma.user.update({ where: { id: created.id }, data: { roleId: role.id } });
+    const admin = await withRole(created.id, role.id);
 
     const platform = await issueMcpAccessKey({
       kind: "oauth",
@@ -230,7 +236,7 @@ test("platform accounts see every company, OAuth grants carry system access, and
     assert.ok(!visible.includes(memberB.id));
   } finally {
     await data.cleanup();
-    await prisma.role.deleteMany({ where: { id: { in: roleIds } } });
+    await db.orm.public.Role.where((row) => row.id.in(roleIds)).deleteAndCount();
   }
 });
 
@@ -259,7 +265,7 @@ test("platform tokens manage models, provider settings, markups, alerts, and con
     const smaller = await roleWith(["users:read"]);
     const big = await roleWith(["tenancy:read", "settings:manage"]);
     roleIds.push(adminRole.id, small.id, smaller.id, big.id);
-    const admin = await prisma.user.update({ where: { id: (await data.user()).id }, data: { roleId: adminRole.id } });
+    const admin = await withRole((await data.user()).id, adminRole.id);
     const issued = await issueMcpAccessKey({
       kind: "mcp",
       name: uniqueName("platform-sys"),
@@ -276,7 +282,7 @@ test("platform tokens manage models, provider settings, markups, alerts, and con
     const sealed = "sealed-upstream-credential-example";
     const [provider, other] = await Promise.all(
       ["mcpsys-p", "mcpsys-q"].map((name) =>
-        prisma.providerConnection.create({ data: { name: uniqueName(name), kind: "openai_compat", baseUrl: "https://upstream.example/v1", apiKey: sealed } }),
+        db.orm.public.ProviderConnection.create({ name: uniqueName(name), kind: "openai_compat", baseUrl: "https://upstream.example/v1", apiKey: sealed }),
       ),
     );
     providerIds.push(provider.id, other.id);
@@ -286,7 +292,7 @@ test("platform tokens manage models, provider settings, markups, alerts, and con
     const updated = await call(principal, "manage_update_provider", { id: provider.id, name: "renamed-by-mcp", enabled: false, max_concurrency: 3 });
     assert.equal(updated.isError, false, text(updated));
     assert.ok(!text(updated).includes(sealed));
-    const providerRow = await prisma.providerConnection.findUniqueOrThrow({ where: { id: provider.id } });
+    const providerRow = await db.orm.public.ProviderConnection.where({ id: provider.id }).firstOrThrow();
     assert.deepEqual(
       { name: providerRow.name, enabled: providerRow.enabled, max: providerRow.maxConcurrency, url: providerRow.baseUrl, key: providerRow.apiKey },
       { name: "renamed-by-mcp", enabled: false, max: 3, url: "https://upstream.example/v1", key: sealed },
@@ -297,7 +303,7 @@ test("platform tokens manage models, provider settings, markups, alerts, and con
       deployments: [{ provider_id: provider.id, model: "gpt-x", base_url: "https://attacker.example" }],
     });
     assert.match(text(unsafe), /^VALIDATION: deployments\.0\.base_url/);
-    assert.equal(await prisma.modelGroup.findUnique({ where: { alias } }), null);
+    assert.equal(await db.orm.public.ModelGroup.where({ alias }).first(), null);
     const created = await call(principal, "manage_create_model", {
       alias,
       display_name: "Via MCP",
@@ -307,7 +313,9 @@ test("platform tokens manage models, provider settings, markups, alerts, and con
       ],
     });
     assert.equal(created.isError, false, text(created));
-    const stored = await prisma.deployment.findMany({ where: { groupAlias: alias }, orderBy: { model: "asc" } });
+    const stored = await db.orm.public.Deployment.where({ groupAlias: alias })
+      .orderBy((dep) => dep.model.asc())
+      .all();
     assert.deepEqual(
       stored.map((dep) => [dep.model, dep.providerId, dep.baseUrl, dep.kind]),
       [
@@ -316,11 +324,12 @@ test("platform tokens manage models, provider settings, markups, alerts, and con
       ],
     );
     const [served, local] = stored;
-    await prisma.deployment.update({ where: { id: served.id }, data: { baseUrl: "https://regional.upstream.example/v1" } });
+    assert.ok(served && local);
+    await db.orm.public.Deployment.where({ id: served.id }).updateAndCount({ baseUrl: "https://regional.upstream.example/v1" });
 
     const renamed = await call(principal, "manage_update_model", { alias, display_name: "Renamed", num_retries: 2 });
     assert.equal(renamed.isError, false, text(renamed));
-    assert.equal(await prisma.deployment.count({ where: { groupAlias: alias } }), 2);
+    assert.equal((await db.orm.public.Deployment.where({ groupAlias: alias }).aggregate((aggregate) => ({ rows: aggregate.count() }))).rows, 2);
 
     const listed = items(await call(principal, "catalog_list_deployments", { alias }));
     assert.deepEqual(listed.map((row) => row.id).sort(), [served.id, local.id].sort());
@@ -336,12 +345,14 @@ test("platform tokens manage models, provider settings, markups, alerts, and con
       ],
     });
     assert.equal(replaced.isError, false, text(replaced));
-    const after = await prisma.deployment.findMany({ where: { groupAlias: alias } });
+    const after = await db.orm.public.Deployment.where({ groupAlias: alias }).all();
     const byId = new Map(after.map((dep) => [dep.id, dep]));
     assert.equal(after.length, 2);
     assert.deepEqual([byId.get(served.id)?.baseUrl, byId.get(served.id)?.weight], ["https://regional.upstream.example/v1", 3]);
     assert.deepEqual([byId.get(local.id)?.providerId, byId.get(local.id)?.baseUrl], [other.id, ""]);
-    const audit = await prisma.gatewayAuditLog.findFirstOrThrow({ where: { objectId: alias, action: "model.update" }, orderBy: { createdAt: "desc" } });
+    const audit = await db.orm.public.GatewayAuditLog.where({ objectId: alias, action: "model.update" })
+      .orderBy((log) => log.createdAt.desc())
+      .firstOrThrow();
     assert.equal(JSON.parse(audit.afterJson).via.tool, "manage_set_model_deployments");
 
     const markup = await call(principal, "manage_create_markup", { scope: "all", model: alias, percent: 10, note: "mcp" });
@@ -352,7 +363,7 @@ test("platform tokens manage models, provider settings, markups, alerts, and con
     assert.equal((raised.structuredContent as { percent: number }).percent, 15);
     assert.match(text(await call(principal, "manage_delete_markup", { id: markupId })), /^VALIDATION: confirm/);
     assert.equal((await call(principal, "manage_delete_markup", { id: markupId, confirm: true })).isError, false);
-    assert.equal(await prisma.priceMarkup.findUnique({ where: { id: markupId } }), null);
+    assert.equal(await db.orm.public.PriceMarkup.where({ id: markupId }).first(), null);
 
     const alerts = await call(principal, "manage_set_budget_alerts", { thresholds: [90, 60, 60] });
     assert.deepEqual((alerts.structuredContent as { thresholds: number[] }).thresholds, [60, 90]);
@@ -368,7 +379,7 @@ test("platform tokens manage models, provider settings, markups, alerts, and con
     const mailsBefore = capturedMail.length;
     const escalated = await call(principal, "structure_create_user", { username, email, role_id: big.id });
     assert.match(text(escalated), /^INVALID_SCOPE/);
-    assert.equal(await prisma.user.findUnique({ where: { email } }), null);
+    assert.equal(await db.orm.public.User.where({ email }).first(), null);
     assert.equal(capturedMail.length, mailsBefore);
     const made = await call(principal, "structure_create_user", { username, email, role_id: small.id });
     assert.equal(made.isError, false, text(made));
@@ -387,11 +398,11 @@ test("platform tokens manage models, provider settings, markups, alerts, and con
     assert.ok(invitation, "the invitation reaches the new user");
     const token = /reset-password\?token=([0-9a-f]{64})/.exec(invitation.data.replace(/=\n/g, "").replace(/=3D/gi, "="))?.[1];
     assert.ok(token, "the invitation carries a set-password link");
-    const row = await prisma.user.findUniqueOrThrow({ where: { id: fresh.id }, include: { resetTokens: true } });
+    const row = await db.orm.public.User.where({ id: fresh.id }).include("resetTokens").firstOrThrow();
     assert.deepEqual([row.roleId, row.orgId, row.mustChangePassword], [small.id, null, true]);
     assert.deepEqual(row.resetTokens.map((entry) => entry.hash), [digest(token)]);
-    assert.ok(row.resetTokens[0].expiresAt.getTime() > Date.now() + 6 * 86_400_000);
-    const createdAudit = await prisma.gatewayAuditLog.findFirstOrThrow({ where: { objectId: fresh.id, action: "user.create" } });
+    assert.ok(row.resetTokens[0]!.expiresAt.getTime() > Date.now() + 6 * 86_400_000);
+    const createdAudit = await db.orm.public.GatewayAuditLog.where({ objectId: fresh.id, action: "user.create" }).firstOrThrow();
     for (const exposed of [JSON.stringify(made), createdAudit.afterJson, createdAudit.beforeJson]) {
       assert.doesNotMatch(exposed, /password|secret/i);
       assert.ok(!exposed.includes(token));
@@ -406,33 +417,33 @@ test("platform tokens manage models, provider settings, markups, alerts, and con
       body: JSON.stringify({ token, password: "Invited-pass-5521q" }),
     }));
     assert.deepEqual(await accepted.json(), { ok: true });
-    const activated = await prisma.user.findUniqueOrThrow({ where: { id: fresh.id } });
+    const activated = await db.orm.public.User.where({ id: fresh.id }).firstOrThrow();
     assert.equal(activated.mustChangePassword, false);
     assert.ok(await verifyPassword(activated.password, "Invited-pass-5521q"));
 
     assert.match(text(await call(principal, "structure_set_user_role", { id: fresh.id, role_id: big.id })), /^INVALID_SCOPE/);
     const moved = await call(principal, "structure_set_user_role", { id: fresh.id, role_id: smaller.id, org_id: org.id });
     assert.equal(moved.isError, false, text(moved));
-    const movedRow = await prisma.user.findUniqueOrThrow({ where: { id: fresh.id } });
+    const movedRow = await db.orm.public.User.where({ id: fresh.id }).firstOrThrow();
     assert.deepEqual([movedRow.roleId, movedRow.orgId], [smaller.id, org.id]);
     const kept = await call(principal, "structure_set_user_role", { id: fresh.id, role_id: small.id });
     assert.equal(kept.isError, false, text(kept));
-    assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: fresh.id } })).orgId, org.id);
+    assert.equal((await db.orm.public.User.where({ id: fresh.id }).firstOrThrow()).orgId, org.id);
 
     assert.match(text(await call(principal, "structure_set_user_role", { id: admin.id, role_id: small.id })), /^CANNOT_SELF/);
     const owner = await data.user({ isOwner: true });
     assert.match(text(await call(principal, "structure_set_user_role", { id: owner.id, role_id: small.id })), /^OWNER_PROTECTED/);
-    const strong = await prisma.user.update({ where: { id: (await data.user()).id }, data: { roleId: big.id } });
+    const strong = await withRole((await data.user()).id, big.id);
     assert.match(text(await call(principal, "structure_set_user_role", { id: strong.id, role_id: small.id })), /^USER_PROTECTED/);
-    assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: strong.id } })).roleId, big.id);
+    assert.equal((await db.orm.public.User.where({ id: strong.id }).firstOrThrow()).roleId, big.id);
   } finally {
     stopLocalCatalogTasks();
     await restoreEnterprise();
-    await prisma.priceMarkup.deleteMany({ where: { model: alias } });
-    await prisma.modelGroup.deleteMany({ where: { alias } });
-    await prisma.providerConnection.deleteMany({ where: { id: { in: providerIds } } });
-    await prisma.gatewayAuditLog.deleteMany({ where: { objectId: { in: [alias, ...providerIds] } } });
+    await db.orm.public.PriceMarkup.where({ model: alias }).deleteAndCount();
+    await db.orm.public.ModelGroup.where({ alias }).deleteAndCount();
+    await db.orm.public.ProviderConnection.where((row) => row.id.in(providerIds)).deleteAndCount();
+    await db.orm.public.GatewayAuditLog.where((row) => row.objectId.in([alias, ...providerIds])).deleteAndCount();
     await data.cleanup();
-    await prisma.role.deleteMany({ where: { id: { in: roleIds } } });
+    await db.orm.public.Role.where((row) => row.id.in(roleIds)).deleteAndCount();
   }
 });

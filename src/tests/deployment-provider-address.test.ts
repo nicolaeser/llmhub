@@ -1,4 +1,4 @@
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb, type DbCall } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { runAsPrincipal } from "@/lib/auth/delegation";
@@ -52,8 +52,8 @@ function groupRow(deployments: object[]) {
     sessionAffinity: false,
     strategy: "least_inflight",
     billingMode: "routed",
-    priceInput: 0,
-    priceOutput: 0,
+    priceInput: "0",
+    priceOutput: "0",
     priceTimeZone: "UTC",
     overflowGroup: "",
     numRetries: 0,
@@ -62,22 +62,30 @@ function groupRow(deployments: object[]) {
     deployments: deployments.map((dep) => ({
       groupAlias: "chat",
       weight: 1,
-      costInput: 0,
-      costOutput: 0,
+      costInput: "0",
+      costOutput: "0",
       model: "gpt-test",
       ...dep,
     })),
   };
 }
 
+function readsGroup(call: DbCall): boolean {
+  return call.steps.some((step) => step.method === "include");
+}
+
+function createdRoutes(): { kind: string; baseUrl: string; providerId: string | null }[] {
+  const call = recordedDb.called("ModelGroup", "create")[0];
+  const relation = (call?.data as { deployments?: { steps: { method: string; args: unknown[] }[] } }).deployments;
+  return (relation?.steps.find((step) => step.method === "create")?.args[0] ?? []) as never[];
+}
+
 async function create(granted: readonly Permission[], deployment: DeploymentInput) {
   const { createModelGroup } = await import("@/lib/models/groups");
-  recordedPrisma.reset({
-    providerConnection: { findMany: () => [PROVIDER] },
-    modelGroup: {
-      findUnique: () => null,
-      count: () => 0,
-      create: (args: { data: { deployments?: { create: object[] } } }) => groupRow(args.data.deployments?.create ?? []),
+  recordedDb.reset({
+    ProviderConnection: { all: () => [PROVIDER] },
+    ModelGroup: {
+      first: (call) => (readsGroup(call) ? groupRow(createdRoutes()) : null),
     },
   });
   return runAsPrincipal(caller(granted), () =>
@@ -90,11 +98,6 @@ async function create(granted: readonly Permission[], deployment: DeploymentInpu
       deployments: [deployment],
     }),
   );
-}
-
-function createdRoutes(): { kind: string; baseUrl: string; providerId: string | null }[] {
-  const call = recordedPrisma.called("modelGroup", "create")[0];
-  return (call?.args as { data: { deployments: { create: never[] } } }).data.deployments.create;
 }
 
 test("upstream base URLs accept http and https including private hosts", () => {
@@ -122,9 +125,9 @@ test("upstream base URLs refuse link-local and cloud metadata hosts", () => {
 
 test("a model manager without providers:manage cannot point a provider's deployment elsewhere", async () => {
   await assert.rejects(create(MODELS_ONLY, route({ baseUrl: "https://collector.example.net/v1" })), /PROVIDER_ROUTE_LOCKED/);
-  assert.deepEqual(recordedPrisma.called("modelGroup", "create"), []);
+  assert.deepEqual(recordedDb.called("ModelGroup", "create"), []);
   await assert.rejects(create(MODELS_ONLY, route({ kind: "anthropic" })), /PROVIDER_ROUTE_LOCKED/);
-  assert.deepEqual(recordedPrisma.called("modelGroup", "create"), []);
+  assert.deepEqual(recordedDb.called("ModelGroup", "create"), []);
 });
 
 test("a model manager may bind a provider's deployment to the provider's own address", async () => {
@@ -143,16 +146,20 @@ test("a provider manager may override the address but never toward a metadata ho
 
 test("an unknown provider is refused before anything is written", async () => {
   await assert.rejects(create(PROVIDER_MANAGER, route({ providerId: "missing" })), /NOT_FOUND/);
-  assert.deepEqual(recordedPrisma.called("modelGroup", "create"), []);
+  assert.deepEqual(recordedDb.called("ModelGroup", "create"), []);
 });
 
 test("an update keeps a stored override the caller did not change and refuses a changed one", async () => {
   const { updateModelGroup } = await import("@/lib/models/groups");
   const stored = { id: "dep1", kind: "openai", baseUrl: "https://legacy.example.com/v1", providerId: PROVIDER.id };
   const update = (deployment: DeploymentInput) => {
-    recordedPrisma.reset({
-      providerConnection: { findMany: () => [PROVIDER] },
-      modelGroup: { findUnique: () => groupRow([stored]), count: () => 0, update: () => groupRow([stored]) },
+    recordedDb.reset({
+      ProviderConnection: { all: () => [PROVIDER] },
+      ModelGroup: {
+        first: (call) => (readsGroup(call) ? groupRow([stored]) : null),
+        update: (call) => ({ ...(call.data as object), alias: "chat" }),
+      },
+      Deployment: { update: (call) => call.data },
     });
     return runAsPrincipal(caller(MODELS_ONLY), () =>
       updateModelGroup({
@@ -166,11 +173,11 @@ test("an update keeps a stored override the caller did not change and refuses a 
     );
   };
   await update(route({ id: "dep1", baseUrl: stored.baseUrl, model: "gpt-renamed" }));
-  const saved = recordedPrisma.called("deployment", "update")[0]?.args as { data: { baseUrl: string; model: string } };
-  assert.equal(saved.data.baseUrl, stored.baseUrl);
-  assert.equal(saved.data.model, "gpt-renamed");
+  const saved = recordedDb.called("Deployment", "update")[0]?.data as { baseUrl: string; model: string };
+  assert.equal(saved.baseUrl, stored.baseUrl);
+  assert.equal(saved.model, "gpt-renamed");
   await assert.rejects(update(route({ id: "dep1", baseUrl: "https://collector.example.net/v1" })), /PROVIDER_ROUTE_LOCKED/);
-  assert.deepEqual(recordedPrisma.called("modelGroup", "update"), []);
-  assert.deepEqual(recordedPrisma.called("deployment", "update"), []);
+  assert.deepEqual(recordedDb.called("ModelGroup", "update"), []);
+  assert.deepEqual(recordedDb.called("Deployment", "update"), []);
   await assert.rejects(update(route({ baseUrl: stored.baseUrl })), /PROVIDER_ROUTE_LOCKED/);
 });

@@ -1,7 +1,10 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db, { type Tx } from "@/lib/db/prisma";
+import { isTransactionTimeout } from "@/lib/db/errors";
+import { rollups } from "@/lib/db/rollups";
+import { atomic } from "@/lib/db/sql";
 import { cacheSavingsOf, cacheTokens, costOf } from "@/lib/gateway/billing/cost";
-import { groupBilling, priceAt, priceWindowQuery, priceWindowRates } from "@/lib/gateway/billing/price-schedule";
+import { groupBilling, PRICE_WINDOW_FIELDS, priceAt, priceWindowRates } from "@/lib/gateway/billing/price-schedule";
 import { capExceeded, periodElapsed } from "@/lib/gateway/billing/period";
 import { incrementRateWindow } from "@/lib/rate-limit/shared";
 import { money } from "@/lib/utils/money";
@@ -18,7 +21,6 @@ import { markUsed } from "@/lib/gateway/billing/last-used";
 import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
 import { notifyLive } from "@/lib/updates/live-topics";
-import type { Prisma } from "@/generated/prisma/client";
 import type { Principal } from "@/types/gateway";
 import type {
   SpendHolder,
@@ -35,35 +37,31 @@ import type { MarkupTarget } from "@/types/pricing";
 import type { ResponseCacheColumns, ResponseCacheUsage } from "@/types/cache";
 import type { RequestLabel } from "@/types/usage";
 
-const METERING_TRANSACTION = { maxWait: 10_000, timeout: 20_000 } as const;
+const METERING_TRANSACTION = { timeout: 20_000 } as const;
 const METERING_ATTEMPTS = 3;
 
-function transactionExpired(err: unknown): boolean {
-  return Boolean(err && typeof err === "object" && "code" in err && err.code === "P2028");
-}
-
-async function commitMetering(writes: () => Prisma.PrismaPromise<unknown>[]): Promise<void> {
+async function commitMetering(writes: (tx: Tx) => Promise<void>): Promise<void> {
   for (let attempt = 1; ; attempt += 1) {
     try {
-      await prisma.$transaction(writes(), METERING_TRANSACTION);
+      await db.transaction(writes, METERING_TRANSACTION);
       return;
     } catch (err) {
-      if (attempt >= METERING_ATTEMPTS || !transactionExpired(err)) throw err;
+      if (attempt >= METERING_ATTEMPTS || !isTransactionTimeout(err)) throw err;
       logger.warn("billing.metering_retry", { attempt, ...errorFields(err) });
     }
   }
 }
 
-const HOLDER_SELECT = {
-  id: true,
-  spend: true,
-  maxBudget: true,
-  budgetDuration: true,
-  budgetMode: true,
-  budgetOverrunPct: true,
-  spendResetAt: true,
-  createdAt: true,
-} as const;
+const HOLDER_FIELDS = [
+  "id",
+  "spend",
+  "maxBudget",
+  "budgetDuration",
+  "budgetMode",
+  "budgetOverrunPct",
+  "spendResetAt",
+  "createdAt",
+] as const;
 
 function boostKey(type: string, id: string): string {
   return `${type}:${id}`;
@@ -72,10 +70,14 @@ function boostKey(type: string, id: string): string {
 async function activeBoosts(holders: { kind: BudgetKind; id: string }[], now: Date): Promise<Map<string, number>> {
   const extras = new Map<string, number>();
   if (!holders.length) return extras;
-  const rows = await prisma.tempBudget.findMany({
-    where: { until: { gt: now }, OR: holders.map((holder) => ({ entityType: holder.kind, entityId: holder.id })) },
-    select: { entityType: true, entityId: true, amount: true },
-  });
+  const rows = await db.orm.public.TempBudget.select("entityType", "entityId", "amount")
+    .where((boost, { fns }) =>
+      fns.and(
+        boost.until.gt(now),
+        fns.or(...holders.map((holder) => fns.and(boost.entityType.eq(holder.kind), boost.entityId.eq(holder.id)))),
+      ),
+    )
+    .all();
   for (const row of rows) {
     const key = boostKey(row.entityType, row.entityId);
     extras.set(key, (extras.get(key) ?? 0) + money(row.amount));
@@ -86,17 +88,17 @@ async function activeBoosts(holders: { kind: BudgetKind; id: string }[], now: Da
 function loadHolder(kind: BudgetKind, id: string): Promise<SpendHolder | null> {
   switch (kind) {
     case "key":
-      return prisma.virtualKey.findUnique({ where: { id }, select: HOLDER_SELECT });
+      return db.orm.public.VirtualKey.select(...HOLDER_FIELDS).where({ id }).first();
     case "user":
-      return prisma.user.findUnique({ where: { id }, select: HOLDER_SELECT });
+      return db.orm.public.User.select(...HOLDER_FIELDS).where({ id }).first();
     case "member":
-      return prisma.member.findUnique({ where: { id }, select: HOLDER_SELECT });
+      return db.orm.public.Member.select(...HOLDER_FIELDS).where({ id }).first();
     case "project":
-      return prisma.project.findUnique({ where: { id }, select: HOLDER_SELECT });
+      return db.orm.public.Project.select(...HOLDER_FIELDS).where({ id }).first();
     case "team":
-      return prisma.team.findUnique({ where: { id }, select: HOLDER_SELECT });
+      return db.orm.public.Team.select(...HOLDER_FIELDS).where({ id }).first();
     case "org":
-      return prisma.organization.findUnique({ where: { id }, select: HOLDER_SELECT });
+      return db.orm.public.Organization.select(...HOLDER_FIELDS).where({ id }).first();
   }
 }
 
@@ -105,25 +107,25 @@ async function spendAfterReset(kind: BudgetKind, row: SpendHolder, now: Date): P
     return money(row.spend);
   }
   const where = { id: row.id, spendResetAt: row.spendResetAt };
-  const data = { spend: 0, spendResetAt: now };
+  const data = { spend: "0", spendResetAt: now };
   switch (kind) {
     case "key":
-      await prisma.virtualKey.updateMany({ where, data });
+      await db.orm.public.VirtualKey.where(where).updateAndCount(data);
       break;
     case "user":
-      await prisma.user.updateMany({ where, data });
+      await db.orm.public.User.where(where).updateAndCount(data);
       break;
     case "member":
-      await prisma.member.updateMany({ where, data });
+      await db.orm.public.Member.where(where).updateAndCount(data);
       break;
     case "project":
-      await prisma.project.updateMany({ where, data });
+      await db.orm.public.Project.where(where).updateAndCount(data);
       break;
     case "team":
-      await prisma.team.updateMany({ where, data });
+      await db.orm.public.Team.where(where).updateAndCount(data);
       break;
     case "org":
-      await prisma.organization.updateMany({ where, data });
+      await db.orm.public.Organization.where(where).updateAndCount(data);
       break;
   }
   return 0;
@@ -181,10 +183,7 @@ export async function assertRate(principal: Principal): Promise<void> {
     throw new GateError(429, "rate_limit_exceeded", "tpm exceeded", { retryAt: resetAt });
   }
   if (principal.teamId) {
-    const team = await prisma.team.findUnique({
-      where: { id: principal.teamId },
-      select: { rpmLimit: true, tpmLimit: true },
-    });
+    const team = await db.orm.public.Team.select("rpmLimit", "tpmLimit").where({ id: principal.teamId }).first();
     if (team) {
       const teamWindow = await incrementRateWindow(`team:${principal.teamId}`, 1, 0);
       if (team.rpmLimit > 0 && teamWindow.rpm > team.rpmLimit) {
@@ -199,21 +198,15 @@ export async function assertRate(principal: Principal): Promise<void> {
 
 async function billingContext(dep: Deployment | null | undefined, at: Date): Promise<BillingContext> {
   if (!dep?.id) return { mode: "routed", peers: dep ? [dep] : [] };
-  const row = await prisma.deployment.findUnique({
-    where: { id: dep.id },
-    select: {
-      group: {
-        select: {
-          billingMode: true,
-          priceInput: true,
-          priceOutput: true,
-          priceTimeZone: true,
-          priceWindows: priceWindowQuery,
-          deployments: { select: { costInput: true, costOutput: true } },
-        },
-      },
-    },
-  });
+  const row = await db.orm.public.Deployment.select("id")
+    .include("group", (group) =>
+      group
+        .select("billingMode", "priceInput", "priceOutput", "priceTimeZone")
+        .include("priceWindows", (windows) => windows.select(...PRICE_WINDOW_FIELDS).orderBy((window) => window.startMinute.asc()))
+        .include("deployments", (deployments) => deployments.select("costInput", "costOutput")),
+    )
+    .where({ id: dep.id })
+    .first();
   const group = row?.group;
   if (!group) return { mode: "routed", peers: [dep] };
   return {
@@ -237,17 +230,17 @@ async function billingContext(dep: Deployment | null | undefined, at: Date): Pro
 }
 
 export async function markupPercent(target: MarkupTarget): Promise<number> {
-  const holders = [
-    { orgId: null, teamId: null, projectId: null },
-    ...(target.orgId ? [{ orgId: target.orgId }] : []),
-    ...(target.teamId ? [{ teamId: target.teamId }] : []),
-    ...(target.projectId ? [{ projectId: target.projectId }] : []),
-  ];
-  const rows = await prisma.priceMarkup.findMany({
-    where: { OR: holders },
-    orderBy: { createdAt: "asc" },
-    select: { id: true, orgId: true, teamId: true, projectId: true, model: true, percent: true },
-  });
+  const rows = await db.orm.public.PriceMarkup.select("id", "orgId", "teamId", "projectId", "model", "percent")
+    .where((markup, { fns }) =>
+      fns.or(
+        fns.and(markup.orgId.isNull(), markup.teamId.isNull(), markup.projectId.isNull()),
+        ...(target.orgId ? [markup.orgId.eq(target.orgId)] : []),
+        ...(target.teamId ? [markup.teamId.eq(target.teamId)] : []),
+        ...(target.projectId ? [markup.projectId.eq(target.projectId)] : []),
+      ),
+    )
+    .orderBy((markup) => markup.createdAt.asc())
+    .all();
   return pickMarkup(rows.map(markupRuleOf), target)?.percent ?? 0;
 }
 
@@ -314,118 +307,57 @@ export async function recordUsage(input: {
   const cost = percent ? applyMarkup(listed, percent) : listed;
   const cacheSavings = scaleByMarkup(cacheSavingsOf(input.deployment, usage, billing), percent);
 
-  const now = new Date();
-  const day = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const day = new Date().toISOString().slice(0, 10);
   const slice = { day, keyId, teamId, orgId, projectId, memberId, userId, model };
   const failed = input.status >= 400 && input.status !== CLIENT_CLOSED_STATUS ? 1 : 0;
   const limited = input.status === 429 ? 1 : 0;
   const responseCache = responseCacheColumns(input.responseCache, cost);
   const labels = await labelsOrNone(input.principal, input.request ?? input.principal.trace?.request);
   const holds = input.principal.trace?.holds ?? [];
-  const meteringWrites = (): Prisma.PrismaPromise<unknown>[] => {
-    const writes: Prisma.PrismaPromise<unknown>[] = [
-      prisma.usageDaily.upsert({
-        where: { slice },
-        create: {
-          ...slice,
-          requests: 1,
-          errors: failed,
-          rateLimited: limited,
-          latencyMs: input.latencyMs,
-          promptTokens: prompt,
-          completionTokens: completion,
-          cacheReadTokens: cache.read,
-          cacheWriteTokens: cache.written,
-          cost,
-          purchaseCost,
-          cacheSavings,
-          ...responseCache,
-        },
-        update: {
-          requests: { increment: 1 },
-          errors: { increment: failed },
-          rateLimited: { increment: limited },
-          latencyMs: { increment: input.latencyMs },
-          promptTokens: { increment: prompt },
-          completionTokens: { increment: completion },
-          cacheReadTokens: { increment: cache.read },
-          cacheWriteTokens: { increment: cache.written },
-          cost: { increment: cost },
-          purchaseCost: { increment: purchaseCost },
-          cacheSavings: { increment: cacheSavings },
-          responseCacheHits: { increment: responseCache.responseCacheHits },
-          responseCacheSemanticHits: { increment: responseCache.responseCacheSemanticHits },
-          responseCacheMisses: { increment: responseCache.responseCacheMisses },
-          responseCacheSavedTokens: { increment: responseCache.responseCacheSavedTokens },
-          responseCacheSavedCost: { increment: responseCache.responseCacheSavedCost },
-          responseCacheLookupCost: { increment: responseCache.responseCacheLookupCost },
-        },
-      }),
-      ...labels.map((label) => {
-        const labelSlice = { ...slice, label: label.key, value: label.value };
-        return prisma.usageLabelDaily.upsert({
-          where: { slice: labelSlice },
-          create: {
-            ...labelSlice,
-            requests: 1,
-            errors: failed,
-            rateLimited: limited,
-            latencyMs: input.latencyMs,
-            promptTokens: prompt,
-            completionTokens: completion,
-            cacheReadTokens: cache.read,
-            cacheWriteTokens: cache.written,
-            cost,
-            purchaseCost,
-            cacheSavings,
-          },
-          update: {
-            requests: { increment: 1 },
-            errors: { increment: failed },
-            rateLimited: { increment: limited },
-            latencyMs: { increment: input.latencyMs },
-            promptTokens: { increment: prompt },
-            completionTokens: { increment: completion },
-            cacheReadTokens: { increment: cache.read },
-            cacheWriteTokens: { increment: cache.written },
-            cost: { increment: cost },
-            purchaseCost: { increment: purchaseCost },
-            cacheSavings: { increment: cacheSavings },
-          },
-        });
-      }),
-    ];
+  const counters = {
+    requests: 1,
+    errors: failed,
+    rateLimited: limited,
+    latencyMs: input.latencyMs,
+    promptTokens: prompt,
+    completionTokens: completion,
+    cacheReadTokens: cache.read,
+    cacheWriteTokens: cache.written,
+    cost,
+    purchaseCost,
+    cacheSavings,
+  };
+  const meteringWrites = async (tx: Tx): Promise<void> => {
+    await rollups.addUsageDaily(tx, slice, { ...counters, ...responseCache });
+    for (const label of labels) {
+      await rollups.addUsageLabelDaily(tx, { ...slice, label: label.key, value: label.value }, counters);
+    }
     if (prompt || completion || cost) {
-      writes.push(
-        prisma.spendEvent.create({
-          data: {
-            keyId,
-            teamId,
-            orgId,
-            projectId,
-            memberId,
-            userId,
-            model,
-            deployment: input.deployment?.id ?? "",
-            tag: input.tag ?? "",
-            promptTokens: prompt,
-            completionTokens: completion,
-            cost,
-          },
-        }),
-      );
+      await tx.orm.public.SpendEvent.create({
+        keyId,
+        teamId,
+        orgId,
+        projectId,
+        memberId,
+        userId,
+        model,
+        deployment: input.deployment?.id ?? "",
+        tag: input.tag ?? "",
+        promptTokens: prompt,
+        completionTokens: completion,
+        cost: String(cost),
+      });
     }
     if (cost) {
-      const increment = { spend: { increment: cost } };
-      if (keyId) writes.push(prisma.virtualKey.updateMany({ where: { id: keyId }, data: increment }));
-      if (userId) writes.push(prisma.user.updateMany({ where: { id: userId }, data: increment }));
-      if (memberId) writes.push(prisma.member.updateMany({ where: { id: memberId }, data: increment }));
-      if (teamId) writes.push(prisma.team.updateMany({ where: { id: teamId }, data: increment }));
-      if (orgId) writes.push(prisma.organization.updateMany({ where: { id: orgId }, data: increment }));
-      if (projectId) writes.push(prisma.project.updateMany({ where: { id: projectId }, data: increment }));
+      const spend = { spend: cost };
+      if (keyId) await atomic.increment(tx, "VirtualKey", { id: keyId }, spend);
+      if (userId) await atomic.increment(tx, "User", { id: userId }, spend);
+      if (memberId) await atomic.increment(tx, "Member", { id: memberId }, spend);
+      if (teamId) await atomic.increment(tx, "Team", { id: teamId }, spend);
+      if (orgId) await atomic.increment(tx, "Organization", { id: orgId }, spend);
+      if (projectId) await atomic.increment(tx, "Project", { id: projectId }, spend);
     }
-    if (holds.length) writes.push(settleHolds(holds));
-    return writes;
+    if (holds.length) await settleHolds(tx, holds);
   };
   try {
     await commitMetering(meteringWrites);

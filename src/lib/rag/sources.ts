@@ -1,7 +1,9 @@
 import "server-only";
 
-import prisma from "@/lib/db/prisma";
-import type { Prisma } from "@/generated/prisma/client";
+import type { Condition } from "@prisma/orm-postgres/orm-client";
+import db from "@/lib/db/prisma";
+import { atomic } from "@/lib/db/sql";
+import type { ResultType, RowInput } from "@/lib/db/types";
 import { asRecord } from "@/lib/gateway/core";
 import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
@@ -48,12 +50,15 @@ const SCHEDULE_MS: Record<SourceSchedule, number | null> = {
   monthly: 30 * DAY_MS,
 };
 
-const sourceInclude = {
-  connection: { select: { name: true, provider: true } },
-  _count: { select: { files: true } },
-} as const;
+function sourcesWithNames() {
+  return db.orm.public.KnowledgeSource.include("connection", (connection) => connection.select("name", "provider")).include(
+    "files",
+    (files) => files.count(),
+  );
+}
 
-type SourceWithNames = Prisma.KnowledgeSourceGetPayload<{ include: typeof sourceInclude }>;
+type SourceWithNames = ResultType<ReturnType<typeof sourcesWithNames>>;
+type SourceChanges = { -readonly [K in keyof RowInput<"KnowledgeSource">]?: RowInput<"KnowledgeSource">[K] };
 
 export function isSourceKind(value: unknown): value is SourceKind {
   return SOURCE_KINDS.includes(value as SourceKind);
@@ -89,7 +94,7 @@ function statusOf(value: string): SourceStatus {
 async function creatorNames(ids: string[]): Promise<Map<string, string>> {
   const wanted = [...new Set(ids.filter(Boolean))];
   if (!wanted.length) return new Map();
-  const users = await prisma.user.findMany({ where: { id: { in: wanted } }, select: { id: true, username: true } });
+  const users = await db.orm.public.User.where((user) => user.id.in(wanted)).select("id", "username").all();
   return new Map(users.map((user) => [user.id, user.username]));
 }
 
@@ -109,7 +114,7 @@ function toView(row: SourceWithNames, names: Map<string, string>): KnowledgeSour
     autoDiscover: row.autoDiscover,
     status: statusOf(row.status),
     stats: statsOf(row.stats),
-    documents: row._count.files,
+    documents: row.files,
     lastError: row.lastError,
     lastRunAt: row.lastRunAt?.toISOString() ?? null,
     lastSuccessAt: row.lastSuccessAt?.toISOString() ?? null,
@@ -120,13 +125,14 @@ function toView(row: SourceWithNames, names: Map<string, string>): KnowledgeSour
   };
 }
 
-export async function sourceViews(where: Prisma.KnowledgeSourceWhereInput): Promise<KnowledgeSourceView[]> {
-  const rows = await prisma.knowledgeSource.findMany({
-    where,
-    include: sourceInclude,
-    orderBy: { createdAt: "desc" },
-    take: MAX_STORE_SOURCES,
-  });
+export async function sourceViews(where: { id?: string; storeIds?: string[] }): Promise<KnowledgeSourceView[]> {
+  const storeIds = where.storeIds;
+  const rows = await sourcesWithNames()
+    .where({ id: where.id })
+    .where((source, { fns }) => fns.and(...(storeIds ? [source.storeId.in(storeIds)] : [])))
+    .orderBy((source) => source.createdAt.desc())
+    .limit(MAX_STORE_SOURCES)
+    .all();
   const names = await creatorNames(rows.map((row) => row.createdBy));
   return rows.map((row) => toView(row, names));
 }
@@ -139,30 +145,30 @@ export async function sourceView(id: string): Promise<KnowledgeSourceView> {
 
 async function assertPlacement(storeId: string, folderId: string | null): Promise<void> {
   if (!folderId) return;
-  const folder = await prisma.knowledgeFolder.findUnique({ where: { id: folderId }, select: { storeId: true } });
+  const folder = await db.orm.public.KnowledgeFolder.where({ id: folderId }).select("storeId").first();
   if (!folder || folder.storeId !== storeId) throw new Error("FOLDER_NOT_FOUND");
 }
 
 export async function createSource(input: SourceInput & { createdBy: string; runNow: boolean }): Promise<KnowledgeSourceRow> {
   await assertPlacement(input.storeId, input.folderId);
-  const count = await prisma.knowledgeSource.count({ where: { storeId: input.storeId } });
+  const { count } = await db.orm.public.KnowledgeSource.where({ storeId: input.storeId }).aggregate((aggregate) => ({
+    count: aggregate.count(),
+  }));
   if (count >= MAX_STORE_SOURCES) throw new Error("SOURCE_LIMIT_REACHED");
   const now = new Date();
-  const row = await prisma.knowledgeSource.create({
-    data: {
-      storeId: input.storeId,
-      folderId: input.folderId,
-      connectionId: input.connectionId,
-      kind: input.kind,
-      name: input.name,
-      config: input.config,
-      schedule: input.schedule,
-      autoRemove: input.autoRemove,
-      autoDiscover: input.autoDiscover,
-      status: input.runNow ? "queued" : "idle",
-      nextRunAt: input.runNow ? now : nextRunAt(input.schedule, now),
-      createdBy: input.createdBy,
-    },
+  const row = await db.orm.public.KnowledgeSource.create({
+    storeId: input.storeId,
+    folderId: input.folderId,
+    connectionId: input.connectionId,
+    kind: input.kind,
+    name: input.name,
+    config: input.config,
+    schedule: input.schedule,
+    autoRemove: input.autoRemove,
+    autoDiscover: input.autoDiscover,
+    status: input.runNow ? "queued" : "idle",
+    nextRunAt: input.runNow ? now : nextRunAt(input.schedule, now),
+    createdBy: input.createdBy,
   });
   if (input.runNow) kickSources();
   return row;
@@ -170,7 +176,7 @@ export async function createSource(input: SourceInput & { createdBy: string; run
 
 export async function updateSource(row: KnowledgeSourceRow, patch: SourcePatch): Promise<KnowledgeSourceRow> {
   if (patch.folderId !== undefined) await assertPlacement(row.storeId, patch.folderId);
-  const data: Prisma.KnowledgeSourceUncheckedUpdateInput = {};
+  const data: SourceChanges = {};
   if (patch.folderId !== undefined) data.folderId = patch.folderId;
   if (patch.connectionId !== undefined) data.connectionId = patch.connectionId;
   if (patch.name !== undefined) data.name = patch.name;
@@ -181,57 +187,81 @@ export async function updateSource(row: KnowledgeSourceRow, patch: SourcePatch):
     data.schedule = patch.schedule;
     data.nextRunAt = nextRunAt(patch.schedule, row.lastRunAt ?? new Date());
   }
-  return prisma.knowledgeSource.update({ where: { id: row.id }, data });
+  if (!Object.keys(data).length) return row;
+  const updated = await db.orm.public.KnowledgeSource.where({ id: row.id }).update(data);
+  if (!updated) throw new Error("SOURCE_NOT_FOUND");
+  return updated;
 }
 
 export async function deleteSource(row: KnowledgeSourceRow, removeDocuments: boolean): Promise<void> {
   if (removeDocuments) await removeAllSourceDocuments(row.storeId, row.id);
-  await prisma.knowledgeSource.deleteMany({ where: { id: row.id } });
+  await db.orm.public.KnowledgeSource.where({ id: row.id }).deleteAndCount();
 }
 
 export async function requestSourceRun(id: string): Promise<void> {
-  await prisma.knowledgeSource.updateMany({
-    where: { id, status: { in: ["idle", "failed"] } },
-    data: { status: "queued", nextRunAt: new Date(), attempts: 0 },
-  });
+  await db.orm.public.KnowledgeSource.where({ id })
+    .where((source) => source.status.in(["idle", "failed"]))
+    .updateAndCount({ status: "queued", nextRunAt: new Date(), attempts: 0 });
   kickSources();
 }
 
-function claimable(now: Date): Prisma.KnowledgeSourceWhereInput {
-  return {
-    OR: [
-      { status: "queued", OR: [{ leaseUntil: null }, { leaseUntil: { lt: now } }] },
-      { status: "running", leaseUntil: { lt: now } },
-      { status: { in: ["idle", "failed"] }, schedule: { not: "manual" }, nextRunAt: { lte: now } },
-    ],
-  };
+type ClaimFields = {
+  status: { eq(value: string): Condition; in(values: string[]): Condition };
+  leaseUntil: { isNull(): Condition; lt(value: Date): Condition };
+  schedule: { neq(value: string): Condition };
+  nextRunAt: { lte(value: Date): Condition };
+};
+
+type Logic = { and(...conditions: Condition[]): Condition; or(...conditions: Condition[]): Condition };
+
+function claimableAt(now: Date) {
+  return (source: ClaimFields, { fns }: { fns: Logic }) =>
+    fns.or(
+      fns.and(source.status.eq("queued"), fns.or(source.leaseUntil.isNull(), source.leaseUntil.lt(now))),
+      fns.and(source.status.eq("running"), source.leaseUntil.lt(now)),
+      fns.and(source.status.in(["idle", "failed"]), source.schedule.neq("manual"), source.nextRunAt.lte(now)),
+    );
+}
+
+function claimable(now: Date) {
+  return db.orm.public.KnowledgeSource.where(claimableAt(now));
 }
 
 async function claimNext(): Promise<KnowledgeSourceRow | null> {
   for (let tries = 0; tries < 5; tries++) {
     const now = new Date();
-    const next = await prisma.knowledgeSource.findFirst({
-      where: claimable(now),
-      orderBy: { nextRunAt: "asc" },
-      select: { id: true },
-    });
+    const next = await claimable(now)
+      .orderBy((source) => source.nextRunAt.asc())
+      .select("id")
+      .first();
     if (!next) return null;
-    const claimed = await prisma.knowledgeSource.updateMany({
-      where: { id: next.id, ...claimable(now) },
-      data: { status: "running", leaseUntil: new Date(now.getTime() + LEASE_MS), attempts: { increment: 1 } },
+    const claimed = await db.transaction(async (tx) => {
+      const locked = await tx.orm.public.KnowledgeSource.where({ id: next.id })
+        .where(claimableAt(now))
+        .select("id")
+        .forUpdate()
+        .first();
+      if (!locked) return 0;
+      return atomic.increment(
+        tx,
+        "KnowledgeSource",
+        { id: next.id },
+        { attempts: 1 },
+        { status: "running", leaseUntil: new Date(now.getTime() + LEASE_MS) },
+      );
     });
-    if (claimed.count === 1) return prisma.knowledgeSource.findUnique({ where: { id: next.id } });
+    if (claimed === 1) return db.orm.public.KnowledgeSource.where({ id: next.id }).first();
   }
   return null;
 }
 
-async function settle(row: KnowledgeSourceRow, data: Prisma.KnowledgeSourceUncheckedUpdateManyInput): Promise<void> {
-  await prisma.knowledgeSource.updateMany({ where: { id: row.id, status: "running" }, data: { ...data, leaseUntil: null } });
+async function settle(row: KnowledgeSourceRow, data: SourceChanges): Promise<void> {
+  await db.orm.public.KnowledgeSource.where({ id: row.id, status: "running" }).updateAndCount({ ...data, leaseUntil: null });
 }
 
 async function runSource(row: KnowledgeSourceRow): Promise<void> {
   const startedAt = new Date();
-  const store = await prisma.vectorStore.findUnique({ where: { id: row.storeId } });
+  const store = await db.orm.public.VectorStore.where({ id: row.storeId }).first();
   if (!store || !isSourceKind(row.kind)) {
     await settle(row, { status: "failed", lastError: "SOURCE_KIND_UNAVAILABLE", lastRunAt: startedAt });
     return;
@@ -239,12 +269,11 @@ async function runSource(row: KnowledgeSourceRow): Promise<void> {
   const controller = new AbortController();
   const deadline = setTimeout(() => controller.abort(), MAX_RUN_MS);
   const heartbeat = async (): Promise<boolean> => {
-    const renewed = await prisma.knowledgeSource.updateMany({
-      where: { id: row.id, status: "running" },
-      data: { leaseUntil: new Date(Date.now() + LEASE_MS) },
+    const renewed = await db.orm.public.KnowledgeSource.where({ id: row.id, status: "running" }).updateAndCount({
+      leaseUntil: new Date(Date.now() + LEASE_MS),
     });
-    if (renewed.count !== 1) controller.abort();
-    return renewed.count === 1 && !controller.signal.aborted;
+    if (renewed !== 1) controller.abort();
+    return renewed === 1 && !controller.signal.aborted;
   };
   try {
     const result = await RUNNERS[row.kind]({
@@ -256,7 +285,7 @@ async function runSource(row: KnowledgeSourceRow): Promise<void> {
       known: () => knownSourceDocuments(row.id),
       remove: (externalIds) => removeSourceDocuments(store.id, row.id, externalIds),
       saveCursor: async (cursor) => {
-        await prisma.knowledgeSource.updateMany({ where: { id: row.id }, data: { cursor } });
+        await db.orm.public.KnowledgeSource.where({ id: row.id }).updateAndCount({ cursor });
       },
     });
     const finishedAt = new Date();
@@ -319,7 +348,7 @@ export function kickSources(): void {
 }
 
 export async function runDueSources(now = new Date()): Promise<number> {
-  const pending = await prisma.knowledgeSource.count({ where: claimable(now) });
+  const { count: pending } = await claimable(now).aggregate((aggregate) => ({ count: aggregate.count() }));
   if (pending) kickSources();
   return pending;
 }

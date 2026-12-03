@@ -1,3 +1,4 @@
+import { recordedDb, type DbCall } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer, type AddressInfo } from "node:net";
@@ -6,90 +7,46 @@ import { CHARGEBACK_COLUMNS, chargebackRows, chargebackTable, summarizeUsage, us
 import { toCsv } from "@/lib/export/csv";
 import { lastCompletedPeriod, nextReportAt, reportCadence } from "@/lib/reports/period";
 import { usageReportSchema } from "@/schemas/reports";
+import { conditionOn, equalities, matchesWhere } from "./support/recorded-conditions";
 import type { UsageSlice } from "@/types/usage";
 
 const at = (iso: string) => new Date(iso);
 
 type Row = Record<string, unknown>;
-type Args = { where?: Row; data?: Row };
-type Call = { model: string; method: string; args: Args; count?: number };
+type Write = { call: DbCall; count: number };
 
 const NOW = at("2026-10-07T12:00:00Z");
 const PERIOD = "weekly:2026-09-28";
 const CLAIM_MS = 10 * 60_000;
 const RETRY_MS = 60 * 60_000;
 
-const calls: Call[] = [];
 const reports = new Map<string, Row>();
+const writes: Write[] = [];
 let staleListing: Row[] | null = null;
 let reportQueryFailure: Error | null = null;
 let reportLookupFailure: Error | null = null;
 const smtp = { sessions: 0, recipients: [] as string[], reject: "" };
 
-function matches(row: Row, where: Row): boolean {
-  return Object.entries(where).every(([field, condition]) => {
-    if (field === "OR") return (condition as Row[]).some((branch) => matches(row, branch));
-    const value = row[field];
-    if (condition instanceof Date) return value instanceof Date && value.getTime() === condition.getTime();
-    if (condition !== null && typeof condition === "object") {
-      if ("lt" in condition) return value instanceof Date && value.getTime() < (condition.lt as Date).getTime();
-      if ("isEmpty" in condition) return Array.isArray(value) && (value.length === 0) === condition.isEmpty;
-      return false;
-    }
-    return (value ?? null) === condition;
-  });
-}
-
-const reportModel = {
-  findMany: async (args: Args) => {
-    calls.push({ model: "usageReport", method: "findMany", args });
-    if (reportQueryFailure) throw reportQueryFailure;
-    const listed = staleListing ?? [...reports.values()].filter((row) => matches(row, args.where ?? {}));
-    return listed.map((row) => ({ ...row }));
-  },
-  findUnique: async (args: Args) => {
-    calls.push({ model: "usageReport", method: "findUnique", args });
-    if (reportLookupFailure) throw reportLookupFailure;
-    const row = reports.get(String(args.where?.id));
-    return row ? { ...row, org: { alias: "Acme" }, team: null } : null;
-  },
-  updateMany: async (args: Args) => {
-    const matched = [...reports.values()].filter((row) => matches(row, args.where ?? {}));
-    for (const row of matched) Object.assign(row, args.data);
-    calls.push({ model: "usageReport", method: "updateMany", args, count: matched.length });
-    return { count: matched.length };
+recordedDb.base = {
+  UsageReport: {
+    all: (call) => {
+      if (reportQueryFailure) throw reportQueryFailure;
+      const listed = staleListing ?? [...reports.values()].filter((row) => matchesWhere(row, call.where));
+      return listed.map((row) => ({ ...row }));
+    },
+    first: (call) => {
+      if (reportLookupFailure) throw reportLookupFailure;
+      const row = [...reports.values()].find((candidate) => matchesWhere(candidate, call.where));
+      return row ? { ...row, org: { alias: "Acme" }, team: null } : null;
+    },
+    updateAndCount: (call) => {
+      const matched = [...reports.values()].filter((row) => matchesWhere(row, call.where));
+      for (const row of matched) Object.assign(row, call.data);
+      writes.push({ call, count: matched.length });
+      return matched.length;
+    },
   },
 };
-
-function fakeModel(model: string) {
-  return new Proxy(
-    {},
-    {
-      get: (_target, method: string) => async (args: Args = {}) => {
-        calls.push({ model, method, args });
-        if (method === "deleteMany" || method === "updateMany") return { count: 0 };
-        if (method === "findMany" || method === "groupBy") return [];
-        if (method === "count") return 0;
-        if (method === "create" || method === "upsert") return {};
-        return null;
-      },
-    },
-  );
-}
-
-const fakes = new Map<string, unknown>([["usageReport", reportModel]]);
-
-(globalThis as { prisma?: unknown }).prisma = new Proxy(
-  {},
-  {
-    get: (_target, model: string) => {
-      if (model.startsWith("$")) return async () => [];
-      const fake = fakes.get(model) ?? fakeModel(model);
-      fakes.set(model, fake);
-      return fake;
-    },
-  },
-);
 delete process.env.REDIS_URL;
 
 const smtpServer = createServer((socket) => {
@@ -135,7 +92,8 @@ after(() => {
 });
 
 beforeEach(() => {
-  calls.length = 0;
+  recordedDb.reset();
+  writes.length = 0;
   reports.clear();
   staleListing = null;
   reportQueryFailure = null;
@@ -163,8 +121,8 @@ function report(id: string, over: Row = {}): Row {
   return row;
 }
 
-function reportCalls(method: string): Call[] {
-  return calls.filter((call) => call.model === "usageReport" && call.method === method);
+function reportCalls(method: string): DbCall[] {
+  return recordedDb.called("UsageReport", method);
 }
 
 const slice = (row: Partial<UsageSlice>): UsageSlice => ({
@@ -304,34 +262,47 @@ test("report delivery claims a row before sending so parallel sweeps cannot send
   const sent = await Promise.all([runUsageReports(NOW), runUsageReports(NOW), runUsageReports(NOW)]);
   assert.deepEqual(sent.sort(), [0, 0, 1]);
   assert.equal(smtp.sessions, 1);
-  const won = reportCalls("updateMany").filter((call) => call.count === 1 && call.args.where?.lastPeriod === "");
+  const won = writes.filter((write) => write.count === 1 && conditionOn(write.call.where, "lastPeriod", "eq")?.value === "");
   assert.equal(won.length, 1);
-  assert.deepEqual(won[0].args, {
-    where: {
-      id: "due",
-      enabled: true,
-      cadence: "weekly",
-      lastPeriod: "",
-      OR: [{ claimedUntil: null }, { claimedUntil: { lt: NOW } }],
-    },
-    data: { claimedUntil: new Date(NOW.getTime() + CLAIM_MS) },
-  });
-  const deliveries = reportCalls("findUnique");
-  assert.deepEqual(deliveries.map((call) => call.args.where?.id), ["due"]);
-  assert.ok(calls.indexOf(won[0]) < calls.indexOf(deliveries[0]));
+  assert.deepEqual(equalities(won[0].call.where), [
+    ["id", "due"],
+    ["enabled", true],
+    ["cadence", "weekly"],
+    ["lastPeriod", ""],
+  ]);
+  const unclaimed = conditionOn(won[0].call.where, "", "or")?.value as unknown[];
+  assert.deepEqual(
+    unclaimed.map((branch) => {
+      const node = branch as { field: string; op: string; args: unknown[] };
+      return [node.field, node.op, node.args];
+    }),
+    [
+      ["claimedUntil", "isNull", []],
+      ["claimedUntil", "lt", [NOW]],
+    ],
+  );
+  assert.deepEqual(won[0].call.data, { claimedUntil: new Date(NOW.getTime() + CLAIM_MS) });
+  const deliveries = reportCalls("first");
+  assert.deepEqual(
+    deliveries.map((call) => conditionOn(call.where, "id", "eq")?.value),
+    ["due"],
+  );
+  assert.ok(recordedDb.calls.indexOf(won[0].call) < recordedDb.calls.indexOf(deliveries[0]));
   assert.equal(reports.get("due")!.lastPeriod, PERIOD);
 
-  calls.length = 0;
+  recordedDb.reset();
+  writes.length = 0;
   assert.equal(await runUsageReports(NOW), 0);
-  assert.deepEqual(reportCalls("updateMany"), []);
+  assert.deepEqual(reportCalls("updateAndCount"), []);
 
   reports.clear();
   report("raced", { lastPeriod: PERIOD, lastSentAt: NOW });
   staleListing = [{ id: "raced", cadence: "weekly", lastPeriod: "" }];
-  calls.length = 0;
+  recordedDb.reset();
+  writes.length = 0;
   assert.equal(await runUsageReports(NOW), 0);
-  assert.deepEqual(reportCalls("updateMany").map((call) => call.count), [0]);
-  assert.deepEqual(reportCalls("findUnique"), []);
+  assert.deepEqual(writes.map((write) => write.count), [0]);
+  assert.deepEqual(reportCalls("first"), []);
   assert.equal(smtp.sessions, 1);
 });
 

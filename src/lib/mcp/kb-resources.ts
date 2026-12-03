@@ -1,5 +1,6 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
+import { containsPattern, prefixPattern } from "@/lib/db/like";
 import { allowEndpoint } from "@/lib/gateway/access/gate";
 import { GateError } from "@/lib/gateway/errors";
 import { cursorOffset } from "@/lib/mcp/endpoint-features";
@@ -15,7 +16,6 @@ import {
 import { SEARCH_KNOWLEDGE_TOOL } from "@/lib/mcp/knowledge-tool-names";
 import { callKnowledge, knowledgeStoresFor } from "@/lib/mcp/knowledge-tools";
 import { assertKnowledgeEnabled } from "@/lib/rag/access";
-import type { Prisma } from "@/generated/prisma/client";
 import type { JsonMap, Principal } from "@/types/gateway";
 import type { McpKnowledgeSpec, McpPage } from "@/types/mcp";
 import type { VectorStoreRow } from "@/types/rag";
@@ -111,7 +111,7 @@ function clipped(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max)}\n\n[truncated: ${text.length - max} more characters]` : text;
 }
 
-const FILE_SELECT = { storeId: true, fileId: true, filename: true, title: true, origin: true, externalId: true, updatedAt: true } as const;
+const FILE_COLUMNS = ["storeId", "fileId", "filename", "title", "origin", "externalId", "updatedAt"] as const;
 
 export function kbFeatures(spec: McpKnowledgeSpec, principal: Principal): McpEndpointFeatures {
   if (!spec.allowRead) return {};
@@ -121,12 +121,14 @@ export function kbFeatures(spec: McpKnowledgeSpec, principal: Principal): McpEnd
 
   const documentText = async (storeId: string, fileId: string, max: number): Promise<{ row: FileRow; text: string } | null> => {
     if (!(await storeOf(storeId))) return null;
-    const row = await prisma.vectorStoreFile.findUnique({
-      where: { storeId_fileId: { storeId, fileId } },
-      select: { ...FILE_SELECT, status: true },
-    });
+    const row = await db.orm.public.VectorStoreFile.where({ storeId, fileId })
+      .select(...FILE_COLUMNS, "status")
+      .first();
     if (!row || row.status !== "completed") return null;
-    const chunks = await prisma.vectorChunk.findMany({ where: { storeId, fileId }, orderBy: { position: "asc" }, select: { text: true } });
+    const chunks = await db.orm.public.VectorChunk.where({ storeId, fileId })
+      .orderBy((chunk) => chunk.position.asc())
+      .select("text")
+      .all();
     let text = "";
     for (const chunk of chunks) {
       text += (text ? "\n\n" : "") + chunk.text;
@@ -151,17 +153,18 @@ export function kbFeatures(spec: McpKnowledgeSpec, principal: Principal): McpEnd
       const rows = await stores();
       if (!rows.length) return { items: [] };
       const byId = new Map(rows.map((store) => [store.id, store]));
-      const where: Prisma.VectorStoreFileWhereInput = {
-        storeId: { in: rows.map((store) => store.id) },
-        status: "completed",
-        ...(after ? { OR: [{ storeId: { gt: after.s } }, { storeId: after.s, fileId: { gt: after.f } }] } : {}),
-      };
-      const files = await prisma.vectorStoreFile.findMany({
-        where,
-        orderBy: [{ storeId: "asc" }, { fileId: "asc" }],
-        take: KB_RESOURCE_PAGE + 1,
-        select: FILE_SELECT,
-      });
+      const storeIds = rows.map((store) => store.id);
+      const files = await db.orm.public.VectorStoreFile.where((file, { fns }) =>
+        fns.and(
+          file.storeId.in(storeIds),
+          file.status.eq("completed"),
+          ...(after ? [fns.or(file.storeId.gt(after.s), fns.and(file.storeId.eq(after.s), file.fileId.gt(after.f)))] : []),
+        ),
+      )
+        .orderBy([(file) => file.storeId.asc(), (file) => file.fileId.asc()])
+        .limit(KB_RESOURCE_PAGE + 1)
+        .select(...FILE_COLUMNS)
+        .all();
       const page = files.slice(0, KB_RESOURCE_PAGE);
       const last = page.at(-1);
       return {
@@ -202,12 +205,11 @@ export function kbFeatures(spec: McpKnowledgeSpec, principal: Principal): McpEnd
     async fingerprint() {
       const rows = await stores();
       if (!rows.length) return "";
-      const summary = await prisma.vectorStoreFile.aggregate({
-        where: { storeId: { in: rows.map((store) => store.id) }, status: "completed" },
-        _count: { _all: true },
-        _max: { updatedAt: true },
-      });
-      return `${rows.map((store) => store.id).join(",")}:${summary._count._all}:${summary._max.updatedAt?.toISOString() ?? ""}`;
+      const storeIds = rows.map((store) => store.id);
+      const summary = await db.orm.public.VectorStoreFile.where((file, { fns }) => fns.and(file.storeId.in(storeIds), file.status.eq("completed"))).aggregate(
+        (aggregate) => ({ files: aggregate.count(), updatedAt: aggregate.max("updatedAt") }),
+      );
+      return `${storeIds.join(",")}:${summary.files}:${summary.updatedAt?.toISOString() ?? ""}`;
     },
     async versions(uris) {
       const wanted = uris.flatMap((uri) => {
@@ -219,10 +221,11 @@ export function kbFeatures(spec: McpKnowledgeSpec, principal: Principal): McpEnd
       const readable = new Set((await stores()).map((store) => store.id));
       const visible = wanted.filter((item) => readable.has(item.storeId));
       const rows = visible.length
-        ? await prisma.vectorStoreFile.findMany({
-            where: { OR: visible.map((item) => ({ storeId: item.storeId, fileId: item.fileId })) },
-            select: { storeId: true, fileId: true, status: true, updatedAt: true },
-          })
+        ? await db.orm.public.VectorStoreFile.where((file, { fns }) =>
+            fns.or(...visible.map((item) => fns.and(file.storeId.eq(item.storeId), file.fileId.eq(item.fileId)))),
+          )
+            .select("storeId", "fileId", "status", "updatedAt")
+            .all()
         : [];
       const found = new Map(rows.map((row) => [`${row.storeId}/${row.fileId}`, `${row.status}:${row.updatedAt.toISOString()}`]));
       for (const item of wanted) out.set(item.uri, found.get(`${item.storeId}/${item.fileId}`) ?? "gone");
@@ -320,18 +323,20 @@ export function kbFeatures(spec: McpKnowledgeSpec, principal: Principal): McpEnd
     if (argument.name !== "document_id") return { values: [] };
     const storeId = context.knowledge_base_id || (rows.length === 1 ? rows[0]!.id : "");
     if (!storeId || !rows.some((store) => store.id === storeId)) return { values: [] };
-    const files = await prisma.vectorStoreFile.findMany({
-      where: {
-        storeId,
-        status: "completed",
+    const prefix = argument.value.trim();
+    const files = await db.orm.public.VectorStoreFile.where((file, { fns }) =>
+      fns.and(
+        file.storeId.eq(storeId),
+        file.status.eq("completed"),
         ...(needle
-          ? { OR: [{ fileId: { startsWith: argument.value.trim() } }, { title: { contains: needle, mode: "insensitive" } }, { filename: { contains: needle, mode: "insensitive" } }] }
-          : {}),
-      },
-      orderBy: { fileId: "asc" },
-      take: KB_COMPLETION_LIMIT + 1,
-      select: { fileId: true },
-    });
+          ? [fns.or(file.fileId.like(prefixPattern(prefix)), file.title.ilike(containsPattern(needle)), file.filename.ilike(containsPattern(needle)))]
+          : []),
+      ),
+    )
+      .orderBy((file) => file.fileId.asc())
+      .limit(KB_COMPLETION_LIMIT + 1)
+      .select("fileId")
+      .all();
     return { values: files.slice(0, KB_COMPLETION_LIMIT).map((row) => row.fileId), hasMore: files.length > KB_COMPLETION_LIMIT };
   };
 

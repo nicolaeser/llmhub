@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { hostname } from "node:os";
 import test from "node:test";
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb } from "./support/recorded-db";
+import { settingTable } from "./support/setting-table";
 import { createConfigFor, hasHealthcheck, inheritedVolumes, stopSeconds } from "../../scripts/updater/container-config.mjs";
 import { createAgent, desiredOf, MIN_FREE_DISK_BYTES, MIN_SWITCH_DISK_BYTES } from "../../scripts/updater/agent.mjs";
 import { untarFirstFile } from "../../scripts/updater/docker.mjs";
@@ -634,21 +635,7 @@ test("updater progress survives the dashboard view and accepts reports from olde
 
 function settingStore(initial: Record<string, string> = {}) {
   const rows = new Map(Object.entries(initial));
-  recordedPrisma.reset({
-    setting: {
-      findMany: (args: { where: { key: { in: string[] } } }) =>
-        args.where.key.in.flatMap((key) => (rows.has(key) ? [{ key, value: rows.get(key) }] : [])),
-      upsert: (args: { where: { key: string }; update: { value: string } }) => {
-        rows.set(args.where.key, args.update.value);
-        return { key: args.where.key, value: args.update.value };
-      },
-      deleteMany: (args: { where: { key: string; value: string } }) => {
-        const match = rows.get(args.where.key) === args.where.value;
-        if (match) rows.delete(args.where.key);
-        return { count: match ? 1 : 0 };
-      },
-    },
-  });
+  recordedDb.reset({ Setting: settingTable(rows) });
   return rows;
 }
 
@@ -669,10 +656,10 @@ test("the updater route rejects unsigned, forged, and stale reports before touch
     assert.match(res.headers.get("content-type") ?? "", /^application\/problem\+json/);
     assert.equal((await res.json()).code, "UNAUTHORIZED");
   }
-  assert.equal(recordedPrisma.calls.length, 0);
+  assert.equal(recordedDb.calls.length, 0);
   const invalid = await postReport("{}", signBody(key, "{}", Date.now()));
   assert.equal(invalid.status, 422);
-  assert.equal(recordedPrisma.calls.length, 0);
+  assert.equal(recordedDb.calls.length, 0);
 });
 
 test("a signed report is stored and answered with the signed desired state, and an ack clears the command", async () => {

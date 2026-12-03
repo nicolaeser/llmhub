@@ -1,5 +1,5 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { requirePermission } from "@/lib/auth/guards";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { spendScope, spendScopeKey } from "@/lib/auth/scope";
@@ -7,21 +7,22 @@ import { money } from "@/lib/utils/money";
 import type { LiveFeed, UsageToday } from "@/types/live";
 import type { SpendScope } from "@/types/structure";
 
-function utcDay(now: number): Date {
-  const date = new Date(now);
-  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+function utcDay(now: number): string {
+  return new Date(now).toISOString().slice(0, 10);
 }
 
 export async function usageToday(scope: SpendScope, now = Date.now()): Promise<UsageToday> {
   const day = utcDay(now);
-  const totals = await prisma.usageDaily.aggregate({
-    where: { day, ...scope },
-    _sum: { requests: true, errors: true, cost: true, promptTokens: true, completionTokens: true },
-  });
-  const sum = totals._sum;
+  const sum = await db.orm.public.UsageDaily.where({ day, orgId: scope.orgId, userId: scope.userId }).aggregate((aggregate) => ({
+    requests: aggregate.sum("requests"),
+    errors: aggregate.sum("errors"),
+    cost: aggregate.sum("cost"),
+    promptTokens: aggregate.sum("promptTokens"),
+    completionTokens: aggregate.sum("completionTokens"),
+  }));
   return {
     at: now,
-    day: day.toISOString().slice(0, 10),
+    day,
     spend: money(sum.cost),
     requests: sum.requests ?? 0,
     errors: sum.errors ?? 0,

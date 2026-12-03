@@ -18,7 +18,12 @@ import {
   saveServerPermissions,
   saveServerTemplate,
 } from "@/lib/mcp/catalog-console";
-import { disconnectMcpOAuth, startMcpOAuth } from "@/lib/mcp/server-oauth";
+import {
+  disconnectInstallationOAuth,
+  disconnectMcpOAuth,
+  startInstallationOAuth,
+  startMcpOAuth,
+} from "@/lib/mcp/server-oauth";
 import { loadConnectedApps, revokeConnectedApp } from "@/lib/oauth/grants";
 import { probeMcpServer, refreshMcpServer } from "@/lib/mcp/server-probe";
 import {
@@ -119,6 +124,14 @@ export async function saveMcpInstallationAction(...args: Parameters<typeof saveS
 
 export async function testFeatureModelAction(...args: Parameters<typeof testFeatureModel>) {
   return runAction(() => testFeatureModel(...args));
+}
+
+export async function startInstallationOAuthAction(...args: Parameters<typeof startInstallationOAuth>) {
+  return runAction(() => startInstallationOAuth(...args));
+}
+
+export async function disconnectInstallationOAuthAction(...args: Parameters<typeof disconnectInstallationOAuth>) {
+  return runAction(() => disconnectInstallationOAuth(...args));
 }
 
 export async function loadMcpTabsAction() {

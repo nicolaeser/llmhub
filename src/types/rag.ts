@@ -1,5 +1,5 @@
 import type { z } from "zod";
-import type { Prisma } from "@/generated/prisma/client";
+import type { Row } from "@/lib/db/types";
 import type { FeatureModelChoice } from "@/types/models";
 import type { chunkingStrategySchema, vectorDefaultsSchema } from "@/schemas/rag";
 import type { JsonMap, Principal } from "@/types/gateway";
@@ -63,9 +63,9 @@ export type FileCounts = {
 
 export type StoreUsage = { counts: FileCounts; usageBytes: number; storageBytes: number };
 
-export type VectorStoreRow = Prisma.VectorStoreGetPayload<object>;
+export type VectorStoreRow = Row<"VectorStore">;
 
-export type VectorStoreFileRow = Prisma.VectorStoreFileGetPayload<object>;
+export type VectorStoreFileRow = Row<"VectorStoreFile">;
 
 export type FileDocumentFields = {
   folderId: string | null;

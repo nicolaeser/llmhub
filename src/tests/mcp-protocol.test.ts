@@ -1,4 +1,4 @@
-import "./support/recorded-prisma";
+import "./support/recorded-db";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { MCP_PROTOCOL_VERSION, McpClient } from "@/lib/mcp/client";

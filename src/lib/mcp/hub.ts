@@ -1,5 +1,5 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { logger } from "@/lib/logging/logger";
 import {
   carriesStructuredContent,
@@ -84,7 +84,7 @@ function scopedTools(catalog: Catalog, scope: McpEndpointScope): McpBoundTool[] 
 
 async function descriptions(ids: string[]): Promise<Map<string, string>> {
   if (!ids.length) return new Map();
-  const rows = await prisma.mcpServer.findMany({ where: { id: { in: ids } }, select: { id: true, description: true } });
+  const rows = await db.orm.public.McpServer.where((server) => server.id.in(ids)).select("id", "description").all();
   return new Map(rows.map((row) => [row.id, row.description.trim()]));
 }
 

@@ -1,5 +1,5 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { requireConsoleUser } from "@/lib/oauth/actor";
 import { writeAudit } from "@/lib/audit";
 import { logger } from "@/lib/logging/logger";
@@ -24,6 +24,7 @@ import { oauthIssuer } from "@/lib/oauth/issuer";
 import { chooseRedirectUri, redirectDisplay, withQuery } from "@/lib/oauth/redirect-uri";
 import { parseResource } from "@/lib/oauth/resource";
 import { newAuthorizationCode, tokenHash } from "@/lib/oauth/tokens";
+import { textList } from "@/lib/utils/lists";
 import { oauthConsentDecisionSchema, oauthConsentServersSchema, oauthRequestIdSchema } from "@/schemas/oauth";
 import type { AuthenticatedSession } from "@/types/auth";
 import type { McpEndpointScope, McpGrantableKnowledgeBase, McpGrantableServer, McpTokenTarget, McpTokenTargetOption } from "@/types/mcp";
@@ -40,10 +41,11 @@ function parsed<T>(result: { success: true; data: T } | { success: false }): T {
 
 async function openRequest(requestId: unknown) {
   const id = parsed(oauthRequestIdSchema.safeParse(requestId));
-  const row = await prisma.oAuthAuthorization.findUnique({ where: { id }, include: { client: true } });
-  if (!row || row.userId || row.codeHash || row.expiresAt <= new Date()) throw new Error("OAUTH_REQUEST_EXPIRED");
+  const found = await db.orm.public.OAuthAuthorization.where({ id }).include("client").first();
+  if (!found?.client || found.userId || found.codeHash || found.expiresAt <= new Date()) throw new Error("OAUTH_REQUEST_EXPIRED");
+  const row = { ...found, client: found.client };
   const target = parseResource(row.resource, oauthIssuer());
-  const redirectUri = chooseRedirectUri(row.client.redirectUris, row.redirectUri);
+  const redirectUri = chooseRedirectUri(textList(row.client.redirectUris), row.redirectUri);
   if (!target || !redirectUri) throw new Error("OAUTH_REQUEST_EXPIRED");
   return { row, endpoint: target.scope, redirectUri };
 }
@@ -165,11 +167,11 @@ export async function approveConsent(raw: unknown): Promise<OAuthConsentResult> 
   const { row, endpoint, redirectUri } = await openRequest(input.requestId);
   const { target, servers, knowledgeStoreIds, systemPermissions } = await consentGrants(session, endpoint, input);
 
-  const claimed = await prisma.oAuthAuthorization.updateMany({
-    where: { id: row.id, userId: null, codeHash: null, expiresAt: { gt: new Date() } },
-    data: { userId: session.user.id },
-  });
-  if (claimed.count !== 1) throw new Error("OAUTH_REQUEST_EXPIRED");
+  const claimedAt = new Date();
+  const claimed = await db.orm.public.OAuthAuthorization.where({ id: row.id, userId: null, codeHash: null })
+    .where((request) => request.expiresAt.gt(claimedAt))
+    .updateAndCount({ userId: session.user.id });
+  if (claimed !== 1) throw new Error("OAUTH_REQUEST_EXPIRED");
 
   const expiresAt = new Date(Date.now() + input.lifetimeDays * DAY_MS);
   const clientLabel = row.client.name || redirectDisplay(redirectUri).host || "OAuth client";
@@ -187,27 +189,22 @@ export async function approveConsent(raw: unknown): Promise<OAuthConsentResult> 
     keyId = issued.keyId;
     const code = newAuthorizationCode();
     const codeExpiresAt = new Date(Date.now() + AUTHORIZATION_CODE_TTL_MS);
-    const grant = await prisma.$transaction(async (tx) => {
-      const created = await tx.oAuthGrant.create({
-        data: {
-          clientId: row.clientId,
-          userId: session.user.id,
-          keyId,
-          resource: row.resource,
-          scope: row.scope,
-          expiresAt,
-        },
-        select: { id: true },
+    const grant = await db.transaction(async (tx) => {
+      const created = await tx.orm.public.OAuthGrant.select("id").create({
+        clientId: row.clientId,
+        userId: session.user.id,
+        keyId,
+        resource: row.resource,
+        scope: row.scope,
+        expiresAt,
       });
-      await tx.oAuthAuthorization.update({
-        where: { id: row.id },
-        data: {
-          grantId: created.id,
-          codeHash: tokenHash(code),
-          codeExpiresAt,
-          expiresAt: new Date(codeExpiresAt.getTime() + USED_CODE_RETENTION_MS),
-        },
+      const linked = await tx.orm.public.OAuthAuthorization.where({ id: row.id }).updateAndCount({
+        grantId: created.id,
+        codeHash: tokenHash(code),
+        codeExpiresAt,
+        expiresAt: new Date(codeExpiresAt.getTime() + USED_CODE_RETENTION_MS),
       });
+      if (linked !== 1) throw new Error("OAUTH_REQUEST_EXPIRED");
       return created;
     });
     await writeAudit({
@@ -232,7 +229,7 @@ export async function approveConsent(raw: unknown): Promise<OAuthConsentResult> 
     return { redirect: withQuery(redirectUri, { code, state: row.state, iss: oauthIssuer() }) };
   } catch (err) {
     if (keyId) await revokeMcpAccessKey(keyId, session.user.id).catch(() => false);
-    await prisma.oAuthAuthorization.updateMany({ where: { id: row.id, codeHash: null }, data: { userId: null } });
+    await db.orm.public.OAuthAuthorization.where({ id: row.id, codeHash: null }).updateAndCount({ userId: null });
     throw err;
   }
 }
@@ -240,8 +237,8 @@ export async function approveConsent(raw: unknown): Promise<OAuthConsentResult> 
 export async function denyConsent(requestId: unknown): Promise<OAuthConsentResult> {
   const session = await requireConsoleUser();
   const { row, redirectUri } = await openRequest(requestId);
-  const removed = await prisma.oAuthAuthorization.deleteMany({ where: { id: row.id, userId: null, codeHash: null } });
-  if (!removed.count) throw new Error("OAUTH_REQUEST_EXPIRED");
+  const removed = await db.orm.public.OAuthAuthorization.where({ id: row.id, userId: null, codeHash: null }).deleteAndCount();
+  if (!removed) throw new Error("OAUTH_REQUEST_EXPIRED");
   logger.info("oauth.consent_denied", { clientId: row.clientId, userId: session.user.id });
   return { redirect: errorRedirect(redirectUri, oauthIssuer(), "access_denied", "the user denied access", row.state) };
 }

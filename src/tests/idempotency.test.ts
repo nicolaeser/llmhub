@@ -1,5 +1,6 @@
 import { chatReply, gateway, gatewayRequest, MODEL, resetGateway, virtualKeyRow } from "./support/gateway-harness";
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb, type DbCall } from "./support/recorded-db";
+import { rowMatches } from "./support/recorded-where";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { GateError } from "@/lib/gateway/errors";
@@ -33,93 +34,80 @@ type Row = {
   createdAt: Date;
 };
 
-type Where = Record<string, unknown>;
-
 const rows = new Map<string, Row>();
 let nextId = 0;
 
-function fieldMatches(actual: unknown, expected: unknown): boolean {
-  if (expected instanceof Date) return actual instanceof Date && actual.getTime() === expected.getTime();
-  if (expected && typeof expected === "object") {
-    const condition = expected as Record<string, unknown>;
-    if ("in" in condition) return (condition.in as unknown[]).includes(actual);
-    if ("lt" in condition) return (actual as Date).getTime() < (condition.lt as Date).getTime();
-    if ("startsWith" in condition) return String(actual).startsWith(String(condition.startsWith));
-    if ("not" in condition) return actual !== condition.not;
-    return false;
-  }
-  return actual === expected;
+function matching(call: DbCall): Row[] {
+  return [...rows.values()].filter((row) => rowMatches(row, call.where));
 }
 
-function matches(row: Row, where: Where = {}): boolean {
-  return Object.entries(where).every(([field, expected]) => {
-    if (field === "OR") return (expected as Where[]).some((part) => matches(row, part));
-    if (field === "NOT") return !(expected as Where[]).some((part) => matches(row, part));
-    return fieldMatches(row[field as keyof Row], expected);
-  });
+function limitOf(call: DbCall): number {
+  const step = call.steps.findLast((entry) => entry.method === "limit");
+  return typeof step?.args[0] === "number" ? step.args[0] : Infinity;
 }
 
 function duplicateKey(): Error {
-  return Object.assign(new Error("Unique constraint failed"), { code: "P2002" });
+  return Object.assign(new Error("duplicate key value violates unique constraint"), { sqlState: "23505" });
+}
+
+function insert(data: Partial<Row>): Row {
+  const id = data.id ?? `obj-${(nextId += 1)}`;
+  if (rows.has(id)) throw duplicateKey();
+  const row: Row = {
+    id,
+    kind: data.kind ?? "",
+    owner: data.owner ?? "",
+    filename: data.filename ?? "",
+    purpose: data.purpose ?? "",
+    contentType: data.contentType ?? "",
+    bytes: data.bytes ?? 0,
+    payload: data.payload ?? null,
+    meta: data.meta ?? {},
+    createdAt: data.createdAt ?? new Date(),
+  };
+  rows.set(id, row);
+  return { ...row };
 }
 
 const storedObject = {
-  findUnique: ({ where }: { where: { id: string } }) => {
-    const row = rows.get(where.id);
+  first: (call: DbCall) => {
+    const [row] = matching(call);
     return row ? { ...row } : null;
   },
-  findMany: ({ where, take }: { where?: Where; take?: number }) =>
-    [...rows.values()]
-      .filter((row) => matches(row, where))
+  all: (call: DbCall) =>
+    matching(call)
       .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
-      .slice(0, take ?? Infinity)
+      .slice(0, limitOf(call))
       .map((row) => ({ ...row })),
-  count: ({ where }: { where?: Where }) => [...rows.values()].filter((row) => matches(row, where)).length,
-  create: ({ data }: { data: Partial<Row> }) => {
-    const id = data.id ?? `obj-${(nextId += 1)}`;
-    if (rows.has(id)) throw duplicateKey();
-    const row: Row = {
-      id,
-      kind: data.kind ?? "",
-      owner: data.owner ?? "",
-      filename: data.filename ?? "",
-      purpose: data.purpose ?? "",
-      contentType: data.contentType ?? "",
-      bytes: data.bytes ?? 0,
-      payload: data.payload ?? null,
-      meta: data.meta ?? {},
-      createdAt: data.createdAt ?? new Date(),
-    };
-    rows.set(id, row);
+  aggregate: (call: DbCall) => ({ rows: matching(call).length }),
+  create: (call: DbCall) => insert(call.data as Partial<Row>),
+  update: (call: DbCall) => {
+    const [row] = matching(call);
+    if (!row) return null;
+    Object.assign(row, call.data);
     return { ...row };
   },
-  update: ({ where, data }: { where: { id: string }; data: Partial<Row> }) => {
-    const row = rows.get(where.id);
-    if (!row) throw Object.assign(new Error("not found"), { code: "P2025" });
-    Object.assign(row, data);
-    return { ...row };
+  updateAndCount: (call: DbCall) => {
+    const hit = matching(call);
+    for (const row of hit) Object.assign(row, call.data);
+    return hit.length;
   },
-  updateMany: ({ where, data }: { where: Where; data: Partial<Row> }) => {
-    const hit = [...rows.values()].filter((row) => matches(row, where));
-    for (const row of hit) Object.assign(row, data);
-    return { count: hit.length };
+  delete: (call: DbCall) => {
+    const [row] = matching(call);
+    if (row) rows.delete(row.id);
+    return row ?? null;
   },
-  delete: ({ where }: { where: { id: string } }) => {
-    const row = rows.get(where.id);
-    rows.delete(where.id);
-    return row;
-  },
-  deleteMany: ({ where }: { where: Where }) => {
-    const hit = [...rows.values()].filter((row) => matches(row, where));
+  deleteAndCount: (call: DbCall) => {
+    const hit = matching(call);
     for (const row of hit) rows.delete(row.id);
-    return { count: hit.length };
+    return hit.length;
   },
 };
 
 function reset(): void {
   resetGateway();
   rows.clear();
-  recordedPrisma.handlers = { storedObject };
+  recordedDb.handlers = { StoredObject: storedObject };
 }
 
 function principal(userId: string, pool: Principal["pool"] = "api"): Principal {
@@ -313,7 +301,7 @@ test("requests without the header run without touching the idempotency store", a
   await call(request(null), principal("user-a"), handler.run);
   await call(request(null), principal("user-a"), handler.run);
   assert.equal(handler.state.runs, 2);
-  assert.equal(recordedPrisma.called("storedObject").length, 0);
+  assert.equal(recordedDb.called("StoredObject").length, 0);
 });
 
 test("more than the live key cap per principal answers 429 after expired rows are purged", async () => {
@@ -321,13 +309,9 @@ test("more than the live key cap per principal answers 429 after expired rows ar
   const owner = "user-a";
   const now = Date.now();
   for (let index = 0; index < MAX_IDEMPOTENCY_KEYS; index += 1) {
-    storedObject.create({
-      data: { id: `idem_seed_${index}`, kind: IDEMPOTENCY_KIND, owner, purpose: "done", createdAt: new Date(now - 1000) },
-    });
+    insert({ id: `idem_seed_${index}`, kind: IDEMPOTENCY_KIND, owner, purpose: "done", createdAt: new Date(now - 1000) });
   }
-  storedObject.create({
-    data: { id: "idem_other", kind: IDEMPOTENCY_KIND, owner: "user-b", purpose: "done", createdAt: new Date(now) },
-  });
+  insert({ id: "idem_other", kind: IDEMPOTENCY_KIND, owner: "user-b", purpose: "done", createdAt: new Date(now) });
   const handler = counter();
   const capped = await call(request("one-more"), principal(owner), handler.run);
   assert.equal(capped.status, 429);
@@ -442,9 +426,9 @@ test("a finished stream keeps the key without a body, an unfinished or cancelled
 test("the sweep deletes only expired idempotency rows", async () => {
   reset();
   const now = new Date();
-  storedObject.create({ data: { id: "idem_old", kind: IDEMPOTENCY_KIND, purpose: "done", createdAt: new Date(now.getTime() - IDEMPOTENCY_TTL_MS - 1) } });
-  storedObject.create({ data: { id: "idem_new", kind: IDEMPOTENCY_KIND, purpose: "done", createdAt: now } });
-  storedObject.create({ data: { id: "old-file", kind: "file", createdAt: new Date(0) } });
+  insert({ id: "idem_old", kind: IDEMPOTENCY_KIND, purpose: "done", createdAt: new Date(now.getTime() - IDEMPOTENCY_TTL_MS - 1) });
+  insert({ id: "idem_new", kind: IDEMPOTENCY_KIND, purpose: "done", createdAt: now });
+  insert({ id: "old-file", kind: "file", createdAt: new Date(0) });
   assert.equal(await purgeIdempotencyKeys(now), 1);
   assert.deepEqual([...rows.keys()].sort(), ["idem_new", "old-file"]);
 });
@@ -491,9 +475,7 @@ test("POST /api/v1/files replays JSON and multipart uploads per key", async () =
 
 test("POST /api/v1/batches replays a created batch without creating another", async () => {
   reset();
-  storedObject.create({
-    data: { id: "file-1", kind: "file", owner: gateway.key.id, payload: Buffer.from("not json\n"), createdAt: new Date() },
-  });
+  insert({ id: "file-1", kind: "file", owner: gateway.key.id, payload: Buffer.from("not json\n"), createdAt: new Date() });
   const { POST } = await import("@/app/api/v1/batches/route");
   const body = { input_file_id: "file-1", endpoint: "/v1/chat/completions", completion_window: "24h" };
   const first = await POST(gatewayRequest("/api/v1/batches", body, { "Idempotency-Key": "batch-key" }));

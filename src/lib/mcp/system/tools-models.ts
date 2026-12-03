@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { asStringArray, KNOWN_KINDS } from "@/lib/gateway/core";
 import { modelAlias } from "@/lib/gateway/catalog/model-alias";
 import { priceWindowInputs } from "@/lib/management/deployments";
@@ -56,7 +56,7 @@ type StoredDeployment = { id: string; kind: string; baseUrl: string; providerId:
 export async function systemDeployments(rows: readonly DeploymentArgs[], stored: readonly StoredDeployment[] = []): Promise<DeploymentInput[]> {
   const ids = [...new Set(rows.flatMap((row) => (row.provider_id ? [row.provider_id] : [])))];
   const providers = ids.length
-    ? await prisma.providerConnection.findMany({ where: { id: { in: ids } }, select: { id: true, kind: true } })
+    ? await db.orm.public.ProviderConnection.where((provider) => provider.id.in(ids)).select("id", "kind").all()
     : [];
   const kinds = new Map(providers.map((row) => [row.id, row.kind]));
   if (ids.some((id) => !kinds.has(id))) throw notFound("provider");
@@ -81,7 +81,9 @@ export async function systemDeployments(rows: readonly DeploymentArgs[], stored:
 }
 
 async function storedModel(alias: string) {
-  const existing = await prisma.modelGroup.findUnique({ where: { alias: modelAlias(alias) }, include: { deployments: true } });
+  const existing = await db.orm.public.ModelGroup.where({ alias: modelAlias(alias) })
+    .include("deployments")
+    .first();
   if (!existing) throw notFound("model alias");
   return existing;
 }

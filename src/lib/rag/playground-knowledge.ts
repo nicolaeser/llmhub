@@ -1,5 +1,6 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+
+import db from "@/lib/db/prisma";
 import { requirePermission } from "@/lib/auth/guards";
 import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
 import { companyOf, inCompany } from "@/lib/auth/scope";
@@ -24,19 +25,20 @@ export function seesKnowledge(session: Pick<AuthenticatedSession, "permissions">
 }
 
 function unexpired(now: Date) {
-  return { OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] };
+  return db.orm.public.VectorStore.where((store, { fns }) => fns.or(store.expiresAt.isNull(), store.expiresAt.gt(now)));
 }
 
 export async function loadPlaygroundKnowledge(): Promise<{ knowledgeBases: PlaygroundKnowledgeBase[] }> {
   const session = await requirePermission(PERMISSIONS.PLAYGROUND_USE);
   if (!seesKnowledge(session) || !(await sessionKnowledgeAccess(session)).enabled) return { knowledgeBases: [] };
   const company = companyOf(session);
-  const rows = await prisma.vectorStore.findMany({
-    where: { AND: [company ? { orgId: company } : {}, unexpired(new Date())] },
-    select: { id: true, name: true, org: { select: { alias: true } } },
-    orderBy: [{ name: "asc" }, { id: "asc" }],
-    take: MAX_PLAYGROUND_KNOWLEDGE_BASES,
-  });
+  const rows = await unexpired(new Date())
+    .where(company ? { orgId: company } : {})
+    .select("id", "name")
+    .include("org", (org) => org.select("alias"))
+    .orderBy([(store) => store.name.asc(), (store) => store.id.asc()])
+    .limit(MAX_PLAYGROUND_KNOWLEDGE_BASES)
+    .all();
   return { knowledgeBases: rows.map((row) => ({ id: row.id, name: row.name, orgName: row.org?.alias ?? "" })) };
 }
 
@@ -46,7 +48,9 @@ export async function playgroundSearchStores(session: AuthenticatedSession, ids:
     throw new GateError(403, "permission_denied", "knowledge bases are not enabled for this account; ask an administrator to enable them");
   }
   const unique = [...new Set(ids)];
-  const rows = await prisma.vectorStore.findMany({ where: { AND: [{ id: { in: unique } }, unexpired(now)] } });
+  const rows = await unexpired(now)
+    .where((store) => store.id.in(unique))
+    .all();
   const visible = rows.filter((row) => inCompany(session, row.orgId));
   const found = new Set(visible.map((row) => row.id));
   const missing = unique.find((id) => !found.has(id));

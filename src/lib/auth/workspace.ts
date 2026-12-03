@@ -1,5 +1,5 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { writeAudit } from "@/lib/audit";
 import { AuthError } from "@/lib/auth/errors";
 import { requireSession } from "@/lib/auth/guards";
@@ -19,7 +19,7 @@ export async function setWorkspace(raw: unknown) {
     });
     return { orgId: null as string | null, alias: "" };
   }
-  const org = await prisma.organization.findUnique({ where: { id: orgId }, select: { id: true, alias: true } });
+  const org = await db.orm.public.Organization.where({ id: orgId }).select("id", "alias").first();
   if (!org) throw new Error("NOT_FOUND");
   await writeWorkspaceCookie(org.id);
   await writeAudit({

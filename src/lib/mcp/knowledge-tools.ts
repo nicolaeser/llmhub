@@ -1,5 +1,7 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import type { ModelAccessor, ModelCallbackTools } from "@prisma/orm-postgres/orm-client";
+import type { Contract } from "@/generated/prisma/contract";
+import db from "@/lib/db/prisma";
 import { allowEndpoint, withTrace } from "@/lib/gateway/access/gate";
 import { assertBudget } from "@/lib/gateway/billing/billing";
 import { capRequestCost } from "@/lib/gateway/billing/cost-cap";
@@ -17,7 +19,7 @@ import {
 import { assertKnowledgeEnabled } from "@/lib/rag/access";
 import { searchableStore } from "@/lib/rag/api";
 import { rankingOptions } from "@/lib/rag/rank";
-import { companyStores, readableStores } from "@/lib/rag/scope";
+import { storeOwner } from "@/lib/rag/scope";
 import { searchStores } from "@/lib/rag/search";
 import { storeStatus, storeUsage } from "@/lib/rag/stores";
 import {
@@ -31,11 +33,11 @@ import {
   readDocumentArgsSchema,
   searchKnowledgeArgsSchema,
 } from "@/schemas/mcp";
-import type { Prisma } from "@/generated/prisma/client";
+
 import type { ZodType } from "zod";
 import type { JsonMap, Principal } from "@/types/gateway";
 import type { McpKnowledgeSpec, McpToolOutcome, McpToolSpec } from "@/types/mcp";
-import type { SearchHit, VectorStoreRow } from "@/types/rag";
+import type { SearchHit, VectorStoreOwner, VectorStoreRow } from "@/types/rag";
 
 export const KNOWLEDGE_SERVER_URL = "llmhub:knowledge";
 export const KNOWLEDGE_ENDPOINT = "mcp:knowledge";
@@ -194,13 +196,44 @@ function parsed<T>(schemaOf: ZodType<T>, args: JsonMap): T {
   return result.data;
 }
 
-function principalStores(principal: Principal): Prisma.VectorStoreWhereInput | null {
+type StoreFields = ModelAccessor<Contract, "VectorStore", "public">;
+type StoreTools = ModelCallbackTools<Contract, "VectorStore", "public">;
+type StoreFilter = (store: StoreFields, tools: StoreTools) => ReturnType<StoreTools["fns"]["and"]>;
+
+function orgIs(store: StoreFields, orgId: string | null) {
+  return orgId === null ? store.orgId.isNull() : store.orgId.eq(orgId);
+}
+
+function ownedBy(owner: VectorStoreOwner): StoreFilter {
+  return (store, { fns }) => {
+    if (owner.projectId) return fns.and(orgIs(store, owner.orgId), store.projectId.eq(owner.projectId));
+    if (owner.memberId) return fns.and(orgIs(store, owner.orgId), store.memberId.eq(owner.memberId));
+    return fns.and(
+      orgIs(store, owner.orgId),
+      owner.userId === null ? store.userId.isNull() : store.userId.eq(owner.userId),
+      store.projectId.isNull(),
+      store.memberId.isNull(),
+    );
+  };
+}
+
+function sharedIn(orgId: string): StoreFilter {
+  return (store, { fns }) =>
+    fns.and(store.orgId.eq(orgId), store.projectId.isNull(), store.memberId.isNull(), store.userId.isNull());
+}
+
+function principalStores(principal: Principal): StoreFilter | null {
+  let owner: VectorStoreOwner;
   try {
-    return readableStores(principal);
+    owner = storeOwner(principal);
   } catch (err) {
     if (!(err instanceof GateError)) throw err;
-    return principal.orgId ? companyStores(principal.orgId) : null;
+    return principal.orgId ? sharedIn(principal.orgId) : null;
   }
+  const own = ownedBy(owner);
+  const orgId = principal.orgId;
+  if (!orgId) return own;
+  return (store, tools) => tools.fns.or(own(store, tools), sharedIn(orgId)(store, tools));
 }
 
 export async function knowledgeStoresFor(
@@ -212,14 +245,18 @@ export async function knowledgeStoresFor(
   const readable = principalStores(principal);
   if (!readable) return [];
   if (spec.storeIds !== "all" && !spec.storeIds.length) return [];
-  const where: Prisma.VectorStoreWhereInput[] = [readable, { OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] }];
-  if (spec.storeIds !== "all") where.push({ id: { in: spec.storeIds } });
-  if (requested.length) where.push({ id: { in: [...requested] } });
-  const rows = await prisma.vectorStore.findMany({
-    where: { AND: where },
-    orderBy: [{ name: "asc" }, { id: "asc" }],
-    take: MAX_LISTED_KNOWLEDGE_BASES,
-  });
+  const chosen = spec.storeIds;
+  const rows = await db.orm.public.VectorStore.where(readable)
+    .where((store, { fns }) =>
+      fns.and(
+        fns.or(store.expiresAt.isNull(), store.expiresAt.gt(now)),
+        ...(chosen !== "all" ? [store.id.in(chosen)] : []),
+        ...(requested.length ? [store.id.in([...requested])] : []),
+      ),
+    )
+    .orderBy([(store) => store.name.asc(), (store) => store.id.asc()])
+    .limit(MAX_LISTED_KNOWLEDGE_BASES)
+    .all();
   const company = principal.orgId || null;
   return rows.filter((row) => (row.orgId ?? null) === company);
 }
@@ -238,10 +275,11 @@ function sourceUrlOf(origin: string, externalId: string): string | null {
 
 async function documentFacts(hits: { storeId: string; fileId: string }[]): Promise<Map<string, DocumentFacts>> {
   if (!hits.length) return new Map();
-  const rows = await prisma.vectorStoreFile.findMany({
-    where: { OR: hits.map((hit) => ({ storeId: hit.storeId, fileId: hit.fileId })) },
-    select: { storeId: true, fileId: true, filename: true, title: true, origin: true, externalId: true },
-  });
+  const rows = await db.orm.public.VectorStoreFile.where((file, { fns }) =>
+    fns.or(...hits.map((hit) => fns.and(file.storeId.eq(hit.storeId), file.fileId.eq(hit.fileId)))),
+  )
+    .select("storeId", "fileId", "filename", "title", "origin", "externalId")
+    .all();
   return new Map(
     rows.map((row) => [
       `${row.storeId}\u0000${row.fileId}`,
@@ -359,21 +397,19 @@ async function boundStore(ctx: KnowledgeContext, id: string): Promise<VectorStor
 async function readDocument(ctx: KnowledgeContext): Promise<McpToolOutcome> {
   const args = parsed(readDocumentArgsSchema, ctx.args);
   const store = await boundStore(ctx, args.knowledge_base_id);
-  const file = await prisma.vectorStoreFile.findUnique({
-    where: { storeId_fileId: { storeId: store.id, fileId: args.document_id } },
-    select: { fileId: true, filename: true, title: true, origin: true, externalId: true, chunkCount: true, status: true },
-  });
+  const file = await db.orm.public.VectorStoreFile.where({ storeId: store.id, fileId: args.document_id })
+    .select("fileId", "filename", "title", "origin", "externalId", "chunkCount", "status")
+    .first();
   if (!file) return failure("Document not found in this knowledge base.");
   if (file.status !== "completed") return failure(`This document is not readable yet (status ${file.status}).`);
   const offset = args.offset ?? 0;
   const limit = args.limit ?? DEFAULT_READ_CHUNKS;
-  const chunks = await prisma.vectorChunk.findMany({
-    where: { storeId: store.id, fileId: file.fileId },
-    orderBy: { position: "asc" },
-    skip: offset,
-    take: limit + 1,
-    select: { text: true },
-  });
+  const chunks = await db.orm.public.VectorChunk.where({ storeId: store.id, fileId: file.fileId })
+    .orderBy((chunk) => chunk.position.asc())
+    .offset(offset)
+    .limit(limit + 1)
+    .select("text")
+    .all();
   const parts: string[] = [];
   let size = 0;
   for (const chunk of chunks.slice(0, limit)) {
@@ -408,13 +444,13 @@ async function listDocuments(ctx: KnowledgeContext): Promise<McpToolOutcome> {
   const store = await boundStore(ctx, args.knowledge_base_id);
   const offset = args.offset ?? 0;
   const limit = args.limit ?? DEFAULT_LIST_DOCUMENTS;
-  const rows = await prisma.vectorStoreFile.findMany({
-    where: { storeId: store.id },
-    orderBy: [{ createdAt: "asc" }, { fileId: "asc" }],
-    skip: offset,
-    take: limit + 1,
-    select: { fileId: true, filename: true, title: true, origin: true, externalId: true, status: true, updatedAt: true },
-  });
+  const rows = await db.orm.public.VectorStoreFile.where({ storeId: store.id })
+    .orderBy([(file) => file.createdAt.asc(), (file) => file.fileId.asc()])
+    .offset(offset)
+    .limit(limit + 1)
+    .select("fileId", "filename", "title", "origin", "externalId", "status", "updatedAt")
+    .all();
+
   const documents = rows.slice(0, limit).map((row) => ({
     id: row.fileId,
     filename: row.filename,

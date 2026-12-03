@@ -14,7 +14,14 @@ import { useActionData } from "@/lib/hooks/use-action-data";
 import { setSearchParams, useSearchParam } from "@/lib/hooks/use-search-param";
 import type { Permission } from "@/types/auth";
 import type { McpServerView } from "@/types/mcp";
-import { loadMcpServersAction, loadMcpTabsAction, saveMcpInstallationAction, setMcpTemplateAction } from "./_action";
+import {
+  disconnectInstallationOAuthAction,
+  loadMcpServersAction,
+  loadMcpTabsAction,
+  saveMcpInstallationAction,
+  setMcpTemplateAction,
+  startInstallationOAuthAction,
+} from "./_action";
 import AccessDialog from "./_components/access-dialog";
 import AccessTab from "./_components/access-tab";
 import AddServerMenu, { type AddChoice } from "./_components/add-server-menu";
@@ -283,6 +290,8 @@ function McpServersPage({ granted }: { granted: readonly Permission[] }) {
           onInstall={saveMcpInstallationAction}
           onTemplate={setMcpTemplateAction}
           onSaved={replace}
+          onSignIn={startInstallationOAuthAction}
+          onSignOut={disconnectInstallationOAuthAction}
         />
       ) : null}
     </div>

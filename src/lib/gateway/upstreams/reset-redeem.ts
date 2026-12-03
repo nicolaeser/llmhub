@@ -1,6 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
+import { prefixPattern } from "@/lib/db/like";
 import { writeAudit } from "@/lib/audit";
 import { GateError } from "@/lib/gateway/errors";
 import { autoResetPolicies } from "@/lib/gateway/routing/account-routing";
@@ -156,7 +157,7 @@ function lockKey(providerId: string): string {
 }
 
 export async function loadResetState(providerId: string): Promise<ResetState> {
-  const row = await prisma.setting.findUnique({ where: { key: resetStateKey(providerId) } });
+  const row = await db.orm.public.Setting.where({ key: resetStateKey(providerId) }).first();
   return parseResetState(row?.value, providerId);
 }
 
@@ -169,10 +170,10 @@ async function touchQuietly(providerId: string): Promise<void> {
 async function saveResetState(providerId: string, state: ResetState): Promise<void> {
   const key = resetStateKey(providerId);
   if (!state.pending && !state.lastAutoAt) {
-    await prisma.setting.deleteMany({ where: { key } });
+    await db.orm.public.Setting.where({ key }).deleteAndCount();
   } else {
     const value = JSON.stringify(state);
-    await prisma.setting.upsert({ where: { key }, create: { key, value }, update: { value } });
+    await db.orm.public.Setting.upsert({ create: { key, value }, update: { value }, conflictOn: { key } });
   }
   await touchQuietly(providerId);
 }
@@ -408,7 +409,7 @@ async function afterReset(provider: ResetProvider): Promise<void> {
   forgetResetStatus(provider.id);
   await expireViewQuietly(provider.id);
   const deployments = (
-    await prisma.deployment.findMany({ where: { providerId: provider.id }, select: { id: true } })
+    await db.orm.public.Deployment.where({ providerId: provider.id }).select("id").all()
   ).map((row) => row.id);
   await clearCooldowns(deployments);
   const limits = await freshLimits(provider, 0).catch((err: unknown) => {
@@ -595,7 +596,7 @@ async function applicableNow(
 }
 
 async function poolGuardAt(kind: ResetKind): Promise<number> {
-  const row = await prisma.setting.findUnique({ where: { key: `${POOL_GUARD_PREFIX}${kind}` } });
+  const row = await db.orm.public.Setting.where({ key: `${POOL_GUARD_PREFIX}${kind}` }).first();
   const at = Number(row?.value);
   return Number.isFinite(at) ? at : 0;
 }
@@ -603,7 +604,7 @@ async function poolGuardAt(kind: ResetKind): Promise<number> {
 async function savePoolGuard(kind: ResetKind, now: number): Promise<void> {
   const key = `${POOL_GUARD_PREFIX}${kind}`;
   const value = String(now);
-  await prisma.setting.upsert({ where: { key }, create: { key, value }, update: { value } });
+  await db.orm.public.Setting.upsert({ create: { key, value }, update: { value }, conflictOn: { key } });
 }
 
 async function redeemDue(
@@ -655,10 +656,10 @@ async function evaluateKind(
   focusId: string | null,
   now: number,
 ): Promise<AutoResetOutcome[]> {
-  const accounts = await prisma.providerConnection.findMany({
-    where: { kind, enabled: true, login: { is: { status: "active" } } },
-    select: { id: true, kind: true, apiKey: true },
-  });
+  const accounts = await db.orm.public.ProviderConnection.where({ kind, enabled: true })
+    .where((provider) => provider.login.some({ status: "active" }))
+    .select("id", "kind", "apiKey")
+    .all();
   if (!accounts.length || (focusId !== null && !accounts.some((account) => account.id === focusId))) {
     return [skipped("no_accounts")];
   }
@@ -675,10 +676,7 @@ async function evaluateKind(
 }
 
 async function autoRedeemFor(providerId: string, now: number): Promise<AutoResetOutcome> {
-  const provider = await prisma.providerConnection.findUnique({
-    where: { id: providerId },
-    select: { id: true, kind: true, apiKey: true },
-  });
+  const provider = await db.orm.public.ProviderConnection.where({ id: providerId }).select("id", "kind", "apiKey").first();
   if (!provider || !isResetKind(provider.kind)) return skipped("unsupported");
   const policy = (await autoResetPolicies(now))[provider.kind];
   if (!policy?.enabled) return skipped("off");
@@ -706,17 +704,15 @@ export function autoRedeemIfDue(providerId: string): Promise<AutoResetOutcome> {
 }
 
 async function settleStalePending(now: number): Promise<void> {
-  const rows = await prisma.setting.findMany({ where: { key: { startsWith: RESET_STATE_PREFIX } } });
+  const rows = await db.orm.public.Setting.where((setting) => setting.key.like(prefixPattern(RESET_STATE_PREFIX))).all();
   for (const row of rows) {
     const providerId = row.key.slice(RESET_STATE_PREFIX.length);
-    const provider = await prisma.providerConnection.findUnique({
-      where: { id: providerId },
-      select: { id: true, kind: true, apiKey: true },
-    });
+    const provider = await db.orm.public.ProviderConnection.where({ id: providerId }).select("id", "kind", "apiKey").first();
     if (!provider) {
-      await prisma.setting.deleteMany({ where: { key: row.key } });
+      await db.orm.public.Setting.where({ key: row.key }).deleteAndCount();
       continue;
     }
+
     const state = parseResetState(row.value, providerId);
     if (state.pending && now > state.pending.startedAt + RETRY_WINDOW_MS) {
       await withLease(lockKey(providerId), () => settleStaleLocked(provider, WORKER_ACTOR, now));

@@ -1,5 +1,5 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import {
   CONNECT_HUB_HEADER,
   CONNECT_MAX_CEILING,
@@ -62,22 +62,17 @@ export function sharedStatus(
 export async function connectState(share: ConnectShareAuth, principal: Principal): Promise<ConnectState> {
   const [providers, routes] = share.accountIds.length
     ? await Promise.all([
-        prisma.providerConnection.findMany({
-          where: { id: { in: share.accountIds } },
-          select: {
-            id: true,
-            kind: true,
-            enabled: true,
-            discovered: true,
-            login: { select: { account: true, plan: true, status: true } },
-            limitSnapshot: { select: { limits: true, fetchedAt: true } },
-          },
-          orderBy: { createdAt: "asc" },
-        }),
-        prisma.deployment.findMany({
-          where: { providerId: { in: share.accountIds }, group: { enabled: true } },
-          select: { providerId: true, model: true, groupAlias: true },
-        }),
+        db.orm.public.ProviderConnection.where((provider) => provider.id.in(share.accountIds))
+          .select("id", "kind", "enabled", "discovered")
+          .include("login", (login) => login.select("account", "plan", "status"))
+          .include("limitSnapshot", (snapshot) => snapshot.select("limits", "fetchedAt"))
+          .orderBy((provider) => provider.createdAt.asc())
+          .all(),
+        db.orm.public.Deployment.where((route, { fns }) =>
+          fns.and(route.providerId.in(share.accountIds), route.group.some({ enabled: true })),
+        )
+          .select("providerId", "model", "groupAlias")
+          .all(),
       ])
     : [[], []];
   const served = new Map<string, Set<string>>();
@@ -124,16 +119,14 @@ export function connectPeer(headers: Headers): { name: string; version: string }
 
 export async function noteConnectPeer(shareId: string, headers: Headers, now = Date.now()): Promise<void> {
   const { name: peerName, version: peerVersion } = connectPeer(headers);
-  await prisma.connectShare.updateMany({
-    where: {
-      id: shareId,
-      OR: [
-        { lastSeenAt: null },
-        { lastSeenAt: { lt: new Date(now - PEER_SEEN_GAP_MS) } },
-        { peerName: { not: peerName } },
-        { peerVersion: { not: peerVersion } },
-      ],
-    },
-    data: { lastSeenAt: new Date(now), peerName, peerVersion },
-  });
+  await db.orm.public.ConnectShare.where({ id: shareId })
+    .where((share, { fns }) =>
+      fns.or(
+        share.lastSeenAt.isNull(),
+        share.lastSeenAt.lt(new Date(now - PEER_SEEN_GAP_MS)),
+        share.peerName.neq(peerName),
+        share.peerVersion.neq(peerVersion),
+      ),
+    )
+    .updateAndCount({ lastSeenAt: new Date(now), peerName, peerVersion });
 }

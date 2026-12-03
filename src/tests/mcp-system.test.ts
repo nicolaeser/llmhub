@@ -12,7 +12,7 @@ import { intersectSystemPermissions, SYSTEM_MCP_CATALOG, SYSTEM_MCP_PERMISSIONS,
 import { SYSTEM_TOOLS, systemToolsFor } from "@/lib/mcp/system/registry";
 import { defineTool, paginate } from "@/lib/mcp/system/tool-kit";
 import { invitationLink, invitationMail } from "@/lib/auth/invitation-mail";
-import type { User } from "@/generated/prisma/client";
+import type { Row } from "@/lib/db/types";
 import type { AuthenticatedSession, Permission } from "@/types/auth";
 import type { JsonMap } from "@/types/gateway";
 
@@ -20,7 +20,7 @@ function session(permissions: readonly Permission[], orgId: string | null = null
   return {
     error: false,
     sessionId: "s",
-    user: { id: "user-1", username: "ada", email: "ada@example.test", orgId } as User,
+    user: { id: "user-1", username: "ada", email: "ada@example.test", orgId } as Row<"User">,
     isOwner: false,
     role: null,
     permissions: [...permissions],

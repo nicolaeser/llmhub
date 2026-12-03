@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { acquireLock, releaseLock } from "@/lib/gateway/catalog/catalog-state";
 import { acquireLease, claimLease, releaseLease, renewLease } from "@/lib/jobs/lease";
 import { closeDatabase, uniqueName } from "./support/database";
@@ -10,7 +10,8 @@ after(closeDatabase);
 const CONTENDERS = 8;
 const CATALOG_LOCK_KEY = "model_catalog_lock";
 
-const storedValue = async (key: string) => (await prisma.setting.findUnique({ where: { key } }))?.value ?? null;
+const settings = () => db.orm.public.Setting;
+const storedValue = async (key: string) => (await settings().where({ key }).first())?.value ?? null;
 
 const held = (tokens: (string | null)[]) => tokens.filter((token): token is string => token !== null);
 
@@ -23,10 +24,10 @@ test("only one replica holds a lease until it expires", async () => {
     assert.equal(await claimLease(key, 55_000, now + 54_000), false);
 
     assert.equal(await claimLease(key, 55_000, now + 56_000), true);
-    const row = await prisma.setting.findUniqueOrThrow({ where: { key } });
+    const row = await settings().where({ key }).firstOrThrow();
     assert.equal(row.value, String(now + 111_000));
   } finally {
-    await prisma.setting.deleteMany({ where: { key } });
+    await settings().where({ key }).deleteAndCount();
   }
 });
 
@@ -41,7 +42,7 @@ test("concurrent claims of a free lease leave exactly one holder whose token is 
     assert.equal(winners.length, 1);
     assert.equal(await storedValue(key), winners[0]);
   } finally {
-    await prisma.setting.deleteMany({ where: { key } });
+    await settings().where({ key }).deleteAndCount();
   }
 });
 
@@ -49,7 +50,7 @@ test("concurrent takeovers of an expired lease leave exactly one holder whose to
   const key = uniqueName("lease");
   const now = Date.now();
   try {
-    await prisma.setting.create({ data: { key, value: String(now - 1) } });
+    await settings().create({ key, value: String(now - 1) });
     const tokens = await Promise.all(
       Array.from({ length: CONTENDERS }, (_, index) => acquireLease(key, 55_000, now + index)),
     );
@@ -57,7 +58,7 @@ test("concurrent takeovers of an expired lease leave exactly one holder whose to
     assert.equal(winners.length, 1);
     assert.equal(await storedValue(key), winners[0]);
   } finally {
-    await prisma.setting.deleteMany({ where: { key } });
+    await settings().where({ key }).deleteAndCount();
   }
 });
 
@@ -82,13 +83,13 @@ test("only the holder's token renews or releases a lease", async () => {
     assert.equal(await storedValue(key), null);
     assert.equal(await acquireLease(key, 55_000, now + 2_000), String(now + 57_000));
   } finally {
-    await prisma.setting.deleteMany({ where: { key } });
+    await settings().where({ key }).deleteAndCount();
   }
 });
 
 test("the model catalog lock admits one refresh at a time and is taken over once expired", async () => {
-  const leftover = await prisma.setting.findUnique({ where: { key: CATALOG_LOCK_KEY } });
-  if (leftover) await prisma.setting.deleteMany({ where: leftover });
+  const leftover = await settings().where({ key: CATALOG_LOCK_KEY }).first();
+  if (leftover) await settings().where(leftover).deleteAndCount();
   const expired = String(Date.now() - 1);
   const taken: string[] = [expired];
   try {
@@ -102,7 +103,7 @@ test("the model catalog lock admits one refresh at a time and is taken over once
     await releaseLock(winners[0]);
     assert.equal(await storedValue(CATALOG_LOCK_KEY), null);
 
-    await prisma.setting.create({ data: { key: CATALOG_LOCK_KEY, value: expired } });
+    await settings().create({ key: CATALOG_LOCK_KEY, value: expired });
     const takeover = await acquireLock();
     assert.ok(takeover);
     taken.push(takeover);
@@ -110,7 +111,7 @@ test("the model catalog lock admits one refresh at a time and is taken over once
     await releaseLock(takeover);
     assert.equal(await storedValue(CATALOG_LOCK_KEY), null);
   } finally {
-    await prisma.setting.deleteMany({ where: { key: CATALOG_LOCK_KEY, value: { in: taken } } });
-    if (leftover) await prisma.setting.createMany({ data: [leftover], skipDuplicates: true });
+    await settings().where({ key: CATALOG_LOCK_KEY }).where((row) => row.value.in(taken)).deleteAndCount();
+    if (leftover) await settings().createAndCount([leftover], { onConflict: "skip" });
   }
 });

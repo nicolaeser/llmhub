@@ -1,4 +1,4 @@
-import "./support/recorded-prisma";
+import "./support/recorded-db";
 import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
 import path from "node:path";

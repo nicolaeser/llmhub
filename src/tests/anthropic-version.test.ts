@@ -1,5 +1,6 @@
 import { API_KEY, gateway, gatewayRequest, groupRow, MODEL, resetGateway, UPSTREAM } from "./support/gateway-harness";
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb } from "./support/recorded-db";
+import { whereValue } from "./support/recorded-where";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { digest, seal } from "@/lib/crypto";
@@ -80,16 +81,16 @@ const SDK_HEADER_SHAPES: Record<string, Record<string, string>> = {
 };
 
 function presentedHashes(): string[] {
-  return recordedPrisma.called("virtualKey", "findFirst").map((call) => {
-    const where = (call.args as { where: { OR: { hash?: string }[] } }).where;
-    return where.OR[0]?.hash ?? "";
+  return recordedDb.called("VirtualKey", "first").flatMap((call) => {
+    const hash = whereValue(call.where, "hash");
+    return typeof hash === "string" ? [hash] : [];
   });
 }
 
 function onlyHubKey(): void {
-  recordedPrisma.reset({
-    virtualKey: {
-      findFirst: (args: { where: { OR: { hash?: string }[] } }) => (args.where.OR[0]?.hash === digest(API_KEY) ? gateway.key : null),
+  recordedDb.reset({
+    VirtualKey: {
+      first: (call) => (whereValue(call.where, "hash") === digest(API_KEY) ? gateway.key : null),
     },
   });
 }

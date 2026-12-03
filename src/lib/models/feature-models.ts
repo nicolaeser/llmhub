@@ -1,6 +1,6 @@
 import "server-only";
 
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { modelAlias } from "@/lib/gateway/catalog/model-alias";
 import { DEFAULT_JEV_MODEL } from "@/lib/gateway/catalog/model-catalog";
 import { env } from "@/lib/env";
@@ -25,7 +25,8 @@ function readers(entries: [FeatureModelRole, SettingReader][]): RoleReaders {
 export const FEATURE_MODELS: ReadonlyMap<ModelFeature, RoleReaders> = new Map<ModelFeature, RoleReaders>([
   [
     "mcp_builder",
-    readers([["chat", async () => (await prisma.setting.findUnique({ where: { key: BUILDER_MODEL_KEY } }))?.value ?? ""]]),
+    readers([["chat", async () => (await db.orm.public.Setting.where({ key: BUILDER_MODEL_KEY }).first())?.value ?? ""]]),
+
   ],
   ["catalog", readers([["jev", async () => (await getEnterprise()).catalog_jev?.model || DEFAULT_JEV_MODEL]])],
   ["cache", readers([["embedding", async () => normalizeSemanticCache((await getEnterprise()).cache_semantic).model]])],

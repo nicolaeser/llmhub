@@ -36,10 +36,15 @@ export function selectKey(value: string): string {
   return value.replace(/-/g, "_");
 }
 
-export function ConnectionSummary({ connection }: { connection: Pick<KnowledgeConnectionView, "provider" | "config" | "sources"> }) {
+export function ConnectionSummary({ connection }: { connection: Pick<KnowledgeConnectionView, "provider" | "config" | "sources" | "authMode"> }) {
   const t = useTranslations("KnowledgeSync");
   const account = typeof connection.config.account === "string" ? connection.config.account : "";
-  return [t("providers.name", { provider: connection.provider }), account, t("connections.sources", { count: connection.sources })]
+  return [
+    t("providers.name", { provider: connection.provider }),
+    t("form.mode", { mode: connection.authMode, provider: connection.provider }),
+    account,
+    t("connections.sources", { count: connection.sources }),
+  ]
     .filter(Boolean)
     .join(" · ");
 }

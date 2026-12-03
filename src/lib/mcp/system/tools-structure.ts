@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { grantActor } from "@/lib/auth/grants";
 import { requirePlatformPermission } from "@/lib/auth/guards";
 import { PERMISSIONS } from "@/lib/auth/permissions";
@@ -408,7 +408,7 @@ export const userRoleTool = defineTool({
   idempotent: true,
   async run(args) {
     const session = await requirePlatformPermission(PERMISSIONS.USERS_MANAGE);
-    const target = await prisma.user.findUnique({ where: { id: args.id }, select: { id: true, orgId: true, revision: true } });
+    const target = await db.orm.public.User.where({ id: args.id }).select("id", "orgId", "revision").first();
     if (!target) throw notFound("console user");
     const orgId = args.org_id === undefined ? target.orgId : args.org_id;
     await assignUserAccess(session, { userId: target.id, roleId: args.role_id, orgId: orgId ?? "", revision: target.revision });

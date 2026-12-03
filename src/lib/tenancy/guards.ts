@@ -1,6 +1,6 @@
 import "server-only";
 
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { inCompany } from "@/lib/auth/scope";
 import type { AuthenticatedSession } from "@/types/auth";
 
@@ -36,7 +36,7 @@ export function assertInCompany(session: AuthenticatedSession, orgId: string | n
 export async function companyFor(session: AuthenticatedSession, value: unknown): Promise<string> {
   const orgId = typeof value === "string" ? value.trim() : "";
   if (!orgId) throw new Error("ORG_REQUIRED");
-  const org = await prisma.organization.findUnique({ where: { id: orgId }, select: { id: true } });
+  const org = await db.orm.public.Organization.where({ id: orgId }).select("id").first();
   if (!org || !inCompany(session, org.id)) throw new Error("ORG_NOT_FOUND");
   return org.id;
 }
@@ -44,7 +44,7 @@ export async function companyFor(session: AuthenticatedSession, value: unknown):
 export async function departmentFor(value: unknown, orgId: string): Promise<string | null> {
   const teamId = typeof value === "string" ? value.trim() : "";
   if (!teamId) return null;
-  const team = await prisma.team.findUnique({ where: { id: teamId }, select: { id: true, orgId: true } });
+  const team = await db.orm.public.Team.where({ id: teamId }).select("id", "orgId").first();
   if (!team) throw new Error("TEAM_NOT_FOUND");
   if (team.orgId !== orgId) throw new Error("TEAM_NOT_IN_ORG");
   return team.id;

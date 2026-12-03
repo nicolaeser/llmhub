@@ -1,6 +1,6 @@
 import "server-only";
 import { AsyncLocalStorage } from "node:async_hooks";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import type { AuditSource } from "@/types/audit";
 
 const auditSource = new AsyncLocalStorage<AuditSource>();
@@ -25,15 +25,12 @@ export async function writeAudit(input: {
   after?: unknown;
 }): Promise<void> {
   const after = withAuditSource(input.after, auditSource.getStore());
-  await prisma.gatewayAuditLog.create({
-    data: {
-      actor: input.actor,
-      action: input.action,
-      objectType: input.objectType,
-      objectId: input.objectId,
-      beforeJson:
-        input.before === undefined ? "" : JSON.stringify(input.before),
-      afterJson: after === undefined ? "" : JSON.stringify(after),
-    },
+  await db.orm.public.GatewayAuditLog.create({
+    actor: input.actor,
+    action: input.action,
+    objectType: input.objectType,
+    objectId: input.objectId,
+    beforeJson: input.before === undefined ? "" : JSON.stringify(input.before),
+    afterJson: after === undefined ? "" : JSON.stringify(after),
   });
 }

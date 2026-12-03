@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { JsonMap, Principal } from "@/types/gateway";
 import type { ResolvedDeployment, ResolvedModelGroup } from "@/types/routing";
+import { recordedDb } from "./support/recorded-db";
+import { matchesWhere } from "./support/db-match";
 
 type FakeProvider = { id: string; weight: number; limit: number | null; adaptive?: boolean };
 
@@ -53,14 +55,10 @@ function groupRow(alias: string, providers: FakeProvider[]) {
   };
 }
 
-(globalThis as { prisma?: unknown }).prisma = {
-  modelGroup: { findUnique: async ({ where }: { where: { alias: string } }) => groups.get(where.alias) ?? null },
-  providerConnection: { findMany: async () => [], findUnique: async () => null },
-  deployment: { findMany: async () => [] },
-  providerLogin: { findUnique: async () => null },
-  accountRouting: { findMany: async () => [] },
-  setting: { findUnique: async () => null },
-  gatewayAuditLog: { create: async () => ({}) },
+recordedDb.base = {
+  ModelGroup: {
+    first: (call) => [...groups.values()].find((group) => matchesWhere(group, call.where)) ?? null,
+  },
 };
 
 function fresh(limits: (number | null)[], adaptive = false): { alias: string; providers: string[] } {

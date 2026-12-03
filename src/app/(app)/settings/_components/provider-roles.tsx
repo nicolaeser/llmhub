@@ -1,18 +1,20 @@
 "use client";
 
-import { useTransition } from "react";
-import { Alert, Button, Chip, Spinner, Table, toast } from "@heroui/react";
+import { useEffect, useState, useTransition } from "react";
+import { Alert, Button, Chip, Modal, Spinner, Table, toast, type useOverlayState } from "@heroui/react";
+import { UsersRound } from "lucide-react";
 import { useTranslations } from "next-intl";
+import IconTile from "@/components/console/icon-tile";
 import RowCard, { RowCards, TABLE_FROM_LG } from "@/components/console/row-cards";
-import { useErrorToast } from "@/components/console/use-error-toast";
 import { roleTemplateKeys } from "@/lib/auth/permissions";
 import { isActionFail } from "@/lib/http/action-result";
 import type { RoleTemplateKey } from "@/types/auth";
-import type { SignInSettingsView } from "@/types/settings";
-import { setAppRolesModeAction, startAppRolesCheckAction } from "../_action";
-import { SettingSection, SettingSwitch } from "./setting-fields";
+import type { IdentityProviderView, SignInSettingsView } from "@/types/identity-providers";
+import { checkOidcIssuerAction, setAppRolesModeAction, startAppRolesCheckAction } from "../_action";
+import { SettingSwitch } from "./setting-fields";
+import { useSignInError } from "./sign-in-errors";
 
-export type Detection = "offered" | "absent" | "checking" | "unknown";
+type Detection = "offered" | "absent" | "checking" | "unknown";
 
 const CHECK_STATUS = {
   admin: "success",
@@ -22,43 +24,52 @@ const CHECK_STATUS = {
   failed: "danger",
 } as const;
 
-function modeState(on: boolean, detection: Detection, turnsOnWhenSaved: boolean) {
+function modeState(on: boolean, detection: Detection) {
   if (on) return detection === "absent" ? "lost" : "on";
-  if (detection !== "offered") return detection;
-  return turnsOnWhenSaved ? "first" : "available";
+  return detection === "offered" ? "available" : detection;
 }
 
-export default function ProviderRoles({
-  view,
+function useDetection(issuer: string, active: boolean): Detection {
+  const [detection, setDetection] = useState<{ issuer: string; value: Detection } | null>(null);
+  useEffect(() => {
+    if (!active) return;
+    let current = true;
+    checkOidcIssuerAction({ issuer }).then((result) => {
+      if (!current) return;
+      const value = isActionFail(result) || !result.ok ? "unknown" : result.appRoles ? "offered" : "absent";
+      setDetection({ issuer, value });
+    });
+    return () => {
+      current = false;
+    };
+  }, [issuer, active]);
+  return detection?.issuer === issuer ? detection.value : "checking";
+}
+
+function ProviderRolesBody({
   provider,
-  detection,
-  dirty,
-  turnsOnWhenSaved,
+  view,
   onSaved,
 }: {
+  provider: IdentityProviderView;
   view: SignInSettingsView;
-  provider: string;
-  detection: Detection;
-  dirty: boolean;
-  turnsOnWhenSaved: boolean;
   onSaved: (view: SignInSettingsView) => void;
 }) {
   const t = useTranslations("Settings.signIn.providerRoles");
   const tRoles = useTranslations("Roles");
-  const showError = useErrorToast();
+  const showError = useSignInError();
   const [pending, start] = useTransition();
-  const on = view.oidc.app_roles;
-  const check = view.appRolesCheck;
-  const state = modeState(on, detection, turnsOnWhenSaved);
+  const detection = useDetection(provider.issuer, provider.ready);
+  const name = provider.name;
+  const on = provider.appRoles;
+  const check = provider.appRolesCheck;
+  const state = modeState(on, detection);
   const showRoles = on || detection === "offered";
-  const rows = roleTemplateKeys.map((key) => ({
-    key,
-    present: view.roles.some((role) => role.templateKey === key),
-  }));
+  const rows = roleTemplateKeys.map((key) => ({ key, present: view.roles.some((role) => role.templateKey === key) }));
 
   function startCheck() {
     start(async () => {
-      const result = await startAppRolesCheckAction();
+      const result = await startAppRolesCheckAction({ id: provider.id });
       if (isActionFail(result)) {
         showError(result.error);
         return;
@@ -69,13 +80,13 @@ export default function ProviderRoles({
 
   function setMode(next: boolean) {
     start(async () => {
-      const result = await setAppRolesModeAction({ on: next });
+      const result = await setAppRolesModeAction({ id: provider.id, on: next });
       if (isActionFail(result)) {
         showError(result.error);
         return;
       }
       onSaved(result);
-      toast(t("toast", { on: next ? "true" : "false", provider }), { variant: "success" });
+      toast(t("toast", { on: next ? "true" : "false", provider: name }), { variant: "success" });
     });
   }
 
@@ -85,57 +96,53 @@ export default function ProviderRoles({
   }
 
   return (
-    <SettingSection title={t("title")} subtitle={t("subtitle")}>
-      <div className="flex flex-col gap-3">
-        <div className="min-w-0 flex-1 space-y-3">
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
-              {detection === "checking" ? <Spinner size="sm" color="current" /> : null}
-              <Chip size="sm" variant="soft" color={state === "on" ? "success" : state === "lost" ? "warning" : "default"}>
-                {t("state", { state })}
-              </Chip>
-            </div>
-            <p className="text-sm text-muted">{t("stateHint", { state, provider })}</p>
-          </div>
-          {view.canManage && showRoles && state !== "first" ? (
-            <div className="space-y-1">
-              <SettingSwitch
-                label={t("mode", { provider })}
-                isSelected={on}
-                onChange={setMode}
-                isDisabled={dirty || (!on && check?.result !== "admin")}
-              />
-              <p className="text-xs text-muted">{dirty ? t("saveFirst") : t("consequence", { provider })}</p>
-            </div>
-          ) : null}
-          {view.canManage && state === "available" ? (
-            <div className="space-y-3">
-              {check ? (
-                <Alert status={CHECK_STATUS[check.result]}>
-                  <Alert.Indicator />
-                  <Alert.Content className="min-w-0">
-                    <Alert.Title>{t("check.title", { result: check.result })}</Alert.Title>
-                    <Alert.Description className="break-words">
-                      {t("check.body", { result: check.result, provider })}
-                      {check.email ? ` ${t("check.as", { email: check.email })}` : null}
-                    </Alert.Description>
-                  </Alert.Content>
-                </Alert>
-              ) : (
-                <p className="text-sm text-muted">{t("check.intro", { provider })}</p>
-              )}
-              <Button size="sm" variant="secondary" isPending={pending} isDisabled={dirty} onPress={startCheck}>
-                {({ isPending }) => (
-                  <>
-                    {isPending ? <Spinner color="current" size="sm" /> : null}
-                    {t("check.start", { again: check ? "true" : "false" })}
-                  </>
-                )}
-              </Button>
-            </div>
-          ) : null}
+    <div className="space-y-4">
+      <div className="space-y-1">
+        <div className="flex flex-wrap items-center gap-2">
+          {detection === "checking" ? <Spinner size="sm" color="current" /> : null}
+          <Chip size="sm" variant="soft" color={state === "on" ? "success" : state === "lost" ? "warning" : "default"}>
+            {t("state", { state })}
+          </Chip>
         </div>
+        <p className="text-sm text-muted">{t("stateHint", { state, provider: name })}</p>
       </div>
+      {view.canManage && showRoles ? (
+        <div className="space-y-1">
+          <SettingSwitch
+            label={t("mode", { provider: name })}
+            isSelected={on}
+            onChange={setMode}
+            isDisabled={pending || (!on && check?.result !== "admin")}
+          />
+          <p className="text-xs text-muted">{t("consequence", { provider: name })}</p>
+        </div>
+      ) : null}
+      {view.canManage && state === "available" ? (
+        <div className="space-y-3">
+          {check ? (
+            <Alert status={CHECK_STATUS[check.result]}>
+              <Alert.Indicator />
+              <Alert.Content className="min-w-0">
+                <Alert.Title>{t("check.title", { result: check.result })}</Alert.Title>
+                <Alert.Description className="break-words">
+                  {t("check.body", { result: check.result, provider: name })}
+                  {check.email ? ` ${t("check.as", { email: check.email })}` : null}
+                </Alert.Description>
+              </Alert.Content>
+            </Alert>
+          ) : (
+            <p className="text-sm text-muted">{t("check.intro", { provider: name })}</p>
+          )}
+          <Button size="sm" variant="secondary" isPending={pending} onPress={startCheck}>
+            {({ isPending }) => (
+              <>
+                {isPending ? <Spinner color="current" size="sm" /> : null}
+                {t("check.start", { again: check ? "true" : "false" })}
+              </>
+            )}
+          </Button>
+        </div>
+      ) : null}
       {showRoles ? (
         <>
           <RowCards label={t("title")}>
@@ -178,6 +185,46 @@ export default function ProviderRoles({
           <p className="text-sm text-muted">{t("footer")}</p>
         </>
       ) : null}
-    </SettingSection>
+    </div>
+  );
+}
+
+export default function ProviderRolesDialog({
+  state,
+  provider,
+  view,
+  onSaved,
+}: {
+  state: ReturnType<typeof useOverlayState>;
+  provider: IdentityProviderView | null;
+  view: SignInSettingsView;
+  onSaved: (view: SignInSettingsView) => void;
+}) {
+  const t = useTranslations("Settings.signIn.providerRoles");
+  const tCommon = useTranslations("Common");
+  return (
+    <Modal.Backdrop variant="blur" isOpen={state.isOpen} onOpenChange={state.setOpen}>
+      <Modal.Container>
+        <Modal.Dialog className="max-w-2xl">
+          {({ close }) => (
+            <>
+              <Modal.Header className="flex-row items-start gap-3">
+                <IconTile icon={UsersRound} />
+                <div className="min-w-0 flex-1">
+                  <Modal.Heading>{t("dialogTitle", { provider: provider?.name ?? "" })}</Modal.Heading>
+                  <p className="text-sm text-muted">{t("subtitle")}</p>
+                </div>
+              </Modal.Header>
+              <Modal.Body>{provider ? <ProviderRolesBody provider={provider} view={view} onSaved={onSaved} /> : null}</Modal.Body>
+              <Modal.Footer>
+                <Button variant="tertiary" onPress={close}>
+                  {tCommon("close")}
+                </Button>
+              </Modal.Footer>
+            </>
+          )}
+        </Modal.Dialog>
+      </Modal.Container>
+    </Modal.Backdrop>
   );
 }

@@ -1,9 +1,5 @@
 import { parseDate, parseDateTime } from "@internationalized/date";
-import { CONNECT_PREFIX } from "@/lib/gateway/api-paths";
-import { parseLabelFilter, storedLabel } from "@/lib/usage/labels";
-import type { Prisma } from "@/generated/prisma/client";
 import type { LogFilterValues } from "@/types/logs";
-import type { SpendScope } from "@/types/structure";
 
 const DAY_MS = 86_400_000;
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
@@ -91,8 +87,10 @@ function rangeInstant(value: string): Date | null {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
-export function createdAtRange(from: string, to: string): Prisma.DateTimeFilter | undefined {
-  const range: Prisma.DateTimeFilter = {};
+export type DateRange = { gte?: Date; lt?: Date; lte?: Date };
+
+export function createdAtRange(from: string, to: string): DateRange | undefined {
+  const range: DateRange = {};
   const start = rangeInstant(from);
   if (start) range.gte = start;
   const end = rangeInstant(to);
@@ -101,48 +99,4 @@ export function createdAtRange(from: string, to: string): Prisma.DateTimeFilter 
     else range.lte = end;
   }
   return Object.keys(range).length ? range : undefined;
-}
-
-function scoped(filters: LogFilterValues, scope: SpendScope) {
-  const requested = {
-    ...(filters.userId ? { userId: filters.userId } : {}),
-    ...(filters.keyId ? { keyId: filters.keyId } : {}),
-    ...(filters.model ? { model: filters.model } : {}),
-  };
-  return { AND: [requested, scope] };
-}
-
-export const OUTSIDE_CONNECT: Prisma.RequestLogWhereInput = { NOT: { endpoint: { startsWith: `${CONNECT_PREFIX}/` } } };
-
-export function requestLogWhere(filters: LogFilterValues, scope: SpendScope): Prisma.RequestLogWhereInput {
-  const status = filters.status ? Number(filters.status) : Number.NaN;
-  const createdAt = createdAtRange(filters.from, filters.to);
-  const label = parseLabelFilter(filters.label);
-  return {
-    ...scoped(filters, scope),
-    ...(Number.isInteger(status) ? { status } : {}),
-    ...(label ? { labels: { has: storedLabel(label) } } : {}),
-    ...(filters.session ? { sessionId: filters.session } : {}),
-    ...(filters.endpoint ? { endpoint: { contains: filters.endpoint } } : {}),
-    ...(filters.pii ? { OR: [{ piiInput: { isEmpty: false } }, { piiOutput: { isEmpty: false } }] } : {}),
-    ...(createdAt ? { createdAt } : {}),
-  };
-}
-
-export function spendEventWhere(filters: LogFilterValues, scope: SpendScope): Prisma.SpendEventWhereInput {
-  const createdAt = createdAtRange(filters.from, filters.to);
-  return {
-    ...scoped(filters, scope),
-    ...(createdAt ? { createdAt } : {}),
-  };
-}
-
-export const PROVIDER_AUDIT_OBJECTS = ["provider", "account_routing", "provider_sub_add", "connect_share", "connect_link"];
-
-export function auditLogWhere(filters: LogFilterValues, seesProviders: boolean): Prisma.GatewayAuditLogWhereInput {
-  const createdAt = createdAtRange(filters.from, filters.to);
-  return {
-    ...(createdAt ? { createdAt } : {}),
-    ...(seesProviders ? {} : { objectType: { notIn: PROVIDER_AUDIT_OBJECTS } }),
-  };
 }

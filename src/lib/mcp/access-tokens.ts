@@ -1,6 +1,7 @@
 import "server-only";
 import { isIP } from "node:net";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
+import type { ResultType } from "@/lib/db/types";
 import { writeAudit } from "@/lib/audit";
 import { AuthError } from "@/lib/auth/errors";
 import { requireActor } from "@/lib/auth/guards";
@@ -19,8 +20,8 @@ import { checkSystemPermissions, systemPermissionChoices } from "@/lib/mcp/syste
 import { systemPermissionList } from "@/lib/mcp/system/permissions";
 import { loadMcpServers } from "@/lib/mcp/toolset";
 import { sessionKnowledgeAccess } from "@/lib/rag/access";
+import { textList } from "@/lib/utils/lists";
 import { mcpTokenCreateSchema, mcpTokenTargetSchema } from "@/schemas/mcp";
-import type { Prisma } from "@/generated/prisma/client";
 import type { AuthenticatedSession } from "@/types/auth";
 import type { KeyBindingRow } from "@/types/keys";
 import type {
@@ -55,12 +56,12 @@ function secretFor(kind: McpAccessKeyInput["kind"]): { secret: string | null; pr
 
 async function ownerTenancy(input: McpAccessKeyInput) {
   if (input.memberId) {
-    const member = await prisma.member.findUnique({ where: { id: input.memberId }, select: { id: true, orgId: true, teamId: true } });
+    const member = await db.orm.public.Member.select("id", "orgId", "teamId").where({ id: input.memberId }).first();
     if (!member || (input.orgId && member.orgId !== input.orgId)) throw new Error("MEMBER_NOT_FOUND");
     return { memberId: member.id, projectId: null, teamId: member.teamId, orgId: member.orgId };
   }
   if (input.projectId) {
-    const project = await prisma.project.findUnique({ where: { id: input.projectId }, select: { id: true, orgId: true, teamId: true } });
+    const project = await db.orm.public.Project.select("id", "orgId", "teamId").where({ id: input.projectId }).first();
     if (!project?.orgId || (input.orgId && project.orgId !== input.orgId)) throw new Error("PROJECT_NOT_FOUND");
     return { memberId: null, projectId: project.id, teamId: project.teamId, orgId: project.orgId };
   }
@@ -68,7 +69,7 @@ async function ownerTenancy(input: McpAccessKeyInput) {
   return { memberId: null, projectId: null, teamId: null, orgId: input.orgId || null };
 }
 
-function grantRows(keyId: string, input: McpAccessKeyInput): Prisma.McpAssignmentCreateManyInput[] {
+function grantRows(keyId: string, input: McpAccessKeyInput): ReturnType<typeof assignmentData>[] {
   return Object.entries(input.access).flatMap(([serverId, access]) => {
     const grant = cleanGrant({ access, extraTools: [], blockedTools: [] });
     return grant ? [assignmentData(serverId, { scope: "key", id: keyId, ...grant })] : [];
@@ -78,15 +79,19 @@ function grantRows(keyId: string, input: McpAccessKeyInput): Prisma.McpAssignmen
 async function checkServers(serverIds: string[], access: McpAccessKeyInput["access"]): Promise<void> {
   if (Object.keys(access).some((id) => !serverIds.includes(id))) throw new Error("VALIDATION");
   if (!serverIds.length) return;
-  const found = await prisma.mcpServer.count({ where: { id: { in: serverIds } } });
-  if (found !== serverIds.length) throw new Error("NOT_FOUND");
+  const counted = await db.orm.public.McpServer.where((server) => server.id.in(serverIds)).aggregate((aggregate) => ({
+    servers: aggregate.count(),
+  }));
+  if (counted.servers !== serverIds.length) throw new Error("NOT_FOUND");
 }
 
 async function checkKnowledgeBases(storeIds: string[]): Promise<void> {
   if (storeIds.length > MAX_TOKEN_KNOWLEDGE_BASES) throw new Error("VALIDATION");
   if (!storeIds.length) return;
-  const found = await prisma.vectorStore.count({ where: { id: { in: storeIds } } });
-  if (found !== storeIds.length) throw new Error("NOT_FOUND");
+  const counted = await db.orm.public.VectorStore.where((store) => store.id.in(storeIds)).aggregate((aggregate) => ({
+    stores: aggregate.count(),
+  }));
+  if (counted.stores !== storeIds.length) throw new Error("NOT_FOUND");
 }
 
 function grantsAnything(input: Pick<McpAccessKeyInput, "serverIds" | "knowledgeStoreIds" | "systemPermissions">): boolean {
@@ -106,25 +111,22 @@ export async function issueMcpAccessKey(input: McpAccessKeyInput): Promise<McpIs
   if (input.expiresAt && input.expiresAt.getTime() <= Date.now()) throw new Error("VALIDATION");
   const tenancy = await ownerTenancy(input);
   const { secret, prefix, hash } = secretFor(input.kind);
-  const key = await prisma.$transaction(async (tx) => {
-    const row = await tx.virtualKey.create({
-      data: {
-        kind: input.kind,
-        hash,
-        prefix,
-        keyAlias: name,
-        userId: input.userId || null,
-        ...tenancy,
-        mcpServerIds: serverIds,
-        knowledgeStoreIds,
-        systemPermissions,
-        allowedIps: input.allowedIps ?? [],
-        expiresAt: input.expiresAt ?? null,
-      },
-      select: { id: true, prefix: true },
+  const key = await db.transaction(async (tx) => {
+    const row = await tx.orm.public.VirtualKey.select("id", "prefix").create({
+      kind: input.kind,
+      hash,
+      prefix,
+      keyAlias: name,
+      userId: input.userId || null,
+      ...tenancy,
+      mcpServerIds: serverIds,
+      knowledgeStoreIds,
+      systemPermissions,
+      allowedIps: input.allowedIps ?? [],
+      expiresAt: input.expiresAt ?? null,
     });
     const rows = grantRows(row.id, input);
-    if (rows.length) await tx.mcpAssignment.createMany({ data: rows });
+    if (rows.length) await tx.orm.public.McpAssignment.createAndCount(rows);
     return row;
   });
   await writeAudit({
@@ -150,13 +152,10 @@ export async function issueMcpAccessKey(input: McpAccessKeyInput): Promise<McpIs
 }
 
 export async function revokeMcpAccessKey(keyId: string, actor: string): Promise<boolean> {
-  const existing = await prisma.virtualKey.findUnique({
-    where: { id: keyId },
-    select: { id: true, kind: true, keyAlias: true, prefix: true },
-  });
+  const existing = await db.orm.public.VirtualKey.select("id", "kind", "keyAlias", "prefix").where({ id: keyId }).first();
   if (!existing || existing.kind === "api") return false;
-  const removed = await prisma.virtualKey.deleteMany({ where: { id: existing.id, kind: existing.kind } });
-  if (!removed.count) return false;
+  const removed = await db.orm.public.VirtualKey.where({ id: existing.id, kind: existing.kind }).deleteAndCount();
+  if (!removed) return false;
   await writeAudit({
     actor,
     action: "key.revoke",
@@ -219,27 +218,26 @@ export async function mcpTokenTargets(session: AuthenticatedSession): Promise<Mc
   const self: McpTokenTargetOption = { target: { kind: "self" }, label: session.user.username || session.user.email, detail: "" };
   if (!bindsOthers(session)) return [self];
   const company = companyOf(session);
-  const inScope = company ? { orgId: company } : {};
   const [members, projects] = await Promise.all([
-    prisma.member.findMany({
-      where: { ...inScope, blocked: false },
-      orderBy: { name: "asc" },
-      select: { id: true, name: true, email: true, org: { select: { alias: true } } },
-      take: TARGET_LIMIT,
-    }),
-    prisma.project.findMany({
-      where: { ...inScope, orgId: company ?? { not: null } },
-      orderBy: { alias: "asc" },
-      select: { id: true, alias: true, org: { select: { alias: true } } },
-      take: TARGET_LIMIT,
-    }),
+    db.orm.public.Member.select("id", "name", "email")
+      .include("org", (org) => org.select("alias"))
+      .where({ orgId: company ?? undefined, blocked: false })
+      .orderBy((member) => member.name.asc())
+      .limit(TARGET_LIMIT)
+      .all(),
+    db.orm.public.Project.select("id", "alias")
+      .include("org", (org) => org.select("alias"))
+      .where((project) => (company ? project.orgId.eq(company) : project.orgId.isNotNull()))
+      .orderBy((project) => project.alias.asc())
+      .limit(TARGET_LIMIT)
+      .all(),
   ]);
   return [
     self,
     ...members.map((row): McpTokenTargetOption => ({
       target: { kind: "member", id: row.id },
       label: row.name || row.email,
-      detail: row.org.alias,
+      detail: row.org?.alias ?? "",
     })),
     ...projects.map((row): McpTokenTargetOption => ({
       target: { kind: "project", id: row.id },
@@ -254,11 +252,11 @@ async function targetOwner(session: AuthenticatedSession, target: McpTokenTarget
   if (target.kind === "self") return { ...none, userId: session.user.id, orgId: companyOf(session) };
   if (!bindsOthers(session)) throw new AuthError("FORBIDDEN");
   if (target.kind === "member") {
-    const member = await prisma.member.findUnique({ where: { id: target.id }, select: { id: true, orgId: true, teamId: true } });
+    const member = await db.orm.public.Member.select("id", "orgId", "teamId").where({ id: target.id }).first();
     if (!member || !inCompany(session, member.orgId)) throw new Error("MEMBER_NOT_FOUND");
     return { ...none, userId: session.user.id, memberId: member.id, teamId: member.teamId, orgId: member.orgId };
   }
-  const project = await prisma.project.findUnique({ where: { id: target.id }, select: { id: true, orgId: true, teamId: true } });
+  const project = await db.orm.public.Project.select("id", "orgId", "teamId").where({ id: target.id }).first();
   if (!project?.orgId || !inCompany(session, project.orgId)) throw new Error("PROJECT_NOT_FOUND");
   return { ...none, userId: session.user.id, projectId: project.id, teamId: project.teamId, orgId: project.orgId };
 }
@@ -282,10 +280,10 @@ export function lowestUsefulLevel(tools: readonly Pick<McpToolSpec, "action">[])
 async function grantableServers(chain: McpChain): Promise<McpGrantableServer[]> {
   const { servers, records } = await loadMcpServers(chain);
   if (!servers.length) return [];
-  const rows = await prisma.mcpServer.findMany({
-    where: { id: { in: servers.map((server) => server.serverId) } },
-    select: { id: true, description: true },
-  });
+  const ids = servers.map((server) => server.serverId);
+  const rows = await db.orm.public.McpServer.select("id", "description")
+    .where((server) => server.id.in(ids))
+    .all();
   const descriptions = new Map(rows.map((row) => [row.id, row.description]));
   return servers.map((server) => ({
     serverId: server.serverId,
@@ -354,32 +352,36 @@ export async function issueMcpToken(session: AuthenticatedSession, input: McpTok
   });
 }
 
-const tokenSelect = {
-  id: true,
-  kind: true,
-  keyAlias: true,
-  prefix: true,
-  userId: true,
-  orgId: true,
-  memberId: true,
-  projectId: true,
-  mcpServerIds: true,
-  knowledgeStoreIds: true,
-  systemPermissions: true,
-  allowedIps: true,
-  blocked: true,
-  paused: true,
-  pausedUntil: true,
-  expiresAt: true,
-  lastUsedAt: true,
-  createdAt: true,
-  member: { select: { name: true, email: true } },
-  project: { select: { alias: true } },
-  user: { select: { username: true } },
-  mcp: { select: { serverId: true, access: true } },
-} as const;
+type ScopeFilter = { orgId?: string; userId?: string; memberId?: null; projectId?: null };
 
-type TokenRow = Prisma.VirtualKeyGetPayload<{ select: typeof tokenSelect }>;
+function tokenQuery() {
+  return db.orm.public.VirtualKey.select(
+    "id",
+    "kind",
+    "keyAlias",
+    "prefix",
+    "userId",
+    "orgId",
+    "memberId",
+    "projectId",
+    "mcpServerIds",
+    "knowledgeStoreIds",
+    "systemPermissions",
+    "allowedIps",
+    "blocked",
+    "paused",
+    "pausedUntil",
+    "expiresAt",
+    "lastUsedAt",
+    "createdAt",
+  )
+    .include("member", (member) => member.select("name", "email"))
+    .include("project", (project) => project.select("alias"))
+    .include("user", (user) => user.select("username"))
+    .include("mcp", (mcp) => mcp.select("serverId", "access"));
+}
+
+type TokenRow = ResultType<ReturnType<typeof tokenQuery>>;
 
 function statusOf(row: TokenRow, now: Date): McpTokenStatus {
   if (row.blocked) return "blocked";
@@ -407,8 +409,8 @@ function tokenView(row: TokenRow, names: TokenNames, selfId: string, now = new D
     name: row.keyAlias,
     prefix: row.prefix,
     owner: ownerOf(row, selfId),
-    servers: row.mcpServerIds.map((serverId) => ({ serverId, name: names.servers.get(serverId) ?? "", access: access.get(serverId) ?? "inherit" })),
-    knowledgeBases: row.knowledgeStoreIds.map((id) => ({ id, name: names.stores.get(id) ?? "" })),
+    servers: textList(row.mcpServerIds).map((serverId) => ({ serverId, name: names.servers.get(serverId) ?? "", access: access.get(serverId) ?? "inherit" })),
+    knowledgeBases: textList(row.knowledgeStoreIds).map((id) => ({ id, name: names.stores.get(id) ?? "" })),
     systemPermissions: systemPermissionList(row.systemPermissions),
     allowedIps: stringList(row.allowedIps),
     createdAt: row.createdAt.toISOString(),
@@ -419,34 +421,37 @@ function tokenView(row: TokenRow, names: TokenNames, selfId: string, now = new D
 }
 
 async function serverNames(rows: readonly TokenRow[]): Promise<Map<string, string>> {
-  const ids = [...new Set(rows.flatMap((row) => row.mcpServerIds))];
+  const ids = [...new Set(rows.flatMap((row) => textList(row.mcpServerIds)))];
   if (!ids.length) return new Map();
-  const servers = await prisma.mcpServer.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } });
+  const servers = await db.orm.public.McpServer.select("id", "name")
+    .where((server) => server.id.in(ids))
+    .all();
   return new Map(servers.map((server) => [server.id, server.name]));
 }
 
 async function storeNames(rows: readonly TokenRow[]): Promise<Map<string, string>> {
-  const ids = [...new Set(rows.flatMap((row) => row.knowledgeStoreIds))];
+  const ids = [...new Set(rows.flatMap((row) => textList(row.knowledgeStoreIds)))];
   if (!ids.length) return new Map();
-  const stores = await prisma.vectorStore.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } });
+  const stores = await db.orm.public.VectorStore.select("id", "name")
+    .where((store) => store.id.in(ids))
+    .all();
   return new Map(stores.map((store) => [store.id, store.name || store.id]));
 }
 
-function tokenScope(session: AuthenticatedSession): Prisma.VirtualKeyWhereInput {
+function tokenScope(session: AuthenticatedSession): ScopeFilter {
   if (hasPerm(session.permissions, PERMISSIONS.KEYS_READ)) return keyScope(session);
   return { userId: session.user.id, memberId: null, projectId: null };
 }
 
-function ownSelfToken(session: AuthenticatedSession): Prisma.VirtualKeyWhereInput {
+function ownSelfToken(session: AuthenticatedSession): ScopeFilter {
   return managesKeys(session) ? {} : { userId: session.user.id, memberId: null, projectId: null };
 }
 
-async function tokenRows(session: AuthenticatedSession, where: Prisma.VirtualKeyWhereInput = {}): Promise<TokenRow[]> {
-  return prisma.virtualKey.findMany({
-    where: { AND: [tokenScope(session), where], kind: "mcp" },
-    select: tokenSelect,
-    orderBy: { createdAt: "desc" },
-  });
+async function tokenRows(session: AuthenticatedSession, id?: string): Promise<TokenRow[]> {
+  return tokenQuery()
+    .where({ ...tokenScope(session), id, kind: "mcp" })
+    .orderBy((key) => key.createdAt.desc())
+    .all();
 }
 
 async function viewsOf(session: AuthenticatedSession, rows: TokenRow[]): Promise<McpTokenView[]> {
@@ -455,7 +460,7 @@ async function viewsOf(session: AuthenticatedSession, rows: TokenRow[]): Promise
 }
 
 async function oneToken(session: AuthenticatedSession, id: string): Promise<McpTokenView> {
-  const [view] = await viewsOf(session, await tokenRows(session, { id }));
+  const [view] = await viewsOf(session, await tokenRows(session, id));
   if (!view) throw new Error("NOT_FOUND");
   return view;
 }
@@ -505,10 +510,10 @@ export async function createMcpToken(raw: unknown): Promise<McpIssuedToken> {
 
 async function ownToken(session: AuthenticatedSession, raw: unknown) {
   if (typeof raw !== "string" || !raw) throw new Error("MISSING_ID");
-  const row = await prisma.virtualKey.findFirst({
-    where: { AND: [tokenScope(session), ownSelfToken(session)], id: raw, kind: "mcp" },
-    select: { id: true, kind: true, hash: true },
-  });
+  const row = await db.orm.public.VirtualKey.select("id", "kind", "hash")
+    .where({ ...tokenScope(session), id: raw, kind: "mcp" })
+    .where(ownSelfToken(session))
+    .first();
   if (!row) throw new Error("NOT_FOUND");
   return row;
 }

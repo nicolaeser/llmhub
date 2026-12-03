@@ -7,14 +7,14 @@ import type { VirtualKeyView } from "@/types/keys";
 import type { Deployment } from "@/types/routing";
 import type { PiiPolicy } from "@/types/guardrails";
 import type * as Billing from "@/lib/gateway/billing/billing";
+import { recordedDb, type DbCall } from "./support/recorded-db";
+import { matchesWhere } from "./support/db-match";
 
 type Row = Record<string, unknown>;
-type Call = { model: string; method: string; args: { where?: Row; data?: Row } };
 
-const calls: Call[] = [];
+const calls = recordedDb.calls;
 const tables = new Map<string, Map<string, Row>>();
-const upsertFailures: Error[] = [];
-const transactionOptions: unknown[] = [];
+const rollupFailures: Error[] = [];
 let enterprise: Row = {};
 
 function table(model: string): Map<string, Row> {
@@ -23,70 +23,35 @@ function table(model: string): Map<string, Row> {
   return rows;
 }
 
-function fakeModel(model: string) {
-  const record = (method: string, args: Call["args"]) => calls.push({ model, method, args });
-  return {
-    findUnique: async (args: Call["args"]) => {
-      record("findUnique", args);
-      if (model === "setting") {
-        return args.where?.key === "enterprise" ? { key: "enterprise", value: JSON.stringify(enterprise) } : null;
-      }
-      return table(model).get(String(args.where?.id)) ?? null;
-    },
-    findMany: async (args: Call["args"]) => {
-      record("findMany", args);
-      if (model !== "policyOverride") return [];
-      const conditions = (args.where?.OR ?? []) as Row[];
-      return [...table(model).values()].filter((row) =>
-        conditions.some((condition) => Object.entries(condition).every(([field, value]) => row[field] === value)),
-      );
-    },
-    updateMany: async (args: Call["args"]) => {
-      record("updateMany", args);
-      return { count: 1 };
-    },
-    upsert: async (args: Call["args"]) => {
-      record("upsert", args);
-      const failure = upsertFailures.shift();
-      if (failure) throw failure;
-      return {};
-    },
-    create: async (args: Call["args"]) => {
-      record("create", args);
-      return { id: `${model}_1`, createdAt: new Date(), ...args.data };
-    },
-    createMany: async (args: { data: Row[]; skipDuplicates?: boolean }) => {
-      calls.push({ model, method: "createMany", args: { data: { rows: args.data } } });
-      return { count: args.data.length };
-    },
-  };
+function rowsWhere(model: string, call: DbCall): Row[] {
+  return [...table(model).values()].filter((row) => matchesWhere(row, call.where));
 }
 
-const models = new Map<string, ReturnType<typeof fakeModel>>();
+const firstWhere = (model: string) => (call: DbCall) => rowsWhere(model, call)[0] ?? null;
 
-(globalThis as { prisma?: unknown }).prisma = new Proxy(
-  {},
-  {
-    get: (_target, model: string) => {
-      if (model === "$transaction") {
-        return (ops: Promise<unknown>[], options?: unknown) => {
-          transactionOptions.push(options);
-          return Promise.all(ops);
-        };
-      }
-      const fake = models.get(model) ?? fakeModel(model);
-      models.set(model, fake);
-      return fake;
+recordedDb.base = {
+  Setting: {
+    first: (call) => (matchesWhere({ key: "enterprise" }, call.where) ? { key: "enterprise", value: JSON.stringify(enterprise) } : null),
+  },
+  Member: { first: firstWhere("Member") },
+  User: { first: firstWhere("User") },
+  VirtualKey: { first: firstWhere("VirtualKey") },
+  PolicyOverride: { all: (call) => rowsWhere("PolicyOverride", call) },
+  LogAttachment: { createAndCount: (call) => (call.data as Row[]).length },
+  RequestLogContent: { create: (call) => ({ createdAt: new Date(), ...(call.data as Row) }) },
+  UsageDaily: {
+    add: () => {
+      const failure = rollupFailures.shift();
+      if (failure) throw failure;
     },
   },
-);
+};
 delete process.env.REDIS_URL;
 
 beforeEach(() => {
-  calls.length = 0;
+  recordedDb.reset();
   tables.clear();
-  upsertFailures.length = 0;
-  transactionOptions.length = 0;
+  rollupFailures.length = 0;
   enterprise = {};
 });
 
@@ -173,14 +138,19 @@ const policy = (over: Partial<PiiPolicy>): PiiPolicy => ({
   ...over,
 });
 
-type StoredLog = Row & {
-  contents?: { create: { request?: unknown; response?: unknown; truncated: boolean; sizeBytes: number } };
-};
+type StoredContent = { request?: unknown; response?: unknown; truncated: boolean; sizeBytes: number };
+type StoredLog = Row & { content?: StoredContent };
 
 function storedLog(): StoredLog {
-  const writes = calls.filter((call) => call.model === "requestLog" && call.method === "create");
+  const writes = recordedDb.called("RequestLog", "create");
   assert.equal(writes.length, 1);
-  return writes[0].args.data as StoredLog;
+  const contents = recordedDb.called("RequestLogContent", "create").map((call) => {
+    const { logId, ...content } = call.data as Row;
+    assert.equal(logId, "row-1");
+    return content as StoredContent;
+  });
+  assert.ok(contents.length <= 1);
+  return { ...(writes[0].data as Row), ...(contents[0] ? { content: contents[0] } : {}) };
 }
 
 async function logFor(who: Principal): Promise<StoredLog> {
@@ -235,7 +205,7 @@ test("recordUsage hands every request to the request log with tokens, cost, and 
 
   const log = storedLog();
   assert.ok(cost > 0);
-  assert.equal(log.cost, cost);
+  assert.equal(log.cost, String(cost));
   assert.equal(log.promptTokens, 1000);
   assert.equal(log.completionTokens, 500);
   assert.equal(log.cacheReadTokens, 200);
@@ -244,11 +214,15 @@ test("recordUsage hands every request to the request log with tokens, cost, and 
   assert.equal(log.status, 502);
   assert.equal(log.outcome, "upstream_error");
   assert.equal(log.error, "upstream said no");
-  assert.deepEqual(log.contents?.create, { request, response, truncated: false, sizeBytes: contentSizeBytes(request, response) });
+  assert.deepEqual(log.content, { request, response, truncated: false, sizeBytes: contentSizeBytes(request, response) });
 });
 
-function prismaError(code: string, message: string): Error {
-  return Object.assign(new Error(message), { code });
+function transactionTimeout(): Error {
+  return Object.assign(new Error("Transaction timed out"), { code: "RUNTIME.TRANSACTION_TIMEOUT" });
+}
+
+function uniqueViolation(): Error {
+  return Object.assign(new Error("duplicate key value violates unique constraint"), { sqlState: "23505" });
 }
 
 function meteringCall(): Parameters<typeof Billing.recordUsage>[0] {
@@ -264,36 +238,35 @@ function meteringCall(): Parameters<typeof Billing.recordUsage>[0] {
 }
 
 function usageUpserts(): number {
-  return calls.filter((call) => call.model === "usageDaily" && call.method === "upsert").length;
+  return recordedDb.called("UsageDaily", "add").length;
 }
 
 test("a metering transaction that expired under load is retried and books the request once", async () => {
   const { recordUsage } = await import("@/lib/gateway/billing/billing");
-  upsertFailures.push(prismaError("P2028", "Transaction API error: Unable to start a transaction in the given time."));
+  rollupFailures.push(transactionTimeout());
   const cost = await recordUsage(meteringCall());
   assert.ok(cost > 0);
   assert.equal(usageUpserts(), 2);
   assert.equal(storedLog().status, 200);
-  const [options] = transactionOptions as { maxWait: number; timeout: number }[];
-  assert.ok(options!.maxWait > 2_000);
+  const [options] = recordedDb.transactions as { timeout: number }[];
   assert.ok(options!.timeout > 5_000);
 });
 
 test("metering gives up after repeated expiries and never retries other failures", async () => {
   const { recordUsage } = await import("@/lib/gateway/billing/billing");
-  for (let i = 0; i < 5; i++) upsertFailures.push(prismaError("P2028", "Transaction already closed"));
-  await assert.rejects(recordUsage(meteringCall()), { code: "P2028" });
+  for (let i = 0; i < 5; i++) rollupFailures.push(transactionTimeout());
+  await assert.rejects(recordUsage(meteringCall()), { code: "RUNTIME.TRANSACTION_TIMEOUT" });
   assert.equal(usageUpserts(), 3);
   calls.length = 0;
-  upsertFailures.length = 0;
-  upsertFailures.push(prismaError("P2002", "Unique constraint failed"));
-  await assert.rejects(recordUsage(meteringCall()), { code: "P2002" });
+  rollupFailures.length = 0;
+  rollupFailures.push(uniqueViolation());
+  await assert.rejects(recordUsage(meteringCall()), { sqlState: "23505" });
   assert.equal(usageUpserts(), 1);
-  assert.equal(calls.filter((call) => call.model === "requestLog").length, 0);
+  assert.equal(recordedDb.called("RequestLog").length, 0);
 });
 
 test("requestLog.create stores tenancy, routing, PII markers, and nested content", async () => {
-  table("member").set("mem_9", { id: "mem_9", logContent: true });
+  table("Member").set("mem_9", { id: "mem_9", logContent: true });
   const scanned = { messages: [{ role: "user", content: "mail [EMAIL_ADDRESS]" }] };
   const log = await logFor(
     principal({
@@ -318,7 +291,7 @@ test("requestLog.create stores tenancy, routing, PII markers, and nested content
   assert.deepEqual(log.piiInput, ["EMAIL_ADDRESS"]);
   assert.deepEqual(log.piiOutput, ["EMAIL_ADDRESS"]);
   assert.equal(log.contentSkip, "");
-  assert.deepEqual(log.contents?.create, {
+  assert.deepEqual(log.content, {
     sizeBytes: contentSizeBytes(scanned, { choices: [{ message: { role: "assistant", content: "sent to [EMAIL_ADDRESS]" } }] }),
     request: scanned,
     response: { choices: [{ message: { role: "assistant", content: "sent to [EMAIL_ADDRESS]" } }] },
@@ -357,18 +330,18 @@ test("requestLog.create stores the session, agent, and account of the request", 
 });
 
 test("content logging honours the gateway, key, member, and user switches", async () => {
-  table("member").set("mem_off", { id: "mem_off", logContent: false });
-  table("user").set("user_off", { id: "user_off", logContent: false });
-  table("user").set("user_on", { id: "user_on", logContent: true });
+  table("Member").set("mem_off", { id: "mem_off", logContent: false });
+  table("User").set("user_off", { id: "user_off", logContent: false });
+  table("User").set("user_on", { id: "user_on", logContent: true });
 
   const allowed = await logFor(principal({ userId: "user_on" }));
   assert.equal(allowed.contentSkip, "");
-  assert.ok(allowed.contents?.create.request);
-  assert.ok(allowed.contents?.create.response);
+  assert.ok(allowed.content?.request);
+  assert.ok(allowed.content?.response);
 
   const skipped = async (who: Principal) => {
     const log = await logFor(who);
-    assert.equal(log.contents, undefined);
+    assert.equal(log.content, undefined);
     assert.equal(log.promptTokens, 1);
     return log.contentSkip;
   };
@@ -381,12 +354,12 @@ test("content logging honours the gateway, key, member, and user switches", asyn
 });
 
 test("stored log content is masked with the effective PII policy, including overrides", async () => {
-  const masked = (log: StoredLog) => JSON.stringify(log.contents?.create);
+  const masked = (log: StoredLog) => JSON.stringify(log.content);
   enterprise = { pii: { enabled: false } };
-  table("policyOverride").set("proj_pii", { projectId: "proj_pii", pii: policy({}) });
-  table("policyOverride").set("org_pii", { orgId: "org_pii", pii: policy({}) });
-  table("policyOverride").set("key_pii", { keyId: "key_pii", pii: policy({}) });
-  table("policyOverride").set("key_off", { keyId: "key_off", pii: policy({ enabled: false }) });
+  table("PolicyOverride").set("proj_pii", { projectId: "proj_pii", pii: policy({}) });
+  table("PolicyOverride").set("org_pii", { orgId: "org_pii", pii: policy({}) });
+  table("PolicyOverride").set("key_pii", { keyId: "key_pii", pii: policy({}) });
+  table("PolicyOverride").set("key_off", { keyId: "key_off", pii: policy({ enabled: false }) });
 
   const plain = masked(await logFor(principal({ orgId: "org_plain" })));
   assert.ok(plain.includes("ada@acme.com"));
@@ -443,13 +416,16 @@ test("inline images are stored once as attachments and replaced by a reference u
   };
 
   const log = await write(principal({ key: keyView() }));
-  const stored = calls.find((call) => call.model === "logAttachment" && call.method === "createMany");
-  const rows = (stored?.args.data as { rows: { id: string; contentType: string; bytes: number }[] }).rows;
+  const [stored] = recordedDb.called("LogAttachment", "createAndCount");
+  const rows = stored?.data as { id: string; contentType: string; bytes: number }[];
   assert.equal(rows.length, 1);
   assert.equal(rows[0]?.contentType, "image/png");
   assert.equal(rows[0]?.bytes, png.byteLength);
-  const content = log.contents?.create as unknown as { request: unknown; sizeBytes: number; attachments: { create: { attachmentId: string }[] } };
-  assert.deepEqual(content.attachments.create, [{ attachmentId: rows[0]?.id }]);
+  const content = log.content!;
+  assert.deepEqual(
+    recordedDb.called("RequestLogAttachment", "createAndCount").flatMap((call) => (call.data as Row[]).map((row) => row.attachmentId)),
+    [rows[0]?.id],
+  );
   const text = JSON.stringify(content.request);
   assert.equal(text.includes(png.toString("base64").slice(0, 40)), false);
   assert.ok(text.includes(`llmhub-attachment:${rows[0]?.id};image/png`));
@@ -457,15 +433,15 @@ test("inline images are stored once as attachments and replaced by a reference u
 
   enterprise = { log_attachments: false };
   const masked = await write(principal({ key: keyView() }));
-  assert.equal(calls.some((call) => call.model === "logAttachment" && call.method === "createMany"), false);
-  const maskedContent = masked.contents?.create as Row;
-  assert.equal("attachments" in maskedContent, false);
+  assert.deepEqual(recordedDb.called("LogAttachment", "createAndCount"), []);
+  assert.deepEqual(recordedDb.called("RequestLogAttachment"), []);
+  const maskedContent = masked.content!;
   assert.equal(JSON.stringify(maskedContent.request).includes("llmhub-attachment:"), false);
 
   enterprise = {};
   const off = await write(principal({ key: keyView({ log_content: false }) }));
-  assert.equal(off.contents, undefined);
-  assert.equal(calls.some((call) => call.model === "logAttachment"), false);
+  assert.equal(off.content, undefined);
+  assert.deepEqual(recordedDb.called("LogAttachment"), []);
 });
 
 test("restore mode records which placeholders went out and where the reply used them, never the values", async () => {
@@ -524,7 +500,7 @@ test("restore mode records which placeholders went out and where the reply used 
   assert.ok(stored.includes("[IP_ADDRESS_1]"));
 
   const withoutContent = await write(restoring(false), reply);
-  assert.equal(withoutContent.contents, undefined);
+  assert.equal(withoutContent.content, undefined);
   assert.deepEqual(withoutContent.piiRestore, summary);
 
   const masked = await write(principal({ trace: trace({ piiMode: "mask" }) }), reply);
@@ -533,12 +509,12 @@ test("restore mode records which placeholders went out and where the reply used 
 
 test("assertBudget is async and resolves to the remaining budget", async () => {
   const { assertBudget } = await import("@/lib/gateway/billing/billing");
-  table("virtualKey").set("key_1", { id: "key_1", spend: 4, maxBudget: 10, budgetDuration: "", spendResetAt: null, createdAt: new Date() });
+  table("VirtualKey").set("key_1", { id: "key_1", spend: 4, maxBudget: 10, budgetDuration: "", spendResetAt: null, createdAt: new Date() });
   const pending = assertBudget(principal({ key: keyView() }));
   assert.ok(pending instanceof Promise);
   assert.deepEqual(await pending, { cap: { limit: 6, budget: "key" }, ceilings: [] });
 
-  table("virtualKey").set("key_1", { id: "key_1", spend: 10, maxBudget: 10, budgetDuration: "", spendResetAt: null, createdAt: new Date() });
+  table("VirtualKey").set("key_1", { id: "key_1", spend: 10, maxBudget: 10, budgetDuration: "", spendResetAt: null, createdAt: new Date() });
   await assert.rejects(assertBudget(principal({ key: keyView() })), rejectsWith(429, "budget_exceeded", "key budget exceeded"));
 });
 

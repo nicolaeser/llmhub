@@ -1,5 +1,6 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
+import type { ResultType } from "@/lib/db/types";
 import { writeAudit } from "@/lib/audit";
 import { requirePlatformPermission } from "@/lib/auth/guards";
 import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
@@ -25,38 +26,34 @@ import type {
 const LIST_LIMIT = 200;
 const LINK_STATUSES: readonly ConnectLinkStatus[] = ["active", "error", "revoked"];
 
-const LINK_SELECT = {
-  id: true,
-  label: true,
-  baseUrl: true,
-  token: true,
-  internal: true,
-  status: true,
-  error: true,
-  hostName: true,
-  hostVersion: true,
-  hostPaused: true,
-  usageCeiling: true,
-  syncedAt: true,
-  checkedAt: true,
-  createdAt: true,
-  accounts: {
-    select: {
-      providerId: true,
-      remoteId: true,
-      account: true,
-      plan: true,
-      status: true,
-      provider: { select: { kind: true, enabled: true } },
-    },
-    orderBy: { createdAt: "asc" },
-  },
-} as const;
+function links() {
+  return db.orm.public.ConnectLink.select(
+    "id",
+    "label",
+    "baseUrl",
+    "token",
+    "internal",
+    "status",
+    "error",
+    "hostName",
+    "hostVersion",
+    "hostPaused",
+    "usageCeiling",
+    "syncedAt",
+    "checkedAt",
+    "createdAt",
+  ).include("accounts", (accounts) =>
+    accounts
+      .select("providerId", "remoteId", "account", "plan", "status")
+      .include("provider", (provider) => provider.select("kind", "enabled"))
+      .orderBy((account) => account.createdAt.asc()),
+  );
+}
 
-type LinkRow = NonNullable<Awaited<ReturnType<typeof findLink>>>;
+type LinkRow = ResultType<ReturnType<typeof links>>;
 
 function findLink(id: string) {
-  return prisma.connectLink.findUnique({ where: { id }, select: LINK_SELECT });
+  return links().where({ id }).first();
 }
 
 function linkStatus(value: string): ConnectLinkStatus {
@@ -69,6 +66,7 @@ function hostOf(baseUrl: string): string {
 
 function linkView(row: LinkRow, usageOf: (providerId: string) => ConnectUsage): ConnectLinkView {
   const accounts: ConnectLinkAccountView[] = row.accounts.flatMap((account) => {
+    if (!account.provider) return [];
     const { kind } = account.provider;
     if (!isSignInKind(kind)) return [];
     return [
@@ -108,7 +106,10 @@ async function viewOf(row: LinkRow): Promise<ConnectLinkView> {
 }
 
 async function linkViews(): Promise<ConnectLinkView[]> {
-  const rows = await prisma.connectLink.findMany({ select: LINK_SELECT, orderBy: { createdAt: "desc" }, take: LIST_LIMIT });
+  const rows = await links()
+    .orderBy((link) => link.createdAt.desc())
+    .limit(LIST_LIMIT)
+    .all();
   const usageOf = await accountUsage(
     rows.flatMap((row) => row.accounts.map((account) => account.providerId)),
     usageSince(),
@@ -140,24 +141,21 @@ export async function joinConnectLink(raw: unknown): Promise<ConnectSyncOutcome>
   if (!invite) throw new Error("CONNECT_INVITE_INVALID");
   if (!hubUrlAllowed(invite.url, input.internal)) throw new Error("CONNECT_URL_BLOCKED");
   const inviteHash = digest(invite.token);
-  if (await prisma.connectShare.findUnique({ where: { tokenHash: inviteHash }, select: { id: true } })) {
+  if (await db.orm.public.ConnectShare.where({ tokenHash: inviteHash }).select("id").first()) {
     throw new Error("CONNECT_SELF");
   }
-  if (await prisma.connectLink.findFirst({ where: { inviteHash }, select: { id: true } })) throw new Error("CONNECT_DUPLICATE");
+  if (await db.orm.public.ConnectLink.where({ inviteHash }).select("id").first()) throw new Error("CONNECT_DUPLICATE");
   const claim = await claimConnectInvite({ baseUrl: invite.url, invite: invite.token, internal: input.internal });
   if (!claim.ok) throw new Error(claim.failure);
   const read = await readConnectState({ baseUrl: invite.url, token: claim.secret, internal: input.internal });
   if (!read.ok) throw new Error(read.failure);
-  const created = await prisma.connectLink.create({
-    data: {
-      label: input.label || read.state.hub.name || hostOf(invite.url),
-      baseUrl: invite.url,
-      token: seal(claim.secret),
-      inviteHash,
-      internal: input.internal,
-      createdById: session.user.id,
-    },
-    select: { id: true, label: true, baseUrl: true, token: true, internal: true, status: true },
+  const created = await db.orm.public.ConnectLink.select("id", "label", "baseUrl", "token", "internal", "status").create({
+    label: input.label || read.state.hub.name || hostOf(invite.url),
+    baseUrl: invite.url,
+    token: seal(claim.secret),
+    inviteHash,
+    internal: input.internal,
+    createdById: session.user.id,
   });
   await writeAudit({
     actor: session.user.id,
@@ -175,7 +173,7 @@ export async function joinConnectLink(raw: unknown): Promise<ConnectSyncOutcome>
 export async function syncConnectLinkNow(id: string): Promise<ConnectSyncOutcome> {
   const session = await requirePlatformPermission(PERMISSIONS.PROVIDERS_MANAGE);
   if (!id) throw new Error("MISSING_ID");
-  if (!(await prisma.connectLink.findUnique({ where: { id }, select: { id: true } }))) throw new Error("NOT_FOUND");
+  if (!(await db.orm.public.ConnectLink.where({ id }).select("id").first())) throw new Error("NOT_FOUND");
   const result = await syncConnectLink(id, session.user.id);
   const row = await findLink(id);
   if (!row) throw new Error("NOT_FOUND");
@@ -188,11 +186,9 @@ export async function renameConnectLink(raw: unknown): Promise<ConnectLinkView> 
   if (!parsed.success) throw new Error("VALIDATION");
   const existing = await findLink(parsed.data.id);
   if (!existing) throw new Error("NOT_FOUND");
-  const row = await prisma.connectLink.update({
-    where: { id: existing.id },
-    data: { label: parsed.data.label },
-    select: LINK_SELECT,
-  });
+  const renamed = await db.orm.public.ConnectLink.where({ id: existing.id }).update({ label: parsed.data.label });
+  const row = renamed ? await findLink(existing.id) : null;
+  if (!row) throw new Error("NOT_FOUND");
   await writeAudit({
     actor: session.user.id,
     action: "connect_link.update",
@@ -210,9 +206,10 @@ export async function deleteConnectLink(id: string): Promise<{ id: string; remov
   const existing = await findLink(id);
   if (!existing) throw new Error("NOT_FOUND");
   const removed = await withLinkLease(existing.id, async () => {
-    const accounts = await prisma.connectAccount.findMany({ where: { linkId: existing.id }, select: { providerId: true } });
+    const accounts = await db.orm.public.ConnectAccount.where({ linkId: existing.id }).select("providerId").all();
     await removeLinkAccounts(existing, session.user.id, "disconnected");
-    await prisma.connectLink.deleteMany({ where: { id: existing.id } });
+    await db.orm.public.ConnectLink.where({ id: existing.id }).deleteAndCount();
+
     return accounts.map((account) => account.providerId);
   });
   if (!removed) throw new Error("CONFLICT");

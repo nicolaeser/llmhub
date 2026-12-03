@@ -7,11 +7,14 @@ import {
   MODEL,
   MODEL_ROUTES,
   OTHER_POST_ROUTES,
+  overrideRow,
   resetGateway,
   setKeyOverride,
   setOverride,
+  type OverrideTarget,
 } from "./support/gateway-harness";
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb } from "./support/recorded-db";
+import { rowMatches } from "./support/recorded-where";
 import { setRequest } from "./support/next-headers-stub";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -97,6 +100,15 @@ function keyPrincipal(
 }
 
 const sample = { model: "m", messages: [{ role: "user", content: "mail ada@acme.com from 8.8.8.8" }] };
+
+
+function assertOverrideTargets(targets: OverrideTarget[]): void {
+  const where = recordedDb.called("PolicyOverride", "all").at(-1)?.where ?? [];
+  for (const target of targets) assert.ok(rowMatches(overrideRow(target, {}), where), JSON.stringify(target));
+  for (const other of [{ orgId: "other" }, { teamId: "other" }, { projectId: "other" }, { keyId: "other" }]) {
+    assert.equal(rowMatches(overrideRow(other, {}), where), false, JSON.stringify(other));
+  }
+}
 
 test("policyLayer treats missing parts as inherited and normalizes stored ones", () => {
   assert.deepEqual(policyLayer({ pii: null, injection: null, secrets: null, rules: null }), {
@@ -213,9 +225,7 @@ test("resolvePolicies takes each part from the most specific level that sets it"
   setOverride({ projectId: "p1" }, { pii: piiLayer("IP_ADDRESS") });
   setOverride({ keyId }, { injection: { enabled: true, action: "block", checks: [] } });
   assert.deepEqual(await resolved(), ["IP_ADDRESS", "team", true]);
-  assert.deepEqual((recordedPrisma.called("policyOverride", "findMany").at(-1)?.args as { where: unknown }).where, {
-    OR: [{ keyId }, { projectId: "p1" }, { teamId: "t1" }, { orgId: "org_1" }],
-  });
+  assertOverrideTargets([{ keyId }, { projectId: "p1" }, { teamId: "t1" }, { orgId: "org_1" }]);
   clearOverride({ projectId: "p1" });
   assert.deepEqual(await resolved(), ["PHONE_NUMBER", "team", true]);
   clearOverride({ teamId: "t1" });
@@ -242,9 +252,7 @@ test("resolvePolicies for a session reads only the organization override", async
     routeLimits: {},
   });
   assert.equal(guardrails.rules[0]?.name, "org");
-  assert.deepEqual((recordedPrisma.called("policyOverride", "findMany").at(-1)?.args as { where: unknown }).where, {
-    OR: [{ orgId: "o1" }],
-  });
+  assertOverrideTargets([{ orgId: "o1" }]);
 });
 
 test("a traced request reads its policies and settings once", async () => {
@@ -256,8 +264,8 @@ test("a traced request reads its policies and settings once", async () => {
   assert.equal((await resolvePii(traced)).entities[0], "CREDIT_CARD");
   assert.equal((await requestEnterprise(traced)).log_content, false);
   assert.equal(await resolvePolicies({ ...traced, pool: "subscription" }), policies);
-  assert.equal(recordedPrisma.called("setting").length, 1);
-  assert.equal(recordedPrisma.called("policyOverride").length, 1);
+  assert.equal(recordedDb.called("Setting").length, 1);
+  assert.equal(recordedDb.called("PolicyOverride").length, 1);
   gateway.enterprise = { pii: piiLayer("IP_ADDRESS") };
   const untraced = { ...traced, trace: undefined };
   assert.equal((await resolvePii(untraced)).entities[0], "IP_ADDRESS");
@@ -302,9 +310,9 @@ test("the playground applies the signed-in user's organization guardrails", asyn
   const { POST } = await import("@/app/internal-api/playground/chat/route");
   resetGateway();
   setRequest({ cookies: { [SESSION_COOKIE]: await signSessionToken("b".repeat(64)) } });
-  recordedPrisma.handlers = {
-    session: {
-      findUnique: () => ({
+  recordedDb.handlers = {
+    Session: {
+      first: () => ({
         id: "s1",
         expiresAt: new Date(Date.now() + 3_600_000),
         lastActive: new Date(),
@@ -323,8 +331,8 @@ test("the playground applies the signed-in user's organization guardrails", asyn
         },
       }),
     },
-    organization: {
-      findUnique: () => ({
+    Organization: {
+      first: () => ({
         id: "o1",
         spend: 0,
         maxBudget: 0,

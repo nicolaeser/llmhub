@@ -1,5 +1,5 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { open } from "@/lib/crypto";
 import { env } from "@/lib/env";
 import { CONNECT_ACCOUNT_HEADER, CONNECT_HUB_HEADER, CONNECT_VERSION_HEADER } from "@/lib/connect/protocol";
@@ -51,7 +51,8 @@ async function linkToken(linkId: string, now = Date.now()): Promise<string> {
     if (cached.token === null) throw unshared();
     return cached.token;
   }
-  const row = await prisma.connectLink.findUnique({ where: { id: linkId }, select: { token: true, status: true } });
+  const row = await db.orm.public.ConnectLink.where({ id: linkId }).select("token", "status").first();
+
   const token = row && row.status !== "revoked" ? open(row.token) : null;
   tokens.set(linkId, { at: now, token });
   if (token === null) throw unshared();

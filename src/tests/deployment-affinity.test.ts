@@ -1,5 +1,6 @@
 import { gateway, gatewayRequest, groupRow, resetGateway } from "./support/gateway-harness";
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb } from "./support/recorded-db";
+import { whereValue } from "./support/recorded-where";
 import assert from "node:assert/strict";
 import test, { beforeEach } from "node:test";
 import { seal } from "@/lib/crypto";
@@ -330,8 +331,8 @@ async function accountScenario(sessionAffinity: boolean) {
         provider: { ...provider(`${alias}-${entry.id}`, { kind: "claude", enabled: entry.enabled, login: { status: "active" } }) },
       })),
     });
-  recordedPrisma.handlers = {
-    modelGroup: { findUnique: ({ where }: { where: { alias: string } }) => (where.alias === alias ? row() : null) },
+  recordedDb.handlers = {
+    ModelGroup: { first: (call) => (whereValue(call.where, "alias") === alias ? row() : null) },
   };
   const claudeCode = (session: string, turns: number): JsonMap => ({
     model: alias,
@@ -443,12 +444,12 @@ const MESSAGE_FRAMES = [
 ];
 
 async function loggedAffinity(): Promise<{ affinity: string; affinityKey: string }[]> {
-  for (let wait = 0; wait < 400 && !recordedPrisma.called("requestLog", "create").length; wait++) {
+  for (let wait = 0; wait < 400 && !recordedDb.called("RequestLog", "create").length; wait++) {
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
-  return recordedPrisma
-    .called("requestLog", "create")
-    .map((call) => (call.args as { data: { affinity: string; affinityKey: string } }).data)
+  return recordedDb
+    .called("RequestLog", "create")
+    .map((call) => (call.data as { affinity: string; affinityKey: string }))
     .map(({ affinity, affinityKey }) => ({ affinity, affinityKey }));
 }
 
@@ -545,7 +546,7 @@ test("the second turn of a conversation is a logged hit on the same deployment",
     POST(gatewayRequest("/api/v1/chat/completions", { model: alias, messages: [{ role: "system", content: "You are terse." }, ...messages] }));
   await (await turn([{ role: "user", content: "fix the bug" }])).text();
   const [first] = await loggedAffinity();
-  recordedPrisma.calls.length = 0;
+  recordedDb.calls.length = 0;
   const res = await turn([
     { role: "user", content: "fix the bug" },
     { role: "assistant", content: "done" },

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { stopLocalCatalogTasks } from "@/lib/gateway/catalog/catalog-tasks";
 import { acquireGroup, loadGroup } from "@/lib/gateway/routing/runtime";
@@ -52,43 +52,41 @@ async function createLink(
     tokenHash?: string;
   },
 ) {
-  return prisma.subAddLink.create({
-    data: {
-      label: uniqueName("link"),
-      tokenHash: data.tokenHash ?? newSubAddToken().hash,
-      kinds: ["claude"],
-      maxAccounts: data.maxAccounts,
-      added: data.added ?? 0,
-      restricted: data.restricted ?? false,
-      manageable: data.manageable ?? true,
-      expiresAt: data.expiresAt ?? new Date(Date.now() + DAY_MS),
-      ...(data.orgId ? { targets: { create: [{ orgId: data.orgId }] } } : {}),
-    },
+  const orgId = data.orgId;
+  return db.orm.public.SubAddLink.create({
+    label: uniqueName("link"),
+    tokenHash: data.tokenHash ?? newSubAddToken().hash,
+    kinds: ["claude"],
+    maxAccounts: data.maxAccounts,
+    added: data.added ?? 0,
+    restricted: data.restricted ?? false,
+    manageable: data.manageable ?? true,
+    expiresAt: data.expiresAt ?? new Date(Date.now() + DAY_MS),
+    ...(orgId ? { targets: (relation) => relation.create([{ orgId }]) } : {}),
   });
 }
 
 async function cleanup(linkIds: string[], providerIds: string[] = []) {
-  const accounts = await prisma.subAddAccount.findMany({ where: { linkId: { in: linkIds } }, select: { providerId: true } });
-  await prisma.providerConnection.deleteMany({
-    where: { id: { in: [...providerIds, ...accounts.map((row) => row.providerId)] } },
-  });
-  await prisma.subAddLink.deleteMany({ where: { id: { in: linkIds } } });
+  const accounts = await db.orm.public.SubAddAccount.where((row) => row.linkId.in(linkIds))
+    .select("providerId")
+    .all();
+  const ids = [...providerIds, ...accounts.map((row) => row.providerId)];
+  if (ids.length) await db.orm.public.ProviderConnection.where((row) => row.id.in(ids)).deleteAndCount();
+  await db.orm.public.SubAddLink.where((row) => row.id.in(linkIds)).deleteAndCount();
 }
 
 async function consoleConnection(account: string) {
-  return prisma.providerConnection.create({
-    data: {
-      name: uniqueName("claude"),
-      kind: "claude",
-      baseUrl: "",
-      apiKey: "",
-      login: { create: loginData(session(account)) },
-    },
+  return db.orm.public.ProviderConnection.create({
+    name: uniqueName("claude"),
+    kind: "claude",
+    baseUrl: "",
+    apiKey: "",
+    login: (relation) => relation.create(loginData(session(account))),
   });
 }
 
 function deleteAudit(linkId: string) {
-  return prisma.gatewayAuditLog.findFirst({ where: { objectId: linkId, action: "provider_sub_add.delete" } });
+  return db.orm.public.GatewayAuditLog.where({ objectId: linkId, action: "provider_sub_add.delete" }).first();
 }
 
 test("concurrent contributors cannot add more accounts than the link allows, and the last slot deletes the link", async () => {
@@ -111,8 +109,8 @@ test("concurrent contributors cannot add more accounts than the link allows, and
     const refused = attempts.filter((attempt): attempt is PromiseRejectedResult => attempt.status === "rejected");
     assert.equal(providerIds.length, 2);
     for (const attempt of refused) assert.equal((attempt.reason as Error).message, "SUB_ADD_UNAVAILABLE");
-    assert.equal(await prisma.subAddLink.count({ where: { id: link.id } }), 0);
-    const kept = await prisma.subAddAccount.findMany({ where: { providerId: { in: providerIds } } });
+    assert.equal((await db.orm.public.SubAddLink.where({ id: link.id }).all()).length, 0);
+    const kept = await db.orm.public.SubAddAccount.where((row) => row.providerId.in(providerIds)).all();
     assert.deepEqual(
       kept.map((row) => [row.linkId, row.label]),
       [
@@ -129,7 +127,7 @@ test("concurrent contributors cannot add more accounts than the link allows, and
 });
 
 test("accounts added through a restricted link get its assignments, and re-adding one does not use a slot", async () => {
-  const org = await prisma.organization.create({ data: { alias: uniqueName("org") } });
+  const org = await db.orm.public.Organization.create({ alias: uniqueName("org") });
   const link = await createLink({ maxAccounts: 2, restricted: true, orgId: org.id });
   const account = `${uniqueName("friend")}@example.test`;
   const providerIds: string[] = [];
@@ -144,10 +142,11 @@ test("accounts added through a restricted link get its assignments, and re-addin
     });
     providerIds.push(first.providerId);
     assert.equal(first.outcome, "created");
-    const provider = await prisma.providerConnection.findUniqueOrThrow({
-      where: { id: first.providerId },
-      include: { assignments: true, login: true, subAdd: true },
-    });
+    const provider = await db.orm.public.ProviderConnection.where({ id: first.providerId })
+      .include("assignments")
+      .include("login")
+      .include("subAdd")
+      .firstOrThrow();
     assert.equal(provider.restricted, true);
     assert.deepEqual(provider.assignments.map((row) => row.orgId), [org.id]);
     assert.equal(provider.subAdd?.linkId, link.id);
@@ -165,7 +164,7 @@ test("accounts added through a restricted link get its assignments, and re-addin
       }),
       { message: "SUB_ADD_LOGIN_UNVERIFIED" },
     );
-    assert.equal((await prisma.providerLogin.findUniqueOrThrow({ where: { providerId: first.providerId } })).version, 0);
+    assert.equal((await db.orm.public.ProviderLogin.where({ providerId: first.providerId }).firstOrThrow()).version, 0);
     const second = await storeSubAddAccount({
       linkId: link.id,
       kind: "claude",
@@ -174,8 +173,8 @@ test("accounts added through a restricted link get its assignments, and re-addin
       loginVerified: true,
     });
     assert.deepEqual(second, { providerId: first.providerId, outcome: "updated", manageHash: renewed.hash });
-    assert.equal((await prisma.subAddLink.findUniqueOrThrow({ where: { id: link.id } })).added, 1);
-    const moved = await prisma.subAddAccount.findUniqueOrThrow({ where: { providerId: first.providerId } });
+    assert.equal((await db.orm.public.SubAddLink.where({ id: link.id }).firstOrThrow()).added, 1);
+    const moved = await db.orm.public.SubAddAccount.where({ providerId: first.providerId }).firstOrThrow();
     assert.equal(moved.manageHash, renewed.hash);
     assert.equal(moved.linkId, link.id);
 
@@ -187,9 +186,12 @@ test("accounts added through a restricted link get its assignments, and re-addin
       loginVerified: false,
     });
     providerIds.push(last.providerId);
-    assert.equal(await prisma.subAddLink.count({ where: { id: link.id } }), 0);
-    assert.equal(await prisma.subAddTarget.count({ where: { linkId: link.id } }), 0);
-    assert.equal(await prisma.providerAssignment.count({ where: { providerId: { in: providerIds }, orgId: org.id } }), 2);
+    assert.equal((await db.orm.public.SubAddLink.where({ id: link.id }).all()).length, 0);
+    assert.equal((await db.orm.public.SubAddTarget.where({ linkId: link.id }).all()).length, 0);
+    assert.equal(
+      (await db.orm.public.ProviderAssignment.where({ orgId: org.id }).where((row) => row.providerId.in(providerIds)).all()).length,
+      2,
+    );
 
     await assert.rejects(
       storeSubAddAccount({
@@ -204,7 +206,7 @@ test("accounts added through a restricted link get its assignments, and re-addin
     stopLocalCatalogTasks();
   } finally {
     await cleanup([link.id], providerIds);
-    await prisma.organization.deleteMany({ where: { id: org.id } });
+    await db.orm.public.Organization.where({ id: org.id }).deleteAndCount();
   }
 });
 
@@ -220,18 +222,16 @@ test("a contributor disconnects an account and the hub deletes it with an audit 
       loginVerified: false,
     });
     await assert.rejects(removeSubAddAccount(stored.providerId, newSubAddToken().hash), { message: "NOT_FOUND" });
-    assert.equal(await prisma.providerConnection.count({ where: { id: stored.providerId } }), 1);
+    assert.equal((await db.orm.public.ProviderConnection.where({ id: stored.providerId }).all()).length, 1);
 
     await removeSubAddAccount(stored.providerId, manage.hash);
     stopLocalCatalogTasks();
-    assert.equal(await prisma.providerConnection.count({ where: { id: stored.providerId } }), 0);
-    assert.equal(await prisma.providerLogin.count({ where: { providerId: stored.providerId } }), 0);
-    assert.equal(await prisma.subAddAccount.count({ where: { providerId: stored.providerId } }), 0);
-    const audit = await prisma.gatewayAuditLog.findFirst({
-      where: { objectId: stored.providerId, action: "provider.sub_add_removed" },
-    });
+    assert.equal((await db.orm.public.ProviderConnection.where({ id: stored.providerId }).all()).length, 0);
+    assert.equal((await db.orm.public.ProviderLogin.where({ providerId: stored.providerId }).all()).length, 0);
+    assert.equal((await db.orm.public.SubAddAccount.where({ providerId: stored.providerId }).all()).length, 0);
+    const audit = await db.orm.public.GatewayAuditLog.where({ objectId: stored.providerId, action: "provider.sub_add_removed" }).first();
     assert.equal(audit?.actor, `sub-add:${link.id}`);
-    assert.equal((await prisma.subAddLink.findUniqueOrThrow({ where: { id: link.id } })).added, 0);
+    assert.equal((await db.orm.public.SubAddLink.where({ id: link.id }).firstOrThrow()).added, 0);
   } finally {
     await cleanup([link.id]);
   }
@@ -254,24 +254,24 @@ test("disconnecting an account from the console frees its place so the link can 
   };
   try {
     const removed = await add("leaves");
-    assert.equal((await prisma.subAddLink.findUniqueOrThrow({ where: { id: link.id } })).added, 1);
+    assert.equal((await db.orm.public.SubAddLink.where({ id: link.id }).firstOrThrow()).added, 1);
     await runAsPrincipal(owner, () => deleteProvider(removed));
     stopLocalCatalogTasks();
-    assert.equal((await prisma.subAddLink.findUniqueOrThrow({ where: { id: link.id } })).added, 0);
+    assert.equal((await db.orm.public.SubAddLink.where({ id: link.id }).firstOrThrow()).added, 0);
     await add("again");
-    assert.equal(await prisma.subAddLink.count({ where: { id: link.id } }), 1);
+    assert.equal((await db.orm.public.SubAddLink.where({ id: link.id }).all()).length, 1);
     await add("full");
     stopLocalCatalogTasks();
-    assert.equal(await prisma.subAddLink.count({ where: { id: link.id } }), 0);
+    assert.equal((await db.orm.public.SubAddLink.where({ id: link.id }).all()).length, 0);
   } finally {
     await cleanup([link.id], providerIds);
-    await prisma.user.deleteMany({ where: { id: owner.user.id } });
+    await db.orm.public.User.where({ id: owner.user.id }).deleteAndCount();
   }
 });
 
 test("revoking a link deletes it and its targets while its accounts stay connected and removable", async () => {
   const owner = await ownerSession();
-  const org = await prisma.organization.create({ data: { alias: uniqueName("org") } });
+  const org = await db.orm.public.Organization.create({ alias: uniqueName("org") });
   const link = await createLink({ maxAccounts: null, restricted: true, orgId: org.id });
   const manage = newSubAddToken();
   const providerIds: string[] = [];
@@ -288,12 +288,12 @@ test("revoking a link deletes it and its targets while its accounts stay connect
     assert.deepEqual(await runAsPrincipal(owner, () => deleteSubAddLink(link.id)), { id: link.id });
     await assert.rejects(runAsPrincipal(owner, () => deleteSubAddLink(link.id)), { message: "NOT_FOUND" });
 
-    assert.equal(await prisma.subAddLink.count({ where: { id: link.id } }), 0);
-    assert.equal(await prisma.subAddTarget.count({ where: { linkId: link.id } }), 0);
-    const account = await prisma.subAddAccount.findUniqueOrThrow({ where: { providerId: stored.providerId } });
+    assert.equal((await db.orm.public.SubAddLink.where({ id: link.id }).all()).length, 0);
+    assert.equal((await db.orm.public.SubAddTarget.where({ linkId: link.id }).all()).length, 0);
+    const account = await db.orm.public.SubAddAccount.where({ providerId: stored.providerId }).firstOrThrow();
     assert.equal(account.linkId, null);
     assert.equal(account.label, link.label);
-    assert.equal(await prisma.providerAssignment.count({ where: { providerId: stored.providerId, orgId: org.id } }), 1);
+    assert.equal((await db.orm.public.ProviderAssignment.where({ providerId: stored.providerId, orgId: org.id }).all()).length, 1);
     const { connected } = await runAsPrincipal(owner, () => loadProviders());
     assert.equal(connected.find((row) => row.id === stored.providerId)?.sharedVia, link.label);
     const audit = await deleteAudit(link.id);
@@ -303,15 +303,13 @@ test("revoking a link deletes it and its targets while its accounts stay connect
 
     await removeSubAddAccount(stored.providerId, manage.hash);
     stopLocalCatalogTasks();
-    assert.equal(await prisma.providerConnection.count({ where: { id: stored.providerId } }), 0);
-    const removed = await prisma.gatewayAuditLog.findFirst({
-      where: { objectId: stored.providerId, action: "provider.sub_add_removed" },
-    });
+    assert.equal((await db.orm.public.ProviderConnection.where({ id: stored.providerId }).all()).length, 0);
+    const removed = await db.orm.public.GatewayAuditLog.where({ objectId: stored.providerId, action: "provider.sub_add_removed" }).first();
     assert.equal(removed?.actor, "sub-add");
   } finally {
     await cleanup([link.id], providerIds);
-    await prisma.organization.deleteMany({ where: { id: org.id } });
-    await prisma.user.deleteMany({ where: { id: owner.user.id } });
+    await db.orm.public.Organization.where({ id: org.id }).deleteAndCount();
+    await db.orm.public.User.where({ id: owner.user.id }).deleteAndCount();
   }
 });
 
@@ -333,7 +331,7 @@ test("the sweep deletes expired and used-up links with an audit row and the cons
     assert.ok(removed.includes(expired.id));
     assert.ok(removed.includes(usedUp.id));
     assert.equal(removed.includes(unlimited.id) || removed.includes(room.id), false);
-    assert.equal(await prisma.subAddLink.count({ where: { id: { in: ids } } }), 2);
+    assert.equal((await db.orm.public.SubAddLink.where((row) => row.id.in(ids)).all()).length, 2);
     for (const [id, reason] of [
       [expired.id, "expired"],
       [usedUp.id, "used_up"],
@@ -348,7 +346,7 @@ test("the sweep deletes expired and used-up links with an audit row and the cons
     );
   } finally {
     await cleanup(ids);
-    await prisma.user.deleteMany({ where: { id: owner.user.id } });
+    await db.orm.public.User.where({ id: owner.user.id }).deleteAndCount();
   }
 });
 
@@ -368,10 +366,10 @@ test("an unverified link sign-in leaves a console-added connection and its manag
       }),
       { message: "SUB_ADD_LOGIN_UNVERIFIED" },
     );
-    assert.equal((await prisma.providerLogin.findUniqueOrThrow({ where: { providerId: existing.id } })).version, 0);
-    assert.equal(await prisma.subAddAccount.count({ where: { providerId: existing.id } }), 0);
+    assert.equal((await db.orm.public.ProviderLogin.where({ providerId: existing.id }).firstOrThrow()).version, 0);
+    assert.equal((await db.orm.public.SubAddAccount.where({ providerId: existing.id }).all()).length, 0);
     await assert.rejects(removeSubAddAccount(existing.id, manage.hash), { message: "NOT_FOUND" });
-    assert.equal(await prisma.providerConnection.count({ where: { id: existing.id } }), 1);
+    assert.equal((await db.orm.public.ProviderConnection.where({ id: existing.id }).all()).length, 1);
   } finally {
     await cleanup([link.id], [existing.id]);
   }
@@ -392,16 +390,16 @@ test("a verified link sign-in renews a console-added connection and lets the con
     });
     stopLocalCatalogTasks();
     assert.deepEqual(stored, { providerId: existing.id, outcome: "updated", manageHash: manage.hash });
-    assert.equal((await prisma.providerLogin.findUniqueOrThrow({ where: { providerId: existing.id } })).version, 1);
-    const managed = await prisma.subAddAccount.findUniqueOrThrow({ where: { providerId: existing.id } });
+    assert.equal((await db.orm.public.ProviderLogin.where({ providerId: existing.id }).firstOrThrow()).version, 1);
+    const managed = await db.orm.public.SubAddAccount.where({ providerId: existing.id }).firstOrThrow();
     assert.equal(managed.manageHash, manage.hash);
     assert.equal(managed.linkId, null);
     assert.equal(managed.label, link.label);
-    assert.equal((await prisma.subAddLink.findUniqueOrThrow({ where: { id: link.id } })).added, 0);
+    assert.equal((await db.orm.public.SubAddLink.where({ id: link.id }).firstOrThrow()).added, 0);
     await removeSubAddAccount(existing.id, manage.hash);
     stopLocalCatalogTasks();
-    assert.equal(await prisma.providerConnection.count({ where: { id: existing.id } }), 0);
-    assert.equal((await prisma.subAddLink.findUniqueOrThrow({ where: { id: link.id } })).added, 0);
+    assert.equal((await db.orm.public.ProviderConnection.where({ id: existing.id }).all()).length, 0);
+    assert.equal((await db.orm.public.SubAddLink.where({ id: link.id }).firstOrThrow()).added, 0);
   } finally {
     await cleanup([link.id], [existing.id]);
   }
@@ -429,10 +427,10 @@ test("an add-only link adds and renews accounts without handing out a manage lin
     providerIds.push(added.providerId);
     assert.equal(added.outcome, "created");
     assert.equal(added.manageHash, null);
-    const row = await prisma.subAddAccount.findUniqueOrThrow({ where: { providerId: added.providerId } });
+    const row = await db.orm.public.SubAddAccount.where({ providerId: added.providerId }).firstOrThrow();
     assert.equal(row.manageHash, null);
     assert.equal(row.linkId, link.id);
-    assert.equal((await prisma.subAddLink.findUniqueOrThrow({ where: { id: link.id } })).added, 1);
+    assert.equal((await db.orm.public.SubAddLink.where({ id: link.id }).firstOrThrow()).added, 1);
     assert.deepEqual(
       (await loadSubAddContributions({ manage: brought.token })).accounts.map((item) => item.providerId),
       [kept],
@@ -448,8 +446,8 @@ test("an add-only link adds and renews accounts without handing out a manage lin
     });
     stopLocalCatalogTasks();
     assert.deepEqual(renewed, { providerId: existing.id, outcome: "updated", manageHash: null });
-    assert.equal((await prisma.providerLogin.findUniqueOrThrow({ where: { providerId: existing.id } })).version, 1);
-    assert.equal(await prisma.subAddAccount.count({ where: { providerId: existing.id } }), 0);
+    assert.equal((await db.orm.public.ProviderLogin.where({ providerId: existing.id }).firstOrThrow()).version, 1);
+    assert.equal((await db.orm.public.SubAddAccount.where({ providerId: existing.id }).all()).length, 0);
     const owner = await ownerSession();
     const { connected } = await runAsPrincipal(owner, () => loadProviders());
     const shown = connected.find((provider) => provider.id === added.providerId);
@@ -474,22 +472,22 @@ test("a second contributor takes over management only with a verified sign-in to
     const added = await signIn(first.hash, false);
     providerIds.push(added.providerId);
     await assert.rejects(signIn(second.hash, false), { message: "SUB_ADD_LOGIN_UNVERIFIED" });
-    const kept = await prisma.subAddAccount.findUniqueOrThrow({ where: { providerId: added.providerId } });
+    const kept = await db.orm.public.SubAddAccount.where({ providerId: added.providerId }).firstOrThrow();
     assert.equal(kept.manageHash, first.hash);
     await assert.rejects(removeSubAddAccount(added.providerId, second.hash), { message: "NOT_FOUND" });
 
     const renewed = await signIn(second.hash, true);
     stopLocalCatalogTasks();
     assert.deepEqual(renewed, { providerId: added.providerId, outcome: "updated", manageHash: second.hash });
-    const moved = await prisma.subAddAccount.findUniqueOrThrow({ where: { providerId: added.providerId } });
+    const moved = await db.orm.public.SubAddAccount.where({ providerId: added.providerId }).firstOrThrow();
     assert.equal(moved.manageHash, second.hash);
     assert.equal(moved.linkId, link.id);
-    assert.equal((await prisma.subAddLink.findUniqueOrThrow({ where: { id: link.id } })).added, 1);
+    assert.equal((await db.orm.public.SubAddLink.where({ id: link.id }).firstOrThrow()).added, 1);
     await assert.rejects(removeSubAddAccount(added.providerId, first.hash), { message: "NOT_FOUND" });
     await removeSubAddAccount(added.providerId, second.hash);
     stopLocalCatalogTasks();
-    assert.equal(await prisma.providerConnection.count({ where: { id: added.providerId } }), 0);
-    assert.equal((await prisma.subAddLink.findUniqueOrThrow({ where: { id: link.id } })).added, 0);
+    assert.equal((await db.orm.public.ProviderConnection.where({ id: added.providerId }).all()).length, 0);
+    assert.equal((await db.orm.public.SubAddLink.where({ id: link.id }).firstOrThrow()).added, 0);
   } finally {
     await cleanup([link.id], providerIds);
   }
@@ -510,7 +508,7 @@ test("a used-up link renews no connection", async () => {
       }),
       { message: "SUB_ADD_UNAVAILABLE" },
     );
-    assert.equal((await prisma.providerLogin.findUniqueOrThrow({ where: { providerId: existing.id } })).version, 0);
+    assert.equal((await db.orm.public.ProviderLogin.where({ providerId: existing.id }).firstOrThrow()).version, 0);
   } finally {
     await cleanup([link.id], [existing.id]);
   }
@@ -536,15 +534,17 @@ async function contribute(linkId: string, manageHash: string, name: string) {
 }
 
 async function managedHashes(providerIds: string[]) {
-  const rows = await prisma.subAddAccount.findMany({
-    where: { providerId: { in: providerIds } },
-    select: { providerId: true, manageHash: true },
-  });
+  const rows = await db.orm.public.SubAddAccount.where((row) => row.providerId.in(providerIds))
+    .select("providerId", "manageHash")
+    .all();
   return new Map(rows.map((row) => [row.providerId, row.manageHash]));
 }
 
 async function manageAudits(action: string, providerIds: string[]) {
-  return prisma.gatewayAuditLog.findMany({ where: { action, objectId: { in: providerIds } }, orderBy: { objectId: "asc" } });
+  return db.orm.public.GatewayAuditLog.where({ action })
+    .where((row) => row.objectId.in(providerIds))
+    .orderBy((row) => row.objectId.asc())
+    .all();
 }
 
 test("deactivating a manage link keeps its accounts connected and routed while the link stops working", async () => {
@@ -561,8 +561,9 @@ test("deactivating a manage link keeps its accounts connected and routed while t
     const otherId = await contribute(link.id, other.hash, "other");
     providerIds.push(otherId);
     const [first, second] = providerIds;
-    await prisma.modelGroup.create({
-      data: { alias, deployments: { create: [{ kind: "claude", providerId: first, model: "claude-test" }] } },
+    await db.orm.public.ModelGroup.create({
+      alias,
+      deployments: (relation) => relation.create([{ kind: "claude", providerId: first, model: "claude-test" }]),
     });
 
     assert.deepEqual(
@@ -576,8 +577,12 @@ test("deactivating a manage link keeps its accounts connected and routed while t
     assert.equal(hashes.get(first), null);
     assert.equal(hashes.get(second), null);
     assert.equal(hashes.get(otherId), other.hash);
-    assert.equal(await prisma.providerConnection.count({ where: { id: { in: providerIds } } }), 3);
-    assert.equal(await prisma.providerLogin.count({ where: { providerId: { in: providerIds }, status: "active" } }), 3);
+    assert.equal((await db.orm.public.ProviderConnection.where((row) => row.id.in(providerIds)).all()).length, 3);
+    assert.equal(
+      (await db.orm.public.ProviderLogin.where({ status: "active" }).where((row) => row.providerId.in(providerIds)).all()).length,
+      3,
+    );
+
     const acquired = await acquireGroup(await loadGroup(alias), undefined);
     acquired.release();
     assert.equal(acquired.dep.provider_id, first);
@@ -593,7 +598,7 @@ test("deactivating a manage link keeps its accounts connected and routed while t
     );
     await removeSubAddAccount(otherId, other.hash);
     stopLocalCatalogTasks();
-    assert.equal(await prisma.providerConnection.count({ where: { id: { in: [first, second] } } }), 2);
+    assert.equal((await db.orm.public.ProviderConnection.where((row) => row.id.in([first, second])).all()).length, 2);
 
     const { connected } = await runAsPrincipal(owner, () => loadProviders());
     for (const id of [first, second]) {
@@ -618,9 +623,9 @@ test("deactivating a manage link keeps its accounts connected and routed while t
       }
     }
   } finally {
-    await prisma.modelGroup.deleteMany({ where: { alias } });
+    await db.orm.public.ModelGroup.where({ alias }).deleteAndCount();
     await cleanup([link.id], providerIds);
-    await prisma.user.deleteMany({ where: { id: owner.user.id } });
+    await db.orm.public.User.where({ id: owner.user.id }).deleteAndCount();
   }
 });
 
@@ -646,7 +651,7 @@ test("renewing a manage link moves its accounts to the new link and the old one 
     await assert.rejects(renewSubAddManage({ manage: manage.token }), { message: "SUB_ADD_UNAVAILABLE" });
     await assert.rejects(revokeSubAddManage({ manage: manage.token }), { message: "SUB_ADD_UNAVAILABLE" });
     await assert.rejects(removeSubAddContribution({ manage: manage.token, providerId: first }), { message: "NOT_FOUND" });
-    assert.equal(await prisma.providerConnection.count({ where: { id: { in: providerIds } } }), 2);
+    assert.equal((await db.orm.public.ProviderConnection.where((row) => row.id.in(providerIds)).all()).length, 2);
 
     const listed = await loadSubAddContributions({ manage: renewed.manageToken });
     assert.deepEqual(listed.accounts.map((row) => row.providerId).sort(), [first, second].sort());
@@ -661,7 +666,7 @@ test("renewing a manage link moves its accounts to the new link and the old one 
     const left = await removeSubAddContribution({ manage: renewed.manageToken, providerId: first });
     stopLocalCatalogTasks();
     assert.deepEqual(left.accounts.map((row) => row.providerId), [second]);
-    assert.equal(await prisma.providerConnection.count({ where: { id: first } }), 0);
+    assert.equal((await db.orm.public.ProviderConnection.where({ id: first }).all()).length, 0);
   } finally {
     await cleanup([link.id], providerIds);
   }
@@ -711,7 +716,7 @@ test("a sign-in that brings a deactivated manage link gets a fresh one instead",
     assert.ok(done.manageToken);
     assert.match(done.manageToken, SUB_ADD_TOKEN_PATTERN);
     assert.notEqual(done.manageToken, manage.token);
-    const added = await prisma.providerLogin.findFirstOrThrow({ where: { account: email }, select: { providerId: true } });
+    const added = await db.orm.public.ProviderLogin.where({ account: email }).select("providerId").firstOrThrow();
     providerIds.push(added.providerId);
     const hashes = await managedHashes(providerIds);
     assert.equal(hashes.get(earlier), null);
@@ -757,7 +762,7 @@ test("a sign-in racing a deactivation or renewal never brings the old manage lin
           change === "revoke" ? revokeSubAddManage({ manage: manage.token }) : renewSubAddManage({ manage: manage.token }),
         ]);
         providerIds.push(stored.providerId);
-        assert.equal(await prisma.subAddAccount.count({ where: { manageHash: manage.hash } }), 0);
+        assert.equal((await db.orm.public.SubAddAccount.where({ manageHash: manage.hash }).all()).length, 0);
         const hash = (await managedHashes([stored.providerId])).get(stored.providerId);
         if (stored.manageHash === fresh.hash) {
           assert.equal(hash, fresh.hash);

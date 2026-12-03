@@ -16,11 +16,15 @@ import { testFeatureModel } from "@/lib/models/feature-model-test";
 import { startAppRolesCheck } from "@/lib/auth/app-roles-check";
 import {
   checkOidcIssuer,
+  createIdentityProvider,
+  deleteIdentityProvider,
   issueScimToken,
   loadSignInSettings,
+  revokeLegacyScim,
   revokeScimToken,
-  saveSignInSettings,
   setAppRolesMode,
+  setIdentityProviderEnabled,
+  updateIdentityProvider,
 } from "@/lib/settings/sign-in";
 import { loadStorageSettings, saveStorageSettings, testStorageSettings } from "@/lib/settings/storage";
 import { saveBudgetAlerts } from "@/lib/tenancy/budgets";
@@ -37,8 +41,24 @@ export async function loadSignInSettingsAction() {
   return runAction(() => loadSignInSettings());
 }
 
-export async function saveSignInSettingsAction(...args: Parameters<typeof saveSignInSettings>) {
-  return runAction(() => saveSignInSettings(...args));
+export async function createIdentityProviderAction(...args: Parameters<typeof createIdentityProvider>) {
+  return runAction(() => createIdentityProvider(...args));
+}
+
+export async function updateIdentityProviderAction(...args: Parameters<typeof updateIdentityProvider>) {
+  return runAction(() => updateIdentityProvider(...args));
+}
+
+export async function setIdentityProviderEnabledAction(...args: Parameters<typeof setIdentityProviderEnabled>) {
+  return runAction(() => setIdentityProviderEnabled(...args));
+}
+
+export async function deleteIdentityProviderAction(...args: Parameters<typeof deleteIdentityProvider>) {
+  return runAction(() => deleteIdentityProvider(...args));
+}
+
+export async function revokeLegacyScimAction(...args: Parameters<typeof revokeLegacyScim>) {
+  return runAction(() => revokeLegacyScim(...args));
 }
 
 export async function checkOidcIssuerAction(...args: Parameters<typeof checkOidcIssuer>) {
@@ -49,8 +69,8 @@ export async function setAppRolesModeAction(...args: Parameters<typeof setAppRol
   return runAction(() => setAppRolesMode(...args));
 }
 
-export async function startAppRolesCheckAction() {
-  return runAction(() => startAppRolesCheck());
+export async function startAppRolesCheckAction(...args: Parameters<typeof startAppRolesCheck>) {
+  return runAction(() => startAppRolesCheck(...args));
 }
 
 export async function issueScimTokenAction(...args: Parameters<typeof issueScimToken>) {

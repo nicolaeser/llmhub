@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { stopLocalCatalogTasks } from "@/lib/gateway/catalog/catalog-tasks";
 import { loginData } from "@/lib/gateway/upstreams/credentials";
 import { matchingConnection, pruneSupersededLogins } from "@/lib/providers/account-match";
@@ -21,16 +21,24 @@ function session(account: string, accountId: string): SignInSession {
   };
 }
 
+const models = () => db.orm.public;
+
 async function connect(account: string, accountId: string, status: "active" | "expired") {
-  return prisma.providerConnection.create({
-    data: {
-      name: uniqueName("claude"),
-      kind: "claude",
-      baseUrl: "",
-      apiKey: "",
-      login: { create: { ...loginData(session(account, accountId)), status } },
-    },
+  return models().ProviderConnection.create({
+    name: uniqueName("claude"),
+    kind: "claude",
+    baseUrl: "",
+    apiKey: "",
+    login: (login) => login.create([{ ...loginData(session(account, accountId)), status }]),
   });
+}
+
+async function connectionCount(ids: string[]): Promise<number> {
+  return (await models().ProviderConnection.where((row) => row.id.in(ids)).all()).length;
+}
+
+async function removeConnections(ids: string[]): Promise<void> {
+  await models().ProviderConnection.where((row) => row.id.in(ids)).deleteAndCount();
 }
 
 test("an expired account is removed once the same account is connected again", async () => {
@@ -44,14 +52,14 @@ test("an expired account is removed once the same account is connected again", a
     const removed = await pruneSupersededLogins("worker");
     stopLocalCatalogTasks();
     assert.deepEqual(removed, [stale.id]);
-    assert.equal(await prisma.providerConnection.count({ where: { id: stale.id } }), 0);
-    assert.equal(await prisma.providerConnection.count({ where: { id: { in: [lonely.id, elsewhere.id, fresh.id] } } }), 3);
-    const audit = await prisma.gatewayAuditLog.findFirst({ where: { objectId: stale.id, action: "provider.superseded" } });
+    assert.equal(await connectionCount([stale.id]), 0);
+    assert.equal(await connectionCount([lonely.id, elsewhere.id, fresh.id]), 3);
+    const audit = await models().GatewayAuditLog.where({ objectId: stale.id, action: "provider.superseded" }).first();
     assert.equal(audit?.actor, "worker");
     assert.doesNotMatch(JSON.stringify(audit), /access-|refresh-/);
     assert.deepEqual(await pruneSupersededLogins("worker"), []);
   } finally {
-    await prisma.providerConnection.deleteMany({ where: { id: { in: [stale.id, lonely.id, elsewhere.id, fresh.id] } } });
+    await removeConnections([stale.id, lonely.id, elsewhere.id, fresh.id]);
   }
 });
 
@@ -59,14 +67,12 @@ test("a new sign-in renews the active connection of the account and removes its 
   const account = `${uniqueName("renew")}@example.test`;
   const stale = await connect(account, "id-renew", "expired");
   const fresh = await connect(account, "id-renew", "active");
-  const link = await prisma.subAddLink.create({
-    data: {
-      label: uniqueName("link"),
-      tokenHash: newSubAddToken().hash,
-      kinds: ["claude"],
-      maxAccounts: 1,
-      expiresAt: new Date(Date.now() + DAY_MS),
-    },
+  const link = await models().SubAddLink.create({
+    label: uniqueName("link"),
+    tokenHash: newSubAddToken().hash,
+    kinds: ["claude"],
+    maxAccounts: 1,
+    expiresAt: new Date(Date.now() + DAY_MS),
   });
   try {
     assert.equal(await matchingConnection("claude", session(account, "id-renew")), fresh.id);
@@ -80,13 +86,13 @@ test("a new sign-in renews the active connection of the account and removes its 
     });
     stopLocalCatalogTasks();
     assert.deepEqual(stored, { providerId: fresh.id, outcome: "updated", manageHash: manage.hash });
-    assert.equal(await prisma.providerConnection.count({ where: { id: stale.id } }), 0);
-    const login = await prisma.providerLogin.findUniqueOrThrow({ where: { providerId: fresh.id } });
+    assert.equal(await connectionCount([stale.id]), 0);
+    const login = await models().ProviderLogin.where({ providerId: fresh.id }).firstOrThrow();
     assert.equal(login.status, "active");
     assert.equal(login.version, 1);
   } finally {
-    await prisma.providerConnection.deleteMany({ where: { id: { in: [stale.id, fresh.id] } } });
-    await prisma.subAddLink.deleteMany({ where: { id: link.id } });
+    await removeConnections([stale.id, fresh.id]);
+    await models().SubAddLink.where({ id: link.id }).deleteAndCount();
   }
 });
 
@@ -98,6 +104,6 @@ test("an expired account is renewed in place when no active duplicate exists", a
     assert.equal(await matchingConnection("claude", session(account, "id-someone-else")), null);
     assert.equal(await matchingConnection("codex", session(account, "id-revive")), null);
   } finally {
-    await prisma.providerConnection.deleteMany({ where: { id: older.id } });
+    await removeConnections([older.id]);
   }
 });

@@ -1,20 +1,37 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { AuthError } from "@/lib/auth/errors";
 import { permissions } from "@/lib/auth/permissions";
-import { digest } from "@/lib/crypto";
+import { digest, seal } from "@/lib/crypto";
 import { saveGeneralSettings } from "@/lib/settings/general";
 import { issueScimToken, revokeScimToken } from "@/lib/settings/sign-in";
 import { GET as listScimUsers } from "@/app/scim/v2/Users/route";
-import { closeDatabase } from "./support/database";
+import { closeDatabase, uniqueName } from "./support/database";
 import { enrollTotp, totpCode, wrongTotpCode } from "./support/factors";
 import { preserveSetting, sessionOf, TestData } from "./support/fixtures";
 
 after(closeDatabase);
 
 const authError = (code: string) => (err: unknown) => err instanceof AuthError && err.code === code;
+
+async function identityProvider() {
+  const slug = uniqueName("idp").slice(0, 40).replace(/-+$/, "");
+  return db.orm.public.IdentityProvider.create({
+    slug,
+    name: slug,
+    issuer: `https://${slug}.idp.example.test`,
+    clientId: "hub-client",
+    clientSecret: seal("provider-secret"),
+    roleMappings: [],
+    domains: [],
+  });
+}
+
+async function storedScimHash(id: string) {
+  return (await db.orm.public.IdentityProvider.where({ id }).select("scimTokenHash").firstOrThrow()).scimTokenHash;
+}
 
 async function scimStatus(token: string) {
   const res = await listScimUsers(
@@ -26,37 +43,40 @@ async function scimStatus(token: string) {
 test("SCIM tokens need settings:manage, every permission, and a step-up code", async () => {
   const data = new TestData();
   const restore = await preserveSetting("scim_token_hash");
+  const provider = await identityProvider();
+  const id = provider.id;
   try {
-    const before = await prisma.setting.findUnique({ where: { key: "scim_token_hash" } });
     const reader = sessionOf(await data.user(), { permissions: ["settings:read"] });
     const settingsOnly = sessionOf(await data.user(), { permissions: ["settings:read", "settings:manage"] });
     const adminUser = await data.user();
     const { secret } = await enrollTotp(adminUser.id);
     const admin = sessionOf(adminUser, { permissions: [...permissions] });
 
-    await assert.rejects(runAsPrincipal(reader, () => issueScimToken({ code: "123456" })), authError("FORBIDDEN"));
+    await assert.rejects(runAsPrincipal(reader, () => issueScimToken({ id, code: "123456" })), authError("FORBIDDEN"));
     await assert.rejects(
-      runAsPrincipal(settingsOnly, () => issueScimToken({ code: "123456" })),
+      runAsPrincipal(settingsOnly, () => issueScimToken({ id, code: "123456" })),
       authError("INVALID_SCOPE"),
     );
     await assert.rejects(
-      runAsPrincipal(admin, async () => issueScimToken({ code: await wrongTotpCode(secret) })),
+      runAsPrincipal(admin, async () => issueScimToken({ id, code: await wrongTotpCode(secret) })),
       authError("INVALID_SECOND_FACTOR"),
     );
-    assert.deepEqual(await prisma.setting.findUnique({ where: { key: "scim_token_hash" } }), before);
+    assert.equal(await storedScimHash(id), null);
 
-    const { scimToken } = await runAsPrincipal(admin, async () => issueScimToken({ code: await totpCode(secret) }));
-    assert.equal((await prisma.setting.findUniqueOrThrow({ where: { key: "scim_token_hash" } })).value, digest(scimToken));
+    const { scimToken } = await runAsPrincipal(admin, async () => issueScimToken({ id, code: await totpCode(secret) }));
+    assert.equal(await storedScimHash(id), digest(scimToken));
     assert.equal(await scimStatus(scimToken), 200);
 
     await assert.rejects(
-      runAsPrincipal(admin, async () => revokeScimToken({ code: await wrongTotpCode(secret) })),
+      runAsPrincipal(admin, async () => revokeScimToken({ id, code: await wrongTotpCode(secret) })),
       authError("INVALID_SECOND_FACTOR"),
     );
     assert.equal(await scimStatus(scimToken), 200);
-    await runAsPrincipal(admin, async () => revokeScimToken({ code: await totpCode(secret, 1) }));
+    await runAsPrincipal(admin, async () => revokeScimToken({ id, code: await totpCode(secret, 1) }));
+    assert.equal(await storedScimHash(id), null);
     assert.equal(await scimStatus(scimToken), 401);
   } finally {
+    await db.orm.public.IdentityProvider.where({ id }).deleteAndCount();
     await restore();
     await data.cleanup();
   }
@@ -66,7 +86,7 @@ test("general settings are validated and need settings:manage", async () => {
   const data = new TestData();
   const restore = await preserveSetting("enterprise");
   try {
-    const before = await prisma.setting.findUnique({ where: { key: "enterprise" } });
+    const before = await db.orm.public.Setting.where({ key: "enterprise" }).first();
     const reader = sessionOf(await data.user(), { permissions: ["settings:read"] });
     const admin = sessionOf(await data.user(), { permissions: ["settings:read", "settings:manage"] });
     await assert.rejects(runAsPrincipal(reader, () => saveGeneralSettings({})), authError("FORBIDDEN"));
@@ -74,7 +94,7 @@ test("general settings are validated and need settings:manage", async () => {
       runAsPrincipal(admin, () => saveGeneralSettings({ registration_enabled: "yes" })),
       (err: unknown) => err instanceof Error && err.message === "VALIDATION",
     );
-    assert.deepEqual(await prisma.setting.findUnique({ where: { key: "enterprise" } }), before);
+    assert.deepEqual(await db.orm.public.Setting.where({ key: "enterprise" }).first(), before);
   } finally {
     await restore();
     await data.cleanup();

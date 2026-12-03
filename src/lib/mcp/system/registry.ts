@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { companyOf } from "@/lib/auth/scope";
 import { defineTool, toolAllowed, type SystemTool } from "@/lib/mcp/system/tool-kit";
 import { MANAGE_TOOLS } from "@/lib/mcp/system/tools-manage";
@@ -22,7 +22,7 @@ export const contextTool = defineTool({
   async run(_args, session) {
     const companyId = companyOf(session);
     const company = companyId
-      ? await prisma.organization.findUnique({ where: { id: companyId }, select: { id: true, alias: true } })
+      ? await db.orm.public.Organization.where({ id: companyId }).select("id", "alias").first()
       : null;
     const scope = company ? { kind: "company", id: company.id, alias: company.alias } : { kind: "platform" };
     const tools = systemToolsFor(session).map((tool) => tool.name);

@@ -1,5 +1,5 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { AuthError } from "@/lib/auth/errors";
 import { COMPANY_PERMISSIONS, effectivePermissions } from "@/lib/auth/permissions";
 import { companyOf } from "@/lib/auth/scope";
@@ -51,18 +51,10 @@ function keyKindOf(kind: string): "mcp" | "oauth" | null {
 export async function systemActor(principal: Principal): Promise<SystemActor | null> {
   const keyId = principal.key?.token_id;
   if (!keyId || principal.connect) return null;
-  const row = await prisma.virtualKey.findUnique({
-    where: { id: keyId },
-    select: {
-      kind: true,
-      userId: true,
-      orgId: true,
-      memberId: true,
-      projectId: true,
-      systemPermissions: true,
-      user: { include: { role: { select: { id: true, templateKey: true, name: true, permissions: true } } } },
-    },
-  });
+  const row = await db.orm.public.VirtualKey.where({ id: keyId })
+    .select("kind", "userId", "orgId", "memberId", "projectId", "systemPermissions")
+    .include("user", (owner) => owner.include("role", (role) => role.select("id", "templateKey", "name", "permissions")))
+    .first();
   const keyKind = row ? keyKindOf(row.kind) : null;
   if (!row || !keyKind || !row.user || row.memberId || row.projectId) return null;
   const { role, ...user } = row.user;

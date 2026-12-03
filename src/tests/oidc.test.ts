@@ -20,6 +20,7 @@ import {
   identityFromClaims,
   tokenAuthMethod,
   tokenRequest,
+  unverifiedIssuer,
   verifyOidcState,
 } from "@/lib/auth/oidc";
 import { resetJwksCache, verifyJwt } from "@/lib/auth/jwks";
@@ -32,7 +33,7 @@ import {
   suggestedIssuer,
   trimIssuer,
 } from "@/lib/auth/oidc-presets";
-import { generateKeyPairSync, sign, type KeyObject } from "node:crypto";
+import { createHmac, generateKeyPairSync, sign, type KeyObject } from "node:crypto";
 import { pkceChallenge } from "@/lib/crypto";
 import type { OidcDiscovery } from "@/types/auth";
 
@@ -95,6 +96,7 @@ test("sign and verify OIDC state, reject mismatches, tampering, and expiry", () 
     verifier: "v".repeat(43),
     returnPath: "/usage",
     purpose: "sign_in",
+    providerId: "",
   });
   assert.equal(verifyOidcState({ cookie: signed.cookie, state: "x".repeat(43), nowSeconds: 1_010, secret }), null);
   assert.equal(verifyOidcState({ cookie: signed.cookie, state, nowSeconds: 1_000 + 601, secret }), null);
@@ -122,6 +124,43 @@ test("the signed state carries its purpose, and a swapped purpose never verifies
   assert.equal(verifyOidcState({ cookie: swapped(signIn.cookie, "admin"), ...at }), null);
   const withoutPurpose = signIn.cookie.split(".").filter((_, index) => index !== 5).join(".");
   assert.equal(verifyOidcState({ cookie: withoutPurpose, ...at }), null);
+});
+
+test("the signed state carries the identity provider, and a swapped provider never verifies", () => {
+  const secret = "test-secret-aaaaaaaaaaaaaaaa";
+  const parts = { state: "s".repeat(43), nonce: "n".repeat(43), verifier: "v".repeat(43), nowSeconds: 1_000, secret };
+  const signed = signOidcState({ ...parts, providerId: "cmprovidera1" });
+  const at = { state: parts.state, nowSeconds: 1_010, secret };
+  assert.equal(signed.providerId, "cmprovidera1");
+  assert.equal(verifyOidcState({ cookie: signed.cookie, ...at })?.providerId, "cmprovidera1");
+  const fields = signed.cookie.split(".");
+  fields[6] = "cmproviderb2";
+  assert.equal(verifyOidcState({ cookie: fields.join("."), ...at }), null);
+  assert.throws(() => signOidcState({ ...parts, providerId: "a.b" }), /provider id/);
+  assert.throws(() => signOidcState({ ...parts, providerId: "x".repeat(65) }), /provider id/);
+});
+
+test("a state cookie from before identity providers still verifies without a provider", () => {
+  const secret = "test-secret-aaaaaaaaaaaaaaaa";
+  const [state, nonce, verifier] = ["s".repeat(43), "n".repeat(43), "v".repeat(43)];
+  const payload = `${state}.${nonce}.${verifier}.1000.${Buffer.from("/usage").toString("base64url")}.sign_in`;
+  const cookie = `${payload}.${createHmac("sha256", secret).update(`oidc:${payload}`).digest("hex")}`;
+  assert.deepEqual(verifyOidcState({ cookie, state, nowSeconds: 1_010, secret }), {
+    nonce,
+    verifier,
+    returnPath: "/usage",
+    purpose: "sign_in",
+    providerId: "",
+  });
+  assert.equal(verifyOidcState({ cookie: `${cookie.slice(0, -1)}0`, state, nowSeconds: 1_010, secret }), null);
+});
+
+test("unverifiedIssuer reads the trimmed issuer claim and ignores malformed tokens", () => {
+  const token = (claims: object) => `e30.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.sig`;
+  assert.equal(unverifiedIssuer(token({ iss: "https://idp.example.com/" })), "https://idp.example.com");
+  assert.equal(unverifiedIssuer(token({ sub: "x" })), "");
+  assert.equal(unverifiedIssuer("not-a-token"), "");
+  assert.equal(unverifiedIssuer(`e30.${"A".repeat(70_000)}.sig`), "");
 });
 
 test("OIDC state values are random and distinct by default", () => {
@@ -243,6 +282,27 @@ async function discoveryFailure(issuer: string, fetchFn: typeof fetch): Promise<
   assert.ok(err instanceof OidcDiscoveryError, String(err));
   return err;
 }
+
+test("fetchOidcDiscovery caches each issuer separately", async () => {
+  resetOidcCache();
+  const fetched: string[] = [];
+  const fetchFn: typeof fetch = async (input) => {
+    const issuer = String(input).replace("/.well-known/openid-configuration", "");
+    fetched.push(issuer);
+    return Response.json({
+      issuer,
+      authorization_endpoint: `${issuer}/authorize`,
+      token_endpoint: `${issuer}/token`,
+      jwks_uri: `${issuer}/jwks`,
+    });
+  };
+  const first = await fetchOidcDiscovery("https://a.example.com", fetchFn);
+  const second = await fetchOidcDiscovery("https://b.example.com", fetchFn);
+  assert.equal((await fetchOidcDiscovery("https://a.example.com", fetchFn)).token_endpoint, first.token_endpoint);
+  assert.equal((await fetchOidcDiscovery("https://b.example.com/", fetchFn)).token_endpoint, second.token_endpoint);
+  assert.deepEqual(fetched, ["https://a.example.com", "https://b.example.com"]);
+  resetOidcCache();
+});
 
 test("fetchOidcDiscovery refuses a document for another issuer", async () => {
   const err = await discoveryFailure(

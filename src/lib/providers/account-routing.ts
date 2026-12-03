@@ -1,6 +1,6 @@
 import "server-only";
 
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { requirePlatformPermission } from "@/lib/auth/guards";
 import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
 import { writeAudit } from "@/lib/audit";
@@ -30,7 +30,7 @@ const MAX_TARGETS = 500;
 const MAX_SECRET_LENGTH = 200;
 
 async function currentRouting(): Promise<AccountRouting> {
-  const rows = await prisma.accountRouting.findMany();
+  const rows = await db.orm.public.AccountRouting.all();
   const routing: AccountRouting = {};
   for (const row of rows) {
     if (isSignInKind(row.kind) && isAccountStrategy(row.strategy)) routing[row.kind as SignInKind] = row.strategy;
@@ -39,11 +39,11 @@ async function currentRouting(): Promise<AccountRouting> {
 }
 
 async function currentAutoReset(): Promise<AutoResetPolicies> {
-  return autoResetPoliciesOf(await prisma.accountRouting.findMany());
+  return autoResetPoliciesOf(await db.orm.public.AccountRouting.all());
 }
 
 async function currentKickoff(): Promise<WindowKickoffs> {
-  const rows = await prisma.accountRouting.findMany({ where: { kickoffModel: { not: "" } } });
+  const rows = await db.orm.public.AccountRouting.where((row) => row.kickoffModel.neq("")).all();
   const kickoff: WindowKickoffs = {};
   for (const row of rows) {
     if (startsWindows(row.kind)) kickoff[row.kind] = row.kickoffModel;
@@ -52,10 +52,7 @@ async function currentKickoff(): Promise<WindowKickoffs> {
 }
 
 export async function currentRefreshCaps(): Promise<RefreshCaps> {
-  const rows = await prisma.accountRouting.findMany({
-    where: { refreshCap: { gt: 0 } },
-    select: { kind: true, refreshCap: true },
-  });
+  const rows = await db.orm.public.AccountRouting.where((row) => row.refreshCap.gt(0)).select("kind", "refreshCap").all();
   const caps: RefreshCaps = {};
   for (const row of rows) {
     if (pollsLimits(row.kind)) caps[row.kind] = row.refreshCap;
@@ -64,7 +61,7 @@ export async function currentRefreshCaps(): Promise<RefreshCaps> {
 }
 
 async function currentApiFallback(): Promise<ApiFallbacks> {
-  const rows = await prisma.accountRouting.findMany({ where: { apiFallback: true }, select: { kind: true, apiFallback: true } });
+  const rows = await db.orm.public.AccountRouting.where({ apiFallback: true }).select("kind", "apiFallback").all();
   const fallback: ApiFallbacks = {};
   for (const row of rows) {
     if (row.apiFallback && isSignInKind(row.kind)) fallback[row.kind] = true;
@@ -73,10 +70,9 @@ async function currentApiFallback(): Promise<ApiFallbacks> {
 }
 
 async function currentKeyConcurrency(): Promise<KeyConcurrencyLimits> {
-  const rows = await prisma.accountRouting.findMany({
-    where: { keyConcurrency: { gt: 0 } },
-    select: { kind: true, keyConcurrency: true },
-  });
+  const rows = await db.orm.public.AccountRouting.where((row) => row.keyConcurrency.gt(0))
+    .select("kind", "keyConcurrency")
+    .all();
   const limits: KeyConcurrencyLimits = {};
   for (const row of rows) {
     if (isSignInKind(row.kind)) limits[row.kind] = row.keyConcurrency;
@@ -85,10 +81,14 @@ async function currentKeyConcurrency(): Promise<KeyConcurrencyLimits> {
 }
 
 async function kickoffModels(): Promise<KickoffModels> {
-  const rows = await prisma.deployment.findMany({
-    where: { group: { enabled: true }, provider: { kind: { in: signInKinds().filter(startsWindows) } } },
-    select: { groupAlias: true, provider: { select: { kind: true } } },
-  });
+  const kinds = signInKinds().filter(startsWindows);
+  if (!kinds.length) return {};
+  const rows = await db.orm.public.Deployment.where((route, { fns }) =>
+    fns.and(route.group.some({ enabled: true }), route.provider.some((provider) => provider.kind.in(kinds))),
+  )
+    .select("groupAlias")
+    .include("provider", (provider) => provider.select("kind"))
+    .all();
   const models: KickoffModels = {};
   for (const row of rows) {
     const kind = row.provider?.kind ?? "";
@@ -126,10 +126,10 @@ export async function saveAccountRouting(input: { kind: string; strategy: string
   if (!isSignInKind(input.kind)) throw new Error("UNKNOWN_PROVIDER_KIND");
   if (!isAccountStrategy(input.strategy)) throw new Error("VALIDATION");
   const before = (await currentRouting())[input.kind] ?? "inherit";
-  await prisma.accountRouting.upsert({
-    where: { kind: input.kind },
+  await db.orm.public.AccountRouting.upsert({
     create: { kind: input.kind, strategy: input.strategy },
     update: { strategy: input.strategy },
+    conflictOn: { kind: input.kind },
   });
   forgetAccountPolicies();
   await writeAudit({
@@ -150,10 +150,10 @@ export async function saveAutoReset(input: AutoResetInput) {
   const { kind, enabled, percent, scope } = parsed.data;
   const before = (await currentAutoReset())[kind] ?? null;
   const data = { autoReset: enabled, autoResetPercent: percent, autoResetScope: scope };
-  await prisma.accountRouting.upsert({
-    where: { kind },
+  await db.orm.public.AccountRouting.upsert({
     create: { kind, strategy: DEFAULT_ACCOUNT_STRATEGY, ...data },
     update: data,
+    conflictOn: { kind },
   });
   forgetAccountPolicies();
   await writeAudit({
@@ -175,10 +175,10 @@ export async function saveWindowKickoff(input: { kind: string; model: string }) 
   const model = input.model.trim();
   if (model && !((await kickoffModels())[kind] ?? []).includes(model)) throw new Error("UNKNOWN_MODEL");
   const before = (await currentKickoff())[kind] ?? "";
-  await prisma.accountRouting.upsert({
-    where: { kind },
+  await db.orm.public.AccountRouting.upsert({
     create: { kind, strategy: DEFAULT_ACCOUNT_STRATEGY, kickoffModel: model },
     update: { kickoffModel: model },
+    conflictOn: { kind },
   });
   await writeAudit({
     actor: session.user.id,
@@ -197,10 +197,10 @@ export async function saveRefreshCap(input: { kind: string; cap: number }) {
   const { kind, cap } = input;
   if (!Number.isInteger(cap) || cap < 0 || cap > REFRESH_CAP_MAX) throw new Error("VALIDATION");
   const before = (await currentRefreshCaps())[kind] ?? 0;
-  await prisma.accountRouting.upsert({
-    where: { kind },
+  await db.orm.public.AccountRouting.upsert({
     create: { kind, strategy: DEFAULT_ACCOUNT_STRATEGY, refreshCap: cap },
     update: { refreshCap: cap },
+    conflictOn: { kind },
   });
   await writeAudit({
     actor: session.user.id,
@@ -219,10 +219,10 @@ export async function saveApiFallback(input: { kind: string; enabled: boolean })
   if (typeof input.enabled !== "boolean") throw new Error("VALIDATION");
   const { kind, enabled } = input;
   const before = (await currentApiFallback())[kind] ?? false;
-  await prisma.accountRouting.upsert({
-    where: { kind },
+  await db.orm.public.AccountRouting.upsert({
     create: { kind, strategy: DEFAULT_ACCOUNT_STRATEGY, apiFallback: enabled },
     update: { apiFallback: enabled },
+    conflictOn: { kind },
   });
   forgetAccountPolicies();
   await writeAudit({
@@ -242,10 +242,10 @@ export async function saveKeyConcurrency(input: { kind: string; limit: number })
   const { kind, limit } = input;
   if (!Number.isInteger(limit) || limit < 0 || limit > KEY_CONCURRENCY_MAX) throw new Error("VALIDATION");
   const before = (await currentKeyConcurrency())[kind] ?? 0;
-  await prisma.accountRouting.upsert({
-    where: { kind },
+  await db.orm.public.AccountRouting.upsert({
     create: { kind, strategy: DEFAULT_ACCOUNT_STRATEGY, keyConcurrency: limit },
     update: { keyConcurrency: limit },
+    conflictOn: { kind },
   });
   forgetAccountPolicies();
   await writeAudit({
@@ -273,10 +273,11 @@ export async function saveAssignments(input: {
   if (!input.providerId) throw new Error("MISSING_ID");
   if (input.targets.length > MAX_TARGETS) throw new Error("VALIDATION");
   if (!input.targets.every((target) => isAssignmentScope(target.scope) && target.id)) throw new Error("VALIDATION");
-  const provider = await prisma.providerConnection.findUnique({
-    where: { id: input.providerId },
-    select: { kind: true, restricted: true, assignments: { select: { id: true } } },
-  });
+  const provider = await db.orm.public.ProviderConnection.where({ id: input.providerId })
+    .select("kind", "restricted")
+    .include("assignments", (assignments) => assignments.select("id"))
+    .first();
+
   if (!provider || !isSignInKind(provider.kind)) throw new Error("NOT_FOUND");
   const saved = await replaceAssignments(input.providerId, Boolean(input.restricted), input.targets);
   if (!saved) throw new Error("NOT_FOUND");

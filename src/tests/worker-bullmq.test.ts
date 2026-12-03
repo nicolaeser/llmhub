@@ -1,3 +1,4 @@
+import { recordedDb } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import net from "node:net";
@@ -10,51 +11,23 @@ import type { GlobalWithWorkerBoot } from "@/types/jobs";
 process.env.REDIS_URL = "redis://127.0.0.1:1";
 
 type SettingRow = { key?: string; value?: string };
-type Call = { model: string; method: string; args: { where?: { key?: string }; data?: SettingRow | SettingRow[] } };
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
-const calls: Call[] = [];
+const calls = recordedDb.calls;
 let leaseHeldElsewhere = true;
 let leaseExpired = false;
 
-function fakeModel(model: string) {
-  return new Proxy(
-    {},
-    {
-      get: (_target, method: string) => async (args: Call["args"]) => {
-        calls.push({ model, method, args });
-        if (model === "setting" && method === "createMany") {
-          return { count: leaseHeldElsewhere ? 0 : (args.data as SettingRow[]).length };
-        }
-        if (model === "setting" && method === "deleteMany" && leaseExpired) {
-          leaseExpired = false;
-          leaseHeldElsewhere = false;
-          return { count: 1 };
-        }
-        if (method === "deleteMany" || method === "updateMany") return { count: 0 };
-        if (method === "findMany" || method === "groupBy") return [];
-        if (method === "count") return 0;
-        if (method === "create" || method === "upsert") return { id: `${model}-1`, ...args.data };
-        return null;
-      },
-    },
-  );
-}
-
-(globalThis as { prisma?: unknown }).prisma = new Proxy(
-  {},
-  {
-    get: (_target, name: string) => {
-      if (name.startsWith("$")) {
-        return async () => {
-          calls.push({ model: name, method: name, args: {} });
-          return [];
-        };
-      }
-      return fakeModel(name);
+recordedDb.base = {
+  Setting: {
+    createAndCount: (call) => (leaseHeldElsewhere ? 0 : (call.data as SettingRow[]).length),
+    deleteAndCount: () => {
+      if (!leaseExpired) return 0;
+      leaseExpired = false;
+      leaseHeldElsewhere = false;
+      return 1;
     },
   },
-);
+};
 
 const sharedRedis = globalThis as { __llmhubRedis?: Promise<unknown> };
 sharedRedis.__llmhubRedis = Promise.resolve(null);
@@ -96,12 +69,8 @@ async function flush(condition: () => boolean = () => true) {
 
 const bullmqUnavailable = () => logLines.filter((line) => line.event === "worker.bullmq_unavailable");
 const leaseClaims = () =>
-  calls.flatMap((call) =>
-    call.model === "setting" && call.method === "createMany"
-      ? (call.args.data as SettingRow[]).filter((row) => row.key === "maintenance_sweep_lock")
-      : [],
-  );
-const sweeps = () => calls.filter((call) => call.model === "passwordResetToken" && call.method === "deleteMany");
+  recordedDb.called("Setting", "createAndCount").flatMap((call) => (call.data as SettingRow[]).filter((row) => row.key === "maintenance_sweep_lock"));
+const sweeps = () => recordedDb.called("PasswordResetToken", "deleteAndCount");
 
 test("a worker with Redis configured but unreachable falls back to local timers without building BullMQ workers", async () => {
   const { startWorker } = await import("@/worker/boot");
@@ -164,7 +133,7 @@ test("BullMQ retries back off exponentially up to five minutes", async () => {
 test("the local maintenance sweep runs only while this replica holds the lease", async () => {
   assert.equal(leaseClaims()[0]?.value, String(bootAt + 55_000));
   assert.deepEqual(sweeps(), []);
-  assert.ok(calls.some((call) => call.model === "setting" && call.method === "deleteMany"));
+  assert.ok(recordedDb.called("Setting", "deleteAndCount").length);
 
   leaseHeldElsewhere = false;
   const claimsBefore = leaseClaims().length;
@@ -180,7 +149,7 @@ test("claimLease takes a free or expired lease and yields to a live one", async 
   leaseHeldElsewhere = false;
   assert.equal(await claimLease("probe_lock", 1_000, 5_000), true);
   assert.deepEqual(calls.map((call) => [call.model, call.method, call.args]), [
-    ["setting", "createMany", { data: [{ key: "probe_lock", value: "6000" }], skipDuplicates: true }],
+    ["Setting", "createAndCount", [[{ key: "probe_lock", value: "6000" }], { onConflict: "skip" }]],
   ]);
 
   calls.length = 0;
@@ -188,18 +157,18 @@ test("claimLease takes a free or expired lease and yields to a live one", async 
   assert.equal(await claimLease("probe_lock", 1_000, 5_000), false);
   assert.deepEqual(
     calls.map((call) => `${call.model}.${call.method}`),
-    ["setting.createMany", "setting.deleteMany"],
+    ["Setting.createAndCount", "Setting.deleteAndCount"],
   );
-  assert.deepEqual(calls[1]?.args.where, { key: "probe_lock", value: { lt: "5000" } });
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[1]?.where)), [{ key: "probe_lock" }, { field: "value", op: "lt", args: ["5000"] }]);
 
   calls.length = 0;
   leaseExpired = true;
   assert.equal(await claimLease("probe_lock", 1_000, 5_000), true);
   assert.deepEqual(
     calls.map((call) => `${call.model}.${call.method}`),
-    ["setting.createMany", "setting.deleteMany", "setting.createMany"],
+    ["Setting.createAndCount", "Setting.deleteAndCount", "Setting.createAndCount"],
   );
-  assert.deepEqual(calls[2]?.args.data, [{ key: "probe_lock", value: "6000" }]);
+  assert.deepEqual(calls[2]?.data, [{ key: "probe_lock", value: "6000" }]);
   leaseHeldElsewhere = true;
 });
 

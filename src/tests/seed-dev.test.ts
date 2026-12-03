@@ -76,14 +76,15 @@ test("seed-dev replays migration history, verifies it, then inserts fixtures wit
     source.DATABASE_URL = "postgresql://remote/production";
   } });
   assert.deepEqual(calls, [
-    { command: ["node_modules/prisma/build/index.js", "migrate", "reset", "--force"], target: env.DATABASE_URL },
-    { command: ["node_modules/prisma/build/index.js", "migrate", "status"], target: env.DATABASE_URL },
+    { command: ["scripts/seed-dev-reset.mjs", ...args], target: env.DATABASE_URL },
+    { command: ["scripts/migrate-deploy.mjs"], target: env.DATABASE_URL },
+    { command: ["node_modules/prisma/dist/prisma.js", "db", "verify", "--strict"], target: env.DATABASE_URL },
     { command: ["--conditions=react-server", "--import", "tsx", "scripts/seed-dev-data.mjs", ...args], target: env.DATABASE_URL },
   ]);
 });
 
 test("seed-dev stops on a failed reset or migration verification", async () => {
-  for (const failingStep of [1, 2]) {
+  for (const failingStep of [1, 2, 3]) {
     let calls = 0;
     await assert.rejects(seedDevelopment({ env, args, run: async () => {
       calls += 1;
@@ -95,10 +96,10 @@ test("seed-dev stops on a failed reset or migration verification", async () => {
 
 test("development fixtures contain only related product data and never operators or credentials", async () => {
   const rows = new Map<string, Record<string, unknown>[]>();
-  const allowed = new Set(["organization", "team", "project", "member"]);
-  const tx = new Proxy({}, { get: (_target, model: string) => {
+  const allowed = new Set(["Organization", "Team", "Project", "Member"]);
+  const models = new Proxy({}, { get: (_target, model: string) => {
     assert.ok(allowed.has(model), `unexpected fixture model ${model}`);
-    return { create: async ({ data }: { data: Record<string, unknown> }) => {
+    return { create: async (data: Record<string, unknown>) => {
       const list = rows.get(model) ?? [];
       const row = { ...data, id: `${model}-${list.length + 1}` };
       list.push(row);
@@ -107,18 +108,18 @@ test("development fixtures contain only related product data and never operators
     } };
   } });
   let transactions = 0;
-  await insertDevelopmentFixtures({ $transaction: async (work: (client: object) => Promise<void>) => {
+  await insertDevelopmentFixtures({ transaction: async (work: (client: object) => Promise<void>) => {
     transactions += 1;
-    await work(tx);
+    await work({ orm: { public: models } });
   } });
   assert.equal(transactions, 1);
-  assert.equal(rows.get("organization")?.length, 1);
-  for (const model of ["team", "project", "member"]) {
+  assert.equal(rows.get("Organization")?.length, 1);
+  for (const model of ["Team", "Project", "Member"]) {
     assert.equal(rows.get(model)?.length, 2);
-    for (const row of rows.get(model) ?? []) assert.equal(row.orgId, "organization-1");
+    for (const row of rows.get(model) ?? []) assert.equal(row.orgId, "Organization-1");
   }
-  for (const model of ["project", "member"]) {
-    assert.deepEqual(rows.get(model)?.map((row) => row.teamId), ["team-1", "team-2"]);
+  for (const model of ["Project", "Member"]) {
+    assert.deepEqual(rows.get(model)?.map((row) => row.teamId), ["Team-1", "Team-2"]);
   }
   for (const records of rows.values()) {
     for (const row of records) {
@@ -141,15 +142,15 @@ test("the fixture subprocess also refuses production before loading Prisma", () 
 
 test("the fixture subprocess loads the existing Prisma service with a database-free client", () => {
   const preload = `
-    const allowed = new Set(["organization", "team", "project", "member"]);
+    const allowed = new Set(["Organization", "Team", "Project", "Member"]);
     let writes = 0;
-    const tx = new Proxy({}, { get: (_target, model) => {
+    const models = new Proxy({}, { get: (_target, model) => {
       if (!allowed.has(model)) throw new Error("unexpected fixture model");
       return { create: async () => ({ id: model + (++writes) }) };
     } });
-    globalThis.prisma = {
-      $transaction: async (work) => work(tx),
-      $disconnect: async () => {
+    globalThis.db = {
+      transaction: async (work) => work({ orm: { public: models } }),
+      close: async () => {
         if (writes !== 7) throw new Error("missing product fixtures");
         console.log("fixtures-disconnected");
       },

@@ -1,6 +1,8 @@
 import "server-only";
 
-import prisma from "@/lib/db/prisma";
+import db, { type Queryable } from "@/lib/db/prisma";
+import { atomic } from "@/lib/db/sql";
+import type { RowInput } from "@/lib/db/types";
 import { requirePlatformPermission } from "@/lib/auth/guards";
 import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
 import { writeAudit } from "@/lib/audit";
@@ -17,7 +19,7 @@ import { KNOWN_KINDS } from "@/lib/gateway/core";
 import { catalogTargets } from "@/lib/gateway/catalog/catalog-entries";
 import { addRoute, markRouted } from "@/lib/gateway/catalog/catalog-routes";
 import { scheduleCatalogTask } from "@/lib/gateway/catalog/catalog-tasks";
-import { assignmentSelect, assignmentTargets } from "@/lib/gateway/routing/account-assignments";
+import { assignmentTargets } from "@/lib/gateway/routing/account-assignments";
 import { reactivateAccount, restartAccount } from "@/lib/gateway/routing/account-reactivation";
 import { loginData } from "@/lib/gateway/upstreams/credentials";
 import { upstreamBaseUrl } from "@/lib/gateway/upstreams/base-url";
@@ -122,15 +124,38 @@ export function publicProvider(row: ProviderRecord) {
   };
 }
 
-const loginSelect = { select: { account: true, plan: true, status: true, lastUsedAt: true } } as const;
-export const providerInclude = {
-  login: loginSelect,
-  assignments: assignmentSelect,
-  subAdd: { select: { label: true, manageHash: true } },
-  connect: {
-    select: { linkId: true, account: true, plan: true, status: true, link: { select: { label: true, status: true } } },
-  },
-} as const;
+export function providerRecords(q: Queryable = db) {
+  return q.orm.public.ProviderConnection.include("login", (login) => login.select("account", "plan", "status", "lastUsedAt"))
+    .include("assignments", (assignments) =>
+      assignments
+        .select("orgId", "teamId", "projectId", "memberId", "keyId")
+        .include("org", (org) => org.select("alias"))
+        .include("team", (team) => team.select("alias"))
+        .include("project", (project) => project.select("alias"))
+        .include("member", (member) => member.select("name", "email"))
+        .include("key", (key) => key.select("keyAlias", "prefix"))
+        .orderBy((assignment) => assignment.createdAt.asc()),
+    )
+    .include("subAdd", (subAdd) => subAdd.select("label", "manageHash"))
+    .include("connect", (connect) => connect.select("linkId", "account", "plan", "status").include("link"));
+}
+
+export async function loadProviderRecord(id: string, q: Queryable = db) {
+  const row = await providerRecords(q).where({ id }).first();
+  if (!row) throw new Error("NOT_FOUND");
+  return row;
+}
+
+type LoginData = ReturnType<typeof loginData>;
+
+export async function saveProviderLogin(q: Queryable, providerId: string, login: LoginData): Promise<void> {
+  await atomic.upsertIncrement(q, "ProviderLogin", {
+    create: { providerId, ...login } as RowInput<"ProviderLogin">,
+    conflictOn: { providerId },
+    set: login,
+    add: { version: 1 },
+  });
+}
 
 function signInCredential(raw: string | undefined, uid: string, kind: string): SignInCredential | null {
   if (!raw) return null;
@@ -225,10 +250,9 @@ function validBaseUrl(value: string, current?: string): string {
 }
 
 async function listConnected() {
-  const rows = await prisma.providerConnection.findMany({
-    orderBy: { createdAt: "desc" },
-    include: providerInclude,
-  });
+  const rows = await providerRecords()
+    .orderBy((provider) => provider.createdAt.desc())
+    .all();
   return rows.map(publicProvider);
 }
 
@@ -281,29 +305,29 @@ export async function createProvider(input: {
   const baseUrl = signedIn ? "" : (vertex?.baseUrl ?? input.baseUrl.trim());
   const login = credentialLogin(credential);
   const existing = credential && isSignInKind(kind) ? await matchingConnection(kind, credential.session) : null;
-  const row = existing && login
-    ? await prisma.providerConnection.update({
-        where: { id: existing },
-        data: {
-          ...(spec?.default_base_url ? { baseUrl: spec.default_base_url } : {}),
-          login: { upsert: { create: login, update: { ...login, version: { increment: 1 } } } },
-        },
-        include: providerInclude,
-      })
-    : await prisma.providerConnection.create({
-        data: {
-          name: input.name.trim() || spec?.name || kind,
-          kind,
-          baseUrl: validBaseUrl(baseUrl || spec?.default_base_url || ""),
-          apiKey: vertex ? vertex.apiKey : apiKey ? seal(apiKey) : "",
-          internal: input.internal === true,
-          newModels,
-          ...concurrency,
-          ...parsePolicy(input.policy),
-          ...(login ? { login: { create: login } } : {}),
-        },
-        include: providerInclude,
-      });
+  const id =
+    existing && login
+      ? await db.transaction(async (tx) => {
+          if (spec?.default_base_url) {
+            await tx.orm.public.ProviderConnection.where({ id: existing }).update({ baseUrl: spec.default_base_url });
+          }
+          await saveProviderLogin(tx, existing, login);
+          return existing;
+        })
+      : (
+          await db.orm.public.ProviderConnection.create({
+            name: input.name.trim() || spec?.name || kind,
+            kind,
+            baseUrl: validBaseUrl(baseUrl || spec?.default_base_url || ""),
+            apiKey: vertex ? vertex.apiKey : apiKey ? seal(apiKey) : "",
+            internal: input.internal === true,
+            newModels,
+            ...concurrency,
+            ...parsePolicy(input.policy),
+            ...(login ? { login: (relation) => relation.create(login) } : {}),
+          })
+        ).id;
+  const row = await loadProviderRecord(id);
   const outcome = existing ? "updated" : "created";
   if (existing) await reactivateAccount(row.id);
   await writeAudit({
@@ -339,10 +363,9 @@ export async function updateProvider(input: {
   const session = await requirePlatformPermission(PERMISSIONS.PROVIDERS_MANAGE);
   const newModels = parseNewModels(input.newModels);
   const concurrency = parseConcurrency(input.concurrency);
-  const existing = await prisma.providerConnection.findUnique({
-    where: { id: input.id },
-    include: { connect: { select: { linkId: true } } },
-  });
+  const existing = await db.orm.public.ProviderConnection.where({ id: input.id })
+    .include("connect", (connect) => connect.select("linkId"))
+    .first();
   if (!existing) throw new Error("NOT_FOUND");
   const signedIn = isSignInKind(existing.kind);
   if (signedIn && input.internal === true) throw new Error("INTERNAL_SIGN_IN");
@@ -364,9 +387,8 @@ export async function updateProvider(input: {
       ? specFor(existing.kind)?.default_base_url ?? existing.baseUrl
       : (vertex?.baseUrl ?? input.baseUrl.trim());
   const login = credentialLogin(credential);
-  const row = await prisma.providerConnection.update({
-    where: { id: input.id },
-    data: {
+  await db.transaction(async (tx) => {
+    const updated = await tx.orm.public.ProviderConnection.where({ id: input.id }).update({
       name: input.name.trim() || existing.name,
       baseUrl: validBaseUrl(baseUrl || existing.baseUrl, existing.baseUrl),
       ...(apiKey ? { apiKey: vertex ? apiKey : seal(apiKey) } : {}),
@@ -375,10 +397,11 @@ export async function updateProvider(input: {
       ...(newModels === undefined ? {} : { newModels }),
       ...concurrency,
       ...(input.policy ? parsePolicy(input.policy) : {}),
-      ...(login ? { login: { upsert: { create: login, update: { ...login, version: { increment: 1 } } } } } : {}),
-    },
-    include: providerInclude,
+    });
+    if (!updated) throw new Error("NOT_FOUND");
+    if (login) await saveProviderLogin(tx, input.id, login);
   });
+  const row = await loadProviderRecord(input.id);
   const resumed = !existing.enabled && row.enabled;
   if (vertex) forgetVertexToken(row.id);
   if (resumed || apiKey || credential) await reactivateAccount(row.id);
@@ -406,15 +429,11 @@ export async function updateProvider(input: {
 export async function relinkProvider(input: { id: string; signIn: string }) {
   const session = await requirePlatformPermission(PERMISSIONS.PROVIDERS_MANAGE);
   if (typeof input?.id !== "string" || !input.id) throw new Error("MISSING_ID");
-  const existing = await prisma.providerConnection.findUnique({
-    where: { id: input.id },
-    select: {
-      id: true,
-      kind: true,
-      login: { select: { account: true, plan: true, tokens: true } },
-      connect: { select: { linkId: true } },
-    },
-  });
+  const existing = await db.orm.public.ProviderConnection.where({ id: input.id })
+    .select("id", "kind")
+    .include("login", (login) => login.select("account", "plan", "tokens"))
+    .include("connect", (connect) => connect.select("linkId"))
+    .first();
   if (!existing) throw new Error("NOT_FOUND");
   if (!isSignInKind(existing.kind)) throw new Error("UNKNOWN_PROVIDER_KIND");
   if (existing.connect) throw new Error("CONNECT_ACCOUNT");
@@ -423,14 +442,11 @@ export async function relinkProvider(input: { id: string; signIn: string }) {
   if (!sameSignInAccount(existing.id, existing.login, credential.session)) throw new Error("SIGN_IN_OTHER_ACCOUNT");
   const login = loginData(credential.session);
   const baseUrl = specFor(existing.kind)?.default_base_url;
-  const row = await prisma.providerConnection.update({
-    where: { id: existing.id },
-    data: {
-      ...(baseUrl ? { baseUrl } : {}),
-      login: { upsert: { create: login, update: { ...login, version: { increment: 1 } } } },
-    },
-    include: providerInclude,
+  await db.transaction(async (tx) => {
+    if (baseUrl) await tx.orm.public.ProviderConnection.where({ id: existing.id }).update({ baseUrl });
+    await saveProviderLogin(tx, existing.id, login);
   });
+  const row = await loadProviderRecord(existing.id);
   await restartAccount(row.id);
   await writeAudit({
     actor: session.user.id,
@@ -450,17 +466,11 @@ export async function loadProviderLimits(input: {
   refresh?: boolean;
 }): Promise<{ limits: SubscriptionLimits | null; item: LimitSnapshot | null; refresh?: LimitRefreshOutcome }> {
   await requirePlatformPermission(PERMISSIONS.PROVIDERS_READ);
-  const row = await prisma.providerConnection.findUnique({
-    where: { id: input.id },
-    select: {
-      id: true,
-      kind: true,
-      apiKey: true,
-      enabled: true,
-      login: { select: { status: true, version: true } },
-      connect: { select: { linkId: true } },
-    },
-  });
+  const row = await db.orm.public.ProviderConnection.where({ id: input.id })
+    .select("id", "kind", "apiKey", "enabled")
+    .include("login", (login) => login.select("status", "version"))
+    .include("connect", (connect) => connect.select("linkId"))
+    .first();
   if (!row) throw new Error("NOT_FOUND");
   if (!reportsLimits(row.kind)) return { limits: null, item: null };
   if (row.connect) {
@@ -539,10 +549,10 @@ export async function completeSignIn(input: { ticket: string; code: string }): P
 export async function deleteProvider(id: string) {
   const session = await requirePlatformPermission(PERMISSIONS.PROVIDERS_MANAGE);
   if (!id) throw new Error("MISSING_ID");
-  const existing = await prisma.providerConnection.findUnique({
-    where: { id },
-    select: { id: true, connect: { select: { linkId: true } } },
-  });
+  const existing = await db.orm.public.ProviderConnection.where({ id })
+    .select("id")
+    .include("connect", (connect) => connect.select("linkId"))
+    .first();
   if (!existing) throw new Error("NOT_FOUND");
   if (existing.connect) throw new Error("CONNECT_ACCOUNT");
   const result = await removeProviderConnection(id);
@@ -563,14 +573,14 @@ export async function deleteProvider(id: string) {
 
 export async function discoverProvider(id: string) {
   const session = await requirePlatformPermission(PERMISSIONS.PROVIDERS_MANAGE);
-  const row = await prisma.providerConnection.findUnique({ where: { id }, include: providerInclude });
+  const row = await providerRecords().where({ id }).first();
   if (!row) throw new Error("NOT_FOUND");
   const refreshed = await refreshProviderModels(row, session.user.id);
   if (refreshed.diff.changed) await scheduleCatalogTask({ task: "rebuild" });
   const provider = publicProvider({ ...refreshed.provider, login: row.login, assignments: row.assignments, subAdd: row.subAdd, connect: row.connect });
   const [targets, groups] = await Promise.all([
     catalogTargets(row.id),
-    prisma.modelGroup.findMany({ select: { alias: true } }),
+    db.orm.public.ModelGroup.select("alias").all(),
   ]);
   const known = new Set(groups.map((group) => group.alias));
   const models: ImportCandidate[] = provider.discovered.map((model) => {
@@ -586,12 +596,10 @@ export async function importProviderModels(input: {
   strategy?: string;
 }) {
   const session = await requirePlatformPermission(PERMISSIONS.PROVIDERS_MANAGE);
-  const row = await prisma.providerConnection.findUnique({
-    where: { id: input.id },
-    include: providerInclude,
-  });
+  const row = await providerRecords().where({ id: input.id }).first();
   if (!row) throw new Error("NOT_FOUND");
   let current: ProviderSyncRecord = row;
+
   let discovered = discoveredOf(row.discovered);
   if (discovered.length === 0) {
     current = (await refreshProviderModels(row, session.user.id)).provider;

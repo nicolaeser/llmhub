@@ -1,6 +1,6 @@
 import "server-only";
 
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { requirePermission } from "@/lib/auth/guards";
 import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
 import { listedIn } from "@/lib/gateway/routing/route-pool";
@@ -16,18 +16,25 @@ async function guideKnowledgeBases(session: AuthenticatedSession): Promise<Conne
   const sees = hasPerm(session.permissions, PERMISSIONS.KNOWLEDGE_READ) || hasPerm(session.permissions, PERMISSIONS.KNOWLEDGE_MANAGE);
   if (!sees || !(await sessionKnowledgeAccess(session)).enabled) return [];
   const company = companyOf(session);
-  return prisma.vectorStore.findMany({
-    where: company ? { orgId: company } : {},
-    select: { id: true, name: true },
-    orderBy: [{ name: "asc" }, { id: "asc" }],
-    take: MAX_GUIDE_KNOWLEDGE_BASES,
-  });
+  return db.orm.public.VectorStore.select("id", "name")
+    .where({ orgId: company || undefined })
+    .orderBy([(store) => store.name.asc(), (store) => store.id.asc()])
+    .limit(MAX_GUIDE_KNOWLEDGE_BASES)
+    .all();
+}
+
+async function scopedKeyCount(session: AuthenticatedSession): Promise<number> {
+  const scope = keyScope(session);
+  const counted = await db.orm.public.VirtualKey.where({ orgId: scope.orgId, userId: scope.userId, kind: "api" }).aggregate((aggregate) => ({
+    keys: aggregate.count(),
+  }));
+  return counted.keys;
 }
 
 export async function loadConnectGuide(): Promise<ConnectGuideData> {
   const session = await requirePermission(PERMISSIONS.KEYS_READ);
   const [keyCount, enabled, knowledgeBases] = await Promise.all([
-    prisma.virtualKey.count({ where: { ...keyScope(session), kind: "api" } }),
+    scopedKeyCount(session),
     enabledModelChoices(),
     guideKnowledgeBases(session),
   ]);

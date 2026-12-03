@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { keyVisibleTo, companyOf } from "@/lib/auth/scope";
 import { createKey, loadKeysPage, pauseKey, revokeKey, resumeKey, rotateKey, updateKey } from "@/lib/keys/manage";
 import { toKeyView } from "@/lib/keys/view";
@@ -25,7 +25,7 @@ function keyRecord(key: VirtualKeyView) {
 }
 
 async function apiKeyId(id: string): Promise<string> {
-  const row = await prisma.virtualKey.findUnique({ where: { id }, select: { id: true, kind: true } });
+  const row = await db.orm.public.VirtualKey.where({ id }).select("id", "kind").first();
   if (!row || row.kind !== "api") throw notFound("key");
   return row.id;
 }
@@ -124,7 +124,9 @@ export const keyUpdateTool = defineTool({
   idempotent: true,
   async run(body, session) {
     const id = await apiKeyId(body.id);
-    const row = await prisma.virtualKey.findUnique({ where: { id }, include: { templates: { select: { templateId: true } } } });
+    const row = await db.orm.public.VirtualKey.where({ id })
+      .include("templates", (templates) => templates.select("templateId"))
+      .first();
     if (!row || !keyVisibleTo(session, row)) throw notFound("key");
     const current = toKeyView(row);
     const rebinds = body.project_id !== undefined || body.member_id !== undefined;

@@ -1,20 +1,23 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
+import { isUniqueViolation } from "@/lib/db/errors";
+import type { JsonValue } from "@/lib/db/types";
 import { requireActor } from "@/lib/auth/guards";
 import { companyOf, inCompany } from "@/lib/auth/scope";
 import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
-import { AuthError, isPrismaCode } from "@/lib/auth/errors";
+import { AuthError } from "@/lib/auth/errors";
 import { writeAudit } from "@/lib/audit";
 import { seal } from "@/lib/crypto";
 import { defaultAccessData, replaceCompanyMcpAssignments, replaceMcpAssignments, targetOptions } from "@/lib/mcp/assignments";
 import { builderModels } from "@/lib/mcp/builder";
 import { managesMcpRules, mcpAccess, requireMcpManager, seesMcp, visibleToCompany } from "@/lib/mcp/scope";
 import { saveMcpInstallation } from "@/lib/mcp/catalog";
+import { revokeServerLogins } from "@/lib/mcp/oauth-revoke";
 import { toolSpecOf } from "@/lib/mcp/hosted";
 import { mcpOAuthRedirectUri } from "@/lib/mcp/oauth";
 import { assertUrl, connectionFields, parse, secretFor, secretRequired } from "@/lib/mcp/server-input";
 import { probe, storeProbe } from "@/lib/mcp/server-probe";
-import { auditShape, loadRow, scopedView, serverSelect, viewOf, type ServerRow } from "@/lib/mcp/server-view";
+import { auditShape, loadRow, scopedView, serverRows, viewOf, type ServerRow } from "@/lib/mcp/server-view";
 import { serverRecord } from "@/lib/mcp/toolset";
 import { MEDIA_SERVER_URL, mediaKindsOf, mediaToolSpecs } from "@/lib/mcp/media";
 import { KNOWLEDGE_SERVER_URL, knowledgeToolSpecs } from "@/lib/mcp/knowledge-tools";
@@ -31,10 +34,22 @@ import {
   mcpServerInputSchema,
   mediaServerSchema,
 } from "@/schemas/mcp";
-import type { Prisma } from "@/generated/prisma/client";
+
 import type { z } from "zod";
 import type { AuthenticatedSession } from "@/types/auth";
 import type { McpKnowledgeSpec, McpKnowledgeStoreChoice, McpMediaModel, McpMediaSpec } from "@/types/mcp";
+
+async function savedServer(write: () => Promise<{ id: string } | null>): Promise<ServerRow> {
+  let saved: { id: string } | null;
+  try {
+    saved = await write();
+  } catch (err) {
+    if (isUniqueViolation(err)) throw new Error("NAME_EXISTS", { cause: err });
+    throw err;
+  }
+  if (!saved) throw new Error("NOT_FOUND");
+  return loadRow(saved.id);
+}
 
 export async function loadMcpServerList() {
   const session = await requireActor();
@@ -42,21 +57,18 @@ export async function loadMcpServerList() {
   const company = companyOf(session);
   const access = mcpAccess(session, company);
   const [rows, setting, models, mediaModels, knowledgeStores, companies] = await Promise.all([
-    prisma.mcpServer.findMany({
-      where: company ? visibleToCompany(company) : undefined,
-      select: serverSelect,
-      orderBy: { name: "asc" },
-    }),
-    access.canManage ? prisma.setting.findUnique({ where: { key: BUILDER_MODEL_KEY } }) : null,
+    (company ? serverRows().where(visibleToCompany(company)) : serverRows())
+      .orderBy((server) => server.name.asc())
+      .all(),
+    access.canManage ? db.orm.public.Setting.where({ key: BUILDER_MODEL_KEY }).first() : null,
     access.canManage ? builderModels() : [],
     access.canManage ? mediaModelChoices() : [],
     access.canManage ? knowledgeStoreChoices(session) : [],
     access.canInstall
-      ? prisma.organization.findMany({
-          where: company ? { id: company } : undefined,
-          select: { id: true, alias: true },
-          orderBy: { alias: "asc" },
-        })
+      ? (company ? db.orm.public.Organization.where({ id: company }) : db.orm.public.Organization)
+          .select("id", "alias")
+          .orderBy((org) => org.alias.asc())
+          .all()
       : [],
   ]);
   return {
@@ -79,13 +91,13 @@ export async function loadCompanyMcpServers(rawOrgId: unknown) {
   const orgId = typeof rawOrgId === "string" ? rawOrgId : "";
   if (!orgId) throw new Error("MISSING_ID");
   if (!inCompany(session, orgId)) throw new AuthError("FORBIDDEN");
-  const org = await prisma.organization.findUnique({ where: { id: orgId }, select: { id: true, alias: true } });
+  const org = await db.orm.public.Organization.where({ id: orgId }).select("id", "alias").first();
   if (!org) throw new Error("ORG_NOT_FOUND");
-  const rows = await prisma.mcpServer.findMany({
-    where: { template: true, kind: { notIn: ["media", "knowledge"] } },
-    select: serverSelect,
-    orderBy: { name: "asc" },
-  });
+  const rows = await serverRows()
+    .where({ template: true })
+    .where((server) => server.kind.notIn(["media", "knowledge"]))
+    .orderBy((server) => server.name.asc())
+    .all();
   const access = mcpAccess(session, companyOf(session));
   return {
     company: org,
@@ -112,27 +124,20 @@ export async function createMcpServer(raw: unknown) {
   assertUrl(input.url, input.internal);
   const authSecret = secretFor(input.authType, input, "");
   if (secretRequired(input) && !authSecret) throw new Error("MCP_SECRET_REQUIRED");
-  let created: ServerRow;
-  try {
-    created = await prisma.mcpServer.create({
-      data: {
-        name: input.name,
-        description: input.description,
-        url: input.url,
-        authType: input.authType,
-        ...connectionFields(input),
-        authSecret,
-        internal: input.internal,
-        enabled: input.enabled,
-        toolsRestricted: input.toolsRestricted,
-        allowedTools: [...new Set(input.allowedTools)],
-      },
-      select: serverSelect,
-    });
-  } catch (err) {
-    if (isPrismaCode(err, "P2002")) throw new Error("NAME_EXISTS", { cause: err });
-    throw err;
-  }
+  const created = await savedServer(() =>
+    db.orm.public.McpServer.select("id").create({
+      name: input.name,
+      description: input.description,
+      url: input.url,
+      authType: input.authType,
+      ...connectionFields(input),
+      authSecret,
+      internal: input.internal,
+      enabled: input.enabled,
+      toolsRestricted: input.toolsRestricted,
+      allowedTools: [...new Set(input.allowedTools)],
+    }),
+  );
   await writeAudit({
     actor: session.user.id,
     action: "mcp_server.create",
@@ -150,35 +155,28 @@ export async function createHostedMcpServer(raw: unknown) {
   const input = { ...parsed, tools: rebaseTools(parsed.baseUrl, parsed.tools) };
   assertUrl(input.baseUrl, input.internal);
   const tools = input.tools.map(toolSpecOf);
-  let created: ServerRow;
-  try {
-    created = await prisma.mcpServer.create({
-      data: {
-        name: input.name,
-        description: input.description,
-        url: input.baseUrl,
-        kind: "hosted",
-        spec: { tools: input.tools } as Prisma.InputJsonValue,
-        authType: input.authType,
-        authHeader: authUsesName(input.authType) ? input.authHeader : "",
-        authSecret: input.secret.trim() ? seal(input.secret.trim()) : "",
-        internal: input.internal,
-        enabled: true,
-        template: input.template,
-        tools: tools as unknown as Prisma.InputJsonValue,
-        refreshedAt: new Date(),
-      },
-      select: serverSelect,
-    });
-  } catch (err) {
-    if (isPrismaCode(err, "P2002")) throw new Error("NAME_EXISTS", { cause: err });
-    throw err;
-  }
+  const created = await savedServer(() =>
+    db.orm.public.McpServer.select("id").create({
+      name: input.name,
+      description: input.description,
+      url: input.baseUrl,
+      kind: "hosted",
+      spec: { tools: input.tools } as JsonValue,
+      authType: input.authType,
+      authHeader: authUsesName(input.authType) ? input.authHeader : "",
+      authSecret: input.secret.trim() ? seal(input.secret.trim()) : "",
+      internal: input.internal,
+      enabled: true,
+      template: input.template,
+      tools: tools as unknown as JsonValue,
+      refreshedAt: new Date(),
+    }),
+  );
   const assignments = input.assignments;
   if (input.defaultAccess !== "none" || assignments.length) {
     const saved = await replaceMcpAssignments(created.id, input.defaultAccess, assignments);
     if (!saved) {
-      await prisma.mcpServer.delete({ where: { id: created.id } });
+      await db.orm.public.McpServer.where({ id: created.id }).delete();
       throw new Error("VALIDATION");
     }
   }
@@ -200,15 +198,13 @@ export async function createHostedMcpServer(raw: unknown) {
 }
 
 async function mediaModelChoices(): Promise<McpMediaModel[]> {
-  const groups = await prisma.modelGroup.findMany({
-    where: { enabled: true },
-    select: {
-      alias: true,
-      displayName: true,
-      deployments: { select: { kind: true, model: true, provider: { select: { kind: true, internal: true } } } },
-    },
-    orderBy: { alias: "asc" },
-  });
+  const groups = await db.orm.public.ModelGroup.where({ enabled: true })
+    .select("alias", "displayName")
+    .include("deployments", (deployments) =>
+      deployments.select("kind", "model").include("provider", (provider) => provider.select("kind", "internal")),
+    )
+    .orderBy((group) => group.alias.asc())
+    .all();
   return groups
     .filter((group) => group.deployments.some((route) => routePool(route) === "api"))
     .map((group) => ({
@@ -237,8 +233,8 @@ async function assertMediaModels(spec: McpMediaSpec): Promise<void> {
 
 function mediaFields(spec: McpMediaSpec) {
   return {
-    spec: spec as Prisma.InputJsonValue,
-    tools: mediaToolSpecs(spec) as unknown as Prisma.InputJsonValue,
+    spec: spec as unknown as JsonValue,
+    tools: mediaToolSpecs(spec) as unknown as JsonValue,
     refreshedAt: new Date(),
   };
 }
@@ -248,25 +244,18 @@ export async function createMediaMcpServer(raw: unknown) {
   const input = parse(mediaServerSchema, raw);
   const spec = mediaSpecOf(input);
   await assertMediaModels(spec);
-  let created: ServerRow;
-  try {
-    created = await prisma.mcpServer.create({
-      data: {
-        name: input.name,
-        description: input.description,
-        url: MEDIA_SERVER_URL,
-        kind: "media",
-        internal: false,
-        enabled: input.enabled,
-        ...defaultAccessData(input.defaultAccess),
-        ...mediaFields(spec),
-      },
-      select: serverSelect,
-    });
-  } catch (err) {
-    if (isPrismaCode(err, "P2002")) throw new Error("NAME_EXISTS", { cause: err });
-    throw err;
-  }
+  const created = await savedServer(() =>
+    db.orm.public.McpServer.select("id").create({
+      name: input.name,
+      description: input.description,
+      url: MEDIA_SERVER_URL,
+      kind: "media",
+      internal: false,
+      enabled: input.enabled,
+      ...defaultAccessData(input.defaultAccess),
+      ...mediaFields(spec),
+    }),
+  );
   await writeAudit({
     actor: session.user.id,
     action: "mcp_server.create",
@@ -286,24 +275,17 @@ export async function updateMediaMcpServer(raw: { id: string } & Record<string, 
   if (before.kind !== "media") throw new Error("VALIDATION");
   const spec = mediaSpecOf(input);
   await assertMediaModels(spec);
-  let updated: ServerRow;
-  try {
-    updated = await prisma.mcpServer.update({
-      where: { id },
-      data: {
+  const updated = await savedServer(() =>
+    db.orm.public.McpServer.where({ id })
+      .select("id")
+      .update({
         name: input.name,
         description: input.description,
         enabled: input.enabled,
         ...defaultAccessData(input.defaultAccess),
         ...mediaFields(spec),
-      },
-      select: serverSelect,
-    });
-  } catch (err) {
-    if (isPrismaCode(err, "P2002")) throw new Error("NAME_EXISTS", { cause: err });
-    if (isPrismaCode(err, "P2025")) throw new Error("NOT_FOUND", { cause: err });
-    throw err;
-  }
+      }),
+  );
   await writeAudit({
     actor: session.user.id,
     action: "mcp_server.update",
@@ -322,12 +304,12 @@ function seesKnowledge(session: Pick<AuthenticatedSession, "permissions">): bool
 async function knowledgeStoreChoices(session: AuthenticatedSession): Promise<McpKnowledgeStoreChoice[]> {
   if (!seesKnowledge(session)) return [];
   const company = companyOf(session);
-  const rows = await prisma.vectorStore.findMany({
-    where: company ? { orgId: company } : {},
-    select: { id: true, name: true, orgId: true, projectId: true, memberId: true, userId: true, org: { select: { alias: true } } },
-    orderBy: [{ name: "asc" }, { id: "asc" }],
-    take: 1000,
-  });
+  const rows = await (company ? db.orm.public.VectorStore.where({ orgId: company }) : db.orm.public.VectorStore)
+    .select("id", "name", "orgId", "projectId", "memberId", "userId")
+    .include("org", (org) => org.select("alias"))
+    .orderBy([(store) => store.name.asc(), (store) => store.id.asc()])
+    .limit(1000)
+    .all();
   return rows.map((row) => ({ id: row.id, name: row.name, orgName: row.org?.alias ?? "", scope: scopeOf(row) }));
 }
 
@@ -337,15 +319,16 @@ async function knowledgeSpecOf(session: AuthenticatedSession, input: z.infer<typ
   if (!seesKnowledge(session)) throw new AuthError("FORBIDDEN");
   const storeIds = [...new Set(input.storeIds)];
   const company = companyOf(session);
-  const found = await prisma.vectorStore.count({ where: { id: { in: storeIds }, ...(company ? { orgId: company } : {}) } });
-  if (found !== storeIds.length) throw new Error("VALIDATION");
+  const stores = db.orm.public.VectorStore.where((store) => store.id.in(storeIds));
+  const found = storeIds.length ? await (company ? stores.where({ orgId: company }) : stores).select("id").all() : [];
+  if (found.length !== storeIds.length) throw new Error("VALIDATION");
   return { storeIds, ...base };
 }
 
 function knowledgeFields(spec: McpKnowledgeSpec) {
   return {
-    spec: spec as Prisma.InputJsonValue,
-    tools: knowledgeToolSpecs(spec) as unknown as Prisma.InputJsonValue,
+    spec: spec as unknown as JsonValue,
+    tools: knowledgeToolSpecs(spec) as unknown as JsonValue,
     refreshedAt: new Date(),
   };
 }
@@ -358,25 +341,18 @@ export async function createKnowledgeMcpServer(raw: unknown) {
   const session = await requireMcpManager();
   const input = parse(knowledgeServerSchema, raw);
   const spec = await knowledgeSpecOf(session, input);
-  let created: ServerRow;
-  try {
-    created = await prisma.mcpServer.create({
-      data: {
-        name: input.name,
-        description: input.description,
-        url: KNOWLEDGE_SERVER_URL,
-        kind: "knowledge",
-        internal: false,
-        enabled: input.enabled,
-        ...defaultAccessData(input.defaultAccess),
-        ...knowledgeFields(spec),
-      },
-      select: serverSelect,
-    });
-  } catch (err) {
-    if (isPrismaCode(err, "P2002")) throw new Error("NAME_EXISTS", { cause: err });
-    throw err;
-  }
+  const created = await savedServer(() =>
+    db.orm.public.McpServer.select("id").create({
+      name: input.name,
+      description: input.description,
+      url: KNOWLEDGE_SERVER_URL,
+      kind: "knowledge",
+      internal: false,
+      enabled: input.enabled,
+      ...defaultAccessData(input.defaultAccess),
+      ...knowledgeFields(spec),
+    }),
+  );
   await writeAudit({
     actor: session.user.id,
     action: "mcp_server.create",
@@ -395,24 +371,17 @@ export async function updateKnowledgeMcpServer(raw: { id: string } & Record<stri
   const before = await loadRow(id);
   if (before.kind !== "knowledge") throw new Error("VALIDATION");
   const spec = await knowledgeSpecOf(session, input);
-  let updated: ServerRow;
-  try {
-    updated = await prisma.mcpServer.update({
-      where: { id },
-      data: {
+  const updated = await savedServer(() =>
+    db.orm.public.McpServer.where({ id })
+      .select("id")
+      .update({
         name: input.name,
         description: input.description,
         enabled: input.enabled,
         ...defaultAccessData(input.defaultAccess),
         ...knowledgeFields(spec),
-      },
-      select: serverSelect,
-    });
-  } catch (err) {
-    if (isPrismaCode(err, "P2002")) throw new Error("NAME_EXISTS", { cause: err });
-    if (isPrismaCode(err, "P2025")) throw new Error("NOT_FOUND", { cause: err });
-    throw err;
-  }
+      }),
+  );
   await writeAudit({
     actor: session.user.id,
     action: "mcp_server.update",
@@ -436,11 +405,10 @@ export async function updateMcpServer(raw: { id: string } & Record<string, unkno
     const authSecret = secretFor(input.authType, input, before.authSecret);
     if (secretRequired(input) && !authSecret) throw new Error("MCP_SECRET_REQUIRED");
     const fields = connectionFields(input);
-    let updated: ServerRow;
-    try {
-      updated = await prisma.mcpServer.update({
-        where: { id: raw.id },
-        data: {
+    const updated = await savedServer(() =>
+      db.orm.public.McpServer.where({ id: raw.id })
+        .select("id")
+        .update({
           name: input.name,
           description: input.description,
           url: input.url,
@@ -451,14 +419,8 @@ export async function updateMcpServer(raw: { id: string } & Record<string, unkno
           enabled: input.enabled,
           toolsRestricted: input.toolsRestricted,
           allowedTools: [...new Set(input.allowedTools)],
-        },
-        select: serverSelect,
-      });
-    } catch (err) {
-      if (isPrismaCode(err, "P2002")) throw new Error("NAME_EXISTS", { cause: err });
-      if (isPrismaCode(err, "P2025")) throw new Error("NOT_FOUND", { cause: err });
-      throw err;
-    }
+        }),
+    );
     await writeAudit({
       actor: session.user.id,
       action: "mcp_server.update",
@@ -483,13 +445,13 @@ export async function updateMcpServer(raw: { id: string } & Record<string, unkno
     before.authHeader !== fields.authHeader ||
     before.oauthScopes !== fields.oauthScopes ||
     before.internal !== input.internal;
-  let updated: ServerRow;
-  try {
-    updated = await prisma.$transaction(async (tx) => {
-      if (identityChanged) await tx.mcpOAuthLogin.deleteMany({ where: { serverId: raw.id } });
-      return tx.mcpServer.update({
-        where: { id: raw.id },
-        data: {
+  if (identityChanged) await revokeServerLogins(raw.id, before.internal);
+  const updated = await savedServer(() =>
+    db.transaction(async (tx) => {
+      if (identityChanged) await tx.orm.public.McpOAuthLogin.where({ serverId: raw.id }).deleteAndCount();
+      const changed = await tx.orm.public.McpServer.where({ id: raw.id })
+        .select("id")
+        .update({
           name: input.name,
           description: input.description,
           url: input.url,
@@ -502,15 +464,11 @@ export async function updateMcpServer(raw: { id: string } & Record<string, unkno
           allowedTools: [...new Set(input.allowedTools)],
           ...(connectionChanged ? { lastError: "", refreshedAt: null } : {}),
           ...(before.url !== input.url ? { tools: [], transport: "streamable_http", protocolVersion: "" } : {}),
-        },
-        select: serverSelect,
-      });
-    });
-  } catch (err) {
-    if (isPrismaCode(err, "P2002")) throw new Error("NAME_EXISTS", { cause: err });
-    if (isPrismaCode(err, "P2025")) throw new Error("NOT_FOUND", { cause: err });
-    throw err;
-  }
+        });
+      if (!changed) throw new Error("NOT_FOUND");
+      return changed;
+    }),
+  );
   await writeAudit({
     actor: session.user.id,
     action: "mcp_server.update",
@@ -528,11 +486,11 @@ export async function setMcpServerEnabled(input: { id: string; enabled: boolean 
   const session = await requireMcpManager();
   if (!input?.id) throw new Error("MISSING_ID");
   const before = await loadRow(input.id);
-  const updated = await prisma.mcpServer.update({
-    where: { id: input.id },
-    data: { enabled: Boolean(input.enabled) },
-    select: serverSelect,
-  });
+  const changed = await db.orm.public.McpServer.where({ id: input.id })
+    .select("id")
+    .update({ enabled: Boolean(input.enabled) });
+  if (!changed) throw new Error("NOT_FOUND");
+  const updated = await loadRow(input.id);
   await writeAudit({
     actor: session.user.id,
     action: "mcp_server.update",
@@ -548,7 +506,9 @@ export async function deleteMcpServer(id: string) {
   const session = await requireMcpManager();
   if (!id) throw new Error("MISSING_ID");
   const before = await loadRow(id);
-  await prisma.mcpServer.delete({ where: { id } });
+  await revokeServerLogins(id, before.internal);
+  const deleted = await db.orm.public.McpServer.where({ id }).delete();
+  if (!deleted) throw new Error("NOT_FOUND");
   await writeAudit({
     actor: session.user.id,
     action: "mcp_server.delete",
@@ -581,7 +541,11 @@ export async function saveMcpAssignments(raw: unknown) {
   const company = companyOf(session);
   if (!managesMcpRules(session, company)) throw new AuthError("FORBIDDEN");
   const input = parse(mcpAssignmentsSchema, raw);
-  if (company && !(await prisma.mcpServer.count({ where: { AND: [{ id: input.serverId }, visibleToCompany(company)] } }))) {
+  if (
+    company &&
+    !(await db.orm.public.McpServer.where({ id: input.serverId }).where(visibleToCompany(company)).select("id").first())
+  ) {
+
     throw new Error("NOT_FOUND");
   }
   const before = await loadRow(input.serverId);

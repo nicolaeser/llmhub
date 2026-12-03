@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
+import { isUniqueViolation } from "@/lib/db/errors";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { saveMcpPermissions } from "@/lib/mcp/catalog";
 import { loadKeyMcpAccess, saveKeyMcpAccess } from "@/lib/mcp/key-access";
@@ -32,13 +33,13 @@ function toolNames(result: Awaited<ReturnType<typeof loadMcpServers>>, serverId:
 
 test("MCP access levels reach down the tenancy chain and lower levels only narrow them", async () => {
   const owner = await ownerSession();
-  const org = await prisma.organization.create({ data: { alias: uniqueName("org") } });
-  const other = await prisma.organization.create({ data: { alias: uniqueName("other") } });
-  const team = await prisma.team.create({ data: { alias: uniqueName("team"), orgId: org.id } });
-  const project = await prisma.project.create({ data: { alias: uniqueName("project"), orgId: org.id, teamId: team.id } });
-  const member = await prisma.member.create({ data: { name: uniqueName("person"), orgId: org.id, teamId: team.id } });
+  const org = await db.orm.public.Organization.create({ alias: uniqueName("org") });
+  const other = await db.orm.public.Organization.create({ alias: uniqueName("other") });
+  const team = await db.orm.public.Team.create({ alias: uniqueName("team"), orgId: org.id });
+  const project = await db.orm.public.Project.create({ alias: uniqueName("project"), orgId: org.id, teamId: team.id });
+  const member = await db.orm.public.Member.create({ name: uniqueName("person"), orgId: org.id, teamId: team.id });
   const key = (data: object) =>
-    prisma.virtualKey.create({ data: { hash: uniqueName("hash"), prefix: "sk-it", ...data } });
+    db.orm.public.VirtualKey.create({ hash: uniqueName("hash"), prefix: "sk-it", ...data });
   const projectKey = await key({ projectId: project.id, orgId: org.id, teamId: team.id });
   const personKey = await key({ memberId: member.id, orgId: org.id, teamId: team.id });
   const otherKey = await key({ orgId: other.id });
@@ -63,9 +64,9 @@ test("MCP access levels reach down the tenancy chain and lower levels only narro
     assert.equal(created.server.hasSecret, true);
     assert.equal(created.server.status, "error");
     assert.ok(!JSON.stringify(created.server).includes("very-secret-token"));
-    const stored = await prisma.mcpServer.findUniqueOrThrow({ where: { id: serverId } });
+    const stored = await db.orm.public.McpServer.where({ id: serverId }).firstOrThrow();
     assert.ok(stored.authSecret.startsWith("enc1:"));
-    await prisma.mcpServer.update({ where: { id: serverId }, data: { tools: TOOLS, lastError: "", refreshedAt: new Date() } });
+    await db.orm.public.McpServer.where({ id: serverId }).update({ tools: TOOLS, lastError: "", refreshedAt: new Date() });
 
     const saved = await runAsPrincipal(owner, () =>
       saveMcpAssignments({
@@ -108,13 +109,13 @@ test("MCP access levels reach down the tenancy chain and lower levels only narro
       /NOT_FOUND/,
     );
     await assert.rejects(
-      prisma.mcpAssignment.create({ data: { serverId, orgId: org.id } }),
-      (err: { code?: string }) => err.code === "P2002",
+      db.orm.public.McpAssignment.create({ serverId, orgId: org.id }),
+      (err: unknown) => isUniqueViolation(err, "McpAssignment_serverId_orgId_key"),
     );
 
-    await prisma.virtualKey.delete({ where: { id: personKey.id } });
-    await prisma.member.delete({ where: { id: member.id } });
-    assert.equal(await prisma.mcpAssignment.count({ where: { serverId } }), 3);
+    await db.orm.public.VirtualKey.where({ id: personKey.id }).delete();
+    await db.orm.public.Member.where({ id: member.id }).delete();
+    assert.equal((await db.orm.public.McpAssignment.where({ serverId }).all()).length, 3);
 
     await runAsPrincipal(owner, () => saveMcpAssignments({ serverId, defaultAccess: "all", assignments: [] }));
     const global = await loadMcpServers(chain({ orgId: other.id }));
@@ -125,36 +126,34 @@ test("MCP access levels reach down the tenancy chain and lower levels only narro
     assert.ok(list.servers.some((row) => row.id === serverId && row.global && row.defaultAccess === "all"));
 
     await runAsPrincipal(owner, () => deleteMcpServer(serverId));
-    assert.equal(await prisma.mcpAssignment.count({ where: { serverId } }), 0);
+    assert.equal((await db.orm.public.McpAssignment.where({ serverId }).all()).length, 0);
     serverId = "";
   } finally {
-    if (serverId) await prisma.mcpServer.delete({ where: { id: serverId } });
-    await prisma.virtualKey.deleteMany({ where: { id: { in: [projectKey.id, personKey.id, otherKey.id] } } });
-    await prisma.member.deleteMany({ where: { id: member.id } });
-    await prisma.project.delete({ where: { id: project.id } });
-    await prisma.team.delete({ where: { id: team.id } });
-    await prisma.organization.deleteMany({ where: { id: { in: [org.id, other.id] } } });
-    await prisma.gatewayAuditLog.deleteMany({ where: { objectType: "mcp_server", actor: owner.user.id } });
-    await prisma.user.delete({ where: { id: owner.user.id } });
+    if (serverId) await db.orm.public.McpServer.where({ id: serverId }).delete();
+    await db.orm.public.VirtualKey.where((row) => row.id.in([projectKey.id, personKey.id, otherKey.id])).deleteAndCount();
+    await db.orm.public.Member.where({ id: member.id }).deleteAndCount();
+    await db.orm.public.Project.where({ id: project.id }).delete();
+    await db.orm.public.Team.where({ id: team.id }).delete();
+    await db.orm.public.Organization.where((row) => row.id.in([org.id, other.id])).deleteAndCount();
+    await db.orm.public.GatewayAuditLog.where({ objectType: "mcp_server", actor: owner.user.id }).deleteAndCount();
+    await db.orm.public.User.where({ id: owner.user.id }).delete();
   }
 });
 
 test("tool classification sorts tools into levels", async () => {
   const owner = await ownerSession();
-  const org = await prisma.organization.create({ data: { alias: uniqueName("org") } });
-  const key = await prisma.virtualKey.create({ data: { hash: uniqueName("hash"), prefix: "sk-it", orgId: org.id } });
-  const server = await prisma.mcpServer.create({
-    data: {
-      name: uniqueName("levels").slice(0, 40),
-      url: "http://127.0.0.1:1/mcp",
-      internal: true,
-      refreshedAt: new Date(),
-      tools: [
-        { name: "list", title: "", description: "", inputSchema: { type: "object" } },
-        { name: "close", title: "", description: "", inputSchema: { type: "object" } },
-        { name: "purge", title: "", description: "", inputSchema: { type: "object" }, hint: "read" },
-      ],
-    },
+  const org = await db.orm.public.Organization.create({ alias: uniqueName("org") });
+  const key = await db.orm.public.VirtualKey.create({ hash: uniqueName("hash"), prefix: "sk-it", orgId: org.id });
+  const server = await db.orm.public.McpServer.create({
+    name: uniqueName("levels").slice(0, 40),
+    url: "http://127.0.0.1:1/mcp",
+    internal: true,
+    refreshedAt: new Date(),
+    tools: [
+      { name: "list", title: "", description: "", inputSchema: { type: "object" } },
+      { name: "close", title: "", description: "", inputSchema: { type: "object" } },
+      { name: "purge", title: "", description: "", inputSchema: { type: "object" }, hint: "read" },
+    ],
   });
   const chain = { orgId: org.id, teamId: "", projectId: "", memberId: "", keyId: key.id };
   const reached = async () => {
@@ -170,7 +169,7 @@ test("tool classification sorts tools into levels", async () => {
     await runAsPrincipal(owner, () =>
       saveMcpPermissions({ serverId: server.id, toolActions: { list: "read", close: "write", purge: "delete", ghost: "read" } }),
     );
-    const stored = await prisma.mcpServer.findUniqueOrThrow({ where: { id: server.id } });
+    const stored = await db.orm.public.McpServer.where({ id: server.id }).firstOrThrow();
     assert.deepEqual(stored.toolActions, { list: "read", close: "write", purge: "delete" });
     assert.deepEqual(await reached(), ["list"]);
 
@@ -185,7 +184,9 @@ test("tool classification sorts tools into levels", async () => {
       }),
     );
     assert.deepEqual(await reached(), ["list", "close"]);
-    const rows = await prisma.mcpAssignment.findMany({ where: { serverId: server.id }, orderBy: { keyId: "asc" } });
+    const rows = await db.orm.public.McpAssignment.where({ serverId: server.id })
+      .orderBy((row) => row.keyId.asc())
+      .all();
     assert.deepEqual(
       rows.map((row) => [row.access, row.extraTools, row.blockedTools]),
       [
@@ -194,32 +195,28 @@ test("tool classification sorts tools into levels", async () => {
       ],
     );
   } finally {
-    await prisma.mcpServer.delete({ where: { id: server.id } });
-    await prisma.virtualKey.delete({ where: { id: key.id } });
-    await prisma.organization.delete({ where: { id: org.id } });
-    await prisma.gatewayAuditLog.deleteMany({ where: { objectType: "mcp_server", actor: owner.user.id } });
-    await prisma.user.delete({ where: { id: owner.user.id } });
+    await db.orm.public.McpServer.where({ id: server.id }).delete();
+    await db.orm.public.VirtualKey.where({ id: key.id }).delete();
+    await db.orm.public.Organization.where({ id: org.id }).delete();
+    await db.orm.public.GatewayAuditLog.where({ objectType: "mcp_server", actor: owner.user.id }).deleteAndCount();
+    await db.orm.public.User.where({ id: owner.user.id }).delete();
   }
 });
 
 test("a key's own level narrows, grants, or blocks a server tool by tool", async () => {
   const owner = await ownerSession();
-  const org = await prisma.organization.create({ data: { alias: uniqueName("org") } });
-  const member = await prisma.member.create({ data: { name: uniqueName("person"), orgId: org.id } });
-  const key = await prisma.virtualKey.create({
-    data: { hash: uniqueName("hash"), prefix: "sk-it", memberId: member.id, orgId: org.id },
-  });
+  const org = await db.orm.public.Organization.create({ alias: uniqueName("org") });
+  const member = await db.orm.public.Member.create({ name: uniqueName("person"), orgId: org.id });
+  const key = await db.orm.public.VirtualKey.create({ hash: uniqueName("hash"), prefix: "sk-it", memberId: member.id, orgId: org.id });
   const servers = await Promise.all(
     ["keyed", "other"].map((label) =>
-      prisma.mcpServer.create({
-        data: {
-          name: uniqueName(label).slice(0, 40),
-          url: "http://127.0.0.1:1/mcp",
-          internal: true,
-          tools: TOOLS,
-          toolActions: { search: "read", fetch: "read", delete: "delete" },
-          refreshedAt: new Date(),
-        },
+      db.orm.public.McpServer.create({
+        name: uniqueName(label).slice(0, 40),
+        url: "http://127.0.0.1:1/mcp",
+        internal: true,
+        tools: TOOLS,
+        toolActions: { search: "read", fetch: "read", delete: "delete" },
+        refreshedAt: new Date(),
       }),
     ),
   );
@@ -281,28 +278,36 @@ test("a key's own level narrows, grants, or blocks a server tool by tool", async
       }),
     );
     assert.ok(cleared.servers.every((row) => row.rule === null));
-    assert.equal(await prisma.mcpAssignment.count({ where: { keyId: key.id } }), 0);
+    assert.equal((await db.orm.public.McpAssignment.where({ keyId: key.id }).all()).length, 0);
     assert.deepEqual(toolNames(await loadMcpServers(chain), server!.id), ["search", "fetch", "delete"]);
     assert.equal(toolNames(await loadMcpServers(chain), other!.id), null);
   } finally {
-    await prisma.mcpServer.deleteMany({ where: { id: { in: servers.map((row) => row.id) } } });
-    await prisma.virtualKey.delete({ where: { id: key.id } });
-    await prisma.member.delete({ where: { id: member.id } });
-    await prisma.organization.delete({ where: { id: org.id } });
-    await prisma.gatewayAuditLog.deleteMany({ where: { actor: owner.user.id } });
-    await prisma.user.delete({ where: { id: owner.user.id } });
+    await db.orm.public.McpServer.where((row) => row.id.in(servers.map((row) => row.id))).deleteAndCount();
+    await db.orm.public.VirtualKey.where({ id: key.id }).delete();
+    await db.orm.public.Member.where({ id: member.id }).delete();
+    await db.orm.public.Organization.where({ id: org.id }).delete();
+    await db.orm.public.GatewayAuditLog.where({ actor: owner.user.id }).deleteAndCount();
+    await db.orm.public.User.where({ id: owner.user.id }).delete();
   }
 });
 
 test("a company connects its own key to an offered server from the company pages", async () => {
   const owner = await ownerSession();
-  const org = await prisma.organization.create({ data: { alias: uniqueName("org") } });
-  const offered = await prisma.mcpServer.create({
-    data: { name: uniqueName("offered").slice(0, 40), url: "http://127.0.0.1:1/mcp", internal: true, template: true, tools: TOOLS },
+  const org = await db.orm.public.Organization.create({ alias: uniqueName("org") });
+  const offered = await db.orm.public.McpServer.create({
+    name: uniqueName("offered").slice(0, 40),
+    url: "http://127.0.0.1:1/mcp",
+    internal: true,
+    template: true,
+    tools: TOOLS,
   });
-  const plain = await prisma.mcpServer.create({
-    data: { name: uniqueName("plain").slice(0, 40), url: "http://127.0.0.1:1/mcp", internal: true, tools: TOOLS },
+  const plain = await db.orm.public.McpServer.create({
+    name: uniqueName("plain").slice(0, 40),
+    url: "http://127.0.0.1:1/mcp",
+    internal: true,
+    tools: TOOLS,
   });
+
   try {
     const listed = await runAsPrincipal(owner, () => loadCompanyMcpServers(org.id));
     assert.equal(listed.company.id, org.id);
@@ -326,17 +331,17 @@ test("a company connects its own key to an offered server from the company pages
     assert.ok(!JSON.stringify(saved).includes("company-secret-token"));
     await assert.rejects(runAsPrincipal(owner, () => loadCompanyMcpServers("missing-org")), /ORG_NOT_FOUND/);
   } finally {
-    await prisma.mcpServer.deleteMany({ where: { id: { in: [offered.id, plain.id] } } });
-    await prisma.organization.delete({ where: { id: org.id } });
-    await prisma.gatewayAuditLog.deleteMany({ where: { actor: owner.user.id } });
-    await prisma.user.delete({ where: { id: owner.user.id } });
+    await db.orm.public.McpServer.where((row) => row.id.in([offered.id, plain.id])).deleteAndCount();
+    await db.orm.public.Organization.where({ id: org.id }).delete();
+    await db.orm.public.GatewayAuditLog.where({ actor: owner.user.id }).deleteAndCount();
+    await db.orm.public.User.where({ id: owner.user.id }).delete();
   }
 });
 
 test("a shared hosted server reaches a company rule once the company connects with the default parameter name", async () => {
   const owner = await ownerSession();
-  const org = await prisma.organization.create({ data: { alias: uniqueName("org") } });
-  const key = await prisma.virtualKey.create({ data: { hash: uniqueName("hash"), prefix: "sk-it", orgId: org.id } });
+  const org = await db.orm.public.Organization.create({ alias: uniqueName("org") });
+  const key = await db.orm.public.VirtualKey.create({ hash: uniqueName("hash"), prefix: "sk-it", orgId: org.id });
   const route = (name: string, action: "read" | "write", method: string) => ({
     name,
     title: name,
@@ -391,11 +396,11 @@ test("a shared hosted server reaches a company rule once the company connects wi
       /VALIDATION/,
     );
   } finally {
-    if (serverId) await prisma.mcpServer.delete({ where: { id: serverId } });
-    await prisma.virtualKey.delete({ where: { id: key.id } });
-    await prisma.organization.delete({ where: { id: org.id } });
-    await prisma.gatewayAuditLog.deleteMany({ where: { actor: owner.user.id } });
-    await prisma.user.delete({ where: { id: owner.user.id } });
+    if (serverId) await db.orm.public.McpServer.where({ id: serverId }).delete();
+    await db.orm.public.VirtualKey.where({ id: key.id }).delete();
+    await db.orm.public.Organization.where({ id: org.id }).delete();
+    await db.orm.public.GatewayAuditLog.where({ actor: owner.user.id }).deleteAndCount();
+    await db.orm.public.User.where({ id: owner.user.id }).delete();
   }
 });
 
@@ -423,13 +428,13 @@ test("a remote MCP server signs in with an encrypted token in the address", asyn
     assert.equal(created.server.authHeader, "token");
     assert.equal(created.server.hasSecret, true);
     assert.ok(!JSON.stringify(created.server).includes("address-token-SECRET"));
-    const stored = await prisma.mcpServer.findUniqueOrThrow({ where: { id: serverId } });
+    const stored = await db.orm.public.McpServer.where({ id: serverId }).firstOrThrow();
     assert.equal(stored.url, "http://127.0.0.1:1/mcp");
     assert.ok(stored.authSecret.startsWith("enc1:"));
     assert.ok(!stored.lastError.includes("SECRET"));
   } finally {
-    if (serverId) await prisma.mcpServer.delete({ where: { id: serverId } });
-    await prisma.gatewayAuditLog.deleteMany({ where: { actor: owner.user.id } });
-    await prisma.user.delete({ where: { id: owner.user.id } });
+    if (serverId) await db.orm.public.McpServer.where({ id: serverId }).delete();
+    await db.orm.public.GatewayAuditLog.where({ actor: owner.user.id }).deleteAndCount();
+    await db.orm.public.User.where({ id: owner.user.id }).delete();
   }
 });

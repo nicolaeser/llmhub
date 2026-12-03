@@ -128,6 +128,8 @@ export type ConnectionTested = { connection: KnowledgeConnectionView; check: Con
 
 export type OAuthStarted = { url: string };
 
+export type ConnectionDisconnected = { connection: KnowledgeConnectionView; revocation: "revoked" | "failed" | "unsupported" | "none" };
+
 export type BrowseResult = { entries: BrowseEntry[]; truncated: boolean };
 
 export type SyncSourceSaved = { source: KnowledgeSourceView };

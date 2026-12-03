@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { after, test } from "node:test";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { gateRequest } from "@/lib/gateway/access/gate";
 import { authenticateBearer } from "@/lib/gateway/access/principal";
@@ -35,15 +35,13 @@ function pkce() {
 }
 
 function serverRow(label: string) {
-  return prisma.mcpServer.create({
-    data: {
-      name: uniqueName(label).slice(0, 40),
-      url: "http://127.0.0.1:1/mcp",
-      internal: true,
-      tools: TOOLS,
-      toolActions: { search: "read", save: "write" },
-      refreshedAt: new Date(),
-    },
+  return db.orm.public.McpServer.create({
+    name: uniqueName(label).slice(0, 40),
+    url: "http://127.0.0.1:1/mcp",
+    internal: true,
+    tools: TOOLS,
+    toolActions: { search: "read", save: "write" },
+    refreshedAt: new Date(),
   });
 }
 
@@ -80,12 +78,10 @@ test("an MCP client registers, gets consent, exchanges a PKCE code once, and use
     const user = await data.user({ orgId: org.id });
     const admin = sessionOf(user, { permissions: MANAGER });
     const viewer = sessionOf(await data.user({ orgId: org.id }), { permissions: ["keys:read"] });
-    await prisma.mcpAssignment.createMany({
-      data: [
-        { serverId: shared.id, orgId: org.id, access: "all" },
-        { serverId: other.id, orgId: org.id, access: "read" },
-      ],
-    });
+    await db.orm.public.McpAssignment.createAndCount([
+      { serverId: shared.id, orgId: org.id, access: "all" },
+      { serverId: other.id, orgId: org.id, access: "read" },
+    ]);
     const issuer = oauthIssuer();
     const resource = `${issuer}/api/v1/mcp/${shared.id}`;
 
@@ -166,12 +162,12 @@ test("an MCP client registers, gets consent, exchanges a PKCE code once, and use
     assert.equal(tokens.token_type, "Bearer");
     assert.ok(tokens.expires_in > 3500 && tokens.expires_in <= 3600);
 
-    const grant = await prisma.oAuthGrant.findFirstOrThrow({ where: { clientId }, include: { key: true } });
-    assert.equal(grant.key.kind, "oauth");
-    assert.deepEqual(grant.key.mcpServerIds, [shared.id]);
-    const stored = await prisma.oAuthToken.findMany({ where: { grantId: grant.id } });
+    const grant = await db.orm.public.OAuthGrant.where({ clientId }).include("key").firstOrThrow();
+    assert.equal(grant.key?.kind, "oauth");
+    assert.deepEqual(grant.key?.mcpServerIds, [shared.id]);
+    const stored = await db.orm.public.OAuthToken.where({ grantId: grant.id }).all();
     assert.ok(stored.every((row) => row.hash !== tokens.access_token && row.hash !== tokens.refresh_token));
-    assert.ok(await prisma.gatewayAuditLog.findFirst({ where: { action: "oauth.consent", objectId: grant.id } }));
+    assert.ok(await db.orm.public.GatewayAuditLog.where({ action: "oauth.consent", objectId: grant.id }).first());
 
     const principal = await bearer(`/api/v1/mcp/${shared.id}`, tokens.access_token);
     assert.equal(principal.key?.token_id, grant.keyId);
@@ -188,12 +184,12 @@ test("an MCP client registers, gets consent, exchanges a PKCE code once, and use
     await assert.rejects(runAsPrincipal(viewer, () => revokeConnectedApp(grant.id)), failsWith("OAUTH_GRANT_NOT_FOUND"));
 
     await assert.rejects(tokenRequest({ ...exchange, code_verifier: verifier }), oauthFailure("invalid_grant"));
-    assert.equal(await prisma.oAuthGrant.count({ where: { id: grant.id } }), 0);
-    assert.equal(await prisma.virtualKey.count({ where: { id: grant.keyId } }), 0);
+    assert.equal(await db.orm.public.OAuthGrant.where({ id: grant.id }).first(), null);
+    assert.equal(await db.orm.public.VirtualKey.where({ id: grant.keyId }).first(), null);
     await assert.rejects(bearer(`/api/v1/mcp/${shared.id}`, tokens.access_token), unauthorized);
   } finally {
-    await prisma.oAuthClient.deleteMany({ where: { id: clientId } });
-    await prisma.mcpServer.deleteMany({ where: { id: { in: [shared.id, other.id] } } });
+    await db.orm.public.OAuthClient.where({ id: clientId }).deleteAndCount();
+    await db.orm.public.McpServer.where((server) => server.id.in([shared.id, other.id])).deleteAndCount();
     await data.cleanup();
   }
 });
@@ -205,7 +201,7 @@ test("refresh tokens rotate, a replay after the grace window revokes the grant, 
   try {
     const org = await data.org();
     const admin = sessionOf(await data.user({ orgId: org.id }), { permissions: MANAGER });
-    await prisma.mcpAssignment.create({ data: { serverId: server.id, orgId: org.id, access: "all" } });
+    await db.orm.public.McpAssignment.create({ serverId: server.id, orgId: org.id, access: "all" });
     const path = `/api/v1/mcp/${server.id}`;
     const resource = `${oauthIssuer()}${path}`;
     clientId = (await registerClient({ client_name: "Refresh client", redirect_uris: [REDIRECT] }, uniqueName("ip"))).client_id;
@@ -239,14 +235,16 @@ test("refresh tokens rotate, a replay after the grace window revokes the grant, 
       tokenRequest({ grant_type: "refresh_token", client_id: clientId, refresh_token: first.refresh_token }),
       oauthFailure("invalid_grant"),
     );
-    const grant = await prisma.oAuthGrant.findFirstOrThrow({ where: { clientId } });
+    const grant = await db.orm.public.OAuthGrant.where({ clientId }).firstOrThrow();
     assert.ok(grant.expiresAt.getTime() - Date.now() <= 24 * 60 * 60 * 1000);
-    await prisma.oAuthToken.updateMany({ where: { grantId: grant.id, usedAt: { not: null } }, data: { usedAt: new Date(Date.now() - 60_000) } });
+    await db.orm.public.OAuthToken.where({ grantId: grant.id })
+      .where((token) => token.usedAt.isNotNull())
+      .updateAndCount({ usedAt: new Date(Date.now() - 60_000) });
     await assert.rejects(
       tokenRequest({ grant_type: "refresh_token", client_id: clientId, refresh_token: first.refresh_token }),
       oauthFailure("invalid_grant"),
     );
-    assert.equal(await prisma.oAuthGrant.count({ where: { id: grant.id } }), 0);
+    assert.equal(await db.orm.public.OAuthGrant.where({ id: grant.id }).first(), null);
     await assert.rejects(bearer(path, rotated.access_token), unauthorized);
 
     const second = await connect();
@@ -264,11 +262,11 @@ test("refresh tokens rotate, a replay after the grace window revokes the grant, 
     await assert.rejects(bearer(path, second.access_token), unauthorized);
 
     const third = await connect();
-    const thirdGrant = await prisma.oAuthGrant.findFirstOrThrow({ where: { clientId } });
+    const thirdGrant = await db.orm.public.OAuthGrant.where({ clientId }).firstOrThrow();
     const after = await runAsPrincipal(admin, () => revokeConnectedApp(thirdGrant.id));
     assert.deepEqual(after.grants, []);
     await assert.rejects(bearer(path, third.access_token), unauthorized);
-    assert.ok(await prisma.gatewayAuditLog.findFirst({ where: { action: "oauth.revoke", objectId: thirdGrant.id } }));
+    assert.ok(await db.orm.public.GatewayAuditLog.where({ action: "oauth.revoke", objectId: thirdGrant.id }).first());
 
     const { challenge } = pkce();
     const denied = await authorize(clientId, resource, challenge);
@@ -277,12 +275,12 @@ test("refresh tokens rotate, a replay after the grace window revokes the grant, 
     assert.equal(new URL(redirect).searchParams.get("error"), "access_denied");
     await assert.rejects(runAsPrincipal(admin, () => loadConsent(deniedId)), failsWith("OAUTH_REQUEST_EXPIRED"));
 
-    await prisma.oAuthClient.update({ where: { id: clientId }, data: { lastUsedAt: new Date(Date.now() - 40 * 24 * 60 * 60 * 1000) } });
+    await db.orm.public.OAuthClient.where({ id: clientId }).updateAndCount({ lastUsedAt: new Date(Date.now() - 40 * 24 * 60 * 60 * 1000) });
     await pruneOAuth();
-    assert.equal(await prisma.oAuthClient.count({ where: { id: clientId } }), 0);
+    assert.equal(await db.orm.public.OAuthClient.where({ id: clientId }).first(), null);
   } finally {
-    await prisma.oAuthClient.deleteMany({ where: { id: clientId } });
-    await prisma.mcpServer.deleteMany({ where: { id: server.id } });
+    await db.orm.public.OAuthClient.where({ id: clientId }).deleteAndCount();
+    await db.orm.public.McpServer.where({ id: server.id }).deleteAndCount();
     await data.cleanup();
   }
 });
@@ -296,9 +294,9 @@ test("a knowledge base resource gets consent for exactly that knowledge base and
     const foreignOrg = await data.org();
     const user = await data.user({ orgId: org.id });
     const admin = sessionOf(user, { permissions: MANAGER });
-    await prisma.mcpAssignment.create({ data: { serverId: server.id, orgId: org.id, access: "all" } });
+    await db.orm.public.McpAssignment.create({ serverId: server.id, orgId: org.id, access: "all" });
     const store = (orgId: string, name: string) =>
-      prisma.vectorStore.create({ data: { id: `vs_${uniqueName("kb").replace(/-/g, "")}`, orgId, name, embeddingModel: "text-embedding-3-small" } });
+      db.orm.public.VectorStore.create({ id: `vs_${uniqueName("kb").replace(/-/g, "")}`, orgId, name, embeddingModel: "text-embedding-3-small" });
     const [handbook, wiki, foreign] = await Promise.all([store(org.id, "Handbook"), store(org.id, "Wiki"), store(foreignOrg.id, "Foreign")]);
     const issuer = oauthIssuer();
     const resource = `${issuer}/api/v1/mcpkb/${handbook.id}`;
@@ -344,9 +342,9 @@ test("a knowledge base resource gets consent for exactly that knowledge base and
       resource,
     });
 
-    const grant = await prisma.oAuthGrant.findFirstOrThrow({ where: { clientId }, include: { key: true } });
-    assert.deepEqual(grant.key.knowledgeStoreIds, [handbook.id]);
-    assert.deepEqual(grant.key.mcpServerIds, []);
+    const grant = await db.orm.public.OAuthGrant.where({ clientId }).include("key").firstOrThrow();
+    assert.deepEqual(grant.key?.knowledgeStoreIds, [handbook.id]);
+    assert.deepEqual(grant.key?.mcpServerIds, []);
     const principal = await bearer(`/api/v1/mcpkb/${handbook.id}`, tokens.access_token);
     assert.equal(principal.key?.token_id, grant.keyId);
     await bearer(`/api/v1/mcpkb/${handbook.id}/sse`, tokens.access_token);
@@ -357,8 +355,8 @@ test("a knowledge base resource gets consent for exactly that knowledge base and
     const apps = await runAsPrincipal(admin, () => loadConnectedApps());
     assert.deepEqual(apps.grants.map((row) => row.knowledgeBases), [[{ id: handbook.id, name: "Handbook" }]]);
   } finally {
-    await prisma.oAuthClient.deleteMany({ where: { id: clientId } });
-    await prisma.mcpServer.deleteMany({ where: { id: server.id } });
+    await db.orm.public.OAuthClient.where({ id: clientId }).deleteAndCount();
+    await db.orm.public.McpServer.where({ id: server.id }).deleteAndCount();
     await data.cleanup();
   }
 });

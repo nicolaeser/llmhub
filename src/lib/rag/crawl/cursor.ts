@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { deflateRawSync, inflateRawSync } from "node:zlib";
-import type { Prisma } from "@/generated/prisma/client";
+import type { JsonValue } from "@/lib/db/types";
 import { asRecord } from "@/lib/gateway/core";
 import type { SourceStats } from "@/types/knowledge";
 
@@ -72,7 +72,7 @@ function statsFrom(raw: unknown, empty: SourceStats): SourceStats {
   return stats;
 }
 
-export function encodeProgress(progress: CrawlProgress): Prisma.InputJsonValue {
+export function encodeProgress(progress: CrawlProgress): JsonValue {
   return {
     v: CURSOR_VERSION,
     key: progress.key,
@@ -109,7 +109,7 @@ export function decodeProgress(raw: unknown, key: string, empty: SourceStats): C
   };
 }
 
-export function finishedCursor(finishedAt: number): Prisma.InputJsonValue {
+export function finishedCursor(finishedAt: number): JsonValue {
   return { v: CURSOR_VERSION, done: true, finishedAt };
 }
 

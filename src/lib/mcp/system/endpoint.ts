@@ -1,7 +1,7 @@
 import "server-only";
 import { ZodError, type z } from "zod";
 import { runWithAuditSource } from "@/lib/audit";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { AuthError } from "@/lib/auth/errors";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { GateError } from "@/lib/gateway/errors";
@@ -188,6 +188,6 @@ export async function systemMcpTools(principal: Principal, scope: McpEndpointSco
 
 async function scopeLabelOf(actor: SystemActor): Promise<string> {
   if (!actor.companyId) return "platform scope";
-  const company = await prisma.organization.findUnique({ where: { id: actor.companyId }, select: { alias: true } });
+  const company = await db.orm.public.Organization.where({ id: actor.companyId }).select("alias").first();
   return `company ${company?.alias ?? actor.companyId}`;
 }

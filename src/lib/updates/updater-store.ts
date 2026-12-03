@@ -1,5 +1,5 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { asRecord } from "@/lib/gateway/core";
 import { parseJsonOrNull } from "@/lib/utils/json";
 import { buildInfo } from "@/lib/updates/build";
@@ -19,10 +19,11 @@ export type UpdaterRows = {
 };
 
 export async function readUpdaterRows(): Promise<UpdaterRows> {
-  const rows = await prisma.setting.findMany({
-    where: { key: { in: [UPDATER_STATUS_SETTING, UPDATER_COMMAND_SETTING, ENTERPRISE_SETTING] } },
-    select: { key: true, value: true },
-  });
+  const rows = await db.orm.public.Setting.where((setting) =>
+    setting.key.in([UPDATER_STATUS_SETTING, UPDATER_COMMAND_SETTING, ENTERPRISE_SETTING]),
+  )
+    .select("key", "value")
+    .all();
   const raw = new Map(rows.map((row) => [row.key, row.value]));
   const status = storedUpdaterStatusSchema.safeParse(parseJsonOrNull(raw.get(UPDATER_STATUS_SETTING) ?? ""));
   const command = updaterCommandSchema.safeParse(parseJsonOrNull(raw.get(UPDATER_COMMAND_SETTING) ?? ""));
@@ -53,28 +54,19 @@ export async function replacedByUpdater(now = Date.now()): Promise<boolean> {
 
 export async function writeSetting(key: string, value: unknown): Promise<string> {
   const serialized = JSON.stringify(value);
-  await prisma.setting.upsert({
-    where: { key },
-    update: { value: serialized },
-    create: { key, value: serialized },
-  });
+  await db.orm.public.Setting.upsert({ create: { key, value: serialized }, update: { value: serialized } });
   return serialized;
 }
 
 export async function clearCommand(raw: string): Promise<void> {
-  await prisma.setting.deleteMany({ where: { key: UPDATER_COMMAND_SETTING, value: raw } });
+  await db.orm.public.Setting.where({ key: UPDATER_COMMAND_SETTING, value: raw }).deleteAndCount();
 }
 
 export async function claimCommand(raw: string | null, command: UpdaterCommand): Promise<boolean> {
   const value = JSON.stringify(command);
-  const result = raw === null
-    ? await prisma.setting.createMany({
-        data: [{ key: UPDATER_COMMAND_SETTING, value }],
-        skipDuplicates: true,
-      })
-    : await prisma.setting.updateMany({
-        where: { key: UPDATER_COMMAND_SETTING, value: raw },
-        data: { value },
-      });
-  return result.count === 1;
+  const count =
+    raw === null
+      ? await db.orm.public.Setting.createAndCount([{ key: UPDATER_COMMAND_SETTING, value }], { onConflict: "skip" })
+      : await db.orm.public.Setting.where({ key: UPDATER_COMMAND_SETTING, value: raw }).updateAndCount({ value });
+  return count === 1;
 }

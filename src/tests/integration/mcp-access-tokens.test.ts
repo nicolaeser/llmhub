@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { AuthError } from "@/lib/auth/errors";
 import { gateRequest } from "@/lib/gateway/access/gate";
@@ -37,21 +37,23 @@ const TOOLS = ["search", "save", "purge"].map((name) => ({ name, title: "", desc
 const MANAGER: Permission[] = ["keys:read", "keys:manage", "tenancy:read", "tenancy:manage", "mcp:install"];
 
 function serverRow(label: string) {
-  return prisma.mcpServer.create({
-    data: {
-      name: uniqueName(label).slice(0, 40),
-      url: "http://127.0.0.1:1/mcp",
-      internal: true,
-      tools: TOOLS,
-      toolActions: { search: "read", save: "write", purge: "delete" },
-      refreshedAt: new Date(),
-    },
+  return db.orm.public.McpServer.create({
+    name: uniqueName(label).slice(0, 40),
+    url: "http://127.0.0.1:1/mcp",
+    internal: true,
+    tools: TOOLS,
+    toolActions: { search: "read", save: "write", purge: "delete" },
+    refreshedAt: new Date(),
   });
 }
 
 async function reach(principal: Principal): Promise<Record<string, string[]>> {
   const { servers } = await loadMcpServers(chainOf(principal));
   return Object.fromEntries(servers.map((server) => [server.serverId, server.tools.map((tool) => tool.name)]));
+}
+
+async function keyCount(id: string): Promise<number> {
+  return (await db.orm.public.VirtualKey.where({ id }).aggregate((aggregate) => ({ rows: aggregate.count() }))).rows;
 }
 
 function gate(path: string, secret: string) {
@@ -69,12 +71,10 @@ test("an MCP access token reaches only its servers, never more than its owner, a
     const user = await data.user({ orgId: org.id });
     const admin = sessionOf(user, { permissions: MANAGER });
     const reader = sessionOf(await data.user({ orgId: org.id }), { permissions: ["keys:read"] });
-    await prisma.mcpAssignment.createMany({
-      data: [
-        { serverId: readable.id, orgId: org.id, access: "read" },
-        { serverId: full.id, memberId: member.id, access: "all" },
-      ],
-    });
+    await db.orm.public.McpAssignment.createAndCount([
+      { serverId: readable.id, orgId: org.id, access: "read" },
+      { serverId: full.id, memberId: member.id, access: "all" },
+    ]);
 
     const offered = await runAsPrincipal(admin, () => loadMcpTokenServers({ kind: "member", id: member.id }));
     assert.deepEqual(
@@ -117,7 +117,7 @@ test("an MCP access token reaches only its servers, never more than its owner, a
     const admitted = await gate(`/api/v1/mcp/${full.id}`, issued.secret);
     assert.equal(admitted.key?.token_id, issued.token.id);
 
-    await prisma.mcpAssignment.deleteMany({ where: { serverId: full.id, memberId: member.id } });
+    await db.orm.public.McpAssignment.where({ serverId: full.id, memberId: member.id }).deleteAndCount();
     assert.deepEqual(await reach(await authenticateBearer(issued.secret)), { [readable.id]: ["search"] });
 
     const listed = await runAsPrincipal(admin, () => loadMcpTokensPage());
@@ -138,14 +138,13 @@ test("an MCP access token reaches only its servers, never more than its owner, a
     await assert.rejects(runAsPrincipal(reader, () => revokeMcpToken(issued.token.id)), forbidden);
     await runAsPrincipal(admin, () => revokeMcpToken(issued.token.id));
     await assert.rejects(authenticateBearer(rotated.secret), GateError);
-    const audit = await prisma.gatewayAuditLog.findMany({
-      where: { objectId: issued.token.id },
-      orderBy: { createdAt: "asc" },
-      select: { action: true },
-    });
+    const audit = await db.orm.public.GatewayAuditLog.select("action")
+      .where({ objectId: issued.token.id })
+      .orderBy((row) => row.createdAt.asc())
+      .all();
     assert.deepEqual(audit.map((row) => row.action), ["key.create", "key.rotate", "key.revoke"]);
   } finally {
-    await prisma.mcpServer.deleteMany({ where: { id: { in: servers.map((server) => server.id) } } });
+    await db.orm.public.McpServer.where((row) => row.id.in(servers.map((server) => server.id))).deleteAndCount();
     await data.cleanup();
   }
 });
@@ -156,7 +155,7 @@ test("OAuth backing keys have no usable secret and revoke through the token modu
   try {
     const org = await data.org();
     const user = await data.user({ orgId: org.id });
-    await prisma.mcpAssignment.create({ data: { serverId: server.id, orgId: org.id, access: "all" } });
+    await db.orm.public.McpAssignment.create({ serverId: server.id, orgId: org.id, access: "all" });
     const issued = await issueMcpAccessKey({
       kind: "oauth",
       name: "Connected app",
@@ -168,7 +167,7 @@ test("OAuth backing keys have no usable secret and revoke through the token modu
     });
     assert.equal(issued.secret, undefined);
     assert.ok(issued.prefix.startsWith("oauth-"));
-    const stored = await prisma.virtualKey.findUniqueOrThrow({ where: { id: issued.keyId } });
+    const stored = await db.orm.public.VirtualKey.where({ id: issued.keyId }).firstOrThrow();
     assert.equal(stored.kind, "oauth");
     assert.deepEqual(stored.mcpServerIds, [server.id]);
     assert.deepEqual(stored.allowedEndpoints, []);
@@ -176,10 +175,13 @@ test("OAuth backing keys have no usable secret and revoke through the token modu
     const apiKey = await data.key({ orgId: org.id, userId: user.id });
     assert.equal(await revokeMcpAccessKey(apiKey.id, user.id), false);
     assert.equal(await revokeMcpAccessKey(issued.keyId, user.id), true);
-    assert.equal(await prisma.virtualKey.count({ where: { id: issued.keyId } }), 0);
-    assert.equal(await prisma.mcpAssignment.count({ where: { keyId: issued.keyId } }), 0);
+    assert.equal(await keyCount(issued.keyId), 0);
+    assert.equal(
+      (await db.orm.public.McpAssignment.where({ keyId: issued.keyId }).aggregate((aggregate) => ({ rows: aggregate.count() }))).rows,
+      0,
+    );
   } finally {
-    await prisma.mcpServer.deleteMany({ where: { id: server.id } });
+    await db.orm.public.McpServer.where({ id: server.id }).deleteAndCount();
     await data.cleanup();
   }
 });
@@ -193,9 +195,7 @@ test("an API key's server whitelist narrows MCP tools and needs MCP rule rights 
     const user = await data.user({ orgId: org.id });
     const admin = sessionOf(user, { permissions: MANAGER });
     const keyOnly = sessionOf(user, { permissions: ["keys:read", "keys:manage"] });
-    await prisma.mcpAssignment.createMany({
-      data: servers.map((server) => ({ serverId: server.id, orgId: org.id, access: "read" })),
-    });
+    await db.orm.public.McpAssignment.createAndCount(servers.map((server) => ({ serverId: server.id, orgId: org.id, access: "read" })));
     const { key } = await runAsPrincipal(admin, () => createKey({ alias: uniqueName("key"), mcpServerIds: [one.id] }));
     assert.equal(key.kind, "api");
     assert.deepEqual(key.mcp_server_ids, [one.id]);
@@ -220,13 +220,13 @@ test("an API key's server whitelist narrows MCP tools and needs MCP rule rights 
     assert.deepEqual(cleared.serverIds, []);
     assert.deepEqual(Object.keys(await reach(await authenticateBearer(secret))).sort(), [one.id, two.id].sort());
   } finally {
-    await prisma.mcpServer.deleteMany({ where: { id: { in: servers.map((server) => server.id) } } });
+    await db.orm.public.McpServer.where((row) => row.id.in(servers.map((server) => server.id))).deleteAndCount();
     await data.cleanup();
   }
 });
 
 function storeRow(data: { orgId: string; userId?: string; name: string }) {
-  return prisma.vectorStore.create({ data: { id: `vs_${uniqueName("kb").replace(/-/g, "")}`, embeddingModel: "text-embedding-3-small", ...data } });
+  return db.orm.public.VectorStore.create({ id: `vs_${uniqueName("kb").replace(/-/g, "")}`, embeddingModel: "text-embedding-3-small", ...data });
 }
 
 test("an MCP access token reaches only the knowledge bases picked for it and no MCP server", async () => {
@@ -238,7 +238,7 @@ test("an MCP access token reaches only the knowledge bases picked for it and no 
     const user = await data.user({ orgId: org.id });
     const colleague = await data.user({ orgId: org.id });
     const admin = sessionOf(user, { permissions: MANAGER });
-    await prisma.mcpAssignment.create({ data: { serverId: server.id, orgId: org.id, access: "all" } });
+    await db.orm.public.McpAssignment.create({ serverId: server.id, orgId: org.id, access: "all" });
     const company = await storeRow({ orgId: org.id, name: "Company handbook" });
     const own = await storeRow({ orgId: org.id, userId: user.id, name: "My notes" });
     const theirs = await storeRow({ orgId: org.id, userId: colleague.id, name: "Their notes" });
@@ -256,7 +256,7 @@ test("an MCP access token reaches only the knowledge bases picked for it and no 
     const issued = await create([company.id]);
     assert.deepEqual(issued.token.servers, []);
     assert.deepEqual(issued.token.knowledgeBases, [{ id: company.id, name: "Company handbook" }]);
-    const stored = await prisma.virtualKey.findUniqueOrThrow({ where: { id: issued.token.id } });
+    const stored = await db.orm.public.VirtualKey.where({ id: issued.token.id }).firstOrThrow();
     assert.deepEqual(stored.knowledgeStoreIds, [company.id]);
 
     const principal = await authenticateBearer(issued.secret);
@@ -273,10 +273,10 @@ test("an MCP access token reaches only the knowledge bases picked for it and no 
     await assert.rejects(gate("/api/v1/vector_stores", issued.secret), (err: unknown) => err instanceof GateError && err.code === "endpoint_not_allowed");
 
     const apiKey = await data.key({ orgId: org.id, userId: user.id });
-    const keyPrincipalOf = await prisma.virtualKey.findUniqueOrThrow({ where: { id: apiKey.id } });
+    const keyPrincipalOf = await db.orm.public.VirtualKey.where({ id: apiKey.id }).firstOrThrow();
     assert.deepEqual(keyPrincipalOf.knowledgeStoreIds, []);
   } finally {
-    await prisma.mcpServer.deleteMany({ where: { id: server.id } });
+    await db.orm.public.McpServer.where({ id: server.id }).deleteAndCount();
     await data.cleanup();
   }
 });
@@ -292,12 +292,10 @@ test("mcp:connect lets a console user issue MCP access only for themselves, with
     const connector = sessionOf(await data.user({ orgId: org.id }), { permissions: ["mcp:connect", "tenancy:manage"] });
     const stranger = sessionOf(await data.user({ orgId: org.id }), { permissions: ["keys:read"] });
     const admin = sessionOf(await data.user({ orgId: org.id }), { permissions: MANAGER });
-    await prisma.mcpAssignment.createMany({
-      data: [
-        { serverId: readable.id, orgId: org.id, access: "read" },
-        { serverId: full.id, memberId: member.id, access: "all" },
-      ],
-    });
+    await db.orm.public.McpAssignment.createAndCount([
+      { serverId: readable.id, orgId: org.id, access: "read" },
+      { serverId: full.id, memberId: member.id, access: "all" },
+    ]);
 
     const page = await runAsPrincipal(connector, () => loadMcpTokensPage());
     assert.deepEqual(page.targets.map((option) => option.target), [{ kind: "self" }]);
@@ -327,9 +325,9 @@ test("mcp:connect lets a console user issue MCP access only for themselves, with
     assert.equal((await authenticateBearer(rotated.secret)).key?.token_id, own.token.id);
     await runAsPrincipal(connector, () => revokeMcpToken(own.token.id));
     await assert.rejects(authenticateBearer(rotated.secret), GateError);
-    assert.equal(await prisma.virtualKey.count({ where: { id: other.token.id } }), 1);
+    assert.equal(await keyCount(other.token.id), 1);
   } finally {
-    await prisma.mcpServer.deleteMany({ where: { id: { in: servers.map((server) => server.id) } } });
+    await db.orm.public.McpServer.where((row) => row.id.in(servers.map((server) => server.id))).deleteAndCount();
     await data.cleanup();
   }
 });

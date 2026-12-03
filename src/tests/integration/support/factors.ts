@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { NobleCryptoPlugin, ScureBase32Plugin, TOTP } from "otplib";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { hashPassword } from "@/lib/auth/password";
 import { newRecoveryCodes } from "@/lib/auth/recovery-codes";
 import { newTotpSecret, sealTotpSecret } from "@/lib/auth/totp";
@@ -27,20 +27,16 @@ export async function wrongTotpCode(secret: string): Promise<string> {
 export async function enrollTotp(userId: string) {
   const secret = newTotpSecret();
   const { codes, hashes } = newRecoveryCodes();
-  await prisma.userTotp.create({
-    data: {
-      userId,
-      secret: sealTotpSecret(userId, secret),
-      enabledAt: new Date(),
-      recoveryCodes: { createMany: { data: hashes.map((codeHash) => ({ codeHash })) } },
-    },
+  await db.transaction(async (tx) => {
+    await tx.orm.public.UserTotp.create({ userId, secret: sealTotpSecret(userId, secret), enabledAt: new Date() });
+    await tx.orm.public.RecoveryCode.createAndCount(hashes.map((codeHash) => ({ userId, codeHash })));
   });
   return { secret, recoveryCodes: codes };
 }
 
 export async function givePassword(userId: string): Promise<string> {
   const password = `Pw-${randomBytes(10).toString("hex")}-7q`;
-  await prisma.user.update({ where: { id: userId }, data: { password: await hashPassword(password) } });
+  await db.orm.public.User.where({ id: userId }).updateAndCount({ password: await hashPassword(password) });
   return password;
 }
 
@@ -52,6 +48,9 @@ export function documentationAddress(): string {
   return `2001:db8:${addressGroup()}:${addressGroup()}::${addressGroup()}`;
 }
 
-export function secondFactorFailures(userId: string): Promise<number> {
-  return prisma.loginAttempt.count({ where: { key: `2fa:${userId}` } });
+export async function secondFactorFailures(userId: string): Promise<number> {
+  const { failures } = await db.orm.public.LoginAttempt.where({ key: `2fa:${userId}` }).aggregate((aggregate) => ({
+    failures: aggregate.count(),
+  }));
+  return failures;
 }

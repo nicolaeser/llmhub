@@ -1,5 +1,8 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import type { ModelAccessor, ModelCallbackTools } from "@prisma/orm-postgres/orm-client";
+import type { Contract } from "@/generated/prisma/contract";
+import db from "@/lib/db/prisma";
+import { asStringArray } from "@/lib/gateway/core";
 import { hostedAuth, mcpAuthFor, mcpCapabilities, withQueryAuth } from "@/lib/mcp/auth";
 import { MCP_REQUEST_TIMEOUT_MS, McpClient, toolSpecs } from "@/lib/mcp/client";
 import { callHosted, hostedSpec } from "@/lib/mcp/hosted";
@@ -41,6 +44,14 @@ export function isStaticAuthType(value: string): value is McpStaticAuthType {
 
 export function installedAuthType(value: string): McpStaticAuthType {
   return isStaticAuthType(value) ? value : "bearer";
+}
+
+export function installAuthTypeOf(value: string): McpAuthType {
+  return value === "oauth" ? "oauth" : installedAuthType(value);
+}
+
+export function installationOAuthAllowed(server: { kind?: string; authType: string; oauthGrant: string }): boolean {
+  return serverKindOf(server.kind) === "remote" && server.authType === "oauth" && server.oauthGrant === "authorization_code";
 }
 
 export function isAuthType(value: string): value is McpAuthType {
@@ -117,80 +128,114 @@ export function mcpClientFor(
 }
 
 export async function rememberConnection(serverId: string, connection: McpConnection): Promise<void> {
-  await prisma.mcpServer.updateMany({ where: { id: serverId }, data: connection });
+  await db.orm.public.McpServer.where({ id: serverId }).updateAndCount(connection);
 }
 
-function chainConditions(chain: McpChain) {
-  return [
-    ...(chain.orgId ? [{ orgId: chain.orgId }] : []),
-    ...(chain.teamId ? [{ teamId: chain.teamId }] : []),
-    ...(chain.projectId ? [{ projectId: chain.projectId }] : []),
-    ...(chain.memberId ? [{ memberId: chain.memberId }] : []),
-    ...(chain.keyId ? [{ keyId: chain.keyId }] : []),
+type AssignmentFields = ModelAccessor<Contract, "McpAssignment", "public">;
+type AssignmentTools = ModelCallbackTools<Contract, "McpAssignment", "public">;
+type ServerFields = ModelAccessor<Contract, "McpServer", "public">;
+type ServerTools = ModelCallbackTools<Contract, "McpServer", "public">;
+type ChainColumn = "orgId" | "teamId" | "projectId" | "memberId" | "keyId";
+
+function chainConditions(chain: McpChain): [ChainColumn, string][] {
+  const columns: [ChainColumn, string][] = [
+    ["orgId", chain.orgId],
+    ["teamId", chain.teamId],
+    ["projectId", chain.projectId],
+    ["memberId", chain.memberId],
+    ["keyId", chain.keyId],
   ];
+  return columns.filter(([, value]) => Boolean(value));
 }
 
-function signedIn(row: { authType: string; oauthGrant: string; oauthLogin?: { status: string } | null }): boolean {
+function inChainOf(conditions: [ChainColumn, string][]) {
+  return (assignment: AssignmentFields, { fns }: AssignmentTools) =>
+    fns.or(...conditions.map(([column, value]) => assignment[column].eq(value)));
+}
+
+function offeredTo(conditions: [ChainColumn, string][]) {
+  return (server: ServerFields, { fns }: ServerTools) =>
+    conditions.length ? fns.or(server.global.eq(true), server.assignments.some(inChainOf(conditions))) : server.global.eq(true);
+}
+
+type InstallationLoginRow = { id: string; authType: string; oauthLogin: { status: string } | null };
+
+function usesInstallationLogin(
+  row: { kind: string; template: boolean; authType: string; oauthGrant: string },
+  installation: InstallationLoginRow | undefined,
+): installation is InstallationLoginRow {
+  return Boolean(row.template && installation?.authType === "oauth" && installationOAuthAllowed(row));
+}
+
+function signedIn(row: {
+  kind: string;
+  template: boolean;
+  authType: string;
+  oauthGrant: string;
+  oauthLogin?: { status: string } | null;
+  installations: InstallationLoginRow[];
+}): boolean {
   if (row.authType !== "oauth" || row.oauthGrant === "client_credentials") return true;
+  const installation = row.installations[0];
+  if (usesInstallationLogin(row, installation)) return installation.oauthLogin?.status === "active";
   return row.oauthLogin?.status === "active";
 }
 
 export async function loadMcpServers(chain: McpChain) {
   const conditions = chainConditions(chain);
-  const where = {
-    enabled: true,
-    ...(chain.serverIds?.length ? { id: { in: [...chain.serverIds] } } : {}),
-    OR: [{ global: true }, ...(conditions.length ? [{ assignments: { some: { OR: conditions } } }] : [])],
-  };
-  const anyOffered = await prisma.mcpServer.findMany({ where, select: { id: true }, take: 1 });
-  if (!anyOffered.length) return { servers: [], records: new Map<string, McpServerRecord>() };
-  const rows = await prisma.mcpServer.findMany({
-    where,
-    select: {
-      id: true,
-      name: true,
-      url: true,
-      authType: true,
-      authHeader: true,
-      authSecret: true,
-      oauthGrant: true,
-      oauthClientId: true,
-      oauthScopes: true,
-      transport: true,
-      protocolVersion: true,
-      kind: true,
-      spec: true,
-      internal: true,
-      enabled: true,
-      global: true,
-      globalAccess: true,
-      template: true,
-      toolsRestricted: true,
-      allowedTools: true,
-      tools: true,
-      toolActions: true,
-      oauthLogin: { select: { status: true } },
-      installations: {
-        where: { orgId: chain.orgId || "__none__", enabled: true },
-        select: { baseUrl: true, authType: true, authHeader: true, authSecret: true },
-      },
-      assignments: {
-        where: conditions.length ? { OR: conditions } : { id: "__none__" },
-        select: {
-          serverId: true,
-          orgId: true,
-          teamId: true,
-          projectId: true,
-          memberId: true,
-          keyId: true,
-          access: true,
-          extraTools: true,
-          blockedTools: true,
-        },
-      },
-    },
-    orderBy: { name: "asc" },
-  });
+  const enabled = db.orm.public.McpServer.where({ enabled: true });
+  const serverIds = [...(chain.serverIds ?? [])];
+  const scoped = serverIds.length ? enabled.where((server) => server.id.in(serverIds)) : enabled;
+  const offered = scoped.where(offeredTo(conditions));
+  const anyOffered = await offered.select("id").first();
+  if (!anyOffered) return { servers: [], records: new Map<string, McpServerRecord>() };
+  const rows = await offered
+    .select(
+      "id",
+      "name",
+      "url",
+      "authType",
+      "authHeader",
+      "authSecret",
+      "oauthGrant",
+      "oauthClientId",
+      "oauthScopes",
+      "transport",
+      "protocolVersion",
+      "kind",
+      "spec",
+      "internal",
+      "enabled",
+      "global",
+      "globalAccess",
+      "template",
+      "toolsRestricted",
+      "allowedTools",
+      "tools",
+      "toolActions",
+    )
+    .include("oauthLogin", (login) => login.select("status"))
+    .include("installations", (installations) =>
+      installations
+        .where({ orgId: chain.orgId || "__none__", enabled: true })
+        .select("id", "baseUrl", "authType", "authHeader", "authSecret")
+        .include("oauthLogin", (login) => login.select("status")),
+    )
+    .include("assignments", (assignments) =>
+      (conditions.length ? assignments.where(inChainOf(conditions)) : assignments.where({ id: "__none__" })).select(
+        "serverId",
+        "orgId",
+        "teamId",
+        "projectId",
+        "memberId",
+        "keyId",
+        "access",
+        "extraTools",
+        "blockedTools",
+      ),
+    )
+    .orderBy((server) => server.name.asc())
+    .all();
   const records = new Map<string, McpServerRecord>();
   for (const row of rows) records.set(row.id, serverRecord(row));
   const servers = effectiveServers(
@@ -200,20 +245,31 @@ export async function loadMcpServers(chain: McpChain) {
       defaultAccess: defaultAccessOf(row),
       enabled: row.enabled && signedIn(row),
       toolsRestricted: row.toolsRestricted,
-      allowedTools: row.allowedTools,
+      allowedTools: asStringArray(row.allowedTools),
       tools: classifyTools(toolSpecs(row.tools), toolActionsOf(row.toolActions)),
     })),
-    rows.flatMap((row) => row.assignments.map((rule) => ({ ...rule, access: ruleAccessOf(rule.access) }))),
+    rows.flatMap((row) =>
+      row.assignments.map((rule) => ({
+        ...rule,
+        access: ruleAccessOf(rule.access),
+        extraTools: asStringArray(rule.extraTools),
+        blockedTools: asStringArray(rule.blockedTools),
+      })),
+    ),
     chain,
   );
-  const offered = new Map(rows.map((row) => [row.id, row]));
+  const byId = new Map(rows.map((row) => [row.id, row]));
   const visible = servers.filter((server) => {
-    const row = offered.get(server.serverId);
+    const row = byId.get(server.serverId);
+
     const record = records.get(server.serverId);
     if (!row || !record || !row.template) return true;
     const installation = row.installations[0];
     if (!installation) return false;
-    if (record.kind !== "hosted") return true;
+    if (record.kind !== "hosted") {
+      if (usesInstallationLogin(row, installation)) records.set(server.serverId, { ...record, installationId: installation.id });
+      return true;
+    }
     const authType = installedAuthType(installation.authType);
     if (authType !== "none" && !installation.authSecret) return false;
     records.set(server.serverId, {

@@ -1,6 +1,6 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { writeAudit } from "@/lib/audit";
 import { CONNECT_TOKEN_PREFIX, isConnectToken } from "@/lib/connect/protocol";
 import { connectPeer } from "@/lib/connect/share-state";
@@ -26,14 +26,12 @@ function inviteUsed(): GateError {
 }
 
 async function noteRefusal(share: { id: string; label: string }, peer: string, now: number): Promise<void> {
-  const noted = await prisma.connectShare.updateMany({
-    where: {
-      id: share.id,
-      OR: [{ refusedAt: null }, { refusedAt: { lt: new Date(now - REFUSAL_GAP_MS) } }, { refusedPeer: { not: peer } }],
-    },
-    data: { refusedAt: new Date(now), refusedPeer: peer },
-  });
-  if (!noted.count) return;
+  const noted = await db.orm.public.ConnectShare.where({ id: share.id })
+    .where((row, { fns }) =>
+      fns.or(row.refusedAt.isNull(), row.refusedAt.lt(new Date(now - REFUSAL_GAP_MS)), row.refusedPeer.neq(peer)),
+    )
+    .updateAndCount({ refusedAt: new Date(now), refusedPeer: peer });
+  if (!noted) return;
   await writeAudit({
     actor: CLAIM_ACTOR,
     action: "connect_share.claim_refused",
@@ -46,10 +44,7 @@ async function noteRefusal(share: { id: string; label: string }, peer: string, n
 export async function claimConnectShare(invite: string, headers: Headers, now = Date.now()): Promise<string> {
   if (!isConnectToken(invite)) throw invalidInvite();
   const inviteHash = digest(invite);
-  const share = await prisma.connectShare.findUnique({
-    where: { tokenHash: inviteHash },
-    select: { id: true, label: true, confirmedAt: true },
-  });
+  const share = await db.orm.public.ConnectShare.where({ tokenHash: inviteHash }).select("id", "label", "confirmedAt").first();
   if (!share) throw invalidInvite();
   const peer = connectPeer(headers);
   if (share.confirmedAt) {
@@ -57,11 +52,11 @@ export async function claimConnectShare(invite: string, headers: Headers, now = 
     throw inviteUsed();
   }
   const { token, hash } = newConnectToken();
-  const claimed = await prisma.connectShare.updateMany({
-    where: { id: share.id, tokenHash: inviteHash, confirmedAt: null },
-    data: { secretHash: hash, claimedAt: new Date(now), peerName: peer.name, peerVersion: peer.version },
-  });
-  if (!claimed.count) {
+  const claimed = await db.orm.public.ConnectShare.where({ id: share.id, tokenHash: inviteHash })
+    .where((row) => row.confirmedAt.isNull())
+    .updateAndCount({ secretHash: hash, claimedAt: new Date(now), peerName: peer.name, peerVersion: peer.version });
+  if (!claimed) {
+
     await noteRefusal(share, peer.name, now);
     throw inviteUsed();
   }

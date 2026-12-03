@@ -1,6 +1,7 @@
 import "server-only";
 
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
+import { textList } from "@/lib/utils/lists";
 import { requirePermission } from "@/lib/auth/guards";
 import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
 import { companyOf } from "@/lib/auth/scope";
@@ -50,10 +51,10 @@ export async function companyPolicy(orgId: string, fresh = false): Promise<Compa
   const now = Date.now();
   const hit = cache.companies.get(orgId);
   if (!fresh && hit && now - hit.at < CACHE_MS) return hit.value;
-  const row = await prisma.knowledgePolicy.findUnique({
-    where: { orgId },
-    select: { enabled: true, storageLimitMb: true, userLimitMb: true, restrictUsers: true, userIds: true },
-  });
+  const found = await db.orm.public.KnowledgePolicy.where({ orgId })
+    .select("enabled", "storageLimitMb", "userLimitMb", "restrictUsers", "userIds")
+    .first();
+  const row = found ? { ...found, userIds: textList(found.userIds) } : null;
   cache.companies.set(orgId, { at: now, value: row });
   return row;
 }

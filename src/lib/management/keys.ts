@@ -1,9 +1,9 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { keyKindOf } from "@/lib/keys/kind";
 import { notFound } from "@/lib/management/http";
 
 export async function requireApiKeyKind(id: string): Promise<void> {
-  const row = await prisma.virtualKey.findUnique({ where: { id }, select: { kind: true } });
+  const row = await db.orm.public.VirtualKey.select("kind").where({ id }).first();
   if (row && keyKindOf(row.kind) !== "api") throw notFound("key");
 }

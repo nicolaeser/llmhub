@@ -19,17 +19,29 @@ import { Save } from "lucide-react";
 import { useTranslations } from "next-intl";
 import CopyButton from "@/components/console/copy-button";
 import IconTile from "@/components/console/icon-tile";
+import ChoiceCards from "@/components/console/choice-cards";
 import { useErrorToast } from "@/components/console/use-error-toast";
 import { isActionFail } from "@/lib/http/action-result";
 import { S3_PRESET_IDS } from "@/lib/s3/presets";
-import { PROVIDER_INFO, SECRET_FIELDS } from "@/schemas/knowledge-sync";
-import type { ConnectionProvider, KnowledgeConnectionView } from "@/types/knowledge";
+import { defaultScopesFor, descriptorFor, scopesConfigurable } from "@/lib/rag/sync/oauth-providers";
+import { AUTH_MODES, PROVIDER_INFO, secretFieldsFor, usesSignIn } from "@/schemas/knowledge-sync";
+import type { ConnectionAuthMode, ConnectionProvider, KnowledgeConnectionView } from "@/types/knowledge";
 import type { KnowledgeConnectionList } from "@/types/knowledge-sync";
 import { createKnowledgeConnectionAction, updateKnowledgeConnectionAction } from "../_action";
+import ConnectionKeyField, { keySummary } from "./connection-key-field";
 import { PROVIDER_ICONS, selectKey } from "./connection-meta";
 
-type FieldSpec = { key: string; kind: "text" | "url" | "select"; options?: readonly string[]; required?: boolean; initial?: string };
+type FieldSpec = {
+  key: string;
+  kind: "text" | "url" | "select";
+  options?: readonly string[];
+  required?: boolean | ((mode: ConnectionAuthMode, config: Record<string, string>) => boolean);
+  initial?: string;
+  modes?: readonly ConnectionAuthMode[];
+  when?: (config: Record<string, string>) => boolean;
+};
 
+const SIGN_IN: readonly ConnectionAuthMode[] = ["oauth"];
 
 const FIELDS: Record<ConnectionProvider, readonly FieldSpec[]> = {
   s3: [
@@ -47,21 +59,35 @@ const FIELDS: Record<ConnectionProvider, readonly FieldSpec[]> = {
   git: [
     { key: "flavor", kind: "select", options: ["github", "gitlab"], initial: "github" },
     { key: "baseUrl", kind: "url" },
+    { key: "appType", kind: "select", options: ["github_app", "oauth_app"], initial: "github_app", modes: SIGN_IN, when: (config) => config.flavor !== "gitlab" },
+    { key: "clientId", kind: "text", required: true, modes: SIGN_IN },
   ],
-  google_drive: [{ key: "clientId", kind: "text", required: true }],
+  google_drive: [
+    { key: "clientId", kind: "text", required: true, modes: SIGN_IN },
+    { key: "subject", kind: "text", modes: ["service_account"] },
+  ],
   onedrive: [
-    { key: "mode", kind: "select", options: ["delegated", "app"], initial: "delegated" },
     { key: "tenantId", kind: "text", required: true },
     { key: "clientId", kind: "text", required: true },
+    { key: "thumbprint", kind: "text", modes: ["app_certificate"] },
   ],
   confluence: [
-    { key: "flavor", kind: "select", options: ["cloud", "datacenter"], initial: "cloud" },
-    { key: "baseUrl", kind: "url", required: true },
-    { key: "email", kind: "text" },
+    { key: "flavor", kind: "select", options: ["cloud", "datacenter"], initial: "cloud", modes: ["static"] },
+    { key: "baseUrl", kind: "url", required: (mode) => mode === "static" },
+    { key: "email", kind: "text", modes: ["static"], required: (_mode, config) => config.flavor === "cloud" },
+    { key: "clientId", kind: "text", required: true, modes: SIGN_IN },
   ],
-  notion: [],
+  notion: [{ key: "clientId", kind: "text", required: true, modes: SIGN_IN }],
   wikijs: [{ key: "baseUrl", kind: "url", required: true }],
 };
+
+function visibleFields(provider: ConnectionProvider, mode: ConnectionAuthMode, config: Record<string, string>): FieldSpec[] {
+  return FIELDS[provider].filter((field) => (!field.modes || field.modes.includes(mode)) && (!field.when || field.when(config)));
+}
+
+function requiredField(field: FieldSpec, mode: ConnectionAuthMode, config: Record<string, string>): boolean {
+  return typeof field.required === "function" ? field.required(mode, config) : Boolean(field.required);
+}
 
 function initialConfig(provider: ConnectionProvider, editing: KnowledgeConnectionView | null): Record<string, string> {
   const values: Record<string, string> = {};
@@ -70,6 +96,18 @@ function initialConfig(provider: ConnectionProvider, editing: KnowledgeConnectio
     values[field.key] = typeof stored === "string" ? stored : (field.initial ?? "");
   }
   return values;
+}
+
+function scopeList(text: string): string[] {
+  return text
+    .split(/[\s,]+/)
+    .map((scope) => scope.trim())
+    .filter(Boolean);
+}
+
+function initialScopes(editing: KnowledgeConnectionView | null): string {
+  const stored = editing?.config.scopes;
+  return Array.isArray(stored) ? stored.filter((scope): scope is string => typeof scope === "string").join(" ") : "";
 }
 
 function OptionSelect({
@@ -128,25 +166,39 @@ export default function ConnectionForm({
 }) {
   const t = useTranslations("KnowledgeSync");
   const showError = useErrorToast();
+  const modes = AUTH_MODES[provider];
   const [name, setName] = useState(editing?.name ?? "");
+  const [mode, setMode] = useState<ConnectionAuthMode>(editing?.authMode ?? modes[0]!);
   const [config, setConfig] = useState(() => initialConfig(provider, editing));
+  const [scopesText, setScopesText] = useState(() => initialScopes(editing));
   const [secret, setSecret] = useState<Record<string, string>>({});
   const [internal, setInternal] = useState(editing?.config.internal === true);
   const [pending, start] = useTransition();
   const info = PROVIDER_INFO[provider];
-  const keepsSecret = Boolean(editing?.hasSecret);
-  const secretFields = SECRET_FIELDS[provider];
-  const authCode = provider === "google_drive" || (provider === "onedrive" && config.mode !== "app");
-  const emailNeeded = provider === "confluence" && config.flavor === "cloud";
+  const keepsSecret = Boolean(editing?.hasSecret) && editing?.authMode === mode;
+  const secretFields = secretFieldsFor(provider, mode);
+  const fields = visibleFields(provider, mode, config);
+  const signIn = usesSignIn(mode);
+  const showScopes = scopesConfigurable(provider, mode, config);
+  const defaults = defaultScopesFor(provider, mode, config);
+  const always = mode === "oauth" ? (descriptorFor(provider, config)?.requiredScopes ?? []) : [];
+  const certificateInKey = mode === "app_certificate" && keySummary("privateKey", secret.privateKey ?? "")?.kind === "certificate";
+  const thumbprintMissing = mode === "app_certificate" && !config.thumbprint?.trim() && !certificateInKey && !keepsSecret;
   const missing =
     !name.trim() ||
-    FIELDS[provider].some((field) => field.required && !config[field.key]?.trim()) ||
-    (emailNeeded && !config.email?.trim()) ||
+    fields.some((field) => requiredField(field, mode, config) && !config[field.key]?.trim()) ||
+    thumbprintMissing ||
     (!keepsSecret && secretFields.some((field) => !secret[field]?.trim()));
+  const modeChoices = modes.map((id) => ({ id, label: t("form.mode", { mode: id, provider }), hint: t("form.modeHint", { mode: id, provider }) }));
+
+  function chooseMode(next: ConnectionAuthMode) {
+    setMode(next);
+    if (provider === "confluence" && next === "oauth") setConfig((current) => ({ ...current, flavor: "cloud" }));
+  }
 
   function save() {
     start(async () => {
-      const shared = { name: name.trim(), config, secret, internal };
+      const shared = { name: name.trim(), config: { ...config, scopes: showScopes ? scopeList(scopesText) : [] }, secret, internal, authMode: mode };
       const result = editing
         ? await updateKnowledgeConnectionAction({ id: editing.id, ...shared })
         : await createKnowledgeConnectionAction({ ...shared, provider, storeId });
@@ -172,9 +224,12 @@ export default function ConnectionForm({
         <Label>{t("form.name")}</Label>
         <Input autoComplete="off" placeholder={t("providers.name", { provider })} />
       </TextField>
-      {FIELDS[provider].length ? (
+      {modes.length > 1 ? (
+        <ChoiceCards label={t("form.authMode")} value={mode} options={modeChoices} onChange={chooseMode} isDisabled={pending} columns={modes.length === 3 ? 3 : 2} />
+      ) : null}
+      {fields.length ? (
         <div className="grid gap-4 sm:grid-cols-2">
-          {FIELDS[provider].map((field) =>
+          {fields.map((field) =>
             field.kind === "select" ? (
               <OptionSelect
                 key={field.key}
@@ -182,7 +237,7 @@ export default function ConnectionForm({
                 value={config[field.key] ?? ""}
                 options={field.options ?? []}
                 optionLabel={(value) => t("form.option", { field: field.key, value: selectKey(value) })}
-                hint={t("form.fieldHint", { field: field.key, provider })}
+                hint={t("form.fieldHint", { field: field.key, provider, mode })}
                 onChange={(value) => setConfig((current) => ({ ...current, [field.key]: value }))}
                 isDisabled={pending}
               />
@@ -190,7 +245,7 @@ export default function ConnectionForm({
               <TextField
                 key={field.key}
                 fullWidth
-                isRequired={field.required || (field.key === "email" && emailNeeded)}
+                isRequired={requiredField(field, mode, config) || (field.key === "thumbprint" && thumbprintMissing)}
                 value={config[field.key] ?? ""}
                 onChange={(value) => setConfig((current) => ({ ...current, [field.key]: value }))}
                 isDisabled={pending}
@@ -202,27 +257,54 @@ export default function ConnectionForm({
                   spellCheck={false}
                   placeholder={t("form.placeholder", { field: field.key, provider, flavor: selectKey(config.flavor ?? "") })}
                 />
-                <Description>{t("form.fieldHint", { field: field.key, provider })}</Description>
+                <Description>{t("form.fieldHint", { field: field.key, provider, mode })}</Description>
               </TextField>
             ),
           )}
         </div>
       ) : null}
-      {secretFields.map((field) => (
-        <TextField
-          key={field}
-          fullWidth
-          isRequired={!keepsSecret}
-          value={secret[field] ?? ""}
-          onChange={(value) => setSecret((current) => ({ ...current, [field]: value }))}
-          isDisabled={pending}
-        >
-          <Label>{t("form.field", { field })}</Label>
-          <Input type="password" autoComplete="new-password" placeholder={keepsSecret ? t("form.secretKeep") : ""} />
-          <Description>{t("form.fieldHint", { field, provider })}</Description>
+      {showScopes ? (
+        <TextField fullWidth value={scopesText} onChange={setScopesText} isDisabled={pending}>
+          <Label>{t("form.field", { field: "scopes" })}</Label>
+          <Input autoComplete="off" spellCheck={false} placeholder={defaults.join(" ")} />
+          <Description>
+            {[
+              t("form.fieldHint", { field: "scopes", provider, mode }),
+              defaults.length ? t("form.scopesDefault", { scopes: defaults.join(" ") }) : "",
+              always.length ? t("form.scopesAlways", { scopes: always.join(" ") }) : "",
+            ]
+              .filter(Boolean)
+              .join(" ")}
+          </Description>
         </TextField>
-      ))}
-      {authCode ? (
+      ) : null}
+      {secretFields.map((field) =>
+        field === "privateKey" || field === "serviceAccountKey" ? (
+          <ConnectionKeyField
+            key={field}
+            field={field}
+            provider={provider}
+            value={secret[field] ?? ""}
+            keepsStored={keepsSecret}
+            isDisabled={pending}
+            onChange={(value) => setSecret((current) => ({ ...current, [field]: value }))}
+          />
+        ) : (
+          <TextField
+            key={field}
+            fullWidth
+            isRequired={!keepsSecret}
+            value={secret[field] ?? ""}
+            onChange={(value) => setSecret((current) => ({ ...current, [field]: value }))}
+            isDisabled={pending}
+          >
+            <Label>{t("form.field", { field })}</Label>
+            <Input type="password" autoComplete="new-password" placeholder={keepsSecret ? t("form.secretKeep") : ""} />
+            <Description>{t("form.fieldHint", { field, provider, mode })}</Description>
+          </TextField>
+        ),
+      )}
+      {signIn ? (
         meta.oauthReady ? (
           <Card variant="secondary" className="gap-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -244,7 +326,7 @@ export default function ConnectionForm({
           </Alert>
         )
       ) : null}
-      {meta.canInternal && info.baseUrl !== "none" ? (
+      {meta.canInternal && info.baseUrl !== "none" && !(provider === "confluence" && mode === "oauth") ? (
         <Alert status="default">
           <Alert.Indicator />
           <Alert.Content className="min-w-0 gap-3">

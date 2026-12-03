@@ -1,8 +1,8 @@
 import "server-only";
 import { createHash, randomUUID } from "node:crypto";
-import prisma from "@/lib/db/prisma";
-import type { Prisma } from "@/generated/prisma/client";
-import { isPrismaCode } from "@/lib/auth/errors";
+import db from "@/lib/db/prisma";
+import { isUniqueViolation } from "@/lib/db/errors";
+import type { Row } from "@/lib/db/types";
 import { gatewayPath } from "@/lib/gateway/api-paths";
 import { ownerId } from "@/lib/gateway/core";
 import { GateError } from "@/lib/gateway/errors";
@@ -36,15 +36,9 @@ const PURGE_CHUNK = 1000;
 const PURGE_CHUNKS = 10;
 const KEY_PATTERN = /^[\x20-\x7e]{1,255}$/;
 
-const ROW_SELECT = {
-  purpose: true,
-  contentType: true,
-  payload: true,
-  meta: true,
-  createdAt: true,
-} as const;
+const ROW_FIELDS = ["purpose", "contentType", "payload", "meta", "createdAt"] as const;
 
-type IdempotencyRow = Prisma.StoredObjectGetPayload<{ select: typeof ROW_SELECT }>;
+type IdempotencyRow = Pick<Row<"StoredObject">, (typeof ROW_FIELDS)[number]>;
 
 const UNREPLAYABLE: Record<Exclude<IdempotencyReplayMode, "body">, string> = {
   too_large: `the original response was larger than ${MAX_IDEMPOTENT_BODY_BYTES} bytes and cannot be replayed`,
@@ -129,18 +123,20 @@ function abandoned(row: IdempotencyRow, now: number): boolean {
 
 async function takeOver(id: string, row: IdempotencyRow, fingerprint: string, now: number): Promise<IdempotencyClaim | null> {
   const lease = randomUUID();
-  const taken = await prisma.storedObject.updateMany({
-    where: { id, kind: IDEMPOTENCY_KIND, purpose: row.purpose, createdAt: row.createdAt },
-    data: {
-      purpose: PENDING + lease,
-      contentType: "",
-      bytes: 0,
-      payload: null,
-      meta: { fingerprint },
-      createdAt: new Date(now),
-    },
+  const taken = await db.orm.public.StoredObject.where({
+    id,
+    kind: IDEMPOTENCY_KIND,
+    purpose: row.purpose,
+    createdAt: row.createdAt,
+  }).updateAndCount({
+    purpose: PENDING + lease,
+    contentType: "",
+    bytes: 0,
+    payload: null,
+    meta: { fingerprint },
+    createdAt: new Date(now),
   });
-  return taken.count === 1 ? { id, lease, fingerprint } : null;
+  return taken === 1 ? { id, lease, fingerprint } : null;
 }
 
 function existingOutcome(row: IdempotencyRow, fingerprint: string): IdempotencyOutcome {
@@ -160,11 +156,14 @@ function existingOutcome(row: IdempotencyRow, fingerprint: string): IdempotencyO
 }
 
 async function assertRoom(owner: string, now: number): Promise<void> {
-  await prisma.storedObject.deleteMany({
-    where: { kind: IDEMPOTENCY_KIND, owner, createdAt: { lt: new Date(now - IDEMPOTENCY_TTL_MS) } },
-  });
-  const live = await prisma.storedObject.count({ where: { kind: IDEMPOTENCY_KIND, owner } });
-  if (live >= MAX_IDEMPOTENCY_KEYS) {
+  const expired = new Date(now - IDEMPOTENCY_TTL_MS);
+  await db.orm.public.StoredObject.where({ kind: IDEMPOTENCY_KIND, owner })
+    .where((row) => row.createdAt.lt(expired))
+    .deleteAndCount();
+  const live = await db.orm.public.StoredObject.where({ kind: IDEMPOTENCY_KIND, owner }).aggregate((aggregate) => ({
+    rows: aggregate.count(),
+  }));
+  if (live.rows >= MAX_IDEMPOTENCY_KEYS) {
     throw new GateError(
       429,
       "rate_limit_exceeded",
@@ -182,7 +181,7 @@ export async function claimIdempotencyKey(
 ): Promise<IdempotencyOutcome> {
   const id = idempotencyRowId(scope, key);
   for (let attempt = 0; attempt < CLAIM_ATTEMPTS; attempt += 1) {
-    const row = await prisma.storedObject.findUnique({ where: { id }, select: ROW_SELECT });
+    const row = await db.orm.public.StoredObject.select(...ROW_FIELDS).where({ id }).first();
     if (row) {
       if (!abandoned(row, now)) return existingOutcome(row, fingerprint);
       const claim = await takeOver(id, row, fingerprint, now);
@@ -192,19 +191,17 @@ export async function claimIdempotencyKey(
     await assertRoom(scope.owner, now);
     const lease = randomUUID();
     try {
-      await prisma.storedObject.create({
-        data: {
-          id,
-          kind: IDEMPOTENCY_KIND,
-          owner: scope.owner,
-          purpose: PENDING + lease,
-          meta: { fingerprint },
-          createdAt: new Date(now),
-        },
+      await db.orm.public.StoredObject.create({
+        id,
+        kind: IDEMPOTENCY_KIND,
+        owner: scope.owner,
+        purpose: PENDING + lease,
+        meta: { fingerprint },
+        createdAt: new Date(now),
       });
       return { kind: "claimed", claim: { id, lease, fingerprint } };
     } catch (err) {
-      if (!isPrismaCode(err, "P2002")) throw err;
+      if (!isUniqueViolation(err)) throw err;
     }
   }
   throw inProgressError();
@@ -214,22 +211,19 @@ export async function completeIdempotencyKey(
   claim: IdempotencyClaim,
   outcome: { status: number; contentType: string; body: Uint8Array | null; replay: IdempotencyReplayMode },
 ): Promise<boolean> {
-  const stored = await prisma.storedObject.updateMany({
-    where: { id: claim.id, purpose: PENDING + claim.lease },
-    data: {
-      purpose: DONE,
-      contentType: outcome.contentType,
-      bytes: outcome.body?.byteLength ?? 0,
-      payload: outcome.body ? new Uint8Array(outcome.body) : null,
-      meta: { fingerprint: claim.fingerprint, status: outcome.status, replay: outcome.replay },
-      createdAt: new Date(),
-    },
+  const stored = await db.orm.public.StoredObject.where({ id: claim.id, purpose: PENDING + claim.lease }).updateAndCount({
+    purpose: DONE,
+    contentType: outcome.contentType,
+    bytes: outcome.body?.byteLength ?? 0,
+    payload: outcome.body ? new Uint8Array(outcome.body) : null,
+    meta: { fingerprint: claim.fingerprint, status: outcome.status, replay: outcome.replay },
+    createdAt: new Date(),
   });
-  return stored.count === 1;
+  return stored === 1;
 }
 
 export async function releaseIdempotencyKey(claim: IdempotencyClaim): Promise<void> {
-  await prisma.storedObject.deleteMany({ where: { id: claim.id, purpose: PENDING + claim.lease } });
+  await db.orm.public.StoredObject.where({ id: claim.id, purpose: PENDING + claim.lease }).deleteAndCount();
 }
 
 async function releaseLogged(claim: IdempotencyClaim): Promise<void> {
@@ -249,9 +243,9 @@ async function completeLogged(
 }
 
 function touchClaim(claim: IdempotencyClaim): void {
-  void prisma.storedObject
-    .updateMany({ where: { id: claim.id, purpose: PENDING + claim.lease }, data: { createdAt: new Date() } })
-    .catch((err) => {
+  void db.orm.public.StoredObject.where({ id: claim.id, purpose: PENDING + claim.lease })
+    .updateAndCount({ createdAt: new Date() })
+    .catch((err: unknown) => {
       logger.warn("gateway.idempotency_touch_failed", { rowId: claim.id, ...errorFields(err) });
     });
 }
@@ -370,17 +364,17 @@ export async function purgeIdempotencyKeys(now: Date): Promise<number> {
   const cutoff = new Date(now.getTime() - IDEMPOTENCY_TTL_MS);
   let purged = 0;
   for (let chunk = 0; chunk < PURGE_CHUNKS; chunk += 1) {
-    const rows = await prisma.storedObject.findMany({
-      where: { kind: IDEMPOTENCY_KIND, createdAt: { lt: cutoff } },
-      select: { id: true },
-      orderBy: { createdAt: "asc" },
-      take: PURGE_CHUNK,
-    });
+    const rows = await db.orm.public.StoredObject.select("id")
+      .where({ kind: IDEMPOTENCY_KIND })
+      .where((row) => row.createdAt.lt(cutoff))
+      .orderBy((row) => row.createdAt.asc())
+      .limit(PURGE_CHUNK)
+      .all();
     if (!rows.length) break;
-    const deleted = await prisma.storedObject.deleteMany({
-      where: { id: { in: rows.map((row) => row.id) }, kind: IDEMPOTENCY_KIND, createdAt: { lt: cutoff } },
-    });
-    purged += deleted.count;
+    const ids = rows.map((row) => row.id);
+    purged += await db.orm.public.StoredObject.where({ kind: IDEMPOTENCY_KIND })
+      .where((row, { fns }) => fns.and(row.id.in(ids), row.createdAt.lt(cutoff)))
+      .deleteAndCount();
     if (rows.length < PURGE_CHUNK) break;
   }
   return purged;

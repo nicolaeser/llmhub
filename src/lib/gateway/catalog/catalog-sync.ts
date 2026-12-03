@@ -1,5 +1,5 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { writeAudit } from "@/lib/audit";
 import { refreshProviderModels } from "@/lib/gateway/upstreams/discovery";
 import { catalogInputs, entryKey, persist } from "@/lib/gateway/catalog/catalog-entries";
@@ -171,7 +171,7 @@ export async function refreshCatalog(input: {
   }
   try {
     const started = Date.now();
-    const all = await prisma.providerConnection.findMany({ orderBy: { createdAt: "asc" } });
+    const all = await db.orm.public.ProviderConnection.orderBy((provider) => provider.createdAt.asc()).all();
     const refreshed = new Set(partial ? input.providers : all.map((row) => row.id));
     const providers = all.filter((row) => refreshed.has(row.id));
     const failed: CatalogProviderFailure[] = [];

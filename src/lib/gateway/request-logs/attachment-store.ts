@@ -1,5 +1,5 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { s3Delete, s3Get, s3Put } from "@/lib/s3/client";
 import { objectStorageKey, resolveS3Config } from "@/lib/s3/config";
 import { errorFields } from "@/lib/logging/format";
@@ -15,8 +15,8 @@ const ATTACHMENT_ID = /^[0-9a-f]{64}$/;
 export async function storeAttachments(files: ExtractedAttachment[]): Promise<number> {
   if (!files.length) return 0;
   const ids = files.map((file) => file.id);
-  await prisma.logAttachment.updateMany({ where: { id: { in: ids } }, data: { usedAt: new Date() } });
-  const known = await prisma.logAttachment.findMany({ where: { id: { in: ids } }, select: { id: true } });
+  await db.orm.public.LogAttachment.where((attachment) => attachment.id.in(ids)).updateAndCount({ usedAt: new Date() });
+  const known = await db.orm.public.LogAttachment.select("id").where((attachment) => attachment.id.in(ids)).all();
   const existing = new Set(known.map((row) => row.id));
   const fresh = files.filter((file) => !existing.has(file.id));
   if (!fresh.length) return 0;
@@ -36,7 +36,7 @@ export async function storeAttachments(files: ExtractedAttachment[]): Promise<nu
       });
     }
   }
-  const { count } = await prisma.logAttachment.createMany({ data: rows, skipDuplicates: true });
+  const count = await db.orm.public.LogAttachment.createAndCount(rows, { onConflict: "skip" });
   return count ? fresh.reduce((sum, file) => sum + file.payload.byteLength, 0) : 0;
 }
 
@@ -45,12 +45,21 @@ export async function readAttachment(
   id: string,
 ): Promise<{ contentType: string; payload: Uint8Array } | null> {
   if (!ATTACHMENT_ID.test(id)) return null;
-  const ref = await prisma.requestLogAttachment.findFirst({
-    where: { attachmentId: id, content: { log: { ...scope } } },
-    select: { attachmentId: true },
-  });
+  const ref = await db.orm.public.RequestLogAttachment.select("attachmentId")
+    .where({ attachmentId: id })
+    .where((attachment) =>
+      attachment.content.some((content) =>
+        content.log.some((log, { fns }) =>
+          fns.and(
+            ...(scope.orgId !== undefined ? [log.orgId.eq(scope.orgId)] : []),
+            ...(scope.userId !== undefined ? [log.userId.eq(scope.userId)] : []),
+          ),
+        ),
+      ),
+    )
+    .first();
   if (!ref) return null;
-  const row = await prisma.logAttachment.findUnique({ where: { id } });
+  const row = await db.orm.public.LogAttachment.where({ id }).first();
   if (!row) return null;
   if (row.payload) return { contentType: row.contentType, payload: row.payload };
   if (!row.storageKey) return null;
@@ -61,18 +70,19 @@ export async function readAttachment(
 }
 
 export async function pruneOrphanAttachments(now = new Date()): Promise<number> {
-  const unused = { refs: { none: {} }, usedAt: { lt: new Date(now.getTime() - ORPHAN_GRACE_MS) } };
-  const rows = await prisma.logAttachment.findMany({
-    where: unused,
-    orderBy: { usedAt: "asc" },
-    take: ORPHAN_BATCH,
-    select: { id: true, storageKey: true },
-  });
+  const unusedSince = new Date(now.getTime() - ORPHAN_GRACE_MS);
+  const rows = await db.orm.public.LogAttachment.select("id", "storageKey")
+    .where((attachment, { fns }) => fns.and(attachment.refs.none(), attachment.usedAt.lt(unusedSince)))
+    .orderBy((attachment) => attachment.usedAt.asc())
+    .limit(ORPHAN_BATCH)
+    .all();
   if (!rows.length) return 0;
   const runtime = rows.some((row) => row.storageKey) ? await resolveS3Config() : null;
   let removed = 0;
   for (const row of rows) {
-    const { count } = await prisma.logAttachment.deleteMany({ where: { id: row.id, ...unused } });
+    const count = await db.orm.public.LogAttachment.where((attachment, { fns }) =>
+      fns.and(attachment.id.eq(row.id), attachment.refs.none(), attachment.usedAt.lt(unusedSince)),
+    ).deleteAndCount();
     if (!count) continue;
     removed += count;
     if (!row.storageKey || !runtime) continue;

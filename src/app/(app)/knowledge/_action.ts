@@ -29,7 +29,9 @@ import { createCrawlSource, previewCrawlSource, updateCrawlSource } from "@/lib/
 import {
   createKnowledgeConnection,
   deleteKnowledgeConnection,
+  disconnectKnowledgeConnection,
   listKnowledgeConnections,
+  selectKnowledgeConnectionSite,
   startKnowledgeOAuth,
   testKnowledgeConnection,
   updateKnowledgeConnection,
@@ -144,12 +146,20 @@ export async function createKnowledgeConnectionAction(...args: Parameters<typeof
   return runAction(() => createKnowledgeConnection(...args));
 }
 
-export async function updateKnowledgeConnectionAction(...args: Parameters<typeof updateKnowledgeConnection>) {
-  return runAction(() => updateKnowledgeConnection(...args));
+export async function updateKnowledgeConnectionAction(input: unknown) {
+  return runAction(() => updateKnowledgeConnection(input));
 }
 
-export async function deleteKnowledgeConnectionAction(...args: Parameters<typeof deleteKnowledgeConnection>) {
-  return runAction(() => deleteKnowledgeConnection(...args));
+export async function deleteKnowledgeConnectionAction(id: unknown) {
+  return runAction(() => deleteKnowledgeConnection(id));
+}
+
+export async function disconnectKnowledgeConnectionAction(id: unknown) {
+  return runAction(() => disconnectKnowledgeConnection(id));
+}
+
+export async function selectKnowledgeConnectionSiteAction(input: unknown) {
+  return runAction(() => selectKnowledgeConnectionSite(input));
 }
 
 export async function testKnowledgeConnectionAction(...args: Parameters<typeof testKnowledgeConnection>) {

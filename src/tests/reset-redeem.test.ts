@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test, { afterEach, beforeEach } from "node:test";
+import { recordedDb, type DbCall } from "./support/recorded-db";
+import { matchesWhere } from "./support/db-match";
 import { limitSnapshotModel, seedSnapshot, snapshotRows } from "./support/limit-snapshot-fake";
 import type { AuthenticatedSession, Permission } from "@/types/auth";
 import type { JsonMap } from "@/types/gateway";
@@ -30,99 +32,85 @@ const deployments: { id: string; providerId: string }[] = [];
 const audits: { actor: string; action: string; objectId: string; beforeJson: string; afterJson: string }[] = [];
 let sent: Sent[] = [];
 
-function settingMatches(key: string, where: { key?: string | { startsWith: string }; value?: string | { lt: string } }) {
-  const value = settings.get(key);
-  if (value === undefined) return false;
-  if (typeof where.key === "string" && where.key !== key) return false;
-  if (typeof where.key === "object" && !key.startsWith(where.key.startsWith)) return false;
-  if (typeof where.value === "string" && where.value !== value) return false;
-  if (typeof where.value === "object" && !(value < where.value.lt)) return false;
-  return true;
+function settingRows() {
+  return [...settings.entries()].map(([key, value]) => ({ key, value }));
 }
 
-const fakePrisma = {
-  setting: {
-    createMany: async ({ data }: { data: { key: string; value: string }[]; skipDuplicates: true }) => {
-      const fresh = data.filter((row) => !settings.has(row.key));
+function withLogin(row: FakeProvider) {
+  return { ...row, login: { status: logins.get(row.id)?.status ?? "expired" } };
+}
+
+recordedDb.base = {
+  Setting: {
+    createAndCount: (call: DbCall) => {
+      const fresh = (call.args[0] as { key: string; value: string }[]).filter((row) => !settings.has(row.key));
       for (const row of fresh) settings.set(row.key, row.value);
-      return { count: fresh.length };
+      return fresh.length;
     },
-    deleteMany: async ({ where }: { where: { key?: string; value?: string | { lt: string } } }) => {
-      const keys = [...settings.keys()].filter((key) => settingMatches(key, where));
-      for (const key of keys) settings.delete(key);
-      return { count: keys.length };
+    deleteAndCount: (call: DbCall) => {
+      const rows = settingRows().filter((row) => matchesWhere(row, call.where));
+      for (const row of rows) settings.delete(row.key);
+      return rows.length;
     },
-    findUnique: async ({ where }: { where: { key: string } }) => {
-      const value = settings.get(where.key);
-      return value === undefined ? null : { key: where.key, value };
+    updateAndCount: (call: DbCall) => {
+      const rows = settingRows().filter((row) => matchesWhere(row, call.where));
+      for (const row of rows) settings.set(row.key, String((call.data as { value: string }).value));
+      return rows.length;
     },
-    findMany: async ({ where }: { where: { key: { startsWith: string } } }) =>
-      [...settings.entries()].filter(([key]) => key.startsWith(where.key.startsWith)).map(([key, value]) => ({ key, value })),
-    upsert: async ({
-      where,
-      create,
-      update,
-    }: {
-      where: { key: string };
-      create: { key: string; value: string };
-      update: { value: string };
-    }) => {
-      settings.set(where.key, settings.has(where.key) ? update.value : create.value);
-      return { key: where.key, value: settings.get(where.key) };
+    first: (call: DbCall) => settingRows().find((row) => matchesWhere(row, call.where)) ?? null,
+    all: (call: DbCall) => settingRows().filter((row) => matchesWhere(row, call.where)),
+    upsert: (call: DbCall) => {
+      const { create, update } = call.data as { create: { key: string; value: string }; update: { value: string } };
+      settings.set(create.key, settings.has(create.key) ? update.value : create.value);
+      return { key: create.key, value: settings.get(create.key) };
     },
   },
-  providerLogin: {
-    findUnique: async ({ where }: { where: { providerId: string } }) => {
-      const row = logins.get(where.providerId);
+  ProviderLogin: {
+    first: (call: DbCall) => {
+      const row = [...logins.values()].find((item) => matchesWhere(item, call.where));
       return row ? { ...row } : null;
     },
-    updateMany: async () => ({ count: 0 }),
-    update: async ({ where }: { where: { providerId: string } }) => logins.get(where.providerId),
+    updateAndCount: () => 0,
+    increment: () => 0,
   },
-  providerConnection: {
-    findUnique: async ({ where }: { where: { id: string } }) => {
-      const row = providers.find((item) => item.id === where.id);
-      return row ? { ...row, login: { status: logins.get(row.id)?.status ?? "expired" } } : null;
+  ProviderConnection: {
+    first: (call: DbCall) => {
+      const row = providers.find((item) => matchesWhere(item, call.where));
+      return row ? withLogin(row) : null;
     },
-    findMany: async ({ where }: { where: { kind: string; enabled: boolean } }) =>
+    all: (call: DbCall) =>
       providers
-        .filter((row) => row.kind === where.kind && row.enabled === where.enabled && logins.get(row.id)?.status === "active")
+        .map(withLogin)
+        .filter((row) => matchesWhere(row, call.where))
         .map(({ id, kind, apiKey }) => ({ id, kind, apiKey })),
   },
-  accountRouting: {
-    findMany: async () => routing.map((row) => ({ ...row })),
-    upsert: async ({
-      where,
-      create,
-      update,
-    }: {
-      where: { kind: string };
-      create: RoutingRow;
-      update: Omit<RoutingRow, "kind" | "strategy">;
-    }) => {
-      const row = routing.find((item) => item.kind === where.kind);
+  AccountRouting: {
+    all: () => routing.map((row) => ({ ...row })),
+    upsert: (call: DbCall) => {
+      const { create, update } = call.data as { create: RoutingRow; update: Omit<RoutingRow, "kind" | "strategy"> };
+      const row = routing.find((item) => item.kind === create.kind);
       if (row) Object.assign(row, update);
       else routing.push({ ...create });
-      return routing.find((item) => item.kind === where.kind);
+      return routing.find((item) => item.kind === create.kind);
     },
   },
-  deployment: {
-    findMany: async ({ where }: { where: { providerId: string } }) =>
-      deployments.filter((row) => row.providerId === where.providerId).map((row) => ({ id: row.id })),
+  Deployment: {
+    all: (call: DbCall) =>
+      deployments
+        .filter((row) => row.providerId === (call.where[0] as { providerId: string }).providerId)
+        .map((row) => ({ id: row.id })),
   },
-  gatewayAuditLog: {
-    create: async ({ data }: { data: (typeof audits)[number] }) => {
-      audits.push(data);
-      return data;
+  GatewayAuditLog: {
+    create: (call: DbCall) => {
+      audits.push(call.data as (typeof audits)[number]);
+      return call.data;
     },
   },
-  providerLimitSnapshot: limitSnapshotModel((id) => {
+  ProviderLimitSnapshot: limitSnapshotModel((id) => {
     const row = providers.find((item) => item.id === id);
-    return row ? { kind: row.kind, enabled: row.enabled } : null;
+    return row ? { kind: row.kind, enabled: row.enabled, login: { status: logins.get(id)?.status ?? "expired" }, connect: null } : null;
   }),
 };
-
-(globalThis as { prisma?: unknown }).prisma = fakePrisma;
 
 const realFetch = globalThis.fetch;
 const ORG = "4f6c1f2e-8a3b-4c5d-9e7f-0123456789ab";
