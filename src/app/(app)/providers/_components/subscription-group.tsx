@@ -31,6 +31,7 @@ import { limitsFromTraffic, reportsLimits } from "@/lib/gateway/upstreams/provid
 import type {
   AccountStrategy,
   LimitSnapshot,
+  ProviderConnectView,
   ProviderView,
   SignInKind,
   SubscriptionKeyUsage,
@@ -38,6 +39,7 @@ import type {
 import type { AutoResetPolicy } from "@/types/resets";
 import { STRATEGY_ICONS } from "./account-routing-picker";
 import { accountMenuActions, accountRow, type AccountMenuAction, type AccountRow } from "./account-rows";
+import ConnectLoggingChip, { ConnectPiiChip } from "./connect-logging-chip";
 import { ACCOUNT_STATE_COLOR, type CountedState } from "./account-status";
 import { useSegmentName } from "./key-usage-labels";
 import { accountUsage, groupSegments } from "./key-usage-view";
@@ -125,6 +127,10 @@ export default function SubscriptionGroup({
   const tRouting = useTranslations("Subscriptions.routing");
   const tLimits = useTranslations("Subscriptions.limits");
   const tProviders = useTranslations("Providers");
+  const connectHint = (connect: ProviderConnectView) =>
+    connect.held && connect.status === "active"
+      ? t("connectLoggingHint", { reason: connect.holdReason, logging: connect.logging, pii: connect.pii })
+      : t("connectHint", { status: connect.status });
   const tError = useTranslations("Error");
   const tCommon = useTranslations("Common");
   const format = useFormatter();
@@ -210,10 +216,14 @@ export default function SubscriptionGroup({
           </Chip>
         ) : null}
         {account.connect ? (
-          <Chip size="sm" variant="soft" color="accent" className="whitespace-nowrap">
-            <Cable size={12} aria-hidden />
-            {t("connectVia", { label: account.connect.label })}
-          </Chip>
+          <>
+            <Chip size="sm" variant="soft" color="accent" className="whitespace-nowrap">
+              <Cable size={12} aria-hidden />
+              {t("connectVia", { label: account.connect.label })}
+            </Chip>
+            <ConnectLoggingChip logging={account.connect.logging} />
+            <ConnectPiiChip pii={account.connect.pii} />
+          </>
         ) : null}
       </>
     );
@@ -264,7 +274,7 @@ export default function SubscriptionGroup({
   function usage(row: ProviderView, account: AccountRow) {
     if (account.needsSignIn && account.summary.groups.length === 0) return signIn(row, account);
     if (account.connect && account.state === "withheld") {
-      return <p className="text-xs text-warning">{t("connectHint", { status: account.connect.status })}</p>;
+      return <p className="text-xs text-warning">{connectHint(account.connect)}</p>;
     }
     if (!reports) return <p className="text-xs text-muted">{t("noLimits")}</p>;
     if (account.state === "checking") {

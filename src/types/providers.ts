@@ -6,7 +6,7 @@ import type {
   signInTicketSchema,
 } from "@/schemas/providers";
 import type { ActionFail } from "@/types/actions";
-import type { ConnectAccountStatus } from "@/types/connect";
+import type { ConnectAccountStatus, ConnectHoldReason, ConnectHostLogging } from "@/types/connect";
 import type { NewModelMode } from "@/types/model-catalog";
 import type { AutoResetPolicies, ResetCredits, StoredResetView } from "@/types/resets";
 
@@ -35,7 +35,14 @@ export type ProviderRecord = {
     account: string;
     plan: string;
     status: string;
-    link: { label: string; status: string };
+    link: {
+      label: string;
+      status: string;
+      requireNoLogging: boolean;
+      hostLogsContent: boolean | null;
+      requireNoPii: boolean;
+      hostInspectsPii: boolean | null;
+    };
   } | null;
 };
 
@@ -80,6 +87,10 @@ export type ProviderConnectView = {
   linkId: string;
   label: string;
   status: ConnectAccountStatus;
+  logging: ConnectHostLogging;
+  pii: ConnectHostLogging;
+  held: boolean;
+  holdReason: ConnectHoldReason;
 };
 
 export type AssignmentScope = "org" | "team" | "project" | "member" | "key";

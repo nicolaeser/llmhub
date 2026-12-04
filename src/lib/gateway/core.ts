@@ -15,6 +15,8 @@ export class RouterError extends Error {
       | "all_paused"
       | "signed_out"
       | "withheld"
+      | "logged"
+      | "pii"
       | "not_assigned"
       | "unknown_strategy",
     readonly wait: RouterWait | null = null,
@@ -45,6 +47,14 @@ export const ERR_WITHHELD = new RouterError(
   "router: every shared account is withheld by the hub that shares it",
   "withheld",
 );
+export const ERR_LOGGED = new RouterError(
+  "router: every shared account is held back because the hub that shares it logs request content",
+  "logged",
+);
+export const ERR_PII = new RouterError(
+  "router: every shared account is held back because the hub that shares it runs PII inspection",
+  "pii",
+);
 export const ERR_NOT_ASSIGNED = new RouterError(
   "router: no subscription account is assigned to this caller",
   "not_assigned",
@@ -67,12 +77,22 @@ export function isUnavailableError(err: unknown): err is RouterError {
     isRouterError(err, "no_healthy") ||
     isRouterError(err, "all_paused") ||
     isRouterError(err, "signed_out") ||
-    isRouterError(err, "withheld")
+    isRouterError(err, "withheld") ||
+    isRouterError(err, "logged") ||
+    isRouterError(err, "pii")
   );
 }
 
 export function withProviderReason(text: string, err: unknown): string {
-  if (!isUnavailableError(err) || err.code === "signed_out" || err.code === "withheld") return text;
+  if (
+    !isUnavailableError(err) ||
+    err.code === "signed_out" ||
+    err.code === "withheld" ||
+    err.code === "logged" ||
+    err.code === "pii"
+  ) {
+    return text;
+  }
   const wait = err.wait;
   const reason = wait?.limited && !wait.kinds.length ? err.upstreamReason : null;
   return reason ? `${text}; the provider answered: ${reason}` : text;
@@ -87,6 +107,20 @@ export function routerGateError(err: unknown): GateError | null {
   }
   if (isRouterError(err, "withheld")) {
     return new GateError(503, "no_provider_key", "the hub that shares this account has paused it or no longer shares it");
+  }
+  if (isRouterError(err, "logged")) {
+    return new GateError(
+      503,
+      "no_provider_key",
+      "the hub that shares this account stores prompts and answers, and this hub only uses shared accounts that are not logged",
+    );
+  }
+  if (isRouterError(err, "pii")) {
+    return new GateError(
+      503,
+      "no_provider_key",
+      "the hub that shares this account runs PII inspection, and this hub only uses shared accounts without PII inspection",
+    );
   }
   if (isRouterError(err, "signed_out")) {
     return new GateError(503, "no_provider_key", "provider sign-in expired; sign in again on the Providers page");

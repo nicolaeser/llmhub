@@ -46,7 +46,7 @@ export function accountState(
   now = Date.now(),
 ): AccountState {
   if (!row.enabled) return "paused";
-  if (row.connect && row.connect.status !== "active") return "withheld";
+  if (row.connect && (row.connect.status !== "active" || row.connect.held)) return "withheld";
   if (row.signIn?.status !== "active") return "expired";
   if (!reports) return "connected";
   if (!entry) return "checking";

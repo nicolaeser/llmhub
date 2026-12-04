@@ -1,7 +1,8 @@
 import "server-only";
 import db from "@/lib/db/prisma";
 import { digest } from "@/lib/crypto";
-import { CONNECT_ACCOUNT_HEADER, isConnectToken } from "@/lib/connect/protocol";
+import { asksNoLogging, asksNoPii, CONNECT_ACCOUNT_HEADER, isConnectToken } from "@/lib/connect/protocol";
+import { inspectsPii, storesContent } from "@/lib/connect/share-state";
 import { admitRequest, allowServing } from "@/lib/gateway/access/gate";
 import { shareKeyPrincipal } from "@/lib/gateway/access/principal";
 import { GateError } from "@/lib/gateway/errors";
@@ -70,6 +71,20 @@ export async function gateConnectRequest(req: Request): Promise<Principal> {
   const accountId = req.headers.get(CONNECT_ACCOUNT_HEADER)?.trim() ?? "";
   if (!accountId || !share.accountIds.includes(accountId)) {
     throw new GateError(403, "account_not_assigned", "this account is not shared with the calling hub");
+  }
+  if (asksNoLogging(req.headers) && (await storesContent(principal))) {
+    throw new GateError(
+      403,
+      "content_logged",
+      "this hub stores the prompts and answers of this share, and the calling hub only uses shares that are not logged",
+    );
+  }
+  if (asksNoPii(req.headers) && (await inspectsPii(principal))) {
+    throw new GateError(
+      403,
+      "pii_inspected",
+      "this hub runs PII inspection on this share, and the calling hub only uses shares without PII inspection",
+    );
   }
   const connect = { shareId: share.id, accountId, usageCeiling: share.usageCeiling };
   return admitRequest(req, { ...principal, connect }, "subscription");

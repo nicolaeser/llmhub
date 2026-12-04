@@ -2,7 +2,13 @@ import "server-only";
 import db from "@/lib/db/prisma";
 import { open } from "@/lib/crypto";
 import { env } from "@/lib/env";
-import { CONNECT_ACCOUNT_HEADER, CONNECT_HUB_HEADER, CONNECT_VERSION_HEADER } from "@/lib/connect/protocol";
+import {
+  CONNECT_ACCOUNT_HEADER,
+  CONNECT_HUB_HEADER,
+  CONNECT_NO_LOGGING_HEADER,
+  CONNECT_NO_PII_HEADER,
+  CONNECT_VERSION_HEADER,
+} from "@/lib/connect/protocol";
 import { VERSION } from "@/lib/gateway/core";
 import { GateError } from "@/lib/gateway/errors";
 import type { ConnectAccountRef } from "@/types/connect";
@@ -32,9 +38,16 @@ export function hubName(): string {
   return URL.canParse(env.NEXT_PUBLIC_APP_URL) ? new URL(env.NEXT_PUBLIC_APP_URL).host : "";
 }
 
-export function connectIdentity(): Record<string, string> {
+export function connectIdentity(
+  options: { requireNoLogging?: boolean; requireNoPii?: boolean } = {},
+): Record<string, string> {
   const name = hubName();
-  return { ...(name ? { [CONNECT_HUB_HEADER]: name } : {}), [CONNECT_VERSION_HEADER]: VERSION };
+  return {
+    ...(name ? { [CONNECT_HUB_HEADER]: name } : {}),
+    [CONNECT_VERSION_HEADER]: VERSION,
+    ...(options.requireNoLogging ? { [CONNECT_NO_LOGGING_HEADER]: "1" } : {}),
+    ...(options.requireNoPii ? { [CONNECT_NO_PII_HEADER]: "1" } : {}),
+  };
 }
 
 export function forgetConnectLink(linkId: string): void {
@@ -62,7 +75,10 @@ async function linkToken(linkId: string, now = Date.now()): Promise<string> {
 export async function connectAuth(ref: ConnectAccountRef): Promise<UpstreamAuth> {
   return {
     key: await linkToken(ref.linkId),
-    headers: { [CONNECT_ACCOUNT_HEADER]: ref.remoteId, ...connectIdentity() },
+    headers: {
+      [CONNECT_ACCOUNT_HEADER]: ref.remoteId,
+      ...connectIdentity({ requireNoLogging: ref.requireNoLogging, requireNoPii: ref.requireNoPii }),
+    },
   };
 }
 

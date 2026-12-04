@@ -7,7 +7,7 @@ import db from "@/lib/db/prisma";
 import { atomic } from "@/lib/db/sql";
 
 import { runAsPrincipal } from "@/lib/auth/delegation";
-import { deleteConnectLink, joinConnectLink, loadConnectPage } from "@/lib/connect/links";
+import { deleteConnectLink, joinConnectLink, loadConnectPage, setConnectLinkLogging } from "@/lib/connect/links";
 import {
   CONNECT_MODELS_GAP_MS,
   CONNECT_REVOKED_RETRY_MS,
@@ -23,13 +23,14 @@ import { isRouterError } from "@/lib/gateway/core";
 import { acquireLock, releaseLock } from "@/lib/gateway/catalog/catalog-state";
 import { stopLocalCatalogTasks } from "@/lib/gateway/catalog/catalog-tasks";
 import { connectClaimRoute, connectStateRoute } from "@/lib/gateway/endpoints/connect-routes";
-import { acquireGroup, loadGroup } from "@/lib/gateway/routing/runtime";
+import { acquireGroup, loadGroup, markRejected } from "@/lib/gateway/routing/runtime";
 import { forgetConnectLink, hubName } from "@/lib/gateway/upstreams/connect";
 import { claimConnectInvite, readConnectState } from "@/lib/connect/link-client";
 import { loadKeyDetailPage, pauseKey, revokeKey, rotateKey, updateKey } from "@/lib/keys/manage";
 import { loginData } from "@/lib/gateway/upstreams/credentials";
 import { readLimitSnapshots } from "@/lib/gateway/upstreams/limit-store";
 import { deleteProvider, loadProviders, relinkProvider, updateProvider } from "@/lib/providers/connections";
+import { getPii, savePii } from "@/lib/settings/enterprise";
 import type { SignInSession } from "@/types/providers";
 import { closeDatabase, createUser, ownerSession, uniqueName } from "./support/database";
 import { enrollTotp, totpCode } from "./support/factors";
@@ -279,7 +280,15 @@ test("a mirrored account routes like a signed-in account and stops when the shar
       deployments: (relation) => relation.create([{ kind: "claude", model: MODEL, providerId: row!.providerId }]),
     });
     const group = await loadGroup(alias);
-    assert.deepEqual(group.mapped[0]?.provider?.connect, { linkId: link.id, remoteId: host.provider.id, status: "active" });
+    assert.deepEqual(group.mapped[0]?.provider?.connect, {
+      linkId: link.id,
+      remoteId: host.provider.id,
+      status: "active",
+      requireNoLogging: false,
+      requireNoPii: false,
+      held: false,
+      holdReason: "none",
+    });
     const acquired = await acquireGroup(group, undefined, () => true);
     acquired.release();
     assert.equal(acquired.dep.provider_id, row!.providerId);
@@ -316,6 +325,98 @@ test("a mirrored account routes like a signed-in account and stops when the shar
   }
 });
 
+test("a link with separate logging and PII flags follows what the sharing hub reports and holds its accounts back", async () => {
+  const host = await hostAccount();
+  const { share, token, owner } = await shareOf([host.provider.id]);
+  const link = await linkTo(token);
+  const alias = uniqueName("guest-alias");
+  const admin = await ownerSession();
+  const originalPii = await getPii();
+  try {
+    await savePii({ ...originalPii, enabled: false });
+    await syncConnectLink(link.id, "test");
+    const [row] = await mirrored(link.id);
+    await db.orm.public.ModelGroup.create({
+      alias,
+      deployments: (relation) => relation.create([{ kind: "claude", model: MODEL, providerId: row!.providerId }]),
+    });
+    const acquire = async () => (await acquireGroup(await loadGroup(alias), undefined, () => true)).release();
+
+    const strict = await runAsPrincipal(admin, () => setConnectLinkLogging({ id: link.id, requireNoLogging: true }));
+    assert.deepEqual(
+      [strict.link.requireNoLogging, strict.link.requireNoPii, strict.link.logging, strict.link.pii, strict.link.held],
+      [true, false, "off", "off", false],
+    );
+    const shareAfterStrict = await db.orm.public.ConnectShare.where({ id: share.id }).first();
+    assert.deepEqual([shareAfterStrict?.peerNoLogging, shareAfterStrict?.peerNoPii], [true, false]);
+    const initial = await acquireGroup(await loadGroup(alias), undefined, () => true);
+    initial.release();
+
+    await db.orm.public.VirtualKey.where({ id: share.keyId }).update({ logContent: true });
+    forgetConnectShares();
+    markRejected(initial.dep, Date.now() + 30 * 60_000);
+    await syncConnectLink(link.id, "test");
+    assert.equal((await db.orm.public.ConnectLink.where({ id: link.id }).first())?.hostLogsContent, true);
+    await assert.rejects(acquire, (err: unknown) => isRouterError(err, "logged"));
+    const changes = await db.orm.public.GatewayAuditLog.where({ objectId: link.id, action: "connect_link.logging_changed" }).all();
+    assert.equal(changes.length, 1);
+
+    await db.orm.public.VirtualKey.where({ id: share.keyId }).update({ logContent: false });
+    forgetConnectShares();
+    await syncConnectLink(link.id, "test");
+    await acquire();
+
+    await savePii({ ...originalPii, enabled: true });
+    const noPii = await runAsPrincipal(admin, () => setConnectLinkLogging({ id: link.id, requireNoPii: true }));
+    assert.deepEqual([noPii.link.requireNoLogging, noPii.link.requireNoPii, noPii.link.pii, noPii.link.held, noPii.link.holdReason], [
+      true,
+      true,
+      "on",
+      true,
+      "pii",
+    ]);
+    await assert.rejects(acquire, (err: unknown) => isRouterError(err, "pii"));
+    const shareAfterPii = await db.orm.public.ConnectShare.where({ id: share.id }).first();
+    assert.deepEqual([shareAfterPii?.peerNoLogging, shareAfterPii?.peerNoPii], [true, true]);
+
+    await db.orm.public.VirtualKey.where({ id: share.keyId }).update({ logContent: true });
+    forgetConnectShares();
+    markRejected(initial.dep, Date.now() + 30 * 60_000);
+    await syncConnectLink(link.id, "test");
+    await assert.rejects(acquire, (err: unknown) => isRouterError(err, "logged"));
+
+    const page = await runAsPrincipal(admin, () => loadConnectPage());
+    const shared = page.shares.find((item) => item.id === share.id);
+    assert.deepEqual([shared?.logsContent, shared?.inspectsPii, shared?.peerNoLogging, shared?.peerNoPii], [true, true, true, true]);
+    const linked = page.links.find((item) => item.id === link.id);
+    assert.deepEqual([linked?.logging, linked?.pii, linked?.held, linked?.holdReason], ["on", "on", true, "both"]);
+    const view = (await runAsPrincipal(admin, () => loadProviders())).connected.find((item) => item.id === row!.providerId);
+    assert.deepEqual([view?.connect?.logging, view?.connect?.pii, view?.connect?.held, view?.connect?.holdReason], [
+      "on",
+      "on",
+      true,
+      "both",
+    ]);
+
+    const relaxedLogging = await runAsPrincipal(admin, () => setConnectLinkLogging({ id: link.id, requireNoLogging: false }));
+    assert.deepEqual([relaxedLogging.link.requireNoLogging, relaxedLogging.link.requireNoPii, relaxedLogging.link.holdReason], [
+      false,
+      true,
+      "pii",
+    ]);
+    await assert.rejects(acquire, (err: unknown) => isRouterError(err, "pii"));
+
+    const relaxedBoth = await runAsPrincipal(admin, () => setConnectLinkLogging({ id: link.id, requireNoPii: false }));
+    assert.deepEqual([relaxedBoth.link.held, relaxedBoth.link.holdReason], [false, "none"]);
+    const shareAfterRelax = await db.orm.public.ConnectShare.where({ id: share.id }).first();
+    assert.deepEqual([shareAfterRelax?.peerNoLogging, shareAfterRelax?.peerNoPii], [false, false]);
+    await acquire();
+  } finally {
+    await savePii(originalPii);
+    await cleanup({ links: [link.id], providers: [host.provider.id], aliases: [host.alias, alias], keys: [share.keyId], users: [owner.id] });
+  }
+});
+
 test("the console shows mirrored accounts as shared, keeps their address, and leaves the sign-in to the owner", async () => {
   const host = await hostAccount();
   const { share, token, owner } = await shareOf([host.provider.id]);
@@ -325,7 +426,15 @@ test("the console shows mirrored accounts as shared, keeps their address, and le
     await syncConnectLink(link.id, "test");
     const [row] = await mirrored(link.id);
     const view = (await runAsPrincipal(admin, () => loadProviders())).connected.find((item) => item.id === row!.providerId);
-    assert.deepEqual(view?.connect, { linkId: link.id, label: link.label, status: "active" });
+    assert.deepEqual(view?.connect, {
+      linkId: link.id,
+      label: link.label,
+      status: "active",
+      logging: "off",
+      pii: (await getPii()).enabled ? "on" : "off",
+      held: false,
+      holdReason: "none",
+    });
     assert.equal(view?.signIn?.status, "active");
     assert.equal(view?.signIn?.account.includes("***"), true);
 

@@ -176,7 +176,7 @@ test("provider search matches name, kind, and translated labels", () => {
 });
 
 test("an account shared by another hub keeps its limits but leaves the sign-in to its owner", () => {
-  const connect = { linkId: "link-1", label: "Nico", status: "active" } as const;
+  const connect = { linkId: "link-1", label: "Nico", status: "active", logging: "off", pii: "off", held: false, holdReason: "none" } as const;
   const row = provider({ signIn: { account: "ni***@example.test", plan: "max", status: "active" }, connect });
   const shared = accountRow(row, entry([plan(20, 18_000, 3)]), true, NOW);
   assert.equal(shared.state, "available");
@@ -192,7 +192,7 @@ test("an account its owner paused or stopped sharing is withheld, never asked to
   for (const status of ["paused", "expired"] as const) {
     const row = provider({
       signIn: { account: "ni***@example.test", plan: "max", status: "expired" },
-      connect: { linkId: "link-1", label: "Nico", status },
+      connect: { linkId: "link-1", label: "Nico", status, logging: "unknown", pii: "unknown", held: false, holdReason: "none" },
     });
     const withheld = accountRow(row, undefined, true, NOW);
     assert.equal(withheld.state, "withheld");
@@ -200,6 +200,20 @@ test("an account its owner paused or stopped sharing is withheld, never asked to
     assert.equal(withheld.refreshable, false);
     assert.deepEqual(accountMenuActions(true, row, withheld), ["details", "edit", "access", "pause", "import"]);
   }
-  const paused = provider({ enabled: false, connect: { linkId: "link-1", label: "Nico", status: "paused" } });
+  const paused = provider({
+    enabled: false,
+    connect: { linkId: "link-1", label: "Nico", status: "paused", logging: "unknown", pii: "unknown", held: false, holdReason: "none" },
+  });
   assert.equal(accountRow(paused, undefined, true, NOW).state, "paused");
+});
+
+test("an account held back because its hub logs prompts or inspects PII is withheld, not offered for sign-in", () => {
+  const row = provider({
+    signIn: { account: "ni***@example.test", plan: "max", status: "active" },
+    connect: { linkId: "link-1", label: "Nico", status: "active", logging: "on", pii: "off", held: true, holdReason: "logging" },
+  });
+  const held = accountRow(row, entry([plan(20, 18_000, 3)]), true, NOW);
+  assert.equal(held.state, "withheld");
+  assert.equal(held.needsSignIn, false);
+  assert.equal(held.refreshable, false);
 });

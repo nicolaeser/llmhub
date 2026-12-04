@@ -1,5 +1,6 @@
 import "server-only";
 import db from "@/lib/db/prisma";
+import { holdReason } from "@/lib/connect/protocol";
 import { isSignInKind } from "@/lib/gateway/upstreams/provider-kinds";
 import type { ConnectAccountRef } from "@/types/connect";
 import type { ResolvedDeployment } from "@/types/routing";
@@ -13,9 +14,31 @@ let loading: Promise<ConnectAccounts> | null = null;
 let generation = 0;
 
 async function load(now: number, startedIn: number): Promise<ConnectAccounts> {
-  const rows = await db.orm.public.ConnectAccount.select("providerId", "linkId", "remoteId", "status").all();
+  const [rows, links] = await Promise.all([
+    db.orm.public.ConnectAccount.select("providerId", "linkId", "remoteId", "status").all(),
+    db.orm.public.ConnectLink.select("id", "requireNoLogging", "hostLogsContent", "requireNoPii", "hostInspectsPii").all(),
+  ]);
+  const byId = new Map(links.map((link) => [link.id, link]));
   const accounts = new Map(
-    rows.map((row) => [row.providerId, { linkId: row.linkId, remoteId: row.remoteId, status: row.status }]),
+    rows.map((row) => {
+      const link = byId.get(row.linkId);
+      const requireNoLogging = link?.requireNoLogging ?? false;
+      const requireNoPii = link?.requireNoPii ?? false;
+      const reason = link ? holdReason(link) : "none";
+      const held = reason !== "none";
+      return [
+        row.providerId,
+        {
+          linkId: row.linkId,
+          remoteId: row.remoteId,
+          status: row.status,
+          requireNoLogging,
+          requireNoPii,
+          held,
+          holdReason: reason,
+        },
+      ];
+    }),
   );
   if (startedIn === generation) cached = { at: now, accounts };
   return accounts;

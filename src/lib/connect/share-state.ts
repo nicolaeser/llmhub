@@ -1,6 +1,8 @@
 import "server-only";
 import db from "@/lib/db/prisma";
 import {
+  asksNoLogging,
+  asksNoPii,
   CONNECT_HUB_HEADER,
   CONNECT_MAX_CEILING,
   CONNECT_PROTOCOL,
@@ -9,6 +11,8 @@ import {
 } from "@/lib/connect/protocol";
 import { modelPermitted } from "@/lib/gateway/access/gate";
 import { VERSION } from "@/lib/gateway/core";
+import { contentSkip } from "@/lib/gateway/request-logs/request-log";
+import { requestEnterprise, resolvePii } from "@/lib/settings/enterprise";
 import { hubName } from "@/lib/gateway/upstreams/connect";
 import { limitsOf } from "@/lib/gateway/upstreams/limit-store";
 import { isSignInKind } from "@/lib/gateway/upstreams/provider-kinds";
@@ -59,7 +63,16 @@ export function sharedStatus(
   return share.enabled && provider.enabled ? "active" : "paused";
 }
 
+export async function storesContent(principal: Principal): Promise<boolean> {
+  return (await contentSkip(principal, await requestEnterprise(principal))) === "";
+}
+
+export async function inspectsPii(principal: Principal): Promise<boolean> {
+  return (await resolvePii(principal)).enabled;
+}
+
 export async function connectState(share: ConnectShareAuth, principal: Principal): Promise<ConnectState> {
+  const [logged, pii] = await Promise.all([storesContent(principal), inspectsPii(principal)]);
   const [providers, routes] = share.accountIds.length
     ? await Promise.all([
         db.orm.public.ProviderConnection.where((provider) => provider.id.in(share.accountIds))
@@ -100,6 +113,7 @@ export async function connectState(share: ConnectShareAuth, principal: Principal
     protocol: CONNECT_PROTOCOL,
     hub: { name: hubName(), version: VERSION },
     share: { id: share.id, enabled: share.enabled, usageCeiling: share.usageCeiling },
+    logging: { content: logged, pii },
     accounts,
     at: new Date().toISOString(),
   };
@@ -119,6 +133,8 @@ export function connectPeer(headers: Headers): { name: string; version: string }
 
 export async function noteConnectPeer(shareId: string, headers: Headers, now = Date.now()): Promise<void> {
   const { name: peerName, version: peerVersion } = connectPeer(headers);
+  const peerNoLogging = asksNoLogging(headers);
+  const peerNoPii = asksNoPii(headers);
   await db.orm.public.ConnectShare.where({ id: shareId })
     .where((share, { fns }) =>
       fns.or(
@@ -126,7 +142,9 @@ export async function noteConnectPeer(shareId: string, headers: Headers, now = D
         share.lastSeenAt.lt(new Date(now - PEER_SEEN_GAP_MS)),
         share.peerName.neq(peerName),
         share.peerVersion.neq(peerVersion),
+        share.peerNoLogging.neq(peerNoLogging),
+        share.peerNoPii.neq(peerNoPii),
       ),
     )
-    .updateAndCount({ lastSeenAt: new Date(now), peerName, peerVersion });
+    .updateAndCount({ lastSeenAt: new Date(now), peerName, peerVersion, peerNoLogging, peerNoPii });
 }

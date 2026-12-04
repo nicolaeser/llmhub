@@ -1,18 +1,31 @@
 import { CONNECT_MAX_CEILING } from "@/lib/connect/protocol";
-import type { ConnectAccountStatus, ConnectLinkStatus, ConnectLinkView, ConnectShareView } from "@/types/connect";
+import type {
+  ConnectAccountStatus,
+  ConnectHostLogging,
+  ConnectLinkStatus,
+  ConnectLinkView,
+  ConnectShareView,
+} from "@/types/connect";
 
 export type ChipColor = "success" | "warning" | "danger" | "default";
 
-export type LinkState = "active" | "paused" | "error" | "revoked";
+export type LinkState = "active" | "paused" | "held" | "error" | "revoked";
 
 export type ShareState = "active" | "paused" | "waiting";
 
 export const LINK_STATE_COLOR = {
   active: "success",
   paused: "warning",
+  held: "warning",
   error: "warning",
   revoked: "danger",
 } as const satisfies Record<LinkState, ChipColor>;
+
+export const LOGGING_COLOR = {
+  on: "warning",
+  off: "success",
+  unknown: "default",
+} as const satisfies Record<ConnectHostLogging, ChipColor>;
 
 export const SHARE_STATE_COLOR = {
   active: "success",
@@ -28,10 +41,11 @@ export const ACCOUNT_STATUS_COLOR = {
 
 export const CEILING_OPTIONS = [100, 90, 80, 70, 60, 50, 40, 30, 20, 10] as const;
 
-export function linkState(link: Pick<ConnectLinkView, "status" | "paused">): LinkState {
+export function linkState(link: Pick<ConnectLinkView, "status" | "paused" | "held">): LinkState {
   const status: ConnectLinkStatus = link.status;
   if (status !== "active") return status;
-  return link.paused ? "paused" : "active";
+  if (link.paused) return "paused";
+  return link.held ? "held" : "active";
 }
 
 export function shareState(share: Pick<ConnectShareView, "enabled" | "claimed">): ShareState {

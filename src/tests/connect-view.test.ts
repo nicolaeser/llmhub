@@ -3,6 +3,7 @@ import test from "node:test";
 import { inviteTarget, linkState, reservePercent, reserves, shareState } from "@/app/(app)/providers/_components/connect-view";
 import { sharedLimits, sharedStatus, sharedWindow } from "@/lib/connect/share-state";
 import { connectSyncPlan } from "@/lib/connect/link-sync";
+import { asksNoLogging, asksNoPii, heldForLogging, heldForPii, heldForPolicy, holdReason, hostLogging } from "@/lib/connect/protocol";
 import { connectHeaders, connectUrl, viaConnect } from "@/lib/gateway/upstreams/connect";
 import { withHubServiceMode } from "@/lib/gateway/dispatch/service-mode";
 import { GateError } from "@/lib/gateway/errors";
@@ -42,7 +43,17 @@ function deployment(connect: boolean): ResolvedDeployment {
       internal: false,
       assignments: [],
       login: connect ? null : { status: "active" },
-      connect: connect ? { linkId: "link-1", remoteId: "remote-1", status: "active" } : null,
+      connect: connect
+        ? {
+            linkId: "link-1",
+            remoteId: "remote-1",
+            status: "active",
+            requireNoLogging: false,
+            requireNoPii: false,
+            held: false,
+            holdReason: "none",
+          }
+        : null,
     },
   };
 }
@@ -153,14 +164,55 @@ test("the requested service mode travels in the hub's own words", () => {
 });
 
 test("link and share states read from what the other side reported", () => {
-  assert.equal(linkState({ status: "active", paused: false }), "active");
-  assert.equal(linkState({ status: "active", paused: true }), "paused");
-  assert.equal(linkState({ status: "error", paused: true }), "error");
-  assert.equal(linkState({ status: "revoked", paused: false }), "revoked");
+  assert.equal(linkState({ status: "active", paused: false, held: false }), "active");
+  assert.equal(linkState({ status: "active", paused: true, held: true }), "paused");
+  assert.equal(linkState({ status: "active", paused: false, held: true }), "held");
+  assert.equal(linkState({ status: "error", paused: true, held: true }), "error");
+  assert.equal(linkState({ status: "revoked", paused: false, held: false }), "revoked");
   assert.equal(shareState({ enabled: true, claimed: false }), "waiting");
   assert.equal(shareState({ enabled: true, claimed: true }), "active");
   assert.equal(shareState({ enabled: false, claimed: true }), "paused");
   assert.deepEqual([reserves(100), reserves(70), reservePercent(70)], [false, true, 30]);
+});
+
+test("a link with separate logging and PII flags holds back independently while the other hub enables or omits them", () => {
+  assert.equal(heldForLogging({ requireNoLogging: false, hostLogsContent: true }), false);
+  assert.equal(heldForLogging({ requireNoLogging: false, hostLogsContent: null }), false);
+  assert.equal(heldForLogging({ requireNoLogging: true, hostLogsContent: false }), false);
+  assert.equal(heldForLogging({ requireNoLogging: true, hostLogsContent: true }), true);
+  assert.equal(heldForLogging({ requireNoLogging: true, hostLogsContent: null }), true);
+  assert.equal(heldForPii({ requireNoPii: false, hostInspectsPii: true }), false);
+  assert.equal(heldForPii({ requireNoPii: false, hostInspectsPii: null }), false);
+  assert.equal(heldForPii({ requireNoPii: true, hostInspectsPii: false }), false);
+  assert.equal(heldForPii({ requireNoPii: true, hostInspectsPii: true }), true);
+  assert.equal(heldForPii({ requireNoPii: true, hostInspectsPii: null }), true);
+  assert.equal(
+    holdReason({ requireNoLogging: false, hostLogsContent: true, requireNoPii: false, hostInspectsPii: true }),
+    "none",
+  );
+  assert.equal(
+    holdReason({ requireNoLogging: true, hostLogsContent: true, requireNoPii: false, hostInspectsPii: true }),
+    "logging",
+  );
+  assert.equal(
+    holdReason({ requireNoLogging: false, hostLogsContent: true, requireNoPii: true, hostInspectsPii: true }),
+    "pii",
+  );
+  assert.equal(
+    holdReason({ requireNoLogging: true, hostLogsContent: true, requireNoPii: true, hostInspectsPii: null }),
+    "both",
+  );
+  assert.equal(
+    heldForPolicy({ requireNoLogging: false, hostLogsContent: true, requireNoPii: true, hostInspectsPii: false }),
+    false,
+  );
+  assert.deepEqual([hostLogging(true), hostLogging(false), hostLogging(null)], ["on", "off", "unknown"]);
+  assert.equal(asksNoLogging(new Headers({ "x-llmhub-connect-no-logging": "1" })), true);
+  assert.equal(asksNoLogging(new Headers({ "x-llmhub-connect-no-logging": "yes" })), false);
+  assert.equal(asksNoLogging(new Headers()), false);
+  assert.equal(asksNoPii(new Headers({ "x-llmhub-connect-no-pii": "1" })), true);
+  assert.equal(asksNoPii(new Headers({ "x-llmhub-connect-no-pii": "yes" })), false);
+  assert.equal(asksNoPii(new Headers()), false);
 });
 
 test("the invite dialog asks for confirmation only for unencrypted or private addresses", () => {

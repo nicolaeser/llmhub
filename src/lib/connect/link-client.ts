@@ -44,7 +44,7 @@ function stateOf(wire: ConnectWireState): ConnectState {
       : null;
     return [{ ...account, kind, limits }];
   });
-  return { protocol: wire.protocol, hub: wire.hub, share: wire.share, accounts, at: wire.at };
+  return { protocol: wire.protocol, hub: wire.hub, share: wire.share, logging: wire.logging ?? null, accounts, at: wire.at };
 }
 
 function failed(failure: ConnectFetchFailure): ConnectStateRead {
@@ -74,12 +74,22 @@ export async function claimConnectInvite(target: { baseUrl: string; invite: stri
   return { ok: true, secret: parsed.data.secret };
 }
 
-export async function readConnectState(target: { baseUrl: string; token: string; internal: boolean }): Promise<ConnectStateRead> {
+export async function readConnectState(target: {
+  baseUrl: string;
+  token: string;
+  internal: boolean;
+  requireNoLogging?: boolean;
+  requireNoPii?: boolean;
+}): Promise<ConnectStateRead> {
   let res: Response;
   try {
     res = await guardedFetch(target.internal)(`${connectBaseUrl(target.baseUrl)}/state`, {
       method: "GET",
-      headers: { authorization: `Bearer ${target.token}`, accept: "application/json", ...connectIdentity() },
+      headers: {
+        authorization: `Bearer ${target.token}`,
+        accept: "application/json",
+        ...connectIdentity({ requireNoLogging: target.requireNoLogging, requireNoPii: target.requireNoPii }),
+      },
       signal: AbortSignal.timeout(STATE_TIMEOUT_MS),
     });
   } catch (err) {
@@ -101,6 +111,18 @@ export async function readConnectState(target: { baseUrl: string; token: string;
   return { ok: true, state: stateOf(parsed.data) };
 }
 
-export function readLinkState(link: { baseUrl: string; token: string; internal: boolean }): Promise<ConnectStateRead> {
-  return readConnectState({ baseUrl: link.baseUrl, token: open(link.token), internal: link.internal });
+export function readLinkState(link: {
+  baseUrl: string;
+  token: string;
+  internal: boolean;
+  requireNoLogging: boolean;
+  requireNoPii: boolean;
+}): Promise<ConnectStateRead> {
+  return readConnectState({
+    baseUrl: link.baseUrl,
+    token: open(link.token),
+    internal: link.internal,
+    requireNoLogging: link.requireNoLogging,
+    requireNoPii: link.requireNoPii,
+  });
 }

@@ -26,6 +26,7 @@ import AccountKeyUsage from "./account-key-usage";
 import { accountRow } from "./account-rows";
 import { ACCOUNT_STATE_COLOR } from "./account-status";
 import BankedResets from "./banked-resets";
+import ConnectLoggingChip, { ConnectPiiChip } from "./connect-logging-chip";
 import LimitMeter from "./limit-meter";
 import PolicyChips from "./policy-chips";
 import type { KeyUsageFeed } from "./use-key-usage";
@@ -123,10 +124,14 @@ export default function AccountDetailsDialog({
                         </Chip>
                       ) : null}
                       {account.connect ? (
-                        <Chip size="sm" variant="soft" color="accent" className="whitespace-nowrap">
-                          <Cable size={12} aria-hidden />
-                          {t("connectVia", { label: account.connect.label })}
-                        </Chip>
+                        <>
+                          <Chip size="sm" variant="soft" color="accent" className="whitespace-nowrap">
+                            <Cable size={12} aria-hidden />
+                            {t("connectVia", { label: account.connect.label })}
+                          </Chip>
+                          <ConnectLoggingChip logging={account.connect.logging} />
+                          <ConnectPiiChip pii={account.connect.pii} />
+                        </>
                       ) : null}
                     </div>
                   </div>
@@ -145,7 +150,13 @@ export default function AccountDetailsDialog({
                   {account.needsSignIn ? <p className="text-sm text-danger">{t("expiredHint")}</p> : null}
                   {account.connect ? (
                     <p className={account.state === "withheld" ? "text-sm text-warning" : "text-sm text-muted"}>
-                      {t("connectHint", { status: account.connect.status })}
+                      {account.connect.held && account.connect.status === "active"
+                        ? t("connectLoggingHint", {
+                            reason: account.connect.holdReason,
+                            logging: account.connect.logging,
+                            pii: account.connect.pii,
+                          })
+                        : t("connectHint", { status: account.connect.status })}
                     </p>
                   ) : null}
                   {account.state === "paused" ? <p className="text-sm text-muted">{t("pausedHint")}</p> : null}

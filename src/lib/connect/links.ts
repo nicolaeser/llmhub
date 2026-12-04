@@ -5,15 +5,17 @@ import { writeAudit } from "@/lib/audit";
 import { requirePlatformPermission } from "@/lib/auth/guards";
 import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
 import { claimConnectInvite, hubUrlAllowed, readConnectState } from "@/lib/connect/link-client";
-import { applyConnectState, removeLinkAccounts, syncConnectLink, withLinkLease } from "@/lib/connect/link-sync";
-import { CONNECT_USAGE_DAYS, connectAccountStatus, parseConnectInvite } from "@/lib/connect/protocol";
+import { applyConnectState, LINK_SYNC_FIELDS, removeLinkAccounts, syncConnectLink, withLinkLease } from "@/lib/connect/link-sync";
+import { CONNECT_USAGE_DAYS, connectAccountStatus, holdReason, hostLogging, parseConnectInvite } from "@/lib/connect/protocol";
 import { connectShareViews, shareableAccounts } from "@/lib/connect/shares";
 import { accountUsage, totalUsage, usageSince } from "@/lib/connect/usage";
 import { digest, seal } from "@/lib/crypto";
 import { env } from "@/lib/env";
+import { reactivateAccount } from "@/lib/gateway/routing/account-reactivation";
+import { forgetConnectAccounts } from "@/lib/gateway/routing/connect-accounts";
 import { forgetConnectLink } from "@/lib/gateway/upstreams/connect";
 import { isSignInKind } from "@/lib/gateway/upstreams/provider-kinds";
-import { connectJoinSchema, connectLinkUpdateSchema } from "@/schemas/connect";
+import { connectJoinSchema, connectLinkLoggingSchema, connectLinkUpdateSchema } from "@/schemas/connect";
 import type {
   ConnectLinkAccountView,
   ConnectLinkStatus,
@@ -38,6 +40,10 @@ function links() {
     "hostName",
     "hostVersion",
     "hostPaused",
+    "hostLogsContent",
+    "hostInspectsPii",
+    "requireNoLogging",
+    "requireNoPii",
     "usageCeiling",
     "syncedAt",
     "checkedAt",
@@ -82,6 +88,7 @@ function linkView(row: LinkRow, usageOf: (providerId: string) => ConnectUsage): 
       },
     ];
   });
+  const reason = holdReason(row);
   return {
     id: row.id,
     label: row.label,
@@ -93,6 +100,12 @@ function linkView(row: LinkRow, usageOf: (providerId: string) => ConnectUsage): 
     hostVersion: row.hostVersion,
     usageCeiling: row.usageCeiling,
     paused: row.hostPaused,
+    logging: hostLogging(row.hostLogsContent),
+    pii: hostLogging(row.hostInspectsPii),
+    requireNoLogging: row.requireNoLogging,
+    requireNoPii: row.requireNoPii,
+    held: reason !== "none",
+    holdReason: reason,
     syncedAt: row.syncedAt?.toISOString() ?? null,
     checkedAt: row.checkedAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
@@ -147,14 +160,22 @@ export async function joinConnectLink(raw: unknown): Promise<ConnectSyncOutcome>
   if (await db.orm.public.ConnectLink.where({ inviteHash }).select("id").first()) throw new Error("CONNECT_DUPLICATE");
   const claim = await claimConnectInvite({ baseUrl: invite.url, invite: invite.token, internal: input.internal });
   if (!claim.ok) throw new Error(claim.failure);
-  const read = await readConnectState({ baseUrl: invite.url, token: claim.secret, internal: input.internal });
+  const read = await readConnectState({
+    baseUrl: invite.url,
+    token: claim.secret,
+    internal: input.internal,
+    requireNoLogging: input.requireNoLogging,
+    requireNoPii: input.requireNoPii,
+  });
   if (!read.ok) throw new Error(read.failure);
-  const created = await db.orm.public.ConnectLink.select("id", "label", "baseUrl", "token", "internal", "status").create({
+  const created = await db.orm.public.ConnectLink.select(...LINK_SYNC_FIELDS).create({
     label: input.label || read.state.hub.name || hostOf(invite.url),
     baseUrl: invite.url,
     token: seal(claim.secret),
     inviteHash,
     internal: input.internal,
+    requireNoLogging: input.requireNoLogging,
+    requireNoPii: input.requireNoPii,
     createdById: session.user.id,
   });
   await writeAudit({
@@ -162,7 +183,13 @@ export async function joinConnectLink(raw: unknown): Promise<ConnectSyncOutcome>
     action: "connect_link.create",
     objectType: "connect_link",
     objectId: created.id,
-    after: { label: created.label, host: hostOf(created.baseUrl), internal: created.internal },
+    after: {
+      label: created.label,
+      host: hostOf(created.baseUrl),
+      internal: created.internal,
+      requireNoLogging: created.requireNoLogging,
+      requireNoPii: created.requireNoPii,
+    },
   });
   const result = await applyConnectState(created, read.state, session.user.id);
   const row = await findLink(created.id);
@@ -198,6 +225,39 @@ export async function renameConnectLink(raw: unknown): Promise<ConnectLinkView> 
     after: { label: row.label },
   });
   return viewOf(row);
+}
+
+export async function setConnectLinkLogging(raw: unknown): Promise<ConnectSyncOutcome> {
+  const session = await requirePlatformPermission(PERMISSIONS.PROVIDERS_MANAGE);
+  const parsed = connectLinkLoggingSchema.safeParse(raw);
+  if (!parsed.success) throw new Error("VALIDATION");
+  const existing = await findLink(parsed.data.id);
+  if (!existing) throw new Error("NOT_FOUND");
+  const requireNoLogging = parsed.data.requireNoLogging ?? existing.requireNoLogging;
+  const requireNoPii = parsed.data.requireNoPii ?? existing.requireNoPii;
+  if (existing.requireNoLogging !== requireNoLogging || existing.requireNoPii !== requireNoPii) {
+    const updated = await db.orm.public.ConnectLink.where({ id: existing.id }).update({ requireNoLogging, requireNoPii });
+    if (!updated) throw new Error("NOT_FOUND");
+    forgetConnectAccounts();
+    const relaxed = (existing.requireNoLogging && !requireNoLogging) || (existing.requireNoPii && !requireNoPii);
+    if (relaxed) {
+      for (const account of existing.accounts) {
+        if (account.status === "active") await reactivateAccount(account.providerId);
+      }
+    }
+    await writeAudit({
+      actor: session.user.id,
+      action: "connect_link.update",
+      objectType: "connect_link",
+      objectId: existing.id,
+      before: { requireNoLogging: existing.requireNoLogging, requireNoPii: existing.requireNoPii },
+      after: { requireNoLogging, requireNoPii, label: existing.label },
+    });
+  }
+  const result = await syncConnectLink(existing.id, session.user.id);
+  const row = await findLink(existing.id);
+  if (!row) throw new Error("NOT_FOUND");
+  return { link: await viewOf(row), result };
 }
 
 export async function deleteConnectLink(id: string): Promise<{ id: string; removed: string[] }> {

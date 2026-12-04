@@ -11,6 +11,10 @@ export type ConnectAccountStatus = "active" | "paused" | "expired";
 
 export type ConnectLinkStatus = "active" | "error" | "revoked";
 
+export type ConnectHostLogging = "on" | "off" | "unknown";
+
+export type ConnectHoldReason = "none" | "logging" | "pii" | "both";
+
 export type ConnectInvite = { url: string; token: string };
 
 export type ConnectWireState = z.infer<typeof connectStateSchema>;
@@ -29,6 +33,7 @@ export type ConnectState = {
   protocol: number;
   hub: { name: string; version: string };
   share: { id: string; enabled: boolean; usageCeiling: number };
+  logging: { content: boolean; pii?: boolean } | null;
   accounts: ConnectStateAccount[];
   at: string;
 };
@@ -80,6 +85,10 @@ export type ConnectShareView = {
   claimed: boolean;
   refusedAt: string | null;
   refusedPeer: string;
+  logsContent: boolean;
+  inspectsPii: boolean;
+  peerNoLogging: boolean;
+  peerNoPii: boolean;
   createdAt: string;
   createdBy: string;
   accounts: ConnectShareAccountView[];
@@ -119,6 +128,12 @@ export type ConnectLinkView = {
   hostVersion: string;
   usageCeiling: number;
   paused: boolean;
+  logging: ConnectHostLogging;
+  pii: ConnectHostLogging;
+  requireNoLogging: boolean;
+  requireNoPii: boolean;
+  held: boolean;
+  holdReason: ConnectHoldReason;
   syncedAt: string | null;
   checkedAt: string | null;
   createdAt: string;
@@ -153,7 +168,15 @@ export type ConnectJoinInput = z.infer<typeof connectJoinSchema>;
 
 export type ConnectRoute = { baseUrl: string; token: string; remoteId: string; hub: string };
 
-export type ConnectAccountRef = { linkId: string; remoteId: string; status: string };
+export type ConnectAccountRef = {
+  linkId: string;
+  remoteId: string;
+  status: string;
+  requireNoLogging: boolean;
+  requireNoPii: boolean;
+  held: boolean;
+  holdReason: ConnectHoldReason;
+};
 
 export type ConnectSyncPlan = {
   create: ConnectStateAccount[];
