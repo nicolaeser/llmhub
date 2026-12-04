@@ -11,6 +11,7 @@ type Call = { url: string; headers: Record<string, string>; body: JsonMap | null
 
 type StateAnswer = {
   protocol: number;
+  logging?: { content: boolean };
   share: { id: string; enabled: boolean; usageCeiling: number };
   accounts: {
     id: string;
@@ -47,6 +48,13 @@ let routing: unknown[] = [];
 let shareKeyOwner: string | null = null;
 let hostDown = false;
 let mirroredStatus = "active";
+let shareKeyLogs = false;
+let linkLogging: {
+  requireNoLogging: boolean;
+  hostLogsContent: boolean | null;
+  requireNoPii?: boolean;
+  hostInspectsPii?: boolean | null;
+} | null = null;
 let hostAliases = [{ groupAlias: HOST_ALIAS, group: { strategy: "least_inflight" } }];
 let snapshots: unknown[] = [];
 
@@ -208,7 +216,14 @@ function install(): void {
       first: (call) => {
         const where = shorthand(call);
         if (where.id === SHARE_KEY) {
-          return virtualKeyRow({ id: SHARE_KEY, prefix: "lhc-test", keyAlias: "LLM Hub Connect: Robin", userId: shareKeyOwner, accountIds: [] });
+          return virtualKeyRow({
+            id: SHARE_KEY,
+            prefix: "lhc-test",
+            keyAlias: "LLM Hub Connect: Robin",
+            userId: shareKeyOwner,
+            accountIds: [],
+            logContent: shareKeyLogs,
+          });
         }
         return "id" in where ? null : gateway.key;
       },
@@ -220,7 +235,21 @@ function install(): void {
       },
       updateAndCount: () => 1,
     },
-    ConnectLink: { first: () => ({ token: seal(TOKEN), status: "active" }) },
+    ConnectLink: {
+      first: () => ({ token: seal(TOKEN), status: "active" }),
+      all: () =>
+        linkLogging
+          ? [
+              {
+                id: "link-1",
+                requireNoLogging: linkLogging.requireNoLogging,
+                hostLogsContent: linkLogging.hostLogsContent,
+                requireNoPii: linkLogging.requireNoPii ?? false,
+                hostInspectsPii: linkLogging.hostInspectsPii ?? null,
+              },
+            ]
+          : [],
+    },
     Deployment: {
       all: (call) => {
         const where = shorthand(call);
@@ -311,6 +340,8 @@ beforeEach(async () => {
   shareKeyOwner = null;
   hostDown = false;
   mirroredStatus = "active";
+  shareKeyLogs = false;
+  linkLogging = null;
   hostAliases = [{ groupAlias: HOST_ALIAS, group: { strategy: "least_inflight" } }];
   gateway.groups.set(GUEST_ALIAS, guestGroup());
   gateway.groups.set(HOST_ALIAS, hostGroup());
@@ -472,6 +503,7 @@ test("the state names shared accounts with a masked sign-in, their routed models
   assert.equal(state.protocol, 1);
   const body = JSON.stringify(state);
   assert.deepEqual(state.share, { id: "share-1", enabled: true, usageCeiling: 50 });
+  assert.deepEqual(state.logging, { content: false, pii: true });
   assert.equal(body.includes("Claude Max"), false);
   assert.equal(body.includes("Robin"), false);
   const [account] = state.accounts;
@@ -840,4 +872,149 @@ test("an account missing from the shared index is never sent to its vendor", asy
   const res = await POST(guestRequest("/api/subscription/v1/messages", messages(GUEST_ALIAS), { "anthropic-version": "2023-06-01" }));
   assert.equal(res.status, 503);
   assert.deepEqual(calls, []);
+});
+
+test("the state says whether this hub stores prompts or inspects PII and notes both peer requirements", async () => {
+  gateway.enterprise = { pii: { enabled: false, mode: "redact", entities: [] } };
+  const { GET } = await import("@/app/api/connect/v1/state/route");
+  const read = async (headers: Record<string, string> = {}) =>
+    ((await (await GET(connectRequest("/api/connect/v1/state", null, headers))).json()) as StateAnswer).logging;
+  assert.deepEqual(await read(), { content: false, pii: false });
+  shareKeyLogs = true;
+  gateway.enterprise = { pii: { enabled: true, mode: "redact", entities: [] } };
+  assert.deepEqual(await read({ "x-llmhub-connect-no-logging": "1", "x-llmhub-connect-no-pii": "1" }), {
+    content: true,
+    pii: true,
+  });
+  gateway.enterprise = { log_content: false, pii: { enabled: false, mode: "redact", entities: [] } };
+  assert.deepEqual(await read({ "x-llmhub-connect-no-pii": "1" }), { content: false, pii: false });
+  assert.deepEqual(
+    shareUpdates().map((update) => [update.data.peerNoLogging, update.data.peerNoPii]),
+    [
+      [false, false],
+      [true, true],
+      [false, true],
+    ],
+  );
+});
+
+test("a hub that asks for no logging or no PII is refused before the vendor only for the active flag", async () => {
+  gateway.enterprise = { pii: { enabled: false, mode: "redact", entities: [] } };
+  shareKeyLogs = true;
+  const { POST } = await import("@/app/api/connect/v1/messages/route");
+  const refused = await POST(connectRequest("/api/connect/v1/messages", messages(UPSTREAM_MODEL), { "x-llmhub-connect-no-logging": "1" }));
+  assert.equal(refused.status, 403);
+  const body = (await refused.json()) as { error: { type: string; message: string } };
+  assert.equal(body.error.type, "permission_error");
+  assert.match(body.error.message, /stores the prompts and answers of this share/);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(recordedDb.called("RequestLogContent", "create"), []);
+
+  assert.equal((await POST(connectRequest("/api/connect/v1/messages", messages(UPSTREAM_MODEL), { "x-llmhub-connect-no-pii": "1" }))).status, 200);
+  shareKeyLogs = false;
+  gateway.enterprise = { pii: { enabled: true, mode: "redact", entities: [] } };
+  calls.length = 0;
+  const piiRefused = await POST(connectRequest("/api/connect/v1/messages", messages(UPSTREAM_MODEL), { "x-llmhub-connect-no-pii": "1" }));
+  assert.equal(piiRefused.status, 403);
+  const piiBody = (await piiRefused.json()) as { error: { type: string; message: string } };
+  assert.equal(piiBody.error.type, "permission_error");
+  assert.match(piiBody.error.message, /runs PII inspection on this share/);
+  assert.deepEqual(calls, []);
+
+  assert.equal((await POST(connectRequest("/api/connect/v1/messages", messages(UPSTREAM_MODEL), { "x-llmhub-connect-no-logging": "1" }))).status, 200);
+  gateway.enterprise = { pii: { enabled: false, mode: "redact", entities: [] } };
+  const quiet = await POST(
+    connectRequest("/api/connect/v1/messages", messages(UPSTREAM_MODEL), {
+      "x-llmhub-connect-no-logging": "1",
+      "x-llmhub-connect-no-pii": "1",
+    }),
+  );
+  assert.equal(quiet.status, 200);
+});
+
+test("a link with separate logging and PII flags sends each header and holds back independently", async () => {
+  gateway.enterprise = { pii: { enabled: false, mode: "redact", entities: [] } };
+  linkLogging = { requireNoLogging: true, hostLogsContent: false, requireNoPii: true, hostInspectsPii: false };
+  const { POST } = await import("@/app/api/subscription/v1/messages/route");
+  const send = () => POST(guestRequest("/api/subscription/v1/messages", messages(GUEST_ALIAS), { "anthropic-version": "2023-06-01" }));
+  assert.equal((await send()).status, 200);
+  assert.equal(calls[0]?.headers["x-llmhub-connect-no-logging"], "1");
+  assert.equal(calls[0]?.headers["x-llmhub-connect-no-pii"], "1");
+
+  const { forgetConnectAccounts } = await import("@/lib/gateway/routing/connect-accounts");
+  for (const hostLogsContent of [true, null]) {
+    calls.length = 0;
+    linkLogging = { requireNoLogging: true, hostLogsContent, requireNoPii: false, hostInspectsPii: true };
+    forgetConnectAccounts();
+    const res = await send();
+    assert.equal(res.status, 503);
+    const body = (await res.json()) as { error: { message: string } };
+    assert.match(body.error.message, /stores prompts and answers/);
+    assert.deepEqual(calls, []);
+  }
+
+  for (const hostInspectsPii of [true, null]) {
+    calls.length = 0;
+    linkLogging = { requireNoLogging: false, hostLogsContent: true, requireNoPii: true, hostInspectsPii };
+    forgetConnectAccounts();
+    const res = await send();
+    assert.equal(res.status, 503);
+    const body = (await res.json()) as { error: { message: string } };
+    assert.match(body.error.message, /runs PII inspection/);
+    assert.deepEqual(calls, []);
+  }
+
+  linkLogging = { requireNoLogging: false, hostLogsContent: true, requireNoPii: true, hostInspectsPii: false };
+  forgetConnectAccounts();
+  calls.length = 0;
+  assert.equal((await send()).status, 200);
+  assert.equal(calls[0]?.headers["x-llmhub-connect-no-logging"], undefined);
+  assert.equal(calls[0]?.headers["x-llmhub-connect-no-pii"], "1");
+
+  linkLogging = { requireNoLogging: false, hostLogsContent: true, requireNoPii: false, hostInspectsPii: true };
+  forgetConnectAccounts();
+  calls.length = 0;
+  assert.equal((await send()).status, 200);
+  assert.equal(calls[0]?.headers["x-llmhub-connect-no-logging"], undefined);
+  assert.equal(calls[0]?.headers["x-llmhub-connect-no-pii"], undefined);
+});
+
+test("a caller cannot drop the no-logging or no-PII headers of its hub", async () => {
+  gateway.enterprise = { pii: { enabled: false, mode: "redact", entities: [] } };
+  linkLogging = { requireNoLogging: true, hostLogsContent: false, requireNoPii: true, hostInspectsPii: false };
+  const { POST } = await import("@/app/api/subscription/v1/messages/route");
+  const res = await POST(
+    guestRequest("/api/subscription/v1/messages", messages(GUEST_ALIAS), {
+      "anthropic-version": "2023-06-01",
+      "x-llmhub-connect-no-logging": "0",
+      "x-llmhub-connect-no-pii": "0",
+    }),
+  );
+  assert.equal(res.status, 200);
+  assert.equal(calls[0]?.headers["x-llmhub-connect-no-logging"], "1");
+  assert.equal(calls[0]?.headers["x-llmhub-connect-no-pii"], "1");
+});
+
+test("when the sharing hub enables logging or PII before the next sync, it refuses at once and the vendor is never called", async () => {
+  gateway.enterprise = { pii: { enabled: false, mode: "redact", entities: [] } };
+  linkLogging = { requireNoLogging: true, hostLogsContent: false, requireNoPii: false, hostInspectsPii: false };
+  shareKeyLogs = true;
+  const { POST } = await import("@/app/api/subscription/v1/messages/route");
+  const res = await POST(guestRequest("/api/subscription/v1/messages", messages(GUEST_ALIAS), { "anthropic-version": "2023-06-01" }));
+  assert.notEqual(res.status, 200);
+  assert.equal(calls.some((call) => call.url === ANTHROPIC), false);
+  assert.ok(calls.some((call) => call.url === `${HOST}/api/connect/v1/messages`));
+
+  const { forgetConnectAccounts } = await import("@/lib/gateway/routing/connect-accounts");
+  const { clearCooldowns } = await import("@/lib/gateway/routing/provider-health");
+  await clearCooldowns(["guest-route"]);
+  calls.length = 0;
+  shareKeyLogs = false;
+  gateway.enterprise = { pii: { enabled: true, mode: "redact", entities: [] } };
+  linkLogging = { requireNoLogging: false, hostLogsContent: false, requireNoPii: true, hostInspectsPii: false };
+  forgetConnectAccounts();
+  const piiRes = await POST(guestRequest("/api/subscription/v1/messages", messages(GUEST_ALIAS), { "anthropic-version": "2023-06-01" }));
+  assert.notEqual(piiRes.status, 200);
+  assert.equal(calls.some((call) => call.url === ANTHROPIC), false);
+  assert.ok(calls.some((call) => call.url === `${HOST}/api/connect/v1/messages`));
 });

@@ -34,9 +34,19 @@ export const connectJoinSchema = z.object({
   invite: z.string().trim().min(1).max(4096),
   label: z.string().trim().max(CONNECT_LABEL_MAX).default(""),
   internal: z.boolean().default(false),
+  requireNoLogging: z.boolean().default(false),
+  requireNoPii: z.boolean().default(false),
 });
 
 export const connectLinkUpdateSchema = z.object({ id: idSchema, label: labelSchema });
+
+export const connectLinkLoggingSchema = z
+  .object({
+    id: idSchema,
+    requireNoLogging: z.boolean().optional(),
+    requireNoPii: z.boolean().optional(),
+  })
+  .refine((data) => data.requireNoLogging !== undefined || data.requireNoPii !== undefined);
 
 const text = (max: number) => z.string().max(max);
 const count = z.number().finite().min(0);
@@ -100,6 +110,7 @@ export const connectStateSchema = z.object({
     enabled: z.boolean(),
     usageCeiling: z.number().int().min(1).max(CONNECT_MAX_CEILING),
   }),
+  logging: z.object({ content: z.boolean(), pii: z.boolean().optional() }).optional(),
   accounts: z.array(stateAccountSchema).max(CONNECT_MAX_STATE_ACCOUNTS),
   at: text(64),
 });

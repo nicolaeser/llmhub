@@ -92,6 +92,7 @@
   "sharedVia": "{named, select, true {Via link: {label}} other {Via link}}",
   "connectVia": "Via {label}",
   "connectHint": "{status, select, paused {The hub that shares this account has paused it.} expired {The hub that shares this account must sign in again or no longer shares it.} other {This account belongs to another hub. Requests run through it, and its owner manages the sign-in.}}",
+  "connectLoggingHint": "{reason, select, pii {{pii, select, on {The hub that shares this account runs PII inspection. This connection is set to be used only without PII inspection, so requests skip this account.} other {The hub that shares this account does not report whether it runs PII inspection. This connection is set to be used only without PII inspection, so requests skip this account.}}} both {The hub that shares this account logs content and runs PII inspection (or does not report them). This connection requires both to be off, so requests skip this account.} other {{logging, select, on {The hub that shares this account stores prompts and answers. This connection is set to be used only without logging, so requests skip this account.} other {The hub that shares this account does not report whether it stores prompts and answers. This connection is set to be used only without logging, so requests skip this account.}}}}",
   "manageOff": "No manage link",
   "noAccount": "No account name",
   "neverUsed": "Never",

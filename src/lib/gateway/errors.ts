@@ -28,6 +28,8 @@ export const GATEWAY_ERRORS = {
   outside_access_window: 403,
   model_access_denied: 403,
   account_not_assigned: 403,
+  content_logged: 403,
+  pii_inspected: 403,
   model_not_found: 404,
   not_found: 404,
   batch_not_cancellable: 409,

@@ -37,7 +37,7 @@ import {
   readLimitSnapshots,
 } from "@/lib/gateway/upstreams/limit-store";
 import { syncConnectLink, syncDueConnectLinks } from "@/lib/connect/link-sync";
-import { connectAccountStatus } from "@/lib/connect/protocol";
+import { connectAccountStatus, holdReason, hostLogging } from "@/lib/connect/protocol";
 import { currentRefreshCaps } from "@/lib/providers/account-routing";
 import { refreshAccountsLimits } from "@/lib/providers/limit-refresh";
 import {
@@ -87,7 +87,17 @@ function specFor(kind: string) {
 function connectOf(row: ProviderRecord): ProviderConnectView | null {
   if (!row.connect) return null;
   const status = row.connect.link.status === "revoked" ? "expired" : connectAccountStatus(row.connect.status);
-  return { linkId: row.connect.linkId, label: row.connect.link.label, status };
+  const { link } = row.connect;
+  const reason = holdReason(link);
+  return {
+    linkId: row.connect.linkId,
+    label: link.label,
+    status,
+    logging: hostLogging(link.hostLogsContent),
+    pii: hostLogging(link.hostInspectsPii),
+    held: reason !== "none",
+    holdReason: reason,
+  };
 }
 
 function signInOf(row: ProviderRecord): ProviderSignIn | null {

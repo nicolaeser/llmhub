@@ -15,6 +15,7 @@ import { digest, randomToken } from "@/lib/crypto";
 import { env } from "@/lib/env";
 import { forgetConnectShares } from "@/lib/gateway/access/connect-gate";
 import { isSignInKind } from "@/lib/gateway/upstreams/provider-kinds";
+import { getEnterprise, policyLayer } from "@/lib/settings/enterprise";
 import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
 import { connectShareCreateSchema, connectShareTokenSchema, connectShareUpdateSchema } from "@/schemas/connect";
@@ -35,16 +36,20 @@ function shares() {
     "confirmedAt",
     "refusedAt",
     "refusedPeer",
+    "peerNoLogging",
+    "peerNoPii",
     "createdAt",
     "createdById",
-  ).include("accounts", (accounts) =>
-    accounts
-      .select("providerId")
-      .include("provider", (provider) =>
-        provider.select("id", "name", "kind", "enabled").include("login", (login) => login.select("account", "plan", "status")),
-      )
-      .orderBy((account) => account.createdAt.asc()),
-  );
+  )
+    .include("key", (key) => key.select("logContent"))
+    .include("accounts", (accounts) =>
+      accounts
+        .select("providerId")
+        .include("provider", (provider) =>
+          provider.select("id", "name", "kind", "enabled").include("login", (login) => login.select("account", "plan", "status")),
+        )
+        .orderBy((account) => account.createdAt.asc()),
+    );
 }
 
 type ShareRow = ResultType<ReturnType<typeof shares>>;
@@ -97,6 +102,9 @@ function shareView(
   row: ShareRow,
   names: Map<string, string>,
   usageOf: (keyId: string, providerId: string) => ConnectUsage,
+  gatewayLogs: boolean,
+  platformPii: boolean,
+  piiOverrides: Map<string, boolean>,
 ): ConnectShareView {
   const accounts = accountViews(row, usageOf);
   return {
@@ -111,11 +119,30 @@ function shareView(
     claimed: row.confirmedAt !== null,
     refusedAt: row.refusedAt?.toISOString() ?? null,
     refusedPeer: row.refusedPeer,
+    logsContent: gatewayLogs && row.key?.logContent !== false,
+    inspectsPii: piiOverrides.get(row.keyId) ?? platformPii,
+    peerNoLogging: row.peerNoLogging,
+    peerNoPii: row.peerNoPii,
     createdAt: row.createdAt.toISOString(),
     createdBy: names.get(row.createdById) ?? "",
     accounts,
     usage: totalUsage(accounts.map((account) => account.usage)),
   };
+}
+
+async function keyPiiOverrides(keyIds: string[]): Promise<Map<string, boolean>> {
+  const known = [...new Set(keyIds.filter(Boolean))];
+  if (!known.length) return new Map();
+  const rows = await db.orm.public.PolicyOverride.where((row) => row.keyId.in(known))
+    .select("keyId", "pii", "injection", "secrets", "rules")
+    .all();
+  const map = new Map<string, boolean>();
+  for (const row of rows) {
+    if (!row.keyId) continue;
+    const pii = policyLayer(row).pii;
+    if (pii) map.set(row.keyId, pii.enabled);
+  }
+  return map;
 }
 
 async function creatorNames(ids: string[]): Promise<Map<string, string>> {
@@ -126,8 +153,13 @@ async function creatorNames(ids: string[]): Promise<Map<string, string>> {
 }
 
 async function viewOf(row: ShareRow): Promise<ConnectShareView> {
-  const [names, usageOf] = await Promise.all([creatorNames([row.createdById]), keyAccountUsage([row.keyId], usageSince())]);
-  return shareView(row, names, usageOf);
+  const [names, usageOf, enterprise, piiOverrides] = await Promise.all([
+    creatorNames([row.createdById]),
+    keyAccountUsage([row.keyId], usageSince()),
+    getEnterprise(),
+    keyPiiOverrides([row.keyId]),
+  ]);
+  return shareView(row, names, usageOf, enterprise.log_content !== false, Boolean(enterprise.pii?.enabled), piiOverrides);
 }
 
 export async function connectShareViews(): Promise<ConnectShareView[]> {
@@ -135,11 +167,16 @@ export async function connectShareViews(): Promise<ConnectShareView[]> {
     .orderBy((share) => share.createdAt.desc())
     .limit(LIST_LIMIT)
     .all();
-  const [names, usageOf] = await Promise.all([
+  const keyIds = rows.map((row) => row.keyId);
+  const [names, usageOf, enterprise, piiOverrides] = await Promise.all([
     creatorNames(rows.map((row) => row.createdById)),
-    keyAccountUsage(rows.map((row) => row.keyId), usageSince()),
+    keyAccountUsage(keyIds, usageSince()),
+    getEnterprise(),
+    keyPiiOverrides(keyIds),
   ]);
-  return rows.map((row) => shareView(row, names, usageOf));
+  const gatewayLogs = enterprise.log_content !== false;
+  const platformPii = Boolean(enterprise.pii?.enabled);
+  return rows.map((row) => shareView(row, names, usageOf, gatewayLogs, platformPii, piiOverrides));
 }
 
 export async function shareableAccounts(): Promise<ShareableAccount[]> {

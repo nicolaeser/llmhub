@@ -2,7 +2,21 @@
 
 import { useState, useTransition } from "react";
 import { Button, Chip, toast, useOverlayState } from "@heroui/react";
-import { Cable, KeyRound, Pause, Pencil, Play, Plus, RefreshCw, RotateCcwKey, Share2, Trash2, Unplug } from "lucide-react";
+import {
+  Cable,
+  KeyRound,
+  Pause,
+  Pencil,
+  Play,
+  Plus,
+  RefreshCw,
+  RotateCcwKey,
+  Share2,
+  ShieldCheck,
+  ShieldOff,
+  Trash2,
+  Unplug,
+} from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import ConfirmDialog from "@/components/console/confirm-dialog";
 import EmptyState from "@/components/console/empty-state";
@@ -32,11 +46,13 @@ import {
   deleteConnectShareAction,
   loadConnectPageAction,
   renewConnectShareTokenAction,
+  setConnectLinkLoggingAction,
   syncConnectLinkAction,
   updateConnectShareAction,
 } from "../_action";
 import ConnectInviteDialog from "./connect-invite-dialog";
 import ConnectJoinDialog from "./connect-join-dialog";
+import ConnectLoggingChip, { ConnectPiiChip } from "./connect-logging-chip";
 import ConnectShareDialog from "./connect-share-dialog";
 import {
   ACCOUNT_STATUS_COLOR,
@@ -48,7 +64,7 @@ import {
   shareState,
 } from "./connect-view";
 
-type LinkAction = "sync" | "disconnect";
+type LinkAction = "sync" | "noLogging" | "allowLogging" | "noPii" | "allowPii" | "disconnect";
 type ShareAction = "edit" | "pause" | "resume" | "limits" | "invite" | "delete";
 
 type AccountLine = {
@@ -148,6 +164,24 @@ export default function ConnectTab({ onAccountsChanged }: { onAccountsChanged: (
     });
   }
 
+  function setLogging(link: ConnectLinkView, patch: { requireNoLogging?: boolean; requireNoPii?: boolean }) {
+    run(link.id, async () => {
+      const result = await setConnectLinkLoggingAction({ id: link.id, ...patch });
+      if (isActionFail(result)) {
+        showError(result.error);
+        return;
+      }
+      putLink(result.link);
+      onAccountsChanged();
+      if (result.result?.failure) showError(result.result.failure);
+      else if (patch.requireNoLogging !== undefined) {
+        toast(t("links.loggingSaved", { only: String(patch.requireNoLogging), label: result.link.label }), { variant: "success" });
+      } else if (patch.requireNoPii !== undefined) {
+        toast(t("links.piiSaved", { only: String(patch.requireNoPii), label: result.link.label }), { variant: "success" });
+      }
+    });
+  }
+
   function leave() {
     const link = leaving;
     if (!link) return;
@@ -220,6 +254,10 @@ export default function ConnectTab({ onAccountsChanged }: { onAccountsChanged: (
 
   function onLinkAction(link: ConnectLinkView, action: LinkAction) {
     if (action === "sync") sync(link);
+    if (action === "noLogging") setLogging(link, { requireNoLogging: true });
+    if (action === "allowLogging") setLogging(link, { requireNoLogging: false });
+    if (action === "noPii") setLogging(link, { requireNoPii: true });
+    if (action === "allowPii") setLogging(link, { requireNoPii: false });
     if (action === "disconnect") {
       setLeaving(link);
       leaveState.open();
@@ -258,8 +296,14 @@ export default function ConnectTab({ onAccountsChanged }: { onAccountsChanged: (
     </ul>
   );
 
-  const linkItems = (): RowMenuItem<LinkAction>[] => [
+  const linkItems = (link: ConnectLinkView): RowMenuItem<LinkAction>[] => [
     { id: "sync", label: t("links.sync"), icon: RefreshCw },
+    link.requireNoLogging
+      ? { id: "allowLogging", label: t("links.allowLogging"), icon: ShieldOff }
+      : { id: "noLogging", label: t("links.requireNoLogging"), icon: ShieldCheck },
+    link.requireNoPii
+      ? { id: "allowPii", label: t("links.allowPii"), icon: ShieldOff }
+      : { id: "noPii", label: t("links.requireNoPii"), icon: ShieldCheck },
     { id: "disconnect", label: t("links.disconnect"), icon: Unplug, danger: true },
   ];
 
@@ -319,12 +363,12 @@ export default function ConnectTab({ onAccountsChanged }: { onAccountsChanged: (
                   aside={
                     <>
                       <Chip size="sm" variant="soft" color={LINK_STATE_COLOR[state]} className="whitespace-nowrap">
-                        {t("links.state", { state })}
+                        {state === "held" ? t("links.heldState", { reason: link.holdReason }) : t("links.state", { state })}
                       </Chip>
                       {canManage ? (
                         <RowMenu
                           label={t("actionsFor", { label: link.label })}
-                          items={linkItems()}
+                          items={linkItems(link)}
                           pending={busy === link.id}
                           onAction={(action) => onLinkAction(link, action)}
                         />
@@ -332,16 +376,46 @@ export default function ConnectTab({ onAccountsChanged }: { onAccountsChanged: (
                     </>
                   }
                   chips={
-                    reserves(link.usageCeiling) ? (
-                      <Chip size="sm" variant="soft" className="whitespace-nowrap">
-                        {t("links.reserve", { percent: format.number(link.usageCeiling / 100, "percent") })}
-                      </Chip>
-                    ) : undefined
+                    <>
+                      <ConnectLoggingChip logging={link.logging} />
+                      <ConnectPiiChip pii={link.pii} />
+                      {link.requireNoLogging ? (
+                        <Chip size="sm" variant="soft" className="whitespace-nowrap">
+                          <ShieldCheck size={12} aria-hidden />
+                          {t("links.noLoggingOnly")}
+                        </Chip>
+                      ) : null}
+                      {link.requireNoPii ? (
+                        <Chip size="sm" variant="soft" className="whitespace-nowrap">
+                          <ShieldCheck size={12} aria-hidden />
+                          {t("links.noPiiOnly")}
+                        </Chip>
+                      ) : null}
+                      {reserves(link.usageCeiling) ? (
+                        <Chip size="sm" variant="soft" className="whitespace-nowrap">
+                          {t("links.reserve", { percent: format.number(link.usageCeiling / 100, "percent") })}
+                        </Chip>
+                      ) : null}
+                    </>
                   }
                   details={[
                     ...(state === "active"
                       ? []
-                      : [{ label: tCommon("status"), value: <span className="text-warning">{t("links.stateHint", { state })}</span>, wide: true }]),
+                      : [
+                          {
+                            label: tCommon("status"),
+                            value: (
+                              <span className="text-warning">
+                                {state === "held"
+                                  ? t("links.heldHint", { reason: link.holdReason, logging: link.logging, pii: link.pii })
+                                  : t("links.stateHint", { state })}
+                              </span>
+                            ),
+                            wide: true,
+                          },
+                        ]),
+                    { label: t("columns.logging"), value: t("links.loggingHint", { logging: link.logging }), wide: true },
+                    { label: t("columns.pii"), value: t("links.piiHint", { pii: link.pii }), wide: true },
                     {
                       label: t("columns.accounts"),
                       value:
@@ -423,11 +497,27 @@ export default function ConnectTab({ onAccountsChanged }: { onAccountsChanged: (
                     </>
                   }
                   chips={
-                    reserves(share.usageCeiling) ? (
-                      <Chip size="sm" variant="soft" className="whitespace-nowrap">
-                        {t("shares.reserve", { percent: format.number(reservePercent(share.usageCeiling) / 100, "percent") })}
-                      </Chip>
-                    ) : undefined
+                    <>
+                      <ConnectLoggingChip logging={share.logsContent ? "on" : "off"} />
+                      <ConnectPiiChip pii={share.inspectsPii ? "on" : "off"} />
+                      {share.peerNoLogging ? (
+                        <Chip size="sm" variant="soft" className="whitespace-nowrap">
+                          <ShieldCheck size={12} aria-hidden />
+                          {t("shares.peerNoLogging")}
+                        </Chip>
+                      ) : null}
+                      {share.peerNoPii ? (
+                        <Chip size="sm" variant="soft" className="whitespace-nowrap">
+                          <ShieldCheck size={12} aria-hidden />
+                          {t("shares.peerNoPii")}
+                        </Chip>
+                      ) : null}
+                      {reserves(share.usageCeiling) ? (
+                        <Chip size="sm" variant="soft" className="whitespace-nowrap">
+                          {t("shares.reserve", { percent: format.number(reservePercent(share.usageCeiling) / 100, "percent") })}
+                        </Chip>
+                      ) : null}
+                    </>
                   }
                   details={[
                     ...(share.refusedAt
@@ -447,6 +537,30 @@ export default function ConnectTab({ onAccountsChanged }: { onAccountsChanged: (
                           },
                         ]
                       : []),
+                    {
+                      label: t("columns.logging"),
+                      value: (
+                        <span className={share.logsContent && share.peerNoLogging ? "text-warning" : undefined}>
+                          {t("shares.loggingHint", {
+                            logged: String(share.logsContent),
+                            peer: String(share.peerNoLogging),
+                          })}
+                        </span>
+                      ),
+                      wide: true,
+                    },
+                    {
+                      label: t("columns.pii"),
+                      value: (
+                        <span className={share.inspectsPii && share.peerNoPii ? "text-warning" : undefined}>
+                          {t("shares.piiHint", {
+                            inspected: String(share.inspectsPii),
+                            peer: String(share.peerNoPii),
+                          })}
+                        </span>
+                      ),
+                      wide: true,
+                    },
                     {
                       label: t("columns.accounts"),
                       value:

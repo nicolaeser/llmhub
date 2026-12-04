@@ -38,6 +38,7 @@ import {
   joinConnectLink,
   loadConnectPage,
   renameConnectLink,
+  setConnectLinkLogging,
   syncConnectLinkNow,
 } from "@/lib/connect/links";
 import {
@@ -210,6 +211,10 @@ export async function syncConnectLinkAction(...args: Parameters<typeof syncConne
 
 export async function renameConnectLinkAction(...args: Parameters<typeof renameConnectLink>) {
   return runAction(() => renameConnectLink(...args));
+}
+
+export async function setConnectLinkLoggingAction(...args: Parameters<typeof setConnectLinkLogging>) {
+  return runAction(() => setConnectLinkLogging(...args));
 }
 
 export async function deleteConnectLinkAction(...args: Parameters<typeof deleteConnectLink>) {

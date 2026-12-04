@@ -41,6 +41,8 @@ export default function ConnectJoinDialog({
   const [invite, setInvite] = useState("");
   const [label, setLabel] = useState("");
   const [internal, setInternal] = useState(false);
+  const [requireNoLogging, setRequireNoLogging] = useState(false);
+  const [requireNoPii, setRequireNoPii] = useState(false);
   const [blocked, setBlocked] = useState(false);
   const [pending, start] = useTransition();
   const parsed = parseConnectInvite(invite);
@@ -56,7 +58,7 @@ export default function ConnectJoinDialog({
 
   function join(close: () => void) {
     start(async () => {
-      const result = await joinConnectLinkAction({ invite, label, internal });
+      const result = await joinConnectLinkAction({ invite, label, internal, requireNoLogging, requireNoPii });
       if (isActionFail(result)) {
         if (result.error === BLOCKED) setBlocked(true);
         else showError(result.error);
@@ -109,6 +111,24 @@ export default function ConnectJoinDialog({
         <Input autoComplete="off" placeholder={target?.host} />
         <Description>{t("labelHint")}</Description>
       </TextField>
+      <Switch isSelected={requireNoLogging} onChange={setRequireNoLogging} isDisabled={pending}>
+        <Switch.Content>
+          <Switch.Control>
+            <Switch.Thumb />
+          </Switch.Control>
+          <Label>{t("noLogging")}</Label>
+        </Switch.Content>
+        <Description>{t("noLoggingHint")}</Description>
+      </Switch>
+      <Switch isSelected={requireNoPii} onChange={setRequireNoPii} isDisabled={pending}>
+        <Switch.Content>
+          <Switch.Control>
+            <Switch.Thumb />
+          </Switch.Control>
+          <Label>{t("noPii")}</Label>
+        </Switch.Content>
+        <Description>{t("noPiiHint")}</Description>
+      </Switch>
       {needsPrivate ? (
         <Alert status="warning">
           <Alert.Indicator />

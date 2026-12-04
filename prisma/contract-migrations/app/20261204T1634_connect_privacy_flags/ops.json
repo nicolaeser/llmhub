@@ -1,0 +1,402 @@
+[
+  {
+    "id": "column.public.ConnectLink.hostInspectsPii",
+    "label": "Add column \"hostInspectsPii\" to \"ConnectLink\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "hostInspectsPii",
+        "table": "ConnectLink"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"hostInspectsPii\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "ConnectLink",
+          "hostInspectsPii"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"hostInspectsPii\" on \"ConnectLink\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"hostInspectsPii\"",
+        "sql": "ALTER TABLE \"public\".\"ConnectLink\" ADD COLUMN \"hostInspectsPii\" bool"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"hostInspectsPii\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "ConnectLink",
+          "hostInspectsPii"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"hostInspectsPii\" on \"ConnectLink\""
+        }
+      },
+      {
+        "description": "verify column \"hostInspectsPii\" has type \"boolean\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "ConnectLink",
+          "hostInspectsPii",
+          "boolean"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "column.public.ConnectLink.hostLogsContent",
+    "label": "Add column \"hostLogsContent\" to \"ConnectLink\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "hostLogsContent",
+        "table": "ConnectLink"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"hostLogsContent\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "ConnectLink",
+          "hostLogsContent"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"hostLogsContent\" on \"ConnectLink\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"hostLogsContent\"",
+        "sql": "ALTER TABLE \"public\".\"ConnectLink\" ADD COLUMN \"hostLogsContent\" bool"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"hostLogsContent\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "ConnectLink",
+          "hostLogsContent"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"hostLogsContent\" on \"ConnectLink\""
+        }
+      },
+      {
+        "description": "verify column \"hostLogsContent\" has type \"boolean\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "ConnectLink",
+          "hostLogsContent",
+          "boolean"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "column.public.ConnectLink.requireNoLogging",
+    "label": "Add column \"requireNoLogging\" to \"ConnectLink\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "requireNoLogging",
+        "table": "ConnectLink"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"requireNoLogging\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "ConnectLink",
+          "requireNoLogging"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"requireNoLogging\" on \"ConnectLink\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"requireNoLogging\"",
+        "sql": "ALTER TABLE \"public\".\"ConnectLink\" ADD COLUMN \"requireNoLogging\" bool DEFAULT false NOT NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"requireNoLogging\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "ConnectLink",
+          "requireNoLogging"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"requireNoLogging\" on \"ConnectLink\""
+        }
+      },
+      {
+        "description": "verify column \"requireNoLogging\" has type \"boolean\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "ConnectLink",
+          "requireNoLogging",
+          "boolean"
+        ]
+      },
+      {
+        "description": "verify column \"requireNoLogging\" is NOT NULL",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3 AND \"is_nullable\" = $4)) AS \"result\"",
+        "params": [
+          "public",
+          "ConnectLink",
+          "requireNoLogging",
+          "NO"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "column.public.ConnectLink.requireNoPii",
+    "label": "Add column \"requireNoPii\" to \"ConnectLink\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "requireNoPii",
+        "table": "ConnectLink"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"requireNoPii\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "ConnectLink",
+          "requireNoPii"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"requireNoPii\" on \"ConnectLink\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"requireNoPii\"",
+        "sql": "ALTER TABLE \"public\".\"ConnectLink\" ADD COLUMN \"requireNoPii\" bool DEFAULT false NOT NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"requireNoPii\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "ConnectLink",
+          "requireNoPii"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"requireNoPii\" on \"ConnectLink\""
+        }
+      },
+      {
+        "description": "verify column \"requireNoPii\" has type \"boolean\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "ConnectLink",
+          "requireNoPii",
+          "boolean"
+        ]
+      },
+      {
+        "description": "verify column \"requireNoPii\" is NOT NULL",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3 AND \"is_nullable\" = $4)) AS \"result\"",
+        "params": [
+          "public",
+          "ConnectLink",
+          "requireNoPii",
+          "NO"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "column.public.ConnectShare.peerNoLogging",
+    "label": "Add column \"peerNoLogging\" to \"ConnectShare\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "peerNoLogging",
+        "table": "ConnectShare"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"peerNoLogging\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "ConnectShare",
+          "peerNoLogging"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"peerNoLogging\" on \"ConnectShare\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"peerNoLogging\"",
+        "sql": "ALTER TABLE \"public\".\"ConnectShare\" ADD COLUMN \"peerNoLogging\" bool DEFAULT false NOT NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"peerNoLogging\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "ConnectShare",
+          "peerNoLogging"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"peerNoLogging\" on \"ConnectShare\""
+        }
+      },
+      {
+        "description": "verify column \"peerNoLogging\" has type \"boolean\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "ConnectShare",
+          "peerNoLogging",
+          "boolean"
+        ]
+      },
+      {
+        "description": "verify column \"peerNoLogging\" is NOT NULL",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3 AND \"is_nullable\" = $4)) AS \"result\"",
+        "params": [
+          "public",
+          "ConnectShare",
+          "peerNoLogging",
+          "NO"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "column.public.ConnectShare.peerNoPii",
+    "label": "Add column \"peerNoPii\" to \"ConnectShare\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "peerNoPii",
+        "table": "ConnectShare"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"peerNoPii\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "ConnectShare",
+          "peerNoPii"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"peerNoPii\" on \"ConnectShare\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"peerNoPii\"",
+        "sql": "ALTER TABLE \"public\".\"ConnectShare\" ADD COLUMN \"peerNoPii\" bool DEFAULT false NOT NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"peerNoPii\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "ConnectShare",
+          "peerNoPii"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"peerNoPii\" on \"ConnectShare\""
+        }
+      },
+      {
+        "description": "verify column \"peerNoPii\" has type \"boolean\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "ConnectShare",
+          "peerNoPii",
+          "boolean"
+        ]
+      },
+      {
+        "description": "verify column \"peerNoPii\" is NOT NULL",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3 AND \"is_nullable\" = $4)) AS \"result\"",
+        "params": [
+          "public",
+          "ConnectShare",
+          "peerNoPii",
+          "NO"
+        ]
+      }
+    ]
+  }
+]

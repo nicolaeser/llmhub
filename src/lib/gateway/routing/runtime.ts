@@ -37,12 +37,15 @@ import {
   asRecord,
   asStringArray,
   ERR_ALL_PAUSED,
+  ERR_LOGGED,
   ERR_NO_HEALTHY,
   ERR_NOT_ASSIGNED,
+  ERR_PII,
   ERR_SIGNED_OUT,
   ERR_UNKNOWN_GROUP,
   ERR_WITHHELD,
   isUnavailableError,
+  type RouterError,
   waitingError,
 } from "@/lib/gateway/core";
 import { modelAlias } from "@/lib/gateway/catalog/model-alias";
@@ -376,7 +379,17 @@ function pinnedProvider(dep: ResolvedDeployment): boolean {
 function signedIn(dep: ResolvedDeployment): boolean {
   if (!signInProvider(dep)) return true;
   const provider = dep.provider!;
-  return (provider.connect ?? provider.login)?.status === "active";
+  if (provider.connect) return provider.connect.status === "active" && !provider.connect.held;
+  return provider.login?.status === "active";
+}
+
+function unusableError(allowed: ResolvedDeployment[]): RouterError {
+  if (!allowed.every((dep) => dep.provider?.connect)) return ERR_SIGNED_OUT;
+  if (allowed.some((dep) => dep.provider?.connect?.holdReason === "logging" || dep.provider?.connect?.holdReason === "both")) {
+    return ERR_LOGGED;
+  }
+  if (allowed.some((dep) => dep.provider?.connect?.holdReason === "pii")) return ERR_PII;
+  return ERR_WITHHELD;
 }
 
 function pinnedChoice(items: ResolvedDeployment[], pins: Map<string, AccountPin>): ResolvedDeployment[] {
@@ -520,7 +533,7 @@ export async function acquireGroup(
     }
     if (permitted.length && !active.length) throw ERR_ALL_PAUSED;
     if (active.length && !allowed.length) throw ERR_NOT_ASSIGNED;
-    if (allowed.length && !usable.length) throw allowed.every((dep) => dep.provider?.connect) ? ERR_WITHHELD : ERR_SIGNED_OUT;
+    if (allowed.length && !usable.length) throw unusableError(allowed);
     throw wait ? waitingError(wait) : ERR_NO_HEALTHY;
   }
   const quota = await withinQuota(affordable(group, ready, cost));

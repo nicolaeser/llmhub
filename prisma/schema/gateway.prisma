@@ -433,24 +433,26 @@ model SubAddAccount {
 }
 
 model ConnectShare {
-  id           String     @id @default(cuid())
-  label        String
-  tokenHash    String     @unique
-  secretHash   String?    @unique
-  claimedAt    DateTime?
-  confirmedAt  DateTime?
-  refusedAt    DateTime?
-  refusedPeer  String     @default("")
-  keyId        String     @unique
-  key          VirtualKey @relation(fields: [keyId], references: [id], onDelete: Cascade)
-  enabled      Boolean    @default(true)
-  usageCeiling Int        @default(100)
-  peerName     String     @default("")
-  peerVersion  String     @default("")
-  lastSeenAt   DateTime?
-  createdById  String     @default("")
-  createdAt    DateTime   @default(now())
-  updatedAt    DateTime   @updatedAt
+  id            String     @id @default(cuid())
+  label         String
+  tokenHash     String     @unique
+  secretHash    String?    @unique
+  claimedAt     DateTime?
+  confirmedAt   DateTime?
+  refusedAt     DateTime?
+  refusedPeer   String     @default("")
+  keyId         String     @unique
+  key           VirtualKey @relation(fields: [keyId], references: [id], onDelete: Cascade)
+  enabled       Boolean    @default(true)
+  usageCeiling  Int        @default(100)
+  peerName      String     @default("")
+  peerVersion   String     @default("")
+  peerNoLogging Boolean    @default(false)
+  peerNoPii     Boolean    @default(false)
+  lastSeenAt    DateTime?
+  createdById   String     @default("")
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
 
   accounts ConnectShareAccount[]
 
@@ -469,23 +471,27 @@ model ConnectShareAccount {
 }
 
 model ConnectLink {
-  id           String    @id @default(cuid())
-  label        String
-  baseUrl      String
-  token        String
-  inviteHash   String    @default("")
-  internal     Boolean   @default(false)
-  status       String    @default("active")
-  error        String    @default("")
-  hostName     String    @default("")
-  hostVersion  String    @default("")
-  hostPaused   Boolean   @default(false)
-  usageCeiling Int       @default(100)
-  syncedAt     DateTime?
-  checkedAt    DateTime?
-  createdById  String    @default("")
-  createdAt    DateTime  @default(now())
-  updatedAt    DateTime  @updatedAt
+  id               String    @id @default(cuid())
+  label            String
+  baseUrl          String
+  token            String
+  inviteHash       String    @default("")
+  internal         Boolean   @default(false)
+  status           String    @default("active")
+  error            String    @default("")
+  hostName         String    @default("")
+  hostVersion      String    @default("")
+  hostPaused       Boolean   @default(false)
+  hostLogsContent  Boolean?
+  hostInspectsPii  Boolean?
+  requireNoLogging Boolean   @default(false)
+  requireNoPii     Boolean   @default(false)
+  usageCeiling     Int       @default(100)
+  syncedAt         DateTime?
+  checkedAt        DateTime?
+  createdById      String    @default("")
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
 
   accounts ConnectAccount[]
 
