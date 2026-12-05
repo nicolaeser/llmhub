@@ -15,7 +15,7 @@ import { useActionData } from "@/lib/hooks/use-action-data";
 import { useOrigin } from "@/lib/hooks/use-origin";
 import { GATEWAY_ERRORS } from "@/lib/gateway/errors";
 import { ANTHROPIC_LEGACY_VERSION, ANTHROPIC_VERSION } from "@/lib/gateway/endpoints/openapi";
-import { API_PREFIX, MANAGEMENT_PREFIX, SUBSCRIPTION_PREFIX } from "@/lib/gateway/api-paths";
+import { API_PREFIX, APP_API_PREFIX, MANAGEMENT_PREFIX, SUBSCRIPTION_PREFIX } from "@/lib/gateway/api-paths";
 import { MCP_ENDPOINT_PATH, MCP_KB_PATH, MCP_SYSTEM_PATH } from "@/lib/mcp/endpoint-paths";
 import { PROBLEMS } from "@/lib/http/problem-codes";
 import TryEndpoint from "./try-endpoint";
@@ -113,6 +113,7 @@ export default function ApiTab({ canSeeMcp }: { canSeeMcp: boolean }) {
         ]
       : []),
     { id: "management", group: "sdk", url: `${origin}${MANAGEMENT_PREFIX}` },
+    { id: "app", group: "sdk", url: `${origin}${APP_API_PREFIX}` },
     { id: "mcpServer", group: "mcp", url: `${origin}${MCP_ENDPOINT_PATH}/{serverId}` },
     { id: "mcpKnowledge", group: "mcp", url: `${origin}${MCP_KB_PATH}` },
     { id: "mcpSystem", group: "mcp", url: `${origin}${MCP_SYSTEM_PATH}` },
@@ -126,6 +127,8 @@ export default function ApiTab({ canSeeMcp }: { canSeeMcp: boolean }) {
     ),
     code: (chunks: ReactNode) => <code className="font-mono">{chunks}</code>,
   };
+
+  const tryable = (row: OpenApiPath) => canTry && row.style !== "app";
 
   function styleChip(row: OpenApiPath) {
     return (
@@ -290,7 +293,7 @@ export default function ApiTab({ canSeeMcp }: { canSeeMcp: boolean }) {
                       {styleChip(row)}
                     </>
                   }
-                  actions={canTry ? tryButton(row) : undefined}
+                  actions={tryable(row) ? tryButton(row) : undefined}
                 />
               ))}
             </RowCards>
@@ -320,7 +323,7 @@ export default function ApiTab({ canSeeMcp }: { canSeeMcp: boolean }) {
                           <span className="block">{row.summary}</span>
                           {headerList(row)}
                         </Table.Cell>
-                        {canTry ? <Table.Cell>{tryButton(row)}</Table.Cell> : null}
+                        {canTry ? <Table.Cell>{tryable(row) ? tryButton(row) : null}</Table.Cell> : null}
                       </Table.Row>
                     ))}
                   </Table.Body>

@@ -6,6 +6,7 @@ import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
 import { companyOf } from "@/lib/auth/scope";
 import { writeAudit } from "@/lib/audit";
 import { MAX_UPLOAD_BYTES } from "@/lib/http/api";
+import { ApiProblem } from "@/lib/http/problem";
 import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
 import { knowledgeSettings, requireKnowledge, requireKnowledgeGovernance, sessionKnowledgeAccess } from "@/lib/rag/access";
@@ -17,6 +18,7 @@ import {
   removeConsoleFile,
   storeViews,
   updateConsoleStore,
+  uploadConsoleFile,
   viewOf,
   visibleStore,
 } from "@/lib/rag/console";
@@ -63,6 +65,12 @@ function parseInput<T>(schema: ZodType<T>, raw: unknown): T {
   const parsed = schema.safeParse(raw);
   if (!parsed.success) throw new Error("VALIDATION");
   return parsed.data;
+}
+
+const MAX_FOLDER_ID = 200;
+
+function folderOf(value: FormDataEntryValue | null): string | null {
+  return typeof value === "string" && value && value.length <= MAX_FOLDER_ID ? value : null;
 }
 
 function idOf(value: unknown): string {
@@ -333,4 +341,17 @@ export async function updateKnowledgePolicy(raw: unknown) {
   const session = await requireKnowledgeGovernance();
   const input = parseInput(knowledgePolicySchema, raw);
   return { policy: await saveKnowledgePolicy(session.user.id, input) };
+}
+
+export async function uploadKnowledgeFile(storeId: unknown, form: FormData) {
+  const session = await requireKnowledge("manage");
+  const file = form.get("file");
+  if (!(file instanceof File) || !file.size) throw new ApiProblem("VALIDATION", "file is required");
+  if (file.size > MAX_UPLOAD_BYTES) throw new ApiProblem("PAYLOAD_TOO_LARGE");
+  return uploadConsoleFile(session, idOf(storeId), {
+    filename: file.name || "upload.bin",
+    contentType: file.type,
+    payload: new Uint8Array(await file.arrayBuffer()),
+    folderId: folderOf(form.get("folderId")),
+  });
 }

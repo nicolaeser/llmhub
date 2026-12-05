@@ -24,7 +24,7 @@ import { loadModelPolicies, TEMPLATE_RULE_FIELDS } from "@/lib/gateway/access/mo
 import { templateModels, templateRulesOf } from "@/lib/gateway/access/model-policy";
 import { isSignInKind, signInKinds } from "@/lib/gateway/upstreams/provider-kinds";
 import type { AuthenticatedSession } from "@/types/auth";
-import type { KeyAccountOption, KeyActivity, KeyChoices, KeyDetail, KeyDetailPage } from "@/types/keys";
+import type { KeyAccountOption, KeyActivity, KeyChoices, KeyDetail, KeyDetailPage, KeyPatch } from "@/types/keys";
 import type { SpendScope } from "@/types/structure";
 
 async function keyBinding(
@@ -244,6 +244,34 @@ export async function updateKey(raw: unknown) {
     void alertKeyBlocked(row, session.user.username || session.user.email);
   }
   return { key: toKeyView(row) };
+}
+
+export async function patchKey(id: string, patch: KeyPatch) {
+  const session = await requirePermission(PERMISSIONS.KEYS_MANAGE);
+  if (!id) throw new Error("MISSING_ID");
+  const row = await keysWithTemplates().where({ id }).first();
+  if (!row || !keyVisibleTo(session, row)) throw new Error("NOT_FOUND");
+  const current = toKeyView(row);
+  const rebinds = patch.projectId !== undefined || patch.memberId !== undefined;
+  return updateKey({
+    id: current.token_id,
+    alias: patch.alias ?? (current.key_alias || current.key_name),
+    projectId: rebinds ? (patch.projectId ?? "") : current.project_id,
+    memberId: rebinds ? (patch.memberId ?? "") : current.member_id,
+    models: patch.models ?? current.models,
+    templateIds: patch.templateIds ?? current.templates,
+    rpm: patch.rpm ?? current.rpm_limit,
+    tpm: patch.tpm ?? current.tpm_limit,
+    maxRequestCost: patch.maxRequestCost ?? current.max_request_cost,
+    allowedIps: patch.allowedIps ?? current.allowed_ips,
+    allowedEndpoints: patch.allowedEndpoints ?? current.allowed_endpoints,
+    accessWindows: patch.accessWindows ?? current.access_windows,
+    accessTimeZone: patch.accessTimeZone ?? current.access_time_zone,
+    logContent: patch.logContent ?? current.log_content,
+    accountIds: patch.accountIds ?? current.account_ids,
+    mcpServerIds: patch.mcpServerIds,
+    blocked: patch.blocked ?? current.blocked,
+  });
 }
 
 export async function pauseKey(raw: unknown) {

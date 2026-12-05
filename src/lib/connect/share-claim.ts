@@ -7,6 +7,7 @@ import { connectPeer } from "@/lib/connect/share-state";
 import { digest } from "@/lib/crypto";
 import { forgetConnectShares } from "@/lib/gateway/access/connect-gate";
 import { GateError } from "@/lib/gateway/errors";
+import { notifyInviteRefused } from "@/lib/notifications/detect-connect";
 
 const TOKEN_BYTES = 32;
 const REFUSAL_GAP_MS = 60_000;
@@ -39,6 +40,7 @@ async function noteRefusal(share: { id: string; label: string }, peer: string, n
     objectId: share.id,
     after: { label: share.label, peer },
   });
+  await notifyInviteRefused(share, peer, now);
 }
 
 export async function claimConnectShare(invite: string, headers: Headers, now = Date.now()): Promise<string> {

@@ -15,7 +15,7 @@
     "title": "Title",
     "headers": "Headers"
   },
-  "style": "{style, select, openai {OpenAI} anthropic {Anthropic} dual {OpenAI and Anthropic} management {Management} other {Other}}",
+  "style": "{style, select, openai {OpenAI} anthropic {Anthropic} dual {OpenAI and Anthropic} management {Management} app {App} other {Other}}",
   "endpoints": "Endpoints",
   "headersHint": "{count, number} endpoints. Session-affinity headers appear where they apply.",
   "header": "{direction, select, request {Request: <code>{name}</code>} other {Response: <code>{name}</code>}}",
@@ -23,7 +23,7 @@
   "errorsHint": "Every error has a stable code and an x-request-id header. Quote the request id when you report a problem.",
   "errorShapesLabel": "Error formats",
   "errorShape": "{style, select, anthropic {Anthropic} management {Problem details} other {OpenAI}}",
-  "errorShapeHint": "{style, select, anthropic {Used on /api/v1/messages and on any /api/v1 request that sends anthropic-version.} management {Used on /api/mgmt and console endpoints: application/problem+json (RFC 9457). The type links to the code below.} other {Used on the other /api/v1 endpoints. param names the offending field when known.}}",
+  "errorShapeHint": "{style, select, anthropic {Used on /api/v1/messages and on any /api/v1 request that sends anthropic-version.} management {Used on /api/mgmt, /api/app, and console endpoints: application/problem+json (RFC 9457). The type links to the code below.} other {Used on the other /api/v1 endpoints. param names the offending field when known.}}",
   "problemCodes": "Problem codes",
   "gatewayCodes": "Gateway codes",
   "tryTitle": "Try this endpoint",
@@ -49,8 +49,8 @@
     "title": "Base URLs",
     "description": "Every SDK route takes the same API key as Authorization: Bearer.",
     "connect": "Set up a tool",
-    "name": "{base, select, openai {OpenAI SDK} anthropic {Anthropic SDK} subscriptionOpenai {Subscriptions, OpenAI} subscriptionAnthropic {Subscriptions, Anthropic} management {Management API} mcpServer {MCP server} mcpKnowledge {Knowledge bases} mcpSystem {LLM Hub system} other {API}}",
-    "hint": "{base, select, openai {Chat, Responses, embeddings, files, images, audio, and batches.} anthropic {Messages; the SDK adds /v1/messages. Bearer or x-api-key, anthropic-version {version} or {legacy}.} subscriptionOpenai {Only signed-in subscriptions answer; the prefix api/ reaches API models.} subscriptionAnthropic {The same for Anthropic SDKs and Claude Code, without /v1.} management {Takes a management key (sk-mgmt-…) from <account>your account</account>; errors are RFC 9457 problem details.} mcpServer {One endpoint per MCP server, addressed by its ID.} mcpKnowledge {Searches every readable knowledge base; append /vs_… for one.} mcpSystem {The hub itself as MCP tools, limited to your permissions.} other {}}",
+    "name": "{base, select, openai {OpenAI SDK} anthropic {Anthropic SDK} subscriptionOpenai {Subscriptions, OpenAI} subscriptionAnthropic {Subscriptions, Anthropic} management {Management API} app {App API} mcpServer {MCP server} mcpKnowledge {Knowledge bases} mcpSystem {LLM Hub system} other {API}}",
+    "hint": "{base, select, openai {Chat, Responses, embeddings, files, images, audio, and batches.} anthropic {Messages; the SDK adds /v1/messages. Bearer or x-api-key, anthropic-version {version} or {legacy}.} subscriptionOpenai {Only signed-in subscriptions answer; the prefix api/ reaches API models.} subscriptionAnthropic {The same for Anthropic SDKs and Claude Code, without /v1.} management {Takes a management key (sk-mgmt-…) from <account>your account</account>; errors are RFC 9457 problem details.} app {Takes an app session token (lhapp_…) that only the LLM Hub app receives at sign-in; errors are RFC 9457 problem details. Try-out covers the gateway only.} mcpServer {One endpoint per MCP server, addressed by its ID.} mcpKnowledge {Searches every readable knowledge base; append /vs_… for one.} mcpSystem {The hub itself as MCP tools, limited to your permissions.} other {}}",
     "mcpTitle": "MCP endpoints",
     "mcpLink": "Connect on the MCP page"
   },

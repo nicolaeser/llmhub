@@ -4,7 +4,7 @@ import { atomic } from "@/lib/db/sql";
 import { canRestoreOwnCredentials } from "@/lib/auth/credentials";
 import { AuthError, parseAuthInput } from "@/lib/auth/errors";
 import { assertPasswordPolicy, hashPassword, verifyPassword } from "@/lib/auth/password";
-import { SESSION_IDLE_TTL_MS } from "@/lib/auth/cookie";
+import { APP_PLATFORMS, liveSession } from "@/lib/auth/session-kind";
 import { SESSION_FACTORS, requestMeta } from "@/lib/auth/session";
 import {
   passkeyRegistrationOptions,
@@ -71,16 +71,30 @@ async function passkeyViews(userId: string): Promise<PasskeyView[]> {
 
 async function sessionViews(userId: string, currentId: string): Promise<SessionView[]> {
   const rows = await db.orm.public.Session.where({ userId })
-    .where((session, { fns }) =>
-      fns.and(session.expiresAt.gt(new Date()), session.lastActive.gt(new Date(Date.now() - SESSION_IDLE_TTL_MS))),
-    )
+    .where(liveSession(new Date()))
     .orderBy((session) => session.lastActive.desc())
     .limit(20)
-    .select("id", "secondFactor", "ipAddress", "userAgent", "createdAt", "lastActive", "expiresAt")
+    .select(
+      "id",
+      "secondFactor",
+      "ipAddress",
+      "userAgent",
+      "createdAt",
+      "lastActive",
+      "expiresAt",
+      "kind",
+      "deviceName",
+      "platform",
+      "appVersion",
+    )
     .all();
   return rows.map((row) => ({
     id: row.id,
     current: row.id === currentId,
+    kind: row.kind === "app" ? ("app" as const) : ("web" as const),
+    deviceName: row.deviceName,
+    platform: APP_PLATFORMS.find((platform) => platform === row.platform) ?? null,
+    appVersion: row.appVersion,
     secondFactor: SESSION_FACTORS.find((factor) => factor === row.secondFactor) ?? null,
     ipAddress: row.ipAddress,
     userAgent: row.userAgent,

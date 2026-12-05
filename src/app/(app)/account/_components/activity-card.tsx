@@ -30,6 +30,8 @@ const EVENT_KEYS = {
   "sso.refused": "ssoRefused",
   "management_key.created": "managementKeyCreated",
   "management_key.revoked": "managementKeyRevoked",
+  "app_session.created": "appSessionCreated",
+  "app_session.revoked": "appSessionRevoked",
 } as const satisfies Record<SecurityEventAction, string>;
 
 export default function ActivityCard({ events }: { events: SecurityEventView[] }) {

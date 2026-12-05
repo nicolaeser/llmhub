@@ -14,6 +14,7 @@ import { LOCALE_COOKIE, pickLocale } from "@/i18n/locale-cookie";
 const AUTH_PATTERN =
   /^\/account\/(login|register|forgot-password|reset-password)(\/|$)/;
 const SETUP_PATTERN = /^\/internal-api\/setup(\/|$)/;
+const APP_HANDOFF_PATTERN = /^\/account\/app\/(authorize|confirm)(\/|$)/;
 
 const intlMiddleware = createMiddleware({
   locales: [...APP_LOCALES],
@@ -67,6 +68,7 @@ export async function proxy(req: NextRequest) {
     !signedIn &&
     !AUTH_PATTERN.test(routePath) &&
     !SETUP_PATTERN.test(routePath) &&
+    !APP_HANDOFF_PATTERN.test(routePath) &&
     !isSubAddPage(routePath)
   ) {
     const loginUrl = new URL("/account/login", req.url);

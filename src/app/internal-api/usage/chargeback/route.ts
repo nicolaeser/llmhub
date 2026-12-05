@@ -1,14 +1,12 @@
-import { NextRequest, NextResponse } from "next/server";
-import { loadUsage } from "@/lib/usage/dashboard";
+import { NextRequest } from "next/server";
 import { isActionFail, runAction } from "@/lib/http/action-result";
 import { actionProblem } from "@/lib/http/problem";
-import { toCsv } from "@/lib/export/csv";
-import { chargebackColumns, chargebackTable } from "@/lib/usage/usage-stats";
+import { chargebackCsv, chargebackFile } from "@/lib/usage/usage-files";
 
 export async function GET(req: NextRequest) {
   const days = Number(req.nextUrl.searchParams.get("days") ?? 30) || 30;
   const result = await runAction(() =>
-    loadUsage({
+    chargebackCsv({
       days,
       model: req.nextUrl.searchParams.get("model") ?? "",
       teamId: req.nextUrl.searchParams.get("teamId") ?? "",
@@ -22,11 +20,5 @@ export async function GET(req: NextRequest) {
     }),
   );
   if (isActionFail(result)) return actionProblem(req, result);
-  const columns = chargebackColumns(result.purchase !== null, Boolean(result.labelKey));
-  return new NextResponse(toCsv(chargebackTable(result.chargeback, result.names, result.labelKey), columns), {
-    headers: {
-      "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": 'attachment; filename="llmhub-chargeback.csv"',
-    },
-  });
+  return chargebackFile(result);
 }

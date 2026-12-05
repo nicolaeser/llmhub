@@ -1,4 +1,5 @@
 import "server-only";
+import { PERMISSIONS } from "@/lib/auth/permissions";
 
 import { createHash } from "node:crypto";
 
@@ -217,7 +218,13 @@ async function exportRun(
     });
     logger.error("compliance_archive.failed", { dataset: run.dataset, day, code, attempts, ...errorFields(err) });
     if (attempts === ARCHIVE_ALERT_AFTER_ATTEMPTS) {
-      await fireAlert("archive_failed", `compliance archive ${run.dataset} ${day} failed ${attempts} times (${code})`);
+      await fireAlert("archive_failed", `compliance archive ${run.dataset} ${day} failed ${attempts} times (${code})`, {
+        type: "archive_failed",
+        params: { dataset: run.dataset, day },
+        target: { kind: "settings", id: "compliance-archive" },
+        audience: { kind: "permission", permission: PERMISSIONS.SETTINGS_READ, orgId: null, platformOnly: true },
+        dedupeKey: `archive_failed:${run.dataset}:${day}`,
+      });
     }
     if (err instanceof LeaseLostError) throw err;
     return false;

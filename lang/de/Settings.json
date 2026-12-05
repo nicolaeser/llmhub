@@ -1,7 +1,7 @@
 {
   "title": "Einstellungen",
   "subtitle": "Anmeldung, Speicher, Protokollierung, Cache und Modellkatalog. Infrastruktur-Secrets bleiben in der Umgebung.",
-  "tabs": "{tab, select, general {Allgemein} updates {Updates} sign_in {Anmeldung} storage {Speicher} logging {Protokollierung & Alarme} archive {Compliance-Archiv} cache {Antwort-Cache} catalog {Modellkatalog} other {Einstellungen}}",
+  "tabs": "{tab, select, general {Allgemein} updates {Updates} sign_in {Anmeldung} storage {Speicher} logging {Protokollierung & Alarme} archive {Compliance-Archiv} cache {Antwort-Cache} catalog {Modellkatalog} mobile_app {Mobile App} other {Einstellungen}}",
   "save": "Speichern",
   "saved": "Einstellungen gespeichert",
   "readOnly": "Du kannst diese Einstellungen ansehen. Zum Ändern brauchst du die Berechtigung Einstellungen verwalten.",
@@ -524,5 +524,48 @@
       "manageHint": "Wissensbasen legst du unter <link>Wissensbasen</link> an, dort lädst du auch Dateien hoch."
     },
     "description": "Wie der Katalog Anbietermodelle gruppiert, und die Standardmodelle für Wissensdatenbanken."
+  },
+  "mobileApp": {
+    "description": "Lege fest, wer die LLM Hub Mobile App mit dieser Instanz nutzen darf und wie sie sich verhält.",
+    "access": {
+      "title": "Zugriff",
+      "subtitle": "Ob sich die App verbinden darf und für welche Rollen.",
+      "enabled": "Mobile App erlauben",
+      "enabledHint": "{count, plural, =0 {Gerade ist keine App verbunden.} one {Gerade ist # App-Sitzung verbunden.} other {Gerade sind # App-Sitzungen verbunden.}}",
+      "endsSessions": "Speichern mit ausgeschalteter App meldet {count, plural, one {# App-Sitzung} other {# App-Sitzungen}} sofort ab.",
+      "limitRoles": "Nur ausgewählte Rollen",
+      "limitRolesHint": "Wer eine nicht ausgewählte Rolle hat, kann sich nicht in der App anmelden. Bestehende App-Sitzungen funktionieren erst wieder, wenn die Rolle wieder erlaubt ist.",
+      "roles": "Rollen, die die App nutzen dürfen",
+      "ownerAlways": "Der Owner kann die App immer nutzen."
+    },
+    "push": {
+      "title": "Benachrichtigungen",
+      "subtitle": "Push-Benachrichtigungen an angemeldete Telefone.",
+      "enabled": "Push-Benachrichtigungen senden",
+      "thirdPartyTitle": "Push läuft über andere Dienste",
+      "thirdParty": "Push-Nachrichten werden über den Push-Dienst von Expo und dann über Apple oder Google gesendet. Sie enthalten einen kurzen Titel und mit vollen Details eine Textzeile. Sie enthalten nie Geheimnisse, E-Mail-Adressen oder Anfrageinhalte.",
+      "detail": "Details",
+      "detailOption": "{detail, select, minimal {Minimal} other {Voll}}",
+      "detailHint": "{detail, select, minimal {Nur die Kategorie. Die App lädt die Details nach dem Öffnen.} other {Ein Titel und eine kurze Zeile aus der Meldung.}}",
+      "token": "Expo-Zugriffstoken",
+      "tokenState": "{set, select, true {Ein Token ist gespeichert. Gib ein neues ein, um es zu ersetzen.} other {Kein Token gespeichert}}",
+      "tokenHint": "Optional. Nur nötig, wenn dein Expo-Projekt Zugriffstokens verlangt. Es wird verschlüsselt gespeichert und nie wieder angezeigt.",
+      "clearToken": "Token entfernen",
+      "keepToken": "Token behalten"
+    },
+    "verification": {
+      "title": "Anmeldeprüfung",
+      "subtitle": "Wie App-Sitzungen aus dem Identitätsanbieter gültig bleiben.",
+      "enabled": "App-Anmeldungen im Hintergrund prüfen",
+      "hint": "Die App fordert beim Identitätsanbieter ein Refresh-Token an, damit LLM Hub die Anmeldung regelmäßig ohne die Person prüfen kann. Lehnt der Anbieter ab, endet nur diese App-Sitzung. Ohne diese Option bestätigen die Personen die Anmeldung einmal am Tag in der App."
+    },
+    "lock": {
+      "title": "App-Sperre",
+      "subtitle": "Vor dem Öffnen der App die Sperre des Telefons verlangen.",
+      "enabled": "App-Sperre verlangen",
+      "after": "Sperren nach",
+      "delay": "{minutes, plural, one {# Minute} other {# Minuten}} im Hintergrund",
+      "honest": "Die App setzt diese Sperre auf dem Telefon durch. LLM Hub kann sie vom Server aus nicht prüfen."
+    }
   }
 }

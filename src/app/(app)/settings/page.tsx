@@ -13,6 +13,7 @@ import LoggingTab from "./_components/logging-tab";
 import ArchiveTab from "./_components/archive-tab";
 import CacheTab from "./_components/cache-tab";
 import CatalogTab from "./_components/catalog-tab";
+import MobileAppTab from "./_components/mobile-app-tab";
 
 export default function SettingsPage() {
   const t = useTranslations("Settings");
@@ -32,6 +33,7 @@ export default function SettingsPage() {
           tab("archive", <ArchiveTab />),
           tab("cache", <CacheTab />),
           tab("catalog", <CatalogTab />),
+          tab("mobile-app", <MobileAppTab />),
         ]}
       />
     </div>

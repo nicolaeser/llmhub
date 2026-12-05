@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { Button, Card, Chip, Spinner, toast } from "@heroui/react";
-import { LogOut, Monitor } from "lucide-react";
+import { LogOut, Monitor, Smartphone } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { useClock } from "@/lib/hooks/use-clock";
 import { isActionFail } from "@/lib/http/action-result";
@@ -64,13 +64,19 @@ export default function SessionsCard({
           const device = describeUserAgent(session.userAgent);
           return (
             <li key={session.id} className="flex flex-wrap items-center gap-3 py-3">
-              <Monitor size={16} aria-hidden className="text-muted" />
+              {session.kind === "app" ? (
+                <Smartphone size={16} aria-hidden className="text-muted" />
+              ) : (
+                <Monitor size={16} aria-hidden className="text-muted" />
+              )}
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-medium break-words">
-                  {t("device", {
-                    browser: device.browser ?? "unknown",
-                    system: device.system ?? "unknown",
-                  })}
+                  {session.kind === "app"
+                    ? t("appDevice", { name: session.deviceName ?? "", platform: session.platform ?? "other" })
+                    : t("device", {
+                        browser: device.browser ?? "unknown",
+                        system: device.system ?? "unknown",
+                      })}
                 </p>
                 <p className="text-xs text-muted break-words">
                   {t("meta", {
@@ -84,6 +90,9 @@ export default function SessionsCard({
                   {t("current")}
                 </Chip>
               ) : null}
+              <Chip size="sm" variant="soft">
+                {t("kind", { kind: session.kind })}
+              </Chip>
               <Chip size="sm" variant="soft">
                 {t("factor", { factor: session.secondFactor ?? "other" })}
               </Chip>

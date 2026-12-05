@@ -1,4 +1,5 @@
 import "server-only";
+import { PERMISSIONS } from "@/lib/auth/permissions";
 import db from "@/lib/db/prisma";
 import { env } from "@/lib/env";
 import { fireAlert } from "@/lib/alerts/notify";
@@ -344,7 +345,13 @@ export async function storeProviderModels(
     });
   }
   if (!baseline && (diff.added.length || diff.removed.length)) {
-    await fireAlert("provider_models_changed", alertMessage(row.name, diff, groups));
+    await fireAlert("provider_models_changed", alertMessage(row.name, diff, groups), {
+      type: "models_changed",
+      params: { provider: row.name, added: diff.added.length, removed: diff.removed.length },
+      target: { kind: "models", id: "" },
+      audience: { kind: "permission", permission: PERMISSIONS.MODELS_READ, orgId: null, platformOnly: true },
+      dedupeKey: `models_changed:${row.id}:${Date.now()}`,
+    });
   }
   return { provider, diff };
 }

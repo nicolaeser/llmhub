@@ -32,9 +32,17 @@ const SSO_ACTOR = "sso";
 type AccessUser = { id: string; isOwner: boolean; roleId: string | null };
 type StoredGrant = { subject: string; refreshToken: string | null };
 
+export const SSO_REFUSAL_ENDS_SESSION = "end_session";
+export const SSO_REFUSAL_ENDS_ACCESS = "end_access";
+
 const ACCESS_FIELDS = ["id", "isOwner", "roleId"] as const;
 
-export async function recordSsoSession(sessionId: string, grant: OidcGrant, providerId: string): Promise<void> {
+export async function recordSsoSession(
+  sessionId: string,
+  grant: OidcGrant,
+  providerId: string,
+  refusal: string = SSO_REFUSAL_ENDS_ACCESS,
+): Promise<void> {
   await db.orm.public.SsoSession.create({
     sessionId,
     issuer: grant.identity.issuer,
@@ -42,6 +50,7 @@ export async function recordSsoSession(sessionId: string, grant: OidcGrant, prov
     sid: grant.sid || null,
     refreshToken: grant.refreshToken ? seal(grant.refreshToken) : null,
     providerId,
+    refusal,
   });
 }
 
@@ -172,7 +181,7 @@ async function dueSessions(now: Date, readyIds: readonly string[]) {
     .where((row) => row.checkedAt.lt(new Date(now.getTime() - SSO_REVALIDATE_INTERVAL_MS)))
     .where((row) => row.session.some((session) => session.expiresAt.gt(now)))
     .where((row, { fns }) => fns.or(row.providerId.in([...readyIds]), row.providerId.isNull()))
-    .select("id", "sessionId", "subject", "refreshToken", "validatedAt", "providerId", "issuer")
+    .select("id", "sessionId", "subject", "refreshToken", "refusal", "validatedAt", "providerId", "issuer")
     .include("session", (session) => session.select("id").include("user", (owner) => owner.select(...ACCESS_FIELDS)))
     .orderBy((row) => row.checkedAt.asc())
     .limit(SSO_REVALIDATE_BATCH)
@@ -209,6 +218,10 @@ export async function revalidateSsoSessions(now = new Date(), fetchFn: typeof fe
         fetchFn,
       });
       if (refreshed.status === "refused") {
+        if (row.refusal === SSO_REFUSAL_ENDS_SESSION) {
+          ended += await endUnverifiedSession(row.sessionId, user.id);
+          continue;
+        }
         ended += await endProviderAccess(user, provider);
         gone.add(user.id);
         continue;

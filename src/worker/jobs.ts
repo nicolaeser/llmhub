@@ -6,6 +6,16 @@ import { ATTEMPT_RETENTION_MS } from "@/lib/auth/throttle";
 import db from "@/lib/db/prisma";
 import { sweepExpiredHolds } from "@/lib/gateway/billing/budget-hold";
 import { fireAlert } from "@/lib/alerts/notify";
+import { loadBudgetHolders, notifyBudgetThresholds } from "@/lib/notifications/detect-budgets";
+import { notifyConnectTransitions } from "@/lib/notifications/detect-connect";
+import { notifyHealthTransitions } from "@/lib/notifications/detect-health";
+import { notifyLimitWindows } from "@/lib/notifications/detect-limits";
+import { notifySecurityActivity } from "@/lib/notifications/detect-security";
+import { notifyUpdateState } from "@/lib/notifications/detect-updates";
+import { purgeOldNotifications } from "@/lib/notifications/maintenance";
+import { sendDigests } from "@/lib/notifications/digest";
+import { checkPushReceipts } from "@/lib/notifications/push";
+import { pushRecheckReminders } from "@/lib/notifications/push-reminders";
 import { runPendingBatches } from "@/lib/gateway/endpoints/batches";
 import { refreshDueLogins, syncLoginJournal } from "@/lib/gateway/upstreams/credentials";
 import { pruneSupersededLogins } from "@/lib/providers/account-match";
@@ -41,6 +51,23 @@ import type { RetentionHolds } from "@/types/archive";
 import type { Enterprise } from "@/types/settings";
 import type { MaintenanceSweepResult, SpendResetRow } from "@/types/jobs";
 import { money } from "@/lib/utils/money";
+
+async function runNotificationSweep(now: Date): Promise<number> {
+  const jobs: [string, () => Promise<number>][] = [
+    ["notify_limits", () => notifyLimitWindows()],
+    ["notify_health", () => notifyHealthTransitions(now.getTime())],
+    ["notify_updates", () => notifyUpdateState()],
+    ["notify_connect", () => notifyConnectTransitions(now)],
+    ["notify_security", () => notifySecurityActivity(now)],
+    ["notify_retention", () => purgeOldNotifications(now)],
+    ["push_receipts", () => checkPushReceipts(now)],
+    ["push_recheck_reminders", () => pushRecheckReminders(now)],
+    ["digests", () => sendDigests(now)],
+  ];
+  let total = 0;
+  for (const [name, job] of jobs) total += await runSweepJob(name, job);
+  return total;
+}
 
 export async function runSweepJob(name: string, job: () => Promise<number>): Promise<number> {
   try {
@@ -132,6 +159,7 @@ export async function runMaintenanceSweep(
     connectLinks: 0,
     connectPurged: 0,
     oauth: 0,
+    notifications: 0,
   };
 
   const enterprise = await sweepSettings();
@@ -179,6 +207,7 @@ export async function runMaintenanceSweep(
   result.connectLinks = await runSweepJob("connect_links", () => syncDueConnectLinks(now.getTime()));
   result.connectPurged = await runSweepJob("connect_share_purge", () => purgeLateShareActivity(now.getTime()));
   result.oauth = await runSweepJob("oauth", () => pruneOAuth(now));
+  result.notifications = await runNotificationSweep(now);
   return result;
 }
 
@@ -228,62 +257,8 @@ export async function runBudgetAlerts(): Promise<number> {
     ? enterprise.budget_alert_thresholds
     : [50, 80, 100];
   const state = await getAlertState("budget");
-  const [keys, users, members, teams, orgs, projects] = await Promise.all([
-    db.orm.public.VirtualKey.select("id", "keyAlias", "prefix", "spend", "maxBudget").all(),
-    db.orm.public.User.select("id", "username", "spend", "maxBudget")
-      .where((user) => user.maxBudget.gt("0"))
-      .all(),
-    db.orm.public.Member.select("id", "name", "spend", "maxBudget")
-      .where((member) => member.maxBudget.gt("0"))
-      .all(),
-    db.orm.public.Team.select("id", "alias", "spend", "maxBudget").all(),
-    db.orm.public.Organization.select("id", "alias", "spend", "maxBudget").all(),
-    db.orm.public.Project.select("id", "alias", "spend", "maxBudget").all(),
-  ]);
-  const entities = [
-    ...keys.map((k) => ({
-      kind: "key",
-      id: k.id,
-      alias: k.keyAlias || k.prefix,
-      spend: money(k.spend),
-      cap: money(k.maxBudget),
-    })),
-    ...users.map((u) => ({
-      kind: "user",
-      id: u.id,
-      alias: u.username,
-      spend: money(u.spend),
-      cap: money(u.maxBudget),
-    })),
-    ...members.map((m) => ({
-      kind: "member",
-      id: m.id,
-      alias: m.name,
-      spend: money(m.spend),
-      cap: money(m.maxBudget),
-    })),
-    ...teams.map((t) => ({
-      kind: "team",
-      id: t.id,
-      alias: t.alias,
-      spend: money(t.spend),
-      cap: money(t.maxBudget),
-    })),
-    ...orgs.map((o) => ({
-      kind: "org",
-      id: o.id,
-      alias: o.alias,
-      spend: money(o.spend),
-      cap: money(o.maxBudget),
-    })),
-    ...projects.map((p) => ({
-      kind: "project",
-      id: p.id,
-      alias: p.alias,
-      spend: money(p.spend),
-      cap: money(p.maxBudget),
-    })),
-  ];
+  const holders = await loadBudgetHolders();
+  const entities = holders.map(({ kind, id, alias, spend, cap }) => ({ kind, id, alias, spend, cap }));
   let fired = 0;
   for (const entity of entities) {
     if (entity.cap <= 0) continue;
@@ -315,5 +290,6 @@ export async function runBudgetAlerts(): Promise<number> {
     fired += 1;
   }
   if (fired) await saveAlertState("budget", state);
+  await notifyBudgetThresholds(holders, thresholds).catch((err) => logger.error("notification.budget_failed", errorFields(err)));
   return fired;
 }

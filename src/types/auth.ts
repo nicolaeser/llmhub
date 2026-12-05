@@ -105,6 +105,17 @@ export type AuthErrorCode =
 
 type SessionRole = Pick<Row<"Role">, "id" | "templateKey" | "name">;
 
+export type SessionKind = "web" | "app";
+
+export type AppPlatform = "ios" | "android" | "web";
+
+export type AppDevice = {
+  name: string;
+  platform: AppPlatform;
+  installationId: string;
+  appVersion: string;
+};
+
 export type AuthenticatedSession = {
   error: false;
   sessionId: string;
@@ -116,6 +127,8 @@ export type AuthenticatedSession = {
   ipAddress: string | null;
   userAgent: string | null;
   workspaceOrgId?: string | null;
+  sessionKind?: SessionKind;
+  ssoRecheckDue?: boolean;
 };
 
 export type SessionResult =
@@ -201,7 +214,7 @@ export type OidcDiscoveryFailure =
 
 export type OidcDiscoveryFailureDetail = { status?: number; issuer?: string };
 
-export type OidcStatePurpose = "sign_in" | "role_check" | "silent";
+export type OidcStatePurpose = "sign_in" | "role_check" | "silent" | "app";
 
 export type AppRolesCheckResult = "admin" | "no_admin" | "other_account" | "unavailable" | "failed";
 

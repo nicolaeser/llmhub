@@ -1,5 +1,5 @@
 import "server-only";
-import { requireSession } from "@/lib/auth/guards";
+import { requireInteractiveSession } from "@/lib/auth/guards";
 import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
 import { asRecord, asString } from "@/lib/gateway/core";
 import { errorFields } from "@/lib/logging/format";
@@ -66,7 +66,7 @@ export async function checkForUpdate(enabled: boolean): Promise<UpdateStatus> {
 }
 
 export async function loadUpdateStatus() {
-  const session = await requireSession();
+  const session = await requireInteractiveSession();
   const shown = hasPerm(session.permissions, PERMISSIONS.SETTINGS_READ);
   return checkForUpdate(shown && (await getEnterprise()).update_check !== false);
 }

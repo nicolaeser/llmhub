@@ -11,6 +11,7 @@ import { modelAccess, TEMPLATE_RULE_FIELDS } from "@/lib/gateway/access/model-ac
 import { dataRuleOf, templateRulesOf } from "@/lib/gateway/access/model-policy";
 import { GateError } from "@/lib/gateway/errors";
 import { isManagementKey } from "@/lib/management/scope";
+import { isAppSessionToken } from "@/lib/auth/session-kind";
 import { placePause, resolveKeyTenancy } from "@/lib/gateway/access/key-tenancy";
 import { longestPause } from "@/lib/keys/pause";
 import type { Principal } from "@/types/gateway";
@@ -94,6 +95,9 @@ export async function authenticateBearer(token: string, pool: PublicPool = "api"
   }
   if (isConnectToken(token)) {
     throw new GateError(401, "invalid_api_key", "connect tokens only work between LLM Hub instances");
+  }
+  if (isAppSessionToken(token)) {
+    throw new GateError(401, "invalid_api_key", "app session tokens only work on /api/app");
   }
 
   if (isOAuthToken(token)) {

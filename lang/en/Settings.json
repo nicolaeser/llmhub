@@ -1,7 +1,7 @@
 {
   "title": "Settings",
   "subtitle": "Sign-in, storage, logging, caching, and the model catalog. Infrastructure secrets stay in the environment.",
-  "tabs": "{tab, select, general {General} updates {Updates} sign_in {Sign-in} storage {Storage} logging {Logging & alerts} archive {Compliance archive} cache {Response cache} catalog {Model catalog} other {Settings}}",
+  "tabs": "{tab, select, general {General} updates {Updates} sign_in {Sign-in} storage {Storage} logging {Logging & alerts} archive {Compliance archive} cache {Response cache} catalog {Model catalog} mobile_app {Mobile app} other {Settings}}",
   "save": "Save",
   "saved": "Settings saved",
   "readOnly": "You can view these settings. Changing them needs the Manage settings permission.",
@@ -524,5 +524,48 @@
       "manageHint": "Create knowledge bases and upload files under <link>Knowledge bases</link>."
     },
     "description": "How the catalog groups provider models, and the default models for knowledge bases."
+  },
+  "mobileApp": {
+    "description": "Decide who may use the LLM Hub mobile app with this instance and how it behaves.",
+    "access": {
+      "title": "Access",
+      "subtitle": "Whether the app may connect, and for which roles.",
+      "enabled": "Allow the mobile app",
+      "enabledHint": "{count, plural, =0 {No app is connected right now.} one {# app session is connected right now.} other {# app sessions are connected right now.}}",
+      "endsSessions": "Saving with the app turned off signs out {count, plural, one {# app session} other {# app sessions}} at once.",
+      "limitRoles": "Only selected roles",
+      "limitRolesHint": "People whose current role is not selected cannot sign in to the app. Their existing app sessions stop working until their role is allowed again.",
+      "roles": "Roles that may use the app",
+      "ownerAlways": "The owner can always use the app."
+    },
+    "push": {
+      "title": "Notifications",
+      "subtitle": "Push notifications to phones that are signed in.",
+      "enabled": "Send push notifications",
+      "thirdPartyTitle": "Push goes through other services",
+      "thirdParty": "Push messages are sent through Expo's push service and then Apple or Google. They carry a short title and, with full detail, one line of text. They never carry secrets, email addresses or request content.",
+      "detail": "Detail",
+      "detailOption": "{detail, select, minimal {Minimal} other {Full}}",
+      "detailHint": "{detail, select, minimal {Only the category. The app loads the details after it opens.} other {A title and one short line built from the alert.}}",
+      "token": "Expo access token",
+      "tokenState": "{set, select, true {A token is saved. Enter a new one to replace it.} other {No token saved}}",
+      "tokenHint": "Optional. Needed only when your Expo project requires access tokens. It is stored encrypted and never shown again.",
+      "clearToken": "Remove token",
+      "keepToken": "Keep token"
+    },
+    "verification": {
+      "title": "Sign-in checks",
+      "subtitle": "How app sessions that came from the identity provider stay valid.",
+      "enabled": "Verify app sign-ins in the background",
+      "hint": "The app asks the identity provider for a refresh token, so LLM Hub can check the sign-in regularly without the person. When the provider refuses, only that app session ends. Without this, people confirm the sign-in in the app once a day."
+    },
+    "lock": {
+      "title": "App lock",
+      "subtitle": "Ask for the phone's lock before the app opens.",
+      "enabled": "Require an app lock",
+      "after": "Lock after",
+      "delay": "{minutes, plural, one {# minute} other {# minutes}} in the background",
+      "honest": "The app enforces this lock on the phone. LLM Hub cannot check it from the server."
+    }
   }
 }

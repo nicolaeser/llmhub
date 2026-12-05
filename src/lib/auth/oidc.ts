@@ -37,7 +37,7 @@ import type {
 
 export const OIDC_STATE_COOKIE =
   process.env.NODE_ENV === "production" ? "__Host-llmhub-oidc" : "llmhub_oidc";
-const STATE_PURPOSES: readonly OidcStatePurpose[] = ["sign_in", "role_check", "silent"];
+const STATE_PURPOSES: readonly OidcStatePurpose[] = ["sign_in", "role_check", "silent", "app"];
 const OIDC_STATE_TTL_SECONDS = 600;
 const STATE_PART = /^[A-Za-z0-9_-]{16,128}$/;
 const PROVIDER_PART = /^[A-Za-z0-9_-]{0,64}$/;
@@ -203,9 +203,13 @@ export function appRolesOffered(disc: Pick<OidcDiscovery, "scopes_supported">): 
   return disc.scopes_supported.includes(APP_ROLES_SCOPE);
 }
 
-function authorizationScopes(disc: Pick<OidcDiscovery, "scopes_supported">, resolved: ResolvedOidc): string {
+function authorizationScopes(
+  disc: Pick<OidcDiscovery, "scopes_supported">,
+  resolved: ResolvedOidc,
+  offlineAccess = resolved.rolesFromProvider,
+): string {
   const configured = resolved.scopes.split(" ").filter((scope) => scope !== APP_ROLES_SCOPE);
-  const revalidates = resolved.rolesFromProvider && disc.scopes_supported.includes(OFFLINE_ACCESS_SCOPE);
+  const revalidates = offlineAccess && disc.scopes_supported.includes(OFFLINE_ACCESS_SCOPE);
   const extra = [...(appRolesOffered(disc) ? [APP_ROLES_SCOPE] : []), ...(revalidates ? [OFFLINE_ACCESS_SCOPE] : [])];
   return oidcScopes([...configured, ...extra].join(" "));
 }
@@ -224,12 +228,13 @@ export function buildAuthorizationUrl(
   resolved: ResolvedOidc,
   state: Pick<OidcState, "state" | "nonce" | "codeChallenge">,
   prompt?: "none",
+  options: { offlineAccess?: boolean } = {},
 ): string {
   const q = new URLSearchParams({
     response_type: "code",
     client_id: resolved.clientId,
     redirect_uri: resolved.redirectUrl,
-    scope: authorizationScopes(disc, resolved),
+    scope: authorizationScopes(disc, resolved, options.offlineAccess ?? resolved.rolesFromProvider),
     state: state.state,
     nonce: state.nonce,
     code_challenge: state.codeChallenge,

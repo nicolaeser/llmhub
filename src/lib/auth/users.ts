@@ -2,7 +2,7 @@ import "server-only";
 import db, { type Queryable } from "@/lib/db/prisma";
 import { isUniqueViolation } from "@/lib/db/errors";
 import { atomic, type Assignments } from "@/lib/db/sql";
-import { SESSION_IDLE_TTL_MS } from "@/lib/auth/cookie";
+import { liveSession } from "@/lib/auth/session-kind";
 import { restoreCredentials } from "@/lib/auth/credentials";
 import { directoryManagement } from "@/lib/auth/directory-roles";
 import { AuthError, parseAuthInput } from "@/lib/auth/errors";
@@ -120,9 +120,7 @@ export async function usersConsole(session: AuthenticatedSession): Promise<Users
       .include("passkeys", (passkeys) => passkeys.count())
       .include("sessions", (sessions) =>
         sessions
-          .where((row, { fns }) =>
-            fns.and(row.expiresAt.gt(now), row.lastActive.gt(new Date(now.getTime() - SESSION_IDLE_TTL_MS))),
-          )
+          .where(liveSession(now))
           .select("lastActive")
           .orderBy((row) => row.lastActive.desc()),
       )

@@ -19,13 +19,15 @@ import ActivityCard from "./_components/activity-card";
 import CredentialsAlert from "./_components/credentials-alert";
 import ManagementKeysCard from "./_components/management-keys-card";
 import PreferencesCard from "./_components/preferences-card";
-import { loadManagementKeysAction, loadSecurityOverviewAction } from "./_action";
+import MobileAppCard from "./_components/mobile-app-card";
+import { loadManagementKeysAction, loadMobileAppEntryAction, loadSecurityOverviewAction } from "./_action";
 
 export default function AccountPage() {
   const t = useTranslations("Account");
   const roleName = useRoleName();
   const page = useActionData(loadSecurityOverviewAction);
   const keys = useActionData(loadManagementKeysAction);
+  const mobile = useActionData(loadMobileAppEntryAction);
   const { data: overview, setData: setOverview } = page;
   const { data: managementKeys, setData: setManagementKeys } = keys;
 
@@ -119,6 +121,11 @@ export default function AccountPage() {
                     <ActivityCard events={overview.events} />
                   </div>
                 ),
+              },
+              {
+                id: "mobile",
+                label: t("tabs", { tab: "mobile" }),
+                panel: <MobileAppCard entry={mobile.data} sessions={overview.sessions} onChange={setOverview} />,
               },
               ...(showManagement ? [{ id: "keys", label: t("tabs", { tab: "keys" }), panel: managementPanel }] : []),
               {

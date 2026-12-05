@@ -69,7 +69,7 @@ export async function assertModelRoles(checks: { alias: string; role: ModelRole 
       group.alias,
       group.displayName,
     ]);
-    if (actual !== "chat" && actual !== check.role) throw new Error("MODEL_ROLE");
+    if (actual !== check.role) throw new Error("MODEL_ROLE");
   }
 }
 

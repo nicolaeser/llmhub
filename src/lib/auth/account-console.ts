@@ -14,17 +14,17 @@ import {
   startTotpReplacement,
 } from "@/lib/auth/account-security";
 import { restoreOwnCredentials } from "@/lib/auth/credentials";
-import { requireSession } from "@/lib/auth/guards";
+import { requireInteractiveSession } from "@/lib/auth/guards";
 import { createManagementKey, managementKeysPayload, revokeManagementKey } from "@/lib/management/auth";
 import type { AuthenticatedSession } from "@/types/auth";
 
 async function overviewAfter(mutation: (session: AuthenticatedSession) => Promise<unknown>) {
-  await mutation(await requireSession());
-  return securityOverview(await requireSession());
+  await mutation(await requireInteractiveSession());
+  return securityOverview(await requireInteractiveSession());
 }
 
 export async function loadSecurityOverview() {
-  return securityOverview(await requireSession());
+  return securityOverview(await requireInteractiveSession());
 }
 
 export async function restoreAccountCredentials() {
@@ -36,7 +36,7 @@ export async function changeAccountPassword(input: unknown) {
 }
 
 export async function beginTotpReplacement(input: unknown) {
-  return startTotpReplacement(await requireSession(), input);
+  return startTotpReplacement(await requireInteractiveSession(), input);
 }
 
 export async function confirmAccountTotpReplacement(input: unknown) {
@@ -48,8 +48,8 @@ export async function cancelAccountTotpReplacement() {
 }
 
 export async function rotateAccountRecoveryCodes(input: unknown) {
-  const { recoveryCodes } = await regenerateRecoveryCodes(await requireSession(), input);
-  return { recoveryCodes, overview: await securityOverview(await requireSession()) };
+  const { recoveryCodes } = await regenerateRecoveryCodes(await requireInteractiveSession(), input);
+  return { recoveryCodes, overview: await securityOverview(await requireInteractiveSession()) };
 }
 
 export async function revokeAccountSession(input: unknown) {
@@ -61,7 +61,7 @@ export async function revokeOtherAccountSessions() {
 }
 
 export async function beginPasskeyRegistration(input: unknown) {
-  return startPasskeyRegistration(await requireSession(), input);
+  return startPasskeyRegistration(await requireInteractiveSession(), input);
 }
 
 export async function finishAccountPasskeyRegistration(input: unknown) {
@@ -77,17 +77,17 @@ export async function removeAccountPasskey(input: unknown) {
 }
 
 export async function loadOwnManagementKeys() {
-  return managementKeysPayload(await requireSession());
+  return managementKeysPayload(await requireInteractiveSession());
 }
 
 export async function createOwnManagementKey(input: unknown) {
-  const session = await requireSession();
+  const session = await requireInteractiveSession();
   const secret = await createManagementKey(session, input);
   return { secret, ...(await managementKeysPayload(session)) };
 }
 
 export async function revokeOwnManagementKey(id: unknown) {
-  const session = await requireSession();
+  const session = await requireInteractiveSession();
   await revokeManagementKey(session, id);
   return managementKeysPayload(session);
 }

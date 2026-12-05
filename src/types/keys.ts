@@ -1,7 +1,9 @@
 import type { z } from "zod";
-import type { accessWindowSchema } from "@/schemas/keys";
+import type { accessWindowSchema, keyPatchSchema } from "@/schemas/keys";
 import type { TemplateOption } from "@/types/model-templates";
 import type { BudgetDetail, HeldPause } from "@/types/structure";
+
+export type KeyPatch = z.infer<typeof keyPatchSchema>;
 
 export type KeyBindingOption = { id: string; alias: string; orgId: string; teamId: string };
 
