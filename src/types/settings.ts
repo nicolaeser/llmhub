@@ -7,6 +7,7 @@ import type {
   generalSettingsSchema,
 } from "@/schemas/settings";
 import type { AlertEmails, AlertWebhook, WebhookEvent, WebhookFormat } from "@/types/alerts";
+import type { MobileAppSettings } from "@/types/app-api";
 import type { OidcDiscoveryFailure, OidcDiscoveryFailureDetail, OidcSettings, OidcTokenAuth } from "@/types/auth";
 import type { SemanticCacheSettings } from "@/types/cache";
 import type { GuardrailPolicy, PiiDetectorSettings, PiiPolicy } from "@/types/guardrails";
@@ -20,7 +21,16 @@ import type { ComplianceArchiveSettings } from "@/types/archive";
 import type { UpdaterView, UpdateStatus } from "@/types/updates";
 import type { OUTBOUND_PROTOCOLS } from "@/lib/http/outbound-protocol";
 
-export type SettingsTab = "general" | "updates" | "sign-in" | "storage" | "logging" | "archive" | "cache" | "catalog";
+export type SettingsTab =
+  | "general"
+  | "updates"
+  | "sign-in"
+  | "storage"
+  | "logging"
+  | "archive"
+  | "cache"
+  | "catalog"
+  | "mobile-app";
 
 export type OutboundProtocol = (typeof OUTBOUND_PROTOCOLS)[number];
 
@@ -159,4 +169,5 @@ export type Enterprise = {
   outbound_protocol?: OutboundProtocol;
   vector_stores?: VectorStoreDefaults;
   knowledge?: KnowledgeSettings;
+  mobile_app?: MobileAppSettings;
 };

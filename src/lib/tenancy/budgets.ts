@@ -381,11 +381,16 @@ export async function addBoost(input: BoostInput) {
   return budgetResult(session, input.kind, id);
 }
 
-export async function removeBoost(boostId: string, kind?: BudgetKind) {
+export async function removeBoost(boostId: string, kind?: BudgetKind, holderId?: string) {
   const session = await requirePermission(PERMISSIONS.BUDGETS_MANAGE);
   if (!boostId) throw new Error("MISSING_ID");
   const boost = await db.orm.public.TempBudget.where({ id: boostId }).first();
-  if (!boost || !isBudgetKind(boost.entityType) || (kind && boost.entityType !== kind)) {
+  if (
+    !boost ||
+    !isBudgetKind(boost.entityType) ||
+    (kind && boost.entityType !== kind) ||
+    (holderId !== undefined && boost.entityId !== holderId)
+  ) {
     throw new Error("NOT_FOUND");
   }
   assertBudgetScope(session, boost.entityType);

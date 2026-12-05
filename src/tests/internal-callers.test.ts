@@ -265,7 +265,9 @@ test("pickers list aliases routable on the internal surface and the playground n
   );
 
   await assertModelRoles([{ alias: "text-embed-private", role: "embedding" }]);
-  await assertModelRoles([{ alias: "chat-private", role: "rerank" }]);
+  await assertModelRoles([{ alias: "chat-private", role: "chat" }]);
+  await assert.rejects(assertModelRoles([{ alias: "chat-private", role: "rerank" }]), /MODEL_ROLE/);
+  await assert.rejects(assertModelRoles([{ alias: "chat-private", role: "embedding" }]), /MODEL_ROLE/);
   await assert.rejects(assertModelRoles([{ alias: "chat-plan", role: "embedding" }]), /MODEL_NOT_ROUTABLE/);
   await assert.rejects(assertModelRoles([{ alias: "text-embed-off", role: "embedding" }]), /MODEL_NOT_ROUTABLE/);
   await assert.rejects(assertModelRoles([{ alias: "no-such-model", role: "embedding" }]), /UNKNOWN_MODEL/);
@@ -730,4 +732,28 @@ test("request logs name system calls by feature", async () => {
   const german = render("de");
   assert.match(german, />System</);
   assert.doesNotMatch(german, /Console-Sitzung/);
+});
+
+test("playgroundChat maps upstream network failures to 502 GateError", async () => {
+  const { playgroundChat } = await import("@/lib/gateway/access/playground-chat");
+  const { problemFromError } = await import("@/lib/http/problem");
+  resetGateway();
+  gateway.reply = async () => {
+    throw new TypeError("fetch failed");
+  };
+  const req = new Request("http://hub.local/api/app/v1/playground/chat", { method: "POST" });
+  let caught: unknown = null;
+  try {
+    await playgroundChat(req, session([PERMISSIONS.PLAYGROUND_USE]), {
+      model: "chat-public",
+      messages: [{ role: "user", content: "hi" }],
+    });
+  } catch (err) {
+    caught = err;
+  }
+  assert.ok(caught instanceof GateError);
+  assert.equal(caught.status, 502);
+  const res = problemFromError(req, caught);
+  assert.equal(res.status, 502);
+  assert.equal((await res.json()).code, "UPSTREAM_ERROR");
 });

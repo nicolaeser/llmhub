@@ -14,6 +14,8 @@ import {
   withoutFileSearchHistory,
 } from "@/lib/rag/file-search-tool";
 import { rerankResults, rerankUsage } from "@/lib/rag/models";
+import { playgroundSink } from "@/lib/rag/playground-knowledge";
+import { scrollSelectedTabIntoView } from "@/components/console/page-tabs";
 import {
   createVectorStoreSchema,
   fileBatchSchema,
@@ -184,4 +186,30 @@ test("vector stores and rerank are their own key endpoint groups", async () => {
     fileSearchStores(chatOnly, tool),
     (err: unknown) => err instanceof GateError && err.code === "endpoint_not_allowed" && err.param === "tools",
   );
+});
+
+test("playgroundSink forwards usage chunks only when requested", () => {
+  const usageChunk: JsonMap = { choices: [], usage: { prompt_tokens: 12, completion_tokens: 4, total_tokens: 16 } };
+  assert.deepEqual(playgroundSink().chunk(usageChunk), []);
+  assert.deepEqual(playgroundSink(false).chunk(usageChunk), []);
+  const forwarded = playgroundSink(true).chunk(usageChunk);
+  assert.equal(forwarded.length, 1);
+  assert.match(forwarded[0]!, /"total_tokens":16/);
+});
+
+test("scrollSelectedTabIntoView scrolls the active tab without vertical jump", () => {
+  const calls: ScrollIntoViewOptions[] = [];
+  const fakeRoot = {
+    querySelector(selector: string) {
+      assert.equal(selector, '[role="tab"][aria-selected="true"]');
+      return {
+        scrollIntoView(options: ScrollIntoViewOptions) {
+          calls.push(options);
+        },
+      };
+    },
+  } as unknown as ParentNode;
+  assert.equal(scrollSelectedTabIntoView(null), false);
+  assert.equal(scrollSelectedTabIntoView(fakeRoot), true);
+  assert.deepEqual(calls, [{ block: "nearest", inline: "nearest" }]);
 });

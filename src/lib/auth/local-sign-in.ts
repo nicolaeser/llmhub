@@ -135,7 +135,19 @@ async function adminRecipients(excludeUserId: string): Promise<string[]> {
 
 async function notifyEmergencySignIn(account: SignedInAccount, ipAddress: string | null): Promise<void> {
   const who = `${account.username} (${account.email})`;
-  await fireAlert("emergency_sign_in", `${who} signed in locally with emergency access instead of the identity provider`);
+  await fireAlert("emergency_sign_in", `${who} signed in locally with emergency access instead of the identity provider`, {
+    type: "emergency_sign_in",
+    params: { username: account.username },
+    target: { kind: "console-user", id: account.id },
+    audience: {
+      kind: "permission",
+      permission: PERMISSIONS.USERS_MANAGE,
+      orgId: null,
+      platformOnly: true,
+      exclude: [account.id],
+    },
+    dedupeKey: `emergency_sign_in:${account.id}:${Date.now()}`,
+  });
   const recipients = await adminRecipients(account.id);
   if (!recipients.length) return;
   const usersUrl = new URL("/users", env.NEXT_PUBLIC_APP_URL).toString();

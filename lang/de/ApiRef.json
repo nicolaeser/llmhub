@@ -15,7 +15,7 @@
     "title": "Titel",
     "headers": "Header"
   },
-  "style": "{style, select, openai {OpenAI} anthropic {Anthropic} dual {OpenAI und Anthropic} management {Management} other {Andere}}",
+  "style": "{style, select, openai {OpenAI} anthropic {Anthropic} dual {OpenAI und Anthropic} management {Management} app {App} other {Andere}}",
   "endpoints": "Endpunkte",
   "headersHint": "{count, number} Endpunkte. Header zur Sitzungsbindung stehen beim jeweiligen Endpunkt.",
   "header": "{direction, select, request {Anfrage: <code>{name}</code>} other {Antwort: <code>{name}</code>}}",
@@ -23,7 +23,7 @@
   "errorsHint": "Jeder Fehler hat einen stabilen Code und einen x-request-id-Header. Gib die Request-ID an, wenn du ein Problem meldest.",
   "errorShapesLabel": "Fehlerformate",
   "errorShape": "{style, select, anthropic {Anthropic} management {Problem Details} other {OpenAI}}",
-  "errorShapeHint": "{style, select, anthropic {Gilt für /api/v1/messages und jede /api/v1-Anfrage mit anthropic-version.} management {Gilt für /api/mgmt und Konsolen-Endpunkte: application/problem+json (RFC 9457). Der type verweist auf den Code unten.} other {Gilt für die übrigen /api/v1-Endpunkte. param nennt das fehlerhafte Feld, wenn bekannt.}}",
+  "errorShapeHint": "{style, select, anthropic {Gilt für /api/v1/messages und jede /api/v1-Anfrage mit anthropic-version.} management {Gilt für /api/mgmt, /api/app und Konsolen-Endpunkte: application/problem+json (RFC 9457). Der type verweist auf den Code unten.} other {Gilt für die übrigen /api/v1-Endpunkte. param nennt das fehlerhafte Feld, wenn bekannt.}}",
   "problemCodes": "Problem-Codes",
   "gatewayCodes": "Gateway-Codes",
   "tryTitle": "Diesen Endpunkt testen",
@@ -49,8 +49,8 @@
     "title": "Basis-URLs",
     "description": "Alle SDK-Routen nehmen denselben API-Key als Authorization: Bearer.",
     "connect": "Tool einrichten",
-    "name": "{base, select, openai {OpenAI-SDK} anthropic {Anthropic-SDK} subscriptionOpenai {Abos, OpenAI} subscriptionAnthropic {Abos, Anthropic} management {Management-API} mcpServer {MCP-Server} mcpKnowledge {Wissensbasen} mcpSystem {LLM-Hub-System} other {API}}",
-    "hint": "{base, select, openai {Chat, Responses, Embeddings, Dateien, Bilder, Audio und Batches.} anthropic {Messages; das SDK hängt /v1/messages an. Bearer oder x-api-key, anthropic-version {version} oder {legacy}.} subscriptionOpenai {Hier antworten nur angemeldete Abos; mit dem Präfix api/ erreichst du API-Modelle.} subscriptionAnthropic {Dasselbe für Anthropic-SDKs und Claude Code, ohne /v1.} management {Nimmt einen Management-Key (sk-mgmt-…) von <account>deinem Konto</account>; Fehler sind RFC-9457-Problem-Details.} mcpServer {Ein Endpunkt pro MCP-Server, adressiert über seine ID.} mcpKnowledge {Durchsucht alle lesbaren Wissensbasen; mit /vs_… nur eine.} mcpSystem {Der Hub selbst als MCP-Tools, begrenzt auf deine Berechtigungen.} other {}}",
+    "name": "{base, select, openai {OpenAI-SDK} anthropic {Anthropic-SDK} subscriptionOpenai {Abos, OpenAI} subscriptionAnthropic {Abos, Anthropic} management {Management-API} app {App-API} mcpServer {MCP-Server} mcpKnowledge {Wissensbasen} mcpSystem {LLM-Hub-System} other {API}}",
+    "hint": "{base, select, openai {Chat, Responses, Embeddings, Dateien, Bilder, Audio und Batches.} anthropic {Messages; das SDK hängt /v1/messages an. Bearer oder x-api-key, anthropic-version {version} oder {legacy}.} subscriptionOpenai {Hier antworten nur angemeldete Abos; mit dem Präfix api/ erreichst du API-Modelle.} subscriptionAnthropic {Dasselbe für Anthropic-SDKs und Claude Code, ohne /v1.} management {Nimmt einen Management-Key (sk-mgmt-…) von <account>deinem Konto</account>; Fehler sind RFC-9457-Problem-Details.} app {Nimmt ein App-Sitzungstoken (lhapp_…), das nur die LLM-Hub-App bei der Anmeldung erhält; Fehler sind RFC-9457-Problem-Details. Ausprobieren gibt es nur für das Gateway.} mcpServer {Ein Endpunkt pro MCP-Server, adressiert über seine ID.} mcpKnowledge {Durchsucht alle lesbaren Wissensbasen; mit /vs_… nur eine.} mcpSystem {Der Hub selbst als MCP-Tools, begrenzt auf deine Berechtigungen.} other {}}",
     "mcpTitle": "MCP-Endpunkte",
     "mcpLink": "Auf der MCP-Seite verbinden"
   },

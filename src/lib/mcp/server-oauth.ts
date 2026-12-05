@@ -33,6 +33,7 @@ import { probe, storeProbe } from "@/lib/mcp/server-probe";
 import { loadRow, scopedView, type ServerRow } from "@/lib/mcp/server-view";
 import { installationOAuthAllowed, serverRecord } from "@/lib/mcp/toolset";
 import { guardedFetch } from "@/lib/mcp/transport";
+import { env } from "@/lib/env";
 import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
 import { mcpInstallationTargetSchema, mcpOAuthCallbackSchema, mcpServerIdSchema } from "@/schemas/mcp";
@@ -101,7 +102,7 @@ function assertInstaller(session: AuthenticatedSession): void {
 function assertInstallationAccess(session: AuthenticatedSession, orgId: string): void {
   const company = companyOf(session);
   assertInstaller(session);
-  if (company ? company !== orgId : !mcpAccess(session, company).canManage) throw new AuthError("FORBIDDEN");
+  if (company && company !== orgId) throw new AuthError("FORBIDDEN");
 }
 
 function oauthInstallation(row: ServerRow, orgId: string) {
@@ -122,6 +123,17 @@ export async function startInstallationOAuth(raw: unknown) {
     ? { issuer: installation.oauthLogin.issuer, client: installation.oauthLogin.client, scope: installation.oauthLogin.scope, needsScope: installation.oauthLogin.needsScope }
     : null;
   return beginLogin(session, row, { serverId: row.id, installationId: installation.id }, previous);
+}
+
+export async function installationOAuthHandoff(raw: unknown): Promise<{ url: string }> {
+  const session = await requireActor();
+  assertInstaller(session);
+  const input = parse(mcpInstallationTargetSchema, raw);
+  assertInstallationAccess(session, input.orgId);
+  const row = await loadRow(input.serverId);
+  oauthInstallation(row, input.orgId);
+  if (!redirectAllowed()) throw new McpError("MCP_OAUTH_APP_URL");
+  return { url: new URL("/mcp", env.NEXT_PUBLIC_APP_URL).toString() };
 }
 
 function sameState(expected: string, given: string): boolean {

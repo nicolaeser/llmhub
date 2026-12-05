@@ -17,7 +17,7 @@ export type TrySnapshot = {
 
 export type OpenApiMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
-export type OpenApiStyle = "openai" | "anthropic" | "dual" | "management";
+export type OpenApiStyle = "openai" | "anthropic" | "dual" | "management" | "app";
 
 export type OpenApiHeader = {
   name: string;

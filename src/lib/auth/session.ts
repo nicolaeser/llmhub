@@ -3,22 +3,28 @@ import { cookies, headers } from "next/headers";
 import db from "@/lib/db/prisma";
 import { effectivePermissions } from "@/lib/auth/permissions";
 import { digest, randomToken } from "@/lib/crypto";
+import { bearerToken } from "@/lib/http/api";
 import { clientIp } from "@/lib/http/client-ip";
 import {
   SESSION_ABSOLUTE_TTL_MS,
   SESSION_COOKIE,
-  SESSION_IDLE_TTL_MS,
   SSO_UNVERIFIED_LIMIT_MS,
   sessionCookieOptions,
   signSessionToken,
   verifySessionCookie,
 } from "@/lib/auth/cookie";
 import { localSessionRefused } from "@/lib/auth/local-sign-in";
-import { readWorkspaceOrgId } from "@/lib/auth/workspace-cookie";
-import type { RequestMeta, SessionResult } from "@/types/auth";
+import {
+  APP_SESSION_ABSOLUTE_TTL_MS,
+  APP_TOKEN_PREFIX,
+  MAX_SESSIONS_PER_KIND,
+  sessionIdleTtl,
+  wellFormedAppToken,
+} from "@/lib/auth/session-kind";
+import { readWorkspaceOrgId, validWorkspaceOrgId } from "@/lib/auth/workspace-cookie";
+import type { RequestMeta, SessionKind, SessionResult } from "@/types/auth";
 import type { SessionFactor } from "@/types/security";
 
-const MAX_SESSIONS = 10;
 const ACTIVITY_WRITE_INTERVAL_MS = 60_000;
 
 export function newSessionToken(now = new Date()) {
@@ -30,16 +36,25 @@ export function newSessionToken(now = new Date()) {
   };
 }
 
+export function newAppSessionToken(now = new Date()) {
+  const token = `${APP_TOKEN_PREFIX}${randomToken()}`;
+  return {
+    token,
+    tokenHash: digest(token),
+    expiresAt: new Date(now.getTime() + APP_SESSION_ABSOLUTE_TTL_MS),
+  };
+}
+
 export async function requestMeta(): Promise<RequestMeta> {
   const h = await headers();
   return { ipAddress: clientIp(h), userAgent: h.get("user-agent")?.slice(0, 512) ?? null };
 }
 
-export async function pruneSessions(userId: string): Promise<void> {
-  const rows = await db.orm.public.Session.where({ userId })
+export async function pruneSessions(userId: string, kind: SessionKind = "web"): Promise<void> {
+  const rows = await db.orm.public.Session.where({ userId, kind })
     .orderBy((session) => session.createdAt.desc())
     .select("id")
-    .offset(MAX_SESSIONS - 1)
+    .offset(MAX_SESSIONS_PER_KIND - 1)
     .all();
   if (rows.length) {
     const ids = rows.map((row) => row.id);
@@ -107,15 +122,27 @@ export async function startSession(
 export const SESSION_FACTORS: readonly SessionFactor[] = ["TOTP", "RECOVERY", "PASSKEY", "SSO"];
 export const SSO_RECHECK = "SSO_RECHECK";
 
-function ssoRecheckDue(sso: { refreshToken: string | null; validatedAt: Date } | null, createdAt: Date, now: number) {
-  if (sso?.refreshToken) return false;
-  return now - (sso?.validatedAt ?? createdAt).getTime() >= SSO_UNVERIFIED_LIMIT_MS;
+type SsoCheck = { refreshToken: string | null; validatedAt: Date } | null;
+
+export function ssoRecheckDueAt(sso: SsoCheck, createdAt: Date): Date | null {
+  if (sso?.refreshToken) return null;
+  return new Date((sso?.validatedAt ?? createdAt).getTime() + SSO_UNVERIFIED_LIMIT_MS);
 }
 
-export async function getSession(): Promise<SessionResult> {
-  const token = await currentSessionToken();
-  if (!token) return { error: true, message: "Unauthorized" };
-  const row = await db.orm.public.Session.where({ tokenHash: digest(token) })
+function ssoRecheckDue(sso: SsoCheck, createdAt: Date, now: number) {
+  const due = ssoRecheckDueAt(sso, createdAt);
+  return due !== null && now >= due.getTime();
+}
+
+type StoredWorkspace = (isOwner: boolean, stored: string | null) => Promise<string | null>;
+
+async function resolveSession(
+  tokenHash: string,
+  kind: SessionKind,
+  workspace: StoredWorkspace,
+  allowRecheck = false,
+): Promise<SessionResult> {
+  const row = await db.orm.public.Session.where({ tokenHash, kind })
     .include("sso", (sso) => sso.select("refreshToken", "validatedAt"))
     .include("user", (owner) =>
       owner
@@ -130,13 +157,14 @@ export async function getSession(): Promise<SessionResult> {
     !row.user ||
     !factor ||
     row.expiresAt.getTime() <= now ||
-    now - row.lastActive.getTime() > SESSION_IDLE_TTL_MS ||
+    now - row.lastActive.getTime() > sessionIdleTtl(kind) ||
     row.user.blocked
   ) {
     return { error: true, message: "Unauthorized" };
   }
   const { role, identities, ...user } = row.user;
-  if (factor === "SSO" && ssoRecheckDue(row.sso, row.createdAt, now)) return { error: true, message: SSO_RECHECK };
+  const recheckDue = factor === "SSO" && ssoRecheckDue(row.sso, row.createdAt, now);
+  if (recheckDue && !allowRecheck) return { error: true, message: SSO_RECHECK };
   if (factor !== "SSO" && (await localSessionRefused({ ...user, identities }))) {
     return { error: true, message: "Unauthorized" };
   }
@@ -151,7 +179,7 @@ export async function getSession(): Promise<SessionResult> {
     sessionId: row.id,
     user: { ...user, roleId: user.roleId },
     isOwner: user.isOwner,
-    workspaceOrgId: await readWorkspaceOrgId(user.isOwner),
+    workspaceOrgId: await workspace(user.isOwner, row.workspaceOrgId ?? null),
     role: role ? { id: role.id, templateKey: role.templateKey, name: role.name } : null,
     permissions: effectivePermissions({
       isOwner: user.isOwner,
@@ -161,6 +189,23 @@ export async function getSession(): Promise<SessionResult> {
     secondFactor: factor,
     ipAddress: row.ipAddress,
     userAgent: row.userAgent,
+    sessionKind: kind,
+    ...(recheckDue ? { ssoRecheckDue: true } : {}),
   };
+}
+
+export async function getSession(): Promise<SessionResult> {
+  const token = await currentSessionToken();
+  if (!token) return { error: true, message: "Unauthorized" };
+  return resolveSession(digest(token), "web", (isOwner) => readWorkspaceOrgId(isOwner));
+}
+
+export async function authenticateAppSession(
+  req: Request,
+  options: { allowRecheck?: boolean } = {},
+): Promise<SessionResult> {
+  const token = bearerToken(req);
+  if (!wellFormedAppToken(token)) return { error: true, message: "Unauthorized" };
+  return resolveSession(digest(token), "app", validWorkspaceOrgId, options.allowRecheck === true);
 }
 

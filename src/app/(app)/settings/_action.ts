@@ -1,6 +1,8 @@
 "use server";
 
 import { runAction } from "@/lib/http/action-result";
+import { loadMobileAppSettings, saveMobileAppSettings } from "@/lib/settings/mobile-app";
+import type { MobileAppSettingsInput } from "@/types/app-api";
 import { loadCache, loadCacheStats, saveCache } from "@/lib/settings/caching";
 import { loadCatalogSettings, saveCatalogSettings } from "@/lib/settings/catalog";
 import { loadGeneralSettings, saveGeneralSettings } from "@/lib/settings/general";
@@ -147,4 +149,12 @@ export async function testComplianceArchiveAction(...args: Parameters<typeof tes
 
 export async function retryComplianceArchiveAction() {
   return runAction(() => retryComplianceArchive());
+}
+
+export async function loadMobileAppSettingsAction() {
+  return runAction(() => loadMobileAppSettings());
+}
+
+export async function saveMobileAppSettingsAction(input: MobileAppSettingsInput) {
+  return runAction(() => saveMobileAppSettings(input));
 }

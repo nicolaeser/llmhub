@@ -5,13 +5,8 @@ import { atomic } from "@/lib/db/sql";
 import { AuthError, parseAuthInput } from "@/lib/auth/errors";
 import { digest, randomToken } from "@/lib/crypto";
 import { assertPasswordPolicy, hashPassword, verifyPassword } from "@/lib/auth/password";
-import {
-  newSessionToken,
-  pruneSessions,
-  requestMeta,
-  setSessionCookie,
-  startSession,
-} from "@/lib/auth/session";
+import { requestMeta, startSession } from "@/lib/auth/session";
+import { webSignIn } from "@/lib/auth/sign-in-transport";
 import {
   advanceToPasswordStep,
   challengeExpired,
@@ -61,7 +56,17 @@ import {
   secondFactorProofSchema,
   totpCodeSchema,
 } from "@/schemas/auth";
-import type { EnrollmentConfirmation, LoginChallengeRecord, LoginMethod, LoginResult, LoginStep, SecondFactorMethod, TotpEnrollment } from "@/types/security";
+import type {
+  EnrollmentConfirmation,
+  IssuedSession,
+  LoginChallengeRecord,
+  LoginMethod,
+  LoginResult,
+  LoginStep,
+  SecondFactorMethod,
+  SignInTransport,
+  TotpEnrollment,
+} from "@/types/security";
 
 const ENROLLMENT_WINDOW_MS = 15 * 60 * 1000;
 const MINUTE_MS = 60 * 1000;
@@ -98,12 +103,15 @@ async function checkCredentials(email: string, password: string) {
   return user && !user.blocked && valid ? user : null;
 }
 
-export async function issueEnrollmentChallenge(userId: string): Promise<LoginStep> {
-  const { expiresAt } = await issueLoginChallenge(userId, "ENROLL");
+export async function issueEnrollmentChallenge(
+  userId: string,
+  transport: SignInTransport = webSignIn,
+): Promise<LoginStep> {
+  const { expiresAt } = await issueLoginChallenge(userId, "ENROLL", undefined, transport);
   return { step: "enroll", expiresAt: expiresAt.toISOString() };
 }
 
-export async function passwordSignIn(raw: unknown): Promise<LoginResult> {
+export async function passwordSignIn(raw: unknown, transport: SignInTransport = webSignIn): Promise<LoginResult> {
   const input = parseAuthInput(passwordSignInSchema, raw);
   const meta = await requestMeta();
   const client = clientBucket(meta.ipAddress);
@@ -125,10 +133,10 @@ export async function passwordSignIn(raw: unknown): Promise<LoginResult> {
   if ((await secondFactorThrottle(user.id)).blocked) throw new AuthError("SECOND_FACTOR_LOCKED");
   const totp = await db.orm.public.UserTotp.where({ userId: user.id }).select("enabledAt").first();
   if (!totp?.enabledAt) {
-    const { expiresAt } = await issueLoginChallenge(user.id, "ENROLL");
+    const { expiresAt } = await issueLoginChallenge(user.id, "ENROLL", undefined, transport);
     return { step: "enroll", expiresAt: expiresAt.toISOString() };
   }
-  const { expiresAt } = await issueLoginChallenge(user.id, "VERIFY");
+  const { expiresAt } = await issueLoginChallenge(user.id, "VERIFY", undefined, transport);
   return {
     step: "verify",
     methods: await verifyMethods(user.id),
@@ -148,27 +156,29 @@ export async function loginState(): Promise<LoginStep> {
   }
 }
 
-export async function cancelSignIn(): Promise<LoginStep> {
-  await clearLoginChallenge();
+export async function cancelSignIn(transport: SignInTransport = webSignIn): Promise<LoginStep> {
+  await clearLoginChallenge(transport);
   return { step: null };
 }
 
 async function completeSignIn(
   challenge: LoginChallengeRecord,
   method: SecondFactorMethod,
+  transport: SignInTransport,
 ): Promise<LoginResult> {
   if (challenge.user.mustChangePassword) {
     const { expiresAt } = await advanceToPasswordStep(
       challenge.id,
       challenge.purpose as "VERIFY" | "ENROLL",
       method,
+      transport,
     );
     return { step: "password", expiresAt: expiresAt.toISOString() };
   }
   const emergency = await localSignInAccess(challenge.user);
   await consumeLoginChallenge(challenge.id);
-  await startSession(challenge.userId, method);
-  await clearLoginChallenge();
+  await transport.startSession(challenge.userId, method);
+  await clearLoginChallenge(transport);
   if (emergency) await recordEmergencySignIn(challenge.user, method, (await requestMeta()).ipAddress);
   return {
     step: "done",
@@ -178,8 +188,8 @@ async function completeSignIn(
   };
 }
 
-export async function startEnrollment(): Promise<TotpEnrollment> {
-  const challenge = await currentLoginChallenge("ENROLL");
+export async function startEnrollment(transport: SignInTransport = webSignIn): Promise<TotpEnrollment> {
+  const challenge = await currentLoginChallenge("ENROLL", transport);
   const userId = challenge.userId;
   await assertRequestRate(`totp-enroll:${userId}`, ENROLLMENT_STARTS, ENROLLMENT_WINDOW_MS);
   const secret = newTotpSecret();
@@ -206,9 +216,12 @@ export async function startEnrollment(): Promise<TotpEnrollment> {
   };
 }
 
-export async function confirmEnrollment(raw: unknown): Promise<EnrollmentConfirmation> {
+export async function confirmEnrollment(
+  raw: unknown,
+  transport: SignInTransport = webSignIn,
+): Promise<EnrollmentConfirmation> {
   const { code } = parseAuthInput(totpCodeSchema, raw);
-  const challenge = await currentLoginChallenge("ENROLL");
+  const challenge = await currentLoginChallenge("ENROLL", transport);
   const userId = challenge.userId;
   await reserveChallengeAttempt(challenge.id);
   const row = await db.orm.public.UserTotp.where({ userId }).select("pendingSecret", "pendingAt", "enabledAt").first();
@@ -228,13 +241,13 @@ export async function confirmEnrollment(raw: unknown): Promise<EnrollmentConfirm
   const emergency = mustChange ? false : await localSignInAccess(challenge.user);
   const meta = await requestMeta();
   let next: LoginResult;
-  const session = mustChange ? null : newSessionToken();
+  let session: IssuedSession | null = null;
   if (mustChange) {
-    const { expiresAt } = await advanceToPasswordStep(challenge.id, "ENROLL", "TOTP");
+    const { expiresAt } = await advanceToPasswordStep(challenge.id, "ENROLL", "TOTP", transport);
     next = { step: "password", expiresAt: expiresAt.toISOString() };
   } else {
     await consumeLoginChallenge(challenge.id);
-    await pruneSessions(userId);
+    session = await transport.prepareSession(userId);
     next = { step: "done", method: "TOTP", recoveryCodesRemaining: null };
   }
   const { codes, hashes } = newRecoveryCodes();
@@ -257,6 +270,7 @@ export async function confirmEnrollment(raw: unknown): Promise<EnrollmentConfirm
         secondFactor: "TOTP",
         ipAddress: meta.ipAddress,
         userAgent: meta.userAgent,
+        ...session.fields,
       });
     }
     await tx.orm.public.UserSecurityEvent.create({ userId, ...securityEvent(userActor(userId), "2fa.enrolled", meta.ipAddress) });
@@ -264,23 +278,26 @@ export async function confirmEnrollment(raw: unknown): Promise<EnrollmentConfirm
   });
   if (!enrolled) throw new AuthError("TWO_FACTOR_CHANGED");
   if (session) {
-    await setSessionCookie(session.token, session.expiresAt);
-    await clearLoginChallenge();
+    await transport.deliverSession(session, "TOTP");
+    await clearLoginChallenge(transport);
   }
   if (emergency) await recordEmergencySignIn(challenge.user, "TOTP", meta.ipAddress);
   return { recoveryCodes: codes, next };
 }
 
-export async function verifyLoginSecondFactor(raw: unknown): Promise<LoginResult> {
+export async function verifyLoginSecondFactor(
+  raw: unknown,
+  transport: SignInTransport = webSignIn,
+): Promise<LoginResult> {
   const proof = parseAuthInput(secondFactorProofSchema, raw);
-  const challenge = await currentLoginChallenge("VERIFY");
+  const challenge = await currentLoginChallenge("VERIFY", transport);
   await reserveChallengeAttempt(challenge.id);
   const method = await verifySecondFactor(challenge.userId, proof);
-  return completeSignIn(challenge, method);
+  return completeSignIn(challenge, method, transport);
 }
 
-export async function passkeySecondFactorOptions() {
-  const challenge = await currentLoginChallenge("VERIFY");
+export async function passkeySecondFactorOptions(transport: SignInTransport = webSignIn) {
+  const challenge = await currentLoginChallenge("VERIFY", transport);
   const passkeys = await db.orm.public.UserPasskey.where({ userId: challenge.userId }).select("credentialId", "transports").all();
   if (!passkeys.length) throw passkeyFailed();
   const options = await passkeyAuthenticationOptions(passkeys);
@@ -291,9 +308,12 @@ export async function passkeySecondFactorOptions() {
   return options;
 }
 
-export async function verifyPasskeySecondFactor(raw: unknown): Promise<LoginResult> {
+export async function verifyPasskeySecondFactor(
+  raw: unknown,
+  transport: SignInTransport = webSignIn,
+): Promise<LoginResult> {
   const { response } = parseAuthInput(passkeyAssertionSchema, raw);
-  const challenge = await currentLoginChallenge("VERIFY");
+  const challenge = await currentLoginChallenge("VERIFY", transport);
   await reserveChallengeAttempt(challenge.id);
   const expected = challenge.webauthnChallenge;
   if (!expected) throw passkeyChallengeExpired();
@@ -302,7 +322,7 @@ export async function verifyPasskeySecondFactor(raw: unknown): Promise<LoginResu
   });
   if (count !== 1) throw passkeyChallengeExpired();
   await verifyPasskeyAssertion(response, expected, false, challenge.userId);
-  return completeSignIn(challenge, "PASSKEY");
+  return completeSignIn(challenge, "PASSKEY", transport);
 }
 
 export async function passwordlessOptions() {
@@ -334,9 +354,12 @@ export async function verifyPasswordless(raw: unknown): Promise<LoginResult> {
   return { step: "done", method: "PASSKEY", recoveryCodesRemaining: null };
 }
 
-export async function completePasswordChange(raw: unknown): Promise<LoginResult> {
+export async function completePasswordChange(
+  raw: unknown,
+  transport: SignInTransport = webSignIn,
+): Promise<LoginResult> {
   const { password } = parseAuthInput(requiredPasswordChangeSchema, raw);
-  const challenge = await currentLoginChallenge("PASSWORD");
+  const challenge = await currentLoginChallenge("PASSWORD", transport);
   assertPasswordPolicy(password, [challenge.user.email, challenge.user.username]);
   await reserveChallengeAttempt(challenge.id);
   const factor = secondFactorMethods.find((method) => method === challenge.factor);
@@ -351,8 +374,7 @@ export async function completePasswordChange(raw: unknown): Promise<LoginResult>
   const passwordHash = await hashPassword(password);
   const emergency = await localSignInAccess(challenge.user);
   await consumeLoginChallenge(challenge.id);
-  await pruneSessions(challenge.userId);
-  const session = newSessionToken();
+  const session = await transport.prepareSession(challenge.userId);
   const meta = await requestMeta();
   const changed = await db.transaction(async (tx) => {
     const updated = await atomic.increment(
@@ -370,6 +392,7 @@ export async function completePasswordChange(raw: unknown): Promise<LoginResult>
       secondFactor: factor,
       ipAddress: meta.ipAddress,
       userAgent: meta.userAgent,
+      ...session.fields,
     });
     await tx.orm.public.UserSecurityEvent.create({
       userId: challenge.userId,
@@ -378,8 +401,8 @@ export async function completePasswordChange(raw: unknown): Promise<LoginResult>
     return true;
   });
   if (!changed) throw challengeExpired();
-  await setSessionCookie(session.token, session.expiresAt);
-  await clearLoginChallenge();
+  await transport.deliverSession(session, factor);
+  await clearLoginChallenge(transport);
   if (emergency) await recordEmergencySignIn(challenge.user, factor, meta.ipAddress);
   return { step: "done", method: factor, recoveryCodesRemaining: null };
 }

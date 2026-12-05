@@ -49,9 +49,9 @@ function audits(action: string): Row[] {
     .map((call) => JSON.parse(String((call.data as Row).afterJson)));
 }
 
-test("the processors are the maintenance sweep, the model sync, webhook delivery, and the compliance archive", async () => {
+test("the processors are the maintenance sweep, the model sync, webhook and push delivery, and the compliance archive", async () => {
   const processors = await import("@/lib/jobs/processors");
-  assert.deepEqual(Object.keys(processors).sort(), ["processArchive", "processMaintenance", "processModelSync", "processWebhook"]);
+  assert.deepEqual(Object.keys(processors).sort(), ["processArchive", "processMaintenance", "processModelSync", "processPush", "processWebhook"]);
 });
 
 test("processMaintenance runs the sweep, which runs budget alerts once", async () => {
@@ -107,7 +107,7 @@ test("processWebhook delivers the queued alert and counts BullMQ attempts", asyn
   assert.deepEqual(audits("alert_delivered").map((after) => [after.webhook, after.attempts]), [["ops", 3]]);
 });
 
-test("consumers attach BullMQ workers for the maintenance, models, webhooks, and archive queues", async (t) => {
+test("consumers attach BullMQ workers for the maintenance, models, webhooks, push, and archive queues", async (t) => {
   t.mock.method(console, "error", () => {});
   const { buildQueueWorkers } = await import("@/worker/consumers");
   const { QUEUE_NAMES } = await import("@/lib/jobs/queues");
@@ -115,7 +115,7 @@ test("consumers attach BullMQ workers for the maintenance, models, webhooks, and
   try {
     assert.deepEqual(
       workers.map((worker) => worker.name),
-      [QUEUE_NAMES.maintenance, QUEUE_NAMES.models, QUEUE_NAMES.webhooks, QUEUE_NAMES.archive],
+      [QUEUE_NAMES.maintenance, QUEUE_NAMES.models, QUEUE_NAMES.webhooks, QUEUE_NAMES.push, QUEUE_NAMES.archive],
     );
   } finally {
     await Promise.all(workers.map((worker) => worker.close(true)));

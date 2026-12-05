@@ -76,8 +76,8 @@ function sourcesOf(item: JsonMap | undefined): JsonMap[] {
   });
 }
 
-export function playgroundSink(): McpStreamSink {
-  const chat = chatStreamSink(false);
+export function playgroundSink(wantsUsage = false): McpStreamSink {
+  const chat = chatStreamSink(wantsUsage);
   return {
     ...chat,
     toolEnd(_index, record) {

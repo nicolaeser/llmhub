@@ -2,11 +2,11 @@
 
 Load when work crosses the console, `/api/v1` gateway, auth, or process boot.
 
-LLM Hub is a Next.js 16 App Router app: OpenAI- and Anthropic-compatible `/api/v1` API, management `/api/mgmt`, hub-to-hub `/api/connect/v1`, session-cookie admin console, SCIM, and OIDC SSO.
+LLM Hub is a Next.js 16 App Router app: OpenAI- and Anthropic-compatible `/api/v1` API, management `/api/mgmt`, hub-to-hub `/api/connect/v1`, the mobile app API `/api/app/v1`, session-cookie admin console, SCIM, and OIDC SSO.
 
 ## Processes
 
-- Web (`next start` / `next dev`) serves HTML, server actions, `/api/v1`, `/api/subscription/v1`, `/api/connect/v1`, `/api/mgmt`, `/internal-api`, `/sso`, `/scim`.
+- Web (`next start` / `next dev`) serves HTML, server actions, `/api/v1`, `/api/subscription/v1`, `/api/connect/v1`, `/api/mgmt`, `/api/app/v1`, `/internal-api`, `/sso`, `/scim`.
 - Postgres is the durable store (Prisma 7 + `@prisma/adapter-pg`).
 - Optional RustFS/S3 holds files, batches, videos, and log archives.
 - `src/instrumentation.ts` starts an in-process worker (`src/worker/`) after catalog boot: a maintenance sweep every minute (it also revalidates SSO sessions with the identity provider, see `sso_revalidation`), the cached model catalog refresh every two hours, alert webhook delivery, and the compliance archive every five minutes. Optional Redis (`REDIS_URL`) runs it on the BullMQ `maintenance`, `models`, `webhooks`, and `archive` queues (`QUEUE_NAMES`, `src/lib/jobs/queues.ts`) and shares RPM/TPM; without it the same jobs use process timers and inline delivery. Redis is never awaited at bind time. No separate worker process.
@@ -21,6 +21,7 @@ LLM Hub is a Next.js 16 App Router app: OpenAI- and Anthropic-compatible `/api/v
 - `src/app/api/v1/` — OpenAI-compatible gateway. Virtual keys only (plus console try-tokens). `src/app/api/subscription/v1/` serves the same API from signed-in subscription accounts.
 - `src/app/api/connect/v1/` — LLM Hub Connect. Connect tokens of other hubs only; see [hub-connect.md](hub-connect.md).
 - `src/app/api/mgmt/` — management API over the console actions. Management keys only.
+- `src/app/api/app/v1/` — mobile app API over the console services, notifications, search, and live streams. App session tokens only; see [mobile-app-api.md](mobile-app-api.md).
 - `src/app/sso/` and `src/app/scim/` — enterprise login and provisioning.
 
 `src/proxy.ts` gates HTML routes. Its matcher skips `/api`, `/internal-api` (except the `/internal-api/setup` page), `/sso`, `/scim`, and static assets. `/internal-api/setup` is reachable only while no `User` exists.

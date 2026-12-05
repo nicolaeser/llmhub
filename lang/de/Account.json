@@ -2,7 +2,7 @@
   "title": "Konto und Sicherheit",
   "subtitle": "Deine Anmeldemethoden, aktiven Sitzungen und Sicherheitsaktivitäten.",
   "owner": "Inhaber",
-  "tabs": "{tab, select, security {Anmeldung} sessions {Sitzungen und Aktivität} keys {Management-API-Keys} preferences {Anzeige} other {}}",
+  "tabs": "{tab, select, security {Anmeldung} sessions {Sitzungen und Aktivität} keys {Management-API-Keys} preferences {Anzeige} mobile {Mobile App} other {}}",
   "credentials": {
     "title": "Deine API-Keys sind deaktiviert",
     "body": "Der Zugriff wurde am {date} beim Identitätsanbieter entfernt, deshalb funktionieren deine API-Keys, Management-Keys und der Playground-Zugang nicht mehr. {canRestore, select, true {Du hast dich erneut mit einer Rolle angemeldet und kannst sie wieder aktivieren.} other {Melde dich erneut über den Identitätsanbieter an, sobald du eine Rolle hast, oder wende dich an einen Administrator.}}",
@@ -75,7 +75,9 @@
     "current": "Dieses Gerät",
     "factor": "{factor, select, TOTP {Authenticator} RECOVERY {Wiederherstellungscode} PASSKEY {Passkey} SSO {Single Sign-on} other {Unbekannt}}",
     "revoke": "Abmelden",
-    "revoked": "Sitzung abgemeldet"
+    "revoked": "Sitzung abgemeldet",
+    "kind": "{kind, select, app {App} other {Web}}",
+    "appDevice": "{name} auf {platform, select, ios {iOS} android {Android} web {der Web-App} other {einem Telefon}}"
   },
   "managementKeys": {
     "title": "Management-API-Keys",
@@ -135,7 +137,27 @@
       "emergencySignIn": "Lokal mit Notfallzugang angemeldet",
       "ssoRefused": "Anmeldung über einen Identitätsanbieter eines anderen Unternehmens abgelehnt",
       "managementKeyCreated": "Management-API-Key erstellt",
-      "managementKeyRevoked": "Management-API-Key widerrufen"
+      "managementKeyRevoked": "Management-API-Key widerrufen",
+      "appSessionCreated": "Mobile App verbunden",
+      "appSessionRevoked": "Mobile App abgemeldet"
     }
+  },
+  "mobileApp": {
+    "title": "LLM Hub auf dem Telefon nutzen",
+    "description": "Füge diese Instanz in der LLM Hub App hinzu und melde dich dort an. Passwort und Authenticator bleiben dieselben.",
+    "disabled": "Die Mobile App ist für diese Instanz ausgeschaltet. Eine Administratorin oder ein Administrator kann sie in den Einstellungen einschalten.",
+    "qrAlt": "QR-Code, der diese Instanz zur LLM Hub App hinzufügt",
+    "stepInstall": "Installiere die LLM Hub App auf deinem Telefon.",
+    "stepAdd": "Scanne diesen Code mit dem Telefon oder öffne den Link auf dem Telefon.",
+    "stepSignIn": "Melde dich in der App an. Sie erhält eine eigene Sitzung, die du hier beenden kannst.",
+    "open": "In der App öffnen",
+    "signInHint": "Der Link enthält nur die Adresse dieser Instanz. Angemeldet wird immer in der App selbst.",
+    "sessionsTitle": "Verbundene Apps",
+    "sessionsDescription": "Telefone, die über die App mit deinem Konto angemeldet sind.",
+    "noSessions": "Mit deinem Konto ist keine App verbunden.",
+    "unnamed": "Unbenanntes Gerät",
+    "meta": "{platform, select, ios {iOS} android {Android} web {Web} other {App}}{version, select, other { {version}}}, aktiv {active}, verbunden {created}",
+    "revoke": "Abmelden",
+    "revoked": "Die App wurde abgemeldet"
   }
 }

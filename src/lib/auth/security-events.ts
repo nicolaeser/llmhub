@@ -27,6 +27,8 @@ const securityEventActions = [
   "sso.refused",
   "management_key.created",
   "management_key.revoked",
+  "app_session.created",
+  "app_session.revoked",
 ] as const satisfies readonly SecurityEventAction[];
 
 export const SYSTEM_ACTOR = "system";

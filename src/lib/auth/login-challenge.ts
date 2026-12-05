@@ -5,7 +5,7 @@ import { atomic } from "@/lib/db/sql";
 import { AuthError } from "@/lib/auth/errors";
 import { CHALLENGE_COOKIE, ceremonyCookieOptions } from "@/lib/auth/cookie";
 import { digest, randomToken } from "@/lib/crypto";
-import type { ChallengePurpose, LoginChallengeRecord, SecondFactorMethod } from "@/types/security";
+import type { ChallengePurpose, ChallengeTransport, LoginChallengeRecord, SecondFactorMethod } from "@/types/security";
 
 const CHALLENGE_TTL_MS: Record<ChallengePurpose, number> = {
   VERIFY: 5 * 60 * 1000,
@@ -22,10 +22,20 @@ async function setChallengeCookie(token: string, expiresAt: Date) {
   (await cookies()).set(opts.name, token, opts);
 }
 
+export const cookieChallenges: ChallengeTransport = {
+  kind: "web",
+  readChallenge: async () => (await cookies()).get(CHALLENGE_COOKIE)?.value ?? null,
+  writeChallenge: setChallengeCookie,
+  clearChallenge: async () => {
+    (await cookies()).set({ ...ceremonyCookieOptions(CHALLENGE_COOKIE, new Date(0)), value: "" });
+  },
+};
+
 export async function issueLoginChallenge(
   userId: string,
   purpose: ChallengePurpose,
   factor?: SecondFactorMethod,
+  transport: ChallengeTransport = cookieChallenges,
 ) {
   const token = randomToken();
   const expiresAt = new Date(Date.now() + CHALLENGE_TTL_MS[purpose]);
@@ -34,19 +44,21 @@ export async function issueLoginChallenge(
     userId,
     tokenHash: digest(token),
     purpose,
+    transport: transport.kind,
     factor: factor ?? null,
     expiresAt,
   });
-  await setChallengeCookie(token, expiresAt);
+  await transport.writeChallenge(token, expiresAt);
   return { expiresAt };
 }
 
 export async function currentLoginChallenge(
   purpose?: ChallengePurpose,
+  transport: ChallengeTransport = cookieChallenges,
 ): Promise<LoginChallengeRecord> {
-  const token = (await cookies()).get(CHALLENGE_COOKIE)?.value;
+  const token = await transport.readChallenge();
   if (!token) throw challengeExpired();
-  const challenge = await db.orm.public.LoginChallenge.where({ tokenHash: digest(token) })
+  const challenge = await db.orm.public.LoginChallenge.where({ tokenHash: digest(token), transport: transport.kind })
     .include("user", (user) =>
       user.select("id", "email", "username", "blocked", "mustChangePassword", "isOwner", "emergencyAccess", "externalId"),
     )
@@ -89,6 +101,7 @@ export async function advanceToPasswordStep(
   id: string,
   from: ChallengePurpose,
   factor: SecondFactorMethod,
+  transport: ChallengeTransport = cookieChallenges,
 ) {
   const expiresAt = new Date(Date.now() + CHALLENGE_TTL_MS.PASSWORD);
   const count = await db.orm.public.LoginChallenge.where({ id, purpose: from, consumedAt: null })
@@ -101,16 +114,15 @@ export async function advanceToPasswordStep(
       expiresAt,
     });
   if (count !== 1) throw challengeExpired();
-  const token = (await cookies()).get(CHALLENGE_COOKIE)?.value;
-  if (token) await setChallengeCookie(token, expiresAt);
+  const token = await transport.readChallenge();
+  if (token) await transport.writeChallenge(token, expiresAt);
   return { expiresAt };
 }
 
-export async function clearLoginChallenge() {
-  const store = await cookies();
-  const token = store.get(CHALLENGE_COOKIE)?.value;
+export async function clearLoginChallenge(transport: ChallengeTransport = cookieChallenges) {
+  const token = await transport.readChallenge();
   if (token) {
-    await db.orm.public.LoginChallenge.where({ tokenHash: digest(token) }).deleteAndCount();
+    await db.orm.public.LoginChallenge.where({ tokenHash: digest(token), transport: transport.kind }).deleteAndCount();
   }
-  store.set({ ...ceremonyCookieOptions(CHALLENGE_COOKIE, new Date(0)), value: "" });
+  await transport.clearChallenge();
 }

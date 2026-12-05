@@ -2,6 +2,7 @@ import "server-only";
 import db from "@/lib/db/prisma";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { spendScopeKey } from "@/lib/auth/scope";
+import { outsideConnect } from "@/lib/gateway/request-logs/request-log-where";
 import type { LiveFeed, LiveRequests } from "@/types/live";
 import type { SpendScope } from "@/types/structure";
 
@@ -10,6 +11,7 @@ export async function latestRequests(scope: SpendScope): Promise<LiveRequests> {
   const [request, audit] = await Promise.all([
     db.orm.public.RequestLog.select("id", "createdAt")
       .where({ orgId: scope.orgId, userId: scope.userId })
+      .where(outsideConnect)
       .orderBy((log) => log.createdAt.desc())
       .first(),
     platform ? db.orm.public.GatewayAuditLog.select("id", "createdAt").orderBy((audit) => audit.createdAt.desc()).first() : null,

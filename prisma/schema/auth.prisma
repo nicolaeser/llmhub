@@ -43,6 +43,11 @@ model User {
   scimGroups      ScimGroupMember[]
   oauthAuthorizations OAuthAuthorization[]
   oauthGrants         OAuthGrant[]
+  appAuthorizations       AppAuthorization[]
+  notifications           Notification[]
+  notificationPreferences NotificationPreference[]
+  notificationSettings    NotificationSettings?
+  pushDevices             PushDevice[]
 
   @@index([roleId])
   @@index([orgId])
@@ -138,19 +143,28 @@ model Role {
 }
 
 model Session {
-  id           String      @id @default(cuid())
-  tokenHash    String      @unique
-  userId       String
-  secondFactor String
-  ipAddress    String?
-  userAgent    String?
-  createdAt    DateTime    @default(now())
-  lastActive   DateTime    @default(now())
-  expiresAt    DateTime
-  user         User        @relation(fields: [userId], references: [id], onDelete: Cascade)
-  sso          SsoSession?
+  id                String             @id @default(cuid())
+  tokenHash         String             @unique
+  userId            String
+  kind              String             @default("web")
+  secondFactor      String
+  ipAddress         String?
+  userAgent         String?
+  deviceName        String?
+  platform          String?
+  appVersion        String?
+  installationId    String?
+  workspaceOrgId    String?
+  createdAt         DateTime           @default(now())
+  lastActive        DateTime           @default(now())
+  expiresAt         DateTime
+  user              User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sso               SsoSession?
+  pushDevice        PushDevice?
+  appAuthorizations AppAuthorization[]
 
   @@index([userId])
+  @@index([userId, kind])
   @@index([expiresAt])
 }
 
@@ -161,6 +175,7 @@ model SsoSession {
   subject      String
   sid          String?
   refreshToken String?
+  refusal      String   @default("end_access")
   checkedAt    DateTime @default(now())
   validatedAt  DateTime @default(now())
   providerId   String?
@@ -234,6 +249,7 @@ model LoginChallenge {
   tokenHash         String    @unique
   userId            String
   purpose           String
+  transport         String    @default("web")
   factor            String?
   attempts          Int       @default(0)
   webauthnChallenge String?
@@ -291,4 +307,115 @@ model LoginAttempt {
   createdAt DateTime @default(now())
 
   @@index([key, createdAt])
+}
+
+model AppAuthorization {
+  id                String    @id @default(cuid())
+  requestHash       String    @unique
+  codeHash          String?   @unique
+  method            String
+  codeChallenge     String
+  state             String
+  deviceName        String
+  platform          String
+  installationId    String
+  appVersion        String
+  userId            String?
+  factor            String?
+  grant             String?
+  sessionId         String?
+  priorWebSessionId String?
+  providerId        String?
+  expiresAt         DateTime
+  approvedAt        DateTime?
+  codeExpiresAt     DateTime?
+  consumedAt        DateTime?
+  createdAt         DateTime  @default(now())
+  user              User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session           Session?  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([sessionId])
+  @@index([expiresAt])
+}
+
+model Notification {
+  id          String    @id @default(cuid())
+  userId      String
+  category    String
+  type        String
+  severity    String
+  params      Json      @default("{}")
+  subjectType   String    @default("")
+  subjectId     String    @default("")
+  subjectParams Json      @default("{}")
+  orgId       String?
+  permission  String?
+  dedupeKey   String
+  createdAt   DateTime  @default(now())
+  readAt      DateTime?
+  dismissedAt DateTime?
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, dedupeKey])
+  @@index([userId, createdAt])
+  @@index([userId, readAt])
+  @@index([createdAt])
+}
+
+model NotificationPreference {
+  userId    String
+  category  String
+  inApp     Boolean  @default(true)
+  push      Boolean  @default(true)
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, category])
+}
+
+model PushDevice {
+  id             String       @id @default(cuid())
+  sessionId      String       @unique
+  userId         String
+  token          String
+  registrationId String
+  label          String
+  locale         String       @default("en")
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+  session   Session      @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tickets   PushTicket[]
+
+  @@index([userId])
+  @@index([token])
+}
+
+model NotificationSettings {
+  userId           String    @id
+  quietEnabled     Boolean   @default(false)
+  quietStart       String    @default("22:00")
+  quietEnd         String    @default("07:00")
+  quietTimeZone    String    @default("UTC")
+  mutedUntil       DateTime?
+  digest           String    @default("off")
+  budgetThresholds Json?
+  limitThresholds  Json?
+  digestSentAt     DateTime?
+  updatedAt        DateTime  @updatedAt
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([digest])
+}
+
+model PushTicket {
+  id             String     @id
+  deviceId       String
+  notificationId String?
+  createdAt      DateTime   @default(now())
+  device         PushDevice @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@index([deviceId])
+  @@index([createdAt])
 }

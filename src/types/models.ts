@@ -141,3 +141,24 @@ export type FeatureModelTest = {
   status: number;
   error: string;
 };
+
+export type ModelGroupPatch = {
+  enabled?: boolean;
+  vendor?: string;
+  displayName?: string;
+  autoRoutes?: boolean | null;
+  variants?: ModelVariant[];
+  extraNames?: string[];
+  mergeSystemMessages?: boolean;
+  sessionAffinity?: boolean;
+  strategy?: string;
+  billingMode?: string;
+  priceInput?: number;
+  priceOutput?: number;
+  priceTimeZone?: string;
+  priceWindows?: PriceWindow[];
+  numRetries?: number;
+  overflowGroup?: string;
+  fallbackGroups?: string[];
+  deployments?: DeploymentInput[];
+};

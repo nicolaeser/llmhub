@@ -66,6 +66,7 @@ import type { OidcSettings, RoleMapping } from "@/types/auth";
 import type { S3AddressingSetting, S3Settings } from "@/types/s3";
 import type { Enterprise } from "@/types/settings";
 import type { AntigravitySettings } from "@/types/providers";
+import type { MobileAppSettings } from "@/types/app-api";
 import type {
   GuardrailPolicy,
   GuardrailRule,
@@ -97,6 +98,12 @@ const ALERT_STATE_SETTINGS: Record<AlertStateKind, string> = {
   key_expiry: "key_expiry_alert_state",
   error_rate: "error_rate_alert_state",
   latency: "latency_alert_state",
+  notify_limits: "notification_limit_state",
+  notify_health: "notification_health_state",
+  notify_updates: "notification_update_state",
+  notify_connect: "notification_connect_state",
+  notify_security: "notification_security_cursor",
+  notify_push: "notification_push_state",
 };
 const LEGACY_WEBHOOK_ID = "legacy";
 
@@ -113,6 +120,18 @@ const DEFAULT_PII_DETECTOR: PiiDetectorSettings = { model: "", timeout_seconds: 
 
 const DEFAULT_JEV: JevSettings = { enabled: false, model: DEFAULT_JEV_MODEL, api_key: "" };
 const DEFAULT_ANTIGRAVITY: AntigravitySettings = { client_secret: "" };
+const DEFAULT_MOBILE_APP: MobileAppSettings = {
+  enabled: true,
+  push: false,
+  background_verification: false,
+  expo_access_token: "",
+  allowed_role_ids: null,
+  push_detail: "full",
+  require_app_lock: false,
+  lock_after_seconds: 300,
+};
+
+const APP_LOCK_SECONDS = { min: 60, max: 3600 } as const;
 
 const DEFAULT_SEMANTIC_CACHE: SemanticCacheSettings = {
   enabled: false,
@@ -179,6 +198,7 @@ const DEFAULT_ENTERPRISE: Enterprise = {
   oidc: normalizeOidc({}),
   s3: normalizeS3({}),
   compliance_archive: DEFAULT_COMPLIANCE_ARCHIVE,
+  mobile_app: DEFAULT_MOBILE_APP,
 };
 
 function normalizePii(raw: unknown): PiiPolicy {
@@ -321,6 +341,25 @@ export function normalizeJev(raw: unknown): JevSettings {
   };
 }
 
+export function normalizeMobileApp(raw: unknown): MobileAppSettings {
+  const rec = asRecord(raw) ?? {};
+  return {
+    enabled: asBool(rec.enabled, DEFAULT_MOBILE_APP.enabled),
+    push: asBool(rec.push, DEFAULT_MOBILE_APP.push),
+    background_verification: asBool(rec.background_verification, DEFAULT_MOBILE_APP.background_verification),
+    expo_access_token: asString(rec.expo_access_token),
+    allowed_role_ids: Array.isArray(rec.allowed_role_ids) ? [...new Set(asStringArray(rec.allowed_role_ids))] : null,
+    push_detail: rec.push_detail === "minimal" ? "minimal" : "full",
+    require_app_lock: asBool(rec.require_app_lock, DEFAULT_MOBILE_APP.require_app_lock),
+    lock_after_seconds: lockAfterSeconds(rec.lock_after_seconds),
+  };
+}
+
+function lockAfterSeconds(value: unknown): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return DEFAULT_MOBILE_APP.lock_after_seconds;
+  return Math.min(APP_LOCK_SECONDS.max, Math.max(APP_LOCK_SECONDS.min, Math.trunc(value)));
+}
+
 export function normalizeAntigravity(raw: unknown): AntigravitySettings {
   return { client_secret: asString(asRecord(raw)?.client_secret) };
 }
@@ -425,6 +464,7 @@ export function normalizeEnterprise(raw: unknown): Enterprise {
     latency_p95_ms: latencyThresholdMs(asNumber(rec.latency_p95_ms, DEFAULT_LATENCY_P95_MS)),
     latency_factor: anomalyFactor(asNumber(rec.latency_factor, DEFAULT_LATENCY_FACTOR)),
     alert_emails: normalizeAlertEmails(rec.alert_emails),
+    mobile_app: normalizeMobileApp(rec.mobile_app),
   };
 }
 
@@ -500,12 +540,14 @@ export async function getEnterprise(): Promise<Enterprise> {
   const jev = enterprise.catalog_jev ?? DEFAULT_JEV;
   const antigravity = enterprise.antigravity ?? DEFAULT_ANTIGRAVITY;
   const archive = enterprise.compliance_archive ?? DEFAULT_COMPLIANCE_ARCHIVE;
+  const mobileApp = enterprise.mobile_app ?? DEFAULT_MOBILE_APP;
   return {
     ...enterprise,
     alert_webhooks: (enterprise.alert_webhooks ?? []).map((hook) => ({ ...hook, secret: open(hook.secret) })),
     catalog_jev: { ...jev, api_key: open(jev.api_key) },
     antigravity: { client_secret: open(antigravity.client_secret) },
     compliance_archive: { ...archive, password: open(archive.password) },
+    mobile_app: { ...mobileApp, expo_access_token: open(mobileApp.expo_access_token) },
   };
 }
 
@@ -660,16 +702,19 @@ export async function patchEnterprise(patch: Partial<Enterprise>): Promise<Enter
     compliance_archive: patch.compliance_archive
       ? normalizeComplianceArchive({ ...current.compliance_archive, ...patch.compliance_archive })
       : current.compliance_archive,
+    mobile_app: patch.mobile_app ? normalizeMobileApp({ ...current.mobile_app, ...patch.mobile_app }) : current.mobile_app,
   };
   const jev = next.catalog_jev ?? DEFAULT_JEV;
   const antigravity = next.antigravity ?? DEFAULT_ANTIGRAVITY;
   const archive = next.compliance_archive ?? DEFAULT_COMPLIANCE_ARCHIVE;
+  const mobileApp = next.mobile_app ?? DEFAULT_MOBILE_APP;
   await writeJson(SETTING_ENTERPRISE, {
     ...next,
     alert_webhooks: (next.alert_webhooks ?? []).map((hook) => ({ ...hook, secret: seal(hook.secret) })),
     catalog_jev: { ...jev, api_key: seal(jev.api_key) },
     antigravity: { client_secret: seal(antigravity.client_secret) },
     compliance_archive: { ...archive, password: seal(archive.password) },
+    mobile_app: { ...mobileApp, expo_access_token: seal(mobileApp.expo_access_token) },
   });
   return next;
 }

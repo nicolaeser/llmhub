@@ -58,6 +58,7 @@ export const envSchema = z.object({
   BUILD_ID: optionalString,
   LLMHUB_REDACTOR_URL: optionalHttpUrl,
   SENTRY_DSN: optionalHttpUrl,
+  EXPO_PUSH_URL: optionalHttpUrl,
   NEXT_PUBLIC_SENTRY_DSN: optionalHttpUrl,
   SENTRY_AUTH_TOKEN: optionalString,
   SENTRY_ORG: optionalTrimmedString,

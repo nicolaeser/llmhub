@@ -6,7 +6,8 @@ import { deliverWebhook } from "@/lib/alerts/notify";
 import { logMaintenanceSweep, runMaintenanceSweep } from "@/worker/jobs";
 import { runModelSync } from "@/worker/model-sync";
 import { logArchiveTick, runComplianceArchive } from "@/lib/compliance-archive/runner";
-import type { ModelSyncJobData, WebhookJobData } from "@/types/jobs";
+import { deliverPush } from "@/lib/notifications/push";
+import type { ModelSyncJobData, PushJobData, WebhookJobData } from "@/types/jobs";
 
 export async function processMaintenance(): Promise<void> {
   logMaintenanceSweep(await runMaintenanceSweep());
@@ -28,4 +29,8 @@ export async function processModelSync(job: Job<ModelSyncJobData>, token?: strin
 
 export async function processWebhook(job: Job<WebhookJobData>): Promise<void> {
   await deliverWebhook(job.data, job.attemptsMade + 1);
+}
+
+export async function processPush(job: Job<PushJobData>): Promise<void> {
+  await deliverPush(job.data.ids);
 }

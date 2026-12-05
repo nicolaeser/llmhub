@@ -1,4 +1,5 @@
-import { gatewayPath, MANAGEMENT_PREFIX } from "@/lib/gateway/api-paths";
+import { APP_API_CATALOG } from "@/lib/app-api/catalog";
+import { APP_API_PREFIX, gatewayPath, MANAGEMENT_PREFIX } from "@/lib/gateway/api-paths";
 import { ANTHROPIC_VERSION_2023, ANTHROPIC_VERSION_2026 } from "@/lib/gateway/protocols/anthropic-version";
 import type { OpenApiHeader, OpenApiMethod, OpenApiPath, TryTarget } from "@/types/api-ref";
 
@@ -45,7 +46,7 @@ export function resolveTryTarget(
   const spec = OPENAPI_PATHS.find(
     (row) => row.method === method && row.path === templatePath,
   );
-  if (!spec || spec.style === "management") return { ok: false, error: "UNKNOWN_ENDPOINT" };
+  if (!spec || spec.style === "management" || spec.style === "app") return { ok: false, error: "UNKNOWN_ENDPOINT" };
   const filled: Record<string, string> = {};
   for (const name of openApiPathParams(spec.path)) {
     const value = params[name]?.trim() ?? "";
@@ -197,7 +198,7 @@ export function exampleRequestBody(
   return JSON.stringify(value, null, 2);
 }
 
-export const OPENAPI_PATHS: OpenApiPath[] = [
+const GATEWAY_PATHS: OpenApiPath[] = [
   { method: "POST", path: "/api/v1/chat/completions", summary: "Create a chat completion (assigned MCP tools and the file_search tool run on the hub)", style: "openai", headers: SESSION_AFFINITY_HEADERS },
   { method: "POST", path: "/api/v1/completions", summary: "Create a text completion", style: "openai" },
   { method: "POST", path: "/api/v1/embeddings", summary: "Create embeddings", style: "openai" },
@@ -344,3 +345,12 @@ export const OPENAPI_PATHS: OpenApiPath[] = [
   { method: "GET", path: "/api/mgmt/logs/spend", summary: "List spend events", style: "management" },
   { method: "GET", path: "/api/mgmt/logs/audit", summary: "List audit events", style: "management" },
 ];
+
+export const APP_API_PATHS: OpenApiPath[] = APP_API_CATALOG.map((entry) => ({
+  method: entry.method,
+  path: `${APP_API_PREFIX}${entry.path}`,
+  summary: entry.summary,
+  style: "app",
+}));
+
+export const OPENAPI_PATHS: OpenApiPath[] = [...GATEWAY_PATHS, ...APP_API_PATHS];

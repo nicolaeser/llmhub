@@ -29,11 +29,13 @@ import {
   usd,
 } from "@/lib/alerts/rules";
 import { getAlertState, getEnterprise, saveAlertState } from "@/lib/settings/enterprise";
+import { PERMISSIONS } from "@/lib/auth/permissions";
 import { within } from "@/lib/usage/bounds";
 import { p95Latency, requestLogCount, type RequestLogFilter } from "@/lib/usage/usage-totals";
 import { CLIENT_CLOSED_STATUS } from "@/lib/gateway/errors";
 import { money } from "@/lib/utils/money";
 import type { AlertStateKind, TrafficAlertRule, TrafficScope, WebhookEvent } from "@/types/alerts";
+import type { NotificationParams } from "@/types/notifications";
 
 function spendBy<K extends "keyId" | "projectId">(rows: ({ cost: string | null } & Record<K, string>)[], field: K) {
   return new Map(rows.map((row) => [row[field], money(row.cost ?? 0)]));
@@ -89,12 +91,12 @@ export async function runSpendAnomalyAlerts(now = new Date()): Promise<number> {
   const [keys, projects, usual] = await Promise.all([
     keyIds.length
       ? db.orm.public.VirtualKey.where((key) => key.id.in(keyIds))
-          .select("id", "keyAlias", "prefix", "createdAt")
+          .select("id", "keyAlias", "prefix", "createdAt", "userId", "orgId")
           .all()
       : [],
     projectIds.length
       ? db.orm.public.Project.where((project) => project.id.in(projectIds))
-          .select("id", "alias", "createdAt")
+          .select("id", "alias", "createdAt", "orgId")
           .all()
       : [],
     usualSpend(now, lookback, keyIds, projectIds),
@@ -105,6 +107,8 @@ export async function runSpendAnomalyAlerts(now = new Date()): Promise<number> {
       id: k.id,
       alias: k.keyAlias || k.prefix,
       createdAt: k.createdAt,
+      ownerId: k.userId,
+      orgId: k.orgId,
       spend: recent.keys.get(k.id) ?? 0,
       total: usual.keys.get(k.id) ?? 0,
     })),
@@ -113,6 +117,8 @@ export async function runSpendAnomalyAlerts(now = new Date()): Promise<number> {
       id: p.id,
       alias: p.alias,
       createdAt: p.createdAt,
+      ownerId: null,
+      orgId: p.orgId,
       spend: recent.projects.get(p.id) ?? 0,
       total: usual.projects.get(p.id) ?? 0,
     })),
@@ -134,6 +140,18 @@ export async function runSpendAnomalyAlerts(now = new Date()): Promise<number> {
     await fireAlert(
       "spend_anomaly",
       `${entity.kind} ${entity.alias} spent ${usd(entity.spend)} in the last hour; the same hour averaged ${usd(entity.usual)} over the previous ${entity.days} ${entity.days === 1 ? "day" : "days"}`,
+      {
+        type: "spend_anomaly",
+        params: { entityKind: entity.kind, alias: entity.alias, spend: entity.spend, usual: entity.usual },
+        target: { kind: entity.kind === "key" ? "key" : "project", id: entity.id },
+        audience: {
+          kind: "permission",
+          permission: PERMISSIONS.SPEND_READ_ALL,
+          orgId: entity.orgId,
+          owners: entity.ownerId ? [entity.ownerId] : [],
+        },
+        dedupeKey: `spend_anomaly:${entity.stateKey}:${now.toISOString().slice(0, 13)}`,
+      },
     );
     await db.orm.public.GatewayAuditLog.create({
       actor: "worker",
@@ -159,7 +177,7 @@ export async function runKeyExpiryAlerts(now = new Date()): Promise<number> {
   const previous = await getAlertState("key_expiry");
   const keys = days
     ? await db.orm.public.VirtualKey.where((key, { fns }) => fns.and(key.blocked.eq(false), ...within(key.expiresAt, expiryWindow(now, days))))
-        .select("id", "keyAlias", "prefix", "expiresAt")
+        .select("id", "keyAlias", "prefix", "expiresAt", "userId", "orgId")
         .all()
     : [];
   const state: Record<string, string> = {};
@@ -173,6 +191,18 @@ export async function runKeyExpiryAlerts(now = new Date()): Promise<number> {
     await fireAlert(
       "key_expiring",
       `key ${key.keyAlias || key.prefix} expires at ${stamp} (in ${left} ${left === 1 ? "day" : "days"})`,
+      {
+        type: "key_expiring",
+        params: { alias: key.keyAlias || key.prefix, expiresAt: stamp, days: left },
+        target: { kind: "key", id: key.id },
+        audience: {
+          kind: "permission",
+          permission: PERMISSIONS.KEYS_READ_ALL,
+          orgId: key.orgId,
+          owners: key.userId ? [key.userId] : [],
+        },
+        dedupeKey: `key_expiring:${key.id}:${stamp}`,
+      },
     );
     await db.orm.public.GatewayAuditLog.create({
       actor: "worker",
@@ -199,7 +229,7 @@ async function settleIncidents<T extends { scope: TrafficScope }>(
   event: WebhookEvent,
   now: Date,
   incidents: T[],
-  notify: (incident: T) => { message: string; details: Record<string, unknown> },
+  notify: (incident: T) => { message: string; details: Record<string, unknown>; params: NotificationParams },
 ): Promise<number> {
   const previous = await getAlertState(kind);
   const { state, fire } = nextIncidentState(
@@ -210,8 +240,15 @@ async function settleIncidents<T extends { scope: TrafficScope }>(
   let fired = 0;
   for (const incident of incidents) {
     if (!fire.includes(incident.scope.id)) continue;
-    const { message, details } = notify(incident);
-    await fireAlert(event, message);
+    const { message, details, params } = notify(incident);
+    const model = incident.scope.model;
+    await fireAlert(event, message, {
+      type: event,
+      params: { scope: model || "all", ...params },
+      target: { kind: "logs", id: "", ...(model ? { params: { model } } : {}) },
+      audience: { kind: "permission", permission: PERMISSIONS.SPEND_READ_ALL, orgId: null, platformOnly: true },
+      dedupeKey: `${event}:${incident.scope.id}:${now.toISOString().slice(0, 16)}`,
+    });
     await db.orm.public.GatewayAuditLog.create({
       actor: "worker",
       action: event,
@@ -234,6 +271,7 @@ export async function runErrorRateAlerts(now = new Date()): Promise<number> {
   });
   return settleIncidents("error_rate", "error_rate_spike", now, incidents, ({ scope, rate }) => ({
     message: errorRateMessage(scope.model, rate, rule),
+    params: { ratePct: Math.round(rate.percent * 10) / 10, requests: rate.requests },
     details: {
       requests: rate.requests,
       errors: rate.errors,
@@ -279,6 +317,7 @@ export async function runLatencyAlerts(now = new Date()): Promise<number> {
   }
   return settleIncidents("latency", "latency_spike", now, incidents, ({ scope, latency, spike }) => ({
     message: latencyMessage(scope.model, latency, spike, rule),
+    params: { p95Ms: Math.round(latency.p95), baselineMs: Math.round(latency.baseline) },
     details: {
       ...latency,
       threshold: rule.latencyP95Ms,

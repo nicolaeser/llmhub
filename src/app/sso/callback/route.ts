@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { clearedSessionCookieOptions, SESSION_COOKIE, sessionCookieOptions } from "@/lib/auth/cookie";
 import { createSession, revokeSessionCookie } from "@/lib/auth/session";
+import { finishAppSso } from "@/lib/app-api/authorization";
 import { completeAppRolesCheck } from "@/lib/auth/app-roles-check";
 import { providerById, providerReady, resolveProvider, soleReadyProvider } from "@/lib/auth/identity-providers";
 import { OIDC_STATE_COOKIE, exchangeOidcGrant, oidcStateCookieOptions, verifyOidcState } from "@/lib/auth/oidc";
@@ -92,6 +93,17 @@ export async function GET(req: NextRequest) {
         idpError,
         providerId: verified.providerId,
       });
+    }
+    if (verified.purpose === "app") {
+      const res = await finishAppSso(req, {
+        code,
+        nonce: verified.nonce,
+        verifier: verified.verifier,
+        idpError,
+        providerId: verified.providerId,
+      });
+      clearOidcCookie(res);
+      return res;
     }
     if (verified.purpose === "silent") silentReturn = verified.returnPath;
     if (idpError) return reject("idp_error", { idpError });

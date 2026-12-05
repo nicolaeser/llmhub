@@ -46,5 +46,6 @@
     "open": "Account menu for {name}",
     "language": "Language",
     "checkStatus": "Check connection"
-  }
+  },
+  "mobileApp": "Mobile app"
 }

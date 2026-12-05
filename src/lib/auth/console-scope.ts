@@ -1,6 +1,6 @@
 import "server-only";
 import db from "@/lib/db/prisma";
-import { requireSession } from "@/lib/auth/guards";
+import { requireInteractiveSession } from "@/lib/auth/guards";
 import { accessKey } from "@/lib/auth/permissions";
 import { companyOf } from "@/lib/auth/scope";
 import type { AuthenticatedSession } from "@/types/auth";
@@ -23,7 +23,7 @@ export async function consoleScopeOf(session: AuthenticatedSession): Promise<Con
 }
 
 export async function loadConsoleScope(): Promise<ConsoleScopeState> {
-  return consoleScopeOf(await requireSession());
+  return consoleScopeOf(await requireInteractiveSession());
 }
 
 export function sessionAccessKey(session: AuthenticatedSession): string {
@@ -31,5 +31,5 @@ export function sessionAccessKey(session: AuthenticatedSession): string {
 }
 
 export async function loadConsoleAccess(): Promise<ConsoleAccess> {
-  return { key: sessionAccessKey(await requireSession()) };
+  return { key: sessionAccessKey(await requireInteractiveSession()) };
 }

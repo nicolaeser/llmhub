@@ -7,6 +7,7 @@ import { effectivePermissions } from "@/lib/auth/permissions";
 import { requireStepUp } from "@/lib/auth/second-factor";
 import { recordSecurityEvent, userActor } from "@/lib/auth/security-events";
 import { requestMeta } from "@/lib/auth/session";
+import { isAppSessionToken } from "@/lib/auth/session-kind";
 import { writeAudit } from "@/lib/audit";
 import { bearerToken } from "@/lib/http/api";
 import { clientIp } from "@/lib/http/client-ip";
@@ -95,6 +96,11 @@ export async function authenticateManagementKey(req: Request): Promise<Authentic
   const token = bearerToken(req);
   if (!token) {
     throw new ApiProblem("UNAUTHORIZED", "send Authorization: Bearer with a management key", {
+      headers: CHALLENGE,
+    });
+  }
+  if (isAppSessionToken(token)) {
+    throw new ApiProblem("INVALID_API_KEY", "app session tokens only work on /api/app", {
       headers: CHALLENGE,
     });
   }
