@@ -29,6 +29,7 @@ function row(id: string, createdAt: string, extra: Partial<RequestLogRow> = {}):
     id,
     createdAt,
     model: "claude-sonnet-5-5",
+    requestedModel: "claude-sonnet-5-5",
     endpoint: "/v1/messages",
     stream: true,
     status: 200,

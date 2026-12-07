@@ -7,6 +7,7 @@ const pageSize = z.coerce.number().int().min(10).max(100).optional();
 
 export const logFilterFields = {
   model: text(200),
+  requestedModel: text(200),
   status: text(3),
   endpoint: text(200),
   keyId: text(64),

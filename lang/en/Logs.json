@@ -58,6 +58,8 @@
     "labelHint": "key:value, for example cost_center:4711",
     "labelInvalid": "Enter the label as key:value.",
     "anyModel": "Any model",
+    "requestedModel": "Requested model",
+    "requestedModelPlaceholder": "Exact name sent by client",
     "statusPlaceholder": "For example 429",
     "more": "{count, plural, =0 {More filters} other {More filters · # active}}"
   },
@@ -73,6 +75,7 @@
   "statusOutcome": "{status} · {outcome, select, ok {OK} error {Error} cache_hit {Response cache hit} pii_blocked {Blocked by PII} guardrail_blocked {Blocked by guardrail} cancelled {Cancelled by the client} other {{outcome}}}",
   "agent": "{agent, select, claude_code {Claude Code} codex {Codex} other {{agent}}}",
   "openDetails": "Show details for {model}",
+  "requestedAs": "Requested as {model}",
   "pii": {
     "blocked": "Blocked",
     "found": "{entity}{more, plural, =0 {} other { +#}}",
@@ -88,6 +91,7 @@
     "subtitle": "{model} · {time}",
     "error": "Error",
     "requestId": "Request ID",
+    "requestedModel": "Requested model",
     "upstream": "Upstream",
     "upstreamValue": "{provider} · {model}",
     "affinity": "Session affinity",

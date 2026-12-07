@@ -677,6 +677,7 @@ test("request logs name system calls by feature", async () => {
     id: "req_1",
     createdAt: "2026-10-21T12:00:00.000Z",
     model: "chat-private",
+    requestedModel: "chat-private",
     endpoint: "internal:mcp_builder",
     stream: false,
     status: 200,

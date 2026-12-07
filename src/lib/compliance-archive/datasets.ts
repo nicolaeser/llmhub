@@ -77,6 +77,7 @@ export function requestRecord(row: RequestRow, content: ContentRow | undefined):
     org_id: row.orgId,
     project_id: row.projectId,
     model: row.model,
+    requested_model: row.requestedModel,
     endpoint: row.endpoint,
     deployment_id: row.deploymentId,
     provider: row.provider,

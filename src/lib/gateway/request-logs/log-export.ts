@@ -54,6 +54,7 @@ export async function exportLogs(
       id: r.id,
       created_at: r.createdAt.toISOString(),
       model: r.model,
+      requested_model: r.requestedModel,
       endpoint: r.endpoint,
       stream: r.stream,
       status: r.status,

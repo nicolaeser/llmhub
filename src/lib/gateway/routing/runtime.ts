@@ -171,6 +171,7 @@ export async function loadGroup(requested: string): Promise<ResolvedModelGroup> 
       deployments: mapped,
       mapped,
       session_affinity: false,
+      subscription_direct: false,
     };
   }
 
@@ -207,6 +208,7 @@ export async function loadGroup(requested: string): Promise<ResolvedModelGroup> 
     deployments: mapped,
     mapped,
     session_affinity: group.sessionAffinity,
+    subscription_direct: Boolean(group.subscriptionDirect),
   };
 }
 

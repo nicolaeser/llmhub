@@ -17,6 +17,7 @@ const LOG = {
   keyId: "k1",
   orgId: "org_a",
   model: "m",
+  requestedModel: "m-alias",
   status: 429,
   endpoint: "/v1/chat/completions",
   labels: [] as string[],
@@ -34,6 +35,7 @@ test("parseLogFilters trims strings, caps lengths, and reads the PII flag from q
   const filters = parseLogFilters({ model: "  gpt  ", status: "4001", pii: "1", keyId: 7, extra: "x" });
   assert.deepEqual(filters, {
     model: "gpt",
+    requestedModel: "",
     status: "400",
     endpoint: "",
     keyId: "",
@@ -161,6 +163,7 @@ test("log filters round-trip through URL params and drop empty values", () => {
   const params = logFilterParams(filters);
   assert.deepEqual(params, {
     model: null,
+    requestedModel: null,
     status: null,
     endpoint: null,
     keyId: "k1",

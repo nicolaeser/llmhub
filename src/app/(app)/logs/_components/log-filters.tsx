@@ -26,6 +26,7 @@ import type { LogFilterValues, LogOption, LogOptions } from "@/types/logs";
 
 export const NO_FILTERS: LogFilterValues = {
   model: "",
+  requestedModel: "",
   status: "",
   endpoint: "",
   keyId: "",
@@ -37,7 +38,7 @@ export const NO_FILTERS: LogFilterValues = {
   to: "",
 };
 
-const MORE_FILTERS = ["endpoint", "userId", "label", "session", "pii"] as const satisfies readonly (keyof LogFilterValues)[];
+const MORE_FILTERS = ["requestedModel", "endpoint", "userId", "label", "session", "pii"] as const satisfies readonly (keyof LogFilterValues)[];
 
 function isSet(value: LogFilterValues[keyof LogFilterValues]): boolean {
   return value === true || (typeof value === "string" && value !== "");
@@ -86,6 +87,7 @@ export default function LogFilters({
         const next = {
           ...values,
           model: values.model.trim(),
+          requestedModel: values.requestedModel.trim(),
           status: values.status.trim(),
           endpoint: values.endpoint.trim(),
           label: label ? storedLabel(label) : "",
@@ -141,6 +143,10 @@ export default function LogFilters({
         </Disclosure.Heading>
         <Disclosure.Content>
           <Disclosure.Body className="grid gap-3 pt-3 md:grid-cols-2 xl:grid-cols-4">
+            <TextField fullWidth value={values.requestedModel} onChange={set("requestedModel")} maxLength={200}>
+              <Label>{t("filters.requestedModel")}</Label>
+              <Input placeholder={t("filters.requestedModelPlaceholder")} />
+            </TextField>
             <TextField fullWidth value={values.endpoint} onChange={set("endpoint")}>
               <Label>{t("columns.endpoint")}</Label>
               <Input placeholder="/v1/chat/completions" />

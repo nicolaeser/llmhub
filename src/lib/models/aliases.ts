@@ -4,13 +4,13 @@ import db from "@/lib/db/prisma";
 import { requirePermission } from "@/lib/auth/guards";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { setupLinks } from "@/lib/auth/scope";
-import { listedIn, routable, routePool } from "@/lib/gateway/routing/route-pool";
+import { effectivePool, listedIn, routable, routePool } from "@/lib/gateway/routing/route-pool";
 import { chatChoices, modelRole, type ModelRole } from "@/lib/models/model-role";
 import type { FeatureModelChoice, PooledModelChoice } from "@/types/models";
 import type { RoutePool } from "@/types/routing";
 
 function routedGroups() {
-  return db.orm.public.ModelGroup.select("alias", "enabled", "displayName").include("deployments", (deployments) =>
+  return db.orm.public.ModelGroup.select("alias", "enabled", "displayName", "subscriptionDirect").include("deployments", (deployments) =>
     deployments.select("kind", "model").include("provider", (provider) => provider.select("kind", "internal")),
   );
 }
@@ -25,6 +25,7 @@ export async function enabledModelChoices(): Promise<PooledModelChoice[]> {
     label: group.displayName || group.alias,
     role: modelRole([...group.deployments.map((deployment) => deployment.model), group.alias, group.displayName]),
     pools: [...new Set(group.deployments.map(routePool))],
+    subscriptionDirect: Boolean(group.subscriptionDirect),
   }));
 }
 
@@ -50,7 +51,11 @@ export async function routableAliases(surface: RoutePool, aliases: readonly stri
     .where({ enabled: true })
     .where((group) => group.alias.in(wanted))
     .all();
-  return new Set(groups.filter((group) => group.deployments.some(routable(surface))).map((group) => group.alias));
+  return new Set(
+    groups
+      .filter((group) => group.deployments.some(routable(effectivePool(surface, group.deployments, Boolean(group.subscriptionDirect)))))
+      .map((group) => group.alias),
+  );
 }
 
 export async function assertModelRoles(checks: { alias: string; role: ModelRole }[]): Promise<void> {

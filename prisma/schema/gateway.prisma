@@ -529,6 +529,8 @@ model ModelGroup {
   autoRoutes     Boolean?
   variants       String[] @default([])
   extraNames     String[] @default([])
+  hiddenExtraNames    String[] @default([])
+  subscriptionDirect  Boolean  @default(false)
   mergeSystemMessages Boolean @default(false)
   sessionAffinity     Boolean @default(false)
 
@@ -696,6 +698,7 @@ model RequestLog {
   projectId        String             @default("")
   memberId         String             @default("")
   model            String             @default("")
+  requestedModel   String             @default("")
   endpoint         String             @default("")
   deploymentId     String             @default("")
   provider         String             @default("")
@@ -736,6 +739,7 @@ model RequestLog {
   @@index([memberId, createdAt])
   @@index([sessionId, createdAt])
   @@index([providerId, createdAt])
+  @@index([requestedModel, createdAt])
   @@index([status])
   @@index([labels], type: Gin)
 }

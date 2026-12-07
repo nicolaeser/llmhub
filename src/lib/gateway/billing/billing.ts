@@ -9,7 +9,7 @@ import { capExceeded, periodElapsed } from "@/lib/gateway/billing/period";
 import { incrementRateWindow } from "@/lib/rate-limit/shared";
 import { money } from "@/lib/utils/money";
 import { ownerId } from "@/lib/gateway/core";
-import { plainModel } from "@/lib/gateway/catalog/model-alias";
+import { modelAlias, plainModel } from "@/lib/gateway/catalog/model-alias";
 import { writeRequestLog } from "@/lib/gateway/request-logs/request-log";
 import { requestLabels } from "@/lib/gateway/billing/label-keys";
 import { CLIENT_CLOSED_STATUS, GateError } from "@/lib/gateway/errors";
@@ -272,6 +272,7 @@ async function labelsOrNone(principal: Principal, request: unknown): Promise<Req
 export async function recordUsage(input: {
   principal: Principal;
   model: string;
+  requestedModel?: string;
   deployment?: Deployment | null;
   group?: BillingGroup | null;
   usage?: Partial<TokenUsage>;
@@ -286,6 +287,7 @@ export async function recordUsage(input: {
   responseCache?: ResponseCacheUsage;
 }): Promise<number> {
   const model = plainModel(input.model);
+  const requestedModel = input.requestedModel ?? input.principal.trace?.requestedModel ?? modelAlias(input.model);
   const usage = input.usage ?? {};
   const prompt = usage.prompt_tokens ?? 0;
   const completion = usage.completion_tokens ?? 0;
@@ -380,6 +382,7 @@ export async function recordUsage(input: {
   await writeRequestLog({
     principal: input.principal,
     model,
+    requestedModel,
     deployment: input.deployment,
     status: input.status,
     outcome: input.outcome,

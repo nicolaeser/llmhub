@@ -133,6 +133,11 @@ export default function LogTable({
     );
   }
 
+  function requestedModelLine(row: RequestLogRow) {
+    if (!row.requestedModel || row.requestedModel === row.model) return null;
+    return <span className="block text-xs break-words text-muted">{t("requestedAs", { model: row.requestedModel })}</span>;
+  }
+
   function changesCell(row: LogsPayload["audit"][number]) {
     return (
       <code
@@ -187,6 +192,7 @@ export default function LogTable({
               title={<span className="break-words">{row.model}</span>}
               description={
                 <>
+                  {requestedModelLine(row)}
                   {time(row.createdAt)}
                   <span className="block font-mono text-xs break-words">{row.endpoint || tCommon("none")}</span>
                 </>
@@ -263,6 +269,7 @@ export default function LogTable({
                     <Table.Cell>
                       <div className="max-w-xs min-w-44">
                         <p className="text-sm font-medium break-words">{row.model}</p>
+                        {requestedModelLine(row)}
                         <p className="font-mono text-xs break-words text-muted">{row.endpoint || tCommon("none")}</p>
                         {row.labels.length ? (
                           <div className="mt-1">

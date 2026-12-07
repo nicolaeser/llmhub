@@ -33,6 +33,8 @@ const fields = {
   autoRoutes: z.boolean().nullable(),
   variants: z.array(z.enum(MODEL_VARIANTS)).max(MODEL_VARIANTS.length),
   extraNames: z.array(z.string().trim().min(1).max(EXTRA_NAME_MAX)).max(MAX_EXTRA_NAMES),
+  hiddenExtraNames: z.array(z.string().trim().min(1).max(EXTRA_NAME_MAX)).max(MAX_EXTRA_NAMES),
+  subscriptionDirect: z.boolean(),
   mergeSystemMessages: z.boolean(),
   sessionAffinity: z.boolean(),
   strategy: z.string().refine((value) => KNOWN_STRATEGIES.has(value), "unknown routing strategy"),
@@ -63,6 +65,8 @@ export const modelGroupCreateSchema = z
     autoRoutes: true,
     variants: true,
     extraNames: true,
+    hiddenExtraNames: true,
+    subscriptionDirect: true,
     mergeSystemMessages: true,
     sessionAffinity: true,
     billingMode: true,
@@ -74,7 +78,14 @@ export const modelGroupCreateSchema = z
   })
   .strict();
 
-export const modelGroupPatchSchema = z.object(fields).partial().strict();
+export const modelGroupPatchSchema = z
+  .object({
+    ...fields,
+    newAlias: z.string().trim().min(1).max(EXTRA_NAME_MAX),
+    keepOldName: z.boolean(),
+  })
+  .partial()
+  .strict();
 
 export const aliasParamsSchema = z
   .object({ alias: z.array(z.string().min(1)).min(1).max(20) })

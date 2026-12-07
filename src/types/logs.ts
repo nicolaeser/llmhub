@@ -76,6 +76,7 @@ export type LogPulseTotals = Omit<LogPulseMinute, "at"> & { requests: number };
 
 export type LogFilterValues = {
   model: string;
+  requestedModel: string;
   status: string;
   endpoint: string;
   keyId: string;
@@ -119,6 +120,7 @@ export type RequestLogRow = {
   id: string;
   createdAt: string;
   model: string;
+  requestedModel: string;
   endpoint: string;
   stream: boolean;
   status: number;
@@ -349,6 +351,7 @@ export type RequestLogDocument = {
 export type RequestLogEntry = {
   principal: Principal;
   model: string;
+  requestedModel?: string;
   deployment?: Deployment | null;
   status: number;
   outcome: string;

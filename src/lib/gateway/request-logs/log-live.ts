@@ -54,6 +54,7 @@ export function runningMatches(
 ): boolean {
   if (blocksRunning(filters)) return false;
   if (filters.model && entry.model !== filters.model) return false;
+  if (filters.requestedModel && entry.model !== filters.requestedModel) return false;
   if (filters.endpoint && !entry.endpoint.includes(filters.endpoint)) return false;
   return activityMatches(filters, scope, entry);
 }

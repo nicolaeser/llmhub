@@ -21,6 +21,7 @@ import type { Enterprise } from "@/types/settings";
 import type { ContentSkip, RequestLogEntry } from "@/types/logs";
 
 const ERROR_LIMIT = 2_000;
+const REQUESTED_MODEL_LIMIT = 200;
 
 export async function contentSkip(principal: Principal, enterprise: Enterprise): Promise<ContentSkip> {
   if (principal.system) return "system";
@@ -100,8 +101,10 @@ export async function writeRequestLog(entry: RequestLogEntry): Promise<void> {
     projectId: entry.principal.key?.project_id ?? "",
     memberId: entry.principal.memberId,
   };
+  const requestedModel = (entry.requestedModel ?? trace?.requestedModel ?? entry.model).trim().slice(0, REQUESTED_MODEL_LIMIT);
   const meta = {
     model: entry.model,
+    requestedModel,
     endpoint: trace?.endpoint ?? "",
     deploymentId: entry.deployment?.id ?? "",
     provider: entry.deployment?.kind ?? "",
@@ -166,6 +169,7 @@ export async function writeRequestLog(entry: RequestLogEntry): Promise<void> {
       project_id: dims.projectId,
       member_id: dims.memberId,
       model: meta.model,
+      requested_model: meta.requestedModel,
       endpoint: meta.endpoint,
       deployment_id: meta.deploymentId,
       provider: meta.provider,

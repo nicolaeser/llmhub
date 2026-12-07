@@ -28,7 +28,7 @@ export const isRequestLogExportFormat = (value: string): value is RequestLogExpo
 
 const pretty = (value: unknown) => (value === null || value === undefined ? "" : JSON.stringify(value, null, 2));
 
-async function requestLogDocument(detail: RequestLogDetail, display: DisplayContext): Promise<RequestLogDocument> {
+export async function requestLogDocument(detail: RequestLogDetail, display: DisplayContext): Promise<RequestLogDocument> {
   const [t, tDetail, tPii, tCommon] = await Promise.all(
     ["Logs", "Logs.detail", "Guardrails", "Common"].map((namespace) => display.translator(namespace)),
   );
@@ -114,6 +114,9 @@ async function requestLogDocument(detail: RequestLogDetail, display: DisplayCont
     error: detail.error ? { label: tDetail("error"), text: detail.error } : null,
     fields: [
       { label: tDetail("requestId"), value: detail.id, mono: true },
+      ...(detail.requestedModel && detail.requestedModel !== detail.model
+        ? [{ label: tDetail("requestedModel"), value: detail.requestedModel, mono: true }]
+        : []),
       { label: t("columns.endpoint"), value: detail.endpoint || none, mono: Boolean(detail.endpoint) },
       { label: t("columns.status"), value: status },
       {

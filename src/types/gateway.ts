@@ -32,6 +32,8 @@ export type SystemFeature = "catalog" | "kickoff" | "mcp_builder" | "model_test"
 
 export type RequestTrace = {
   endpoint: string;
+  requestedModel?: string;
+  requestedFallbacks?: ReadonlyMap<string, string>;
   request?: unknown;
   piiMode: PiiMode | "";
   piiInput: Set<string>;
