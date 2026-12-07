@@ -13,6 +13,7 @@ import {
   RefreshCw,
   Shield,
   Trash2,
+  UserRound,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -30,12 +31,14 @@ import {
   startMcpOAuthAction,
 } from "../_action";
 import { connectParams } from "./connect-target";
-import { companyConnected } from "./server-view";
+import { companyConnected, personalStateOf } from "./server-view";
 
 export type ServerFlags = {
   canManage: boolean;
   canInstall: boolean;
   canAssign: boolean;
+  canRead: boolean;
+  canConnectPersonal: boolean;
   companyId: string | null;
 };
 
@@ -44,13 +47,25 @@ export type ServerHandlers = {
   onAccess: (server: McpServerView) => void;
   onPermissions: (server: McpServerView) => void;
   onInstall: (server: McpServerView) => void;
+  onPersonal: (server: McpServerView) => void;
   onChanged: (server: McpServerView) => void;
   onDeleted: (id: string) => void;
 };
 
-type MenuAction = "edit" | "access" | "permissions" | "install" | "reload" | "signin" | "signout" | "toggle" | "delete";
+type MenuAction =
+  | "personal"
+  | "edit"
+  | "access"
+  | "permissions"
+  | "install"
+  | "reload"
+  | "signin"
+  | "signout"
+  | "toggle"
+  | "delete";
 
 const ICONS: Record<MenuAction, LucideIcon> = {
+  personal: UserRound,
   edit: Pencil,
   access: Users,
   permissions: Shield,
@@ -78,21 +93,33 @@ export default function ServerActions({
   const [signingIn, startSignIn] = useTransition();
   const deleteState = useOverlayState();
   const signOutState = useOverlayState();
-  const { canManage, canInstall, canAssign, companyId } = flags;
+  const { canManage, canInstall, canAssign, canConnectPersonal, companyId } = flags;
   const browserSignIn = server.authType === "oauth" && server.oauthGrant === "authorization_code";
+  const usesSharedOAuth =
+    browserSignIn &&
+    (server.credentialMode === "shared" ||
+      (server.credentialMode === "person" && server.credentialFallback === "shared"));
   const signedIn = server.oauth?.status === "active";
-  const canConnect = canInstall && server.kind !== "media" && server.kind !== "knowledge" && (server.template || canManage);
-  const needsSignIn = canManage && browserSignIn && !signedIn;
-  const needsScope = canManage && browserSignIn && signedIn && Boolean(server.oauth?.needsScope);
-  const needsKey = Boolean(canConnect && companyId && server.template && !companyConnected(server, companyId));
+  const personalMode = server.credentialMode === "person";
+  const personalState = personalStateOf(server);
+  const canUsePersonal = Boolean(canConnectPersonal && personalMode && server.enabled);
+  const needsPersonal = Boolean(canUsePersonal && personalState && personalState !== "connected");
+  const companyMode =
+    server.credentialMode === "company" ||
+    (personalMode && server.credentialFallback === "company");
+  const canConnect = canInstall && server.kind !== "media" && server.kind !== "knowledge" && (server.template || companyMode || canManage);
+  const needsSignIn = canManage && usesSharedOAuth && !signedIn;
+  const needsScope = canManage && usesSharedOAuth && signedIn && Boolean(server.oauth?.needsScope);
+  const needsKey = Boolean(canConnect && companyId && companyMode && !companyConnected(server, companyId));
 
   const actions: MenuAction[] = [
+    ...(canUsePersonal && !needsPersonal ? (["personal"] as const) : []),
     ...(canManage ? (["edit"] as const) : []),
     ...(canAssign ? (["access"] as const) : []),
     ...(canManage ? (["permissions"] as const) : []),
     ...(canConnect && !needsKey ? (["install"] as const) : []),
     ...(canManage && server.kind === "remote" && server.enabled ? (["reload"] as const) : []),
-    ...(canManage && browserSignIn && signedIn ? (["signin", "signout"] as const) : []),
+    ...(canManage && usesSharedOAuth && signedIn ? (["signin", "signout"] as const) : []),
     ...(canManage ? (["toggle", "delete"] as const) : []),
   ];
 
@@ -157,7 +184,8 @@ export default function ServerActions({
   }
 
   function choose(action: MenuAction) {
-    if (action === "edit") handlers.onEdit(server);
+    if (action === "personal") handlers.onPersonal(server);
+    else if (action === "edit") handlers.onEdit(server);
     else if (action === "access") handlers.onAccess(server);
     else if (action === "permissions") handlers.onPermissions(server);
     else if (action === "install") handlers.onInstall(server);
@@ -177,6 +205,12 @@ export default function ServerActions({
 
   return (
     <div className="flex flex-wrap items-center justify-end gap-1">
+      {needsPersonal && personalState ? (
+        <Button size="sm" variant="secondary" onPress={() => handlers.onPersonal(server)}>
+          {browserSignIn ? <LogIn size={14} aria-hidden /> : <KeyRound size={14} aria-hidden />}
+          {t("personal.action", { state: personalState, auth: browserSignIn ? "oauth" : "static" })}
+        </Button>
+      ) : null}
       {needsSignIn ? (
         <Button size="sm" variant="secondary" isPending={signingIn} isDisabled={!server.enabled} onPress={signIn}>
           {({ isPending }) => (

@@ -62,6 +62,16 @@ export function requestLogWhere(filters: LogFilterValues, scope: SpendScope): Ro
       ...(filters.session ? [log.sessionId.eq(filters.session)] : []),
       ...(filters.endpoint ? [log.endpoint.like(containsPattern(filters.endpoint))] : []),
       ...(filters.pii ? [fns.or(arrays.isNotEmpty(fns, log.piiInput), arrays.isNotEmpty(fns, log.piiOutput))] : []),
+      ...(filters.guardrail === "any"
+        ? [fns.or(log.outcome.eq("guardrail_blocked"), arrays.isNotEmpty(fns, log.guardInput), arrays.isNotEmpty(fns, log.guardOutput))]
+        : filters.guardrail === "blocked"
+          ? [log.outcome.eq("guardrail_blocked")]
+          : filters.guardrail === "flagged"
+            ? [fns.and(log.outcome.neq("guardrail_blocked"), fns.or(arrays.isNotEmpty(fns, log.guardInput), arrays.isNotEmpty(fns, log.guardOutput)))]
+            : []),
+      ...(filters.guardrailHit
+        ? [fns.or(arrays.has(fns, log.guardInput, filters.guardrailHit), arrays.has(fns, log.guardOutput, filters.guardrailHit))]
+        : []),
       ...rangeConditions(log.createdAt, createdAt),
     );
 }

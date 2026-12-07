@@ -226,7 +226,7 @@ export const budgetSetTool = defineTool({
   area: "manage",
   title: "Set a budget",
   description:
-    "Sets the spend limit of a company (org), department (team), project, person (member), console user (user), or API key (key). max_budget 0 removes the limit. budget_duration is daily, weekly, monthly, or a day count like 30d.",
+    "Sets the spend limit of a company (org), department (team), project, person (member), console user (user), or API key (key). max_budget 0 removes the limit. budget_duration is hourly, daily, weekly, monthly, an hour count like 5h, or a day count like 30d.",
   input: z.strictObject({ ...budgetEntitySchema.shape, ...budgetFields }),
   permissions: ["tenancy:read", "budgets:manage"],
   readOnly: false,

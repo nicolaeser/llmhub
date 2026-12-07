@@ -8,6 +8,7 @@ import PageTabs from "@/components/console/page-tabs";
 import { useActionData } from "@/lib/hooks/use-action-data";
 import { useConsoleScope } from "../_components/console-scope";
 import { loadUsageTabsAction } from "./_action";
+import ExplorerTab from "./_components/explorer-tab";
 import MarkupsTab from "./_components/markups-tab";
 import OverviewTab from "./_components/overview-tab";
 
@@ -25,7 +26,7 @@ export default function UsagePage() {
         title={t("title")}
         subtitle={subtitle}
         state={page}
-        tabs={kind === "platform"}
+        tabs
         layout="charts"
       />
     );
@@ -34,6 +35,9 @@ export default function UsagePage() {
   const tabs = [
     ...(granted.includes("overview")
       ? [{ id: "overview", label: t("tab", { tab: "overview" }), panel: <OverviewTab /> }]
+      : []),
+    ...(granted.includes("explorer")
+      ? [{ id: "explorer", label: t("tab", { tab: "explorer" }), panel: <ExplorerTab /> }]
       : []),
     ...(granted.includes("markups")
       ? [{ id: "markups", label: t("tab", { tab: "markups" }), panel: <MarkupsTab /> }]

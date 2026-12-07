@@ -15,6 +15,7 @@ import {
 import {
   claimLogin,
   loginLabel,
+  loginTargetKey,
   markNeedsScope,
   readLogin,
   releaseLogin,
@@ -47,11 +48,13 @@ const refreshing = new Map<string, Promise<string>>();
 
 type OAuthRecord = Pick<
   McpServerRecord,
-  "id" | "url" | "internal" | "authSecret" | "oauthGrant" | "oauthClientId" | "oauthScopes" | "installationId"
+  "id" | "url" | "internal" | "authSecret" | "oauthGrant" | "oauthClientId" | "oauthScopes" | "installationId" | "credentialId"
 >;
 
-export function loginTarget(record: Pick<McpServerRecord, "id" | "installationId">): LoginTarget {
-  return record.installationId ? { serverId: record.id, installationId: record.installationId } : { serverId: record.id };
+export function loginTarget(record: Pick<McpServerRecord, "id" | "installationId" | "credentialId">): LoginTarget {
+  if (record.credentialId) return { serverId: record.id, credentialId: record.credentialId };
+  if (record.installationId) return { serverId: record.id, installationId: record.installationId };
+  return { serverId: record.id };
 }
 
 export function authHeaders(server: Pick<McpServerRecord, "authType" | "authHeader" | "authSecret">): Record<string, string> {
@@ -197,7 +200,7 @@ async function renew(record: OAuthRecord, row: StoredLogin, state: McpOAuthLogin
   const target = loginTarget(record);
   try {
     if (!state.tokens.refresh) {
-      if (record.oauthGrant !== "client_credentials") throw new McpError("MCP_OAUTH_TOKEN", "invalid_grant");
+      if (!usesClientCredentials(record)) throw new McpError("MCP_OAUTH_TOKEN", "invalid_grant");
       return await issueClientCredentials(record, fetch, state);
     }
     const grant = await tokenRequest(fetch, state.tokenEndpoint, state.client, {
@@ -227,7 +230,7 @@ async function renew(record: OAuthRecord, row: StoredLogin, state: McpOAuthLogin
 }
 
 function usesClientCredentials(record: OAuthRecord): boolean {
-  return record.oauthGrant === "client_credentials" && !record.installationId;
+  return record.oauthGrant === "client_credentials" && !record.installationId && !record.credentialId;
 }
 
 async function refreshLogin(record: OAuthRecord, fetch: McpFetch, stale: string): Promise<string> {
@@ -259,7 +262,7 @@ export async function oauthAccessToken(record: OAuthRecord, fetch: McpFetch, sta
   if (state && usable(state, stale)) return state.tokens.access;
 
   if (!state && !usesClientCredentials(record)) throw new McpError("MCP_AUTH_REQUIRED");
-  const key = `${record.installationId ?? record.id}:${stale}`;
+  const key = `${loginTargetKey(target)}:${stale}`;
   const pending = refreshing.get(key);
   if (pending) return pending;
   const started = refreshLogin(record, fetch, stale).finally(() => refreshing.delete(key));

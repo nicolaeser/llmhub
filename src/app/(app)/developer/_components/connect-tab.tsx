@@ -1,7 +1,21 @@
 "use client";
 
 import { useState, useTransition, type ReactNode } from "react";
-import { Alert, buttonVariants, Card, Disclosure, Label, RadioGroup, Separator, Tabs } from "@heroui/react";
+import {
+  Alert,
+  buttonVariants,
+  Card,
+  Checkbox,
+  CheckboxGroup,
+  Description,
+  Disclosure,
+  InputGroup,
+  Label,
+  RadioGroup,
+  Separator,
+  Tabs,
+  TextField,
+} from "@heroui/react";
 import { AppWindow, ArrowRight, Blocks, Braces, KeyRound, Plug, SquareTerminal, type LucideIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import ChoiceCards from "@/components/console/choice-cards";
@@ -35,6 +49,14 @@ import {
   type GuideStep,
 } from "@/components/connect/connect-guides";
 import { CodeBlock, KeyField, ShellTabs, StepItem, ToolCard, useDetectedShell, ValueRow } from "@/components/connect/connect-parts";
+import {
+  isSetupTool,
+  SETUP_MCP_AUTH,
+  SETUP_TOKEN_PLACEHOLDER,
+  type ConnectMcpTarget,
+  type SetupMcpAuth,
+} from "@/lib/tool-setup/manifest";
+import QuickSetupCard from "./quick-setup-card";
 import { useStoredKey } from "./stored-key";
 
 const GROUP_ICONS: Record<ConnectGroup, LucideIcon> = {
@@ -78,6 +100,9 @@ export default function ConnectTab({ canSeeMcp }: { canSeeMcp: boolean }) {
   const [routeChoice, setRouteChoice] = useState<{ tool: ConnectTool; route: ConnectRoute } | null>(null);
   const [apiKey, setApiKey] = useStoredKey(false);
   const [modelChoice, setModelChoice] = useState("");
+  const [selectedMcpIds, setSelectedMcpIds] = useState<string[]>([]);
+  const [mcpAuth, setMcpAuth] = useState<SetupMcpAuth>("oauth");
+  const [mcpToken, setMcpToken] = useState("");
   const [check, setCheck] = useState<KeyCheck | null>(null);
   const [checking, startCheck] = useTransition();
 
@@ -100,6 +125,15 @@ export default function ConnectTab({ canSeeMcp }: { canSeeMcp: boolean }) {
   const guide = toolGuide(tool.id, { origin, route, key: key || KEY_PLACEHOLDER, model, models, shell, sdk });
   const toolName = t(`tools.${tool.id}.name`);
   const local = origin && isLocalOrigin(origin) ? new URL(origin).host : null;
+  const setupTool = isSetupTool(tool.id) ? tool.id : null;
+  const availableMcp = canSeeMcp ? data.mcpTargets : [];
+  const selectedMcp = availableMcp.filter((target) => selectedMcpIds.includes(target.id));
+
+  function targetLabel(target: ConnectMcpTarget): string {
+    if (target.kind === "system") return t("quickSetup.mcpSystem");
+    if (target.kind === "kb" && !target.storeId) return t("quickSetup.mcpAllKb");
+    return target.title;
+  }
 
   const rich = {
     b: (chunks: ReactNode) => <span className="font-semibold text-foreground">{chunks}</span>,
@@ -264,6 +298,65 @@ export default function ConnectTab({ canSeeMcp }: { canSeeMcp: boolean }) {
             </div>
           )
         ) : null}
+
+        {setupTool && availableMcp.length > 0 ? (
+          <>
+            <Separator />
+            <div className="space-y-4">
+              <CheckboxGroup value={selectedMcpIds} onChange={setSelectedMcpIds}>
+                <Label>{t("quickSetup.mcpLabel")}</Label>
+                <Description>{t("quickSetup.mcpHint")}</Description>
+                {availableMcp.map((target) => (
+                  <Checkbox key={target.id} value={target.id}>
+                    <Checkbox.Content>
+                      <Checkbox.Control>
+                        <Checkbox.Indicator />
+                      </Checkbox.Control>
+                      <Label className="break-words">
+                        {targetLabel(target)}{" "}
+                        <span className="text-xs font-normal text-muted">
+                          ({t("quickSetup.mcpTargetKind", { kind: target.kind })})
+                        </span>
+                      </Label>
+                    </Checkbox.Content>
+                  </Checkbox>
+                ))}
+              </CheckboxGroup>
+              {selectedMcp.length > 0 ? (
+                <>
+                  <ChoiceCards
+                    label={t("quickSetup.mcpAuth")}
+                    value={mcpAuth}
+                    columns={3}
+                    options={SETUP_MCP_AUTH.map((id) => ({
+                      id,
+                      label: t("quickSetup.mcpAuthOption", { auth: id }),
+                      hint: t("quickSetup.mcpAuthHint", { auth: id }),
+                    }))}
+                    onChange={setMcpAuth}
+                  />
+                  {mcpAuth === "token" ? (
+                    <TextField fullWidth value={mcpToken} onChange={setMcpToken} type="password">
+                      <Label>{t("quickSetup.mcpTokenLabel")}</Label>
+                      <InputGroup fullWidth>
+                        <InputGroup.Prefix>
+                          <KeyRound size={16} aria-hidden />
+                        </InputGroup.Prefix>
+                        <InputGroup.Input
+                          type="password"
+                          autoComplete="off"
+                          spellCheck={false}
+                          placeholder={SETUP_TOKEN_PLACEHOLDER}
+                        />
+                      </InputGroup>
+                      <Description>{t("quickSetup.mcpTokenHint")}</Description>
+                    </TextField>
+                  ) : null}
+                </>
+              ) : null}
+            </div>
+          </>
+        ) : null}
       </Card.Content>
     </Card>
   );
@@ -304,6 +397,25 @@ export default function ConnectTab({ canSeeMcp }: { canSeeMcp: boolean }) {
         ) : null}
       </Card.Header>
       <Card.Content className="gap-5">
+        {setupTool ? (
+          <>
+            <QuickSetupCard
+              tool={setupTool}
+              toolName={toolName}
+              origin={origin}
+              route={route}
+              apiKey={key}
+              model={model}
+              models={models}
+              shell={shell}
+              onShellChange={setShellChoice}
+              mcpTargets={selectedMcp}
+              mcpAuth={mcpAuth}
+              mcpToken={mcpToken}
+            />
+            <Separator />
+          </>
+        ) : null}
         {showsPlaceholder ? (
           <p className="flex items-start gap-2 text-xs text-muted">
             <KeyRound size={14} aria-hidden className="mt-px shrink-0" />

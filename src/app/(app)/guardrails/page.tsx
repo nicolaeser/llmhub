@@ -23,6 +23,7 @@ import PolicyOverview from "./_components/policy-overview";
 import PolicyTester from "./_components/policy-tester";
 import { replaceOverride, sortOverrides, type PolicyBook } from "./_components/policy-view";
 import RulesTab from "./_components/rules-tab";
+import StatsTab from "./_components/stats-tab";
 
 type OverrideTarget = { editing: PolicyOverrideView | null; key: number };
 type SectionTarget = { section: CheckSection | "pii"; key: number };
@@ -136,6 +137,15 @@ export default function GuardrailsPage() {
             : []),
           { id: "overrides", label: t("tabs", { tab: "overrides" }), panel: overridesPanel },
           { id: "test", label: t("tabs", { tab: "test" }), panel: <PolicyTester book={book} /> },
+          ...(data.canViewStats
+            ? [
+                {
+                  id: "activity",
+                  label: t("tabs", { tab: "activity" }),
+                  panel: <StatsTab policy={data.guardrails} canManage={canEditPlatform} onSaved={applyGuardrails} />,
+                },
+              ]
+            : []),
         ]}
       />
       {canEditPlatform ? (

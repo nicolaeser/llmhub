@@ -88,6 +88,7 @@ export type CompiledRule = {
 
 export type OutputGuard = {
   pii: string[] | null;
+  piiFlagOnly?: boolean;
   rules: CompiledRule[];
 };
 
@@ -133,4 +134,50 @@ export type PiiModelTest = {
   status: number;
   error: string;
   spans: PiiModelSpan[];
+};
+
+export type GuardrailStatsWindow = 7 | 14 | 30;
+
+export type GuardrailStatsTotals = {
+  evaluatedWithHits: number;
+  blocked: number;
+  guardrailBlocked: number;
+  piiBlocked: number;
+  flaggedOnly: number;
+};
+
+export type GuardrailRuleStat = {
+  hit: string;
+  kind: "rule" | "injection" | "secret";
+  name: string;
+  total: number;
+  blocked: number;
+  flagged: number;
+  inputHits: number;
+  outputHits: number;
+};
+
+export type GuardrailPiiStat = {
+  entity: string;
+  total: number;
+  blocked: number;
+  flaggedOrMasked: number;
+  inputHits: number;
+  outputHits: number;
+};
+
+export type GuardrailModelStat = {
+  model: string;
+  total: number;
+  blocked: number;
+  flagged: number;
+};
+
+export type GuardrailStats = {
+  days: GuardrailStatsWindow;
+  truncated: boolean;
+  totals: GuardrailStatsTotals;
+  byRule: GuardrailRuleStat[];
+  byPii: GuardrailPiiStat[];
+  byModel: GuardrailModelStat[];
 };

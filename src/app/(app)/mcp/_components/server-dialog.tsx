@@ -22,7 +22,15 @@ import StepDialog from "@/components/console/step-dialog";
 import { useErrorToast } from "@/components/console/use-error-toast";
 import { isActionFail } from "@/lib/http/action-result";
 import { authNameValid, urlToken } from "@/schemas/mcp";
-import type { McpAuthType, McpOAuthGrant, McpProbeResult, McpServerView, McpToolSpec } from "@/types/mcp";
+import type {
+  McpAuthType,
+  McpCredentialFallback,
+  McpCredentialMode,
+  McpOAuthGrant,
+  McpProbeResult,
+  McpServerView,
+  McpToolSpec,
+} from "@/types/mcp";
 import { createMcpServerAction, probeMcpServerAction, updateMcpServerAction } from "../_action";
 import ServerAuthFields, { type ServerAuth } from "./server-auth-fields";
 
@@ -31,9 +39,15 @@ function initiallyDisabled(server: McpServerView | null): string[] {
   return server.tools.filter((tool) => !server.allowedTools.includes(tool.name)).map((tool) => tool.name);
 }
 
-function secretNeeded(authType: McpAuthType, grant: McpOAuthGrant): boolean {
+function secretNeeded(
+  authType: McpAuthType,
+  grant: McpOAuthGrant,
+  mode: McpCredentialMode,
+  fallback: McpCredentialFallback,
+): boolean {
   if (authType === "oauth") return grant === "client_credentials";
-  return authType !== "none";
+  if (authType === "none") return false;
+  return mode === "shared" || (mode === "person" && fallback === "shared");
 }
 
 export default function ServerDialog({
@@ -60,6 +74,8 @@ export default function ServerDialog({
     oauthGrant: editing?.oauthGrant ?? "authorization_code",
     oauthClientId: editing?.oauthClientId ?? "",
     oauthScopes: editing?.oauthScopes ?? "",
+    credentialMode: editing?.credentialMode ?? "shared",
+    credentialFallback: editing?.credentialFallback ?? "none",
   });
   const [enabled, setEnabled] = useState(editing?.enabled ?? true);
   const [tools, setTools] = useState<McpToolSpec[]>(editing?.tools ?? []);
@@ -68,13 +84,15 @@ export default function ServerDialog({
   const [testing, startTest] = useTransition();
   const [saving, startSave] = useTransition();
   const hosted = editing?.kind === "hosted";
-  const { authType, authHeader, secret, oauthGrant, oauthClientId, oauthScopes } = auth;
+  const { authType, authHeader, secret, oauthGrant, oauthClientId, oauthScopes, credentialMode, credentialFallback } = auth;
   const keepsSecret = Boolean(editing?.hasSecret && editing.authType === authType);
   const oauth = authType === "oauth";
-  const secretRequired = secretNeeded(authType, oauthGrant);
+  const secretRequired = secretNeeded(authType, oauthGrant, credentialMode, credentialFallback);
   const needsSecret = secretRequired && !secret.trim() && !keepsSecret;
-  const headerValid = authNameValid(authType, authHeader);
-  const clientValid = !oauth || oauthGrant !== "client_credentials" || oauthClientId.trim() !== "";
+  const basicPerCaller =
+    authType === "basic" && (credentialMode === "company" || (credentialMode === "person" && credentialFallback !== "shared"));
+  const headerValid = (basicPerCaller && authHeader.trim() === "") || authNameValid(authType, authHeader);
+  const clientValid = !oauth || oauthGrant !== "client_credentials" || (credentialMode !== "person" && oauthClientId.trim() !== "");
   const serverReady = name.trim() !== "" && url.trim() !== "";
   const tokenInUrl = urlToken(url);
 
@@ -131,6 +149,8 @@ export default function ServerDialog({
         oauthScopes: oauthScopes.trim(),
         internal,
         enabled,
+        credentialMode,
+        credentialFallback: credentialMode === "person" ? credentialFallback : "none",
         toolsRestricted: restricted,
         allowedTools: restricted ? tools.filter((tool) => !off.has(tool.name)).map((tool) => tool.name) : [],
       };

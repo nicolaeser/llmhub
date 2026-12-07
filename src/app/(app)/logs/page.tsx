@@ -317,7 +317,9 @@ export default function LogsPage() {
           stream={stream}
           keyLabel={keyLabel}
           onOpen={openSession}
-          onClearBlocking={() => applyFilters({ ...filters, status: "", pii: false, label: "", to: "" })}
+          onClearBlocking={() =>
+            applyFilters({ ...filters, status: "", pii: false, guardrail: "", guardrailHit: "", label: "", to: "" })
+          }
         />
       ) : (
         <>

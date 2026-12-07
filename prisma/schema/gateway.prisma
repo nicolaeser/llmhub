@@ -151,6 +151,7 @@ model Member {
   accounts      ProviderAssignment[]
   subAddTargets SubAddTarget[]
   mcp           McpAssignment[]
+  mcpCredentials McpUserCredential[]
   vectorStores  VectorStore[]
 
   @@index([orgId])
@@ -1039,8 +1040,10 @@ model McpServer {
   enabled         Boolean   @default(true)
   global          Boolean   @default(false)
   globalAccess    String    @default("all")
-  template        Boolean   @default(false)
-  toolsRestricted Boolean   @default(false)
+  template           Boolean   @default(false)
+  credentialMode     String    @default("shared")
+  credentialFallback String    @default("none")
+  toolsRestricted    Boolean   @default(false)
   allowedTools    String[]  @default([])
   tools           Json      @default("[]")
   toolActions     Json      @default("{}")
@@ -1049,9 +1052,10 @@ model McpServer {
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
-  assignments   McpAssignment[]
-  installations McpInstallation[]
-  oauthLogin    McpOAuthLogin?
+  assignments     McpAssignment[]
+  installations   McpInstallation[]
+  oauthLogin      McpOAuthLogin?
+  userCredentials McpUserCredential[]
 }
 
 model McpInstallation {
@@ -1111,6 +1115,48 @@ model McpInstallationLogin {
   connectedById      String          @default("")
   connectedAt        DateTime        @default(now())
   updatedAt          DateTime        @updatedAt
+}
+
+model McpUserCredential {
+  id         String    @id @default(cuid())
+  serverId   String
+  server     McpServer @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  userId     String?
+  user       User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  memberId   String?
+  member     Member?   @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  enabled    Boolean   @default(true)
+  authType   String    @default("bearer")
+  authHeader String    @default("")
+  authSecret String    @default("")
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  oauthLogin McpUserOAuthLogin?
+
+  @@unique([serverId, userId])
+  @@unique([serverId, memberId])
+  @@index([userId])
+  @@index([memberId])
+}
+
+model McpUserOAuthLogin {
+  credentialId       String            @id
+  credential         McpUserCredential @relation(fields: [credentialId], references: [id], onDelete: Cascade)
+  issuer             String
+  tokenEndpoint      String
+  revocationEndpoint String            @default("")
+  resource           String
+  client             String
+  tokens             String
+  scope              String            @default("")
+  needsScope         String            @default("")
+  expiresAt          DateTime?
+  status             String            @default("active")
+  version            Int               @default(0)
+  leaseUntil         DateTime?
+  connectedAt        DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
 }
 
 model McpAssignment {

@@ -280,5 +280,29 @@
     "title": "MCP-Tools und Wissensbasen",
     "body": "Verbinde sie pro Server auf der Seite MCP-Server.",
     "action": "Zu den MCP-Servern"
+  },
+  "quickSetup": {
+    "title": "Ein-Befehl-Einrichtung",
+    "description": "{mode, select, combined {Richtet {tool} für Modelle und {count, plural, one {# MCP-Server} other {# MCP-Server}} ein, sichert bestehende Dateien zuerst und führt Änderungen sicher zusammen.} other {Richtet {tool} automatisch ein, sichert bestehende Dateien zuerst und führt Änderungen sicher zusammen, ohne andere Einstellungen zu überschreiben.}}",
+    "generate": "Einmal-Einrichtungsbefehl erzeugen",
+    "regenerate": "Neuen Befehl erzeugen",
+    "downloadScript": "Skript herunterladen",
+    "downloadConfig": "{file} herunterladen",
+    "inspect": "Skript vor dem Ausführen prüfen",
+    "commandFile": "Im Terminal ausführen",
+    "expiresIn": "Einmal-Befehl. Läuft in {minutes, plural, =0 {{seconds, number, integer} s} other {# Min. {seconds, number, integer} s}} ab.",
+    "expired": "Dieser Einrichtungsbefehl ist abgelaufen. Erzeuge einen neuen Befehl, um ihn auszuführen.",
+    "backupNote": "Vorhandene Konfigurationsdateien werden vor jeder Änderung mit Zeitstempel gesichert, und das Skript gibt den genauen Befehl zum Wiederherstellen aus.",
+    "combinedOptOut": "Im kombinierten Modus wird automatisch X-LLMHub-MCP: off bei Modellanfragen gesendet, damit dein Tool MCP-Tools direkt ausführt statt doppelt.",
+    "mcpLabel": "MCP-Tools einbinden (kombinierte Einrichtung)",
+    "mcpHint": "Optional. Modelle und MCP-Endpunkte gemeinsam in einem Schritt einrichten.",
+    "mcpTargetKind": "{kind, select, kb {Wissensbasis} system {LLM-Hub-System} other {MCP-Server}}",
+    "mcpAllKb": "Alle Wissensbasen",
+    "mcpSystem": "LLM-Hub-System",
+    "mcpAuth": "MCP-Authentifizierung",
+    "mcpAuthOption": "{auth, select, oauth {Browser-Anmeldung (OAuth)} apiKey {API-Key wiederverwenden} other {Eigener MCP-Token}}",
+    "mcpAuthHint": "{auth, select, oauth {Empfohlen. Einmal im Browser anmelden; kein statisches MCP-Secret in der Konfigurationsdatei.} apiKey {Verwendet den oben eingefügten API-Key auch für MCP-Endpunkte.} other {Füge einen begrenzten sk-mcp-Token von der Seite MCP-Server ein.}}",
+    "mcpTokenLabel": "MCP-Token",
+    "mcpTokenHint": "Optional. Leer lassen für einen Platzhalter, den du später ersetzen kannst."
   }
 }

@@ -43,6 +43,8 @@ test("parseLogFilters trims strings, caps lengths, and reads the PII flag from q
     label: "",
     session: "",
     pii: true,
+    guardrail: "",
+    guardrailHit: "",
     from: "",
     to: "",
   });
@@ -171,6 +173,8 @@ test("log filters round-trip through URL params and drop empty values", () => {
     label: null,
     session: "run-1",
     pii: "1",
+    guardrail: null,
+    guardrailHit: null,
     from: "2026-10-01",
     to: null,
   });

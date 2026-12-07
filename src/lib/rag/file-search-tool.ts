@@ -259,7 +259,7 @@ async function screenRetrieved(principal: Principal, text: string): Promise<stri
   if (pii.mode === "block" && found.size) {
     throw new GateError(400, "pii_blocked", "file search results were blocked by the PII policy");
   }
-  return redacted;
+  return pii.mode === "flag" ? content : redacted;
 }
 
 async function searchHits(ctx: FileSearchContext, queries: string[]): Promise<SearchHit[]> {

@@ -14,6 +14,10 @@ export function seesMcp(session: Pick<AuthenticatedSession, "permissions">): boo
   return hasPerm(session.permissions, PERMISSIONS.SETTINGS_READ) || hasPerm(session.permissions, PERMISSIONS.MCP_READ);
 }
 
+export function canConnectPersonalMcp(session: Pick<AuthenticatedSession, "permissions">): boolean {
+  return seesMcp(session) || hasPerm(session.permissions, PERMISSIONS.MCP_CONNECT);
+}
+
 export function managesMcp(session: Pick<AuthenticatedSession, "permissions">): boolean {
   return hasPerm(session.permissions, PERMISSIONS.SETTINGS_MANAGE) || hasPerm(session.permissions, PERMISSIONS.MCP_MANAGE);
 }
@@ -22,6 +26,7 @@ export function visibleToCompany(company: string) {
   return (server: ServerFields, { fns }: ServerTools) =>
     fns.or(
       server.template.eq(true),
+      server.credentialMode.eq("company"),
       server.global.eq(true),
       server.installations.some({ orgId: company }),
       server.assignments.some((assignment, tools) =>

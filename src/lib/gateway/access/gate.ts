@@ -313,7 +313,11 @@ export async function applyGuardrails(
       "pii_blocked",
     );
   }
-  return { body: redacted, output: outputGuard(guardrails, pii.output ? entities : null) };
+  const flagOnly = pii.mode === "flag";
+  return {
+    body: flagOnly ? screened.body : redacted,
+    output: outputGuard(guardrails, pii.output ? entities : null, flagOnly),
+  };
 }
 
 export async function readBody(req: Request): Promise<JsonMap> {

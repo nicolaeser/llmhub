@@ -1,6 +1,6 @@
-import { chargebackParts } from "@/lib/usage/usage-stats";
+import { chargebackParts, UNASSIGNED_SLICE } from "@/lib/usage/usage-stats";
 import { labelRecord } from "@/lib/usage/labels";
-import type { SliceRow } from "@/types/usage";
+import type { CostExplorerPayload, ExplorerRow, SliceRow } from "@/types/usage";
 import type { VirtualKeyView } from "@/types/keys";
 import type { LogSessionRow, RequestLogRow } from "@/types/logs";
 import type { AuditLogSource, ProviderSource, SpendLogSource, UsageSource } from "@/types/management";
@@ -263,12 +263,63 @@ function labelSlice(row: SliceRow) {
   return { value: orNull(name), ...rest };
 }
 
-export function serializeUsage(usage: UsageSource) {
+type SerializedExplorerRow = {
+  id: string | null;
+  label: string | null;
+  cost: number;
+  requests: number;
+  errors: number;
+  tokens: number;
+  prompt_tokens: number;
+  completion_tokens: number;
+  cache_read_tokens: number;
+  cache_savings: number;
+  share: number;
+  breakdown?: SerializedExplorerRow[];
+};
+
+function explorerRow(row: ExplorerRow): SerializedExplorerRow {
+  return {
+    id: orNull(row.id === UNASSIGNED_SLICE ? "" : row.id),
+    label: orNull(row.label),
+    cost: row.cost,
+    requests: row.requests,
+    errors: row.errors,
+    tokens: row.tokens,
+    prompt_tokens: row.promptTokens,
+    completion_tokens: row.completionTokens,
+    cache_read_tokens: row.cacheReadTokens,
+    cache_savings: row.cacheSavings,
+    share: row.share,
+    ...(row.children ? { breakdown: row.children.map(explorerRow) } : {}),
+  };
+}
+
+function serializeExplorer(explorer: CostExplorerPayload) {
+  return {
+    group_by: explorer.groupBy,
+    breakdown_by: explorer.breakdownBy,
+    metric: explorer.metric === "cacheSavings" ? "cache_savings" : explorer.metric,
+    source: explorer.source,
+    truncated: explorer.truncated,
+    totals: {
+      cost: explorer.totals.cost,
+      requests: explorer.totals.requests,
+      errors: explorer.totals.errors,
+      tokens: explorer.totals.tokens,
+      cache_savings: explorer.totals.cacheSavings,
+    },
+    rows: explorer.rows.map(explorerRow),
+  };
+}
+
+export function serializeUsage(usage: UsageSource, explorer?: CostExplorerPayload) {
   const labelKey = usage.labelKey ?? "";
   return {
     object: "usage",
     days: usage.days,
-    group_by: labelKey ? `label:${labelKey}` : null,
+    group_by: explorer ? explorer.groupBy : labelKey ? `label:${labelKey}` : null,
+    ...(explorer?.breakdownBy ? { breakdown_by: explorer.breakdownBy } : {}),
     filters: {
       model: orNull(usage.model),
       team_id: orNull(usage.teamId),
@@ -321,6 +372,7 @@ export function serializeUsage(usage: UsageSource) {
         completion_tokens: row.completion,
       };
     }),
+    ...(explorer ? { explorer: serializeExplorer(explorer) } : {}),
   };
 }
 

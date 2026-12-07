@@ -1,16 +1,12 @@
+import { parseBudgetPeriodParts } from "@/lib/utils/budget";
+
+const MS_PER_HOUR = 3_600_000;
 const MS_PER_DAY = 86_400_000;
 
 export function parseBudgetDurationMs(duration: string): number | null {
-  const raw = duration.trim().toLowerCase();
-  if (!raw) return null;
-  if (raw === "daily" || raw === "1d") return MS_PER_DAY;
-  if (raw === "weekly" || raw === "7d") return 7 * MS_PER_DAY;
-  if (raw === "monthly" || raw === "1mo" || raw === "30d") return 30 * MS_PER_DAY;
-  const match = /^(\d+)d$/.exec(raw);
-  if (!match) return null;
-  const days = Number(match[1]);
-  if (!Number.isFinite(days) || days <= 0) return null;
-  return days * MS_PER_DAY;
+  const parts = parseBudgetPeriodParts(duration);
+  if (!parts) return null;
+  return parts.count * (parts.unit === "hour" ? MS_PER_HOUR : MS_PER_DAY);
 }
 
 export function periodElapsed(

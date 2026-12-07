@@ -1,0 +1,885 @@
+[
+  {
+    "id": "table.McpUserCredential",
+    "label": "Create table \"McpUserCredential\"",
+    "summary": "Creates table \"McpUserCredential\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "McpUserCredential"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"McpUserCredential\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"McpUserCredential\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"McpUserCredential\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"McpUserCredential\"",
+        "sql": "CREATE TABLE \"public\".\"McpUserCredential\" (\n  \"authHeader\" text DEFAULT '' NOT NULL,\n  \"authSecret\" text DEFAULT '' NOT NULL,\n  \"authType\" text DEFAULT 'bearer' NOT NULL,\n  \"createdAt\" timestamp(3) DEFAULT (now()) NOT NULL,\n  \"enabled\" bool DEFAULT true NOT NULL,\n  \"id\" text NOT NULL,\n  \"memberId\" text,\n  \"serverId\" text NOT NULL,\n  \"updatedAt\" timestamp(3) NOT NULL,\n  \"userId\" text,\n  PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"McpUserCredential\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"McpUserCredential\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"McpUserCredential\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.McpUserOAuthLogin",
+    "label": "Create table \"McpUserOAuthLogin\"",
+    "summary": "Creates table \"McpUserOAuthLogin\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "McpUserOAuthLogin"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"McpUserOAuthLogin\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"McpUserOAuthLogin\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"McpUserOAuthLogin\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"McpUserOAuthLogin\"",
+        "sql": "CREATE TABLE \"public\".\"McpUserOAuthLogin\" (\n  \"client\" text NOT NULL,\n  \"connectedAt\" timestamp(3) DEFAULT (now()) NOT NULL,\n  \"credentialId\" text NOT NULL,\n  \"expiresAt\" timestamp(3),\n  \"issuer\" text NOT NULL,\n  \"leaseUntil\" timestamp(3),\n  \"needsScope\" text DEFAULT '' NOT NULL,\n  \"resource\" text NOT NULL,\n  \"revocationEndpoint\" text DEFAULT '' NOT NULL,\n  \"scope\" text DEFAULT '' NOT NULL,\n  \"status\" text DEFAULT 'active' NOT NULL,\n  \"tokenEndpoint\" text NOT NULL,\n  \"tokens\" text NOT NULL,\n  \"updatedAt\" timestamp(3) NOT NULL,\n  \"version\" int4 DEFAULT 0 NOT NULL,\n  PRIMARY KEY (\"credentialId\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"McpUserOAuthLogin\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"McpUserOAuthLogin\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"McpUserOAuthLogin\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.SetupTicket",
+    "label": "Create table \"SetupTicket\"",
+    "summary": "Creates table \"SetupTicket\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "SetupTicket"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"SetupTicket\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"SetupTicket\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"SetupTicket\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"SetupTicket\"",
+        "sql": "CREATE TABLE \"public\".\"SetupTicket\" (\n  \"consumedAt\" timestamp(3),\n  \"createdAt\" timestamp(3) DEFAULT (now()) NOT NULL,\n  \"expiresAt\" timestamp(3) NOT NULL,\n  \"id\" text NOT NULL,\n  \"payload\" text NOT NULL,\n  \"tokenHash\" text NOT NULL,\n  \"tool\" text NOT NULL,\n  \"userId\" text NOT NULL,\n  PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"SetupTicket\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"SetupTicket\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"SetupTicket\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "column.public.McpServer.credentialFallback",
+    "label": "Add column \"credentialFallback\" to \"McpServer\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "credentialFallback",
+        "table": "McpServer"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"credentialFallback\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "McpServer",
+          "credentialFallback"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"credentialFallback\" on \"McpServer\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"credentialFallback\"",
+        "sql": "ALTER TABLE \"public\".\"McpServer\" ADD COLUMN \"credentialFallback\" text DEFAULT 'none' NOT NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"credentialFallback\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "McpServer",
+          "credentialFallback"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"credentialFallback\" on \"McpServer\""
+        }
+      },
+      {
+        "description": "verify column \"credentialFallback\" has type \"text\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "McpServer",
+          "credentialFallback",
+          "text"
+        ]
+      },
+      {
+        "description": "verify column \"credentialFallback\" is NOT NULL",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3 AND \"is_nullable\" = $4)) AS \"result\"",
+        "params": [
+          "public",
+          "McpServer",
+          "credentialFallback",
+          "NO"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "column.public.McpServer.credentialMode",
+    "label": "Add column \"credentialMode\" to \"McpServer\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "credentialMode",
+        "table": "McpServer"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"credentialMode\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "McpServer",
+          "credentialMode"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"credentialMode\" on \"McpServer\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"credentialMode\"",
+        "sql": "ALTER TABLE \"public\".\"McpServer\" ADD COLUMN \"credentialMode\" text DEFAULT 'shared' NOT NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"credentialMode\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "McpServer",
+          "credentialMode"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"credentialMode\" on \"McpServer\""
+        }
+      },
+      {
+        "description": "verify column \"credentialMode\" has type \"text\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "McpServer",
+          "credentialMode",
+          "text"
+        ]
+      },
+      {
+        "description": "verify column \"credentialMode\" is NOT NULL",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3 AND \"is_nullable\" = $4)) AS \"result\"",
+        "params": [
+          "public",
+          "McpServer",
+          "credentialMode",
+          "NO"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.McpUserCredential.McpUserCredential_memberId_idx",
+    "label": "Create index \"McpUserCredential_memberId_idx\" on \"McpUserCredential\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "McpUserCredential_memberId_idx",
+        "table": "McpUserCredential"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"McpUserCredential_memberId_idx\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"McpUserCredential_memberId_idx\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"McpUserCredential_memberId_idx\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"McpUserCredential_memberId_idx\"",
+        "sql": "CREATE INDEX \"McpUserCredential_memberId_idx\" ON \"public\".\"McpUserCredential\" (\"memberId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"McpUserCredential_memberId_idx\" exists on \"McpUserCredential\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"McpUserCredential_memberId_idx\"",
+          "i",
+          "I",
+          "\"public\".\"McpUserCredential\"",
+          "btree",
+          "[\"memberId\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.McpUserCredential.McpUserCredential_serverId_memberId_key",
+    "label": "Create index \"McpUserCredential_serverId_memberId_key\" on \"McpUserCredential\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "McpUserCredential_serverId_memberId_key",
+        "table": "McpUserCredential"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"McpUserCredential_serverId_memberId_key\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"McpUserCredential_serverId_memberId_key\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"McpUserCredential_serverId_memberId_key\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"McpUserCredential_serverId_memberId_key\"",
+        "sql": "CREATE UNIQUE INDEX \"McpUserCredential_serverId_memberId_key\" ON \"public\".\"McpUserCredential\" (\"serverId\", \"memberId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"McpUserCredential_serverId_memberId_key\" exists on \"McpUserCredential\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND \"i\".\"indisunique\" AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"McpUserCredential_serverId_memberId_key\"",
+          "i",
+          "I",
+          "\"public\".\"McpUserCredential\"",
+          "btree",
+          "[\"serverId\",\"memberId\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.McpUserCredential.McpUserCredential_serverId_userId_key",
+    "label": "Create index \"McpUserCredential_serverId_userId_key\" on \"McpUserCredential\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "McpUserCredential_serverId_userId_key",
+        "table": "McpUserCredential"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"McpUserCredential_serverId_userId_key\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"McpUserCredential_serverId_userId_key\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"McpUserCredential_serverId_userId_key\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"McpUserCredential_serverId_userId_key\"",
+        "sql": "CREATE UNIQUE INDEX \"McpUserCredential_serverId_userId_key\" ON \"public\".\"McpUserCredential\" (\"serverId\", \"userId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"McpUserCredential_serverId_userId_key\" exists on \"McpUserCredential\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND \"i\".\"indisunique\" AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"McpUserCredential_serverId_userId_key\"",
+          "i",
+          "I",
+          "\"public\".\"McpUserCredential\"",
+          "btree",
+          "[\"serverId\",\"userId\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.McpUserCredential.McpUserCredential_userId_idx",
+    "label": "Create index \"McpUserCredential_userId_idx\" on \"McpUserCredential\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "McpUserCredential_userId_idx",
+        "table": "McpUserCredential"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"McpUserCredential_userId_idx\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"McpUserCredential_userId_idx\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"McpUserCredential_userId_idx\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"McpUserCredential_userId_idx\"",
+        "sql": "CREATE INDEX \"McpUserCredential_userId_idx\" ON \"public\".\"McpUserCredential\" (\"userId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"McpUserCredential_userId_idx\" exists on \"McpUserCredential\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"McpUserCredential_userId_idx\"",
+          "i",
+          "I",
+          "\"public\".\"McpUserCredential\"",
+          "btree",
+          "[\"userId\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.SetupTicket.SetupTicket_expiresAt_idx",
+    "label": "Create index \"SetupTicket_expiresAt_idx\" on \"SetupTicket\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "SetupTicket_expiresAt_idx",
+        "table": "SetupTicket"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"SetupTicket_expiresAt_idx\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"SetupTicket_expiresAt_idx\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"SetupTicket_expiresAt_idx\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"SetupTicket_expiresAt_idx\"",
+        "sql": "CREATE INDEX \"SetupTicket_expiresAt_idx\" ON \"public\".\"SetupTicket\" (\"expiresAt\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"SetupTicket_expiresAt_idx\" exists on \"SetupTicket\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"SetupTicket_expiresAt_idx\"",
+          "i",
+          "I",
+          "\"public\".\"SetupTicket\"",
+          "btree",
+          "[\"expiresAt\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.SetupTicket.SetupTicket_tokenHash_key",
+    "label": "Create index \"SetupTicket_tokenHash_key\" on \"SetupTicket\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "SetupTicket_tokenHash_key",
+        "table": "SetupTicket"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"SetupTicket_tokenHash_key\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"SetupTicket_tokenHash_key\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"SetupTicket_tokenHash_key\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"SetupTicket_tokenHash_key\"",
+        "sql": "CREATE UNIQUE INDEX \"SetupTicket_tokenHash_key\" ON \"public\".\"SetupTicket\" (\"tokenHash\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"SetupTicket_tokenHash_key\" exists on \"SetupTicket\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND \"i\".\"indisunique\" AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"SetupTicket_tokenHash_key\"",
+          "i",
+          "I",
+          "\"public\".\"SetupTicket\"",
+          "btree",
+          "[\"tokenHash\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.SetupTicket.SetupTicket_userId_idx",
+    "label": "Create index \"SetupTicket_userId_idx\" on \"SetupTicket\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "SetupTicket_userId_idx",
+        "table": "SetupTicket"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"SetupTicket_userId_idx\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"SetupTicket_userId_idx\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"SetupTicket_userId_idx\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"SetupTicket_userId_idx\"",
+        "sql": "CREATE INDEX \"SetupTicket_userId_idx\" ON \"public\".\"SetupTicket\" (\"userId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"SetupTicket_userId_idx\" exists on \"SetupTicket\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"SetupTicket_userId_idx\"",
+          "i",
+          "I",
+          "\"public\".\"SetupTicket\"",
+          "btree",
+          "[\"userId\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.McpUserCredential.McpUserCredential_serverId_fkey",
+    "label": "Add foreign key \"McpUserCredential_serverId_fkey\" on \"McpUserCredential\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "McpUserCredential_serverId_fkey",
+        "table": "McpUserCredential"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"McpUserCredential_serverId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "McpUserCredential_serverId_fkey",
+          "public",
+          "\"public\".\"McpUserCredential\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"McpUserCredential_serverId_fkey\" on \"McpUserCredential\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"McpUserCredential_serverId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"McpUserCredential\"\nADD CONSTRAINT \"McpUserCredential_serverId_fkey\"\nFOREIGN KEY (\"serverId\")\nREFERENCES \"public\".\"McpServer\" (\"id\")\nON DELETE CASCADE\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"McpUserCredential_serverId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "McpUserCredential_serverId_fkey",
+          "public",
+          "\"public\".\"McpUserCredential\"",
+          "f",
+          "[\"serverId\"]",
+          "\"public\".\"McpServer\"",
+          "[\"id\"]",
+          "c",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.McpUserCredential.McpUserCredential_userId_fkey",
+    "label": "Add foreign key \"McpUserCredential_userId_fkey\" on \"McpUserCredential\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "McpUserCredential_userId_fkey",
+        "table": "McpUserCredential"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"McpUserCredential_userId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "McpUserCredential_userId_fkey",
+          "public",
+          "\"public\".\"McpUserCredential\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"McpUserCredential_userId_fkey\" on \"McpUserCredential\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"McpUserCredential_userId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"McpUserCredential\"\nADD CONSTRAINT \"McpUserCredential_userId_fkey\"\nFOREIGN KEY (\"userId\")\nREFERENCES \"public\".\"User\" (\"id\")\nON DELETE CASCADE\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"McpUserCredential_userId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "McpUserCredential_userId_fkey",
+          "public",
+          "\"public\".\"McpUserCredential\"",
+          "f",
+          "[\"userId\"]",
+          "\"public\".\"User\"",
+          "[\"id\"]",
+          "c",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.McpUserCredential.McpUserCredential_memberId_fkey",
+    "label": "Add foreign key \"McpUserCredential_memberId_fkey\" on \"McpUserCredential\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "McpUserCredential_memberId_fkey",
+        "table": "McpUserCredential"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"McpUserCredential_memberId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "McpUserCredential_memberId_fkey",
+          "public",
+          "\"public\".\"McpUserCredential\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"McpUserCredential_memberId_fkey\" on \"McpUserCredential\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"McpUserCredential_memberId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"McpUserCredential\"\nADD CONSTRAINT \"McpUserCredential_memberId_fkey\"\nFOREIGN KEY (\"memberId\")\nREFERENCES \"public\".\"Member\" (\"id\")\nON DELETE CASCADE\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"McpUserCredential_memberId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "McpUserCredential_memberId_fkey",
+          "public",
+          "\"public\".\"McpUserCredential\"",
+          "f",
+          "[\"memberId\"]",
+          "\"public\".\"Member\"",
+          "[\"id\"]",
+          "c",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.McpUserOAuthLogin.McpUserOAuthLogin_credentialId_fkey",
+    "label": "Add foreign key \"McpUserOAuthLogin_credentialId_fkey\" on \"McpUserOAuthLogin\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "McpUserOAuthLogin_credentialId_fkey",
+        "table": "McpUserOAuthLogin"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"McpUserOAuthLogin_credentialId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "McpUserOAuthLogin_credentialId_fkey",
+          "public",
+          "\"public\".\"McpUserOAuthLogin\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"McpUserOAuthLogin_credentialId_fkey\" on \"McpUserOAuthLogin\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"McpUserOAuthLogin_credentialId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"McpUserOAuthLogin\"\nADD CONSTRAINT \"McpUserOAuthLogin_credentialId_fkey\"\nFOREIGN KEY (\"credentialId\")\nREFERENCES \"public\".\"McpUserCredential\" (\"id\")\nON DELETE CASCADE\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"McpUserOAuthLogin_credentialId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "McpUserOAuthLogin_credentialId_fkey",
+          "public",
+          "\"public\".\"McpUserOAuthLogin\"",
+          "f",
+          "[\"credentialId\"]",
+          "\"public\".\"McpUserCredential\"",
+          "[\"id\"]",
+          "c",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.SetupTicket.SetupTicket_userId_fkey",
+    "label": "Add foreign key \"SetupTicket_userId_fkey\" on \"SetupTicket\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "SetupTicket_userId_fkey",
+        "table": "SetupTicket"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"SetupTicket_userId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "SetupTicket_userId_fkey",
+          "public",
+          "\"public\".\"SetupTicket\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"SetupTicket_userId_fkey\" on \"SetupTicket\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"SetupTicket_userId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"SetupTicket\"\nADD CONSTRAINT \"SetupTicket_userId_fkey\"\nFOREIGN KEY (\"userId\")\nREFERENCES \"public\".\"User\" (\"id\")\nON DELETE CASCADE\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"SetupTicket_userId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "SetupTicket_userId_fkey",
+          "public",
+          "\"public\".\"SetupTicket\"",
+          "f",
+          "[\"userId\"]",
+          "\"public\".\"User\"",
+          "[\"id\"]",
+          "c",
+          "c"
+        ]
+      }
+    ]
+  }
+]
