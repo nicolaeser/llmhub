@@ -12,7 +12,7 @@ import { canConnectPersonalMcp, mcpAccess } from "@/lib/mcp/scope";
 import { parse } from "@/lib/mcp/server-input";
 import { probe, storeProbe } from "@/lib/mcp/server-probe";
 import { loadRow, loadVisibleRow, scopedView } from "@/lib/mcp/server-view";
-import { credentialModeOf, serverRecord } from "@/lib/mcp/toolset";
+import { credentialModeOf, isStaticAuthType, serverRecord } from "@/lib/mcp/toolset";
 import { forgetUpstreamCredential } from "@/lib/mcp/upstream";
 import {
   authNameValid,
@@ -76,7 +76,7 @@ export async function savePersonalMcpCredential(raw: unknown) {
     }
   });
   const saved = await db.orm.public.McpUserCredential.where({ serverId: row.id, userId: session.user.id })
-    .select("id")
+    .select("id", "enabled", "authType", "authHeader", "authSecret")
     .first();
   if (saved) forgetUpstreamCredential(row.id, saved.id);
   await writeAudit({
@@ -92,13 +92,14 @@ export async function savePersonalMcpCredential(raw: unknown) {
     },
   });
   const currentTools = toolSpecs(row.tools);
-  if (row.kind === "remote" && currentTools.length === 0 && input.enabled && saved) {
+  if (saved?.enabled && row.kind === "remote" && currentTools.length === 0) {
+    const savedAuthType = isStaticAuthType(saved.authType) ? saved.authType : "none";
     const base = serverRecord(row);
     const personalRecord: McpServerRecord = {
       ...base,
-      authType: input.authType,
-      authHeader: installedAuthName(input.authType, authHeader, row),
-      authSecret: input.authType === "none" ? "" : authSecret,
+      authType: savedAuthType,
+      authHeader: installedAuthName(savedAuthType, saved.authHeader, row),
+      authSecret: savedAuthType === "none" ? "" : saved.authSecret,
       credentialId: saved.id,
     };
     const result = await probe(personalRecord);

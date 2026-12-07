@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -42,6 +42,18 @@ function basePlan(tool: (typeof SETUP_TOOLS)[number], mode: "llm" | "mcp" | "com
 
 function makeSandbox() {
   return mkdtempSync(path.join(os.tmpdir(), "llmhub-setup-test-"));
+}
+
+function readFileWithMode(filePath: string): { mode: number; content: string } {
+  const fd = openSync(filePath, "r");
+  try {
+    return {
+      mode: fstatSync(fd).mode & 0o777,
+      content: readFileSync(fd, "utf8"),
+    };
+  } finally {
+    closeSync(fd);
+  }
 }
 
 function findExecutable(name: string): string | null {
@@ -194,11 +206,13 @@ test("POSIX sh script backs up existing files and non-destructively merges Claud
 
     const claudeBackups = readdirSync(claudeDir).filter((name) => name.startsWith("settings.json.llmhub-backup-"));
     assert.equal(claudeBackups.length, 1);
-    assert.deepEqual(JSON.parse(readFileSync(path.join(claudeDir, claudeBackups[0]!), "utf8")), originalClaude);
-    assert.equal(statSync(claudeFile).mode & 0o777, 0o600);
-    assert.equal(statSync(path.join(claudeDir, claudeBackups[0]!)).mode & 0o777, 0o600);
+    const claudeBackup = readFileWithMode(path.join(claudeDir, claudeBackups[0]!));
+    assert.deepEqual(JSON.parse(claudeBackup.content), originalClaude);
+    assert.equal(claudeBackup.mode, 0o600);
 
-    const mergedClaude = JSON.parse(readFileSync(claudeFile, "utf8")) as {
+    const claudeMergedFile = readFileWithMode(claudeFile);
+    assert.equal(claudeMergedFile.mode, 0o600);
+    const mergedClaude = JSON.parse(claudeMergedFile.content) as {
       theme: string;
       permissions: { allow: string[] };
       env: Record<string, string>;

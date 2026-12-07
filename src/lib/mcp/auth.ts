@@ -43,8 +43,14 @@ const LEASE_MS = 30_000;
 const LEASE_WAIT_MS = 10_000;
 const LEASE_POLL_MS = 250;
 const CLIENT_CREDENTIALS_EXTENSION = "io.modelcontextprotocol/oauth-client-credentials";
+const UNSAFE_PROP_NAMES = new Set(["__proto__", "constructor", "prototype"]);
 
 const refreshing = new Map<string, Promise<string>>();
+
+function singleEntry(name: string, value: string): Record<string, string> {
+  if (!name || UNSAFE_PROP_NAMES.has(name)) return {};
+  return Object.fromEntries([[name, value]]);
+}
 
 type OAuthRecord = Pick<
   McpServerRecord,
@@ -64,14 +70,14 @@ export function authHeaders(server: Pick<McpServerRecord, "authType" | "authHead
   if (server.authType === "basic" && server.authHeader) {
     return { Authorization: `Basic ${Buffer.from(`${server.authHeader}:${secret}`, "utf8").toString("base64")}` };
   }
-  if (server.authType === "header" && server.authHeader) return { [server.authHeader]: secret };
+  if (server.authType === "header" && server.authHeader) return singleEntry(server.authHeader, secret);
   return {};
 }
 
 export function hostedAuth(server: Pick<McpServerRecord, "authType" | "authHeader" | "authSecret">): McpHostedAuth {
   if (server.authType === "query") {
     const secret = server.authSecret ? open(server.authSecret) : "";
-    return { headers: {}, query: secret && server.authHeader ? { [server.authHeader]: secret } : {} };
+    return { headers: {}, query: secret && server.authHeader ? singleEntry(server.authHeader, secret) : {} };
   }
   return { headers: authHeaders(server), query: {} };
 }

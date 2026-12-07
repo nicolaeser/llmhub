@@ -3,7 +3,7 @@ import { sessionRow, signedIn } from "./support/console-session";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { open, seal } from "@/lib/crypto";
-import { loginTarget } from "@/lib/mcp/auth";
+import { authHeaders, hostedAuth, loginTarget } from "@/lib/mcp/auth";
 import { loginTargetKey } from "@/lib/mcp/oauth-login-store";
 import { savePersonalMcpCredential } from "@/lib/mcp/personal-credentials";
 import { chainOf } from "@/lib/mcp/resolve";
@@ -116,6 +116,13 @@ test("memoKey and loginTargetKey isolate per-credential and per-installation key
     new Set([loginTargetKey(tServer), loginTargetKey(tInst), loginTargetKey(tCredA), loginTargetKey(tCredB)]).size,
     4,
   );
+  const sealedSecret = seal("tok");
+  for (const unsafe of ["__proto__", "constructor", "prototype"]) {
+    assert.deepEqual(authHeaders({ authType: "header", authHeader: unsafe, authSecret: sealedSecret }), {});
+    assert.deepEqual(hostedAuth({ authType: "query", authHeader: unsafe, authSecret: sealedSecret }), { headers: {}, query: {} });
+  }
+  assert.deepEqual(authHeaders({ authType: "header", authHeader: "X-Api-Key", authSecret: sealedSecret }), { "X-Api-Key": "tok" });
+  assert.deepEqual(hostedAuth({ authType: "query", authHeader: "api_key", authSecret: sealedSecret }), { headers: {}, query: { api_key: "tok" } });
 });
 
 test("loadMcpServers resolves personal static and OAuth credentials, enforces fail-closed default, and isolates users", async () => {
