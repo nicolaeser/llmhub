@@ -15,6 +15,7 @@ import {
 import {
   claimLogin,
   loginLabel,
+  loginTargetKey,
   markNeedsScope,
   readLogin,
   releaseLogin,
@@ -42,16 +43,24 @@ const LEASE_MS = 30_000;
 const LEASE_WAIT_MS = 10_000;
 const LEASE_POLL_MS = 250;
 const CLIENT_CREDENTIALS_EXTENSION = "io.modelcontextprotocol/oauth-client-credentials";
+const UNSAFE_PROP_NAMES = new Set(["__proto__", "constructor", "prototype"]);
 
 const refreshing = new Map<string, Promise<string>>();
 
+function singleEntry(name: string, value: string): Record<string, string> {
+  if (!name || UNSAFE_PROP_NAMES.has(name)) return {};
+  return Object.fromEntries([[name, value]]);
+}
+
 type OAuthRecord = Pick<
   McpServerRecord,
-  "id" | "url" | "internal" | "authSecret" | "oauthGrant" | "oauthClientId" | "oauthScopes" | "installationId"
+  "id" | "url" | "internal" | "authSecret" | "oauthGrant" | "oauthClientId" | "oauthScopes" | "installationId" | "credentialId"
 >;
 
-export function loginTarget(record: Pick<McpServerRecord, "id" | "installationId">): LoginTarget {
-  return record.installationId ? { serverId: record.id, installationId: record.installationId } : { serverId: record.id };
+export function loginTarget(record: Pick<McpServerRecord, "id" | "installationId" | "credentialId">): LoginTarget {
+  if (record.credentialId) return { serverId: record.id, credentialId: record.credentialId };
+  if (record.installationId) return { serverId: record.id, installationId: record.installationId };
+  return { serverId: record.id };
 }
 
 export function authHeaders(server: Pick<McpServerRecord, "authType" | "authHeader" | "authSecret">): Record<string, string> {
@@ -61,14 +70,14 @@ export function authHeaders(server: Pick<McpServerRecord, "authType" | "authHead
   if (server.authType === "basic" && server.authHeader) {
     return { Authorization: `Basic ${Buffer.from(`${server.authHeader}:${secret}`, "utf8").toString("base64")}` };
   }
-  if (server.authType === "header" && server.authHeader) return { [server.authHeader]: secret };
+  if (server.authType === "header" && server.authHeader) return singleEntry(server.authHeader, secret);
   return {};
 }
 
 export function hostedAuth(server: Pick<McpServerRecord, "authType" | "authHeader" | "authSecret">): McpHostedAuth {
   if (server.authType === "query") {
     const secret = server.authSecret ? open(server.authSecret) : "";
-    return { headers: {}, query: secret && server.authHeader ? { [server.authHeader]: secret } : {} };
+    return { headers: {}, query: secret && server.authHeader ? singleEntry(server.authHeader, secret) : {} };
   }
   return { headers: authHeaders(server), query: {} };
 }
@@ -197,7 +206,7 @@ async function renew(record: OAuthRecord, row: StoredLogin, state: McpOAuthLogin
   const target = loginTarget(record);
   try {
     if (!state.tokens.refresh) {
-      if (record.oauthGrant !== "client_credentials") throw new McpError("MCP_OAUTH_TOKEN", "invalid_grant");
+      if (!usesClientCredentials(record)) throw new McpError("MCP_OAUTH_TOKEN", "invalid_grant");
       return await issueClientCredentials(record, fetch, state);
     }
     const grant = await tokenRequest(fetch, state.tokenEndpoint, state.client, {
@@ -227,7 +236,7 @@ async function renew(record: OAuthRecord, row: StoredLogin, state: McpOAuthLogin
 }
 
 function usesClientCredentials(record: OAuthRecord): boolean {
-  return record.oauthGrant === "client_credentials" && !record.installationId;
+  return record.oauthGrant === "client_credentials" && !record.installationId && !record.credentialId;
 }
 
 async function refreshLogin(record: OAuthRecord, fetch: McpFetch, stale: string): Promise<string> {
@@ -259,7 +268,7 @@ export async function oauthAccessToken(record: OAuthRecord, fetch: McpFetch, sta
   if (state && usable(state, stale)) return state.tokens.access;
 
   if (!state && !usesClientCredentials(record)) throw new McpError("MCP_AUTH_REQUIRED");
-  const key = `${record.installationId ?? record.id}:${stale}`;
+  const key = `${loginTargetKey(target)}:${stale}`;
   const pending = refreshing.get(key);
   if (pending) return pending;
   const started = refreshLogin(record, fetch, stale).finally(() => refreshing.delete(key));

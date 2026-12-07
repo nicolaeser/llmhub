@@ -3,8 +3,14 @@
 import { Description, Input, Label, ListBox, Select, TextField } from "@heroui/react";
 import { useTranslations } from "next-intl";
 import CopyButton from "@/components/console/copy-button";
-import { MCP_AUTH_TYPES, MCP_OAUTH_GRANTS, authUsesName } from "@/schemas/mcp";
-import type { McpAuthType, McpOAuthGrant } from "@/types/mcp";
+import {
+  MCP_AUTH_TYPES,
+  MCP_CREDENTIAL_FALLBACKS,
+  MCP_CREDENTIAL_MODES,
+  MCP_OAUTH_GRANTS,
+  authUsesName,
+} from "@/schemas/mcp";
+import type { McpAuthType, McpCredentialFallback, McpCredentialMode, McpOAuthGrant } from "@/types/mcp";
 
 export type ServerAuth = {
   authType: McpAuthType;
@@ -13,6 +19,8 @@ export type ServerAuth = {
   oauthGrant: McpOAuthGrant;
   oauthClientId: string;
   oauthScopes: string;
+  credentialMode: McpCredentialMode;
+  credentialFallback: McpCredentialFallback;
 };
 
 export default function ServerAuthFields({
@@ -35,12 +43,77 @@ export default function ServerAuthFields({
   isDisabled: boolean;
 }) {
   const t = useTranslations("Mcp");
-  const { authType, oauthGrant } = value;
+  const { authType, oauthGrant, credentialMode, credentialFallback } = value;
   const oauth = authType === "oauth";
   const authTypes = MCP_AUTH_TYPES.filter((type) => !hosted || type !== "oauth");
+  const grants = MCP_OAUTH_GRANTS.filter((grant) => credentialMode !== "person" || grant !== "client_credentials");
+  const usesSharedSecret =
+    oauth || credentialMode === "shared" || (credentialMode === "person" && credentialFallback === "shared");
+  const basicPerCaller =
+    authType === "basic" && (credentialMode === "company" || (credentialMode === "person" && credentialFallback !== "shared"));
 
   return (
     <>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Select
+          fullWidth
+          selectedKey={credentialMode}
+          onSelectionChange={(key) => {
+            const next = MCP_CREDENTIAL_MODES.find((mode) => mode === String(key));
+            if (!next) return;
+            const patch: Partial<ServerAuth> = { credentialMode: next };
+            if (next !== "person") patch.credentialFallback = "none";
+            if (next === "person" && oauthGrant === "client_credentials") patch.oauthGrant = "authorization_code";
+            onChange(patch);
+          }}
+          isDisabled={isDisabled}
+        >
+          <Label>{t("form.credentialMode")}</Label>
+          <Select.Trigger>
+            <Select.Value />
+            <Select.Indicator />
+          </Select.Trigger>
+          <Select.Popover>
+            <ListBox aria-label={t("form.credentialMode")}>
+              {MCP_CREDENTIAL_MODES.map((mode) => (
+                <ListBox.Item key={mode} id={mode} textValue={t("form.credentialModeOption", { mode })}>
+                  {t("form.credentialModeOption", { mode })}
+                  <ListBox.ItemIndicator />
+                </ListBox.Item>
+              ))}
+            </ListBox>
+          </Select.Popover>
+          <Description>{t("form.credentialModeHint", { mode: credentialMode })}</Description>
+        </Select>
+        {credentialMode === "person" ? (
+          <Select
+            fullWidth
+            selectedKey={credentialFallback}
+            onSelectionChange={(key) => {
+              const next = MCP_CREDENTIAL_FALLBACKS.find((fallback) => fallback === String(key));
+              if (next) onChange({ credentialFallback: next });
+            }}
+            isDisabled={isDisabled}
+          >
+            <Label>{t("form.credentialFallback")}</Label>
+            <Select.Trigger>
+              <Select.Value />
+              <Select.Indicator />
+            </Select.Trigger>
+            <Select.Popover>
+              <ListBox aria-label={t("form.credentialFallback")}>
+                {MCP_CREDENTIAL_FALLBACKS.map((fallback) => (
+                  <ListBox.Item key={fallback} id={fallback} textValue={t("form.credentialFallbackOption", { fallback })}>
+                    {t("form.credentialFallbackOption", { fallback })}
+                    <ListBox.ItemIndicator />
+                  </ListBox.Item>
+                ))}
+              </ListBox>
+            </Select.Popover>
+            <Description>{t("form.credentialFallbackHint", { fallback: credentialFallback })}</Description>
+          </Select>
+        ) : null}
+      </div>
       <div className="grid gap-4 sm:grid-cols-2">
         <Select
           fullWidth
@@ -71,7 +144,7 @@ export default function ServerAuthFields({
         {authUsesName(authType) ? (
           <TextField
             fullWidth
-            isRequired
+            isRequired={!basicPerCaller}
             value={value.authHeader}
             onChange={(authHeader) => onChange({ authHeader })}
             isInvalid={value.authHeader.trim() !== "" && !headerValid}
@@ -88,7 +161,7 @@ export default function ServerAuthFields({
             fullWidth
             selectedKey={oauthGrant}
             onSelectionChange={(key) => {
-              const next = MCP_OAUTH_GRANTS.find((grant) => grant === String(key));
+              const next = grants.find((grant) => grant === String(key));
               if (next) onChange({ oauthGrant: next });
             }}
             isDisabled={isDisabled}
@@ -100,7 +173,7 @@ export default function ServerAuthFields({
             </Select.Trigger>
             <Select.Popover>
               <ListBox aria-label={t("form.grant")}>
-                {MCP_OAUTH_GRANTS.map((grant) => (
+                {grants.map((grant) => (
                   <ListBox.Item key={grant} id={grant} textValue={t("form.grantOption", { grant })}>
                     {t("form.grantOption", { grant })}
                     <ListBox.ItemIndicator />
@@ -123,7 +196,7 @@ export default function ServerAuthFields({
           </TextField>
         </div>
       ) : null}
-      {authType !== "none" ? (
+      {authType !== "none" && usesSharedSecret ? (
         <TextField
           fullWidth
           value={value.secret}

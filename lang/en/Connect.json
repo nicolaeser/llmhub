@@ -280,5 +280,29 @@
     "title": "MCP tools and knowledge bases",
     "body": "Connect them per server on the MCP servers page.",
     "action": "Open MCP servers"
+  },
+  "quickSetup": {
+    "title": "One-command setup",
+    "description": "{mode, select, combined {Configures {tool} for models and {count, plural, one {# MCP server} other {# MCP servers}}, backs up existing files first, and merges safely.} other {Configures {tool} automatically, backs up existing files first, and merges safely without overwriting other settings.}}",
+    "generate": "Generate one-time setup command",
+    "regenerate": "Generate new command",
+    "downloadScript": "Download script",
+    "downloadConfig": "Download {file}",
+    "inspect": "Inspect script before running",
+    "commandFile": "Run in terminal",
+    "expiresIn": "Single-use command. Expires in {minutes, plural, =0 {{seconds, number, integer} s} other {# min {seconds, number, integer} s}}.",
+    "expired": "This setup command expired. Generate a new one to run it.",
+    "backupNote": "Existing config files are backed up with a timestamp before any change, and the script prints the exact restore command.",
+    "combinedOptOut": "Combined mode automatically sends X-LLMHub-MCP: off on model requests so your tool runs MCP tools directly instead of twice.",
+    "mcpLabel": "Include MCP tools (combined setup)",
+    "mcpHint": "Optional. Configure models and MCP endpoints together in one step.",
+    "mcpTargetKind": "{kind, select, kb {Knowledge base} system {LLM Hub system} other {MCP server}}",
+    "mcpAllKb": "All knowledge bases",
+    "mcpSystem": "LLM Hub system",
+    "mcpAuth": "MCP authentication",
+    "mcpAuthOption": "{auth, select, oauth {Browser sign-in (OAuth)} apiKey {Reuse API key} other {Dedicated MCP token}}",
+    "mcpAuthHint": "{auth, select, oauth {Recommended. Sign in once in the browser; no static MCP secret in config.} apiKey {Uses the API key pasted above for MCP endpoints too.} other {Paste a scoped sk-mcp- token created under MCP servers.}}",
+    "mcpTokenLabel": "MCP token",
+    "mcpTokenHint": "Optional. Leave empty to fill in a placeholder you can replace later."
   }
 }

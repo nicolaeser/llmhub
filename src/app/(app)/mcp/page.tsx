@@ -29,6 +29,7 @@ import BuilderDialog from "./_components/builder-dialog";
 import KnowledgeDialog from "./_components/knowledge-dialog";
 import MediaDialog from "./_components/media-dialog";
 import PermissionsDialog from "./_components/permissions-dialog";
+import PersonalCredentialDialog from "./_components/personal-credential-dialog";
 import ServerDialog from "./_components/server-dialog";
 import ServerList from "./_components/server-list";
 import BuiltInEndpoints from "./_components/built-in-endpoints";
@@ -36,7 +37,7 @@ import ConnectDrawer from "./_components/connect-drawer";
 import { connectParams, type ConnectTarget } from "./_components/connect-target";
 import type { ConnectToken } from "./_components/connect-token";
 
-const SERVER_VIEWERS: readonly Permission[] = [PERMISSIONS.SETTINGS_READ, PERMISSIONS.MCP_READ];
+const SERVER_VIEWERS: readonly Permission[] = [PERMISSIONS.SETTINGS_READ, PERMISSIONS.MCP_READ, PERMISSIONS.MCP_CONNECT];
 const TOKEN_USERS: readonly Permission[] = [PERMISSIONS.KEYS_READ, PERMISSIONS.KEYS_MANAGE, PERMISSIONS.MCP_CONNECT];
 const TOKEN_ISSUERS: readonly Permission[] = [PERMISSIONS.KEYS_MANAGE, PERMISSIONS.MCP_CONNECT];
 const LEGACY_ACCESS_TABS = new Set(["tokens", "apps"]);
@@ -45,8 +46,27 @@ function grants(granted: readonly Permission[], wanted: readonly Permission[]): 
   return granted.some((permission) => wanted.includes(permission));
 }
 
-function accessTab(granted: readonly Permission[], label: string, onConnect?: (target: ConnectTarget, token: ConnectToken) => void) {
-  return { id: "access", label, panel: <AccessTab tokens={grants(granted, TOKEN_USERS)} onConnect={onConnect} /> };
+function accessTab(
+  granted: readonly Permission[],
+  label: string,
+  options: {
+    personalServers?: McpServerView[];
+    onPersonal?: (server: McpServerView) => void;
+    onConnect?: (target: ConnectTarget, token: ConnectToken) => void;
+  } = {},
+) {
+  return {
+    id: "access",
+    label,
+    panel: (
+      <AccessTab
+        tokens={grants(granted, TOKEN_USERS)}
+        personalServers={options.personalServers}
+        onPersonal={options.onPersonal}
+        onConnect={options.onConnect}
+      />
+    ),
+  };
 }
 
 export default function McpPage() {
@@ -67,7 +87,7 @@ export default function McpPage() {
   return (
     <div className="space-y-5">
       <PageHeader icon={Blocks} title={t("title")} subtitle={t("subtitle")} />
-      <PageTabs label={t("title")} tabs={[accessTab(granted.data, t("tab", { tab: "access" }), connectWith)]} />
+      <PageTabs label={t("title")} tabs={[accessTab(granted.data, t("tab", { tab: "access" }), { onConnect: connectWith })]} />
       <ConnectDrawer servers={[]} stores={[]} canIssue={canIssue} handoff={handoff} onClosed={() => setHandoff(null)} />
     </div>
   );
@@ -88,19 +108,22 @@ function McpServersPage({ granted }: { granted: readonly Permission[] }) {
   const [access, setAccess] = useState<McpServerView | null>(null);
   const [permissions, setPermissions] = useState<McpServerView | null>(null);
   const [install, setInstall] = useState<McpServerView | null>(null);
+  const [personal, setPersonal] = useState<McpServerView | null>(null);
   const [dialogKey, setDialogKey] = useState(0);
   const formState = useOverlayState();
   const accessState = useOverlayState();
   const permissionsState = useOverlayState();
   const installState = useOverlayState();
+  const personalState = useOverlayState();
   const builderState = useOverlayState();
   const mediaState = useOverlayState();
   const knowledgeState = useOverlayState();
 
   if (!data) return <PageStatus icon={Blocks} title={t("title")} subtitle={t("subtitle")} state={page} filters={1} tabs />;
 
-  const { servers, canManage, canInstall, canAssign, companyId, companies, redirectUri } = data;
+  const { servers, canManage, canInstall, canAssign, canRead, canConnectPersonal, companyId, companies, redirectUri } = data;
   const connectedName = servers.find((row) => row.id === oauthServer)?.name ?? "";
+  const personalServers = canConnectPersonal ? servers.filter((row) => row.enabled && row.credentialMode === "person") : [];
   const dismissOAuth = () => setSearchParams({ oauth: null, reason: null, server: null });
 
   function replace(server: McpServerView) {
@@ -113,6 +136,7 @@ function McpServersPage({ granted }: { granted: readonly Permission[] }) {
     setAccess((current) => (current?.id === server.id ? server : current));
     setPermissions((current) => (current?.id === server.id ? server : current));
     setInstall((current) => (current?.id === server.id ? server : current));
+    setPersonal((current) => (current?.id === server.id ? server : current));
   }
 
   function connectWith(target: ConnectTarget, token: ConnectToken) {
@@ -144,6 +168,7 @@ function McpServersPage({ granted }: { granted: readonly Permission[] }) {
     onAccess: (server: McpServerView) => openWith(accessState, () => setAccess(server)),
     onPermissions: (server: McpServerView) => openWith(permissionsState, () => setPermissions(server)),
     onInstall: (server: McpServerView) => openWith(installState, () => setInstall(server)),
+    onPersonal: (server: McpServerView) => openWith(personalState, () => setPersonal(server)),
     onChanged: replace,
     onDeleted: (id: string) =>
       setData((current) => ({ ...current, servers: current.servers.filter((row) => row.id !== id) })),
@@ -185,7 +210,9 @@ function McpServersPage({ granted }: { granted: readonly Permission[] }) {
                   <Alert status="accent">
                     <Alert.Indicator />
                     <Alert.Content>
-                      <Alert.Description>{canInstall ? t("installOnly") : t("readOnly")}</Alert.Description>
+                      <Alert.Description>
+                        {canInstall ? t("installOnly") : canRead ? t("readOnly") : t("connectOnly")}
+                      </Alert.Description>
                     </Alert.Content>
                   </Alert>
                 )}
@@ -218,14 +245,22 @@ function McpServersPage({ granted }: { granted: readonly Permission[] }) {
                     }
                   />
                 ) : (
-                  <ServerList servers={servers} flags={{ canManage, canInstall, canAssign, companyId }} handlers={handlers} />
+                  <ServerList
+                    servers={servers}
+                    flags={{ canManage, canInstall, canAssign, canRead, canConnectPersonal, companyId }}
+                    handlers={handlers}
+                  />
                 )}
                 </div>
                 <BuiltInEndpoints />
               </div>
             ),
           },
-          accessTab(granted, t("tab", { tab: "access" }), connectWith),
+          accessTab(granted, t("tab", { tab: "access" }), {
+            personalServers,
+            onPersonal: handlers.onPersonal,
+            onConnect: connectWith,
+          }),
         ]}
       />
       <ConnectDrawer
@@ -292,6 +327,14 @@ function McpServersPage({ granted }: { granted: readonly Permission[] }) {
           onSaved={replace}
           onSignIn={startInstallationOAuthAction}
           onSignOut={disconnectInstallationOAuthAction}
+        />
+      ) : null}
+      {canConnectPersonal ? (
+        <PersonalCredentialDialog
+          key={`personal-${dialogKey}`}
+          state={personalState}
+          server={personal}
+          onSaved={replace}
         />
       ) : null}
     </div>

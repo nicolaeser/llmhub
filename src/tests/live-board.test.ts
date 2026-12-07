@@ -112,7 +112,7 @@ test("running events carry the user so a tile can open its session", () => {
 
 test("only filters a running request cannot answer hide the live view", () => {
   assert.equal(blocksRunning(parseLogFilters({ model: "m", keyId: "k", session: "s", from: "2026-11-01" })), false);
-  for (const filter of [{ status: "429" }, { pii: true }, { label: "team:a" }, { to: "2026-11-30" }]) {
+  for (const filter of [{ status: "429" }, { pii: true }, { guardrail: "any" }, { guardrailHit: "rule:test" }, { label: "team:a" }, { to: "2026-11-30" }]) {
     assert.equal(blocksRunning(parseLogFilters(filter)), true, JSON.stringify(filter));
   }
 });

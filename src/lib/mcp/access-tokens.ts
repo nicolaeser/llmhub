@@ -264,7 +264,14 @@ async function targetOwner(session: AuthenticatedSession, target: McpTokenTarget
 async function chainOfOwner(owner: TokenOwner): Promise<McpChain> {
   const { tenancy, active } = await resolveKeyTenancy(owner);
   if (!active) throw new Error("NOT_FOUND");
-  return { orgId: tenancy.orgId, teamId: tenancy.teamId, projectId: tenancy.projectId, memberId: tenancy.memberId, keyId: "" };
+  return {
+    orgId: tenancy.orgId,
+    teamId: tenancy.teamId,
+    projectId: tenancy.projectId,
+    memberId: tenancy.memberId,
+    keyId: "",
+    ...(tenancy.userId ? { userId: tenancy.userId } : {}),
+  };
 }
 
 function levelOfTools(tools: readonly Pick<McpToolSpec, "action">[]): McpAccessLevel {

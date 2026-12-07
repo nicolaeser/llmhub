@@ -51,12 +51,42 @@ export async function revokeAndForget(target: LoginTarget, internal: boolean, fe
 }
 
 export async function revokeServerLogins(serverId: string, internal: boolean, fetch?: McpFetch): Promise<void> {
-  const installations = await db.orm.public.McpInstallation.where({ serverId })
-    .where((installation) => installation.oauthLogin.some())
-    .select("id")
-    .all();
+  const [installations, credentials] = await Promise.all([
+    db.orm.public.McpInstallation.where({ serverId })
+      .where((installation) => installation.oauthLogin.some())
+      .select("id")
+      .all(),
+    db.orm.public.McpUserCredential.where({ serverId })
+      .where((credential) => credential.oauthLogin.some())
+      .select("id")
+      .all(),
+  ]);
   await revokeAndForget({ serverId }, internal, fetch);
   for (const installation of installations) {
     await revokeAndForget({ serverId, installationId: installation.id }, internal, fetch);
   }
+  for (const credential of credentials) {
+    await revokeAndForget({ serverId, credentialId: credential.id }, internal, fetch);
+  }
+}
+
+async function revokeCredentialLogins(where: { userId: string } | { memberId: string }, fetch?: McpFetch): Promise<void> {
+  const credentials = await db.orm.public.McpUserCredential.where(where)
+    .where((credential) => credential.oauthLogin.some())
+    .select("id", "serverId")
+    .include("server", (server) => server.select("internal"))
+    .all();
+  for (const credential of credentials) {
+    await revokeAndForget({ serverId: credential.serverId, credentialId: credential.id }, credential.server?.internal ?? false, fetch);
+  }
+}
+
+export async function revokeUserMcpLogins(userId: string, fetch?: McpFetch): Promise<void> {
+  if (!userId) return;
+  await revokeCredentialLogins({ userId }, fetch);
+}
+
+export async function revokeMemberMcpLogins(memberId: string, fetch?: McpFetch): Promise<void> {
+  if (!memberId) return;
+  await revokeCredentialLogins({ memberId }, fetch);
 }

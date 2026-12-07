@@ -29,7 +29,7 @@ import type { UsageSlice, UsageTab } from "@/types/usage";
 export async function loadUsageTabs(): Promise<UsageTab[]> {
   const session = await requireActor();
   const tabs: UsageTab[] = [];
-  if (hasPerm(session.permissions, PERMISSIONS.SPEND_READ)) tabs.push("overview");
+  if (hasPerm(session.permissions, PERMISSIONS.SPEND_READ)) tabs.push("overview", "explorer");
   if (hasPerm(session.permissions, PERMISSIONS.PRICING_READ) && !companyOf(session)) tabs.push("markups");
   return tabs;
 }

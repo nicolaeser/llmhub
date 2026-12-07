@@ -1,8 +1,8 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Button, Chip, SearchField, Table, toast, useOverlayState } from "@heroui/react";
-import { ListChecks, Pencil, Plus, SearchX, Trash2 } from "lucide-react";
+import { Button, Chip, SearchField, Spinner, Table, toast, useOverlayState } from "@heroui/react";
+import { ListChecks, Pencil, Plus, SearchX, ShieldCheck, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import ConfirmDialog from "@/components/console/confirm-dialog";
 import EmptyState from "@/components/console/empty-state";
@@ -15,7 +15,7 @@ import type { GuardrailPolicy, GuardrailRule } from "@/types/guardrails";
 import { saveGuardrailPolicyAction } from "../_action";
 import RuleDialog from "./rule-dialog";
 import { useRuleSummary } from "./rule-summary";
-import { ruleMatches, withoutRule } from "./rule-view";
+import { ruleMatches, upsertRule, withoutRule } from "./rule-view";
 
 const SEARCH_FROM = 6;
 
@@ -37,6 +37,7 @@ export default function RulesTab({
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<ColumnSort | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
+  const [enforcing, setEnforcing] = useState<string | null>(null);
   const [, start] = useTransition();
   const rules = policy.rules;
   const visible = rules.filter((rule) => ruleMatches(rule, query));
@@ -67,10 +68,54 @@ export default function RulesTab({
     });
   }
 
+  async function enforce(rule: GuardrailRule) {
+    setEnforcing(rule.id);
+    try {
+      const result = await saveGuardrailPolicyAction({
+        ...policy,
+        rules: upsertRule(rules, { ...rule, action: "block" }),
+      });
+      if (isActionFail(result)) {
+        showError(result.error);
+        return;
+      }
+      onSaved(result.guardrails);
+      toast(t("rules.enforced", { name: rule.name }), { variant: "success" });
+    } finally {
+      setEnforcing(null);
+    }
+  }
+
+  function actionChip(rule: GuardrailRule) {
+    return (
+      <Chip size="sm" variant="soft" color={rule.action === "flag" ? "warning" : undefined}>
+        {t("actionLabel", { action: rule.action })}
+      </Chip>
+    );
+  }
+
   function actions(rule: GuardrailRule) {
     if (!canManage) return null;
+    const busy = removing !== null || enforcing !== null;
     return (
       <>
+        {rule.action === "flag" ? (
+          <Button
+            size="sm"
+            variant="secondary"
+            isPending={enforcing === rule.id}
+            isDisabled={busy && enforcing !== rule.id}
+            onPress={() => void enforce(rule)}
+            aria-label={t("rules.enforceFor", { name: rule.name })}
+          >
+            {({ isPending }) => (
+              <>
+                {isPending ? <Spinner color="current" size="sm" /> : <ShieldCheck size={14} aria-hidden />}
+                {t("rules.enforce")}
+              </>
+            )}
+          </Button>
+        ) : null}
         <Button size="sm" variant="secondary" onPress={() => open(rule)} aria-label={t("rules.editFor", { name: rule.name })}>
           <Pencil size={14} aria-hidden />
           {tCommon("edit")}
@@ -88,7 +133,7 @@ export default function RulesTab({
             size="sm"
             variant="danger-soft"
             aria-label={t("rules.remove", { name: rule.name })}
-            isDisabled={removing !== null}
+            isDisabled={busy}
           >
             <Trash2 size={14} aria-hidden />
           </Button>
@@ -149,11 +194,7 @@ export default function RulesTab({
                   { label: t("rules.target"), value: t("rules.targetLabel", { target: rule.target }) },
                   {
                     label: t("rules.action"),
-                    value: (
-                      <Chip size="sm" variant="soft">
-                        {t("actionLabel", { action: rule.action })}
-                      </Chip>
-                    ),
+                    value: actionChip(rule),
                   },
                 ]}
                 actions={actions(rule)}
@@ -197,11 +238,7 @@ export default function RulesTab({
                       <Table.Cell>
                         <span className="text-sm whitespace-nowrap">{t("rules.targetLabel", { target: rule.target })}</span>
                       </Table.Cell>
-                      <Table.Cell>
-                        <Chip size="sm" variant="soft">
-                          {t("actionLabel", { action: rule.action })}
-                        </Chip>
-                      </Table.Cell>
+                      <Table.Cell>{actionChip(rule)}</Table.Cell>
                       {canManage ? (
                         <Table.Cell>
                           <div className="flex items-center gap-1">{actions(rule)}</div>

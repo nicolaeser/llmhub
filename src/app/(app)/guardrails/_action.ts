@@ -2,6 +2,7 @@
 
 import { runAction } from "@/lib/http/action-result";
 import { testPiiModel } from "@/lib/models/feature-model-test";
+import { loadGuardrailStats } from "@/lib/settings/guardrail-stats";
 import {
   loadGuardrails,
   removePolicyOverride,
@@ -13,6 +14,10 @@ import {
 
 export async function loadGuardrailsAction(...args: Parameters<typeof loadGuardrails>) {
   return runAction(() => loadGuardrails(...args));
+}
+
+export async function loadGuardrailStatsAction(...args: Parameters<typeof loadGuardrailStats>) {
+  return runAction(() => loadGuardrailStats(...args));
 }
 
 export async function savePiiAction(...args: Parameters<typeof savePii>) {

@@ -74,6 +74,8 @@ export type LogPulse = { at: number; from: number; minutes: LogPulseMinute[] };
 
 export type LogPulseTotals = Omit<LogPulseMinute, "at"> & { requests: number };
 
+export type GuardrailLogFilter = "" | "any" | "blocked" | "flagged";
+
 export type LogFilterValues = {
   model: string;
   requestedModel: string;
@@ -84,6 +86,8 @@ export type LogFilterValues = {
   label: string;
   session: string;
   pii: boolean;
+  guardrail: GuardrailLogFilter;
+  guardrailHit: string;
   from: string;
   to: string;
 };

@@ -212,6 +212,7 @@ async function payload(session: Session) {
     overrides,
     targets: canManage ? directory.targets : referencedTargets(directory, overrides),
     canManage,
+    canViewStats: hasPerm(session.permissions, PERMISSIONS.SPEND_READ),
     platform: !company,
   };
 }
@@ -435,7 +436,7 @@ export async function testPolicies(raw: unknown): Promise<PolicyTestResult> {
     : screened.text;
   const piiBlocked = direction === "input" && pii.mode === "block" && found.size > 0;
   return {
-    text: redacted,
+    text: pii.mode === "flag" ? screened.text : redacted,
     hits: screened.hits,
     blocked: screened.blocked || piiBlocked,
     blockedBy: screened.blocked ? "guardrail" : piiBlocked ? "pii" : null,

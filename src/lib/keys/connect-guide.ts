@@ -7,8 +7,16 @@ import { listedIn } from "@/lib/gateway/routing/route-pool";
 import { companyOf, keyScope } from "@/lib/auth/scope";
 import { enabledModelChoices } from "@/lib/models/aliases";
 import { sessionKnowledgeAccess } from "@/lib/rag/access";
+import { loadAccessibleMcpTargets } from "@/lib/tool-setup/tickets";
+import type { ConnectMcpTarget } from "@/lib/tool-setup/manifest";
 import type { AuthenticatedSession } from "@/types/auth";
 import type { ConnectGuideData, ConnectKnowledgeBase } from "@/types/api-ref";
+
+export type { ConnectMcpTarget };
+
+export type ConnectGuidePayload = ConnectGuideData & {
+  mcpTargets: ConnectMcpTarget[];
+};
 
 const MAX_GUIDE_KNOWLEDGE_BASES = 200;
 
@@ -31,12 +39,13 @@ async function scopedKeyCount(session: AuthenticatedSession): Promise<number> {
   return counted.keys;
 }
 
-export async function loadConnectGuide(): Promise<ConnectGuideData> {
+export async function loadConnectGuide(): Promise<ConnectGuidePayload> {
   const session = await requirePermission(PERMISSIONS.KEYS_READ);
-  const [keyCount, enabled, knowledgeBases] = await Promise.all([
+  const [keyCount, enabled, knowledgeBases, mcpTargets] = await Promise.all([
     scopedKeyCount(session),
     enabledModelChoices(),
     guideKnowledgeBases(session),
+    loadAccessibleMcpTargets(session),
   ]);
   const choices = enabled.filter((choice) => choice.role === "chat");
   return {
@@ -48,5 +57,6 @@ export async function loadConnectGuide(): Promise<ConnectGuideData> {
     canCreateKey: hasPerm(session.permissions, PERMISSIONS.KEYS_MANAGE),
     canSeeLogs: hasPerm(session.permissions, PERMISSIONS.SPEND_READ),
     knowledgeBases,
+    mcpTargets,
   };
 }

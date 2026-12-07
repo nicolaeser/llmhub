@@ -4,6 +4,8 @@ export const SERVER_FILTERS = ["all", "connected", "attention", "disabled"] as c
 
 export type ServerFilter = (typeof SERVER_FILTERS)[number];
 
+export type PersonalState = "connected" | "more_access" | "expired" | "required";
+
 export function serverFilterOf(value: string | null | undefined): ServerFilter {
   return SERVER_FILTERS.find((filter) => filter === value) ?? "all";
 }
@@ -37,10 +39,24 @@ export function accessOf(server: McpServerView): { first: string; allowed: numbe
 
 export function connectedOrgsOf(server: McpServerView): string[] {
   return server.installations
-    .filter((row) => row.enabled && (row.authType === "none" || row.hasSecret))
+    .filter((row) =>
+      row.enabled && (row.authType === "oauth" ? row.oauth?.status === "active" : row.authType === "none" || row.hasSecret),
+    )
     .map((row) => row.orgId);
 }
 
 export function companyConnected(server: McpServerView, companyId: string | null): boolean {
   return Boolean(companyId && connectedOrgsOf(server).includes(companyId));
+}
+
+export function personalStateOf(server: McpServerView): PersonalState | null {
+  if (server.credentialMode !== "person") return null;
+  const cred = server.myCredential;
+  if (!cred || !cred.enabled) return "required";
+  if (cred.authType === "oauth") {
+    if (!cred.oauth) return "required";
+    if (cred.oauth.status !== "active") return "expired";
+    return cred.oauth.needsScope ? "more_access" : "connected";
+  }
+  return cred.authType === "none" || cred.hasSecret ? "connected" : "required";
 }

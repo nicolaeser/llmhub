@@ -62,7 +62,7 @@ export async function screenToolResult(
       "pii_blocked",
     );
   }
-  return redacted;
+  return pii.mode === "flag" ? content : redacted;
 }
 
 export async function traceStep(principal: Principal, body: JsonMap): Promise<void> {

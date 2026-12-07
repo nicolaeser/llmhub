@@ -205,6 +205,39 @@ test("CI smoke-tests each platform image natively before tagging it", async () =
   assert.ok(script.indexOf("expect_clean_stop\n") < script.indexOf('docker start "${app}"'), "the restart checks a clean stop first");
 });
 
+test("releases emit mode=max provenance, attest SLSA and SPDX SBOM, sign with Cosign, and attach the SBOM", async () => {
+  const [pipeline, release] = await Promise.all([
+    file(".github/workflows/pipeline.yml"),
+    file(".github/workflows/release.yml"),
+  ]);
+  assert.match(pipeline, /provenance: \$\{\{ inputs\.publish && 'mode=max' \|\| 'false' \}\}/);
+  assert.doesNotMatch(pipeline, /: write/);
+  const publish = release.slice(release.indexOf("\n  publish:\n"), release.indexOf("\n  scan:\n"));
+  assert.match(publish, /id-token: write/);
+  assert.match(publish, /attestations: write/);
+  assert.match(publish, /uses: actions\/attest-build-provenance@v4/);
+  assert.match(publish, /format: spdx-json/);
+  assert.match(publish, /output: sbom\.spdx\.json/);
+  assert.match(publish, /uses: actions\/attest-sbom@v4/);
+  assert.match(publish, /sbom-path: sbom\.spdx\.json/);
+  assert.match(publish, /uses: sigstore\/cosign-installer@[0-9a-f]{40}/);
+  assert.match(publish, /cosign sign --yes "\$\{IMAGE\}@\$\{DIGEST\}" "\$\{refs\[@\]\}"/);
+  assert.match(publish, /gh release create "\$\{VERSION\}" \\\n\s+sbom\.spdx\.json \\/);
+  assert.match(publish, /## Verification/);
+  assert.match(publish, /gh attestation verify/);
+  assert.match(publish, /cosign verify/);
+  const order = [
+    "docker buildx imagetools create",
+    "actions/attest-build-provenance@v4",
+    "format: spdx-json",
+    "actions/attest-sbom@v4",
+    "sigstore/cosign-installer@",
+    "cosign sign --yes",
+    "gh release create",
+  ].map((marker) => publish.indexOf(marker));
+  assert.ok(order.every((index, i) => index > 0 && (i === 0 || index > order[i - 1]!)), String(order));
+});
+
 test("CI migrates a real Postgres, checks schema drift, and runs integration tests", async () => {
   const pipeline = await file(".github/workflows/pipeline.yml");
   const quality = pipeline.slice(pipeline.indexOf("\n  quality:\n"), pipeline.indexOf("\n  image:\n"));

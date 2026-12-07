@@ -11,6 +11,10 @@ export type McpAuthType = McpStaticAuthType | "oauth";
 
 export type McpOAuthGrant = "authorization_code" | "client_credentials";
 
+export type McpCredentialMode = "shared" | "company" | "person";
+
+export type McpCredentialFallback = "none" | "company" | "shared";
+
 export type McpTransport = "streamable_http" | "sse";
 
 export type McpEra = "modern" | "legacy" | "sse";
@@ -328,6 +332,7 @@ export type McpServerRecord = {
   media: McpMediaSpec;
   knowledge: McpKnowledgeSpec;
   installationId?: string;
+  credentialId?: string;
 };
 
 export type McpAccessGrant = {
@@ -348,6 +353,15 @@ export type McpInstallationView = {
   oauth: McpOAuthView | null;
 };
 
+export type McpPersonalCredentialView = {
+  id: string;
+  authType: McpAuthType;
+  authHeader: string;
+  hasSecret: boolean;
+  enabled: boolean;
+  oauth: McpOAuthView | null;
+};
+
 export type McpAssignmentRule = {
   serverId: string;
   orgId: string | null;
@@ -363,6 +377,7 @@ export type McpChain = {
   projectId: string;
   memberId: string;
   keyId: string;
+  userId?: string;
   serverIds?: readonly string[];
   keyNarrowsOnly?: boolean;
 };
@@ -463,6 +478,10 @@ export type McpServerView = {
   global: boolean;
   defaultAccess: McpAccessLevel;
   template: boolean;
+  credentialMode: McpCredentialMode;
+  credentialFallback: McpCredentialFallback;
+  myCredential: McpPersonalCredentialView | null;
+  personalConnectionCount: number;
   toolsRestricted: boolean;
   allowedTools: string[];
   tools: McpToolSpec[];
@@ -522,6 +541,8 @@ export type McpServerInput = {
   oauthScopes: string;
   internal: boolean;
   enabled: boolean;
+  credentialMode: McpCredentialMode;
+  credentialFallback: McpCredentialFallback;
   toolsRestricted: boolean;
   allowedTools: string[];
 };
@@ -667,6 +688,7 @@ export type McpTokenGrant = {
 export type McpOAuthPending = {
   serverId: string;
   installationId: string;
+  credentialId?: string;
   userId: string;
   url: string;
   state: string;

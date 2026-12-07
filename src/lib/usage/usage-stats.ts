@@ -56,7 +56,7 @@ export function systemSlice(row: Pick<UsageSlice, Exclude<SliceKey, "model">>): 
   return !row.keyId && !row.userId && !row.memberId && !row.projectId && !row.teamId && !row.orgId;
 }
 
-function sliceName(row: UsageSlice, key: SliceKey): string {
+export function sliceName(row: UsageSlice, key: SliceKey): string {
   return row[key] || (systemSlice(row) ? SYSTEM_SLICE : UNASSIGNED_SLICE);
 }
 

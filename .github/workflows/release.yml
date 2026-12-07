@@ -36,6 +36,8 @@ jobs:
     permissions:
       contents: write
       packages: write
+      id-token: write
+      attestations: write
     outputs:
       digest: ${{ steps.manifest.outputs.digest }}
     env:
@@ -70,6 +72,46 @@ jobs:
           docker buildx imagetools inspect "${IMAGE}:${VERSION}"
           digest="$(docker buildx imagetools inspect "${IMAGE}:${VERSION}" --format '{{json .Manifest}}' | jq -r .digest)"
           echo "digest=${digest}" >> "${GITHUB_OUTPUT}"
+          echo "platform_digests=${sources[*]}" >> "${GITHUB_OUTPUT}"
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.manifest.outputs.digest }}
+          push-to-registry: true
+
+      - name: Generate SPDX SBOM
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        env:
+          TRIVY_USERNAME: ${{ github.actor }}
+          TRIVY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+          TRIVY_NO_PROGRESS: "true"
+          TRIVY_SKIP_VERSION_CHECK: "true"
+        with:
+          image-ref: ${{ env.IMAGE }}@${{ steps.manifest.outputs.digest }}
+          format: spdx-json
+          output: sbom.spdx.json
+          exit-code: "0"
+
+      - name: Attest SBOM
+        uses: actions/attest-sbom@v4
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.manifest.outputs.digest }}
+          sbom-path: sbom.spdx.json
+          push-to-registry: true
+
+      - name: Install Cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab
+
+      - name: Sign container images
+        env:
+          DIGEST: ${{ steps.manifest.outputs.digest }}
+        working-directory: ${{ runner.temp }}/digests
+        run: |
+          mapfile -t refs < <(printf '%s@sha256:%s\n' "${IMAGE}" *)
+          cosign sign --yes "${IMAGE}@${DIGEST}" "${refs[@]}"
 
       - name: Publish GitHub release
         env:
@@ -92,8 +134,10 @@ jobs:
             printf 'Automated %s from `%s` on `%s`.\n\n## Container\n\n```text\n' "${kind}" "${GITHUB_SHA}" "${GITHUB_REF_NAME}"
             jq -r --arg image "${IMAGE}" '.[] | "\($image):\(.)"' <<<"${TAGS}"
             printf '%s@%s\n```\n' "${IMAGE}" "${DIGEST}"
+            printf '\n## Verification\n\n```bash\ngh attestation verify oci://%s@%s --owner %s\ncosign verify %s@%s --certificate-identity-regexp "^https://github.com/%s/.github/workflows/release.yml@" --certificate-oidc-issuer https://token.actions.githubusercontent.com\n```\n' "${IMAGE}" "${DIGEST}" "${GITHUB_REPOSITORY_OWNER}" "${IMAGE}" "${DIGEST}" "${GITHUB_REPOSITORY}"
           )"
           gh release create "${VERSION}" \
+            sbom.spdx.json \
             --target "${GITHUB_SHA}" \
             --title "${VERSION}" \
             --notes "${body}" \

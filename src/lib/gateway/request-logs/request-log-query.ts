@@ -1,13 +1,19 @@
 import { parseDate, parseDateTime } from "@internationalized/date";
-import type { LogFilterValues } from "@/types/logs";
+import type { GuardrailLogFilter, LogFilterValues } from "@/types/logs";
 
 const DAY_MS = 86_400_000;
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 const WALL_CLOCK = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?$/;
 const UTC_OFFSET = /(?:Z|[+-]\d{2}:?\d{2})$/i;
 
+export const GUARDRAIL_LOG_FILTERS = ["", "any", "blocked", "flagged"] as const satisfies readonly GuardrailLogFilter[];
+
 function text(value: unknown, max: number): string {
   return typeof value === "string" ? value.trim().slice(0, max) : "";
+}
+
+function guardrailFilter(value: unknown): GuardrailLogFilter {
+  return value === "any" || value === "blocked" || value === "flagged" ? value : "";
 }
 
 export function parseLogFilters(input: unknown): LogFilterValues {
@@ -22,6 +28,8 @@ export function parseLogFilters(input: unknown): LogFilterValues {
     label: text(rec.label, 200),
     session: text(rec.session, 512),
     pii: rec.pii === true || rec.pii === "true" || rec.pii === "1",
+    guardrail: guardrailFilter(rec.guardrail),
+    guardrailHit: text(rec.guardrailHit ?? rec.guardrail_hit, 128),
     from: text(rec.from, 32),
     to: text(rec.to, 32),
   };
@@ -39,6 +47,8 @@ export function logFilterParams(filters: Partial<LogFilterValues>): Record<keyof
     label: value("label"),
     session: value("session"),
     pii: filters.pii ? "1" : null,
+    guardrail: value("guardrail"),
+    guardrailHit: value("guardrailHit"),
     from: value("from"),
     to: value("to"),
   };

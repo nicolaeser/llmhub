@@ -21,5 +21,8 @@ export async function purgeAuthRecords(now = new Date()): Promise<AuthCleanupRes
   ]);
   await db.orm.public.UserTotp.where({ enabledAt: null, pendingSecret: null }).deleteAndCount();
   await db.orm.public.AppAuthorization.where((authorization) => authorization.expiresAt.lt(now)).deleteAndCount();
+  await db.orm.public.SetupTicket.where((ticket, { fns }) =>
+    fns.or(ticket.expiresAt.lt(now), ticket.consumedAt.isNotNull()),
+  ).deleteAndCount();
   return { sessions, challenges, ceremonies, enrollments };
 }

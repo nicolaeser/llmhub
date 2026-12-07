@@ -43,8 +43,10 @@ export function activityMatches(filters: LogFilterValues, scope: SpendScope, dim
   return !filters.session || dims.sessionId === filters.session;
 }
 
-export function blocksRunning(filters: Pick<LogFilterValues, "status" | "pii" | "label" | "to">): boolean {
-  return Boolean(filters.status || filters.pii || filters.label || filters.to);
+export function blocksRunning(
+  filters: Pick<LogFilterValues, "status" | "pii" | "guardrail" | "guardrailHit" | "label" | "to">,
+): boolean {
+  return Boolean(filters.status || filters.pii || filters.guardrail || filters.guardrailHit || filters.label || filters.to);
 }
 
 export function runningMatches(

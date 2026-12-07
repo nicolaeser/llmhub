@@ -6,7 +6,7 @@ import EndpointLine from "./endpoint-line";
 import { useOrigin } from "@/lib/hooks/use-origin";
 import { mcpEndpointPath } from "@/lib/mcp/endpoint-paths";
 import type { McpServerStatus, McpServerView } from "@/types/mcp";
-import { accessOf, companyConnected, enabledTools } from "./server-view";
+import { accessOf, companyConnected, enabledTools, personalStateOf, type PersonalState } from "./server-view";
 
 const STATUS_COLOR = {
   connected: "success",
@@ -16,8 +16,26 @@ const STATUS_COLOR = {
   signin: "warning",
 } as const satisfies Record<McpServerStatus, "success" | "danger" | "warning" | "default">;
 
+const PERSONAL_COLOR = {
+  connected: "success",
+  more_access: "warning",
+  expired: "danger",
+  required: "warning",
+} as const satisfies Record<PersonalState, "success" | "warning" | "danger">;
+
+export function PersonalStatusChip({ state }: { state: PersonalState }) {
+  const t = useTranslations("Mcp");
+  return (
+    <Chip size="sm" variant="soft" color={PERSONAL_COLOR[state]}>
+      {t("personal.state", { state })}
+    </Chip>
+  );
+}
+
 export function ServerStatusChip({ server }: { server: McpServerView }) {
   const t = useTranslations("Mcp");
+  const personal = server.enabled ? personalStateOf(server) : null;
+  if (personal) return <PersonalStatusChip state={personal} />;
   return (
     <Chip size="sm" variant="soft" color={STATUS_COLOR[server.status]}>
       {t("status", { status: server.status })}
@@ -27,6 +45,17 @@ export function ServerStatusChip({ server }: { server: McpServerView }) {
 
 export function ServerStatusLine({ server }: { server: McpServerView }) {
   const t = useTranslations("Mcp");
+  const personal = server.enabled ? personalStateOf(server) : null;
+  if (personal) {
+    if (personal === "more_access" && server.myCredential?.oauth?.needsScope) {
+      return <p className="text-xs break-words text-warning">{t("oauth.needsScope", { scope: server.myCredential.oauth.needsScope })}</p>;
+    }
+    if (personal === "expired") return <p className="text-xs text-danger">{t("personal.expiredHint")}</p>;
+    if (personal === "required") {
+      return <p className="text-xs text-warning">{t("personal.hint", { auth: server.authType === "oauth" ? "oauth" : "static" })}</p>;
+    }
+    return null;
+  }
   if (server.status === "error" && server.lastError) {
     return <p className="text-xs break-words text-danger">{t("errors.code", { code: server.lastError })}</p>;
   }
@@ -36,6 +65,8 @@ export function ServerStatusLine({ server }: { server: McpServerView }) {
 }
 
 export function hasStatusLine(server: McpServerView): boolean {
+  const personal = server.enabled ? personalStateOf(server) : null;
+  if (personal) return personal !== "connected";
   return (server.status === "error" && Boolean(server.lastError)) || server.status === "signin" || server.status === "disabled";
 }
 
@@ -75,7 +106,12 @@ export function ServerKindChips({ server }: { server: McpServerView }) {
           {t("knowledge.badge")}
         </Chip>
       ) : null}
-      {server.template ? (
+      {server.credentialMode === "person" ? (
+        <Chip size="sm" variant="soft">
+          {t("card.personal")}
+        </Chip>
+      ) : null}
+      {server.template && server.credentialMode !== "person" ? (
         <Chip size="sm" variant="soft">
           {t("card.template")}
         </Chip>
@@ -113,29 +149,49 @@ export function ServerTools({ server }: { server: McpServerView }) {
   );
 }
 
-export function ServerAccess({ server, companyId }: { server: McpServerView; companyId: string | null }) {
+export function ServerAccess({
+  server,
+  companyId,
+  canRead = true,
+}: {
+  server: McpServerView;
+  companyId: string | null;
+  canRead?: boolean;
+}) {
   const t = useTranslations("Mcp");
   const access = accessOf(server);
   const connected = companyConnected(server, companyId);
+  const companyRequired =
+    server.credentialMode === "company" ||
+    (server.credentialMode === "person" && server.credentialFallback === "company");
   return (
     <div className="min-w-0 space-y-1">
-      <p className="text-sm break-words text-foreground">
-        {t("list.access", {
-          level: server.defaultAccess,
-          allowed: access.allowed,
-          first: access.first,
-          more: Math.max(access.allowed - 1, 0),
-        })}
-      </p>
-      {access.limits ? <p className="text-xs text-muted">{t("list.limits", { count: access.limits })}</p> : null}
-      {server.template && companyId ? (
-        <Chip size="sm" variant="soft" color={connected ? "success" : "warning"}>
-          {connected ? t("install.connected") : t("install.missing")}
-        </Chip>
-      ) : null}
-      {server.template && !companyId ? (
-        <p className="text-xs text-muted">{t("install.companies", { count: server.installations.length })}</p>
-      ) : null}
+      {canRead ? (
+        <>
+          <p className="text-sm break-words text-foreground">
+            {t("list.access", {
+              level: server.defaultAccess,
+              allowed: access.allowed,
+              first: access.first,
+              more: Math.max(access.allowed - 1, 0),
+            })}
+          </p>
+          {access.limits ? <p className="text-xs text-muted">{t("list.limits", { count: access.limits })}</p> : null}
+          {server.credentialMode === "person" ? (
+            <p className="text-xs text-muted">{t("personal.connections", { count: server.personalConnectionCount })}</p>
+          ) : null}
+          {companyRequired && companyId ? (
+            <Chip size="sm" variant="soft" color={connected ? "success" : "warning"}>
+              {connected ? t("install.connected") : t("install.missing")}
+            </Chip>
+          ) : null}
+          {companyRequired && !companyId ? (
+            <p className="text-xs text-muted">{t("install.companies", { count: server.installations.length })}</p>
+          ) : null}
+        </>
+      ) : (
+        <p className="text-sm text-muted">{t("personal.yourAccess")}</p>
+      )}
     </div>
   );
 }

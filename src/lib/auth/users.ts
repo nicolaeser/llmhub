@@ -24,6 +24,7 @@ import { requireStepUp } from "@/lib/auth/second-factor";
 import { securityEvent, userActor } from "@/lib/auth/security-events";
 import { clearSecondFactorFailures } from "@/lib/auth/throttle";
 import { removeUserWithInternalKeys } from "@/lib/auth/user-removal";
+import { revokeUserMcpLogins } from "@/lib/mcp/oauth-revoke";
 import { invitationLink, invitationMail, INVITATION_TTL_MS } from "@/lib/auth/invitation-mail";
 import { writeAudit } from "@/lib/audit";
 import { digest, randomToken } from "@/lib/crypto";
@@ -408,6 +409,7 @@ export async function assignUserAccess(session: AuthenticatedSession, raw: unkno
     if (!count) throw new AuthError("USER_CHANGED");
     await tx.orm.public.VirtualKey.where({ userId: target.id, projectId: null, memberId: null }).updateAndCount({ orgId });
   });
+  if (orgId !== target.orgId) await revokeUserMcpLogins(target.id);
   await db.orm.public.UserSecurityEvent.create({
     userId: target.id,
     ...securityEvent(userActor(session.user.id), "role.changed", meta.ipAddress),

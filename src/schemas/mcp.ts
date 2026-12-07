@@ -9,6 +9,8 @@ export const MCP_HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as con
 export const MCP_STATIC_AUTH_TYPES = ["none", "bearer", "basic", "header", "query"] as const;
 export const MCP_AUTH_TYPES = [...MCP_STATIC_AUTH_TYPES, "oauth"] as const;
 export const MCP_OAUTH_GRANTS = ["authorization_code", "client_credentials"] as const;
+export const MCP_CREDENTIAL_MODES = ["shared", "company", "person"] as const;
+export const MCP_CREDENTIAL_FALLBACKS = ["none", "company", "shared"] as const;
 export const MCP_ACCESS_LEVELS = ["none", "read", "write", "all"] as const;
 export const MCP_RULE_ACCESS = ["inherit", ...MCP_ACCESS_LEVELS] as const;
 export const MCP_BUILDER_TEMPLATES = ["readonly", "writes", "full", "custom"] as const;
@@ -297,6 +299,8 @@ export const hostedServerSchema = z
       }),
     tools: z.array(hostedToolSchema).min(1).max(MAX_HOSTED_TOOLS),
     template: z.boolean().default(false),
+    credentialMode: z.enum(MCP_CREDENTIAL_MODES).default("shared"),
+    credentialFallback: z.enum(MCP_CREDENTIAL_FALLBACKS).default("none"),
     defaultAccess: z.enum(MCP_ACCESS_LEVELS).default("none"),
     assignments: z
       .array(z.object({ scope: z.enum(MCP_SCOPES), id: z.string().min(1).max(64), ...accessRule }))
@@ -304,10 +308,13 @@ export const hostedServerSchema = z
       .default([]),
   })
   .superRefine((value, ctx) => {
-    if (!authNameValid(value.authType, value.authHeader)) {
+    const mode = value.credentialMode !== "shared" ? value.credentialMode : value.template ? "company" : "shared";
+    const needsSharedSecret = mode === "shared" || (mode === "person" && value.credentialFallback === "shared");
+    const allowEmptyBasic = value.authType === "basic" && !needsSharedSecret && !value.authHeader;
+    if (!allowEmptyBasic && !authNameValid(value.authType, value.authHeader)) {
       ctx.addIssue({ code: "custom", path: ["authHeader"], message: "invalid name" });
     }
-    if (value.authType !== "none" && !value.template && !value.secret.trim()) {
+    if (value.authType !== "none" && needsSharedSecret && !value.secret.trim()) {
       ctx.addIssue({ code: "custom", path: ["secret"], message: "secret required" });
     }
   });
@@ -339,18 +346,32 @@ const connectionShape = {
 };
 
 function checkConnection(
-  value: { authType: string; authHeader: string; oauthGrant: string; oauthClientId: string },
+  value: {
+    authType: string;
+    authHeader: string;
+    oauthGrant: string;
+    oauthClientId: string;
+    credentialMode?: string;
+    credentialFallback?: string;
+  },
   ctx: z.RefinementCtx,
 ) {
+  const mode = value.credentialMode ?? "shared";
+  const fallback = value.credentialFallback ?? "none";
+  const sharedBasic = mode === "shared" || (mode === "person" && fallback === "shared");
+  const allowEmptyBasic = value.authType === "basic" && !sharedBasic && !value.authHeader;
   if (value.authType === "header") {
     if (!AUTH_HEADER_NAME.test(value.authHeader) || RESERVED_HEADERS.has(value.authHeader.toLowerCase())) {
       ctx.addIssue({ code: "custom", path: ["authHeader"], message: "invalid header name" });
     }
-  } else if (!authNameValid(value.authType, value.authHeader)) {
+  } else if (!allowEmptyBasic && !authNameValid(value.authType, value.authHeader)) {
     ctx.addIssue({ code: "custom", path: ["authHeader"], message: "invalid name" });
   }
   if (value.authType === "oauth" && value.oauthGrant === "client_credentials" && !value.oauthClientId) {
     ctx.addIssue({ code: "custom", path: ["oauthClientId"], message: "client id required" });
+  }
+  if (mode === "person" && value.authType === "oauth" && value.oauthGrant === "client_credentials") {
+    ctx.addIssue({ code: "custom", path: ["oauthGrant"], message: "client credentials not allowed for person mode" });
   }
 }
 
@@ -361,6 +382,8 @@ export const mcpServerInputSchema = z
     ...connectionShape,
     clearSecret: z.boolean(),
     enabled: z.boolean(),
+    credentialMode: z.enum(MCP_CREDENTIAL_MODES).default("shared"),
+    credentialFallback: z.enum(MCP_CREDENTIAL_FALLBACKS).default("none"),
     toolsRestricted: z.boolean(),
     allowedTools: toolNames,
   })
@@ -423,6 +446,44 @@ export const mcpServerIdSchema = z.string().min(1).max(64);
 export const mcpInstallationTargetSchema = z.object({
   serverId: z.string().min(1).max(64),
   orgId: z.string().min(1).max(64),
+});
+
+const personalCredentialShape = {
+  serverId: z.string().min(1).max(64),
+  enabled: z.boolean().default(true),
+  authType: z.enum(MCP_STATIC_AUTH_TYPES),
+  authHeader: z.string().trim().max(64).default(""),
+  secret: z
+    .string()
+    .max(4096)
+    .default("")
+    .refine((value) => !hasControl(value), { message: "invalid characters" }),
+  clearSecret: z.boolean().default(false),
+};
+
+function checkPersonalCredential(value: { authType: string; authHeader: string }, ctx: z.RefinementCtx) {
+  if (!value.authHeader) return;
+  if (value.authType === "header") {
+    if (!AUTH_HEADER_NAME.test(value.authHeader) || RESERVED_HEADERS.has(value.authHeader.toLowerCase())) {
+      ctx.addIssue({ code: "custom", path: ["authHeader"], message: "invalid header name" });
+    }
+  } else if (!authNameValid(value.authType, value.authHeader)) {
+    ctx.addIssue({ code: "custom", path: ["authHeader"], message: "invalid name" });
+  }
+}
+
+export const mcpPersonalCredentialSchema = z.object(personalCredentialShape).superRefine(checkPersonalCredential);
+
+export const mcpMemberCredentialSchema = z
+  .object({
+    ...personalCredentialShape,
+    memberId: z.string().min(1).max(64),
+  })
+  .superRefine(checkPersonalCredential);
+
+export const mcpMemberCredentialTargetSchema = z.object({
+  serverId: z.string().min(1).max(64),
+  memberId: z.string().min(1).max(64),
 });
 
 export const mcpOAuthCallbackSchema = z.object({

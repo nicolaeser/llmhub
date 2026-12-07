@@ -48,6 +48,8 @@ model User {
   notificationPreferences NotificationPreference[]
   notificationSettings    NotificationSettings?
   pushDevices             PushDevice[]
+  setupTickets            SetupTicket[]
+  mcpCredentials          McpUserCredential[]
 
   @@index([roleId])
   @@index([orgId])
@@ -418,4 +420,19 @@ model PushTicket {
 
   @@index([deviceId])
   @@index([createdAt])
+}
+
+model SetupTicket {
+  id         String    @id @default(cuid())
+  tokenHash  String    @unique
+  userId     String
+  tool       String
+  payload    String
+  expiresAt  DateTime
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
 }
