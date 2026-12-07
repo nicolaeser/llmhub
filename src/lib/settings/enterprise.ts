@@ -118,7 +118,7 @@ const DEFAULT_PII: PiiPolicy = {
 
 const DEFAULT_PII_DETECTOR: PiiDetectorSettings = { model: "", timeout_seconds: PII_TIMEOUT_DEFAULT_SECONDS };
 
-const DEFAULT_JEV: JevSettings = { enabled: false, model: DEFAULT_JEV_MODEL, api_key: "" };
+const DEFAULT_JEV: JevSettings = { enabled: false, model: DEFAULT_JEV_MODEL, api_key: "", base_url: "" };
 const DEFAULT_ANTIGRAVITY: AntigravitySettings = { client_secret: "" };
 const DEFAULT_MOBILE_APP: MobileAppSettings = {
   enabled: true,
@@ -338,6 +338,7 @@ export function normalizeJev(raw: unknown): JevSettings {
     enabled: asBool(rec.enabled, false),
     model: asString(rec.model).trim() || DEFAULT_JEV_MODEL,
     api_key: asString(rec.api_key),
+    base_url: asString(rec.base_url).trim(),
   };
 }
 

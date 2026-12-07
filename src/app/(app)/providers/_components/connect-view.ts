@@ -5,6 +5,7 @@ import type {
   ConnectLinkStatus,
   ConnectLinkView,
   ConnectShareView,
+  ShareableAccount,
 } from "@/types/connect";
 
 export type ChipColor = "success" | "warning" | "danger" | "default";
@@ -51,6 +52,18 @@ export function linkState(link: Pick<ConnectLinkView, "status" | "paused" | "hel
 export function shareState(share: Pick<ConnectShareView, "enabled" | "claimed">): ShareState {
   if (!share.enabled) return "paused";
   return share.claimed ? "active" : "waiting";
+}
+
+export function sharedAccountIds(
+  accounts: readonly Pick<ShareableAccount, "providerId" | "pool">[],
+  selected: readonly string[],
+  allowApi: boolean,
+): string[] {
+  const offered = new Map(accounts.map((account) => [account.providerId, account.pool]));
+  return [...new Set(selected)].filter((id) => {
+    const pool = offered.get(id);
+    return pool === "subscription" || (allowApi && pool === "api");
+  });
 }
 
 export function reserves(ceiling: number): boolean {

@@ -11,6 +11,7 @@ const ULTRAFAST_TIER_RATE = 6;
 const FLEX_TIER_RATE = 0.5;
 const ANTHROPIC_FAST_RATE = 2;
 const US_INFERENCE_RATE = 1.1;
+const WEB_SEARCH_FEE = 0.01;
 const OPENAI_LONG_CONTEXT = { threshold: 272_000, input: 2, output: 1.5 };
 const PREMIUM_TIERS = new Set(["priority", "fast"]);
 const TIERED_KINDS = new Set(["openai", "xai", "openrouter", "openrouter_eu"]);
@@ -115,7 +116,8 @@ export function costOf(
 ): number {
   if (!dep) return 0;
   const factors = priceFactors(dep, usage);
-  if (opts?.mode === "custom" && opts.price) return rawCost(opts.price, usage, factors);
+  const searches = (usage.web_search_requests ?? 0) * WEB_SEARCH_FEE;
+  if (opts?.mode === "custom" && opts.price) return rawCost(opts.price, usage, factors) + searches;
   const reported = REPORTED_COST_KINDS.has(dep.kind) ? usage.cost : undefined;
   const routed = reported ?? rawCost(dep, usage, factors);
   const average =
@@ -123,7 +125,7 @@ export function costOf(
       ? averageCostRates(opts?.peers?.length ? opts.peers : [dep])
       : null;
   const sum = average ? Math.max(rawCost(average, usage, factors), routed) : routed;
-  return reported === undefined ? withTokenFallback(sum, usage) : sum;
+  return reported === undefined ? withTokenFallback(sum, usage) + searches : sum;
 }
 
 export function cacheSavingsOf(

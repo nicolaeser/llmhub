@@ -56,7 +56,7 @@ async function servingAliases(accountId: string, model: string, now = Date.now()
 }
 
 async function allowWithinCeiling(scope: ConnectScope, model: string, now = Date.now()): Promise<void> {
-  if (scope.usageCeiling >= CONNECT_MAX_CEILING) return;
+  if (scope.pool === "api" || scope.usageCeiling >= CONNECT_MAX_CEILING) return;
   await hydrateLimits([scope.accountId], now);
   const reset = ceilingReset(limitsSnapshot(scope.accountId), model, scope.usageCeiling, now);
   if (reset === undefined) return;

@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { inviteTarget, linkState, reservePercent, reserves, shareState } from "@/app/(app)/providers/_components/connect-view";
+import {
+  inviteTarget,
+  linkState,
+  reservePercent,
+  reserves,
+  sharedAccountIds,
+  shareState,
+} from "@/app/(app)/providers/_components/connect-view";
 import { sharedLimits, sharedStatus, sharedWindow } from "@/lib/connect/share-state";
 import { connectSyncPlan } from "@/lib/connect/link-sync";
 import { asksNoLogging, asksNoPii, heldForLogging, heldForPii, heldForPolicy, holdReason, hostLogging } from "@/lib/connect/protocol";
@@ -93,12 +100,32 @@ test("limits handed to another hub carry no credit, reset, or extra usage detail
 });
 
 test("a shared account is active only while the share, the account, and its sign-in are", () => {
-  const active = { enabled: true, login: { status: "active" } };
+  const active = { kind: "claude", enabled: true, login: { status: "active" } };
   assert.equal(sharedStatus({ enabled: true }, active), "active");
   assert.equal(sharedStatus({ enabled: false }, active), "paused");
   assert.equal(sharedStatus({ enabled: true }, { ...active, enabled: false }), "paused");
-  assert.equal(sharedStatus({ enabled: true }, { enabled: true, login: { status: "expired" } }), "expired");
-  assert.equal(sharedStatus({ enabled: false }, { enabled: true, login: null }), "expired");
+  assert.equal(sharedStatus({ enabled: true }, { ...active, login: { status: "expired" } }), "expired");
+  assert.equal(sharedStatus({ enabled: false }, { ...active, login: null }), "expired");
+});
+
+test("a shared API provider needs no sign-in and follows the share and the provider", () => {
+  const api = { kind: "openai", enabled: true, login: null };
+  assert.equal(sharedStatus({ enabled: true }, api), "active");
+  assert.equal(sharedStatus({ enabled: false }, api), "paused");
+  assert.equal(sharedStatus({ enabled: true }, { ...api, enabled: false }), "paused");
+});
+
+test("a share saves API providers only while API sharing is on, and only accounts the hub offers", () => {
+  const offered = [
+    { providerId: "claude-1", pool: "subscription" as const },
+    { providerId: "openai-1", pool: "api" as const },
+    { providerId: "codex-1", pool: "subscription" as const },
+  ];
+  const selected = ["openai-1", "claude-1", "gone-1", "claude-1"];
+  assert.deepEqual(sharedAccountIds(offered, selected, true), ["openai-1", "claude-1"]);
+  assert.deepEqual(sharedAccountIds(offered, selected, false), ["claude-1"]);
+  assert.deepEqual(sharedAccountIds(offered, ["openai-1"], false), []);
+  assert.deepEqual(sharedAccountIds([], selected, true), []);
 });
 
 test("a sync adds new accounts, updates known ones, and removes those no longer shared", () => {

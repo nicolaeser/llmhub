@@ -1,11 +1,12 @@
 import type { z } from "zod";
 import type {
+  CONNECT_BUDGET_PERIODS,
   connectJoinSchema,
   connectShareCreateSchema,
   connectShareUpdateSchema,
   connectStateSchema,
 } from "@/schemas/connect";
-import type { DiscoveredModel, SignInKind, SubscriptionLimits } from "@/types/providers";
+import type { DiscoveredModel, SubscriptionLimits } from "@/types/providers";
 
 export type ConnectAccountStatus = "active" | "paused" | "expired";
 
@@ -15,13 +16,17 @@ export type ConnectHostLogging = "on" | "off" | "unknown";
 
 export type ConnectHoldReason = "none" | "logging" | "pii" | "both";
 
+export type ConnectAccountPool = "subscription" | "api";
+
+export type ConnectBudgetPeriod = (typeof CONNECT_BUDGET_PERIODS)[number];
+
 export type ConnectInvite = { url: string; token: string };
 
 export type ConnectWireState = z.infer<typeof connectStateSchema>;
 
 export type ConnectStateAccount = {
   id: string;
-  kind: SignInKind;
+  kind: string;
   account: string;
   plan: string;
   status: ConnectAccountStatus;
@@ -45,6 +50,7 @@ export type ConnectShareAuth = {
   enabled: boolean;
   usageCeiling: number;
   accountIds: string[];
+  apiAccountIds: string[];
   confirmed: boolean;
 };
 
@@ -59,13 +65,14 @@ export type ConnectClaim = { ok: true; secret: string } | { ok: false; failure: 
 
 export type ConnectStateRead = { ok: true; state: ConnectState } | { ok: false; failure: ConnectFetchFailure };
 
-export type ConnectScope = { shareId: string; accountId: string; usageCeiling: number; model?: string };
+export type ConnectScope = { shareId: string; accountId: string; usageCeiling: number; pool: ConnectAccountPool; model?: string };
 
 export type ConnectUsage = { requests: number; tokens: number; cost: number };
 
 export type ConnectShareAccountView = {
   providerId: string;
-  kind: SignInKind;
+  kind: string;
+  pool: ConnectAccountPool;
   name: string;
   account: string;
   plan: string;
@@ -73,11 +80,21 @@ export type ConnectShareAccountView = {
   usage: ConnectUsage;
 };
 
+export type ConnectShareSettings = {
+  allowApi: boolean;
+  budget: number;
+  budgetPeriod: ConnectBudgetPeriod;
+  rpm: number;
+  logContent: boolean;
+  inspectPii: boolean;
+};
+
 export type ConnectShareView = {
   id: string;
   label: string;
   enabled: boolean;
   usageCeiling: number;
+  settings: ConnectShareSettings;
   keyId: string;
   peerName: string;
   peerVersion: string;
@@ -99,7 +116,8 @@ export type ConnectShareCreated = { share: ConnectShareView; invite: string };
 
 export type ShareableAccount = {
   providerId: string;
-  kind: SignInKind;
+  kind: string;
+  pool: ConnectAccountPool;
   name: string;
   account: string;
   plan: string;
@@ -109,7 +127,8 @@ export type ShareableAccount = {
 export type ConnectLinkAccountView = {
   providerId: string;
   remoteId: string;
-  kind: SignInKind;
+  kind: string;
+  pool: ConnectAccountPool;
   account: string;
   plan: string;
   status: ConnectAccountStatus;
@@ -145,6 +164,8 @@ export type ConnectPage = {
   shares: ConnectShareView[];
   links: ConnectLinkView[];
   shareable: ShareableAccount[];
+  gatewayLogs: boolean;
+  platformPii: boolean;
   usageDays: number;
   appUrl: string;
   canManage: boolean;

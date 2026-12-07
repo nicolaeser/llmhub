@@ -1762,14 +1762,14 @@ const CONNECT: AppApiOperation[] = [
     "POST",
     "/connect/shares",
     P.PROVIDERS_MANAGE,
-    "Share subscription accounts with another hub; answers the invite once",
+    "Share subscription accounts, and API providers with a budget, with another hub; answers the invite once",
     platformStepUp,
   ),
   op(
     "PATCH",
     "/connect/shares/{id}",
     P.PROVIDERS_MANAGE,
-    "Replace a share's label, accounts, reserve and enabled state",
+    "Replace a share's label, accounts, reserve, budget, privacy and enabled state; newly shared API providers need `code`",
     platform,
   ),
   op(

@@ -89,6 +89,8 @@ export function chatUsageFromAnthropic(usage: JsonMap | null | undefined): JsonM
   for (const key of ["service_tier", "speed", "inference_geo"]) {
     if (typeof usage?.[key] === "string") out[key] = usage[key];
   }
+  const searches = tokenCount(asRecord(usage?.server_tool_use)?.web_search_requests);
+  if (searches) out.server_tool_use = { web_search_requests: searches };
   return out;
 }
 
@@ -590,6 +592,7 @@ export class AnthropicSseTranslator {
           this.usage[key] = value;
         }
       }
+      if (asRecord(usage?.server_tool_use)) this.usage.server_tool_use = usage?.server_tool_use;
       const choice: JsonMap = {
         index: 0,
         delta: {},

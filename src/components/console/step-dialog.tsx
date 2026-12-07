@@ -81,7 +81,7 @@ export default function StepDialog({
                     const active = position === current;
                     return (
                       <li key={item.id} className="flex items-center gap-1.5">
-                        {position > 0 ? <span className="h-px w-4 bg-separator" aria-hidden /> : null}
+                        {position > 0 ? <span className="hidden h-px w-4 bg-separator sm:block" aria-hidden /> : null}
                         <Button
                           size="sm"
                           variant={active ? "secondary" : "ghost"}

@@ -27,6 +27,7 @@ import { acquireGroup, loadGroup, markRejected } from "@/lib/gateway/routing/run
 import { forgetConnectLink, hubName } from "@/lib/gateway/upstreams/connect";
 import { claimConnectInvite, readConnectState } from "@/lib/connect/link-client";
 import { loadKeyDetailPage, pauseKey, revokeKey, rotateKey, updateKey } from "@/lib/keys/manage";
+import { listKeys } from "@/lib/keys/view";
 import { loginData } from "@/lib/gateway/upstreams/credentials";
 import { readLimitSnapshots } from "@/lib/gateway/upstreams/limit-store";
 import { deleteProvider, loadProviders, relinkProvider, updateProvider } from "@/lib/providers/connections";
@@ -37,6 +38,7 @@ import { enrollTotp, totpCode } from "./support/factors";
 
 const MODEL = "claude-it-sonnet";
 const UNROUTED = "claude-it-unrouted";
+const API_MODEL = "gpt-it-shared";
 
 let server: Server | null = null;
 let catalogLock: string | null = null;
@@ -124,6 +126,22 @@ async function hostAccount(usedPercent = 20) {
     deployments: (relation) => relation.create([{ kind: "claude", model: MODEL, providerId: provider.id }]),
   });
   return { provider, alias, account };
+}
+
+async function apiProvider() {
+  const provider = await db.orm.public.ProviderConnection.create({
+    name: uniqueName("team-openai"),
+    kind: "openai",
+    baseUrl: "https://api.openai.test/v1",
+    apiKey: seal(uniqueName("it-api-credential")),
+    discovered: [discovered(API_MODEL)],
+  });
+  const alias = uniqueName("api-alias");
+  await db.orm.public.ModelGroup.create({
+    alias,
+    deployments: (relation) => relation.create([{ kind: "openai", model: API_MODEL, providerId: provider.id }]),
+  });
+  return { provider, alias };
 }
 
 function connectToken(): string {
@@ -509,6 +527,12 @@ test("shares are edited, audited, and removed with their metering key", async ()
       label: "Robin",
       enabled: false,
       usageCeiling: 70,
+      allowApi: false,
+      budget: 0,
+      budgetPeriod: "monthly",
+      rpm: 0,
+      logContent: false,
+      inspectPii: (await getPii()).enabled,
       keyId: share.keyId,
       accounts: [second.provider.id],
     });
@@ -689,5 +713,274 @@ test("an invite works once: the first hub keeps its own secret, and a later hub 
   } finally {
     await db.orm.public.GatewayAuditLog.where({ objectId: share.id }).deleteAndCount();
     await cleanup({ providers: [host.provider.id], aliases: [host.alias], keys: [share.keyId], users: [owner.id, admin.user.id] });
+  }
+});
+
+function sortedAudit(json: string | null | undefined) {
+  const parsed = JSON.parse(json ?? "null") as { accounts: string[] } & Record<string, unknown>;
+  return { ...parsed, accounts: [...parsed.accounts].sort() };
+}
+
+test("a share with API providers needs a budget, keeps its settings on the metering key, and audits them", async () => {
+  const host = await hostAccount();
+  const api = await apiProvider();
+  const admin = await ownerSession();
+  const other = await db.orm.public.VirtualKey.create({ hash: digest(randomToken()), prefix: "it-other", keyAlias: uniqueName("other") });
+  const originalPii = await getPii();
+  const accountIds = [host.provider.id, api.provider.id];
+  let keyId = "";
+  try {
+    await savePii({ ...originalPii, enabled: true });
+    const base = { label: "Robin", accountIds, code: "000000" };
+    await assert.rejects(runAsPrincipal(admin, () => createConnectShare(base)), /ACCOUNT_NOT_FOUND/);
+    await assert.rejects(runAsPrincipal(admin, () => createConnectShare({ ...base, allowApi: true })), /CONNECT_API_BUDGET/);
+    assert.equal((await db.orm.public.ConnectShare.where({ createdById: admin.user.id }).all()).length, 0);
+
+    const { secret, recoveryCodes } = await enrollTotp(admin.user.id);
+    const created = await runAsPrincipal(admin, async () =>
+      createConnectShare({
+        ...base,
+        allowApi: true,
+        budget: 25,
+        budgetPeriod: "weekly",
+        rpm: 60,
+        logContent: true,
+        inspectPii: false,
+        code: await totpCode(secret),
+      }),
+    );
+    const shareId = created.share.id;
+    keyId = created.share.keyId;
+    const settings = { allowApi: true, budget: 25, budgetPeriod: "weekly", rpm: 60, logContent: true, inspectPii: false };
+    assert.deepEqual(created.share.settings, settings);
+    assert.deepEqual(created.share.inspectsPii, false);
+    assert.deepEqual(
+      created.share.accounts.map((account) => [account.providerId, account.pool, account.account]).sort(),
+      [
+        [host.provider.id, "subscription", host.account],
+        [api.provider.id, "api", api.provider.name],
+      ].sort(),
+    );
+    const keyRow = () =>
+      db.orm.public.VirtualKey.where({ id: keyId })
+        .select("maxBudget", "budgetDuration", "budgetMode", "rpmLimit", "logContent", "spendResetAt", "userId")
+        .firstOrThrow();
+    const key = await keyRow();
+    assert.deepEqual(
+      [Number(key.maxBudget), key.budgetDuration, key.budgetMode, key.rpmLimit, key.logContent, key.userId],
+      [25, "7d", "hard", 60, true, null],
+    );
+    const overrides = await db.orm.public.PolicyOverride.where({ keyId }).all();
+    assert.equal(overrides.length, 1);
+    assert.equal((overrides[0]?.pii as { enabled: boolean }).enabled, false);
+    assert.deepEqual([overrides[0]?.injection, overrides[0]?.secrets, overrides[0]?.rules], [null, null, null]);
+    const createAudit = await db.orm.public.GatewayAuditLog.where({ objectId: shareId, action: "connect_share.create" }).firstOrThrow();
+    const createdAudit = { label: "Robin", enabled: true, usageCeiling: 100, ...settings, keyId, accounts: [...accountIds].sort() };
+    assert.deepEqual(sortedAudit(createAudit.afterJson), createdAudit);
+
+    const update = (change: Record<string, unknown>) =>
+      runAsPrincipal(admin, () => updateConnectShare({ id: shareId, label: "Robin", accountIds, usageCeiling: 100, enabled: true, ...change }));
+    await assert.rejects(update({ budget: 0 }), /CONNECT_API_BUDGET/);
+    const unchanged = await update({});
+    assert.deepEqual(unchanged.settings, settings);
+    assert.equal((await keyRow()).spendResetAt, null);
+
+    const startedAt = Date.now();
+    const changed = await update({ budgetPeriod: "daily", rpm: 0, logContent: false, inspectPii: true });
+    const changedSettings = { ...settings, budgetPeriod: "daily", rpm: 0, logContent: false, inspectPii: true };
+    assert.deepEqual(changed.settings, changedSettings);
+    const after = await keyRow();
+    assert.deepEqual(
+      [Number(after.maxBudget), after.budgetDuration, after.budgetMode, after.rpmLimit, after.logContent],
+      [25, "1d", "hard", 0, false],
+    );
+    assert.ok(after.spendResetAt && after.spendResetAt.getTime() >= startedAt - 1_000);
+    assert.equal((await db.orm.public.PolicyOverride.where({ keyId }).all()).length, 0);
+    const updates = await db.orm.public.GatewayAuditLog.where({ objectId: shareId, action: "connect_share.update" })
+      .orderBy((entry) => entry.createdAt.asc())
+      .all();
+    const last = updates.at(-1);
+    assert.deepEqual(sortedAudit(last?.beforeJson), createdAudit);
+    assert.deepEqual(sortedAudit(last?.afterJson), { ...createdAudit, ...changedSettings });
+
+    await assert.rejects(update({ allowApi: false }), /ACCOUNT_NOT_FOUND/);
+    const subscriptionOnly = await update({ allowApi: false, budget: 0, accountIds: [host.provider.id] });
+    assert.deepEqual([subscriptionOnly.settings.allowApi, subscriptionOnly.settings.budget], [false, 0]);
+    assert.deepEqual(
+      subscriptionOnly.accounts.map((account) => account.providerId),
+      [host.provider.id],
+    );
+    assert.deepEqual(
+      (await db.orm.public.ConnectShareAccount.where({ shareId }).select("providerId").all()).map((row) => row.providerId),
+      [host.provider.id],
+    );
+
+    const reopen = { allowApi: true, budget: 10, accountIds };
+    await assert.rejects(update(reopen), /INVALID_SECOND_FACTOR/);
+    assert.equal((await db.orm.public.ConnectShare.where({ id: shareId }).select("allowApi").firstOrThrow()).allowApi, false);
+    const reopened = await update({ ...reopen, code: recoveryCodes[0] });
+    assert.deepEqual([reopened.settings.allowApi, reopened.settings.budget, reopened.accounts.length], [true, 10, 2]);
+    const unchangedApi = await update({ ...reopen, label: "Robin" });
+    assert.equal(unchangedApi.settings.allowApi, true);
+    await update({ allowApi: false, budget: 0, accountIds: [host.provider.id] });
+
+    const listed = (await listKeys(admin)).map((row) => row.token_id);
+    assert.equal(listed.includes(keyId), false);
+    assert.equal(listed.includes(other.id), true);
+    const detail = await runAsPrincipal(admin, () => loadKeyDetailPage(keyId));
+    assert.deepEqual([detail.key.token_id, detail.key.user_id, detail.key.log_content], [keyId, "", false]);
+
+    await runAsPrincipal(admin, () => deleteConnectShare(shareId));
+    const removed = await db.orm.public.GatewayAuditLog.where({ objectId: shareId, action: "connect_share.delete" }).firstOrThrow();
+    assert.deepEqual(sortedAudit(removed.beforeJson), {
+      ...createdAudit,
+      ...changedSettings,
+      allowApi: false,
+      budget: 0,
+      accounts: [host.provider.id],
+    });
+  } finally {
+    await savePii(originalPii);
+    await cleanup({
+      providers: [host.provider.id, api.provider.id],
+      aliases: [host.alias, api.alias],
+      keys: [keyId, other.id].filter(Boolean),
+      users: [admin.user.id],
+    });
+  }
+});
+
+test("a sync mirrors a shared API provider by name, without limits, routes it through the link, and drops it when API sharing ends", async () => {
+  const host = await hostAccount();
+  const api = await apiProvider();
+  const { share, token, owner } = await shareOf([host.provider.id, api.provider.id]);
+  const link = await linkTo(token);
+  const admin = await ownerSession();
+  const alias = uniqueName("guest-api-alias");
+  try {
+    const hidden = await syncConnectLink(link.id, "test");
+    assert.deepEqual([hidden?.added, hidden?.removed], [1, 0]);
+    assert.deepEqual(
+      (await mirrored(link.id)).map((row) => row.remoteId),
+      [host.provider.id],
+    );
+
+    await db.orm.public.ConnectShare.where({ id: share.id }).update({ allowApi: true });
+    forgetConnectShares();
+    const shown = await syncConnectLink(link.id, "test");
+    assert.deepEqual([shown?.added, shown?.removed], [1, 0]);
+    const row = (await mirrored(link.id)).find((item) => item.remoteId === api.provider.id);
+    assert.ok(row);
+    assert.deepEqual(
+      [row.provider.kind, row.provider.name, row.provider.apiKey, row.provider.baseUrl, row.account, row.plan, row.status],
+      ["openai", api.provider.name, "", connectBaseUrl(link.baseUrl), api.provider.name, "", "active"],
+    );
+    assert.deepEqual(
+      (row.provider.discovered as { id: string }[]).map((model) => model.id),
+      [API_MODEL],
+    );
+    assert.equal(row.provider.limitSnapshot, null);
+    assert.equal((await db.orm.public.ProviderLogin.where({ providerId: row.providerId }).all()).length, 0);
+    await syncConnectLink(link.id, "test");
+    assert.equal((await db.orm.public.ProviderLimitSnapshot.where({ providerId: row.providerId }).all()).length, 0);
+    assert.deepEqual(await readLimitSnapshots([row.providerId]), []);
+
+    await db.orm.public.ModelGroup.create({
+      alias,
+      deployments: (relation) => relation.create([{ kind: "openai", model: API_MODEL, providerId: row.providerId }]),
+    });
+    const group = await loadGroup(alias);
+    assert.equal(group.mapped[0]?.provider?.connect?.remoteId, api.provider.id);
+    assert.equal(group.mapped[0]?.provider?.connect?.linkId, link.id);
+    const acquired = await acquireGroup(group, undefined, () => true);
+    acquired.release();
+    assert.equal(acquired.dep.provider_id, row.providerId);
+
+    const page = await runAsPrincipal(admin, () => loadConnectPage());
+    assert.deepEqual(
+      page.links
+        .find((item) => item.id === link.id)
+        ?.accounts.map((account) => [account.remoteId, account.kind, account.pool])
+        .sort(),
+      [
+        [host.provider.id, "claude", "subscription"],
+        [api.provider.id, "openai", "api"],
+      ].sort(),
+    );
+    assert.equal(page.shareable.some((account) => account.providerId === row.providerId), false);
+    assert.equal(page.shareable.find((account) => account.providerId === api.provider.id)?.pool, "api");
+    const view = (await runAsPrincipal(admin, () => loadProviders())).connected.find((item) => item.id === row.providerId);
+    assert.equal(view?.connect?.linkId, link.id);
+
+    await db.orm.public.ConnectShare.where({ id: share.id }).update({ allowApi: false });
+    forgetConnectShares();
+    const dropped = await syncConnectLink(link.id, "test");
+    assert.deepEqual([dropped?.added, dropped?.removed], [0, 1]);
+    assert.deepEqual(
+      (await mirrored(link.id)).map((item) => item.remoteId),
+      [host.provider.id],
+    );
+    assert.equal((await db.orm.public.ProviderConnection.where({ id: row.providerId }).all()).length, 0);
+  } finally {
+    await cleanup({
+      links: [link.id],
+      providers: [host.provider.id, api.provider.id],
+      aliases: [host.alias, api.alias, alias],
+      keys: [share.keyId],
+      users: [owner.id, admin.user.id],
+    });
+  }
+});
+
+async function craftedHub(state: unknown): Promise<{ url: string; close: () => Promise<void> }> {
+  const crafted = createServer((_req, res) => {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify(state));
+  });
+  await new Promise<void>((resolve) => crafted.listen(0, "127.0.0.1", () => resolve()));
+  return {
+    url: `http://127.0.0.1:${(crafted.address() as AddressInfo).port}`,
+    close: () => new Promise<void>((resolve) => crafted.close(() => resolve())),
+  };
+}
+
+test("a connected hub keeps no limits for a mirrored API provider and skips kinds it does not know, whatever the other hub sends", async () => {
+  const at = new Date().toISOString();
+  const limits = {
+    plan: "pro",
+    windows: [{ scope: "", usedPercent: 99, windowSeconds: 18_000, resetsAt: null, limitReached: true }],
+    fetchedAt: at,
+  };
+  const mirror = (id: string, kind: string, account: string) => ({
+    id,
+    kind,
+    account,
+    plan: "",
+    status: "active",
+    limits,
+    models: [discovered(API_MODEL)],
+  });
+  const hub = await craftedHub({
+    protocol: 1,
+    hub: { name: "crafted.test", version: "0.1.0" },
+    share: { id: "crafted-share", enabled: true, usageCeiling: 100 },
+    logging: { content: false, pii: false },
+    accounts: [mirror("remote-api", "openai", "T".repeat(300)), mirror("remote-unknown", "not-a-kind", "Unknown")],
+    at,
+  });
+  const link = await db.orm.public.ConnectLink.create({ label: uniqueName("link"), baseUrl: hub.url, token: seal(connectToken()), internal: true });
+  try {
+    const result = await syncConnectLink(link.id, "test");
+    assert.deepEqual([result?.status, result?.added], ["active", 1]);
+    const rows = await mirrored(link.id);
+    assert.deepEqual(
+      rows.map((row) => [row.remoteId, row.provider.kind, row.provider.name]),
+      [["remote-api", "openai", "T".repeat(120)]],
+    );
+    await syncConnectLink(link.id, "test");
+    assert.equal((await db.orm.public.ProviderLimitSnapshot.where({ providerId: rows[0]!.providerId }).all()).length, 0);
+  } finally {
+    await hub.close();
+    await cleanup({ links: [link.id] });
   }
 });

@@ -56,10 +56,10 @@
   "apiKeyKeep": "Leave blank to keep the stored key.",
   "form": {
     "connection": "Connection",
-    "connectionHint": "{method, select, vertex {The credential and Google Cloud project the gateway calls.} other {The key the gateway sends with every request to this provider.}}",
+    "connectionHint": "{method, select, vertex {The display name, plus the credential and Google Cloud project the gateway calls.} signIn {The display name and the account the gateway signs in with.} other {The display name, the API base URL, and the key the gateway sends with every request to this provider.}}",
     "models": "Models and visibility",
     "modelsHint": "{method, select, signIn {How new models from this account reach the model catalog.} other {How new models reach the model catalog, and whether the API serves this provider.}}",
-    "advancedHint": "{method, select, apiKey {Display name, API base URL, and concurrent requests.} other {Display name and concurrent requests.}}"
+    "advancedHint": "Concurrent requests."
   },
   "internalOnly": "Internal only",
   "internalOnlyHint": "Not served on the API; usable by console features.",

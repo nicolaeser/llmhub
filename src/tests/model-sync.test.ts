@@ -579,6 +579,40 @@ test("Jev groups differently named models on its own OpenRouter key", async () =
   assert.equal(db.entries.get(`${groq.id}|llama-3.3-70b-versatile`)?.source, "jev");
 });
 
+test("Jev asks a custom System One endpoint without a key and without OpenRouter attribution", async () => {
+  const { refreshCatalog } = await import("@/lib/gateway/catalog/catalog-sync");
+  db.enterprise = {
+    catalog_jev: { enabled: true, model: "acme/decider-2", api_key: "", base_url: "https://jev.example.test/api" },
+  };
+  db.groups.push({
+    alias: "llama-3.3-70b-instruct",
+    vendor: "meta-llama",
+    displayName: "Llama 3.3 70B Instruct",
+    autoRoutes: true,
+    enabled: true,
+  });
+  const groq = seedProvider([], { name: "Groq", kind: "openai_compat", baseUrl: "https://groq.example.test/v1" });
+  respondWith((url) =>
+    url.endsWith("/systemone")
+      ? Response.json({
+          answers: {
+            same_model: { type: "choice", choice: "llama-3.3-70b-instruct", probabilities: { "llama-3.3-70b-instruct": 0.93 } },
+          },
+        })
+      : modelsResponse(["llama-3.3-70b-versatile"]),
+  );
+  const { state } = await refreshCatalog({ actor: "worker", force: true });
+  const jevCall = calls.find((call) => call.url.endsWith("/systemone"));
+  assert.equal(jevCall?.url, "https://jev.example.test/api/v1/systemone");
+  const headers = jevCall?.init?.headers as Record<string, string>;
+  assert.equal(headers.Authorization, undefined);
+  assert.equal(headers["HTTP-Referer"], undefined);
+  assert.equal(JSON.parse(String(jevCall?.init?.body)).model, "acme/decider-2");
+  assert.equal(db.entries.get(`${groq.id}|llama-3.3-70b-versatile`)?.alias, "llama-3.3-70b-instruct");
+  assert.equal(state?.jev.configured, true);
+  assert.equal(state?.jev.matched, 1);
+});
+
 test("a rejected Jev key stops the run and is reported", async () => {
   const { refreshCatalog } = await import("@/lib/gateway/catalog/catalog-sync");
   db.enterprise = { catalog_jev: { enabled: true, model: "jev-latest", api_key: "sk-or-bad" } };

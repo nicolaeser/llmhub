@@ -2,7 +2,7 @@ import "server-only";
 import { open } from "@/lib/crypto";
 import { CONNECT_PROTOCOL, connectBaseUrl } from "@/lib/connect/protocol";
 import { connectIdentity } from "@/lib/gateway/upstreams/connect";
-import { isSignInKind } from "@/lib/gateway/upstreams/provider-kinds";
+import { isSignInKind, PROVIDER_CATALOG } from "@/lib/gateway/upstreams/provider-kinds";
 import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
 import { McpError } from "@/lib/mcp/errors";
@@ -35,14 +35,18 @@ export function hubUrlAllowed(baseUrl: string, internal: boolean): boolean {
   return checkServerUrl(baseUrl, internal).ok;
 }
 
+function knownKind(kind: string): boolean {
+  return PROVIDER_CATALOG.some((spec) => spec.kind === kind);
+}
+
 function stateOf(wire: ConnectWireState): ConnectState {
   const accounts: ConnectStateAccount[] = wire.accounts.flatMap((account) => {
-    const { kind } = account;
-    if (!isSignInKind(kind)) return [];
-    const limits = account.limits
-      ? { ...account.limits, credits: null, resetCredits: null, extraUsage: null }
-      : null;
-    return [{ ...account, kind, limits }];
+    if (!knownKind(account.kind)) return [];
+    const limits =
+      account.limits && isSignInKind(account.kind)
+        ? { ...account.limits, credits: null, resetCredits: null, extraUsage: null }
+        : null;
+    return [{ ...account, limits }];
   });
   return { protocol: wire.protocol, hub: wire.hub, share: wire.share, logging: wire.logging ?? null, accounts, at: wire.at };
 }

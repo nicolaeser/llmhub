@@ -135,6 +135,7 @@ export const catalogSettingsSchema = z.object({
   catalog_jev: z.object({
     enabled: z.boolean(),
     model: z.string().trim().max(120).regex(/^[\w.~:/-]*$/),
+    base_url: z.string().trim().max(500).optional(),
     api_key: z.string().trim().max(500),
     clear_api_key: z.boolean(),
   }),

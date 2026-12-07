@@ -1,25 +1,40 @@
 import "server-only";
 import { env } from "@/lib/env";
 import { digest } from "@/lib/crypto";
-import { PROVIDER_CATALOG } from "@/lib/gateway/upstreams/provider-kinds";
 import { asNumber, asRecord } from "@/lib/gateway/core";
 import { GateError } from "@/lib/gateway/errors";
 import { systemPrincipal } from "@/lib/gateway/access/system-principal";
 import { usageFromUnknown } from "@/lib/gateway/billing/billing";
 import { meter } from "@/lib/gateway/billing/meter";
 import { forwardToModel } from "@/lib/gateway/dispatch/upstream";
+import { openaiRoot } from "@/lib/gateway/routing/runtime";
+import { sameBaseUrl, upstreamBaseUrl } from "@/lib/gateway/upstreams/base-url";
 import { modelAlias } from "@/lib/gateway/catalog/model-alias";
 import { routableAliases } from "@/lib/models/aliases";
 import { readJsonOr } from "@/lib/utils/json";
-import { DEFAULT_JEV_MODEL, JEV_NONE, JEV_ROUND_SIZE, JEV_SUGGEST_CONFIDENCE } from "@/lib/gateway/catalog/model-catalog";
+import {
+  DEFAULT_JEV_MODEL,
+  JEV_DEFAULT_BASE_URL,
+  JEV_NONE,
+  JEV_ROUND_SIZE,
+  JEV_SUGGEST_CONFIDENCE,
+} from "@/lib/gateway/catalog/model-catalog";
 import type { JevCandidate, JevRoute, JevTask, JevVerdict, JevSettings } from "@/types/model-catalog";
 
 const JEV_TIMEOUT_MS = 30_000;
 const JEV_FEATURE = "catalog";
 const JEV_QUESTION = "same_model";
 
-const OPENROUTER_BASE_URL =
-  PROVIDER_CATALOG.find((spec) => spec.kind === "openrouter")?.default_base_url ?? "https://openrouter.ai/api/v1";
+export function jevBaseUrl(value: string, current = ""): string {
+  const text = value.trim();
+  if (!text || sameBaseUrl(text, JEV_DEFAULT_BASE_URL)) return "";
+  if (current && sameBaseUrl(text, current)) return current;
+  return upstreamBaseUrl(text);
+}
+
+export function jevEndpointUrl(settings: Pick<JevSettings, "base_url">): string {
+  return `${openaiRoot(settings.base_url || JEV_DEFAULT_BASE_URL)}/systemone`;
+}
 
 export function jevRequest(task: JevTask, model: string) {
   const criteria: Record<string, string> = {};
@@ -58,7 +73,8 @@ export function jevVerdict(task: JevTask, json: unknown): JevVerdict | null {
 
 export function jevFingerprint(settings: JevSettings | undefined): string {
   if (!settings) return "";
-  return digest(`${settings.enabled}|${settings.model}|${settings.api_key}`).slice(0, 16);
+  const parts = [settings.enabled, settings.model, settings.api_key, ...(settings.base_url ? [settings.base_url] : [])];
+  return digest(parts.join("|")).slice(0, 16);
 }
 
 export function jevAlias(settings: Pick<JevSettings, "model"> | undefined): string {
@@ -72,7 +88,7 @@ export async function jevAliasRoutable(model: string): Promise<boolean> {
 
 export async function jevRoute(settings: JevSettings | undefined): Promise<JevRoute | null> {
   if (!settings?.enabled) return null;
-  if (settings.api_key) return { kind: "key", settings };
+  if (settings.api_key || settings.base_url) return { kind: "endpoint", settings };
   return (await jevAliasRoutable(settings.model)) ? { kind: "alias", alias: jevAlias(settings) } : null;
 }
 
@@ -101,16 +117,20 @@ async function askJevAlias(alias: string, task: JevTask): Promise<{ verdict: Jev
   };
 }
 
-async function askJevKey(settings: JevSettings, task: JevTask): Promise<{ verdict: JevVerdict | null; cost: number }> {
-  const res = await fetch(`${OPENROUTER_BASE_URL}/systemone`, {
+function endpointHeaders(settings: JevSettings): Record<string, string> {
+  const headers: Record<string, string> = { "Content-Type": "application/json", Accept: "application/json" };
+  if (settings.api_key) headers.Authorization = `Bearer ${settings.api_key}`;
+  if (!settings.base_url) {
+    headers["HTTP-Referer"] = env.NEXT_PUBLIC_APP_URL;
+    headers["X-Title"] = "LLM Hub";
+  }
+  return headers;
+}
+
+async function askJevEndpoint(settings: JevSettings, task: JevTask): Promise<{ verdict: JevVerdict | null; cost: number }> {
+  const res = await fetch(jevEndpointUrl(settings), {
     method: "POST",
-    headers: {
-      Authorization: `Bearer ${settings.api_key}`,
-      "Content-Type": "application/json",
-      Accept: "application/json",
-      "HTTP-Referer": env.NEXT_PUBLIC_APP_URL,
-      "X-Title": "LLM Hub",
-    },
+    headers: endpointHeaders(settings),
     body: JSON.stringify(jevRequest(task, settings.model)),
     signal: AbortSignal.timeout(JEV_TIMEOUT_MS),
   }).catch(() => {
@@ -125,7 +145,7 @@ async function askJevKey(settings: JevSettings, task: JevTask): Promise<{ verdic
 }
 
 export function askJev(route: JevRoute, task: JevTask): Promise<{ verdict: JevVerdict | null; cost: number }> {
-  return route.kind === "key" ? askJevKey(route.settings, task) : askJevAlias(route.alias, task);
+  return route.kind === "endpoint" ? askJevEndpoint(route.settings, task) : askJevAlias(route.alias, task);
 }
 
 export function jevRounds(candidates: JevCandidate[]): JevCandidate[][] {

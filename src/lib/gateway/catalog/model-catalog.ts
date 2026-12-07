@@ -1,4 +1,5 @@
 import { RESERVED_ALIASES } from "@/lib/gateway/catalog/model-alias";
+import { PROVIDER_CATALOG } from "@/lib/gateway/upstreams/provider-kinds";
 import { vertexVendor } from "@/lib/gateway/upstreams/vertex-target";
 import { DEFAULT_NEW_MODEL_MODE, NEW_MODEL_MODES } from "@/schemas/providers";
 import type {
@@ -47,6 +48,9 @@ export const DEFAULT_AUTO_CONFIDENCE = 0.9;
 export const JEV_NONE = "none";
 
 export const DEFAULT_JEV_MODEL = "jev-latest";
+
+export const JEV_DEFAULT_BASE_URL =
+  PROVIDER_CATALOG.find((spec) => spec.kind === "openrouter")?.default_base_url ?? "https://openrouter.ai/api/v1";
 
 type Item = {
   providerId: string;

@@ -70,6 +70,7 @@ export type TokenUsage = {
   service_tier?: string;
   speed?: string;
   inference_geo?: string;
+  web_search_requests?: number;
   cost?: number;
 };
 

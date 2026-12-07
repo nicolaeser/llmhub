@@ -77,38 +77,63 @@ function patcher(onChange: FieldsProps["onChange"]) {
   return (patch: Partial<ProviderDraft>) => onChange((current) => ({ ...current, ...patch }));
 }
 
+function NameField({ draft, isDisabled, onChange }: Pick<FieldsProps, "draft" | "isDisabled" | "onChange">) {
+  const t = useTranslations("Providers");
+  const set = patcher(onChange);
+  return (
+    <TextField
+      fullWidth
+      value={draft.name}
+      onChange={(name) => set({ name })}
+      isDisabled={isDisabled}
+      aria-label={t("displayName")}
+    >
+      <Label>{t("displayName")}</Label>
+      <Input aria-label={t("displayName")} />
+    </TextField>
+  );
+}
+
 export function ConnectionFields({ spec, editing, draft, isDisabled, onChange, bare }: FieldsProps) {
   const t = useTranslations("Providers");
   const tSubscriptions = useTranslations("Subscriptions");
   const set = patcher(onChange);
   const signInKind = isSignInKind(spec.kind) ? spec.kind : null;
+  const name = <NameField draft={draft} isDisabled={isDisabled} onChange={onChange} />;
 
   if (editing?.connect) {
     return (
-      <Alert>
-        <Alert.Indicator />
-        <Alert.Content className="min-w-0">
-          <Alert.Title>{tSubscriptions("connectVia", { label: editing.connect.label })}</Alert.Title>
-          <Alert.Description>{tSubscriptions("connectHint", { status: editing.connect.status })}</Alert.Description>
-        </Alert.Content>
-      </Alert>
+      <div className="space-y-4">
+        <Alert>
+          <Alert.Indicator />
+          <Alert.Content className="min-w-0">
+            <Alert.Title>{tSubscriptions("connectVia", { label: editing.connect.label })}</Alert.Title>
+            <Alert.Description>{tSubscriptions("connectHint", { status: editing.connect.status })}</Alert.Description>
+          </Alert.Content>
+        </Alert>
+        {name}
+      </div>
     );
   }
 
   if (signInKind) {
     return (
-      <SignInPanel
-        kind={signInKind}
-        current={editing?.signIn ?? null}
-        isDisabled={isDisabled}
-        actions={SIGN_IN_ACTIONS}
-        onSignedIn={(result) => set({ signIn: result.credential })}
-      />
+      <div className="space-y-4">
+        {name}
+        <SignInPanel
+          kind={signInKind}
+          current={editing?.signIn ?? null}
+          isDisabled={isDisabled}
+          actions={SIGN_IN_ACTIONS}
+          onSignedIn={(result) => set({ signIn: result.credential })}
+        />
+      </div>
     );
   }
 
   return (
     <FieldSection title={t("form.connection")} hint={t("form.connectionHint", { method: methodOf(spec) })} bare={bare}>
+      {name}
       {spec.kind === "vertex" ? (
         <VertexFields
           draft={draft.vertex}
@@ -119,20 +144,32 @@ export function ConnectionFields({ spec, editing, draft, isDisabled, onChange, b
           onChange={(vertex) => set({ vertex })}
         />
       ) : (
-        <TextField
-          fullWidth
-          value={draft.apiKey}
-          onChange={(apiKey) => set({ apiKey })}
-          isDisabled={isDisabled}
-          aria-label={t("apiKey")}
-        >
-          <Label>{t("apiKey")}</Label>
-          <Input
-            type="password"
+        <>
+          <TextField
+            fullWidth
+            value={draft.baseUrl}
+            onChange={(baseUrl) => set({ baseUrl })}
+            isDisabled={isDisabled}
+            aria-label={t("baseUrl")}
+          >
+            <Label>{t("baseUrl")}</Label>
+            <Input aria-label={t("baseUrl")} />
+          </TextField>
+          <TextField
+            fullWidth
+            value={draft.apiKey}
+            onChange={(apiKey) => set({ apiKey })}
+            isDisabled={isDisabled}
             aria-label={t("apiKey")}
-            placeholder={editing?.hasApiKey ? t("apiKeyKeep") : spec.kind === "gemini" ? "AIza…" : "sk-…"}
-          />
-        </TextField>
+          >
+            <Label>{t("apiKey")}</Label>
+            <Input
+              type="password"
+              aria-label={t("apiKey")}
+              placeholder={editing?.hasApiKey ? t("apiKeyKeep") : spec.kind === "gemini" ? "AIza…" : "sk-…"}
+            />
+          </TextField>
+        </>
       )}
     </FieldSection>
   );
@@ -270,35 +307,13 @@ export function ModelSettingsFields({ spec, draft, isDisabled, onChange, bare }:
           <Disclosure.Trigger className="flex w-full items-center justify-between gap-2 text-left">
             <span className="flex min-w-0 flex-col gap-1">
               <span className="text-sm font-semibold text-foreground">{tCommon("advanced")}</span>
-              <span className="text-sm text-muted">{t("form.advancedHint", { method })}</span>
+              <span className="text-sm text-muted">{t("form.advancedHint")}</span>
             </span>
             <Disclosure.Indicator />
           </Disclosure.Trigger>
         </Disclosure.Heading>
         <Disclosure.Content>
           <Disclosure.Body className="space-y-4 pt-4">
-            <TextField
-              fullWidth
-              value={draft.name}
-              onChange={(name) => set({ name })}
-              isDisabled={isDisabled}
-              aria-label={t("displayName")}
-            >
-              <Label>{t("displayName")}</Label>
-              <Input aria-label={t("displayName")} />
-            </TextField>
-            {signInKind || spec.kind === "vertex" ? null : (
-              <TextField
-                fullWidth
-                value={draft.baseUrl}
-                onChange={(baseUrl) => set({ baseUrl })}
-                isDisabled={isDisabled}
-                aria-label={t("baseUrl")}
-              >
-                <Label>{t("baseUrl")}</Label>
-                <Input aria-label={t("baseUrl")} />
-              </TextField>
-            )}
             <TextField
               fullWidth
               value={draft.concurrencyLimit}

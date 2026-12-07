@@ -52,7 +52,7 @@ export function accountAllowed(
   access: AccountAccess | null,
 ): boolean {
   if (access?.sharedAccountId) {
-    return Boolean(provider && provider.id === access.sharedAccountId && isSignInKind(provider.kind));
+    return Boolean(provider && provider.id === access.sharedAccountId);
   }
   if (!provider) return true;
   if (outsideKeyAccounts(provider, access)) return false;

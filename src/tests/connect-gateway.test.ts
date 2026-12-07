@@ -15,7 +15,9 @@ type StateAnswer = {
   share: { id: string; enabled: boolean; usageCeiling: number };
   accounts: {
     id: string;
+    kind: string;
     account: string;
+    plan: string;
     status: string;
     models: { id: string }[];
     limits: {
@@ -40,6 +42,10 @@ const HOST_ALIAS = "host-sonnet";
 const GUEST_ALIAS = "guest-sonnet";
 const ANTHROPIC = "https://api.anthropic.com/v1/messages";
 const ANTHROPIC_API = "https://api.anthropic.test/v1/messages";
+const HOST_API = "acct-host-api";
+const GUEST_API = "acct-guest-api";
+const GUEST_API_ALIAS = "guest-api-sonnet";
+const SHARED_API_KEY = "shared-provider-credential";
 
 const calls: Call[] = [];
 let anthropic: (call: Call) => Response = messageReply;
@@ -49,6 +55,7 @@ let shareKeyOwner: string | null = null;
 let hostDown = false;
 let mirroredStatus = "active";
 let shareKeyLogs = false;
+let shareKeyBudget = "25";
 let linkLogging: {
   requireNoLogging: boolean;
   hostLogsContent: boolean | null;
@@ -100,8 +107,9 @@ function shareRow(change: Record<string, unknown> = {}) {
     keyId: SHARE_KEY,
     enabled: true,
     usageCeiling: 100,
+    allowApi: false,
     confirmedAt: new Date("2026-11-30T12:00:00.000Z"),
-    accounts: [{ providerId: HOST_ACCOUNT }],
+    accounts: [{ providerId: HOST_ACCOUNT, provider: { kind: "claude", internal: false } }],
     ...change,
   };
 }
@@ -186,7 +194,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
     const handle = await hostHandler(url);
     return handle(new Request(url, { method: init?.method ?? "POST", headers: init?.headers, body: init?.body as string | undefined }));
   }
-  if (url === ANTHROPIC || url === ANTHROPIC_API) return anthropic(call);
+  if (url === ANTHROPIC || url === ANTHROPIC_API || url === `${ANTHROPIC_API}/count_tokens`) return anthropic(call);
   if (parsedUrl.origin === new URL(UPSTREAM).origin) return chatReply("ok");
   throw new Error(`unexpected upstream call to ${url}`);
 }) as typeof fetch;
@@ -223,6 +231,7 @@ function install(): void {
             userId: shareKeyOwner,
             accountIds: [],
             logContent: shareKeyLogs,
+            maxBudget: shareKeyBudget,
           });
         }
         return "id" in where ? null : gateway.key;
@@ -253,7 +262,7 @@ function install(): void {
     Deployment: {
       all: (call) => {
         const where = shorthand(call);
-        if (where.providerId === HOST_ACCOUNT && where.model === UPSTREAM_MODEL) return hostAliases;
+        if ((where.providerId === HOST_ACCOUNT || where.providerId === HOST_API) && where.model === UPSTREAM_MODEL) return hostAliases;
         const served = { providerId: HOST_ACCOUNT, model: UPSTREAM_MODEL, groupAlias: HOST_ALIAS, group: { enabled: true } };
         return "providerId" in where || !matchesWhere(served, call.where)
           ? []
@@ -284,7 +293,10 @@ function install(): void {
     },
     AccountRouting: { all: () => routing },
     ConnectAccount: {
-      all: () => [{ providerId: GUEST_ACCOUNT, linkId: "link-1", remoteId: HOST_ACCOUNT, status: mirroredStatus }],
+      all: () => [
+        { providerId: GUEST_ACCOUNT, linkId: "link-1", remoteId: HOST_ACCOUNT, status: mirroredStatus },
+        { providerId: GUEST_API, linkId: "link-1", remoteId: HOST_API, status: mirroredStatus },
+      ],
     },
     ProviderLimitSnapshot: { all: () => snapshots },
   };
@@ -341,6 +353,7 @@ beforeEach(async () => {
   hostDown = false;
   mirroredStatus = "active";
   shareKeyLogs = false;
+  shareKeyBudget = "25";
   linkLogging = null;
   hostAliases = [{ groupAlias: HOST_ALIAS, group: { strategy: "least_inflight" } }];
   gateway.groups.set(GUEST_ALIAS, guestGroup());
@@ -355,7 +368,17 @@ beforeEach(async () => {
   forgetConnectShares();
   forgetConnectRoutes();
   forgetConnectLink("link-1");
-  await clearCooldowns(["guest-route", "host-route", "host-api-route", "host-opus-route", "fast-route", "own-route"]);
+  await clearCooldowns([
+    "guest-route",
+    "guest-api-route",
+    "host-route",
+    "host-api-route",
+    "host-shared-api-route",
+    "host-private-api-route",
+    "host-opus-route",
+    "fast-route",
+    "own-route",
+  ]);
   const { forgetPins } = await import("@/lib/gateway/routing/account-affinity");
   forgetPins();
 });
@@ -1017,4 +1040,255 @@ test("when the sharing hub enables logging or PII before the next sync, it refus
   assert.notEqual(piiRes.status, 200);
   assert.equal(calls.some((call) => call.url === ANTHROPIC), false);
   assert.ok(calls.some((call) => call.url === `${HOST}/api/connect/v1/messages`));
+});
+
+function hostApi(id = HOST_API, credential = SHARED_API_KEY) {
+  return provider(id, { kind: "anthropic", baseUrl: "https://api.anthropic.test", apiKey: seal(credential), login: null });
+}
+
+function apiShare(change: Record<string, unknown> = {}) {
+  return shareRow({
+    allowApi: true,
+    accounts: [
+      { providerId: HOST_ACCOUNT, provider: { kind: "claude", internal: false } },
+      { providerId: HOST_API, provider: { kind: "anthropic", internal: false } },
+    ],
+    ...change,
+  });
+}
+
+function withHostApi(): void {
+  gateway.groups.set(
+    HOST_ALIAS,
+    hostGroup([
+      { ...route("host-private-api-route", hostApi("acct-private-api", "private-provider-credential"), "anthropic"), weight: 50 },
+      route("host-shared-api-route", hostApi(), "anthropic"),
+    ]),
+  );
+}
+
+function mirroredApi() {
+  return provider(GUEST_API, { kind: "anthropic", baseUrl: `${HOST}/api/connect/v1`, apiKey: "", login: null });
+}
+
+function apiAccountRequest(path: string, body: JsonMap, headers: Record<string, string> = {}): Request {
+  return connectRequest(path, body, { "x-llmhub-connect-account": HOST_API, "anthropic-version": "2023-06-01", ...headers });
+}
+
+test("a shared API provider serves the connected hub on its own key and is billed on the share key", async () => {
+  share = apiShare();
+  withHostApi();
+  const { POST } = await import("@/app/api/connect/v1/messages/route");
+  const res = await POST(apiAccountRequest("/api/connect/v1/messages", messages(UPSTREAM_MODEL)));
+  assert.equal(res.status, 200);
+  assert.equal(((await res.json()) as { content: { text: string }[] }).content[0]?.text, "hello from the shared account");
+  assert.deepEqual(
+    calls.map((call) => [call.url, call.headers["x-api-key"], call.body?.model]),
+    [[ANTHROPIC_API, SHARED_API_KEY, UPSTREAM_MODEL]],
+  );
+  await waitForLogs(1);
+  assert.deepEqual(
+    logged().map((row) => [row.keyId, row.providerId, row.status]),
+    [[SHARE_KEY, HOST_API, 200]],
+  );
+});
+
+test("a shared API provider is pinned: a failure there never moves to another API provider or a sign-in", async () => {
+  share = apiShare();
+  withHostApi();
+  anthropic = limited;
+  const { POST } = await import("@/app/api/connect/v1/messages/route");
+  const res = await POST(apiAccountRequest("/api/connect/v1/messages", { ...messages(UPSTREAM_MODEL), fallbacks: [HOST_ALIAS] }));
+  assert.equal(res.status, 429);
+  assert.equal(calls.length, 1);
+  assert.deepEqual([calls[0]?.url, calls[0]?.headers["x-api-key"]], [ANTHROPIC_API, SHARED_API_KEY]);
+});
+
+test("without API sharing the same provider is not shared, even when the share still lists it", async () => {
+  share = apiShare({ allowApi: false });
+  withHostApi();
+  const { POST } = await import("@/app/api/connect/v1/messages/route");
+  const res = await POST(apiAccountRequest("/api/connect/v1/messages", messages(UPSTREAM_MODEL)));
+  assert.equal(res.status, 403);
+  assert.equal(((await res.json()) as { error: { message: string } }).error.message, "this account is not shared with the calling hub");
+  assert.deepEqual(calls, []);
+
+  const { GET } = await import("@/app/api/connect/v1/state/route");
+  const state = (await (await GET(connectRequest("/api/connect/v1/state", null))).json()) as StateAnswer;
+  assert.deepEqual(
+    state.accounts.map((account) => account.id),
+    [HOST_ACCOUNT],
+  );
+});
+
+test("a shared API provider is refused while the share has no budget", async () => {
+  share = apiShare();
+  shareKeyBudget = "0";
+  withHostApi();
+  const { POST } = await import("@/app/api/connect/v1/messages/route");
+  const res = await POST(apiAccountRequest("/api/connect/v1/messages", messages(UPSTREAM_MODEL)));
+  assert.equal(res.status, 403);
+  assert.equal(
+    ((await res.json()) as { error: { message: string } }).error.message,
+    "this hub shares API providers only while the share has a budget",
+  );
+  assert.deepEqual(calls, []);
+});
+
+test("an internal API provider is never shared, even with API sharing on", async () => {
+  share = apiShare({
+    accounts: [
+      { providerId: HOST_ACCOUNT, provider: { kind: "claude", internal: false } },
+      { providerId: HOST_API, provider: { kind: "anthropic", internal: true } },
+    ],
+  });
+  withHostApi();
+  const { POST } = await import("@/app/api/connect/v1/messages/route");
+  const res = await POST(apiAccountRequest("/api/connect/v1/messages", messages(UPSTREAM_MODEL)));
+  assert.equal(res.status, 403);
+  assert.deepEqual(calls, []);
+});
+
+test("the reserve applies to subscription accounts only, not to a shared API provider", async () => {
+  share = apiShare({ usageCeiling: 60 });
+  withHostApi();
+  const reset = new Date(Date.now() + 2 * 3_600_000).toISOString();
+  snapshots = [HOST_ACCOUNT, HOST_API].map((providerId) => ({
+    providerId,
+    fetchedAt: new Date(),
+    limits: {
+      plan: "max",
+      windows: [{ scope: "", usedPercent: 61, windowSeconds: 18_000, resetsAt: reset, limitReached: false }],
+      credits: null,
+      resetCredits: null,
+      extraUsage: null,
+      fetchedAt: new Date().toISOString(),
+    },
+  }));
+  const { restartLimits } = await import("@/lib/gateway/upstreams/limit-store");
+  await restartLimits(HOST_ACCOUNT);
+  await restartLimits(HOST_API);
+  const { POST } = await import("@/app/api/connect/v1/messages/route");
+  const subscription = await POST(connectRequest("/api/connect/v1/messages", messages(UPSTREAM_MODEL), { "anthropic-version": "2023-06-01" }));
+  assert.equal(subscription.status, 429);
+  assert.equal(calls.length, 0);
+  const api = await POST(apiAccountRequest("/api/connect/v1/messages", messages(UPSTREAM_MODEL)));
+  assert.equal(api.status, 200);
+  assert.deepEqual(
+    calls.map((call) => call.url),
+    [ANTHROPIC_API],
+  );
+});
+
+test("with API sharing on, a subscription account still never spills to an API provider", async () => {
+  share = apiShare();
+  withHostApi();
+  routing = [{ kind: "claude", strategy: "smart", apiFallback: true, keyConcurrency: 0 }];
+  const { forgetAccountPolicies } = await import("@/lib/gateway/routing/account-routing");
+  forgetAccountPolicies();
+  anthropic = limited;
+  const { POST } = await import("@/app/api/connect/v1/messages/route");
+  const res = await POST(
+    connectRequest("/api/connect/v1/messages", { ...messages(UPSTREAM_MODEL), fallbacks: [`api/${HOST_ALIAS}`] }, { "anthropic-version": "2023-06-01" }),
+  );
+  assert.equal(res.status, 429);
+  assert.deepEqual(
+    calls.map((call) => call.url),
+    [ANTHROPIC],
+  );
+  assert.equal(calls[0]?.headers.authorization, `Bearer ${HOST_OAUTH}`);
+});
+
+test("token counting on a shared API provider routes on the API pool", async () => {
+  share = apiShare();
+  withHostApi();
+  anthropic = () => Response.json({ input_tokens: 42 });
+  const { POST } = await import("@/app/api/connect/v1/messages/count_tokens/route");
+  const res = await POST(apiAccountRequest("/api/connect/v1/messages/count_tokens", messages(UPSTREAM_MODEL)));
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { input_tokens: 42 });
+  assert.deepEqual(
+    calls.map((call) => [call.url, call.headers["x-api-key"]]),
+    [[`${ANTHROPIC_API}/count_tokens`, SHARED_API_KEY]],
+  );
+});
+
+test("the state lists a shared API provider by name, without limits, only while API sharing is on", async () => {
+  share = apiShare();
+  const apiRow = { id: HOST_API, name: "Team Anthropic", kind: "anthropic", enabled: true, internal: false, discovered: hostProvider().discovered, login: null, limitSnapshot: null };
+  const served = [
+    { providerId: HOST_ACCOUNT, model: UPSTREAM_MODEL, groupAlias: HOST_ALIAS },
+    { providerId: HOST_API, model: UPSTREAM_MODEL, groupAlias: HOST_ALIAS },
+  ];
+  recordedDb.handlers.ProviderConnection = {
+    all: (call) => [{ ...hostProvider(), internal: false }, apiRow].filter((row) => matchesWhere(row, call.where)),
+  };
+  recordedDb.handlers.Deployment = { all: (call) => ("providerId" in shorthand(call) ? [] : served) };
+  const { GET } = await import("@/app/api/connect/v1/state/route");
+  const state = (await (await GET(connectRequest("/api/connect/v1/state", null))).json()) as StateAnswer;
+  const api = state.accounts.find((account) => account.id === HOST_API);
+  assert.deepEqual(
+    api && { kind: api.kind, account: api.account, plan: api.plan, status: api.status, limits: api.limits, models: api.models.map((model) => model.id) },
+    { kind: "anthropic", account: "Team Anthropic", plan: "", status: "active", limits: null, models: [UPSTREAM_MODEL] },
+  );
+  assert.equal(JSON.stringify(state).includes(SHARED_API_KEY), false);
+
+  const { forgetConnectShares } = await import("@/lib/gateway/access/connect-gate");
+  forgetConnectShares();
+  share = apiShare({ allowApi: false });
+  const hidden = (await (await GET(connectRequest("/api/connect/v1/state", null))).json()) as StateAnswer;
+  assert.deepEqual(
+    hidden.accounts.map((account) => account.id),
+    [HOST_ACCOUNT],
+  );
+});
+
+test("a mirrored API provider on the connected hub runs through the sharing hub, which alone holds the key", async () => {
+  share = apiShare();
+  withHostApi();
+  gateway.groups.set(GUEST_API_ALIAS, groupRow(GUEST_API_ALIAS, { vendor: "anthropic", deployments: [route("guest-api-route", mirroredApi(), "anthropic")] }));
+  const { POST } = await import("@/app/api/v1/messages/route");
+  const res = await POST(guestRequest("/api/v1/messages", messages(GUEST_API_ALIAS), { "anthropic-version": "2023-06-01" }));
+  assert.equal(res.status, 200);
+  const json = (await res.json()) as { model: string; content: { text: string }[] };
+  assert.equal(json.model, GUEST_API_ALIAS);
+  assert.equal(json.content[0]?.text, "hello from the shared account");
+  assert.deepEqual(
+    calls.map((call) => call.url),
+    [`${HOST}/api/connect/v1/messages`, ANTHROPIC_API],
+  );
+  const [toHost, toVendor] = calls;
+  assert.equal(toHost?.headers.authorization, `Bearer ${TOKEN}`);
+  assert.equal(toHost?.headers["x-llmhub-connect-account"], HOST_API);
+  assert.equal(toHost?.headers["x-api-key"], undefined);
+  assert.equal(toHost?.redirect, "error");
+  assert.equal(toVendor?.headers["x-api-key"], SHARED_API_KEY);
+  assert.equal(JSON.stringify(toHost).includes(SHARED_API_KEY), false);
+  assert.equal(JSON.stringify(toVendor).includes(TOKEN), false);
+  await waitForLogs(2);
+  assert.deepEqual(
+    logged().map((row) => [row.keyId, row.providerId, row.status]).sort(),
+    [
+      [gateway.key.id, GUEST_API, 200],
+      [SHARE_KEY, HOST_API, 200],
+    ].sort(),
+  );
+});
+
+test("a mirrored API provider that its hub withholds or no longer lists is never called", async () => {
+  gateway.groups.set(GUEST_API_ALIAS, groupRow(GUEST_API_ALIAS, { vendor: "anthropic", deployments: [route("guest-api-route", mirroredApi(), "anthropic")] }));
+  const { POST } = await import("@/app/api/v1/messages/route");
+  const send = () => POST(guestRequest("/api/v1/messages", messages(GUEST_API_ALIAS), { "anthropic-version": "2023-06-01" }));
+  mirroredStatus = "paused";
+  const paused = await send();
+  assert.equal(paused.status, 503);
+  assert.equal(((await paused.json()) as { error: { message: string } }).error.message, "the hub that shares this account has paused it or no longer shares it");
+  assert.deepEqual(calls, []);
+
+  const { forgetConnectAccounts } = await import("@/lib/gateway/routing/connect-accounts");
+  forgetConnectAccounts();
+  recordedDb.handlers.ConnectAccount = { all: () => [] };
+  const missing = await send();
+  assert.equal(missing.status, 503);
+  assert.deepEqual(calls, []);
 });

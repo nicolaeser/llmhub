@@ -17,11 +17,13 @@ import { hubName } from "@/lib/gateway/upstreams/connect";
 import { limitsOf } from "@/lib/gateway/upstreams/limit-store";
 import { isSignInKind } from "@/lib/gateway/upstreams/provider-kinds";
 import { discoveredOf } from "@/lib/gateway/upstreams/provider-prices";
+import { modelRole } from "@/lib/models/model-role";
 import type { ConnectAccountStatus, ConnectShareAuth, ConnectState, ConnectStateAccount } from "@/types/connect";
 import type { Principal } from "@/types/gateway";
 import type { LimitWindow, SubscriptionLimits } from "@/types/providers";
 
 const PEER_SEEN_GAP_MS = 60_000;
+const CONNECT_ACCOUNT_NAME_MAX = 320;
 const PEER_NAME_MAX = 253;
 const PEER_VERSION_MAX = 40;
 const PRINTABLE = /^[\x20-\x7e]*$/;
@@ -57,9 +59,9 @@ export function sharedLimits(limits: SubscriptionLimits, ceiling: number): Subsc
 
 export function sharedStatus(
   share: Pick<ConnectShareAuth, "enabled">,
-  provider: { enabled: boolean; login: { status: string } | null },
+  provider: { kind: string; enabled: boolean; login: { status: string } | null },
 ): ConnectAccountStatus {
-  if (provider.login?.status !== "active") return "expired";
+  if (isSignInKind(provider.kind) && provider.login?.status !== "active") return "expired";
   return share.enabled && provider.enabled ? "active" : "paused";
 }
 
@@ -76,7 +78,7 @@ export async function connectState(share: ConnectShareAuth, principal: Principal
   const [providers, routes] = share.accountIds.length
     ? await Promise.all([
         db.orm.public.ProviderConnection.where((provider) => provider.id.in(share.accountIds))
-          .select("id", "kind", "enabled", "discovered")
+          .select("id", "name", "kind", "enabled", "internal", "discovered")
           .include("login", (login) => login.select("account", "plan", "status"))
           .include("limitSnapshot", (snapshot) => snapshot.select("limits", "fetchedAt"))
           .orderBy((provider) => provider.createdAt.asc())
@@ -93,10 +95,26 @@ export async function connectState(share: ConnectShareAuth, principal: Principal
     if (!route.providerId || !route.model || !modelPermitted(principal, route.groupAlias)) continue;
     served.set(route.providerId, (served.get(route.providerId) ?? new Set()).add(route.model));
   }
-  const accounts: ConnectStateAccount[] = providers.flatMap((provider) => {
-    if (!isSignInKind(provider.kind) || !provider.login) return [];
-    const stored = provider.limitSnapshot?.fetchedAt ? limitsOf(provider.limitSnapshot.limits) : null;
+  const accounts = providers.flatMap((provider): ConnectStateAccount[] => {
     const models = served.get(provider.id) ?? new Set<string>();
+    if (!isSignInKind(provider.kind)) {
+      if (provider.internal || !share.apiAccountIds.includes(provider.id)) return [];
+      return [
+        {
+          id: provider.id,
+          kind: provider.kind,
+          account: provider.name.slice(0, CONNECT_ACCOUNT_NAME_MAX),
+          plan: "",
+          status: sharedStatus(share, provider),
+          limits: null,
+          models: discoveredOf(provider.discovered).filter(
+            (model) => models.has(model.id) && modelRole([model.id, model.name]) === "chat",
+          ),
+        },
+      ];
+    }
+    if (!provider.login) return [];
+    const stored = provider.limitSnapshot?.fetchedAt ? limitsOf(provider.limitSnapshot.limits) : null;
     return [
       {
         id: provider.id,

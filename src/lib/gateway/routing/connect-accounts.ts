@@ -1,6 +1,6 @@
 import "server-only";
 import db from "@/lib/db/prisma";
-import { holdReason } from "@/lib/connect/protocol";
+import { connectBaseUrl, holdReason } from "@/lib/connect/protocol";
 import { isSignInKind } from "@/lib/gateway/upstreams/provider-kinds";
 import type { ConnectAccountRef } from "@/types/connect";
 import type { ResolvedDeployment } from "@/types/routing";
@@ -54,13 +54,17 @@ function connectAccounts(now: number): Promise<ConnectAccounts> {
   return started;
 }
 
-function lacksOwnSignIn(dep: ResolvedDeployment): boolean {
+const CONNECT_PATH = connectBaseUrl("");
+
+export function lacksOwnCredential(dep: Pick<ResolvedDeployment, "provider">): boolean {
   const provider = dep.provider;
-  return Boolean(provider && isSignInKind(provider.kind) && !provider.login);
+  if (!provider) return false;
+  if (isSignInKind(provider.kind)) return !provider.login;
+  return !provider.apiKey && provider.baseUrl.replace(/\/+$/, "").endsWith(CONNECT_PATH);
 }
 
 export async function attachConnectAccounts(deps: ResolvedDeployment[], now = Date.now()): Promise<void> {
-  const mirrored = deps.filter(lacksOwnSignIn);
+  const mirrored = deps.filter(lacksOwnCredential);
   if (!mirrored.length) return;
   const accounts = await connectAccounts(now);
   for (const dep of mirrored) {

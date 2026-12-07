@@ -6,6 +6,7 @@ import { inspectsPii, storesContent } from "@/lib/connect/share-state";
 import { admitRequest, allowServing } from "@/lib/gateway/access/gate";
 import { shareKeyPrincipal } from "@/lib/gateway/access/principal";
 import { GateError } from "@/lib/gateway/errors";
+import { isSignInKind } from "@/lib/gateway/upstreams/provider-kinds";
 import { bearerToken } from "@/lib/http/api";
 import type { ConnectShareAuth } from "@/types/connect";
 import type { Principal } from "@/types/gateway";
@@ -24,21 +25,31 @@ async function shareByToken(token: string, now = Date.now()): Promise<ConnectSha
   const hash = digest(token);
   const cached = shares.get(hash);
   if (cached && now - cached.at < SHARE_TTL_MS) return cached.share;
-  const row = await db.orm.public.ConnectShare.select("id", "label", "keyId", "enabled", "usageCeiling", "confirmedAt")
-    .include("accounts", (accounts) => accounts.select("providerId"))
+  const row = await db.orm.public.ConnectShare.select("id", "label", "keyId", "enabled", "usageCeiling", "allowApi", "confirmedAt")
+    .include("accounts", (accounts) =>
+      accounts.select("providerId").include("provider", (provider) => provider.select("kind", "internal")),
+    )
     .where({ secretHash: hash })
     .first();
   if (!row) {
     shares.delete(hash);
     return null;
   }
+  const apiAccountIds = row.allowApi
+    ? row.accounts.flatMap((account) =>
+        account.provider && !isSignInKind(account.provider.kind) && !account.provider.internal ? [account.providerId] : [],
+      )
+    : [];
   const share: ConnectShareAuth = {
     id: row.id,
     label: row.label,
     keyId: row.keyId,
     enabled: row.enabled,
     usageCeiling: row.usageCeiling,
-    accountIds: row.accounts.map((account) => account.providerId),
+    accountIds: row.accounts.flatMap((account) =>
+      account.provider && isSignInKind(account.provider.kind) ? [account.providerId] : [],
+    ).concat(apiAccountIds),
+    apiAccountIds,
     confirmed: row.confirmedAt !== null,
   };
   if (shares.size >= MAX_CACHED_SHARES) shares.clear();
@@ -86,6 +97,10 @@ export async function gateConnectRequest(req: Request): Promise<Principal> {
       "this hub runs PII inspection on this share, and the calling hub only uses shares without PII inspection",
     );
   }
-  const connect = { shareId: share.id, accountId, usageCeiling: share.usageCeiling };
-  return admitRequest(req, { ...principal, connect }, "subscription");
+  const pool = share.apiAccountIds.includes(accountId) ? "api" : "subscription";
+  if (pool === "api" && !((principal.key?.max_budget ?? 0) > 0)) {
+    throw new GateError(403, "account_not_assigned", "this hub shares API providers only while the share has a budget");
+  }
+  const connect = { shareId: share.id, accountId, usageCeiling: share.usageCeiling, pool } as const;
+  return admitRequest(req, { ...principal, connect }, pool);
 }

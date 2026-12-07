@@ -462,6 +462,7 @@ export function usageFromUnknown(value: unknown, envelope?: unknown): Partial<To
   const speed = label(rec.speed);
   const geo = label(rec.inference_geo);
   const cost = reportedCost(rec);
+  const searches = detail(rec, "server_tool_use", "web_search_requests");
   return {
     prompt_tokens: prompt,
     completion_tokens: output,
@@ -472,6 +473,7 @@ export function usageFromUnknown(value: unknown, envelope?: unknown): Partial<To
     ...(tier ? { service_tier: tier } : {}),
     ...(speed ? { speed } : {}),
     ...(geo ? { inference_geo: geo } : {}),
+    ...(searches ? { web_search_requests: searches } : {}),
     ...(cost === undefined ? {} : { cost }),
   };
 }

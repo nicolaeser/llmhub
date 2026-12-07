@@ -379,10 +379,10 @@ export async function updateProvider(input: {
   if (!existing) throw new Error("NOT_FOUND");
   const signedIn = isSignInKind(existing.kind);
   if (signedIn && input.internal === true) throw new Error("INTERNAL_SIGN_IN");
-  if (existing.connect && input.signIn) throw new Error("CONNECT_ACCOUNT");
+  if (existing.connect && (input.signIn || input.apiKey.trim())) throw new Error("CONNECT_ACCOUNT");
   const credential = signedIn ? signInCredential(input.signIn, session.user.id, existing.kind) : null;
   const vertex =
-    existing.kind === "vertex"
+    existing.kind === "vertex" && !existing.connect
       ? vertexConnection({
           credential: input.apiKey,
           target: parseVertexTarget(input.vertex),
