@@ -404,6 +404,11 @@ export default function LogDetailDialog({
                         <CopyButton text={detail.id} label={tDetail("copyId")} />
                       </span>
                     </Field>
+                    {detail.requestedModel && detail.requestedModel !== detail.model ? (
+                      <Field label={tDetail("requestedModel")}>
+                        <span className="font-mono text-xs break-all">{detail.requestedModel}</span>
+                      </Field>
+                    ) : null}
                     <Field label={t("columns.endpoint")}>
                       <span className="font-mono text-xs break-all">{detail.endpoint || tCommon("none")}</span>
                     </Field>

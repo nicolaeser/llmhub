@@ -56,6 +56,7 @@ export function requestLogWhere(filters: LogFilterValues, scope: SpendScope): Ro
   return (log, { fns }) =>
     fns.and(
       ...scopedConditions(log, filters, scope),
+      ...(filters.requestedModel ? [log.requestedModel.eq(filters.requestedModel)] : []),
       ...(Number.isInteger(status) ? [log.status.eq(status)] : []),
       ...(label ? [arrays.has(fns, log.labels, storedLabel(label))] : []),
       ...(filters.session ? [log.sessionId.eq(filters.session)] : []),

@@ -67,7 +67,17 @@ async function assertApiRoutable(model: string, param: string): Promise<void> {
   });
   if (hiddenFrom("api", group.mapped)) throw unknown;
   if (group.mapped.length && !group.mapped.some(routable("api")) && !group.overflow_group) {
-    throw new GateError(404, "model_not_found", outsidePool("api").message, { param });
+    throw new GateError(
+      404,
+      "model_not_found",
+      outsidePool("api", "api", {
+        requested: model,
+        alias: group.alias,
+        hasApiRoute: false,
+        hasSubscriptionRoute: group.mapped.some(routable("subscription")),
+      }).message,
+      { param },
+    );
   }
 }
 
@@ -77,7 +87,7 @@ export async function allowCallerModels(
 ): Promise<void> {
   for (const [param, model] of Object.entries(models)) {
     if (!model) continue;
-    allowModel(principal, model);
+    allowModel(principal, model, model);
     await assertApiRoutable(model, param);
   }
 }

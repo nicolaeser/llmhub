@@ -214,6 +214,7 @@ export const requestLogsTool = defineTool({
     "Request log metadata within your scope, newest first: endpoint, model, status, latency, tokens, cost, labels, and guardrail results. Prompts and responses are never returned; has_content only says whether content was stored.",
   input: z.strictObject({
     model: filterText,
+    requested_model: filterText,
     endpoint: filterText,
     key_id: filterText,
     user_id: filterText,
@@ -233,6 +234,7 @@ export const requestLogsTool = defineTool({
       pageSize: args.limit,
       filters: {
         model: args.model ?? "",
+        requestedModel: args.requested_model ?? "",
         endpoint: args.endpoint ?? "",
         keyId: args.key_id ?? "",
         userId: args.user_id ?? "",

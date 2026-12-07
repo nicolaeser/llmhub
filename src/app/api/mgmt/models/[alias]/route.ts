@@ -26,12 +26,16 @@ export const PATCH = managementRoute<{ alias: string }>(PERMISSIONS.MODELS_MANAG
         .first()
     : null;
   const group = await patchModelGroup(params.alias, {
+    newAlias: body.new_alias,
+    keepOldName: body.keep_old_name,
     enabled: body.enabled,
     vendor: body.vendor,
     displayName: body.display_name,
     autoRoutes: body.auto_routes,
     variants: body.variants,
     extraNames: body.extra_names,
+    hiddenExtraNames: body.hidden_extra_names,
+    subscriptionDirect: body.subscription_direct,
     mergeSystemMessages: body.merge_system_messages,
     sessionAffinity: body.session_affinity,
     strategy: body.strategy,

@@ -1,7 +1,17 @@
 import { NextResponse } from "next/server";
 import { usageFromUnknown } from "@/lib/gateway/billing/billing";
 import { asRecord } from "@/lib/gateway/core";
-import { allowModel, applyGuardrails, gateRequest, gateResponse, modelOf, readBody, modelChain } from "@/lib/gateway/access/gate";
+import {
+  allowModel,
+  applyGuardrails,
+  gateRequest,
+  gateResponse,
+  modelOf,
+  noteRequestedFallbacks,
+  noteRequestedModel,
+  readBody,
+  modelChain,
+} from "@/lib/gateway/access/gate";
 import { meter } from "@/lib/gateway/billing/meter";
 import { forwardToModel } from "@/lib/gateway/dispatch/upstream";
 import { storeVideo } from "@/lib/gateway/endpoints/videos";
@@ -13,7 +23,10 @@ export const maxDuration = 300;
 export async function POST(req: Request) {
   try {
     const principal = await gateRequest(req);
-    const body = await canonicalBody(await readBody(req));
+    const raw = await readBody(req);
+    noteRequestedModel(principal, raw);
+    const body = await canonicalBody(raw);
+    noteRequestedFallbacks(principal, raw, body);
     return await idempotent({ req, principal, fingerprint: () => jsonFingerprint(req, body) }, async () => {
       const model = modelOf(body);
       allowModel(principal, model);

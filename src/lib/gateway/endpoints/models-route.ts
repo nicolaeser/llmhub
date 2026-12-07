@@ -6,13 +6,13 @@ import { apiKeyRequest } from "@/lib/gateway/protocols/messages";
 import { AUTO_MODEL, modelEntry } from "@/lib/gateway/core";
 import { anthropicPublicIds } from "@/lib/gateway/catalog/anthropic-native";
 import { ANTHROPIC_ROUTE_PREFIX, API_ROUTE_PREFIX, modelAlias } from "@/lib/gateway/catalog/model-alias";
-import { nameIndex } from "@/lib/gateway/catalog/model-names";
+import { hiddenExtraNamesOf, nameIndex } from "@/lib/gateway/catalog/model-names";
 import { splitVariant, VARIANT_LABELS, variantAlias } from "@/lib/gateway/catalog/model-variants";
 import { CODEX_VERSION_PARAM, codexCatalog } from "@/lib/gateway/catalog/codex-catalog";
 import { catalogFacts } from "@/lib/gateway/catalog/model-context";
 import { pricedModels } from "@/lib/gateway/catalog/model-pricing";
 import { canonicalModel, modelResolver } from "@/lib/gateway/routing/name-route";
-import { listedIn, routeOf } from "@/lib/gateway/routing/route-pool";
+import { listedIn, routeOf, subscriptionDirectModel } from "@/lib/gateway/routing/route-pool";
 import { modelRole } from "@/lib/models/model-role";
 import type { JsonMap } from "@/types/gateway";
 import type { PublicModel } from "@/types/models";
@@ -26,25 +26,64 @@ function routedId(id: string, pool: PublicPool, surface: PublicPool): string {
   return pool === surface ? id : `${API_ROUTE_PREFIX}${id}`;
 }
 
-function routedEntry(model: PublicModel, id: string, pool: PublicPool, surface: PublicPool, created: Date): JsonMap {
+function labelled(model: PublicModel, id: string, notes: string[]): PublicModel {
+  if (!notes.length) return model;
+  return { ...model, displayName: `${model.displayName || id} (${notes.join(", ")})` };
+}
+
+function listedOnPool(model: PublicModel, pool: PublicPool, surface: PublicPool): boolean {
+  if (surface === "subscription" && pool === "api" && subscriptionDirectModel(model)) return false;
+  return listedIn(model, pool);
+}
+
+function routedEntry(
+  model: PublicModel,
+  id: string,
+  pool: PublicPool,
+  surface: PublicPool,
+  created: Date,
+  notes: string[] = [],
+): JsonMap {
   if (pool !== surface) {
-    const label = `${model.displayName || id} (API)`;
-    return modelEntry(routedId(id, pool, surface), created, model.pricing, { ...model, displayName: label }, "api");
+    return modelEntry(routedId(id, pool, surface), created, model.pricing, labelled(model, id, ["API", ...notes]), "api");
+  }
+  const origin = labelled(model, id, notes);
+  if (surface === "subscription" && subscriptionDirectModel(model)) {
+    return modelEntry(id, created, model.pricing, origin, "api");
   }
   return surface === "subscription"
-    ? modelEntry(id, created, model.subscriptionPricing, model, "subscription")
-    : modelEntry(id, created, model.pricing, model);
+    ? modelEntry(id, created, model.subscriptionPricing, origin, "subscription")
+    : modelEntry(id, created, model.pricing, origin);
+}
+
+function ownedNames(model: PublicModel, owners: ReadonlyMap<string, string>, includeHidden: boolean): string[] {
+  const hidden = includeHidden ? null : new Set(hiddenExtraNamesOf(model.hiddenExtraNames, model.extraNames));
+  return model.extraNames.filter((name) => owners.get(name) === model.alias && (!hidden || !hidden.has(name)));
+}
+
+function nameEntries(
+  model: PublicModel,
+  owners: ReadonlyMap<string, string>,
+  pool: PublicPool,
+  surface: PublicPool,
+  created: Date,
+  includeHidden: boolean,
+): JsonMap[] {
+  const notes = (name: string) => (model.displayName ? [name] : []);
+  return ownedNames(model, owners, includeHidden).map((name) => routedEntry(model, name, pool, surface, created, notes(name)));
 }
 
 function variantEntries(model: PublicModel, pool: PublicPool, surface: PublicPool, created: Date, taken: ReadonlySet<string>) {
   const viaApi = pool !== surface;
+  const directApi = !viaApi && surface === "subscription" && subscriptionDirectModel(model);
+  const variantPool: PublicPool = directApi ? "api" : pool;
   const name = model.displayName || model.alias;
   return model.variants
-    .filter((route) => route.pools.includes(pool) && !taken.has(variantAlias(model.alias, route.variant)))
+    .filter((route) => route.pools.includes(variantPool) && !taken.has(variantAlias(model.alias, route.variant)))
     .map(({ variant }) => {
       const label = viaApi ? `${name} (API, ${VARIANT_LABELS[variant]})` : `${name} (${VARIANT_LABELS[variant]})`;
       const id = routedId(variantAlias(model.alias, variant), pool, surface);
-      const route = viaApi ? "api" : surface === "subscription" ? "subscription" : undefined;
+      const route = viaApi || directApi ? "api" : surface === "subscription" ? "subscription" : undefined;
       return { ...modelEntry(id, created, null, { ...model, displayName: label }, route), variant };
     });
 }
@@ -53,15 +92,23 @@ function routePools(surface: PublicPool): PublicPool[] {
   return surface === "subscription" ? ["subscription", "api"] : ["api"];
 }
 
-export function modelEntries(models: PublicModel[], surface: PublicPool, allowed: (alias: string) => boolean, created: Date): JsonMap[] {
+export function modelEntries(
+  models: PublicModel[],
+  surface: PublicPool,
+  allowed: (alias: string) => boolean,
+  created: Date,
+  { extraNames = true }: { extraNames?: boolean } = {},
+): JsonMap[] {
   const taken = new Set(models.map((model) => model.alias));
+  const owners = extraNames ? nameIndex(models, taken) : new Map<string, string>();
   const permitted = models.filter((model) => allowed(model.alias));
   return routePools(surface).flatMap((pool) =>
     permitted
-      .filter((model) => listedIn(model, pool))
+      .filter((model) => listedOnPool(model, pool, surface))
       .flatMap((model) => [
         routedEntry(model, model.alias, pool, surface, created),
         ...variantEntries(model, pool, surface, created, taken),
+        ...nameEntries(model, owners, pool, surface, created, false),
       ]),
   );
 }
@@ -70,13 +117,7 @@ export function extraNameEntries(models: PublicModel[], surface: PublicPool, all
   const owners = nameIndex(models, new Set(models.map((model) => model.alias)));
   const permitted = models.filter((model) => allowed(model.alias));
   return routePools(surface).flatMap((pool) =>
-    permitted
-      .filter((model) => listedIn(model, pool))
-      .flatMap((model) =>
-        model.extraNames
-          .filter((name) => owners.get(name) === model.alias)
-          .map((name) => routedEntry(model, name, pool, surface, created)),
-      ),
+    permitted.filter((model) => listedOnPool(model, pool, surface)).flatMap((model) => nameEntries(model, owners, pool, surface, created, true)),
   );
 }
 
@@ -123,12 +164,13 @@ export function listModelsRoute(pool: PublicPool) {
       const created = new Date();
       const models = [...(await pricedModels(created)), AUTO_MODEL];
       const allowed = (alias: string) => modelPermitted(principal, alias);
-      const listed = modelEntries(models, pool, allowed, created);
       const query = new URL(req.url).searchParams;
       if (query.has(CODEX_VERSION_PARAM)) {
+        const aliases = modelEntries(models, pool, allowed, created, { extraNames: false });
         const named = extraNameEntries(models, pool, allowed, created);
-        return NextResponse.json(codexCatalog(listed, pool, await catalogFacts(), named));
+        return NextResponse.json(codexCatalog(aliases, pool, await catalogFacts(), named));
       }
+      const listed = modelEntries(models, pool, allowed, created);
       const gatewayDiscovery = pool === "subscription" && query.get("limit") === GATEWAY_DISCOVERY_LIMIT;
       if (!gatewayDiscovery) return listResponse(listed);
       const native = nativeAliasEntries(models, pool, allowed, created, await modelResolver());
@@ -155,11 +197,24 @@ export function retrieveModelRoute(pool: PublicPool) {
       const lookup = [alias, base, named].filter((name): name is string => Boolean(name));
       const models = alias === AUTO_MODEL.alias ? [AUTO_MODEL] : await pricedModels(created, lookup);
       const allowed = (model: string) => modelPermitted(principal, model);
-      const entries = [...modelEntries(models, pool, allowed, created), ...extraNameEntries(models, pool, allowed, created)];
+      const entries = [
+        ...modelEntries(models, pool, allowed, created, { extraNames: false }),
+        ...extraNameEntries(models, pool, allowed, created),
+      ];
       const ownerId = named && listId.endsWith(alias) ? `${listId.slice(0, listId.length - alias.length)}${named}` : named;
+      const directId =
+        pool === "subscription" && listId.toLowerCase().startsWith(API_ROUTE_PREFIX)
+          ? listId.slice(API_ROUTE_PREFIX.length)
+          : undefined;
+      const directOwnerId =
+        directId && named && directId.endsWith(alias)
+          ? `${directId.slice(0, directId.length - alias.length)}${named}`
+          : undefined;
       const entry =
         entries.find((candidate) => candidate.id === listId) ??
-        (ownerId ? entries.find((candidate) => candidate.id === ownerId) : undefined);
+        (ownerId ? entries.find((candidate) => candidate.id === ownerId) : undefined) ??
+        (directId ? entries.find((candidate) => candidate.id === directId && candidate.route === "api") : undefined) ??
+        (directOwnerId ? entries.find((candidate) => candidate.id === directOwnerId && candidate.route === "api") : undefined);
       if (!entry) throw new GateError(404, "model_not_found", "model not found", { param: "id" });
       return NextResponse.json({ ...entry, id: requested });
     } catch (err) {

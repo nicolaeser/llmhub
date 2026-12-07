@@ -220,6 +220,17 @@ test("request bodies are strict, typed, and reported with JSON pointers", async 
   assert.equal(modelAliasCreateSchema.parse({ alias: "a", session_affinity: true }).session_affinity, true);
   assert.deepEqual(modelAliasUpdateSchema.parse({ session_affinity: true }), { session_affinity: true });
   assert.equal(modelAliasUpdateSchema.safeParse({ session_affinity: "yes" }).success, false);
+  assert.equal(priced.subscription_direct, false);
+  assert.equal(modelAliasCreateSchema.parse({ alias: "a", subscription_direct: true }).subscription_direct, true);
+  assert.deepEqual(modelAliasUpdateSchema.parse({ subscription_direct: true }), { subscription_direct: true });
+  assert.equal(modelAliasUpdateSchema.safeParse({ subscription_direct: "yes" }).success, false);
+  assert.deepEqual(priced.hidden_extra_names, []);
+  assert.deepEqual(
+    modelAliasCreateSchema.parse({ alias: "a", extra_names: ["legacy"], hidden_extra_names: ["legacy"] }).hidden_extra_names,
+    ["legacy"],
+  );
+  assert.deepEqual(modelAliasUpdateSchema.parse({ hidden_extra_names: ["legacy"] }), { hidden_extra_names: ["legacy"] });
+  assert.equal(modelAliasUpdateSchema.safeParse({ hidden_extra_names: "legacy" }).success, false);
   assert.equal(teamUpdateSchema.safeParse({}).success, true);
   assert.equal(budgetUpdateSchema.safeParse({ max_budget: 10, budget_duration: "30d" }).success, true);
   assert.equal(budgetUpdateSchema.safeParse({ max_budget: 10, budget_duration: "fortnight" }).success, false);
@@ -282,7 +293,9 @@ test("serializers expose snake_case resources with nulls for unset references", 
     displayName: "",
     autoRoutes: null,
     variants: [],
-    extraNames: [],
+    extraNames: ["qwen-visible", "qwen-hidden"],
+    hiddenExtraNames: ["qwen-hidden"],
+    subscriptionDirect: true,
     mergeSystemMessages: true,
     sessionAffinity: true,
     strategy: "least_inflight",
@@ -298,6 +311,9 @@ test("serializers expose snake_case resources with nulls for unset references", 
     deployments: [],
   });
   assert.equal(modelAlias.object, "model_alias");
+  assert.deepEqual(modelAlias.extra_names, ["qwen-visible", "qwen-hidden"]);
+  assert.deepEqual(modelAlias.hidden_extra_names, ["qwen-hidden"]);
+  assert.equal(modelAlias.subscription_direct, true);
   assert.equal(modelAlias.merge_system_messages, true);
   assert.equal(modelAlias.session_affinity, true);
   const usage = serializeUsage({

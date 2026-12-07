@@ -1,0 +1,250 @@
+[
+  {
+    "id": "column.public.ModelGroup.hiddenExtraNames",
+    "label": "Add column \"hiddenExtraNames\" to \"ModelGroup\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "hiddenExtraNames",
+        "table": "ModelGroup"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"hiddenExtraNames\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "ModelGroup",
+          "hiddenExtraNames"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"hiddenExtraNames\" on \"ModelGroup\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"hiddenExtraNames\"",
+        "sql": "ALTER TABLE \"public\".\"ModelGroup\" ADD COLUMN \"hiddenExtraNames\" text[] DEFAULT '{}'"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"hiddenExtraNames\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "ModelGroup",
+          "hiddenExtraNames"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"hiddenExtraNames\" on \"ModelGroup\""
+        }
+      },
+      {
+        "description": "verify column \"hiddenExtraNames\" has type \"text[]\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "ModelGroup",
+          "hiddenExtraNames",
+          "text[]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "column.public.ModelGroup.subscriptionDirect",
+    "label": "Add column \"subscriptionDirect\" to \"ModelGroup\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "subscriptionDirect",
+        "table": "ModelGroup"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"subscriptionDirect\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "ModelGroup",
+          "subscriptionDirect"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"subscriptionDirect\" on \"ModelGroup\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"subscriptionDirect\"",
+        "sql": "ALTER TABLE \"public\".\"ModelGroup\" ADD COLUMN \"subscriptionDirect\" bool DEFAULT false NOT NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"subscriptionDirect\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "ModelGroup",
+          "subscriptionDirect"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"subscriptionDirect\" on \"ModelGroup\""
+        }
+      },
+      {
+        "description": "verify column \"subscriptionDirect\" has type \"boolean\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "ModelGroup",
+          "subscriptionDirect",
+          "boolean"
+        ]
+      },
+      {
+        "description": "verify column \"subscriptionDirect\" is NOT NULL",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3 AND \"is_nullable\" = $4)) AS \"result\"",
+        "params": [
+          "public",
+          "ModelGroup",
+          "subscriptionDirect",
+          "NO"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "column.public.RequestLog.requestedModel",
+    "label": "Add column \"requestedModel\" to \"RequestLog\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "requestedModel",
+        "table": "RequestLog"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"requestedModel\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "RequestLog",
+          "requestedModel"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"requestedModel\" on \"RequestLog\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"requestedModel\"",
+        "sql": "ALTER TABLE \"public\".\"RequestLog\" ADD COLUMN \"requestedModel\" text DEFAULT '' NOT NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"requestedModel\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "RequestLog",
+          "requestedModel"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"requestedModel\" on \"RequestLog\""
+        }
+      },
+      {
+        "description": "verify column \"requestedModel\" has type \"text\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "RequestLog",
+          "requestedModel",
+          "text"
+        ]
+      },
+      {
+        "description": "verify column \"requestedModel\" is NOT NULL",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3 AND \"is_nullable\" = $4)) AS \"result\"",
+        "params": [
+          "public",
+          "RequestLog",
+          "requestedModel",
+          "NO"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.RequestLog.RequestLog_requestedModel_createdAt_idx",
+    "label": "Create index \"RequestLog_requestedModel_createdAt_idx\" on \"RequestLog\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "RequestLog_requestedModel_createdAt_idx",
+        "table": "RequestLog"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"RequestLog_requestedModel_createdAt_idx\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"RequestLog_requestedModel_createdAt_idx\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"RequestLog_requestedModel_createdAt_idx\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"RequestLog_requestedModel_createdAt_idx\"",
+        "sql": "CREATE INDEX \"RequestLog_requestedModel_createdAt_idx\" ON \"public\".\"RequestLog\" (\"requestedModel\", \"createdAt\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"RequestLog_requestedModel_createdAt_idx\" exists on \"RequestLog\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"RequestLog_requestedModel_createdAt_idx\"",
+          "i",
+          "I",
+          "\"public\".\"RequestLog\"",
+          "btree",
+          "[\"requestedModel\",\"createdAt\"]"
+        ]
+      }
+    ]
+  }
+]

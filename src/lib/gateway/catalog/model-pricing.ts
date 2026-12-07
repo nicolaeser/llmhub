@@ -6,7 +6,7 @@ import { minuteClock, PRICE_WINDOW_FIELDS, priceAt, priceWindowRates } from "@/l
 import { routePool } from "@/lib/gateway/routing/route-pool";
 import { attachModelFacts } from "@/lib/gateway/routing/model-facts";
 import { modeSupport } from "@/lib/gateway/dispatch/service-mode";
-import { extraNamesOf } from "@/lib/gateway/catalog/model-names";
+import { extraNamesOf, hiddenExtraNamesOf } from "@/lib/gateway/catalog/model-names";
 import { variantsOf } from "@/lib/gateway/catalog/model-variants";
 import { money } from "@/lib/utils/money";
 import type { CostRates, PriceSchedule } from "@/types/billing";
@@ -77,6 +77,8 @@ export async function pricedModels(at: Date, aliases?: string[]): Promise<Public
     "priceTimeZone",
     "variants",
     "extraNames",
+    "hiddenExtraNames",
+    "subscriptionDirect",
   )
     .include("priceWindows", (windows) => windows.select(...PRICE_WINDOW_FIELDS).orderBy((window) => window.startMinute.asc()))
     .include("deployments", (deployments) =>
@@ -117,6 +119,7 @@ export async function pricedModels(at: Date, aliases?: string[]): Promise<Public
         },
         at,
       );
+    const extraNames = extraNamesOf(group.extraNames);
     return {
       alias: group.alias,
       vendor: group.vendor,
@@ -126,7 +129,9 @@ export async function pricedModels(at: Date, aliases?: string[]): Promise<Public
       pricing: priced("api"),
       subscriptionPricing: priced("subscription"),
       variants: variantPools(group.variants, targets[index] ?? []),
-      extraNames: extraNamesOf(group.extraNames),
+      extraNames,
+      hiddenExtraNames: hiddenExtraNamesOf(group.hiddenExtraNames, extraNames),
+      subscriptionDirect: Boolean(group.subscriptionDirect),
     };
   });
 }

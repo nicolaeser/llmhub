@@ -33,7 +33,7 @@ import { aliasChain, servedOnlyInternally } from "@/lib/gateway/routing/runtime"
 import { accessOpen, endpointAllowed, kindAllowsEndpoint } from "@/lib/gateway/access/key-restrictions";
 import { longestPause } from "@/lib/keys/pause";
 import { gatewayPath } from "@/lib/gateway/api-paths";
-import { routeOf } from "@/lib/gateway/routing/route-pool";
+import { cleanModelName, modelLabel, routeOf } from "@/lib/gateway/routing/route-pool";
 import { requestClient } from "@/lib/gateway/request-logs/request-session";
 import { NextResponse } from "next/server";
 import type { JsonMap, Principal } from "@/types/gateway";
@@ -216,23 +216,34 @@ export async function featureModelPermitted(principal: Principal, model: string)
   return !principal.dataRules && (await servedOnlyInternally(model));
 }
 
-export function allowModel(principal: Principal, model: string): void {
+export function allowModel(principal: Principal, model: string, requested?: string): void {
   if (!model) {
     throw new GateError(400, "missing_required_parameter", "model is required", { param: "model" });
   }
   if (!modelPermitted(principal, model)) {
-    throw new GateError(403, "model_access_denied", "model not allowed for this key", { param: "model" });
+    const label = modelLabel(model, requested ?? principal.trace?.requestedModel);
+    throw new GateError(
+      403,
+      "model_access_denied",
+      label ? `model ${label} is not allowed for this key` : "model is not allowed for this key",
+      { param: "model" },
+    );
   }
 }
 
 export function modelChain(principal: Principal, model: string, body: JsonMap): string[] {
   const aliases = aliasChain(model, body);
-  for (const alias of aliases) {
-    if (!modelPermitted(principal, alias)) {
-      throw new GateError(403, "model_access_denied", `fallback model ${alias} not allowed for this key`, {
-        param: "model",
-      });
-    }
+  for (const [index, alias] of aliases.entries()) {
+    if (modelPermitted(principal, alias)) continue;
+    if (index === 0) allowModel(principal, alias);
+    const requested = principal.trace?.requestedFallbacks?.get(cleanModelName(alias));
+    const label = modelLabel(alias, requested);
+    throw new GateError(
+      403,
+      "model_access_denied",
+      label ? `fallback model ${label} is not allowed for this key` : "fallback model is not allowed for this key",
+      { param: "model" },
+    );
   }
   return aliases;
 }
@@ -318,8 +329,51 @@ export async function readBody(req: Request): Promise<JsonMap> {
   }
 }
 
+const REQUESTED_MODEL_LIMIT = 200;
+
 export function modelOf(body: JsonMap, fallback = ""): string {
   return typeof body.model === "string" ? modelAlias(body.model) : fallback;
+}
+
+function fallbackEntries(value: unknown, out: string[]): void {
+  if (typeof value === "string") {
+    out.push(value);
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) fallbackEntries(item, out);
+    return;
+  }
+  const rec = asRecord(value);
+  if (typeof rec?.model === "string") out.push(rec.model);
+}
+
+export function noteRequestedFallbacks(principal: Principal | undefined, raw: JsonMap, resolved: JsonMap): void {
+  if (!principal?.trace || (!("fallbacks" in raw) && !("fallback" in raw))) return;
+  const before: string[] = [];
+  const after: string[] = [];
+  fallbackEntries(raw.fallbacks, before);
+  fallbackEntries(raw.fallback, before);
+  fallbackEntries(resolved.fallbacks, after);
+  fallbackEntries(resolved.fallback, after);
+  if (!before.length || before.length !== after.length) return;
+  const map = new Map<string, string>();
+  for (let i = 0; i < before.length; i++) {
+    const requested = cleanModelName(before[i]);
+    const canonical = cleanModelName(after[i]);
+    if (requested && canonical && requested !== canonical && !map.has(canonical)) {
+      map.set(canonical, requested);
+    }
+  }
+  if (map.size) principal.trace.requestedFallbacks = map;
+}
+
+export function noteRequestedModel(principal: Principal | undefined, raw: JsonMap | string): string {
+  const requested = (typeof raw === "string" ? modelAlias(raw) : modelOf(raw)).slice(0, REQUESTED_MODEL_LIMIT);
+  if (requested && principal?.trace && !principal.trace.requestedModel) {
+    principal.trace.requestedModel = requested;
+  }
+  return requested;
 }
 
 export function spendTag(body: JsonMap): string {

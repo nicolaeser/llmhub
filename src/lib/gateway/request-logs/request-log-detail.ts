@@ -54,6 +54,7 @@ export function requestLogRow(
     id: row.id,
     createdAt: row.createdAt.toISOString(),
     model: row.model,
+    requestedModel: row.requestedModel,
     endpoint: row.endpoint,
     stream: row.stream,
     status: row.status,

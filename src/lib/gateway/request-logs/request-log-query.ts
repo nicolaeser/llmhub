@@ -14,6 +14,7 @@ export function parseLogFilters(input: unknown): LogFilterValues {
   const rec = input && typeof input === "object" ? (input as Record<string, unknown>) : {};
   return {
     model: text(rec.model, 200),
+    requestedModel: text(rec.requestedModel ?? rec.requested_model, 200),
     status: text(rec.status, 3),
     endpoint: text(rec.endpoint, 200),
     keyId: text(rec.keyId, 64),
@@ -30,6 +31,7 @@ export function logFilterParams(filters: Partial<LogFilterValues>): Record<keyof
   const value = (name: Exclude<keyof LogFilterValues, "pii">) => filters[name] || null;
   return {
     model: value("model"),
+    requestedModel: value("requestedModel"),
     status: value("status"),
     endpoint: value("endpoint"),
     keyId: value("keyId"),

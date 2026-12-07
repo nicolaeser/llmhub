@@ -15,7 +15,7 @@ import { plainModel } from "@/lib/gateway/catalog/model-alias";
 import { accessOf } from "@/lib/gateway/routing/account-access";
 import { noteServed, runAffinity } from "@/lib/gateway/routing/deployment-affinity";
 import { SESSION_AFFINITY_HEADER } from "@/lib/gateway/routing/session-fingerprint";
-import { hiddenFrom, outsidePool, routable } from "@/lib/gateway/routing/route-pool";
+import { cleanModelName, effectivePool, hiddenFrom, outsidePool, routable } from "@/lib/gateway/routing/route-pool";
 import { servesMessages, speaksAnthropic, speaksGoogle, speaksKimi, speaksMuse } from "@/lib/gateway/upstreams/provider-kinds";
 import { entitlementRefusal, withClaudeBetas, withClaudeIdentity } from "@/lib/gateway/upstreams/claude";
 import {
@@ -685,9 +685,9 @@ export async function forwardToModel(
   const cost = costFilter(principal, body);
   const access = accessOf(principal);
   const pool = opts?.pool ?? "api";
-  const inPool = routable(pool);
   const run: RunRouting = { session: "", tried: new Set(), affinity: runAffinity(principal, body, opts?.headers) };
-  for (const alias of aliases.filter((name) => name && name !== "auto")) {
+  const filtered = aliases.filter((name) => name && name !== "auto");
+  for (const [index, alias] of filtered.entries()) {
     let limitReason: string | null = null;
     let group;
     try {
@@ -696,8 +696,19 @@ export async function forwardToModel(
       continue;
     }
     if (hiddenFrom(pool, group.mapped)) continue;
+    const activePool = effectivePool(pool, group.mapped, Boolean(group.subscription_direct) && !principal.connect);
+    const inPool = routable(activePool);
     if (group.mapped.length && !group.mapped.some(inPool) && !group.overflow_group) {
-      last = outsidePool(pool);
+      const requested =
+        index === 0
+          ? principal.trace?.requestedModel || alias
+          : principal.trace?.requestedFallbacks?.get(cleanModelName(alias)) || alias;
+      last = outsidePool(pool, pool, {
+        requested,
+        alias: group.alias,
+        hasApiRoute: !principal.connect && group.mapped.some(routable("api")),
+        hasSubscriptionRoute: group.mapped.some(routable("subscription")),
+      });
       continue;
     }
     const attempts = Math.max(0, group.num_retries) + 1;

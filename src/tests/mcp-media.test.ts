@@ -819,7 +819,7 @@ test("media tools report forbidden and removed models as tool errors without cal
   assert.equal(forbidden.isError, true);
   assert.equal(
     forbidden.text,
-    "generate_image failed: this API key may not use the image model image-test (model not allowed for this key). Ask an administrator for access to it.",
+    "generate_image failed: this API key may not use the image model image-test (model image-test is not allowed for this key). Ask an administrator for access to it.",
   );
 
   setup(imageReply);

@@ -290,7 +290,10 @@ test("a mixed alias serves only its public routes on public surfaces", async () 
   );
   await assert.rejects(
     withDeployment(["api/plan-private"], {}, pick, { pool: "subscription" }),
-    (err: unknown) => err instanceof GateError && err.status === 404 && err.message === "model has no API route",
+    (err: unknown) =>
+      err instanceof GateError &&
+      err.status === 404 &&
+      err.message === "model plan-private has no API route; call plan-private without api/ on /api/subscription/v1",
   );
   assert.equal((await forwardToModel(["chat-mixed"], caller, "/embeddings", { input: "hi" })).depId, "mixed-public");
   const res = await POST(gatewayRequest("/api/v1/chat/completions", { model: "chat-mixed", messages: [{ role: "user", content: "hi" }] }));
@@ -310,7 +313,8 @@ test("internal callers reach internal and API routes but never a subscription", 
   assert.equal((await withDeployment(["overflows-to-private"], {}, pick, internal)).result, "private-chat");
   await assert.rejects(
     withDeployment(["plan-only"], {}, pick, internal),
-    (err: unknown) => err instanceof GateError && err.status === 404 && err.message === "model is only served by subscriptions",
+    (err: unknown) =>
+      err instanceof GateError && err.status === 404 && err.message === "model plan-only is only served by subscriptions",
   );
   groups.set("falls-to-private", groupRow("falls-to-private", [{ id: "falls-public", kind: "openai_compat" }], { fallbackGroups: ["chat-private"] }));
   try {

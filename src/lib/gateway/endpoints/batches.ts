@@ -26,7 +26,17 @@ import { capRequestCost } from "@/lib/gateway/billing/cost-cap";
 import { dispatchChat } from "@/lib/gateway/dispatch/chat";
 import { asRecord, asStringMap, newId, ownerId } from "@/lib/gateway/core";
 import { resolveChatFiles, resolveResponsesFiles } from "@/lib/gateway/storage/file-refs";
-import { allowEndpoint, allowModel, applyGuardrails, modelChain, modelOf, toGateError, withTrace } from "@/lib/gateway/access/gate";
+import {
+  allowEndpoint,
+  allowModel,
+  applyGuardrails,
+  modelChain,
+  modelOf,
+  noteRequestedFallbacks,
+  noteRequestedModel,
+  toGateError,
+  withTrace,
+} from "@/lib/gateway/access/gate";
 import { GateError, openAIErrorBody } from "@/lib/gateway/errors";
 import { meter } from "@/lib/gateway/billing/meter";
 import {
@@ -149,7 +159,7 @@ export async function createBatch(principal: Principal, body: JsonMap): Promise<
     throw new GateError(404, "not_found", "input file not found", { param: "input_file_id" });
   }
   const parsed = parseBatchInput(Buffer.from(source.payload).toString("utf8"), endpoint);
-  if (parsed.model) allowModel(principal, await canonicalModel(parsed.model));
+  if (parsed.model) allowModel(principal, await canonicalModel(parsed.model), parsed.model);
   const metadata = asRecord(body.metadata) ? asStringMap(body.metadata) : null;
   const createdAt = now();
   const failed = parsed.errors.length > 0;
@@ -271,7 +281,9 @@ export async function runBatchLine(owner: Principal, endpoint: BatchEndpoint, ra
   try {
     allowEndpoint(principal, endpoint);
     capRequestCost(principal, await assertBudget(principal), null);
+    noteRequestedModel(principal, raw);
     const named = await canonicalBody(raw);
+    noteRequestedFallbacks(principal, raw, named);
     const model = modelOf(named);
     allowModel(principal, model);
     const { body, output } = await applyGuardrails(named, principal);

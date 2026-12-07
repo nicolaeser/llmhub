@@ -9,6 +9,13 @@ export type PublicPool = Exclude<RoutePool, "internal">;
 
 export type PooledRoute = { kind: string; provider?: { kind: string; internal: boolean } | null };
 
+export type PoolMismatchHint = {
+  requested?: string;
+  alias?: string;
+  hasApiRoute?: boolean;
+  hasSubscriptionRoute?: boolean;
+};
+
 export type Deployment = {
   id: string;
   kind: string;
@@ -34,7 +41,11 @@ export type ModelGroup = {
   deployments: Deployment[];
 };
 
-export type ResolvedModelGroup = ModelGroup & { mapped: ResolvedDeployment[]; session_affinity: boolean };
+export type ResolvedModelGroup = ModelGroup & {
+  mapped: ResolvedDeployment[];
+  session_affinity: boolean;
+  subscription_direct?: boolean;
+};
 
 export type DeploymentRow = {
   id: string;
@@ -129,7 +140,14 @@ export type PermitOptions = { waitMs?: number; signal?: AbortSignal; limited?: (
 
 export type ConcurrencyTarget = { key: string; limit: number; adaptive: boolean };
 
-export type RouteEntry = { alias: string; root: string; pool: RoutePool; relaxed: boolean; estimated: boolean };
+export type RouteEntry = {
+  alias: string;
+  root: string;
+  pool: RoutePool;
+  relaxed: boolean;
+  estimated: boolean;
+  requested?: string;
+};
 
 export type ContextDemand = { input: number; output: number };
 

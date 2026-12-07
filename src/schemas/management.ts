@@ -113,6 +113,8 @@ const modelAliasFields = {
   auto_routes: z.boolean().nullable(),
   variants: z.array(z.enum(MODEL_VARIANTS)).max(MODEL_VARIANTS.length),
   extra_names: z.array(z.string().trim().min(1).max(EXTRA_NAME_MAX)).max(MAX_EXTRA_NAMES),
+  hidden_extra_names: z.array(z.string().trim().min(1).max(EXTRA_NAME_MAX)).max(MAX_EXTRA_NAMES),
+  subscription_direct: z.boolean(),
   merge_system_messages: z.boolean(),
   session_affinity: z.boolean(),
   strategy,
@@ -136,6 +138,8 @@ export const modelAliasCreateSchema = z
     auto_routes: modelAliasFields.auto_routes.default(null),
     variants: modelAliasFields.variants.default([]),
     extra_names: modelAliasFields.extra_names.default([]),
+    hidden_extra_names: modelAliasFields.hidden_extra_names.default([]),
+    subscription_direct: modelAliasFields.subscription_direct.default(false),
     merge_system_messages: modelAliasFields.merge_system_messages.default(false),
     session_affinity: modelAliasFields.session_affinity.default(false),
     strategy: strategy.default("least_inflight"),
@@ -151,7 +155,14 @@ export const modelAliasCreateSchema = z
   })
   .strict();
 
-export const modelAliasUpdateSchema = z.object(modelAliasFields).partial().strict();
+export const modelAliasUpdateSchema = z
+  .object({
+    ...modelAliasFields,
+    new_alias: z.string().trim().min(1).max(EXTRA_NAME_MAX),
+    keep_old_name: z.boolean(),
+  })
+  .partial()
+  .strict();
 
 export const providerCreateSchema = z
   .object({
@@ -343,6 +354,7 @@ export const logsQuerySchema = z.object({
   page: z.coerce.number().int().min(1).max(100_000).default(1),
   page_size: z.coerce.number().int().min(10).max(100).default(50),
   model: queryText,
+  requested_model: queryText,
   endpoint: queryText,
   key_id: queryText,
   user_id: queryText,

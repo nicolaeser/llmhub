@@ -1,14 +1,17 @@
 import "server-only";
 
-import db from "@/lib/db/prisma";
+import db, { type Queryable } from "@/lib/db/prisma";
 import { arrays } from "@/lib/db/sql";
 import { requirePlatformPermission } from "@/lib/auth/guards";
 import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
 import { writeAudit } from "@/lib/audit";
 import { isReservedAlias, modelAlias } from "@/lib/gateway/catalog/model-alias";
-import { extraNameProblem, extraNamesOf, MAX_EXTRA_NAMES } from "@/lib/gateway/catalog/model-names";
+import { extraNameProblem, extraNamesOf, hiddenExtraNamesOf, MAX_EXTRA_NAMES } from "@/lib/gateway/catalog/model-names";
 import { splitVariant, variantAlias, variantsOf } from "@/lib/gateway/catalog/model-variants";
+import { forgetAccountPolicies } from "@/lib/gateway/routing/account-routing";
+import { forgetDeploymentPins } from "@/lib/gateway/routing/deployment-affinity";
 import { forgetModelNames } from "@/lib/gateway/routing/name-route";
+import { BUILDER_MODEL_KEY } from "@/schemas/mcp";
 import {
   asStringArray,
   KNOWN_BILLING_MODES,
@@ -49,6 +52,7 @@ function kindOf(v: string | undefined): string {
 
 const VENDOR_MAX = 60;
 const DISPLAY_NAME_MAX = 120;
+const SETTING_ENTERPRISE = "enterprise";
 
 function labelOf(v: string | undefined, fallback: string, max: number): string {
   if (v === undefined) return fallback;
@@ -153,6 +157,8 @@ function groupAudit(g: {
   autoRoutes: boolean | null;
   variants: unknown;
   extraNames: unknown;
+  hiddenExtraNames?: unknown;
+  subscriptionDirect: boolean;
   mergeSystemMessages: boolean;
   sessionAffinity: boolean;
   strategy: string;
@@ -166,6 +172,7 @@ function groupAudit(g: {
   deployments?: Parameters<typeof mapDeployment>[0][];
   priceWindows?: PriceWindowRow[];
 }) {
+  const extraNames = extraNamesOf(g.extraNames);
   return {
     alias: g.alias,
     enabled: g.enabled,
@@ -173,7 +180,9 @@ function groupAudit(g: {
     displayName: g.displayName,
     autoRoutes: g.autoRoutes,
     variants: variantsOf(g.variants),
-    extraNames: extraNamesOf(g.extraNames),
+    extraNames,
+    hiddenExtraNames: hiddenExtraNamesOf(g.hiddenExtraNames, extraNames),
+    subscriptionDirect: g.subscriptionDirect,
     mergeSystemMessages: g.mergeSystemMessages,
     sessionAffinity: g.sessionAffinity,
     strategy: g.strategy,
@@ -197,6 +206,8 @@ function mapGroup(g: {
   autoRoutes: boolean | null;
   variants: unknown;
   extraNames: unknown;
+  hiddenExtraNames?: unknown;
+  subscriptionDirect: boolean;
   mergeSystemMessages: boolean;
   sessionAffinity: boolean;
   strategy: string;
@@ -210,6 +221,7 @@ function mapGroup(g: {
   deployments: Parameters<typeof mapDeployment>[0][];
   priceWindows: PriceWindowRow[];
 }) {
+  const extraNames = extraNamesOf(g.extraNames);
   return {
     alias: g.alias,
     enabled: g.enabled,
@@ -217,7 +229,9 @@ function mapGroup(g: {
     displayName: g.displayName,
     autoRoutes: g.autoRoutes,
     variants: variantsOf(g.variants),
-    extraNames: extraNamesOf(g.extraNames),
+    extraNames,
+    hiddenExtraNames: hiddenExtraNamesOf(g.hiddenExtraNames, extraNames),
+    subscriptionDirect: g.subscriptionDirect,
     mergeSystemMessages: g.mergeSystemMessages,
     sessionAffinity: g.sessionAffinity,
     strategy: g.strategy,
@@ -375,21 +389,30 @@ export async function loadModels() {
   };
 }
 
-async function assertNotVariant(alias: string): Promise<void> {
+async function assertNotVariant(alias: string, excludeAlias?: string): Promise<void> {
   const parent = splitVariant(alias);
-  if (!parent) return;
+  if (!parent || parent.alias === excludeAlias) return;
   const base = await db.orm.public.ModelGroup.where({ alias: parent.alias }).select("variants").first();
   if (base && variantsOf(base.variants).includes(parent.variant)) throw new Error("ALIAS_EXISTS");
 }
 
-async function assertAliasUnnamed(alias: string): Promise<void> {
-  const named = await db.orm.public.ModelGroup.where((group, { fns }) => arrays.has(fns, group.extraNames, alias))
+async function assertAliasUnnamed(alias: string, excludeAlias?: string): Promise<void> {
+  const named = await db.orm.public.ModelGroup.where((group, { fns }) =>
+    excludeAlias
+      ? fns.and(group.alias.neq(excludeAlias), arrays.has(fns, group.extraNames, alias))
+      : arrays.has(fns, group.extraNames, alias),
+  )
     .select("alias")
     .first();
   if (named) throw new Error("ALIAS_EXISTS");
 }
 
-async function extraNamesFor(alias: string, value: unknown): Promise<string[]> {
+async function extraNamesFor(
+  alias: string,
+  value: unknown,
+  excludeAlias?: string,
+  ownVariants?: readonly ModelVariant[],
+): Promise<string[]> {
   const names = extraNamesOf(value).filter((name) => name !== alias);
   if (names.length > MAX_EXTRA_NAMES || names.some((name) => extraNameProblem(name))) {
     throw new Error("EXTRA_NAME_INVALID");
@@ -401,29 +424,140 @@ async function extraNamesFor(alias: string, value: unknown): Promise<string[]> {
   });
   const [clash, bases] = await Promise.all([
     db.orm.public.ModelGroup.where((group, { fns }) =>
-      fns.and(group.alias.neq(alias), fns.or(group.alias.in(names), arrays.hasSome(fns, group.extraNames, names))),
+      fns.and(
+        excludeAlias ? group.alias.notIn([alias, excludeAlias]) : group.alias.neq(alias),
+        fns.or(group.alias.in(names), arrays.hasSome(fns, group.extraNames, names)),
+      ),
     )
       .select("alias")
       .first(),
     variantBases.length
-      ? db.orm.public.ModelGroup.where((group) => group.alias.in(variantBases.map((split) => split.alias)))
+      ? db.orm.public.ModelGroup.where((group, { fns }) =>
+          excludeAlias
+            ? fns.and(group.alias.neq(excludeAlias), group.alias.in(variantBases.map((split) => split.alias)))
+            : group.alias.in(variantBases.map((split) => split.alias)),
+        )
           .select("alias", "variants")
           .all()
       : [],
   ]);
-  const variantTaken = variantBases.some((split) =>
-    bases.some((base) => base.alias === split.alias && variantsOf(base.variants).includes(split.variant)),
+  const variantTaken = variantBases.some(
+    (split) =>
+      (ownVariants && split.alias === alias && ownVariants.includes(split.variant)) ||
+      bases.some((base) => base.alias === split.alias && variantsOf(base.variants).includes(split.variant)),
   );
   if (clash || variantTaken) throw new Error("EXTRA_NAME_TAKEN");
   return names;
 }
 
-async function assertVariantsFree(alias: string, variants: ModelVariant[]): Promise<void> {
+async function assertVariantsFree(alias: string, variants: ModelVariant[], excludeAlias?: string): Promise<void> {
   if (!variants.length) return;
-  const taken = await db.orm.public.ModelGroup.where((group) => group.alias.in(variants.map((variant) => variantAlias(alias, variant))))
+  const names = variants.map((variant) => variantAlias(alias, variant));
+  const taken = await db.orm.public.ModelGroup.where((group, { fns }) => {
+    const match = fns.or(group.alias.in(names), arrays.hasSome(fns, group.extraNames, names));
+    return excludeAlias ? fns.and(group.alias.neq(excludeAlias), match) : match;
+  })
     .select("alias")
     .first();
   if (taken) throw new Error("VARIANT_TAKEN");
+}
+
+function replacedAliases(value: unknown, fromAlias: string, toAlias: string, exclude?: string): string[] | null {
+  const list = asStringArray(value);
+  let changed = false;
+  const next: string[] = [];
+  for (const item of list) {
+    const mapped = modelAlias(item) === fromAlias ? toAlias : item;
+    if (mapped !== item) changed = true;
+    if (exclude && modelAlias(mapped) === exclude) {
+      changed = true;
+      continue;
+    }
+    if (!next.some((existing) => modelAlias(existing) === modelAlias(mapped))) {
+      next.push(mapped);
+    } else if (mapped !== item) {
+      changed = true;
+    }
+  }
+  return changed ? next : null;
+}
+
+function rewriteNestedModel(
+  record: Record<string, unknown>,
+  section: string,
+  field: string,
+  fromAlias: string,
+  toAlias: string,
+): boolean {
+  const nested = record[section];
+  if (!nested || typeof nested !== "object" || Array.isArray(nested)) return false;
+  const obj = nested as Record<string, unknown>;
+  if (typeof obj[field] !== "string" || modelAlias(obj[field]) !== fromAlias) return false;
+  obj[field] = toAlias;
+  return true;
+}
+
+function rewriteEnterpriseModels(raw: string, fromAlias: string, toAlias: string): string | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+  const record = parsed as Record<string, unknown>;
+  let changed = false;
+  changed = rewriteNestedModel(record, "catalog_jev", "model", fromAlias, toAlias) || changed;
+  changed = rewriteNestedModel(record, "cache_semantic", "model", fromAlias, toAlias) || changed;
+  changed = rewriteNestedModel(record, "vector_stores", "embedding_model", fromAlias, toAlias) || changed;
+  changed = rewriteNestedModel(record, "vector_stores", "ocr_model", fromAlias, toAlias) || changed;
+  changed = rewriteNestedModel(record, "vector_stores", "rerank_model", fromAlias, toAlias) || changed;
+  changed = rewriteNestedModel(record, "pii_detector", "model", fromAlias, toAlias) || changed;
+  return changed ? JSON.stringify(record) : null;
+}
+
+async function rewriteAliasReferences(tx: Queryable, fromAlias: string, toAlias: string): Promise<void> {
+  await tx.orm.public.ModelGroup.where((group, { fns }) =>
+    fns.and(group.overflowGroup.eq(fromAlias), group.alias.neq(toAlias)),
+  ).updateAndCount({ overflowGroup: toAlias });
+  const groups = await tx.orm.public.ModelGroup.select("alias", "fallbackGroups").all();
+  for (const group of groups) {
+    const next = replacedAliases(group.fallbackGroups, fromAlias, toAlias, group.alias);
+    if (next) {
+      await tx.orm.public.ModelGroup.where({ alias: group.alias }).update({ fallbackGroups: next });
+    }
+  }
+  const keys = await tx.orm.public.VirtualKey.select("id", "models").all();
+  for (const key of keys) {
+    const next = replacedAliases(key.models, fromAlias, toAlias);
+    if (next) {
+      await tx.orm.public.VirtualKey.where({ id: key.id }).update({ models: next });
+    }
+  }
+  const templates = await tx.orm.public.ModelTemplate.select("id", "models").all();
+  for (const template of templates) {
+    const next = replacedAliases(template.models, fromAlias, toAlias);
+    if (next) {
+      await tx.orm.public.ModelTemplate.where({ id: template.id }).update({ models: next });
+    }
+  }
+  await tx.orm.public.CatalogEntry.where({ alias: fromAlias }).updateAndCount({ alias: toAlias });
+  await tx.orm.public.PriceMarkup.where({ model: fromAlias }).updateAndCount({ model: toAlias });
+  await tx.orm.public.AccountRouting.where({ kickoffModel: fromAlias }).updateAndCount({ kickoffModel: toAlias });
+  await tx.orm.public.VectorStore.where({ embeddingModel: fromAlias }).updateAndCount({ embeddingModel: toAlias });
+  await tx.orm.public.VectorStore.where({ rerankModel: fromAlias }).updateAndCount({ rerankModel: toAlias });
+  await tx.orm.public.VectorStore.where({ ocrModel: fromAlias }).updateAndCount({ ocrModel: toAlias });
+  const builder = await tx.orm.public.Setting.where({ key: BUILDER_MODEL_KEY }).first();
+  if (builder && modelAlias(builder.value) === fromAlias) {
+    await tx.orm.public.Setting.where({ key: BUILDER_MODEL_KEY }).update({ value: toAlias });
+  }
+  const enterprise = await tx.orm.public.Setting.where({ key: SETTING_ENTERPRISE }).first();
+  if (enterprise) {
+    const rewritten = rewriteEnterpriseModels(enterprise.value, fromAlias, toAlias);
+    if (rewritten !== null) {
+      await tx.orm.public.Setting.where({ key: SETTING_ENTERPRISE }).update({ value: rewritten });
+    }
+  }
 }
 
 export async function createModelGroup(input: {
@@ -434,6 +568,8 @@ export async function createModelGroup(input: {
   autoRoutes?: boolean | null;
   variants?: ModelVariant[];
   extraNames?: string[] | string;
+  hiddenExtraNames?: string[] | string;
+  subscriptionDirect?: boolean;
   mergeSystemMessages?: boolean;
   sessionAffinity?: boolean;
   strategy: string;
@@ -458,6 +594,7 @@ export async function createModelGroup(input: {
   const variants = variantsOf(input.variants);
   await assertVariantsFree(alias, variants);
   const extraNames = await extraNamesFor(alias, input.extraNames);
+  const hiddenExtraNames = hiddenExtraNamesOf(input.hiddenExtraNames, extraNames);
   const routes = await routedDeployments(
     (input.deployments ?? []).filter((d) => d.model.trim()),
     [],
@@ -473,6 +610,8 @@ export async function createModelGroup(input: {
     autoRoutes: input.autoRoutes ?? null,
     variants,
     extraNames,
+    hiddenExtraNames,
+    subscriptionDirect: input.subscriptionDirect ?? false,
     mergeSystemMessages: input.mergeSystemMessages ?? false,
     sessionAffinity: input.sessionAffinity ?? false,
     strategy: strategyOf(input.strategy),
@@ -501,12 +640,16 @@ export async function createModelGroup(input: {
 
 export async function updateModelGroup(input: {
   alias: string;
+  newAlias?: string;
+  keepOldName?: boolean;
   enabled?: boolean;
   vendor?: string;
   displayName?: string;
   autoRoutes?: boolean | null;
   variants?: ModelVariant[];
   extraNames?: string[] | string;
+  hiddenExtraNames?: string[] | string;
+  subscriptionDirect?: boolean;
   mergeSystemMessages?: boolean;
   sessionAffinity?: boolean;
   strategy: string;
@@ -524,72 +667,128 @@ export async function updateModelGroup(input: {
   const alias = modelAlias(input.alias);
   const existing = await findGroup(alias);
   if (!existing) throw new Error("NOT_FOUND");
+  const targetAlias = input.newAlias === undefined ? alias : modelAlias(input.newAlias);
+  const renaming = targetAlias !== alias;
   const windows = priceWindowsOf(input.priceWindows);
   const known = variantsOf(existing.variants);
   const variants = input.variants === undefined ? known : variantsOf(input.variants);
-  await assertVariantsFree(alias, variants.filter((variant) => !known.includes(variant)));
-  const extraNames =
-    input.extraNames === undefined ? extraNamesOf(existing.extraNames) : await extraNamesFor(alias, input.extraNames);
+  if (renaming) {
+    if (!targetAlias) throw new Error("ALIAS_REQUIRED");
+    if (isReservedAlias(targetAlias)) throw new Error("ALIAS_RESERVED");
+    const taken = await db.orm.public.ModelGroup.where({ alias: targetAlias }).select("alias").first();
+    if (taken) throw new Error("ALIAS_EXISTS");
+    await assertNotVariant(targetAlias, alias);
+    await assertAliasUnnamed(targetAlias, alias);
+    await assertVariantsFree(targetAlias, variants, alias);
+  } else {
+    await assertVariantsFree(alias, variants.filter((variant) => !known.includes(variant)));
+  }
+  const extraNames = renaming
+    ? await extraNamesFor(
+        targetAlias,
+        input.keepOldName === false
+          ? input.extraNames === undefined
+            ? extraNamesOf(existing.extraNames)
+            : input.extraNames
+          : [...(input.extraNames === undefined ? extraNamesOf(existing.extraNames) : extraNamesOf(input.extraNames)), alias],
+        alias,
+        variants,
+      )
+    : input.extraNames === undefined
+      ? extraNamesOf(existing.extraNames)
+      : await extraNamesFor(alias, input.extraNames, undefined, variants);
+  const hiddenExtraNames = hiddenExtraNamesOf(
+    input.hiddenExtraNames === undefined ? existing.hiddenExtraNames : input.hiddenExtraNames,
+    extraNames,
+  );
   const routes = input.deployments
     ? await routedDeployments(input.deployments, existing.deployments, canRouteProviders(session.permissions))
     : undefined;
+  const priced = routes ? await withCatalogPrices(routes) : undefined;
+  const rawOverflow = modelAlias(input.overflowGroup);
+  const overflowGroup = rawOverflow === targetAlias || (renaming && rawOverflow === alias) ? "" : rawOverflow;
+  const fallbackGroups = fallbacksOf(input.fallbackGroups).filter(
+    (name) => name !== targetAlias && (!renaming || name !== alias),
+  );
+  const groupData = {
+    enabled: input.enabled ?? existing.enabled,
+    vendor: labelOf(input.vendor, existing.vendor, VENDOR_MAX).toLowerCase(),
+    displayName: labelOf(input.displayName, existing.displayName, DISPLAY_NAME_MAX),
+    autoRoutes: input.autoRoutes === undefined ? existing.autoRoutes : input.autoRoutes,
+    variants,
+    extraNames,
+    hiddenExtraNames,
+    subscriptionDirect: input.subscriptionDirect ?? existing.subscriptionDirect,
+    mergeSystemMessages: input.mergeSystemMessages ?? existing.mergeSystemMessages,
+    sessionAffinity: input.sessionAffinity ?? existing.sessionAffinity,
+    strategy: strategyOf(input.strategy, existing.strategy),
+    billingMode: billingModeOf(input.billingMode, existing.billingMode),
+    priceInput: String(priceOf(input.priceInput, money(existing.priceInput))),
+    priceOutput: String(priceOf(input.priceOutput, money(existing.priceOutput))),
+    priceTimeZone: timeZoneOf(input.priceTimeZone, existing.priceTimeZone),
+    numRetries: Math.max(0, Math.trunc(input.numRetries) || 0),
+    overflowGroup,
+    fallbackGroups,
+  };
   await db.transaction(async (tx) => {
-    const updated = await tx.orm.public.ModelGroup.where({ alias }).update({
-      enabled: input.enabled ?? existing.enabled,
-      vendor: labelOf(input.vendor, existing.vendor, VENDOR_MAX).toLowerCase(),
-      displayName: labelOf(input.displayName, existing.displayName, DISPLAY_NAME_MAX),
-      autoRoutes: input.autoRoutes === undefined ? existing.autoRoutes : input.autoRoutes,
-      variants,
-      extraNames,
-      mergeSystemMessages: input.mergeSystemMessages ?? existing.mergeSystemMessages,
-      sessionAffinity: input.sessionAffinity ?? existing.sessionAffinity,
-      strategy: strategyOf(input.strategy, existing.strategy),
-      billingMode: billingModeOf(input.billingMode, existing.billingMode),
-      priceInput: String(priceOf(input.priceInput, money(existing.priceInput))),
-      priceOutput: String(priceOf(input.priceOutput, money(existing.priceOutput))),
-      priceTimeZone: timeZoneOf(input.priceTimeZone, existing.priceTimeZone),
-      numRetries: Math.max(0, Math.trunc(input.numRetries) || 0),
-      overflowGroup: modelAlias(input.overflowGroup),
-      fallbackGroups: fallbacksOf(input.fallbackGroups),
-    });
-    if (!updated) throw new Error("NOT_FOUND");
-    if (windows) {
-      await tx.orm.public.ModelPriceWindow.where({ groupAlias: alias }).deleteAndCount();
-      if (windows.length) {
-        await tx.orm.public.ModelPriceWindow.createAndCount(windows.map((window) => ({ groupAlias: alias, ...window })));
+    if (renaming) {
+      await tx.orm.public.ModelGroup.create({ alias: targetAlias, ...groupData });
+      await tx.orm.public.Deployment.where({ groupAlias: alias }).updateAndCount({ groupAlias: targetAlias });
+      if (windows) {
+        await tx.orm.public.ModelPriceWindow.where({ groupAlias: alias }).deleteAndCount();
+        if (windows.length) {
+          await tx.orm.public.ModelPriceWindow.createAndCount(windows.map((window) => ({ groupAlias: targetAlias, ...window })));
+        }
+      } else {
+        await tx.orm.public.ModelPriceWindow.where({ groupAlias: alias }).updateAndCount({ groupAlias: targetAlias });
+      }
+      const deleted = await tx.orm.public.ModelGroup.where({ alias }).delete();
+      if (!deleted) throw new Error("NOT_FOUND");
+      await rewriteAliasReferences(tx, alias, targetAlias);
+    } else {
+      const updated = await tx.orm.public.ModelGroup.where({ alias }).update(groupData);
+      if (!updated) throw new Error("NOT_FOUND");
+      if (windows) {
+        await tx.orm.public.ModelPriceWindow.where({ groupAlias: alias }).deleteAndCount();
+        if (windows.length) {
+          await tx.orm.public.ModelPriceWindow.createAndCount(windows.map((window) => ({ groupAlias: alias, ...window })));
+        }
+      }
+    }
+    if (priced) {
+      const keep = [...new Set(priced.map((d) => d.id).filter((id): id is string => Boolean(id)))];
+      const stored = tx.orm.public.Deployment.where({ groupAlias: targetAlias });
+      await (keep.length ? stored.where((route) => route.id.notIn(keep)) : stored).deleteAndCount();
+      for (const d of priced) {
+        const data = depCreateData(targetAlias, d);
+        if (d.id && existing.deployments.some((x) => x.id === d.id)) {
+          const changed = await tx.orm.public.Deployment.where({ id: d.id }).update({
+            kind: data.kind,
+            baseUrl: data.baseUrl,
+            model: data.model,
+            weight: data.weight,
+            costInput: data.costInput,
+            costOutput: data.costOutput,
+            providerId: data.providerId,
+          });
+          if (!changed) throw new Error("NOT_FOUND");
+        } else {
+          await tx.orm.public.Deployment.create(data);
+        }
       }
     }
   });
-  if (routes) {
-    const priced = await withCatalogPrices(routes);
-    const keep = [...new Set(priced.map((d) => d.id).filter((id): id is string => Boolean(id)))];
-    const stored = db.orm.public.Deployment.where({ groupAlias: alias });
-    await (keep.length ? stored.where((route) => route.id.notIn(keep)) : stored).deleteAndCount();
-    for (const d of priced) {
-      const data = depCreateData(alias, d);
-      if (d.id && existing.deployments.some((x) => x.id === d.id)) {
-        const changed = await db.orm.public.Deployment.where({ id: d.id }).update({
-          kind: data.kind,
-          baseUrl: data.baseUrl,
-          model: data.model,
-          weight: data.weight,
-          costInput: data.costInput,
-          costOutput: data.costOutput,
-          providerId: data.providerId,
-        });
-        if (!changed) throw new Error("NOT_FOUND");
-      } else {
-        await db.orm.public.Deployment.create(data);
-      }
-    }
-  }
-  const after = await findGroup(alias);
+  const after = await findGroup(targetAlias);
   forgetModelNames();
+  if (renaming) {
+    forgetAccountPolicies();
+    forgetDeploymentPins();
+  }
   await writeAudit({
     actor: session.user.id,
-    action: "model.update",
+    action: renaming ? "model.rename" : "model.update",
     objectType: "model",
-    objectId: alias,
+    objectId: targetAlias,
     before: groupAudit(existing),
     after: after ? groupAudit(after) : undefined,
   });

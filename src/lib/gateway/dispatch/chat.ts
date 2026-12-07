@@ -51,7 +51,7 @@ import { deploymentAuth, renewRejectedLogin } from "@/lib/gateway/upstreams/cred
 import { nudgeLimits, recordStreamTraffic } from "@/lib/gateway/upstreams/limit-store";
 import { autoRedeemIfDue } from "@/lib/gateway/upstreams/reset-redeem";
 import { plainModel } from "@/lib/gateway/catalog/model-alias";
-import { hiddenFrom, outsidePool, routable, routeOf } from "@/lib/gateway/routing/route-pool";
+import { cleanModelName, effectivePool, hiddenFrom, outsidePool, routable, routeOf } from "@/lib/gateway/routing/route-pool";
 import { ContextFit, contextOverflow } from "@/lib/gateway/routing/context-window";
 import { KEEPALIVE_MS, SSE_HEADERS, SSE_KEEPALIVE, sseData } from "@/lib/gateway/protocols/sse";
 import {
@@ -350,9 +350,13 @@ export async function withDeployment<T>(
   let failedAccount: string | null = null;
   let upstreamTried = false;
   let overflow: unknown = null;
-  const queue: RouteEntry[] = aliases.map((entry) => {
+  const queue: RouteEntry[] = aliases.map((entry, index) => {
     const route = routeOf(entry, surface);
-    return { alias: route.alias, root: route.alias, pool: route.pool, relaxed: false, estimated: false };
+    const requested =
+      index === 0
+        ? opts?.principal?.trace?.requestedModel || entry
+        : opts?.principal?.trace?.requestedFallbacks?.get(cleanModelName(route.alias)) || entry;
+    return { alias: route.alias, root: route.alias, pool: route.pool, relaxed: false, estimated: false, requested };
   });
   const deferred: RouteEntry[] = [];
   const spilled: RouteEntry[] = [];
@@ -362,7 +366,7 @@ export async function withDeployment<T>(
     return queue[index];
   };
   for (let qi = 0; entryAt(qi); qi++) {
-    const { alias, root, pool, relaxed, estimated } = queue[qi]!;
+    const { alias, root, pool, relaxed, estimated, requested } = queue[qi]!;
     limitReason = null;
     let group: ResolvedModelGroup;
     try {
@@ -375,18 +379,19 @@ export async function withDeployment<T>(
       last = ERR_UNKNOWN_GROUP;
       continue;
     }
-    const inPool = routable(pool);
+    const activePool = effectivePool(pool, group.mapped, Boolean(group.subscription_direct) && !opts?.principal?.connect);
+    const inPool = routable(activePool);
     const pooled = group.mapped.filter(inPool);
     const variants = variantRoutes(pooled, opts?.request);
     const candidates = context ? permittedDeployments(pooled, limits[root]).filter(variants.serves) : [];
     const plan = context && !estimated ? context.plan(candidates, relaxed) : "open";
     if (plan !== "open") context!.record(plan, alias, candidates);
-    if (plan === "tight") deferred.push({ alias, root, pool, relaxed: true, estimated: false });
+    if (plan === "tight") deferred.push({ alias, root, pool, relaxed: true, estimated: false, requested });
     const sized = plan === "open" || plan === "narrowed";
     const estimating = Boolean(context) && sized && !estimated && context!.estimates(candidates);
     const doubted = estimating ? context!.doubted(candidates, relaxed) : [];
     if (doubted.length) context!.record("deferred", alias, doubted);
-    if (estimating) deferred.push({ alias, root, pool, relaxed, estimated: true });
+    if (estimating) deferred.push({ alias, root, pool, relaxed, estimated: true, requested });
     const servable = (dep: ResolvedDeployment) =>
       inPool(dep) &&
       (!sharedModel || dep.model === sharedModel) &&
@@ -395,7 +400,15 @@ export async function withDeployment<T>(
     const spills = Boolean(group.overflow_group) && !estimated && !doubted.length;
     const reachable = sized && (!group.mapped.length || group.mapped.some(servable) || spills);
     if (sized && !reachable && !estimated && !doubted.length) {
-      last = pooled.length && variants.error ? variants.error : outsidePool(pool, surface);
+      last =
+        pooled.length && variants.error
+          ? variants.error
+          : outsidePool(pool, surface, {
+              requested,
+              alias: group.alias,
+              hasApiRoute: !opts?.principal?.connect && group.mapped.some(routable("api")),
+              hasSubscriptionRoute: group.mapped.some(routable("subscription")),
+            });
     }
     const attempts = reachable ? Math.max(0, group.num_retries) + 1 : 0;
     const switchBudget = accountBudget(pooled.filter(servable));
@@ -531,7 +544,7 @@ export async function withDeployment<T>(
       queue.push({ alias: group.overflow_group, root, pool, relaxed: false, estimated: false });
     }
     if (
-      pool === "subscription" &&
+      activePool === "subscription" &&
       !opts?.principal?.connect &&
       !queued(queue, alias, "api") &&
       !queued(spilled, alias, "api") &&
