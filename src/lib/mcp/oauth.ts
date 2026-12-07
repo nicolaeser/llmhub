@@ -448,9 +448,11 @@ export function openPending(value: string, now = Date.now()): McpOAuthPending | 
   if (!rec || !client) return null;
   const issuedAt = typeof rec.issuedAt === "number" ? rec.issuedAt : 0;
   if (now - issuedAt > PENDING_TTL_S * 1000 || issuedAt > now + 60_000) return null;
+  const credentialId = text(rec.credentialId);
   const pending: McpOAuthPending = {
     serverId: text(rec.serverId),
     installationId: text(rec.installationId),
+    ...(credentialId ? { credentialId } : {}),
     userId: text(rec.userId),
     url: text(rec.url),
     state: text(rec.state),

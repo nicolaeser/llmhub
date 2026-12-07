@@ -1,11 +1,13 @@
 import "server-only";
 import { timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
+import db from "@/lib/db/prisma";
 import { writeAudit } from "@/lib/audit";
 import { AuthError } from "@/lib/auth/errors";
 import { requireActor } from "@/lib/auth/guards";
 import { companyOf } from "@/lib/auth/scope";
 import { loginData } from "@/lib/mcp/auth";
+import { toolSpecs } from "@/lib/mcp/client";
 import { McpError, mcpErrorCode } from "@/lib/mcp/errors";
 import {
   MCP_OAUTH_PENDING_COOKIE,
@@ -27,17 +29,24 @@ import {
 } from "@/lib/mcp/oauth";
 import { storeLogin, type LoginTarget } from "@/lib/mcp/oauth-login-store";
 import { revokeAndForget } from "@/lib/mcp/oauth-revoke";
-import { managesMcp, mcpAccess, requireMcpManager } from "@/lib/mcp/scope";
+import { canConnectPersonalMcp, managesMcp, mcpAccess, requireMcpManager } from "@/lib/mcp/scope";
 import { assertUrl, parse } from "@/lib/mcp/server-input";
 import { probe, storeProbe } from "@/lib/mcp/server-probe";
-import { loadRow, scopedView, type ServerRow } from "@/lib/mcp/server-view";
-import { installationOAuthAllowed, serverRecord } from "@/lib/mcp/toolset";
+import { loadRow, loadVisibleRow, scopedView, type ServerRow } from "@/lib/mcp/server-view";
+import {
+  credentialFallbackOf,
+  credentialModeOf,
+  installationOAuthAllowed,
+  serverRecord,
+} from "@/lib/mcp/toolset";
 import { guardedFetch } from "@/lib/mcp/transport";
+import { forgetUpstreamCredential } from "@/lib/mcp/upstream";
 import { env } from "@/lib/env";
 import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
 import { mcpInstallationTargetSchema, mcpOAuthCallbackSchema, mcpServerIdSchema } from "@/schemas/mcp";
 import type { AuthenticatedSession } from "@/types/auth";
+import type { McpOAuthClient } from "@/types/mcp";
 
 type PreviousLogin = { issuer: string; client: string; scope: string; needsScope: string } | null;
 
@@ -50,6 +59,34 @@ async function mcpStep<T>(work: () => Promise<T>): Promise<T> {
     logger.warn("mcp.oauth_failed", { code, ...errorFields(err) });
     throw new McpError(code);
   }
+}
+
+function tryOpenClient(rawIssuer: string, rawClient: string, issuer: string, redirectUri: string): McpOAuthClient | null {
+  if (rawIssuer !== issuer) return null;
+  const opened = openClient(rawClient);
+  return opened && opened.registration !== "manual" && opened.redirectUri === redirectUri ? opened : null;
+}
+
+function reusableClient(row: ServerRow, issuer: string, redirectUri: string, previous: PreviousLogin): McpOAuthClient | null {
+  if (previous) {
+    const own = tryOpenClient(previous.issuer, previous.client, issuer, redirectUri);
+    if (own) return own;
+  }
+  if (row.oauthLogin) {
+    const shared = tryOpenClient(row.oauthLogin.issuer, row.oauthLogin.client, issuer, redirectUri);
+    if (shared) return shared;
+  }
+  for (const installation of row.installations) {
+    if (!installation.oauthLogin) continue;
+    const inst = tryOpenClient(installation.oauthLogin.issuer, installation.oauthLogin.client, issuer, redirectUri);
+    if (inst) return inst;
+  }
+  for (const credential of row.userCredentials ?? []) {
+    if (!credential.oauthLogin) continue;
+    const personal = tryOpenClient(credential.oauthLogin.issuer, credential.oauthLogin.client, issuer, redirectUri);
+    if (personal) return personal;
+  }
+  return null;
 }
 
 async function beginLogin(session: AuthenticatedSession, row: ServerRow, target: LoginTarget, previous: PreviousLogin) {
@@ -67,14 +104,14 @@ async function beginLogin(session: AuthenticatedSession, row: ServerRow, target:
   if (!server.codeChallengeMethods.includes("S256")) throw new McpError("MCP_OAUTH_UNSUPPORTED", "PKCE S256");
   assertEndpoint(server.authorizationEndpoint, record.internal);
   const redirectUri = mcpOAuthRedirectUri();
-  const stored = previous && previous.issuer === server.issuer ? openClient(previous.client) : null;
-  const reusable = stored && stored.registration !== "manual" && stored.redirectUri === redirectUri ? stored : null;
+  const reusable = reusableClient(row, server.issuer, redirectUri, previous);
   const client = record.oauthClientId
     ? manualClient({ clientId: record.oauthClientId, sealedSecret: record.authSecret, redirectUri }, server)
     : (reusable ?? (await mcpStep(() => registerClient({ server, scope: discovery.scope, redirectUri }, fetch))));
   const pending = newPending({
     serverId: row.id,
     installationId: target.installationId ?? "",
+    ...(target.credentialId ? { credentialId: target.credentialId } : {}),
     userId: session.user.id,
     url: record.url,
     issuer: server.issuer,
@@ -105,10 +142,15 @@ function assertInstallationAccess(session: AuthenticatedSession, orgId: string):
   if (company && company !== orgId) throw new AuthError("FORBIDDEN");
 }
 
+function allowsCompanyOAuth(row: ServerRow): boolean {
+  const mode = credentialModeOf(row);
+  return mode === "company" || (mode === "person" && credentialFallbackOf(row.credentialFallback) === "company");
+}
+
 function oauthInstallation(row: ServerRow, orgId: string) {
   const installation = row.installations.find((item) => item.orgId === orgId);
   if (!installation) throw new Error("NOT_FOUND");
-  if (!row.template || installation.authType !== "oauth" || !installationOAuthAllowed(row)) throw new Error("VALIDATION");
+  if (!allowsCompanyOAuth(row) || installation.authType !== "oauth" || !installationOAuthAllowed(row)) throw new Error("VALIDATION");
   return installation;
 }
 
@@ -136,6 +178,67 @@ export async function installationOAuthHandoff(raw: unknown): Promise<{ url: str
   return { url: new URL("/mcp", env.NEXT_PUBLIC_APP_URL).toString() };
 }
 
+export async function startPersonalMcpOAuth(rawServerId: unknown) {
+  const session = await requireActor();
+  if (!canConnectPersonalMcp(session)) throw new AuthError("FORBIDDEN");
+  const serverId = parse(mcpServerIdSchema, rawServerId);
+  const row = await loadVisibleRow(serverId, companyOf(session));
+  if (credentialModeOf(row) !== "person") throw new Error("MCP_PERSONAL_NOT_ALLOWED");
+  if (!row.enabled || !installationOAuthAllowed(row)) throw new Error("VALIDATION");
+  await db.transaction(async (tx) => {
+    const created = await tx.orm.public.McpUserCredential.createAndCount(
+      [{ serverId: row.id, userId: session.user.id, memberId: null, enabled: true, authType: "oauth", authHeader: "", authSecret: "" }],
+      { onConflict: "skip", conflictOn: ["serverId", "userId"] },
+    );
+    if (!created) {
+      await tx.orm.public.McpUserCredential.where({ serverId: row.id, userId: session.user.id }).updateAndCount({
+        enabled: true,
+        authType: "oauth",
+        authHeader: "",
+        authSecret: "",
+      });
+    }
+  });
+  const credential = await db.orm.public.McpUserCredential.where({ serverId: row.id, userId: session.user.id })
+    .select("id")
+    .include("oauthLogin", (login) => login.select("issuer", "client", "scope", "needsScope"))
+    .first();
+  if (!credential) throw new Error("NOT_FOUND");
+  const previous = credential.oauthLogin
+    ? {
+        issuer: credential.oauthLogin.issuer,
+        client: credential.oauthLogin.client,
+        scope: credential.oauthLogin.scope,
+        needsScope: credential.oauthLogin.needsScope,
+      }
+    : null;
+  return beginLogin(session, row, { serverId: row.id, credentialId: credential.id }, previous);
+}
+
+export async function disconnectPersonalMcpOAuth(rawServerId: unknown) {
+  const session = await requireActor();
+  if (!canConnectPersonalMcp(session)) throw new AuthError("FORBIDDEN");
+  const serverId = parse(mcpServerIdSchema, rawServerId);
+  const row = await loadVisibleRow(serverId, companyOf(session));
+  const credential = await db.orm.public.McpUserCredential.where({ serverId: row.id, userId: session.user.id })
+    .select("id")
+    .include("oauthLogin", (login) => login.select("status"))
+    .first();
+  if (credential) {
+    const revoked = await revokeAndForget({ serverId: row.id, credentialId: credential.id }, row.internal);
+    forgetUpstreamCredential(row.id, credential.id);
+    await writeAudit({
+      actor: session.user.id,
+      action: "mcp_personal_credential.oauth_disconnect",
+      objectType: "mcp_server",
+      objectId: row.id,
+      before: { userId: session.user.id, connected: Boolean(credential.oauthLogin) },
+      after: { revoked },
+    });
+  }
+  return { server: scopedView(await loadRow(row.id), session) };
+}
+
 function sameState(expected: string, given: string): boolean {
   const a = Buffer.from(expected, "utf8");
   const b = Buffer.from(given, "utf8");
@@ -153,14 +256,34 @@ export async function completeMcpOAuth(raw: unknown) {
     throw new McpError("MCP_OAUTH_STATE");
   }
   if (!issuerAccepted(pending, input.iss)) throw new McpError("MCP_OAUTH_STATE", "issuer mismatch");
-  const row = await loadRow(pending.serverId);
-  const installation = pending.installationId ? row.installations.find((item) => item.id === pending.installationId) : null;
-  if (pending.installationId) {
-    if (!installation) throw new McpError("MCP_OAUTH_STATE", "installation changed");
-    assertInstallationAccess(session, installation.orgId);
-    oauthInstallation(row, installation.orgId);
-  } else if (!managesMcp(session) || companyOf(session)) {
-    throw new AuthError("FORBIDDEN");
+  let row: ServerRow;
+  let installation: ServerRow["installations"][number] | null = null;
+  let personalCredentialId = "";
+  if (pending.credentialId) {
+    if (!canConnectPersonalMcp(session)) throw new AuthError("FORBIDDEN");
+    row = await loadVisibleRow(pending.serverId, companyOf(session));
+    if (credentialModeOf(row) !== "person" || !row.enabled || !installationOAuthAllowed(row)) {
+      throw new McpError("MCP_OAUTH_STATE", "server changed");
+    }
+    const own = await db.orm.public.McpUserCredential.where({
+      id: pending.credentialId,
+      serverId: row.id,
+      userId: session.user.id,
+    })
+      .select("id")
+      .first();
+    if (!own) throw new McpError("MCP_OAUTH_STATE", "credential changed");
+    personalCredentialId = own.id;
+  } else {
+    row = await loadRow(pending.serverId);
+    installation = pending.installationId ? row.installations.find((item) => item.id === pending.installationId) ?? null : null;
+    if (pending.installationId) {
+      if (!installation) throw new McpError("MCP_OAUTH_STATE", "installation changed");
+      assertInstallationAccess(session, installation.orgId);
+      oauthInstallation(row, installation.orgId);
+    } else if (!managesMcp(session) || companyOf(session)) {
+      throw new AuthError("FORBIDDEN");
+    }
   }
   if (input.error) throw new McpError(input.error === "access_denied" ? "MCP_OAUTH_DENIED" : "MCP_OAUTH_TOKEN", input.error);
   if (!input.code) throw new McpError("MCP_OAUTH_STATE");
@@ -179,6 +302,37 @@ export async function completeMcpOAuth(raw: unknown) {
   );
   const data = loginData({ ...pending, grant });
   const connectedAt = new Date();
+  if (personalCredentialId) {
+    await storeLogin({ serverId: row.id, credentialId: personalCredentialId }, data, { connectedAt });
+    await db.orm.public.McpUserCredential.where({ id: personalCredentialId }).updateAndCount({
+      enabled: true,
+      authType: "oauth",
+      authHeader: "",
+      authSecret: "",
+    });
+    forgetUpstreamCredential(row.id, personalCredentialId);
+    await writeAudit({
+      actor: session.user.id,
+      action: "mcp_personal_credential.oauth_connect",
+      objectType: "mcp_server",
+      objectId: row.id,
+      after: {
+        userId: session.user.id,
+        issuer: pending.issuer,
+        scope: data.scope,
+        registration: pending.client.registration,
+      },
+    });
+    const currentTools = toolSpecs(row.tools);
+    if (currentTools.length === 0) {
+      const result = await probe({ ...record, credentialId: personalCredentialId });
+      if (result.connected && currentTools.length === 0) {
+        const refreshed = await storeProbe(row.id, result);
+        return { server: scopedView(refreshed, session) };
+      }
+    }
+    return { server: scopedView(await loadRow(row.id), session) };
+  }
   const target: LoginTarget = installation ? { serverId: row.id, installationId: installation.id } : { serverId: row.id };
   await storeLogin(target, data, installation ? { connectedAt, connectedById: session.user.id } : { connectedAt });
   await writeAudit({

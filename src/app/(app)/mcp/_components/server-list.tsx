@@ -101,7 +101,7 @@ export default function ServerList({
                 description={server.description || undefined}
                 aside={<ServerStatusChip server={server} />}
                 chips={
-                  server.kind !== "remote" || server.template || server.internal ? (
+                  server.kind !== "remote" || server.template || server.credentialMode === "person" || server.internal ? (
                     <ServerKindChips server={server} />
                   ) : undefined
                 }
@@ -113,7 +113,7 @@ export default function ServerList({
                   { label: t("list.columns", { column: "tools" }), value: <ServerTools server={server} /> },
                   {
                     label: t("list.columns", { column: "access" }),
-                    value: <ServerAccess server={server} companyId={flags.companyId} />,
+                    value: <ServerAccess server={server} companyId={flags.companyId} canRead={flags.canRead} />,
                   },
                 ]}
                 actions={<ServerActions server={server} flags={flags} handlers={handlers} />}
@@ -173,7 +173,7 @@ export default function ServerList({
                         <ServerTools server={server} />
                       </Table.Cell>
                       <Table.Cell>
-                        <ServerAccess server={server} companyId={flags.companyId} />
+                        <ServerAccess server={server} companyId={flags.companyId} canRead={flags.canRead} />
                       </Table.Cell>
                       <Table.Cell>
                         <ServerActions server={server} flags={flags} handlers={handlers} />

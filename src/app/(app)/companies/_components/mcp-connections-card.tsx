@@ -11,6 +11,7 @@ import { useErrorToast } from "@/components/console/use-error-toast";
 import { isActionFail } from "@/lib/http/action-result";
 import type { ActionFail } from "@/types/actions";
 import type { McpCompanyServers, McpServerView } from "@/types/mcp";
+import { disconnectInstallationOAuthAction, startInstallationOAuthAction } from "@/app/(app)/mcp/_action";
 
 type ConnectionState = "connected" | "paused" | "missing";
 
@@ -18,6 +19,7 @@ function connectionOf(server: McpServerView, orgId: string): ConnectionState {
   const row = server.installations.find((item) => item.orgId === orgId);
   if (!row) return "missing";
   if (!row.enabled) return "paused";
+  if (row.authType === "oauth") return row.oauth?.status === "active" ? "connected" : "missing";
   return row.authType === "none" || row.hasSecret ? "connected" : "missing";
 }
 
@@ -31,12 +33,17 @@ export default function McpConnectionsCard({
   orgId,
   load,
   onInstall,
+  onSignIn = startInstallationOAuthAction,
+  onSignOut = disconnectInstallationOAuthAction,
 }: {
   orgId: string;
   load: (orgId: string) => Promise<McpCompanyServers | ActionFail>;
   onInstall: Parameters<typeof InstallDialog>[0]["onInstall"];
+  onSignIn?: Parameters<typeof InstallDialog>[0]["onSignIn"];
+  onSignOut?: Parameters<typeof InstallDialog>[0]["onSignOut"];
 }) {
   const t = useTranslations("Companies.integrations");
+  const tMcp = useTranslations("Mcp");
   const showError = useErrorToast();
   const [data, setData] = useState<McpCompanyServers | null>(null);
   const [failed, setFailed] = useState(false);
@@ -102,7 +109,7 @@ export default function McpConnectionsCard({
             {data.servers.map((server) => {
               const state = connectionOf(server, orgId);
               const row = server.installations.find((item) => item.orgId === orgId);
-              const authType = row?.authType ?? (server.authType === "oauth" ? "bearer" : server.authType);
+              const authType = row?.authType ?? server.authType;
               return (
                 <li key={server.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
                   <div className="min-w-0 flex-1 space-y-1">
@@ -123,7 +130,9 @@ export default function McpConnectionsCard({
                       </Chip>
                     </div>
                     <p className="text-xs text-muted">
-                      {t("auth", { type: authType, header: row?.authHeader || server.authHeader || "" })}
+                      {authType === "oauth"
+                        ? tMcp("install.authOption", { type: "oauth" })
+                        : t("auth", { type: authType, header: row?.authHeader || server.authHeader || "" })}
                       {" · "}
                       {t("tools", { count: server.tools.length })}
                     </p>
@@ -151,6 +160,8 @@ export default function McpConnectionsCard({
           canManage={false}
           onInstall={onInstall}
           onSaved={replace}
+          onSignIn={onSignIn}
+          onSignOut={onSignOut}
         />
       ) : null}
     </Card>

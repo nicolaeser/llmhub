@@ -34,6 +34,7 @@ import { canReport, reportViews } from "@/lib/reports/manage";
 import { forgetCompanyLabelKeys } from "@/lib/gateway/billing/label-keys";
 import { cleanLabelKeys } from "@/lib/usage/labels";
 import { managesMcpRules, seesMcp } from "@/lib/mcp/scope";
+import { revokeMemberMcpLogins } from "@/lib/mcp/oauth-revoke";
 import { pauseEnd, pauseSnapshot, pauseView } from "@/lib/keys/pause";
 import { pauseNodeSchema, resumeNodeSchema } from "@/schemas/tenancy";
 
@@ -625,6 +626,7 @@ export async function deleteNode(input: { kind: TenancyKind; id: string }) {
       if (!row) throw new Error("NOT_FOUND");
       assertInCompany(session, row.orgId);
       const revoked = await revokeKeys({ memberId: id });
+      await revokeMemberMcpLogins(id);
       await db.transaction(async (tx) => {
         await revoked.write(tx);
         found(await tx.orm.public.Member.where({ id }).select("id").delete());

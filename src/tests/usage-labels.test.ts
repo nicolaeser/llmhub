@@ -127,11 +127,11 @@ test("CSV cells that a spreadsheet would run as a formula are quoted as text", (
 
 test("management queries accept group_by=label:<key> and label=<key>:<value> and reject mismatches", () => {
   const grouped = usageQuerySchema.parse({ group_by: "label:Cost-Center" });
-  assert.equal(grouped.group_by, "cost_center");
+  assert.equal(grouped.group_by, "label:cost_center");
   assert.equal(grouped.label, null);
   const filtered = usageQuerySchema.parse({ group_by: "label:env", label: "env:prod" });
   assert.deepEqual(filtered.label, { key: "env", value: "prod" });
-  assert.equal(usageQuerySchema.safeParse({ group_by: "model" }).success, false);
+  assert.equal(usageQuerySchema.safeParse({ group_by: "unknown" }).success, false);
   assert.equal(usageQuerySchema.safeParse({ label: "env" }).success, false);
   const conflict = usageQuerySchema.safeParse({ group_by: "label:env", label: "feature:chat" });
   assert.equal(conflict.success, false);

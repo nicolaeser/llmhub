@@ -5,7 +5,13 @@ import { Wallet, Zap } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { useClock } from "@/lib/hooks/use-clock";
 import { Link } from "@/i18n/routing";
-import { headroom, meterColor } from "@/lib/utils/budget";
+import {
+  budgetPeriod,
+  exhaustionParts,
+  headroom,
+  meterColor,
+  parseBudgetPeriodParts,
+} from "@/lib/utils/budget";
 import type { BudgetView, CapLink } from "@/types/structure";
 import { budgetRatio } from "@/lib/tenancy/company-view";
 
@@ -36,6 +42,24 @@ export default function BudgetCard({
   const binding = headroom(chain);
   const limitedBy = binding && own && binding.link.kind !== own.kind ? binding : null;
   const resetsAt = budget.resetsAt ? new Date(budget.resetsAt) : null;
+  const period = budgetPeriod(budget.budgetDuration) ?? "";
+  const periodParts = parseBudgetPeriodParts(period);
+  const periodPreset =
+    period === "1h"
+      ? "hourly"
+      : period === "1d"
+        ? "daily"
+        : period === "7d"
+          ? "weekly"
+          : period === "30d"
+            ? "monthly"
+            : null;
+  const periodLabel = periodPreset
+    ? tBudgets("periods", { period: periodPreset })
+    : periodParts
+      ? tBudgets("periodCustom", { unit: periodParts.unit, count: periodParts.count })
+      : null;
+  const exhaust = budget.daysToExhaust != null ? exhaustionParts(budget.daysToExhaust) : null;
 
   return (
     <Card>
@@ -44,7 +68,13 @@ export default function BudgetCard({
           <Card.Title>{t("title")}</Card.Title>
           <Card.Description>
             {resetsAt
-              ? t("resets", { when: resetsAt > now ? "later" : "now", date: resetsAt })
+              ? periodLabel
+                ? tBudgets("resetsWithPeriod", {
+                    period: periodLabel,
+                    when: resetsAt > now ? "later" : "now",
+                    date: resetsAt,
+                  })
+                : t("resets", { when: resetsAt > now ? "later" : "now", date: resetsAt })
               : t("noReset")}
           </Card.Description>
         </div>
@@ -115,9 +145,9 @@ export default function BudgetCard({
             })}
           </p>
         ) : null}
-        {budget.daysToExhaust != null ? (
+        {exhaust ? (
           <p className="text-sm text-muted">
-            {t("exhausts", { days: Math.max(0, Math.ceil(budget.daysToExhaust)) })}
+            {tBudgets("exhausts", { unit: exhaust.unit, count: exhaust.count })}
           </p>
         ) : null}
         {limitedBy ? (

@@ -8,6 +8,7 @@ import { loadApiRef } from "@/lib/keys/api-reference";
 import { loadConnectGuide } from "@/lib/keys/connect-guide";
 import { loadAliases } from "@/lib/models/aliases";
 import { loadPlaygroundKnowledge } from "@/lib/rag/playground-knowledge";
+import { createSetupTicket } from "@/lib/tool-setup/tickets";
 
 export async function loadDeveloperTabsAction() {
   return runAction(() =>
@@ -39,4 +40,8 @@ export async function loadConnectGuideAction() {
 
 export async function loadPlaygroundKnowledgeAction() {
   return runAction(() => loadPlaygroundKnowledge());
+}
+
+export async function createSetupTicketAction(...args: Parameters<typeof createSetupTicket>) {
+  return runAction(() => createSetupTicket(...args));
 }

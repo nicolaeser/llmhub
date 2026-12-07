@@ -4,14 +4,27 @@ import type { ResultType } from "@/lib/db/types";
 import { companyOf } from "@/lib/auth/scope";
 import { asStringArray } from "@/lib/gateway/core";
 import { assignmentViews, mcpAssignmentRules } from "@/lib/mcp/assignments";
-import { mcpAccess } from "@/lib/mcp/scope";
+import { mcpAccess, seesMcp, visibleToCompany } from "@/lib/mcp/scope";
 import { installationViews, loginView } from "@/lib/mcp/catalog";
 import { eraOf, toolSpecs } from "@/lib/mcp/client";
 import { defaultAccessOf, toolActionsOf } from "@/lib/mcp/resolve";
-import { serverKindOf, serverRecord } from "@/lib/mcp/toolset";
+import {
+  credentialFallbackOf,
+  credentialModeOf,
+  installAuthTypeOf,
+  serverKindOf,
+  serverRecord,
+} from "@/lib/mcp/toolset";
 
 import type { AuthenticatedSession } from "@/types/auth";
-import type { McpKnowledgeSpec, McpKnowledgeView, McpOAuthView, McpServerStatus, McpServerView } from "@/types/mcp";
+import type {
+  McpKnowledgeSpec,
+  McpKnowledgeView,
+  McpOAuthView,
+  McpPersonalCredentialView,
+  McpServerStatus,
+  McpServerView,
+} from "@/types/mcp";
 
 export function serverRows(q: Queryable = db) {
   return q.orm.public.McpServer.select(
@@ -34,6 +47,8 @@ export function serverRows(q: Queryable = db) {
     "global",
     "globalAccess",
     "template",
+    "credentialMode",
+    "credentialFallback",
     "toolsRestricted",
     "allowedTools",
     "tools",
@@ -50,10 +65,40 @@ export function serverRows(q: Queryable = db) {
         .include("oauthLogin", (login) => login.select("status", "scope", "needsScope", "expiresAt", "connectedAt", "issuer", "client"))
         .orderBy((installation) => installation.org.alias.asc()),
     )
+    .include("userCredentials", (credentials) =>
+      credentials
+        .select("id", "userId", "memberId", "enabled", "authType", "authHeader", "authSecret")
+        .include("oauthLogin", (login) => login.select("status", "scope", "needsScope", "expiresAt", "connectedAt", "issuer", "client")),
+    )
     .include("oauthLogin", (login) => login.select("status", "scope", "needsScope", "expiresAt", "connectedAt", "issuer", "client"));
 }
 
 export type ServerRow = ResultType<ReturnType<typeof serverRows>>;
+
+type UserCredentialRow = ServerRow["userCredentials"][number];
+
+function credentialActive(cred: Pick<UserCredentialRow, "enabled" | "authType" | "authSecret" | "oauthLogin">): boolean {
+  if (!cred.enabled) return false;
+  if (cred.authType === "oauth") return cred.oauthLogin?.status === "active";
+  return cred.authType === "none" || Boolean(cred.authSecret);
+}
+
+function personalCredentialView(
+  credentials: readonly UserCredentialRow[] | undefined,
+  viewerUserId: string | null,
+): McpPersonalCredentialView | null {
+  if (!viewerUserId || !credentials?.length) return null;
+  const own = credentials.find((cred) => cred.userId === viewerUserId);
+  if (!own) return null;
+  return {
+    id: own.id,
+    authType: installAuthTypeOf(own.authType),
+    authHeader: own.authHeader,
+    hasSecret: Boolean(own.authSecret),
+    enabled: own.enabled,
+    oauth: own.authType === "oauth" ? loginView(own.oauthLogin ?? null) : null,
+  };
+}
 
 function needsSignIn(row: Pick<ServerRow, "authType" | "oauthGrant" | "lastError" | "oauthLogin">): boolean {
   if (row.authType !== "oauth") return false;
@@ -62,13 +107,33 @@ function needsSignIn(row: Pick<ServerRow, "authType" | "oauthGrant" | "lastError
 }
 
 function companyLogin(row: ServerRow, companyId: string | null) {
-  if (!companyId || !row.template) return null;
+  if (!companyId || credentialModeOf(row) !== "company") return null;
   const installation = row.installations.find((item) => item.orgId === companyId);
   return installation?.authType === "oauth" ? { status: installation.oauthLogin?.status ?? "" } : null;
 }
 
-function statusOf(row: ServerRow, companyId: string | null = null): McpServerStatus {
+function installationActive(row: ServerRow, companyId: string | null): boolean {
+  if (!companyId) return false;
+  const installation = row.installations.find((item) => item.orgId === companyId);
+  if (!installation?.enabled) return false;
+  if (installation.authType === "oauth") return installation.oauthLogin?.status === "active";
+  return installation.authType === "none" || Boolean(installation.authSecret);
+}
+
+function statusOf(row: ServerRow, companyId: string | null = null, viewerUserId: string | null = null): McpServerStatus {
   if (!row.enabled) return "disabled";
+  const mode = credentialModeOf(row);
+  if (mode === "person") {
+    const own = viewerUserId ? (row.userCredentials ?? []).find((cred) => cred.userId === viewerUserId) : undefined;
+    if (own && credentialActive(own)) return "connected";
+    const fallback = credentialFallbackOf(row.credentialFallback);
+    if (fallback === "company" && installationActive(row, companyId)) return "connected";
+    if (fallback === "shared" && !needsSignIn(row)) {
+      if (row.lastError) return "error";
+      if (row.refreshedAt) return "connected";
+    }
+    return "signin";
+  }
   const company = companyLogin(row, companyId);
   if (company ? company.status !== "active" : needsSignIn(row)) return "signin";
   if (row.lastError) return "error";
@@ -95,8 +160,17 @@ function knowledgeView(spec: McpKnowledgeSpec, canManage: boolean): McpKnowledge
   };
 }
 
-export function viewOf(row: ServerRow, canManage = true, companyId: string | null = null): McpServerView {
+export function viewOf(
+  row: ServerRow,
+  canManage = true,
+  companyId: string | null = null,
+  viewerUserId: string | null = null,
+  canRead = true,
+): McpServerView {
   const record = serverRecord(row);
+  const credentialMode = credentialModeOf(row);
+  const credentialFallback = credentialMode === "person" ? credentialFallbackOf(row.credentialFallback) : "none";
+  const credentials = row.userCredentials ?? [];
   return {
     id: row.id,
     name: row.name,
@@ -116,42 +190,56 @@ export function viewOf(row: ServerRow, canManage = true, companyId: string | nul
     enabled: row.enabled,
     global: row.global,
     defaultAccess: defaultAccessOf(row),
-    template: row.template,
+    template: row.template || credentialMode === "company",
+    credentialMode,
+    credentialFallback,
+    myCredential: personalCredentialView(credentials, viewerUserId),
+    personalConnectionCount: canRead ? credentials.filter(credentialActive).length : 0,
     toolsRestricted: row.toolsRestricted,
     allowedTools: asStringArray(row.allowedTools),
     tools: toolSpecs(row.tools),
     toolActions: toolActionsOf(row.toolActions),
-    installations: installationViews(row.installations, companyId),
+    installations: canRead ? installationViews(row.installations, companyId) : [],
     transport: record.transport,
     protocolVersion: row.protocolVersion,
     era: eraOf(record),
     refreshedAt: row.refreshedAt?.toISOString() ?? null,
     lastError: row.lastError,
-    status: statusOf(row, companyId),
-    assignments: assignmentViews(
-      companyId
-        ? row.assignments.filter(
-            (assignment) =>
-              assignment.orgId === companyId ||
-              assignment.team?.orgId === companyId ||
-              assignment.project?.orgId === companyId ||
-              assignment.member?.orgId === companyId ||
-              assignment.key?.orgId === companyId,
-          )
-        : row.assignments,
-    ),
+    status: statusOf(row, companyId, viewerUserId),
+    assignments: canRead
+      ? assignmentViews(
+          companyId
+            ? row.assignments.filter(
+                (assignment) =>
+                  assignment.orgId === companyId ||
+                  assignment.team?.orgId === companyId ||
+                  assignment.project?.orgId === companyId ||
+                  assignment.member?.orgId === companyId ||
+                  assignment.key?.orgId === companyId,
+              )
+            : row.assignments,
+        )
+      : [],
     updatedAt: row.updatedAt.toISOString(),
   };
 }
 
 export function scopedView(row: ServerRow, session: AuthenticatedSession): McpServerView {
   const company = companyOf(session);
-  return viewOf(row, mcpAccess(session, company).canManage, company);
+  const access = mcpAccess(session, company);
+  return viewOf(row, access.canManage, company, session.user.id, seesMcp(session));
 }
 
 export async function loadRow(id: string): Promise<ServerRow> {
   const row = await serverRows().where({ id }).first();
 
+  if (!row) throw new Error("NOT_FOUND");
+  return row;
+}
+
+export async function loadVisibleRow(id: string, company: string | null): Promise<ServerRow> {
+  const query = company ? serverRows().where({ id }).where(visibleToCompany(company)) : serverRows().where({ id });
+  const row = await query.first();
   if (!row) throw new Error("NOT_FOUND");
   return row;
 }
@@ -171,6 +259,8 @@ export function auditShape(
     | "enabled"
     | "global"
     | "globalAccess"
+    | "credentialMode"
+    | "credentialFallback"
     | "toolsRestricted"
     | "allowedTools"
   >,
@@ -187,6 +277,8 @@ export function auditShape(
     internal: row.internal,
     enabled: row.enabled,
     defaultAccess: defaultAccessOf(row),
+    credentialMode: row.credentialMode,
+    credentialFallback: row.credentialFallback,
     toolsRestricted: row.toolsRestricted,
     allowedTools: row.allowedTools,
   };

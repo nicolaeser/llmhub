@@ -32,7 +32,10 @@ export const appBudgetSchema = z
       .string()
       .trim()
       .max(20)
-      .refine((value) => budgetPeriod(value) !== null, "use daily, weekly, monthly, or a day count like 30d"),
+      .refine(
+        (value) => budgetPeriod(value) !== null,
+        "use hourly, daily, weekly, monthly, an hour count like 5h, or a day count like 30d",
+      ),
     budgetMode: z.enum(BUDGET_MODES).optional(),
     overrunPct: z.number().int().min(1).max(MAX_OVERRUN_PCT).nullable().optional(),
   })

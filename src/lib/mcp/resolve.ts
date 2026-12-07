@@ -28,12 +28,16 @@ const CHAIN_COLUMNS = [
 ] as const;
 
 export function chainOf(principal: Principal): McpChain {
+  const projectId = principal.key?.project_id ?? "";
+  const memberId = principal.memberId;
+  const userId = !memberId && !projectId && principal.userId ? principal.userId : "";
   return {
     orgId: principal.orgId,
     teamId: principal.teamId,
-    projectId: principal.key?.project_id ?? "",
-    memberId: principal.memberId,
+    projectId,
+    memberId,
     keyId: principal.key?.token_id ?? "",
+    ...(userId ? { userId } : {}),
     serverIds: principal.key?.mcp_server_ids ?? [],
     keyNarrowsOnly: principal.key ? mcpOnlyKind(principal.key.kind) : false,
   };

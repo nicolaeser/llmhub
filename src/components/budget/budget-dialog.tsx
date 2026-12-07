@@ -19,7 +19,14 @@ import { useFormatter, useTranslations } from "next-intl";
 import { useClock } from "@/lib/hooks/use-clock";
 import { formats } from "@/i18n/formats";
 import { isActionFail } from "@/lib/http/action-result";
-import { budgetPeriod, capConflict, MAX_OVERRUN_PCT, meterColor, overrunPercent } from "@/lib/utils/budget";
+import {
+  budgetPeriod,
+  capConflict,
+  MAX_OVERRUN_PCT,
+  meterColor,
+  overrunPercent,
+  parseBudgetPeriodParts,
+} from "@/lib/utils/budget";
 import type { ActionFail } from "@/types/actions";
 import type {
   BudgetInput,
@@ -39,6 +46,9 @@ const DEFAULT_OVERRUN_PCT = 10;
 
 const PERIODS = [
   { id: "none", value: "", label: "none" },
+  { id: "1h", value: "1h", label: "hourly" },
+  { id: "5h", value: "5h", label: "5h" },
+  { id: "12h", value: "12h", label: "12h" },
   { id: "1d", value: "1d", label: "daily" },
   { id: "7d", value: "7d", label: "weekly" },
   { id: "30d", value: "30d", label: "monthly" },
@@ -78,7 +88,11 @@ export default function BudgetDialog({
   const conflict = capConflict(cap, ancestors);
   const spend = budget?.spend ?? 0;
   const ratio = cap > 0 ? Math.min(1, spend / cap) : 0;
-  const custom = PERIODS.some((item) => item.value === period) ? null : period;
+  const savedCustom = savedPeriod && !PERIODS.some((item) => item.value === savedPeriod) ? savedPeriod : null;
+  const savedCustomParts = savedCustom ? parseBudgetPeriodParts(savedCustom) : null;
+  const selectedPeriodKey =
+    PERIODS.find((item) => item.value === period)?.id ??
+    (savedCustom && period === savedCustom ? savedCustom : "none");
   const resetsAt = budget?.resetsAt && period === savedPeriod ? new Date(budget.resetsAt) : null;
   const overrunValid = overrunPercent(overrun) != null;
   const overrunPct = mode === "soft" && overrunCapped ? overrun : null;
@@ -256,28 +270,29 @@ export default function BudgetDialog({
           {t("period")}
         </p>
         <ToggleButtonGroup
-          fullWidth
+          isDetached
+          size="sm"
           selectionMode="single"
           disallowEmptySelection
           aria-labelledby={periodLabel}
-          selectedKeys={[custom ?? PERIODS.find((item) => item.value === period)?.id ?? "none"]}
+          className="flex-wrap justify-start"
+          selectedKeys={[selectedPeriodKey]}
           onSelectionChange={(keys) => {
             const id = [...keys][0];
             const next = PERIODS.find((item) => item.id === id);
             if (next) setPeriod(next.value);
+            else if (savedCustom && id === savedCustom) setPeriod(savedCustom);
           }}
           isDisabled={pending}
         >
-          {PERIODS.map((item, index) => (
+          {PERIODS.map((item) => (
             <ToggleButton key={item.id} id={item.id}>
-              {index > 0 ? <ToggleButtonGroup.Separator /> : null}
               {t("periods", { period: item.label })}
             </ToggleButton>
           ))}
-          {custom ? (
-            <ToggleButton id={custom}>
-              <ToggleButtonGroup.Separator />
-              {t("periodCustom", { days: Number.parseInt(custom, 10) })}
+          {savedCustom && savedCustomParts ? (
+            <ToggleButton id={savedCustom}>
+              {t("periodCustom", { unit: savedCustomParts.unit, count: savedCustomParts.count })}
             </ToggleButton>
           ) : null}
         </ToggleButtonGroup>

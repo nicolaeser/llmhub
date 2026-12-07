@@ -11,7 +11,7 @@ import { callMedia, MEDIA_TOOL_TIMEOUT_MS, mediaSpec } from "@/lib/mcp/media";
 import { chainOf, classifyTools, defaultAccessOf, effectiveServers, ruleAccessOf, toolActionsOf } from "@/lib/mcp/resolve";
 import { bindTools } from "@/lib/mcp/tool-names";
 import { guardedFetch } from "@/lib/mcp/transport";
-import { MCP_STATIC_AUTH_TYPES, installedAuthName } from "@/schemas/mcp";
+import { MCP_STATIC_AUTH_TYPES, authUsesName, installedAuthName } from "@/schemas/mcp";
 import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
 import type { JsonMap, Principal } from "@/types/gateway";
@@ -20,6 +20,8 @@ import type {
   McpAuthType,
   McpChain,
   McpConnection,
+  McpCredentialFallback,
+  McpCredentialMode,
   McpExecutor,
   McpFetch,
   McpOAuthGrant,
@@ -52,6 +54,25 @@ export function installAuthTypeOf(value: string): McpAuthType {
 
 export function installationOAuthAllowed(server: { kind?: string; authType: string; oauthGrant: string }): boolean {
   return serverKindOf(server.kind) === "remote" && server.authType === "oauth" && server.oauthGrant === "authorization_code";
+}
+
+export function isCredentialMode(value: unknown): value is McpCredentialMode {
+  return value === "shared" || value === "company" || value === "person";
+}
+
+export function isCredentialFallback(value: unknown): value is McpCredentialFallback {
+  return value === "none" || value === "company" || value === "shared";
+}
+
+export function credentialModeOf(row: { credentialMode?: string; template?: boolean; kind?: string }): McpCredentialMode {
+  const kind = serverKindOf(row.kind);
+  if (kind === "media" || kind === "knowledge") return "shared";
+  if (isCredentialMode(row.credentialMode) && row.credentialMode !== "shared") return row.credentialMode;
+  return row.template ? "company" : "shared";
+}
+
+export function credentialFallbackOf(value: string | undefined): McpCredentialFallback {
+  return isCredentialFallback(value) ? value : "none";
 }
 
 export function isAuthType(value: string): value is McpAuthType {
@@ -158,27 +179,103 @@ function offeredTo(conditions: [ChainColumn, string][]) {
     conditions.length ? fns.or(server.global.eq(true), server.assignments.some(inChainOf(conditions))) : server.global.eq(true);
 }
 
-type InstallationLoginRow = { id: string; authType: string; oauthLogin: { status: string } | null };
-
-function usesInstallationLogin(
-  row: { kind: string; template: boolean; authType: string; oauthGrant: string },
-  installation: InstallationLoginRow | undefined,
-): installation is InstallationLoginRow {
-  return Boolean(row.template && installation?.authType === "oauth" && installationOAuthAllowed(row));
-}
-
-function signedIn(row: {
-  kind: string;
-  template: boolean;
+type InstallationCredentialRow = {
+  id: string;
+  baseUrl: string;
   authType: string;
+  authHeader: string;
+  authSecret: string;
+  oauthLogin?: { status: string } | null;
+};
+
+type PersonalCredentialRow = {
+  id: string;
+  authType: string;
+  authHeader: string;
+  authSecret: string;
+  oauthLogin?: { status: string } | null;
+};
+
+type CredentialServerRow = {
+  kind?: string;
+  template?: boolean;
+  credentialMode?: string;
+  credentialFallback?: string;
+  authType: string;
+  authHeader: string;
   oauthGrant: string;
   oauthLogin?: { status: string } | null;
-  installations: InstallationLoginRow[];
-}): boolean {
-  if (row.authType !== "oauth" || row.oauthGrant === "client_credentials") return true;
-  const installation = row.installations[0];
-  if (usesInstallationLogin(row, installation)) return installation.oauthLogin?.status === "active";
-  return row.oauthLogin?.status === "active";
+  installations?: InstallationCredentialRow[];
+  userCredentials?: PersonalCredentialRow[];
+};
+
+function personalCredentialWhere(chain: McpChain) {
+  if (chain.memberId) return { memberId: chain.memberId, enabled: true };
+  if (!chain.projectId && chain.userId) return { userId: chain.userId, enabled: true };
+  return { id: "__none__" };
+}
+
+function applyShared(row: CredentialServerRow, base: McpServerRecord, strictStatic: boolean): McpServerRecord | null {
+  if (base.authType === "oauth") {
+    if (base.oauthGrant === "client_credentials") return base;
+    return row.oauthLogin?.status === "active" ? base : null;
+  }
+  if (strictStatic && base.authType !== "none" && !base.authSecret) return null;
+  return base;
+}
+
+function applyCompany(row: CredentialServerRow, base: McpServerRecord): McpServerRecord | null {
+  const installation = (row.installations ?? [])[0];
+  if (!installation) return null;
+  if (installation.authType === "oauth") {
+    if (!installationOAuthAllowed(row) || installation.oauthLogin?.status !== "active") return null;
+    return { ...base, url: installation.baseUrl || base.url, authType: "oauth", installationId: installation.id };
+  }
+  const authType = installedAuthType(installation.authType);
+  if (authType !== "none" && !installation.authSecret) return null;
+  const authHeader = installedAuthName(authType, installation.authHeader, row);
+  if (authUsesName(authType) && !authHeader) return null;
+  return {
+    ...base,
+    url: installation.baseUrl || base.url,
+    authType,
+    authHeader,
+    authSecret: authType === "none" ? "" : installation.authSecret,
+    installationId: installation.id,
+  };
+}
+
+function applyPersonal(row: CredentialServerRow, base: McpServerRecord): McpServerRecord | null {
+  const credential = (row.userCredentials ?? [])[0];
+  if (!credential) return null;
+  if (credential.authType === "oauth") {
+    if (!installationOAuthAllowed(row) || credential.oauthLogin?.status !== "active") return null;
+    return { ...base, authType: "oauth", credentialId: credential.id };
+  }
+  const authType = installedAuthType(credential.authType);
+  if (authType !== "none" && !credential.authSecret) return null;
+  const authHeader = installedAuthName(authType, credential.authHeader, row);
+  if (authUsesName(authType) && !authHeader) return null;
+  return {
+    ...base,
+    authType,
+    authHeader,
+    authSecret: authType === "none" ? "" : credential.authSecret,
+    credentialId: credential.id,
+  };
+}
+
+function resolveServerCredentials(row: CredentialServerRow, base: McpServerRecord): McpServerRecord | null {
+  if (base.kind === "media" || base.kind === "knowledge") return base;
+  const mode = credentialModeOf(row);
+  if (mode === "shared") return applyShared(row, base, false);
+  if (mode === "company") return applyCompany(row, base);
+  const personal = applyPersonal(row, base);
+  if (personal) return personal;
+  const fallback = credentialFallbackOf(row.credentialFallback);
+  if (fallback === "company") return applyCompany(row, base);
+  if (fallback === "shared") return applyShared(row, base, true);
+  return null;
 }
 
 export async function loadMcpServers(chain: McpChain) {
@@ -209,6 +306,8 @@ export async function loadMcpServers(chain: McpChain) {
       "global",
       "globalAccess",
       "template",
+      "credentialMode",
+      "credentialFallback",
       "toolsRestricted",
       "allowedTools",
       "tools",
@@ -219,6 +318,12 @@ export async function loadMcpServers(chain: McpChain) {
       installations
         .where({ orgId: chain.orgId || "__none__", enabled: true })
         .select("id", "baseUrl", "authType", "authHeader", "authSecret")
+        .include("oauthLogin", (login) => login.select("status")),
+    )
+    .include("userCredentials", (credentials) =>
+      credentials
+        .where(personalCredentialWhere(chain))
+        .select("id", "authType", "authHeader", "authSecret")
         .include("oauthLogin", (login) => login.select("status")),
     )
     .include("assignments", (assignments) =>
@@ -237,13 +342,16 @@ export async function loadMcpServers(chain: McpChain) {
     .orderBy((server) => server.name.asc())
     .all();
   const records = new Map<string, McpServerRecord>();
-  for (const row of rows) records.set(row.id, serverRecord(row));
+  for (const row of rows) {
+    const resolved = resolveServerCredentials(row, serverRecord(row));
+    if (resolved) records.set(row.id, resolved);
+  }
   const servers = effectiveServers(
     rows.map((row) => ({
       id: row.id,
       name: row.name,
       defaultAccess: defaultAccessOf(row),
-      enabled: row.enabled && signedIn(row),
+      enabled: row.enabled && records.has(row.id),
       toolsRestricted: row.toolsRestricted,
       allowedTools: asStringArray(row.allowedTools),
       tools: classifyTools(toolSpecs(row.tools), toolActionsOf(row.toolActions)),
@@ -258,30 +366,7 @@ export async function loadMcpServers(chain: McpChain) {
     ),
     chain,
   );
-  const byId = new Map(rows.map((row) => [row.id, row]));
-  const visible = servers.filter((server) => {
-    const row = byId.get(server.serverId);
-
-    const record = records.get(server.serverId);
-    if (!row || !record || !row.template) return true;
-    const installation = row.installations[0];
-    if (!installation) return false;
-    if (record.kind !== "hosted") {
-      if (usesInstallationLogin(row, installation)) records.set(server.serverId, { ...record, installationId: installation.id });
-      return true;
-    }
-    const authType = installedAuthType(installation.authType);
-    if (authType !== "none" && !installation.authSecret) return false;
-    records.set(server.serverId, {
-      ...record,
-      url: installation.baseUrl || record.url,
-      authType,
-      authHeader: installedAuthName(authType, installation.authHeader, row),
-      authSecret: installation.authSecret,
-    });
-    return true;
-  });
-  return { servers: visible, records };
+  return { servers, records };
 }
 
 function changed(record: McpServerRecord, connection: McpConnection | null): connection is McpConnection {

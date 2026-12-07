@@ -17,8 +17,9 @@ export function useDetectedShell(): ConnectShell {
   return useSyncExternalStore(noSubscription, detectShell, () => "posix" as const);
 }
 
-function downloadJson(fileName: string, text: string) {
-  const url = URL.createObjectURL(new Blob([`${text}\n`], { type: "application/json" }));
+export function downloadFile(fileName: string, text: string, mimeType = "application/json") {
+  const body = text.endsWith("\n") ? text : `${text}\n`;
+  const url = URL.createObjectURL(new Blob([body], { type: mimeType }));
   const link = document.createElement("a");
   link.href = url;
   link.download = fileName;
@@ -26,14 +27,28 @@ function downloadJson(fileName: string, text: string) {
   URL.revokeObjectURL(url);
 }
 
-export function CodeBlock({ code, copyLabel, downloadLabel }: { code: GuideCode; copyLabel: string; downloadLabel: string }) {
+export function CodeBlock({
+  code,
+  copyLabel,
+  downloadLabel,
+  mimeType,
+}: {
+  code: GuideCode & { mimeType?: string };
+  copyLabel: string;
+  downloadLabel: string;
+  mimeType?: string;
+}) {
   return (
     <Surface variant="secondary" className="min-w-0 rounded-xl">
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 pt-2">
         {code.file ? <code className="min-w-0 font-mono text-xs break-words text-muted">{code.file}</code> : <span />}
         <div className="flex flex-wrap items-center gap-1">
           {code.download ? (
-            <Button size="sm" variant="ghost" onPress={() => downloadJson(code.download!, code.text)}>
+            <Button
+              size="sm"
+              variant="ghost"
+              onPress={() => downloadFile(code.download!, code.text, mimeType ?? code.mimeType ?? "application/json")}
+            >
               <Download size={14} aria-hidden />
               {downloadLabel}
             </Button>

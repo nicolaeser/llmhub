@@ -11,7 +11,9 @@ import { keyMcpServerIdsSchema } from "@/schemas/mcp";
 import { MAX_PAUSE_HOURS } from "@/lib/keys/pause";
 import { DEFAULT_NEW_MODEL_MODE, MAX_CONCURRENCY, NEW_MODEL_MODES, vertexTargetSchema } from "@/schemas/providers";
 import { BUDGET_MODES, budgetPeriod, MAX_BOOST_HOURS, MAX_OVERRUN_PCT } from "@/lib/utils/budget";
-import { labelKey, parseLabelFilter } from "@/lib/usage/labels";
+import { parseLabelFilter } from "@/lib/usage/labels";
+import { labelKeyOfGroup, parseExplorerGroupBy } from "@/lib/usage/usage-query";
+import type { ExplorerMetric } from "@/types/usage";
 
 const id = z.string().trim().min(1).max(64);
 const alias = z.string().trim().min(1).max(200);
@@ -280,7 +282,10 @@ export const budgetUpdateSchema = z
       .string()
       .trim()
       .max(20)
-      .refine((value) => budgetPeriod(value) !== null, "use daily, weekly, monthly, or a day count like 30d")
+      .refine(
+        (value) => budgetPeriod(value) !== null,
+        "use hourly, daily, weekly, monthly, an hour count like 5h, or a day count like 30d",
+      )
       .optional(),
     budget_mode: z.enum(BUDGET_MODES).optional(),
     overrun_percent: z.number().int().min(1).max(MAX_OVERRUN_PCT).nullable().optional(),
@@ -305,7 +310,6 @@ export const budgetAlertsSchema = z
   .strict();
 
 const queryText = z.string().trim().max(200).default("");
-const GROUP_BY_LABEL = "label:";
 
 const labelFilter = z
   .string()
@@ -319,17 +323,27 @@ const labelFilter = z
     return label;
   });
 
-const labelGroup = z
+const explorerDimension = z
   .string()
   .trim()
   .max(60)
   .optional()
   .transform((value, ctx) => {
     if (!value) return null;
-    const key = value.startsWith(GROUP_BY_LABEL) ? labelKey(value.slice(GROUP_BY_LABEL.length)) : null;
-    if (!key) ctx.addIssue({ code: "custom", message: "expected label:<key>" });
-    return key;
+    const dimension = parseExplorerGroupBy(value);
+    if (!dimension) {
+      ctx.addIssue({
+        code: "custom",
+        message: "expected model, org, team, project, member, key, user, provider, endpoint, agent, or label:<key>",
+      });
+    }
+    return dimension;
   });
+
+const explorerMetric = z
+  .enum(["cost", "requests", "tokens", "errors", "cache_savings"])
+  .optional()
+  .transform((value): ExplorerMetric => (value === "cache_savings" ? "cacheSavings" : (value ?? "cost")));
 
 export const usageQuerySchema = z
   .object({
@@ -341,12 +355,19 @@ export const usageQuerySchema = z
     member_id: queryText,
     key_id: queryText,
     user_id: queryText,
-    group_by: labelGroup,
+    group_by: explorerDimension,
+    breakdown_by: explorerDimension,
+    metric: explorerMetric,
     label: labelFilter,
   })
   .superRefine((query, ctx) => {
-    if (query.group_by && query.label && query.label.key !== query.group_by) {
+    const groupLabel = labelKeyOfGroup(query.group_by);
+    if (groupLabel && query.label && query.label.key !== groupLabel) {
       ctx.addIssue({ code: "custom", path: ["group_by"], message: "group_by must name the key of the label filter" });
+    }
+    const effectiveGroup = query.group_by ?? "model";
+    if (query.breakdown_by && query.breakdown_by === effectiveGroup) {
+      ctx.addIssue({ code: "custom", path: ["breakdown_by"], message: "breakdown_by must differ from group_by" });
     }
   });
 

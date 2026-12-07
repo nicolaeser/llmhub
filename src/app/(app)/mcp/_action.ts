@@ -21,9 +21,12 @@ import {
 import {
   disconnectInstallationOAuth,
   disconnectMcpOAuth,
+  disconnectPersonalMcpOAuth,
   startInstallationOAuth,
   startMcpOAuth,
+  startPersonalMcpOAuth,
 } from "@/lib/mcp/server-oauth";
+import { deletePersonalMcpCredential, savePersonalMcpCredential } from "@/lib/mcp/personal-credentials";
 import { loadConnectedApps, revokeConnectedApp } from "@/lib/oauth/grants";
 import { probeMcpServer, refreshMcpServer } from "@/lib/mcp/server-probe";
 import {
@@ -132,6 +135,22 @@ export async function startInstallationOAuthAction(...args: Parameters<typeof st
 
 export async function disconnectInstallationOAuthAction(...args: Parameters<typeof disconnectInstallationOAuth>) {
   return runAction(() => disconnectInstallationOAuth(...args));
+}
+
+export async function savePersonalMcpCredentialAction(...args: Parameters<typeof savePersonalMcpCredential>) {
+  return runAction(() => savePersonalMcpCredential(...args));
+}
+
+export async function deletePersonalMcpCredentialAction(...args: Parameters<typeof deletePersonalMcpCredential>) {
+  return runAction(() => deletePersonalMcpCredential(...args));
+}
+
+export async function startPersonalMcpOAuthAction(...args: Parameters<typeof startPersonalMcpOAuth>) {
+  return runAction(() => startPersonalMcpOAuth(...args));
+}
+
+export async function disconnectPersonalMcpOAuthAction(...args: Parameters<typeof disconnectPersonalMcpOAuth>) {
+  return runAction(() => disconnectPersonalMcpOAuth(...args));
 }
 
 export async function loadMcpTabsAction() {

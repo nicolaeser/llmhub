@@ -109,4 +109,97 @@ export type UsageSummary = {
   cacheHitRate: number;
 };
 
-export type UsageTab = "overview" | "markups";
+export type UsageTab = "overview" | "explorer" | "markups";
+
+export type ExplorerDimension =
+  | "model"
+  | "org"
+  | "team"
+  | "project"
+  | "member"
+  | "key"
+  | "user"
+  | "provider"
+  | "endpoint"
+  | "agent";
+
+export type ExplorerGroupBy = ExplorerDimension | `label:${string}`;
+
+export type ExplorerMetric = "cost" | "requests" | "tokens" | "errors" | "cacheSavings";
+
+export type ExplorerSource = "rollup" | "logs";
+
+export type ExplorerSeriesMode = "daily" | "breakdown";
+
+export type ExplorerQuery = UsageQuery & {
+  groupBy: ExplorerGroupBy;
+  breakdownBy: ExplorerGroupBy | "";
+  metric: ExplorerMetric;
+};
+
+export type ExplorerRow = {
+  id: string;
+  label: string;
+  cost: number;
+  requests: number;
+  errors: number;
+  tokens: number;
+  promptTokens: number;
+  completionTokens: number;
+  cacheReadTokens: number;
+  cacheSavings: number;
+  share: number;
+  children?: ExplorerRow[];
+};
+
+export type ExplorerSeriesKey = {
+  id: string;
+  label: string;
+};
+
+export type ExplorerSeriesPoint = {
+  key: string;
+  label: string;
+  values: Record<string, number>;
+  total: number;
+};
+
+export type ExplorerTotals = {
+  cost: number;
+  requests: number;
+  errors: number;
+  tokens: number;
+  cacheSavings: number;
+};
+
+export type ExplorerFilterOptions = {
+  models: string[];
+  orgs: string[];
+  teams: string[];
+  projects: string[];
+  members: string[];
+  keys: string[];
+  users: string[];
+  labelValues: string[];
+  names: Record<string, string>;
+};
+
+export type CostExplorerPayload = {
+  companyView: boolean;
+  days: number;
+  groupBy: ExplorerGroupBy;
+  breakdownBy: ExplorerGroupBy | null;
+  metric: ExplorerMetric;
+  source: ExplorerSource;
+  truncated: boolean;
+  rowCap: number;
+  filters: Omit<UsageQuery, "days">;
+  totals: ExplorerTotals;
+  rows: ExplorerRow[];
+  seriesMode: ExplorerSeriesMode;
+  seriesKeys: ExplorerSeriesKey[];
+  series: ExplorerSeriesPoint[];
+  availableDimensions: ExplorerDimension[];
+  labelKeys: string[];
+  filterOptions: ExplorerFilterOptions;
+};

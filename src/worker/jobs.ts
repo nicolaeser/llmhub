@@ -227,26 +227,43 @@ async function resetElapsedPeriods(
   return n;
 }
 
+export function budgetAlertStamp(cap: number, highest: number, period: string): string {
+  const base = `${Math.round(cap)}:${highest}`;
+  return period && period !== "open" ? `${base}:${period}` : base;
+}
+
 export async function runSpendResets(now = new Date()): Promise<number> {
   const data = { spend: "0", spendResetAt: now };
   let n = 0;
-  n += await resetElapsedPeriods(await db.orm.public.VirtualKey.select(...RESET_FIELDS).all(), now, (where) =>
-    db.orm.public.VirtualKey.where(where).updateAndCount(data),
+  n += await resetElapsedPeriods(
+    await db.orm.public.VirtualKey.where((row) => row.budgetDuration.neq("")).select(...RESET_FIELDS).all(),
+    now,
+    (where) => db.orm.public.VirtualKey.where(where).updateAndCount(data),
   );
-  n += await resetElapsedPeriods(await db.orm.public.User.select(...RESET_FIELDS).all(), now, (where) =>
-    db.orm.public.User.where(where).updateAndCount(data),
+  n += await resetElapsedPeriods(
+    await db.orm.public.User.where((row) => row.budgetDuration.neq("")).select(...RESET_FIELDS).all(),
+    now,
+    (where) => db.orm.public.User.where(where).updateAndCount(data),
   );
-  n += await resetElapsedPeriods(await db.orm.public.Member.select(...RESET_FIELDS).all(), now, (where) =>
-    db.orm.public.Member.where(where).updateAndCount(data),
+  n += await resetElapsedPeriods(
+    await db.orm.public.Member.where((row) => row.budgetDuration.neq("")).select(...RESET_FIELDS).all(),
+    now,
+    (where) => db.orm.public.Member.where(where).updateAndCount(data),
   );
-  n += await resetElapsedPeriods(await db.orm.public.Team.select(...RESET_FIELDS).all(), now, (where) =>
-    db.orm.public.Team.where(where).updateAndCount(data),
+  n += await resetElapsedPeriods(
+    await db.orm.public.Team.where((row) => row.budgetDuration.neq("")).select(...RESET_FIELDS).all(),
+    now,
+    (where) => db.orm.public.Team.where(where).updateAndCount(data),
   );
-  n += await resetElapsedPeriods(await db.orm.public.Organization.select(...RESET_FIELDS).all(), now, (where) =>
-    db.orm.public.Organization.where(where).updateAndCount(data),
+  n += await resetElapsedPeriods(
+    await db.orm.public.Organization.where((row) => row.budgetDuration.neq("")).select(...RESET_FIELDS).all(),
+    now,
+    (where) => db.orm.public.Organization.where(where).updateAndCount(data),
   );
-  n += await resetElapsedPeriods(await db.orm.public.Project.select(...RESET_FIELDS).all(), now, (where) =>
-    db.orm.public.Project.where(where).updateAndCount(data),
+  n += await resetElapsedPeriods(
+    await db.orm.public.Project.where((row) => row.budgetDuration.neq("")).select(...RESET_FIELDS).all(),
+    now,
+    (where) => db.orm.public.Project.where(where).updateAndCount(data),
   );
   return n;
 }
@@ -258,7 +275,7 @@ export async function runBudgetAlerts(): Promise<number> {
     : [50, 80, 100];
   const state = await getAlertState("budget");
   const holders = await loadBudgetHolders();
-  const entities = holders.map(({ kind, id, alias, spend, cap }) => ({ kind, id, alias, spend, cap }));
+  const entities = holders.map(({ kind, id, alias, spend, cap, period }) => ({ kind, id, alias, spend, cap, period }));
   let fired = 0;
   for (const entity of entities) {
     if (entity.cap <= 0) continue;
@@ -268,7 +285,7 @@ export async function runBudgetAlerts(): Promise<number> {
     );
     const highest = crossed[crossed.length - 1];
     if (highest == null) continue;
-    const stamp = `${Math.round(entity.cap)}:${highest}`;
+    const stamp = budgetAlertStamp(entity.cap, highest, entity.period);
     const key = `${entity.kind}:${entity.id}`;
     if (state[key] === stamp) continue;
     await fireAlert(

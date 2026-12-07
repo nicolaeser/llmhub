@@ -54,6 +54,9 @@ const ACCOUNT_MODES: { id: AccessMode; icon: LucideIcon }[] = [
 
 const BUDGET_PERIODS = [
   { id: "none", value: "" },
+  { id: "hourly", value: "1h" },
+  { id: "5h", value: "5h" },
+  { id: "12h", value: "12h" },
   { id: "daily", value: "1d" },
   { id: "weekly", value: "7d" },
   { id: "monthly", value: "30d" },
@@ -530,11 +533,12 @@ export function BudgetFields({
             {tBudgets("period")}
           </p>
           <ToggleButtonGroup
-            fullWidth
+            isDetached
             size="sm"
             selectionMode="single"
             disallowEmptySelection
             aria-labelledby={periodLabel}
+            className="flex-wrap justify-start"
             selectedKeys={[BUDGET_PERIODS.find((item) => item.value === draft.budgetPeriod)?.id ?? "none"]}
             onSelectionChange={(keys) => {
               const next = BUDGET_PERIODS.find((item) => item.id === [...keys][0]);
@@ -542,9 +546,8 @@ export function BudgetFields({
             }}
             isDisabled={isDisabled}
           >
-            {BUDGET_PERIODS.map((item, index) => (
+            {BUDGET_PERIODS.map((item) => (
               <ToggleButton key={item.id} id={item.id}>
-                {index > 0 ? <ToggleButtonGroup.Separator /> : null}
                 {tBudgets("periods", { period: item.id })}
               </ToggleButton>
             ))}

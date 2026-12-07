@@ -46,12 +46,18 @@ function asMap(value: unknown): JsonMap | null {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as JsonMap) : null;
 }
 
-function memoKey(record: McpServerRecord): string {
-  return `${record.id}\u0000${record.url}`;
+export function memoKey(record: Pick<McpServerRecord, "id" | "url" | "credentialId" | "installationId">): string {
+  return `${record.id}\u0000${record.url}\u0000${record.credentialId ?? record.installationId ?? "server"}`;
 }
 
 export function forgetUpstream(serverId: string): void {
   for (const key of memo().keys()) if (key.startsWith(`${serverId}\u0000`)) memo().delete(key);
+}
+
+export function forgetUpstreamCredential(serverId: string, credentialId: string): void {
+  const prefix = `${serverId}\u0000`;
+  const suffix = `\u0000${credentialId}`;
+  for (const key of memo().keys()) if (key.startsWith(prefix) && key.endsWith(suffix)) memo().delete(key);
 }
 
 function secretsOf(record: McpServerRecord): string[] {

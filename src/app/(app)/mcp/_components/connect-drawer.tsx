@@ -19,7 +19,7 @@ import { useTranslations } from "next-intl";
 import ChoiceCards from "@/components/console/choice-cards";
 import EmptyState from "@/components/console/empty-state";
 import IconTile from "@/components/console/icon-tile";
-import { KEY_PLACEHOLDER, MODEL_PLACEHOLDER, type ConnectShell } from "@/components/connect/connect-guides";
+import { KEY_PLACEHOLDER, MODEL_PLACEHOLDER, type ConnectShell, type GuideCode } from "@/components/connect/connect-guides";
 import { CodeBlock, useDetectedShell, ValueRow } from "@/components/connect/connect-parts";
 import {
   MCP_AUTH_MODES,
@@ -137,8 +137,25 @@ function StoreSelect({ stores, value, onChange }: { stores: ConnectStore[]; valu
   );
 }
 
+function fileMimeType(fileName: string): string {
+  if (fileName.endsWith(".json")) return "application/json";
+  if (fileName.endsWith(".toml")) return "application/toml";
+  if (fileName.endsWith(".yaml") || fileName.endsWith(".yml")) return "application/yaml";
+  if (fileName.endsWith(".py")) return "text/x-python";
+  return "text/plain; charset=utf-8";
+}
+
+function downloadableCode(code: GuideCode): GuideCode & { mimeType?: string } {
+  if (code.download) return { ...code, mimeType: fileMimeType(code.download) };
+  if (!code.file) return code;
+  const baseName = code.file.split("/").pop()?.trim();
+  if (!baseName || !baseName.includes(".")) return code;
+  return { ...code, download: baseName, mimeType: fileMimeType(baseName) };
+}
+
 function Steps({ steps, tool }: { steps: McpSetupStep[]; tool: string }) {
   const t = useTranslations("Mcp.connect");
+  const tConnect = useTranslations("Connect");
   const tCommon = useTranslations("Common");
   const rich = {
     b: (chunks: ReactNode) => <span className="font-semibold text-foreground">{chunks}</span>,
@@ -160,7 +177,9 @@ function Steps({ steps, tool }: { steps: McpSetupStep[]; tool: string }) {
             </span>
             <div className="min-w-0 flex-1 space-y-3 pt-0.5">
               <p className="text-sm text-foreground">{t.rich(`steps.${tool}.${step.id}`, rich)}</p>
-              {step.code ? <CodeBlock code={step.code} copyLabel={tCommon("copy")} downloadLabel={tCommon("copy")} /> : null}
+              {step.code ? (
+                <CodeBlock code={downloadableCode(step.code)} copyLabel={tCommon("copy")} downloadLabel={tConnect("setup.download")} />
+              ) : null}
               {step.fields ? (
                 <Card variant="secondary" className="gap-4">
                   {step.fields.map((field) => (
@@ -204,6 +223,7 @@ function Help({ auth, sse }: { auth: McpAuthMode; sse: string }) {
 
 function FileSearch({ stores, shell }: { stores: ConnectStore[]; shell: ConnectShell }) {
   const t = useTranslations("Mcp.connect");
+  const tConnect = useTranslations("Connect");
   const tCommon = useTranslations("Common");
   const origin = useOrigin();
   const code = knowledgeGuide("openaiPython", { origin, key: KEY_PLACEHOLDER, model: MODEL_PLACEHOLDER, stores, shell }).steps.find(
@@ -221,7 +241,7 @@ function FileSearch({ stores, shell }: { stores: ConnectStore[]; shell: ConnectS
       <Disclosure.Content>
         <Disclosure.Body className="space-y-3 pt-3">
           <p className="text-sm text-muted">{t("fileSearchHint", { key: KEY_PLACEHOLDER, model: MODEL_PLACEHOLDER })}</p>
-          <CodeBlock code={code} copyLabel={tCommon("copy")} downloadLabel={tCommon("copy")} />
+          <CodeBlock code={downloadableCode(code)} copyLabel={tCommon("copy")} downloadLabel={tConnect("setup.download")} />
         </Disclosure.Body>
       </Disclosure.Content>
     </Disclosure>

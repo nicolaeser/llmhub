@@ -25,6 +25,7 @@ import { chainLayers, effectivePolicies, policyChain, sameRef } from "@/lib/gate
 import { labelKeyList, MAX_LABEL_KEYS } from "@/lib/usage/labels";
 import { PII_DETECTORS, PII_FAILURES } from "@/lib/gateway/safety/pii";
 import {
+  PII_MODES,
   PII_TIMEOUT_DEFAULT_SECONDS,
   PII_TIMEOUT_MAX_SECONDS,
   PII_TIMEOUT_MIN_SECONDS,
@@ -203,10 +204,9 @@ const DEFAULT_ENTERPRISE: Enterprise = {
 
 function normalizePii(raw: unknown): PiiPolicy {
   const rec = asRecord(raw) ?? {};
-  const mode = asString(rec.mode, "mask");
   return {
     enabled: rec.enabled == null ? true : asBool(rec.enabled, true),
-    mode: mode === "block" ? "block" : mode === "restore" ? "restore" : "mask",
+    mode: pick(rec.mode, PII_MODES, "mask"),
     output: rec.output == null ? true : asBool(rec.output, true),
     entities: asStringArray(rec.entities),
     detector: pick(rec.detector, PII_DETECTORS, "patterns"),

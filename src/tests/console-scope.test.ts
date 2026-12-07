@@ -140,8 +140,8 @@ test("guardrail overrides in the company scope only list and edit that company",
 
 test("the usage page hides markups in the company scope and tells the overview which scope it shows", async () => {
   const { loadUsage, loadUsageTabs } = await import("@/lib/usage/dashboard");
-  assert.deepEqual(await runAsPrincipal(platform, () => loadUsageTabs()), ["overview", "markups"]);
-  assert.deepEqual(await runAsPrincipal(companyView, () => loadUsageTabs()), ["overview"]);
+  assert.deepEqual(await runAsPrincipal(platform, () => loadUsageTabs()), ["overview", "explorer", "markups"]);
+  assert.deepEqual(await runAsPrincipal(companyView, () => loadUsageTabs()), ["overview", "explorer"]);
   recordedDb.reset();
   assert.equal((await runAsPrincipal(companyView, () => loadUsage(7))).companyView, true);
   assert.equal((await runAsPrincipal(platform, () => loadUsage(7))).companyView, false);
