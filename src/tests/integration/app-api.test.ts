@@ -341,7 +341,7 @@ test("an owner viewing one company never reads or changes another company throug
   }
 });
 
-test("LLM Hub Connect: share keys without an owner are readable and mirrored accounts refuse delete and relink", async () => {
+test("LLM Hub Connect: share keys stay out of the key list but are readable by id, and mirrored accounts refuse delete and relink", async () => {
   const data = new TestData();
   const cleanup: { keyId?: string; linkId?: string; providerId?: string } = {};
   try {
@@ -366,11 +366,9 @@ test("LLM Hub Connect: share keys without an owner are readable and mirrored acc
       keyId: shareKey.id,
     });
     const listed = await call(keysGet, { token });
-    const row = (listed.data?.keys as { token_id: string; user_id: string | null }[]).find(
-      (key) => key.token_id === shareKey.id,
-    );
-    assert.ok(row);
-    assert.ok(!row.user_id);
+    assert.equal(listed.status, 200);
+    const listedIds = (listed.data?.keys as { token_id: string }[]).map((key) => key.token_id);
+    assert.ok(!listedIds.includes(shareKey.id));
     const detail = await call(keyGet, { token, params: { id: shareKey.id } });
     assert.equal(detail.status, 200);
 
