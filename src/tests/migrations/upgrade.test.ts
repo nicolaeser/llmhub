@@ -23,7 +23,7 @@ const legacy = Object.keys(LEGACY_MIGRATIONS).sort();
 const cli = path.join(root, "node_modules/@prisma/prisma7/build/prisma7.js");
 const ormCli = path.join(root, "node_modules/prisma/dist/prisma.js");
 const legacyConfig = path.join(root, "prisma7.config.ts");
-const contract = JSON.parse(readFileSync(path.join(root, "src/generated/prisma/contract.json"), "utf8")) as { storage: { storageHash: string } };
+const contract = JSON.parse(readFileSync(path.join(root, "src/generated/prisma/contract.json"), "utf8")) as { storage: { storageHash: string }; profileHash: string };
 const bridgePath = path.join(migrations, COMPATIBILITY_MIGRATION, "migration.sql");
 const timeout = 1_200_000;
 const identifier = (value: string) => `"${value.replaceAll('"', '""')}"`;
@@ -163,8 +163,9 @@ async function snapshot(h: Harness, database: Database) {
 }
 
 async function assertSigned(h: Harness, database: Database) {
-  const marker = await h.query(database, `SELECT core_hash FROM prisma_contract.marker WHERE space = 'app'`);
-  assert.equal(marker.rows[0]?.core_hash, contract.storage.storageHash);
+  const signature = await h.query(database, `SELECT core_hash, profile_hash FROM prisma.signatures WHERE space = 'app'`);
+  assert.equal(signature.rows[0]?.core_hash, contract.storage.storageHash);
+  assert.equal(signature.rows[0]?.profile_hash, contract.profileHash);
   await h.orm(database, ["db", "verify", "--strict"]);
 }
 
@@ -218,8 +219,8 @@ test("every published migration prefix upgrades without changing operators, cred
   await Promise.all(pending);
 });
 
-async function markers(h: Harness, database: Database) {
-  return (await h.query(database, `SELECT space, core_hash, profile_hash FROM prisma_contract.marker ORDER BY space`)).rows;
+async function signatures(h: Harness, database: Database) {
+  return (await h.query(database, `SELECT space, core_hash, profile_hash FROM prisma.signatures WHERE space <> '_prisma' ORDER BY space`)).rows;
 }
 
 async function catalog(h: Harness, database: Database) {
@@ -248,9 +249,9 @@ test("fresh databases migrate concurrently from the Prisma 8 baseline and repeat
   await Promise.all([h.boot(database), h.boot(database)]);
   await assertSigned(h, database);
   assert.equal((await h.query(database, `SELECT to_regclass('"_prisma_migrations"') AS relation`)).rows[0].relation, null);
-  const before = await markers(h, database);
+  const before = await signatures(h, database);
   await h.boot(database);
-  assert.deepEqual(await markers(h, database), before);
+  assert.deepEqual(await signatures(h, database), before);
   const free = new pg.Client({ connectionString: database.url });
   await free.connect();
   try {
@@ -270,10 +271,10 @@ test("an upgraded Prisma 7 database matches a fresh Prisma 8 database and repeat
   await assertCurrent(h, upgraded);
   assert.deepEqual(await snapshot(h, upgraded), before);
   const history = (await h.query(upgraded, `SELECT * FROM "_prisma_migrations" ORDER BY migration_name`)).rows;
-  const signed = await markers(h, upgraded);
+  const signed = await signatures(h, upgraded);
   await h.boot(upgraded);
   assert.deepEqual((await h.query(upgraded, `SELECT * FROM "_prisma_migrations" ORDER BY migration_name`)).rows, history);
-  assert.deepEqual(await markers(h, upgraded), signed);
+  assert.deepEqual(await signatures(h, upgraded), signed);
   const fresh = await h.create();
   await h.boot(fresh);
   assert.deepEqual(await catalog(h, upgraded), await catalog(h, fresh));

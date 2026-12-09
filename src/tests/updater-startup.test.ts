@@ -75,7 +75,7 @@ test("durable status changes boot identity and preserves schema risk through res
 
 test("Prisma no-op evidence is distinguished from applied and ambiguous migrations", async () => {
   const env = { NODE_ENV: "production" as const, DATABASE_URL: "postgresql://test@localhost/test", APP_SECRET: "a".repeat(32) };
-  const open = async () => ({ lock: async () => {}, state: async () => ({ legacy: true, occupied: true, marker: null }), close: async () => {} });
+  const open = async () => ({ lock: async () => {}, state: async () => ({ legacy: true, occupied: true, signature: null }), close: async () => {} });
   const runOrm = async () => ({ code: 0, signal: null, output: `${JSON.stringify({ kind: "result", envelope: { ok: true, result: { migrationsApplied: 0 } } })}\n` });
   const cases: [string, boolean | "unknown"][] = [["No pending migrations to apply.", false], ["Applying migration x\nAll migrations applied.", true], ["", "unknown"]];
   for (const [output, expected] of cases) {

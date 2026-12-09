@@ -9,7 +9,9 @@ import {
   legacyFreezeProblems,
   migrationHistoryProblems,
   migrationOrderProblems,
+  packageFileUnchanged,
   packageProblems,
+  RELEASE_CANDIDATE_REHASH,
 } from "../../scripts/check-migration-order.mjs";
 import { COMPATIBILITY_MIGRATION, LEGACY_MIGRATIONS } from "./support/migration-history";
 
@@ -146,4 +148,17 @@ test("Prisma 8 migration packages are immutable and ordered", () => {
   assert.equal(packageProblems(base, new Map()).length, 1);
   assert.equal(packageProblems(base, new Map([...base, ["20261130T0900_earlier", files("[3]")]])).length, 1);
   assert.equal(packageProblems(base, new Map([...base, ["Not-A-Package", files("[4]")]])).length, 1);
+});
+
+test("Prisma 8 packages accept only the release candidate rehash as a change", () => {
+  const [[before, after]] = RELEASE_CANDIDATE_REHASH;
+  const old = JSON.stringify({ from: null, to: before, migrationHash: "a".repeat(64), label: "baseline" });
+  const moved = JSON.stringify({ formatVersion: 1, from: null, to: after, migrationHash: "b".repeat(64), label: "baseline" });
+  assert.equal(packageFileUnchanged("migration.json", old, moved), true);
+  assert.equal(packageFileUnchanged("migration.json", old, moved.replace("baseline", "renamed")), false);
+  assert.equal(packageFileUnchanged("migration.json", old, moved.replace(after, "c".repeat(64))), false);
+  assert.equal(packageFileUnchanged("migration.json", moved, moved.replace("b".repeat(64), "d".repeat(64))), false);
+  assert.equal(packageFileUnchanged("migration.ts", `import '../../snapshots/${before}/contract';`, `import '../../snapshots/${after}/contract';`), true);
+  assert.equal(packageFileUnchanged("migration.ts", `import '../../snapshots/${before}/contract';`, `import '../../snapshots/${after}/contract';\nrun();`), false);
+  assert.equal(packageFileUnchanged("ops.json", "[1]", "[2]"), false);
 });

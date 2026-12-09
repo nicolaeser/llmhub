@@ -334,7 +334,7 @@ test("migrations finish the frozen Prisma 7 history, sign the baseline, and appl
 
 test("the image ships the explicit compatibility recovery tool and its database driver", async () => {
   const dockerfile = await file("Dockerfile");
-  assert.match(dockerfile, /const keep = \["prisma", "@prisma\/orm-postgres", "@prisma\/orm-framework", "@prisma\/orm-toolchain", "@prisma\/prisma7", "temporal-polyfill", "dotenv", "pg"\]/);
+  assert.match(dockerfile, /const keep = \["prisma", "@prisma\/orm-postgres", "@prisma\/orm-framework", "@prisma\/orm-family-sql", "@prisma\/orm-target-postgres", "@prisma\/orm-toolchain", "@prisma\/prisma7", "temporal-polyfill", "dotenv", "pg"\]/);
   assert.match(dockerfile, /COPY --chown=node:node prisma\/contract-migrations \.\/prisma\/contract-migrations\n/);
   assert.match(dockerfile, /COPY --from=builder --chown=node:node \/app\/src\/generated\/prisma \.\/src\/generated\/prisma\n/);
   assert.match(dockerfile, /COPY --chown=node:node prisma7\.config\.ts \.\/\n/);

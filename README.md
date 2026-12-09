@@ -520,10 +520,12 @@ The historical custom SQL and this one conversion are preserved for compatibilit
 **Move to Prisma 8.** The 82 Prisma 7 migrations in `prisma/migrations` are frozen; every later schema change is a Prisma 8 migration package in `prisma/contract-migrations`. On each start the container takes its own PostgreSQL advisory lock and then:
 
 1. If the database has a Prisma 7 history but no Prisma 8 signature, the bundled Prisma 7 CLI applies any missing Prisma 7 migrations exactly as before (`migrate deploy` with `prisma7.config.ts`). Before that, a read-only check refuses the start without changes if MCP access rules from before v2026.11.24 were never converted; the message names the release to start once.
-2. `prisma db sign --contract 20261202T1504_baseline` checks that the tables match the schema of the last Prisma 7 migration and records that in the new `prisma_contract` schema. It changes no table. If the database differs, startup stops and changes nothing.
+2. `prisma db sign --contract 20261202T1504_baseline` checks that the tables match the schema of the last Prisma 7 migration and records that in the `prisma` schema. It changes no table. If the database differs, startup stops and changes nothing.
 3. `prisma db migrate` applies every later Prisma 8 migration in one transaction.
 
 A new, empty database skips steps 1 and 2 and is created from the baseline. A nonempty database without any history is refused. The `_prisma_migrations` table stays as a record and may be kept. Rolling back to an older image after step 2 is safe as long as no later Prisma 8 migration was applied; the updater only rolls back automatically when startup reported no schema change. LLM Hub keeps its tables in the `public` schema; a `DATABASE_URL` with another `schema` parameter is refused.
+
+The first start of a release on Prisma `8.0.0-rc.28` signs a database that an earlier release on Prisma 8 had already signed again and moves Prisma's own records from the `prisma_contract` schema to `prisma`. No LLM Hub table changes, but an older image no longer finds those records, so going back to it needs the backup taken before the update.
 
 ### A migration failed
 

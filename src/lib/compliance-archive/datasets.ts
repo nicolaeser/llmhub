@@ -1,6 +1,6 @@
 import "server-only";
 
-import type { Condition } from "@prisma/orm-postgres/orm-client";
+import type { Condition } from "@/lib/db/types";
 import db from "@/lib/db/prisma";
 import { labelRecord, labelsOf } from "@/lib/usage/labels";
 import { textList } from "@/lib/utils/lists";
