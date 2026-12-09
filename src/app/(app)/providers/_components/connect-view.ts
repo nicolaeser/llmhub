@@ -1,5 +1,6 @@
 import { CONNECT_MAX_CEILING } from "@/lib/connect/protocol";
 import type {
+  ConnectAccountPool,
   ConnectAccountStatus,
   ConnectHostLogging,
   ConnectLinkStatus,
@@ -39,6 +40,8 @@ export const ACCOUNT_STATUS_COLOR = {
   paused: "warning",
   expired: "danger",
 } as const satisfies Record<ConnectAccountStatus, ChipColor>;
+
+export const ACCOUNT_POOLS = ["subscription", "api"] as const satisfies readonly ConnectAccountPool[];
 
 export const CEILING_OPTIONS = [100, 90, 80, 70, 60, 50, 40, 30, 20, 10] as const;
 

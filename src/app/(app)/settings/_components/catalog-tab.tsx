@@ -118,19 +118,6 @@ export default function CatalogTab() {
             placeholder={JEV_DEFAULT_BASE_URL}
             hint={t("jev.baseUrlHint")}
           />
-          {view.canManage ? (
-            <TextField
-              fullWidth
-              type="password"
-              value={settings.catalog_jev.api_key}
-              onChange={(api_key) => jev({ api_key, clear_api_key: false })}
-              isDisabled={disabled}
-            >
-              <Label>{t("jev.apiKey")}</Label>
-              <Input autoComplete="off" placeholder={t("jev.apiKeyState", { set: view.jevKeySet ? "true" : "false" })} />
-              <Description>{t("jev.apiKeyHint")}</Description>
-            </TextField>
-          ) : null}
           <div className="space-y-2">
             <SettingText
               label={t("jev.model")}
@@ -144,25 +131,38 @@ export default function CatalogTab() {
               <ModelTestButton model={jevModel} test={testModel("catalog", "jev")} />
             ) : null}
           </div>
+          {view.canManage ? (
+            <div className="space-y-3">
+              <TextField
+                fullWidth
+                type="password"
+                value={settings.catalog_jev.api_key}
+                onChange={(api_key) => jev({ api_key, clear_api_key: false })}
+                isDisabled={disabled}
+              >
+                <Label>{t("jev.apiKey")}</Label>
+                <Input autoComplete="off" placeholder={t("jev.apiKeyState", { set: view.jevKeySet ? "true" : "false" })} />
+                <Description>{t("jev.apiKeyHint")}</Description>
+              </TextField>
+              {view.jevKeySet ? (
+                <Button
+                  size="sm"
+                  variant={settings.catalog_jev.clear_api_key ? "secondary" : "danger-soft"}
+                  isDisabled={disabled}
+                  onPress={() =>
+                    jev({
+                      clear_api_key: !settings.catalog_jev.clear_api_key,
+                      api_key: "",
+                      enabled: settings.catalog_jev.clear_api_key ? settings.catalog_jev.enabled : false,
+                    })
+                  }
+                >
+                  {settings.catalog_jev.clear_api_key ? t("jev.keepKey") : t("jev.clearKey")}
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
         </div>
-        {view.canManage && view.jevKeySet ? (
-          <div className="flex flex-wrap items-center gap-3">
-            <Button
-              size="sm"
-              variant={settings.catalog_jev.clear_api_key ? "secondary" : "danger-soft"}
-              isDisabled={disabled}
-              onPress={() =>
-                jev({
-                  clear_api_key: !settings.catalog_jev.clear_api_key,
-                  api_key: "",
-                  enabled: settings.catalog_jev.clear_api_key ? settings.catalog_jev.enabled : false,
-                })
-              }
-            >
-              {settings.catalog_jev.clear_api_key ? t("jev.keepKey") : t("jev.clearKey")}
-            </Button>
-          </div>
-        ) : null}
         <Disclosure>
           <Disclosure.Heading>
             <Disclosure.Trigger className="flex w-full items-center justify-between gap-2 text-sm text-muted">

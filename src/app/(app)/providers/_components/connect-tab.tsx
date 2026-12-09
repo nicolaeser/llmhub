@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { Button, Chip, toast, useOverlayState } from "@heroui/react";
 import {
   Cable,
+  Gauge,
   Pause,
   Pencil,
   Play,
@@ -15,12 +16,13 @@ import {
   ShieldOff,
   Trash2,
   Unplug,
+  Wallet,
 } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import ConfirmDialog from "@/components/console/confirm-dialog";
 import EmptyState from "@/components/console/empty-state";
 import PageStatus, { LoadError } from "@/components/console/page-status";
-import RowCard from "@/components/console/row-cards";
+import RowCard, { type RowDetail } from "@/components/console/row-cards";
 import { PlanBadge } from "@/components/console/subscription-badge";
 import { useErrorToast } from "@/components/console/use-error-toast";
 import { kindIcon } from "@/components/providers/kind-icons";
@@ -54,6 +56,7 @@ import ConnectJoinDialog from "./connect-join-dialog";
 import ConnectLoggingChip, { ConnectPiiChip } from "./connect-logging-chip";
 import ConnectShareDialog from "./connect-share-dialog";
 import {
+  ACCOUNT_POOLS,
   ACCOUNT_STATUS_COLOR,
   LINK_STATE_COLOR,
   linkState,
@@ -304,11 +307,6 @@ export default function ConnectTab({ onAccountsChanged }: { onAccountsChanged: (
                 {line.account || tProviders(line.pool === "api" ? "kindName" : "kindShort", { kind: line.kind })}
               </span>
               <PlanBadge plan={line.plan} />
-              {line.pool === "api" ? (
-                <Chip size="sm" variant="soft" className="whitespace-nowrap">
-                  {t("apiAccount")}
-                </Chip>
-              ) : null}
               {line.status !== "active" ? (
                 <Chip size="sm" variant="soft" color={ACCOUNT_STATUS_COLOR[line.status]} className="whitespace-nowrap">
                   {t("accountStatus", { status: line.status })}
@@ -340,6 +338,45 @@ export default function ConnectTab({ onAccountsChanged }: { onAccountsChanged: (
       })}
     </ul>
   );
+
+  const accountDetails = (
+    lines: AccountLine[],
+    listLabel: (pool: ConnectAccountPool) => string,
+    empty: string,
+    link?: ConnectLinkView,
+  ): RowDetail[] => {
+    if (lines.length === 0) {
+      return [{ label: t("columns.accounts"), value: <span className="text-muted">{empty}</span>, wide: true }];
+    }
+    return ACCOUNT_POOLS.flatMap((pool) => {
+      const pooled = lines.filter((line) => line.pool === pool);
+      if (pooled.length === 0) return [];
+      return [{ label: t("columns.pool", { pool }), value: accountList(listLabel(pool), pooled, link), wide: true }];
+    });
+  };
+
+  const shareLimitChips = (share: ConnectShareView) =>
+    share.settings.allowApi ? (
+      <>
+        <Chip size="sm" variant="soft" color="warning" className="whitespace-nowrap">
+          {t("shares.apiShared")}
+        </Chip>
+        <Chip size="sm" variant="soft" className="whitespace-nowrap tabular-nums">
+          <Wallet size={12} aria-hidden />
+          {t("shares.budgetChip", {
+            capped: String(share.settings.budget > 0),
+            amount: format.number(share.settings.budget, "money"),
+            period: share.settings.budgetPeriod,
+          })}
+        </Chip>
+        {share.settings.rpm > 0 ? (
+          <Chip size="sm" variant="soft" className="whitespace-nowrap tabular-nums">
+            <Gauge size={12} aria-hidden />
+            {t("shares.rpmChip", { rpm: share.settings.rpm })}
+          </Chip>
+        ) : null}
+      </>
+    ) : null;
 
   const linkItems = (link: ConnectLinkView): RowMenuItem<LinkAction>[] => [
     { id: "sync", label: t("links.sync"), icon: RefreshCw },
@@ -460,20 +497,12 @@ export default function ConnectTab({ onAccountsChanged }: { onAccountsChanged: (
                         ]),
                     { label: t("columns.logging"), value: t("links.loggingHint", { logging: link.logging }), wide: true },
                     { label: t("columns.pii"), value: t("links.piiHint", { pii: link.pii }), wide: true },
-                    {
-                      label: t("columns.accounts"),
-                      value:
-                        link.accounts.length > 0 ? (
-                          accountList(
-                            t("links.accountsOf", { label: link.label }),
-                            link.accounts.map((account) => ({ ...account, id: account.providerId })),
-                            link,
-                          )
-                        ) : (
-                          <span className="text-muted">{t("links.noAccounts")}</span>
-                        ),
-                      wide: true,
-                    },
+                    ...accountDetails(
+                      link.accounts.map((account) => ({ ...account, id: account.providerId })),
+                      (pool) => t("links.accountsOf", { label: link.label, pool }),
+                      t("links.noAccounts"),
+                      link,
+                    ),
                     { label: t("columns.usage", { days: data.usageDays }), value: usageText(link.usage) },
                     { label: t("columns.synced"), value: seen(link.syncedAt) },
                   ]}
@@ -562,11 +591,7 @@ export default function ConnectTab({ onAccountsChanged }: { onAccountsChanged: (
                           {t("shares.reserve", { percent: format.number(reservePercent(share.usageCeiling) / 100, "percent") })}
                         </Chip>
                       ) : null}
-                      {share.settings.allowApi ? (
-                        <Chip size="sm" variant="soft" color="warning" className="whitespace-nowrap">
-                          {t("shares.apiShared")}
-                        </Chip>
-                      ) : null}
+                      {shareLimitChips(share)}
                     </>
                   }
                   details={[
@@ -611,33 +636,12 @@ export default function ConnectTab({ onAccountsChanged }: { onAccountsChanged: (
                       ),
                       wide: true,
                     },
-                    {
-                      label: t("columns.accounts"),
-                      value:
-                        share.accounts.length > 0 ? (
-                          accountList(
-                            t("shares.accountsOf", { label: share.label }),
-                            share.accounts.map((account) => ({ ...account, id: account.providerId })),
-                          )
-                        ) : (
-                          <span className="text-muted">{t("shares.noAccounts")}</span>
-                        ),
-                      wide: true,
-                    },
+                    ...accountDetails(
+                      share.accounts.map((account) => ({ ...account, id: account.providerId })),
+                      (pool) => t("shares.accountsOf", { label: share.label, pool }),
+                      t("shares.noAccounts"),
+                    ),
                     { label: t("columns.usage", { days: data.usageDays }), value: usageText(share.usage) },
-                    ...(share.settings.allowApi
-                      ? [
-                          {
-                            label: t("columns.budget"),
-                            value: t("shares.budget", {
-                              capped: String(share.settings.budget > 0),
-                              amount: format.number(share.settings.budget, "money"),
-                              period: share.settings.budgetPeriod,
-                              rpm: share.settings.rpm,
-                            }),
-                          },
-                        ]
-                      : []),
                     {
                       label: t("columns.peer"),
                       value: share.lastSeenAt

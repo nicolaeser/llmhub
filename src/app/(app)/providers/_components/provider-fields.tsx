@@ -133,28 +133,33 @@ export function ConnectionFields({ spec, editing, draft, isDisabled, onChange, b
 
   return (
     <FieldSection title={t("form.connection")} hint={t("form.connectionHint", { method: methodOf(spec) })} bare={bare}>
-      {name}
       {spec.kind === "vertex" ? (
-        <VertexFields
-          draft={draft.vertex}
-          current={editing?.vertex ?? null}
-          apiKey={draft.apiKey}
-          isDisabled={isDisabled}
-          onApiKey={(apiKey) => set({ apiKey })}
-          onChange={(vertex) => set({ vertex })}
-        />
+        <>
+          {name}
+          <VertexFields
+            draft={draft.vertex}
+            current={editing?.vertex ?? null}
+            apiKey={draft.apiKey}
+            isDisabled={isDisabled}
+            onApiKey={(apiKey) => set({ apiKey })}
+            onChange={(vertex) => set({ vertex })}
+          />
+        </>
       ) : (
         <>
-          <TextField
-            fullWidth
-            value={draft.baseUrl}
-            onChange={(baseUrl) => set({ baseUrl })}
-            isDisabled={isDisabled}
-            aria-label={t("baseUrl")}
-          >
-            <Label>{t("baseUrl")}</Label>
-            <Input aria-label={t("baseUrl")} />
-          </TextField>
+          <div className="grid gap-4 sm:grid-cols-2 sm:items-start">
+            {name}
+            <TextField
+              fullWidth
+              value={draft.baseUrl}
+              onChange={(baseUrl) => set({ baseUrl })}
+              isDisabled={isDisabled}
+              aria-label={t("baseUrl")}
+            >
+              <Label>{t("baseUrl")}</Label>
+              <Input aria-label={t("baseUrl")} placeholder={spec.default_base_url || undefined} />
+            </TextField>
+          </div>
           <TextField
             fullWidth
             value={draft.apiKey}

@@ -5,7 +5,6 @@
   "logging": "{logging, select, on {Prompts logged} off {Not logged} other {Logging unknown}}",
   "pii": "{pii, select, on {PII inspection on} off {No PII inspection} other {PII inspection unknown}}",
   "accountStatus": "{status, select, paused {Paused} expired {Not available} other {Available}}",
-  "apiAccount": "API",
   "actionsFor": "Actions for {label}",
   "columns": {
     "accounts": "Accounts",
@@ -14,7 +13,7 @@
     "peer": "Connected hub",
     "logging": "Logging",
     "pii": "PII inspection",
-    "budget": "Budget"
+    "pool": "{pool, select, api {API providers} other {Subscription accounts}}"
   },
   "links": {
     "title": "Shared with you",
@@ -32,7 +31,7 @@
     "reserve": "You may use up to {percent} of each limit",
     "noLoggingOnly": "Only without logging",
     "noPiiOnly": "Only without PII inspection",
-    "accountsOf": "Accounts shared by {label}",
+    "accountsOf": "{pool, select, api {API providers shared by {label}} other {Accounts shared by {label}}}",
     "noAccounts": "The other hub shares no account at the moment.",
     "sync": "Sync now",
     "synced": "{label} is up to date",
@@ -61,7 +60,7 @@
     "peerNoPii": "Required: no PII inspection",
     "loggingHint": "{logged, select, true {{peer, select, true {This hub stores the prompts and answers of this share, but the connected hub uses it only without logging, so its requests are refused. Turn off storing under Edit, Privacy to let them through.} other {This hub stores the prompts and answers of this share. The connected hub sees that.}}} other {{peer, select, true {This hub does not store the prompts and answers of this share, which the connected hub requires.} other {This hub does not store the prompts and answers of this share. Usage figures are kept.}}}}",
     "piiHint": "{inspected, select, true {{peer, select, true {This hub runs PII inspection on this share, but the connected hub uses it only without PII inspection, so its requests are refused. Turn off PII inspection under Edit, Privacy to let them through.} other {This hub runs PII inspection on this share. The connected hub sees that.}}} other {{peer, select, true {This hub does not run PII inspection on this share, which the connected hub requires.} other {This hub does not run PII inspection on this share.}}}}",
-    "accountsOf": "Accounts shared with {label}",
+    "accountsOf": "{pool, select, api {API providers shared with {label}} other {Accounts shared with {label}}}",
     "noAccounts": "No account is shared at the moment.",
     "peer": "{named, select, true {{name}, last seen {seen}} other {Last seen {seen}}}",
     "peerWaiting": "No hub has used the invite yet.",
@@ -78,7 +77,8 @@
     "deleteTitle": "Stop sharing with {label}?",
     "deleteDescription": "The other hub loses access to these accounts at once. Its request logs, spend, and usage statistics are deleted from this hub.",
     "apiShared": "API providers shared",
-    "budget": "{capped, select, true {{amount} {period, select, daily {per day} weekly {per week} other {per month}}} other {No budget}}{rpm, plural, =0 {} other { · # requests per minute}}"
+    "budgetChip": "{capped, select, true {{amount} {period, select, daily {per day} weekly {per week} other {per month}}} other {No budget}}",
+    "rpmChip": "{rpm, plural, one {# request per minute} other {# requests per minute}}"
   },
   "share": {
     "title": "{mode, select, edit {Edit share} other {Share with another hub}}",
@@ -88,6 +88,7 @@
     "labelHint": "Who you share with, for example the name of a friend. It labels the usage figures of this share.",
     "accounts": "Accounts",
     "accountsHint": "Only the models these accounts already serve on this hub are shared.",
+    "selectedCount": "{selected} of {total} selected",
     "ceiling": "Reserve",
     "ceilingHint": "Keeps part of every usage limit for you. The other hub is refused once an account reaches the shared part, until the limit resets.",
     "ceilingOption": "{reserve, plural, =0 {Share the full limits} other {Keep #% for yourself}}",
@@ -102,19 +103,28 @@
     "noApiProviders": "No API provider is set up on this hub.",
     "apiProviders": "API providers",
     "apiProvidersHint": "Only the models these providers already serve on this hub are shared. Their API keys never leave this hub.",
+    "limits": "Limits",
+    "limitsHint": "Apply to every request of this share.",
     "budget": "Budget",
     "budgetHint": "Hard cap on what this share may cost. Once reached, further requests are refused until the period starts over.",
+    "budgetAmount": "Amount",
     "budgetRequired": "Set a budget before you share API providers.",
+    "budgetRequiredHint": "The budget is a hard cap, so this hub never pays more than you set.",
     "budgetPeriod": "Period",
     "budgetPeriodOption": "{period, select, daily {Per day} weekly {Per week} monthly {Per month} other {{period}}}",
     "rpm": "Requests per minute",
+    "rateLimit": "Rate limit",
+    "rateLimitHint": "Caps how many requests the other hub may send per minute.",
     "rpmHint": "0 means no limit.",
+    "effect": "{capped, select, true {At most {amount} {period, select, daily {per day} weekly {per week} other {per month}}} other {No budget}}{rpm, plural, =0 {, no request limit} one {, # request per minute} other {, # requests per minute}}",
+    "effectHint": "This hub pays for requests through the chosen API providers. Further requests are refused once a limit is reached.",
     "logContent": "Store prompts and answers",
     "logContentHint": "Off: this hub keeps only usage data such as tokens and cost for this share. Hubs that allow no logging can then use it.",
     "logContentOff": "Request content logging is turned off on this hub.",
     "inspectPii": "PII inspection",
     "inspectPiiHint": "Off: requests of this share are not checked for personal data. Hubs that allow no PII inspection can then use it.",
-    "inspectPiiOff": "PII inspection is turned off on this hub."
+    "inspectPiiOff": "PII inspection is turned off on this hub.",
+    "peerSees": "The other hub sees:"
   },
   "invite": {
     "title": "Invite ready",

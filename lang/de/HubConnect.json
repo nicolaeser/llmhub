@@ -5,7 +5,6 @@
   "logging": "{logging, select, on {Inhalte protokolliert} off {Nicht protokolliert} other {Protokollierung unbekannt}}",
   "pii": "{pii, select, on {PII-Prüfung aktiv} off {Keine PII-Prüfung} other {PII-Prüfung unbekannt}}",
   "accountStatus": "{status, select, paused {Pausiert} expired {Nicht verfügbar} other {Verfügbar}}",
-  "apiAccount": "API",
   "actionsFor": "Aktionen für {label}",
   "columns": {
     "accounts": "Konten",
@@ -14,7 +13,7 @@
     "peer": "Verbundener Hub",
     "logging": "Protokollierung",
     "pii": "PII-Prüfung",
-    "budget": "Budget"
+    "pool": "{pool, select, api {API-Anbieter} other {Abo-Konten}}"
   },
   "links": {
     "title": "Mit dir geteilt",
@@ -32,7 +31,7 @@
     "reserve": "Du darfst bis zu {percent} jedes Limits nutzen",
     "noLoggingOnly": "Nur ohne Protokollierung",
     "noPiiOnly": "Nur ohne PII-Prüfung",
-    "accountsOf": "Von {label} geteilte Konten",
+    "accountsOf": "{pool, select, api {Von {label} geteilte API-Anbieter} other {Von {label} geteilte Konten}}",
     "noAccounts": "Der andere Hub teilt im Moment kein Konto.",
     "sync": "Jetzt abgleichen",
     "synced": "{label} ist aktuell",
@@ -61,7 +60,7 @@
     "peerNoPii": "Verlangt: keine PII-Prüfung",
     "loggingHint": "{logged, select, true {{peer, select, true {Dieser Hub speichert die Prompts und Antworten dieser Freigabe, der verbundene Hub nutzt sie aber nur ohne Protokollierung. Seine Anfragen werden deshalb abgelehnt. Schalte das Speichern unter Bearbeiten, Datenschutz ab, um sie zuzulassen.} other {Dieser Hub speichert die Prompts und Antworten dieser Freigabe. Der verbundene Hub sieht das.}}} other {{peer, select, true {Dieser Hub speichert die Prompts und Antworten dieser Freigabe nicht, wie es der verbundene Hub verlangt.} other {Dieser Hub speichert die Prompts und Antworten dieser Freigabe nicht. Nutzungsdaten werden erfasst.}}}}",
     "piiHint": "{inspected, select, true {{peer, select, true {Dieser Hub führt eine PII-Prüfung für diese Freigabe aus, der verbundene Hub nutzt sie aber nur ohne PII-Prüfung. Seine Anfragen werden deshalb abgelehnt. Schalte die PII-Prüfung unter Bearbeiten, Datenschutz ab, um sie zuzulassen.} other {Dieser Hub führt eine PII-Prüfung für diese Freigabe aus. Der verbundene Hub sieht das.}}} other {{peer, select, true {Dieser Hub führt keine PII-Prüfung für diese Freigabe aus, wie es der verbundene Hub verlangt.} other {Dieser Hub führt keine PII-Prüfung für diese Freigabe aus.}}}}",
-    "accountsOf": "Mit {label} geteilte Konten",
+    "accountsOf": "{pool, select, api {Mit {label} geteilte API-Anbieter} other {Mit {label} geteilte Konten}}",
     "noAccounts": "Im Moment ist kein Konto geteilt.",
     "peer": "{named, select, true {{name}, zuletzt gesehen {seen}} other {Zuletzt gesehen {seen}}}",
     "peerWaiting": "Noch hat kein Hub die Einladung eingelöst.",
@@ -78,7 +77,8 @@
     "deleteTitle": "Teilen mit {label} beenden?",
     "deleteDescription": "Der andere Hub verliert sofort den Zugriff auf diese Konten. Seine Protokolle, Kosten und Nutzungsstatistiken werden auf diesem Hub gelöscht.",
     "apiShared": "API-Anbieter geteilt",
-    "budget": "{capped, select, true {{amount} {period, select, daily {pro Tag} weekly {pro Woche} other {pro Monat}}} other {Kein Budget}}{rpm, plural, =0 {} other { · # Anfragen pro Minute}}"
+    "budgetChip": "{capped, select, true {{amount} {period, select, daily {pro Tag} weekly {pro Woche} other {pro Monat}}} other {Kein Budget}}",
+    "rpmChip": "{rpm, plural, one {# Anfrage pro Minute} other {# Anfragen pro Minute}}"
   },
   "share": {
     "title": "{mode, select, edit {Freigabe bearbeiten} other {Mit einem anderen Hub teilen}}",
@@ -88,6 +88,7 @@
     "labelHint": "Mit wem du teilst, zum Beispiel der Name eines Freundes. Er beschriftet die Nutzungszahlen dieser Freigabe.",
     "accounts": "Konten",
     "accountsHint": "Geteilt werden nur die Modelle, die diese Konten auf diesem Hub bereits bedienen.",
+    "selectedCount": "{selected} von {total} ausgewählt",
     "ceiling": "Reserve",
     "ceilingHint": "Hält einen Teil jedes Nutzungslimits für dich frei. Der andere Hub wird abgewiesen, sobald ein Konto den geteilten Anteil erreicht, bis das Limit zurückgesetzt wird.",
     "ceilingOption": "{reserve, plural, =0 {Limits vollständig teilen} other {# % für dich behalten}}",
@@ -102,19 +103,28 @@
     "noApiProviders": "Auf diesem Hub ist kein API-Anbieter eingerichtet.",
     "apiProviders": "API-Anbieter",
     "apiProvidersHint": "Geteilt werden nur die Modelle, die diese Anbieter auf diesem Hub bereits bedienen. Ihre API-Keys verlassen diesen Hub nie.",
+    "limits": "Limits",
+    "limitsHint": "Gelten für alle Anfragen dieser Freigabe.",
     "budget": "Budget",
     "budgetHint": "Harte Obergrenze für die Kosten dieser Freigabe. Ist sie erreicht, werden weitere Anfragen abgelehnt, bis der Zeitraum neu beginnt.",
+    "budgetAmount": "Betrag",
     "budgetRequired": "Lege ein Budget fest, bevor du API-Anbieter teilst.",
+    "budgetRequiredHint": "Das Budget ist eine harte Obergrenze, damit dieser Hub nie mehr zahlt als festgelegt.",
     "budgetPeriod": "Zeitraum",
     "budgetPeriodOption": "{period, select, daily {Pro Tag} weekly {Pro Woche} monthly {Pro Monat} other {{period}}}",
     "rpm": "Anfragen pro Minute",
+    "rateLimit": "Anfragelimit",
+    "rateLimitHint": "Begrenzt, wie viele Anfragen der andere Hub pro Minute senden darf.",
     "rpmHint": "0 bedeutet kein Limit.",
+    "effect": "{capped, select, true {Höchstens {amount} {period, select, daily {pro Tag} weekly {pro Woche} other {pro Monat}}} other {Kein Budget}}{rpm, plural, =0 {, kein Anfragelimit} one {, # Anfrage pro Minute} other {, # Anfragen pro Minute}}",
+    "effectHint": "Anfragen über die gewählten API-Anbieter bezahlt dieser Hub. Ist ein Limit erreicht, werden weitere Anfragen abgelehnt.",
     "logContent": "Prompts und Antworten speichern",
     "logContentHint": "Aus: Dieser Hub erfasst für diese Freigabe nur Nutzungsdaten wie Tokens und Kosten. Hubs, die keine Protokollierung erlauben, können sie dann nutzen.",
     "logContentOff": "Die Protokollierung von Anfrageinhalten ist auf diesem Hub ausgeschaltet.",
     "inspectPii": "PII-Prüfung",
     "inspectPiiHint": "Aus: Anfragen dieser Freigabe werden nicht auf personenbezogene Daten geprüft. Hubs, die keine PII-Prüfung erlauben, können sie dann nutzen.",
-    "inspectPiiOff": "Die PII-Prüfung ist auf diesem Hub ausgeschaltet."
+    "inspectPiiOff": "Die PII-Prüfung ist auf diesem Hub ausgeschaltet.",
+    "peerSees": "Der andere Hub sieht:"
   },
   "invite": {
     "title": "Einladung bereit",

@@ -1,10 +1,11 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState, useTransition, type ReactNode } from "react";
 import {
   Alert,
   Card,
   Checkbox,
+  Chip,
   Description,
   Fieldset,
   Input,
@@ -17,8 +18,8 @@ import {
   toast,
   useOverlayState,
 } from "@heroui/react";
-import { Share2 } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { Gauge, Plug, Eye, ScanSearch, Share2, UserRound, Wallet, type LucideIcon } from "lucide-react";
+import { useFormatter, useTranslations } from "next-intl";
 import IconTile from "@/components/console/icon-tile";
 import StepDialog, { type DialogStep } from "@/components/console/step-dialog";
 import { PlanBadge } from "@/components/console/subscription-badge";
@@ -36,6 +37,7 @@ import type {
   ShareableAccount,
 } from "@/types/connect";
 import { createConnectShareAction, updateConnectShareAction } from "../_action";
+import ConnectLoggingChip, { ConnectPiiChip } from "./connect-logging-chip";
 import { CEILING_OPTIONS, reservePercent, sharedAccountIds } from "./connect-view";
 
 export default function ConnectShareDialog({
@@ -57,6 +59,7 @@ export default function ConnectShareDialog({
 }) {
   const t = useTranslations("HubConnect.share");
   const tProviders = useTranslations("Providers");
+  const format = useFormatter();
   const showError = useErrorToast();
   const settings = editing?.settings ?? null;
   const [label, setLabel] = useState(editing?.label ?? "");
@@ -174,6 +177,81 @@ export default function ConnectShareDialog({
     </div>
   );
 
+  const pickedCount = (list: ShareableAccount[]) => list.filter((account) => selected.includes(account.providerId)).length;
+
+  const accountSection = (legend: string, hint: string, list: ShareableAccount[]) => (
+    <Fieldset className="gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Fieldset.Legend>{legend}</Fieldset.Legend>
+        <Chip size="sm" variant="soft" className="whitespace-nowrap tabular-nums">
+          {t("selectedCount", { selected: pickedCount(list), total: list.length })}
+        </Chip>
+      </div>
+      <Description>{hint}</Description>
+      {accountCards(list)}
+    </Fieldset>
+  );
+
+  const missingNote = (icon: LucideIcon, text: string) => (
+    <Card variant="secondary" className="flex-row items-center gap-3">
+      <IconTile icon={icon} tone="neutral" />
+      <p className="min-w-0 flex-1 text-sm text-muted">{text}</p>
+    </Card>
+  );
+
+  const switchRow = ({
+    icon,
+    isSelected,
+    onChange,
+    isDisabled,
+    label: rowLabel,
+    hint,
+  }: {
+    icon: LucideIcon;
+    isSelected: boolean;
+    onChange: (next: boolean) => void;
+    isDisabled: boolean;
+    label: string;
+    hint: string;
+  }) => (
+    <Card variant="secondary" className={isSelected ? "border border-accent bg-accent/8" : "border border-transparent"}>
+      <Switch isSelected={isSelected} onChange={onChange} isDisabled={isDisabled} className="w-full">
+        <Switch.Content className="w-full items-start gap-3">
+          <span className="max-sm:hidden">
+            <IconTile icon={icon} tone={isSelected ? "accent" : "neutral"} />
+          </span>
+          <span className="flex min-w-0 flex-1 flex-col gap-1">
+            <Label>{rowLabel}</Label>
+            <Description>{hint}</Description>
+          </span>
+          <Switch.Control>
+            <Switch.Thumb />
+          </Switch.Control>
+        </Switch.Content>
+      </Switch>
+    </Card>
+  );
+
+  const limitRow = (icon: LucideIcon, title: string, hint: string, fields: ReactNode) => (
+    <Card variant="secondary">
+      <Card.Header className="flex-row items-start gap-3">
+        <IconTile icon={icon} tone="neutral" />
+        <div className="min-w-0 flex-1">
+          <Card.Title>{title}</Card.Title>
+          <Card.Description>{hint}</Card.Description>
+        </div>
+      </Card.Header>
+      <Card.Content>{fields}</Card.Content>
+    </Card>
+  );
+
+  const effect = t("effect", {
+    capped: String(Math.round(budget * 100) > 0),
+    amount: format.number(Number.isFinite(budget) ? budget : 0, "money"),
+    period: budgetPeriod,
+    rpm: Number.isFinite(rpm) ? rpm : 0,
+  });
+
   const accountsStep: DialogStep = {
     id: "accounts",
     title: t("step", { step: "accounts" }),
@@ -186,35 +264,35 @@ export default function ConnectShareDialog({
           <Input autoComplete="off" />
           <Description>{t("labelHint")}</Description>
         </TextField>
-        <Fieldset className="gap-2">
-          <Fieldset.Legend>{t("accounts")}</Fieldset.Legend>
-          <Description>{subscriptions.length > 0 ? t("accountsHint") : t("noSubscriptions")}</Description>
-          {accountCards(subscriptions)}
-        </Fieldset>
         {subscriptions.length > 0 ? (
-          <Select selectedKey={String(ceiling)} onSelectionChange={(key) => setCeiling(Number(key))} isDisabled={pending} fullWidth>
-            <Label>{t("ceiling")}</Label>
-            <Select.Trigger>
-              <Select.Value />
-              <Select.Indicator />
-            </Select.Trigger>
-            <Description>{t("ceilingHint")}</Description>
-            <Select.Popover>
-              <ListBox aria-label={t("ceiling")}>
-                {CEILING_OPTIONS.map((option) => (
-                  <ListBox.Item
-                    key={option}
-                    id={String(option)}
-                    textValue={t("ceilingOption", { reserve: reservePercent(option) })}
-                  >
-                    {t("ceilingOption", { reserve: reservePercent(option) })}
-                    <ListBox.ItemIndicator />
-                  </ListBox.Item>
-                ))}
-              </ListBox>
-            </Select.Popover>
-          </Select>
-        ) : null}
+          <>
+            {accountSection(t("accounts"), t("accountsHint"), subscriptions)}
+            <Select selectedKey={String(ceiling)} onSelectionChange={(key) => setCeiling(Number(key))} isDisabled={pending} fullWidth>
+              <Label>{t("ceiling")}</Label>
+              <Select.Trigger>
+                <Select.Value />
+                <Select.Indicator />
+              </Select.Trigger>
+              <Description>{t("ceilingHint")}</Description>
+              <Select.Popover>
+                <ListBox aria-label={t("ceiling")}>
+                  {CEILING_OPTIONS.map((option) => (
+                    <ListBox.Item
+                      key={option}
+                      id={String(option)}
+                      textValue={t("ceilingOption", { reserve: reservePercent(option) })}
+                    >
+                      {t("ceilingOption", { reserve: reservePercent(option) })}
+                      <ListBox.ItemIndicator />
+                    </ListBox.Item>
+                  ))}
+                </ListBox>
+              </Select.Popover>
+            </Select>
+          </>
+        ) : (
+          missingNote(UserRound, t("noSubscriptions"))
+        )}
       </>
     ),
   };
@@ -225,96 +303,119 @@ export default function ConnectShareDialog({
     description: t("stepHint", { step: "api" }),
     optional: true,
     isValid: !budgetMissing,
-    content: (
-      <>
-        <Switch isSelected={allowApi} onChange={setAllowApi} isDisabled={pending || apiProviders.length === 0}>
-          <Switch.Content>
-            <Switch.Control>
-              <Switch.Thumb />
-            </Switch.Control>
-            <Label>{t("allowApi")}</Label>
-          </Switch.Content>
-          <Description>{apiProviders.length > 0 ? t("allowApiHint") : t("noApiProviders")}</Description>
-        </Switch>
-        {allowApi ? (
-          <>
-            <Fieldset className="gap-2">
-              <Fieldset.Legend>{t("apiProviders")}</Fieldset.Legend>
-              <Description>{t("apiProvidersHint")}</Description>
-              {accountCards(apiProviders)}
-            </Fieldset>
-            <div className="grid gap-4 sm:grid-cols-2 sm:items-start">
-              <NumberField
-                value={budget}
-                onChange={setBudget}
-                minValue={0}
-                formatOptions={formats.number.money}
-                isDisabled={pending}
-                isInvalid={budgetMissing}
-                isRequired={sharesApi}
-                fullWidth
-              >
-                <Label>{t("budget")}</Label>
-                <NumberField.Group>
-                  <NumberField.Input />
-                </NumberField.Group>
-                <Description>{t("budgetHint")}</Description>
-              </NumberField>
-              <Select
-                selectedKey={budgetPeriod}
-                onSelectionChange={(key) => {
-                  const next = CONNECT_BUDGET_PERIODS.find((period) => period === key);
-                  if (next) setBudgetPeriod(next);
-                }}
-                isDisabled={pending}
-                fullWidth
-              >
-                <Label>{t("budgetPeriod")}</Label>
-                <Select.Trigger>
-                  <Select.Value />
-                  <Select.Indicator />
-                </Select.Trigger>
-                <Select.Popover>
-                  <ListBox aria-label={t("budgetPeriod")}>
-                    {CONNECT_BUDGET_PERIODS.map((period) => (
-                      <ListBox.Item key={period} id={period} textValue={t("budgetPeriodOption", { period })}>
-                        {t("budgetPeriodOption", { period })}
-                        <ListBox.ItemIndicator />
-                      </ListBox.Item>
-                    ))}
-                  </ListBox>
-                </Select.Popover>
-              </Select>
-            </div>
-            {budgetMissing ? (
-              <Alert status="warning">
-                <Alert.Indicator />
-                <Alert.Content className="min-w-0">
-                  <Alert.Title>{t("budgetRequired")}</Alert.Title>
-                </Alert.Content>
-              </Alert>
-            ) : null}
-            <NumberField
-              value={rpm}
-              onChange={setRpm}
-              minValue={0}
-              maxValue={CONNECT_MAX_RPM}
-              step={1}
-              isDisabled={pending}
-              fullWidth
-            >
-              <Label>{t("rpm")}</Label>
-              <NumberField.Group>
-                <NumberField.DecrementButton />
-                <NumberField.Input />
-                <NumberField.IncrementButton />
-              </NumberField.Group>
-              <Description>{t("rpmHint")}</Description>
-            </NumberField>
-          </>
-        ) : null}
-      </>
-    ),
+    content:
+      apiProviders.length === 0 ? (
+        missingNote(Plug, t("noApiProviders"))
+      ) : (
+        <>
+          {switchRow({
+            icon: Plug,
+            isSelected: allowApi,
+            onChange: setAllowApi,
+            isDisabled: pending,
+            label: t("allowApi"),
+            hint: t("allowApiHint"),
+          })}
+          {allowApi ? (
+            <>
+              {accountSection(t("apiProviders"), t("apiProvidersHint"), apiProviders)}
+              <Fieldset className="gap-2">
+                <Fieldset.Legend>{t("limits")}</Fieldset.Legend>
+                <Description>{t("limitsHint")}</Description>
+                {limitRow(
+                  Wallet,
+                  t("budget"),
+                  t("budgetHint"),
+                  <div className="grid gap-3 sm:grid-cols-2 sm:items-start">
+                    <NumberField
+                      value={budget}
+                      onChange={setBudget}
+                      minValue={0}
+                      formatOptions={formats.number.money}
+                      isDisabled={pending}
+                      isInvalid={budgetMissing}
+                      isRequired={sharesApi}
+                      fullWidth
+                    >
+                      <Label>{t("budgetAmount")}</Label>
+                      <NumberField.Group>
+                        <NumberField.Input />
+                      </NumberField.Group>
+                    </NumberField>
+                    <Select
+                      selectedKey={budgetPeriod}
+                      onSelectionChange={(key) => {
+                        const next = CONNECT_BUDGET_PERIODS.find((period) => period === key);
+                        if (next) setBudgetPeriod(next);
+                      }}
+                      isDisabled={pending}
+                      fullWidth
+                    >
+                      <Label>{t("budgetPeriod")}</Label>
+                      <Select.Trigger>
+                        <Select.Value />
+                        <Select.Indicator />
+                      </Select.Trigger>
+                      <Select.Popover>
+                        <ListBox aria-label={t("budgetPeriod")}>
+                          {CONNECT_BUDGET_PERIODS.map((period) => (
+                            <ListBox.Item key={period} id={period} textValue={t("budgetPeriodOption", { period })}>
+                              {t("budgetPeriodOption", { period })}
+                              <ListBox.ItemIndicator />
+                            </ListBox.Item>
+                          ))}
+                        </ListBox>
+                      </Select.Popover>
+                    </Select>
+                  </div>,
+                )}
+                {limitRow(
+                  Gauge,
+                  t("rateLimit"),
+                  t("rateLimitHint"),
+                  <NumberField
+                    value={rpm}
+                    onChange={setRpm}
+                    minValue={0}
+                    maxValue={CONNECT_MAX_RPM}
+                    step={1}
+                    isDisabled={pending}
+                    className="sm:max-w-64"
+                    fullWidth
+                  >
+                    <Label>{t("rpm")}</Label>
+                    <NumberField.Group>
+                      <NumberField.DecrementButton />
+                      <NumberField.Input />
+                      <NumberField.IncrementButton />
+                    </NumberField.Group>
+                    <Description>{t("rpmHint")}</Description>
+                  </NumberField>,
+                )}
+              </Fieldset>
+              {budgetMissing ? (
+                <Alert status="warning">
+                  <Alert.Indicator />
+                  <Alert.Content className="min-w-0">
+                    <Alert.Title>{t("budgetRequired")}</Alert.Title>
+                    <Alert.Description>{t("budgetRequiredHint")}</Alert.Description>
+                  </Alert.Content>
+                </Alert>
+              ) : sharesApi ? (
+                <Alert status="accent">
+                  <Alert.Indicator>
+                    <Wallet size={16} aria-hidden />
+                  </Alert.Indicator>
+                  <Alert.Content className="min-w-0">
+                    <Alert.Title>{effect}</Alert.Title>
+                    <Alert.Description>{t("effectHint")}</Alert.Description>
+                  </Alert.Content>
+                </Alert>
+              ) : null}
+            </>
+          ) : null}
+        </>
+      ),
   };
 
   const privacyStep: DialogStep = {
@@ -324,24 +425,27 @@ export default function ConnectShareDialog({
     optional: true,
     content: (
       <>
-        <Switch isSelected={gatewayLogs && logContent} onChange={setLogContent} isDisabled={pending || !gatewayLogs}>
-          <Switch.Content>
-            <Switch.Control>
-              <Switch.Thumb />
-            </Switch.Control>
-            <Label>{t("logContent")}</Label>
-          </Switch.Content>
-          <Description>{gatewayLogs ? t("logContentHint") : t("logContentOff")}</Description>
-        </Switch>
-        <Switch isSelected={platformPii && inspectPii} onChange={setInspectPii} isDisabled={pending || !platformPii}>
-          <Switch.Content>
-            <Switch.Control>
-              <Switch.Thumb />
-            </Switch.Control>
-            <Label>{t("inspectPii")}</Label>
-          </Switch.Content>
-          <Description>{platformPii ? t("inspectPiiHint") : t("inspectPiiOff")}</Description>
-        </Switch>
+        {switchRow({
+          icon: Eye,
+          isSelected: gatewayLogs && logContent,
+          onChange: setLogContent,
+          isDisabled: pending || !gatewayLogs,
+          label: t("logContent"),
+          hint: gatewayLogs ? t("logContentHint") : t("logContentOff"),
+        })}
+        {switchRow({
+          icon: ScanSearch,
+          isSelected: platformPii && inspectPii,
+          onChange: setInspectPii,
+          isDisabled: pending || !platformPii,
+          label: t("inspectPii"),
+          hint: platformPii ? t("inspectPiiHint") : t("inspectPiiOff"),
+        })}
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-sm text-muted">{t("peerSees")}</span>
+          <ConnectLoggingChip logging={gatewayLogs && logContent ? "on" : "off"} />
+          <ConnectPiiChip pii={platformPii && inspectPii ? "on" : "off"} />
+        </div>
       </>
     ),
   };
