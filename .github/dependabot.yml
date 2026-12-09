@@ -6,7 +6,13 @@ updates:
     target-branch: main
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: "@prisma/prisma7"
     groups:
+      prisma-8:
+        patterns:
+          - prisma
+          - "@prisma/orm-*"
       npm-minor-and-patch:
         update-types:
           - minor
