@@ -17,6 +17,12 @@ export const providerConcurrencySchema = z
   })
   .strict();
 
+export const USAGE_CEILING_MIN = 10;
+
+export const USAGE_CEILING_MAX = 100;
+
+export const usageCeilingSchema = z.number().int().min(USAGE_CEILING_MIN).max(USAGE_CEILING_MAX);
+
 export const NEW_MODEL_MODES = ["auto", "active", "disabled"] as const;
 
 export const DEFAULT_NEW_MODEL_MODE = "auto";

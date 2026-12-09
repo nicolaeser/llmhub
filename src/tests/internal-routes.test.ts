@@ -443,6 +443,7 @@ test("sign-in providers cannot become internal and the flag reaches the manageme
     internal: true,
     newModels: "auto" as const,
     concurrency: { limit: null, adaptive: false, defaultLimit: 64 },
+    usageCeiling: 100,
     assignments: [],
     signIn: null,
     connect: null,

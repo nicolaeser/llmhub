@@ -64,6 +64,7 @@ let linkLogging: {
 } | null = null;
 let hostAliases = [{ groupAlias: HOST_ALIAS, group: { strategy: "least_inflight" } }];
 let snapshots: unknown[] = [];
+let hostCeiling = 100;
 
 function provider(id: string, change: Record<string, unknown> = {}) {
   return {
@@ -165,7 +166,7 @@ function guestGroup() {
 function hostGroup(extra: unknown[] = []) {
   return groupRow(HOST_ALIAS, {
     vendor: "anthropic",
-    deployments: [route("host-route", provider(HOST_ACCOUNT)), ...extra],
+    deployments: [route("host-route", provider(HOST_ACCOUNT, { usageCeiling: hostCeiling })), ...extra],
   });
 }
 
@@ -213,6 +214,7 @@ function hostProvider() {
       { id: UPSTREAM_MODEL, name: "Claude Sonnet 5.5", ownedBy: "anthropic", contextLength: 1_000_000 },
       { id: "claude-unrouted", name: "Not routed here", ownedBy: "anthropic", contextLength: 200_000 },
     ],
+    usageCeiling: hostCeiling,
     login: { account: "nico@example.test", plan: "max", status: "active" },
     limitSnapshot: snapshots.length ? snapshots[0] : null,
   };
@@ -349,6 +351,7 @@ beforeEach(async () => {
   share = shareRow();
   routing = [];
   snapshots = [];
+  hostCeiling = 100;
   shareKeyOwner = null;
   hostDown = false;
   mirroredStatus = "active";
@@ -687,6 +690,49 @@ test("the reserve refuses a connected hub before the vendor is called", async ()
   assert.equal(res.status, 429);
   assert.equal(res.headers.get("anthropic-ratelimit-unified-reset"), String(Math.ceil(reset.getTime() / 1000)));
   assert.deepEqual(calls, []);
+});
+
+function sessionSnapshot(usedPercent: number, reset: Date) {
+  return {
+    providerId: HOST_ACCOUNT,
+    fetchedAt: new Date(),
+    limits: {
+      plan: "max",
+      windows: [{ scope: "", usedPercent, windowSeconds: 18_000, resetsAt: reset.toISOString(), limitReached: false }],
+      credits: null,
+      resetCredits: null,
+      extraUsage: null,
+      fetchedAt: new Date().toISOString(),
+    },
+  };
+}
+
+test("the owner's account ceiling also caps a share that allows more", async () => {
+  hostCeiling = 50;
+  gateway.groups.set(HOST_ALIAS, hostGroup());
+  share = shareRow({ usageCeiling: 80 });
+  const reset = new Date(Date.now() + 2 * 3_600_000);
+  snapshots = [sessionSnapshot(55, reset)];
+  const { restartLimits } = await import("@/lib/gateway/upstreams/limit-store");
+  await restartLimits(HOST_ACCOUNT);
+  const { POST } = await import("@/app/api/connect/v1/messages/route");
+  const res = await POST(connectRequest("/api/connect/v1/messages", messages(UPSTREAM_MODEL), { "anthropic-version": "2023-06-01" }));
+  assert.equal(res.status, 429);
+  assert.equal(res.headers.get("anthropic-ratelimit-unified-reset"), String(Math.ceil(reset.getTime() / 1000)));
+  assert.deepEqual(calls, []);
+});
+
+test("the state scales shared limits to the lower of the share and the account ceiling", async () => {
+  hostCeiling = 50;
+  share = shareRow({ usageCeiling: 80 });
+  snapshots = [sessionSnapshot(40, new Date(Date.now() + 3_600_000))];
+  const { GET } = await import("@/app/api/connect/v1/state/route");
+  const state = (await (await GET(connectRequest("/api/connect/v1/state", null))).json()) as StateAnswer;
+  assert.deepEqual(state.share.usageCeiling, 80);
+  assert.deepEqual(
+    state.accounts[0]?.limits?.windows.map((window) => [window.usedPercent, window.limitReached]),
+    [[80, false]],
+  );
 });
 
 test("a streamed Messages answer passes through both hubs event by event and is metered on each", async () => {

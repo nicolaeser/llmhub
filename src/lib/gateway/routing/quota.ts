@@ -5,6 +5,7 @@ const UNKNOWN_PRESSURE = 50;
 export const KICKOFF_RESET_GRACE_MS = 30_000;
 export const KICKOFF_IDLE_RETRY_MS = 60 * 60_000;
 export const KICKOFF_UNSTARTED_SLACK_MS = 2 * 60_000;
+export const CEILING_RECHECK_MS = 3 * 60_000;
 
 function normalized(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -80,6 +81,30 @@ export function ceilingReset(
   if (!held.length) return undefined;
   const resets = held.map((window) => (window.resetsAt ? Date.parse(window.resetsAt) : NaN));
   return resets.some((time) => !Number.isFinite(time)) ? null : Math.max(...resets);
+}
+
+export function ceilingHoldUntil(
+  limits: SubscriptionLimits | null,
+  model: string,
+  ceiling: number,
+  now = Date.now(),
+): number | null {
+  if (quotaExhausted(limits, model, now)) return null;
+  const reset = ceilingReset(limits, model, ceiling, now);
+  if (reset === undefined) return null;
+  return reset ?? now + CEILING_RECHECK_MS;
+}
+
+function overCeiling(window: LimitWindow, ceiling: number): boolean {
+  return !isAccountBucket(window) && !window.limitReached && window.usedPercent >= ceiling;
+}
+
+export function cappedLimits(limits: SubscriptionLimits, ceiling: number): SubscriptionLimits {
+  if (ceiling >= FULL_PERCENT || !limits.windows.some((window) => overCeiling(window, ceiling))) return limits;
+  return {
+    ...limits,
+    windows: limits.windows.map((window) => (overCeiling(window, ceiling) ? { ...window, limitReached: true } : window)),
+  };
 }
 
 export function latestRecovery(limits: SubscriptionLimits | null, now = Date.now()): number | null {

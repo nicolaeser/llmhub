@@ -3,7 +3,10 @@
 import { Disclosure, Label, Meter } from "@heroui/react";
 import { OctagonAlert, TriangleAlert } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
+import { isAccountBucketGroup } from "@/lib/gateway/upstreams/limit-groups";
+import { USAGE_CEILING_MAX } from "@/schemas/providers";
 import type { LimitGroup } from "@/types/providers";
+import CeilingMark from "./ceiling-mark";
 import KeyUsageBar, { KeyUsageLegend } from "./key-usage-bar";
 import type { SegmentNamer } from "./key-usage-labels";
 import type { BarSegment } from "./key-usage-view";
@@ -78,14 +81,20 @@ export function ResetLine({
   );
 }
 
+export function ceilingFor(group: Pick<LimitGroup, "id">, ceiling: number): number | null {
+  return ceiling < USAGE_CEILING_MAX && !isAccountBucketGroup(group) ? ceiling : null;
+}
+
 export default function LimitMeter({
   group,
   compact = false,
   keys = null,
+  ceiling = USAGE_CEILING_MAX,
 }: {
   group: LimitGroup;
   compact?: boolean;
   keys?: MeterKeys | null;
+  ceiling?: number;
 }) {
   const t = useTranslations("Subscriptions.limits");
   const tKeys = useTranslations("Subscriptions.keyUsage");
@@ -96,7 +105,10 @@ export default function LimitMeter({
   const pending = Number.isFinite(reset) && reset > now.getTime();
   const runsOut = exhaustionAt(group, now.getTime());
   const used = group.usedPercent;
-  const tone = groupTone(group);
+  const mark = ceilingFor(group, ceiling);
+  const capped = mark !== null && !group.limitReached && used >= mark;
+  const reached = group.limitReached || capped;
+  const tone = groupTone({ ...group, limitReached: reached });
   const state = TONE_STATE[tone];
   const label = useLimitLabel()(group);
   const listed = !compact && group.members.length > 1;
@@ -108,7 +120,7 @@ export default function LimitMeter({
         value={used}
         color={TONE_COLOR[tone]}
         aria-label={label}
-        valueLabel={t("used", { used: used / 100, uniform: String(group.uniform), state })}
+        valueLabel={t("used", { used: used / 100, uniform: String(group.uniform), state: capped ? "capped" : state })}
       >
         {({ valueText }) => (
           <>
@@ -122,6 +134,7 @@ export default function LimitMeter({
             {split ? null : (
               <Meter.Track>
                 <Meter.Fill className={TONE_FILL[tone]} />
+                {mark !== null ? <CeilingMark ceiling={mark} /> : null}
               </Meter.Track>
             )}
           </>
@@ -137,6 +150,7 @@ export default function LimitMeter({
             tone={tone}
             nameOf={keys.nameOf}
             freeLabel={tKeys("free")}
+            ceiling={mark}
           />
           <KeyUsageLegend
             label={tKeys("legend", { window: label })}
@@ -146,14 +160,19 @@ export default function LimitMeter({
           />
         </div>
       ) : null}
-      {pending ? <ResetLine at={reset} reached={group.limitReached} full={!compact} /> : null}
+      {pending ? <ResetLine at={reset} reached={reached} full={!compact} /> : null}
       {!pending && used === 0 ? <p className="text-xs text-muted">{t("notStarted")}</p> : null}
       {!pending && used > 0 ? (
-        <p className={group.limitReached ? "text-xs text-danger" : "text-xs text-muted"}>
-          {t("resetUnknown", { reached: String(group.limitReached) })}
+        <p className={reached ? "text-xs text-danger" : "text-xs text-muted"}>
+          {t("resetUnknown", { reached: String(reached) })}
         </p>
       ) : null}
-      {runsOut !== null ? (
+      {mark !== null ? (
+        <p className={capped ? "text-xs text-danger" : "text-xs text-muted"}>
+          {t("ceiling", { ceiling: mark / 100, reached: String(capped) })}
+        </p>
+      ) : null}
+      {runsOut !== null && !capped ? (
         <p className="text-xs text-warning">{t("pace", { when: format.relativeTime(new Date(runsOut), now) })}</p>
       ) : null}
       {listed ? (

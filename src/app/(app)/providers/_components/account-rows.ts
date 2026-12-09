@@ -47,6 +47,7 @@ export type AccountRow = {
   restricted: boolean;
   assignments: number;
   lastUsed: number | null;
+  ceiling: number;
 };
 
 export function accountRow(
@@ -84,6 +85,7 @@ export function accountRow(
     restricted: row.restricted,
     assignments: row.assignments.length,
     lastUsed: row.lastUsedAt ? Date.parse(row.lastUsedAt) : null,
+    ceiling: row.usageCeiling,
   };
 }
 

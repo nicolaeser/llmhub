@@ -9,6 +9,7 @@ import {
   providerConcurrencySchema,
   providerPolicySchema,
   signInFileSchema,
+  usageCeilingSchema,
   vertexTargetSchema,
 } from "@/schemas/providers";
 import { autoResetInputSchema } from "@/schemas/resets";
@@ -28,6 +29,7 @@ const optionalFields = {
   internal: z.boolean().optional(),
   newModels: z.enum(NEW_MODEL_MODES).optional(),
   concurrency: providerConcurrencySchema.optional(),
+  usageCeiling: usageCeilingSchema.optional(),
 };
 
 export const providerCreateBodySchema = z

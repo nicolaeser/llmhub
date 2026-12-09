@@ -238,7 +238,7 @@ export const providerUpdateTool = defineTool({
   area: "manage",
   title: "Update provider settings",
   description:
-    "Changes non-secret settings of a provider connection: name, enabled (false stops routing to it), internal, new-model mode, and concurrency. Address and credentials cannot be changed here and are never returned.",
+    "Changes non-secret settings of a provider connection: name, enabled (false stops routing to it), internal, new-model mode, concurrency, and the usage ceiling of a subscription account (usage_ceiling, 10 to 100 percent of every limit window). Address and credentials cannot be changed here and are never returned.",
   input: z.strictObject({ id: providerId, ...providerSettings }),
   permissions: ["providers:manage"],
   platformOnly: true,
@@ -256,6 +256,7 @@ export const providerUpdateTool = defineTool({
       internal: args.internal,
       newModels: args.new_models,
       concurrency: { limit: args.max_concurrency, adaptive: args.adaptive_concurrency },
+      usageCeiling: args.usage_ceiling,
     });
     const data = providerSummary(provider);
     return { summary: `Provider ${data.name} is ${data.enabled ? "enabled" : "disabled"}.`, data };

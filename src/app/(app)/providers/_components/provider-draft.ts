@@ -4,7 +4,7 @@ import {
   serviceAccountSummary,
   VERTEX_DEFAULT_LOCATION,
 } from "@/lib/gateway/upstreams/vertex-target";
-import { DEFAULT_NEW_MODEL_MODE, MAX_CONCURRENCY } from "@/schemas/providers";
+import { DEFAULT_NEW_MODEL_MODE, MAX_CONCURRENCY, USAGE_CEILING_MAX } from "@/schemas/providers";
 import type {
   ProviderBody,
   ProviderDraft,
@@ -51,6 +51,7 @@ export function draftFor(spec: ProviderKindSpec | null, editing: ProviderView | 
     newModels: editing?.newModels ?? DEFAULT_NEW_MODEL_MODE,
     concurrencyLimit: editing?.concurrency.limit == null ? "" : String(editing.concurrency.limit),
     adaptiveConcurrency: editing?.concurrency.adaptive ?? false,
+    usageCeiling: editing?.usageCeiling ?? USAGE_CEILING_MAX,
   };
 }
 
@@ -91,5 +92,6 @@ export function draftBody(spec: ProviderKindSpec, draft: ProviderDraft): Provide
     internal: isSignInKind(spec.kind) ? undefined : draft.internal,
     newModels: draft.newModels,
     concurrency: { limit: concurrency ? Number(concurrency) : null, adaptive: draft.adaptiveConcurrency },
+    usageCeiling: isSignInKind(spec.kind) ? draft.usageCeiling : undefined,
   };
 }

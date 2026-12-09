@@ -55,6 +55,8 @@ import {
   NEW_MODEL_MODES,
   providerConcurrencySchema,
   providerPolicySchema,
+  USAGE_CEILING_MAX,
+  usageCeilingSchema,
   vertexTargetSchema,
 } from "@/schemas/providers";
 import type {
@@ -122,6 +124,7 @@ export function publicProvider(row: ProviderRecord) {
     internal: row.internal,
     newModels: newModelMode(row.newModels),
     concurrency: concurrencyOf(row),
+    usageCeiling: usageCeilingOf(row),
     assignments: assignmentTargets(row.assignments ?? []),
     signIn: signInOf(row),
     connect: connectOf(row),
@@ -203,6 +206,18 @@ function parseConcurrency(raw: unknown): { maxConcurrency?: number | null; adapt
   };
 }
 
+function usageCeilingOf(row: Pick<ProviderRecord, "usageCeiling">): number {
+  return row.usageCeiling ?? USAGE_CEILING_MAX;
+}
+
+function parseUsageCeiling(raw: unknown, kind: string): number | undefined {
+  if (raw === undefined) return undefined;
+  const parsed = usageCeilingSchema.safeParse(raw);
+  if (!parsed.success) throw new Error("VALIDATION");
+  if (!isSignInKind(kind) && parsed.data !== USAGE_CEILING_MAX) throw new Error("VALIDATION");
+  return parsed.data;
+}
+
 function policyOf(row: ProviderRecord): ProviderPolicyInput {
   return {
     zdr: row.zdr,
@@ -235,6 +250,7 @@ export function providerAuditAfter(row: ProviderRecord, extra?: Record<string, u
     internal: row.internal,
     newModels: newModelMode(row.newModels),
     concurrency: auditConcurrency(row),
+    usageCeiling: usageCeilingOf(row),
     ...extra,
   };
 }
@@ -296,12 +312,14 @@ export async function createProvider(input: {
   internal?: boolean;
   newModels?: NewModelMode;
   concurrency?: ProviderConcurrency;
+  usageCeiling?: number;
 }) {
   const session = await requirePlatformPermission(PERMISSIONS.PROVIDERS_MANAGE);
   const kind = input.kind.trim();
   if (!KNOWN_KINDS.has(kind)) throw new Error("UNKNOWN_PROVIDER_KIND");
   const newModels = parseNewModels(input.newModels) ?? DEFAULT_NEW_MODEL_MODE;
   const concurrency = parseConcurrency(input.concurrency);
+  const usageCeiling = parseUsageCeiling(input.usageCeiling, kind);
   const spec = specFor(kind);
   const signedIn = isSignInKind(kind);
   if (signedIn && input.internal === true) throw new Error("INTERNAL_SIGN_IN");
@@ -333,6 +351,7 @@ export async function createProvider(input: {
             internal: input.internal === true,
             newModels,
             ...concurrency,
+            ...(usageCeiling === undefined ? {} : { usageCeiling }),
             ...parsePolicy(input.policy),
             ...(login ? { login: (relation) => relation.create(login) } : {}),
           })
@@ -369,6 +388,7 @@ export async function updateProvider(input: {
   internal?: boolean;
   newModels?: NewModelMode;
   concurrency?: ProviderConcurrency;
+  usageCeiling?: number;
 }) {
   const session = await requirePlatformPermission(PERMISSIONS.PROVIDERS_MANAGE);
   const newModels = parseNewModels(input.newModels);
@@ -377,6 +397,7 @@ export async function updateProvider(input: {
     .include("connect", (connect) => connect.select("linkId"))
     .first();
   if (!existing) throw new Error("NOT_FOUND");
+  const usageCeiling = parseUsageCeiling(input.usageCeiling, existing.kind);
   const signedIn = isSignInKind(existing.kind);
   if (signedIn && input.internal === true) throw new Error("INTERNAL_SIGN_IN");
   if (existing.connect && (input.signIn || input.apiKey.trim())) throw new Error("CONNECT_ACCOUNT");
@@ -406,6 +427,7 @@ export async function updateProvider(input: {
       ...(input.internal === undefined ? {} : { internal: input.internal }),
       ...(newModels === undefined ? {} : { newModels }),
       ...concurrency,
+      ...(usageCeiling === undefined ? {} : { usageCeiling }),
       ...(input.policy ? parsePolicy(input.policy) : {}),
     });
     if (!updated) throw new Error("NOT_FOUND");
@@ -420,7 +442,12 @@ export async function updateProvider(input: {
     action: updateAction(existing.enabled, row.enabled),
     objectType: "provider",
     objectId: row.id,
-    before: { enabled: existing.enabled, internal: existing.internal, newModels: newModelMode(existing.newModels) },
+    before: {
+      enabled: existing.enabled,
+      internal: existing.internal,
+      newModels: newModelMode(existing.newModels),
+      usageCeiling: usageCeilingOf(existing),
+    },
     after: providerAuditAfter(row, {
       enabled: row.enabled,
       keyReplaced: Boolean(apiKey),

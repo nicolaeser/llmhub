@@ -70,6 +70,7 @@ export type DeploymentRow = {
     internal: boolean;
     maxConcurrency?: number | null;
     adaptiveConcurrency?: boolean;
+    usageCeiling?: number;
     assignments: AssignmentRow[];
     login: { status: string } | null;
     connect?: ConnectAccountRef | null;

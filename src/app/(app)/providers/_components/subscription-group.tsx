@@ -39,6 +39,7 @@ import type {
 import type { AutoResetPolicy } from "@/types/resets";
 import { STRATEGY_ICONS } from "./account-routing-picker";
 import { accountMenuActions, accountRow, type AccountMenuAction, type AccountRow } from "./account-rows";
+import { CeilingChip } from "./ceiling-mark";
 import ConnectLoggingChip, { ConnectPiiChip } from "./connect-logging-chip";
 import { ACCOUNT_STATE_COLOR, type CountedState } from "./account-status";
 import { useSegmentName } from "./key-usage-labels";
@@ -210,6 +211,7 @@ export default function SubscriptionGroup({
             {t("sharedVia", { named: String(account.sharedVia !== ""), label: account.sharedVia })}
           </Chip>
         ) : null}
+        <CeilingChip ceiling={account.ceiling} />
         {account.manageOff ? (
           <Chip size="sm" variant="soft" className="whitespace-nowrap">
             {t("manageOff")}
@@ -302,7 +304,7 @@ export default function SubscriptionGroup({
       <div className="space-y-3">
         {account.needsSignIn ? signIn(row, account) : null}
         {account.summary.groups.map((group) => (
-          <LimitMeter key={group.id} group={group} compact keys={keys(group.id)} />
+          <LimitMeter key={group.id} group={group} compact keys={keys(group.id)} ceiling={account.ceiling} />
         ))}
         {showsResetSummary(account.limits?.resetCredits) ? (
           <ResetSummary
