@@ -1,4 +1,4 @@
-import { param } from "@prisma/orm-postgres/relational-core/expression";
+import { param } from "@prisma/orm-postgres/runtime";
 import type { Queryable } from "@/lib/db/prisma";
 import type { Numeric } from "@/lib/db/sql";
 

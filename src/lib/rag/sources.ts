@@ -1,6 +1,6 @@
 import "server-only";
 
-import type { Condition } from "@prisma/orm-postgres/orm-client";
+import type { Condition } from "@/lib/db/types";
 import db from "@/lib/db/prisma";
 import { atomic } from "@/lib/db/sql";
 import type { ResultType, RowInput } from "@/lib/db/types";

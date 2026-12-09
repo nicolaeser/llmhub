@@ -63,7 +63,10 @@ jobs:
         working-directory: ${{ runner.temp }}/digests
         run: |
           mapfile -t tags < <(jq -r --arg image "${IMAGE}" '.[] | "--tag=\($image):\(.)"' <<<"${TAGS}")
-          mapfile -t sources < <(printf "${IMAGE}@sha256:%s\n" *)
+          sources=()
+          for digest in *; do
+            sources+=("${IMAGE}@sha256:${digest}")
+          done
           if [ "${#sources[@]}" -ne 2 ]; then
             echo "Expected 2 platform digests, got ${#sources[@]}" >&2
             exit 1
@@ -110,7 +113,10 @@ jobs:
           DIGEST: ${{ steps.manifest.outputs.digest }}
         working-directory: ${{ runner.temp }}/digests
         run: |
-          mapfile -t refs < <(printf '%s@sha256:%s\n' "${IMAGE}" *)
+          refs=()
+          for digest in *; do
+            refs+=("${IMAGE}@sha256:${digest}")
+          done
           cosign sign --yes "${IMAGE}@${DIGEST}" "${refs[@]}"
 
       - name: Publish GitHub release
