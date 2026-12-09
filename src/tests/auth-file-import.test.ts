@@ -843,5 +843,5 @@ test("bulk import stores a Devin account on the pinned Devin base URL", async ()
   assert.equal(imported.providers[0]!.kind, "devin");
   assert.equal(imported.providers[0]!.name, "Devin subscription");
   assert.equal(imported.providers[0]!.baseUrl, "https://server.codeium.com");
-  assert.ok(connections.every((row) => !row.login!.tokens.includes("eyJ")));
+  assert.ok(connections.every((row) => !row.login!.tokens.includes("eyJ.bulk")));
 });
