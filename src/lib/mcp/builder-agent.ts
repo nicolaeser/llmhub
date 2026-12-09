@@ -3,6 +3,7 @@ import { GateError } from "@/lib/gateway/errors";
 import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
 import { basePathOf, normalizeBaseUrl } from "@/lib/mcp/base-url";
+import { isBudgetError } from "@/lib/mcp/build-budget";
 import { OPERATION_CONTEXT_CHARS, operationKeyOf, toolKey } from "@/lib/mcp/docs-inventory";
 import { extractJson, mergeTools, normalizeTool, readDraft, templateAllows } from "@/lib/mcp/hosted";
 import { parseJsonOrNull } from "@/lib/utils/json";
@@ -471,6 +472,11 @@ export async function draftCoverage(run: McpCoverageRun, complete: McpBuilderCom
         template: run.template,
       });
     } catch (err) {
+      if (isBudgetError(err)) {
+        finishPending(state.operations, "budget");
+        await run.checkpoint(state);
+        return state;
+      }
       logger.warn("mcp.builder_batch_failed", { operations: batch.length, ...errorFields(err) });
       if (!state.passes && !state.tools.length && fatalModelError(err)) throw err;
       failBatch(batch);
@@ -547,6 +553,7 @@ export async function discoverOperations(input: {
         found = discoveredOf(turn.text, taken.map((page) => page.url));
         succeeded = true;
       } catch (err) {
+        if (isBudgetError(err)) throw err;
         logger.warn("mcp.builder_discover_failed", { pages: taken.length, ...errorFields(err) });
         if (!succeeded && fatalModelError(err)) throw err;
       }

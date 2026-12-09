@@ -178,6 +178,10 @@ test("diagnosis explains a subject's access and stays inside the caller's compan
 
     const ready = await runAsPrincipal(companyAdmin, () => diagnoseAccess({ serverId: tracker.id, subject: { kind: "user", id: subject.id } }));
     assert.deepEqual([ready.ready, ready.level, ready.tools], [true, "all", ["search"]]);
+    assert.equal(ready.chat?.offered, 1);
+    assert.equal(ready.chat?.injected, 1);
+    assert.deepEqual(ready.chat?.dropped, []);
+    assert.equal(missing.chat, undefined);
     await assert.rejects(
       runAsPrincipal(companyAdmin, () => diagnoseAccess({ serverId: tracker.id, subject: { kind: "member", id: outsider.id } })),
       failsWith("NOT_FOUND"),

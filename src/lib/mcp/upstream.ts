@@ -16,7 +16,7 @@ import {
   type McpEndpointFeatures,
 } from "@/lib/mcp/endpoint";
 import { McpError, mcpErrorCode } from "@/lib/mcp/errors";
-import { connectionOf, mcpClientFor, rememberConnection } from "@/lib/mcp/toolset";
+import { connectionOf, mcpClientFor, rememberRecordConnection } from "@/lib/mcp/toolset";
 import { guardedFetch } from "@/lib/mcp/transport";
 import type { JsonMap } from "@/types/gateway";
 import type { JsonRpcMessage, McpPage, McpRpcHooks, McpServerRecord } from "@/types/mcp";
@@ -96,7 +96,7 @@ async function withUpstream<T>(
     await client.close();
     const connection = client.connection;
     if (connection && (connection.transport !== record.transport || connection.protocolVersion !== record.protocolVersion)) {
-      await rememberConnection(record.id, connection).catch((err) => logger.warn("mcp.connection_store_failed", { serverId: record.id, ...errorFields(err) }));
+      await rememberRecordConnection(record, connection).catch((err) => logger.warn("mcp.connection_store_failed", { serverId: record.id, ...errorFields(err) }));
     }
   }
 }

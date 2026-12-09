@@ -159,6 +159,18 @@ export type McpBuildStatus = "waiting" | "queued" | "indexing" | "drafting" | "d
 
 export type McpBuildPhase = "crawl" | "index" | "inventory" | "discover" | "server" | "draft" | "done";
 
+export type McpBuildBudget = {
+  modelCalls: number;
+  inputTokens: number;
+};
+
+export type McpBuildUsage = {
+  modelCalls: number;
+  inputTokens: number;
+  outputTokens: number;
+  exhausted: boolean;
+};
+
 export type McpBuildProgress = {
   phase: McpBuildPhase;
   done: number;
@@ -167,12 +179,14 @@ export type McpBuildProgress = {
   discoverQueue: string[];
   discovered: number;
   attempts: number;
+  usage: McpBuildUsage;
 };
 
 export type McpBuildInput = {
   template: McpBuilderTemplate;
   instruction: string;
   address: string;
+  budget: McpBuildBudget;
 };
 
 export type McpBuildDraftState = Omit<McpCoverageState, "operations">;
@@ -189,6 +203,7 @@ export type McpBuildView = {
   finishedAt: string | null;
   input: McpBuildInput;
   crawl: McpDocsCrawlView | null;
+  docsStored: boolean;
   failures: McpDocsPageView[];
   progress: McpBuildProgress;
   coverage: McpCoverage | null;

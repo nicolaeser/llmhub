@@ -7,13 +7,12 @@ import { requireActor } from "@/lib/auth/guards";
 import { companyOf } from "@/lib/auth/scope";
 import { mcpCapabilities, setsUpCompany } from "@/lib/mcp/capabilities";
 import { loginView } from "@/lib/mcp/catalog";
-import { toolSpecs } from "@/lib/mcp/client";
 import { insertInstance, MCP_INSTANCE_SLUG_CONSTRAINT } from "@/lib/mcp/instance-store";
 import { revokeAndForget } from "@/lib/mcp/oauth-revoke";
 import { opensMcp, visibleToCompany } from "@/lib/mcp/scope";
 import { parse, secretFor } from "@/lib/mcp/server-input";
 import { probeHosted } from "@/lib/mcp/hosted-probe";
-import { probe, storeTools } from "@/lib/mcp/server-probe";
+import { probe, rememberProbedConnection } from "@/lib/mcp/server-probe";
 import {
   applyInstallation,
   credentialFallbackOf,
@@ -22,6 +21,7 @@ import {
   installationOAuthAllowed,
   installAuthTypeOf,
   instanceScopeOf,
+  instanceTarget,
   instanceSlugOf,
   personalCredentialWhere,
   serverKindOf,
@@ -366,7 +366,7 @@ async function probeInstance(server: ServerRow, instance: InstanceRow & { server
     lastError: result.connected ? "" : result.error,
     checkedAt,
   });
-  if (record?.kind === "remote" && toolSpecs(server.tools).length === 0) await storeTools(server.id, result);
+  rememberProbedConnection(record, result);
   return { ...result, instanceId: instance.id, checkedAt: checkedAt.toISOString() };
 }
 
@@ -498,8 +498,7 @@ export async function testMcpInstance(raw: unknown): Promise<McpInstanceTestResu
     const authHeader = installedAuthName(draft.authType, authUsesName(draft.authType) ? draft.authHeader : "", server);
     const kept = existing && existing.authType === draft.authType ? existing.authSecret : "";
     const record: McpServerRecord = {
-      ...serverRecord(server),
-      url: draft.baseUrl || existing?.baseUrl || server.url,
+      ...instanceTarget(serverRecord(server), existing?.id ?? "", draft.baseUrl || existing?.baseUrl || server.url),
       authType: draft.authType,
       authHeader,
       authSecret: secretFor(draft.authType, { secret: draft.secret }, kept),

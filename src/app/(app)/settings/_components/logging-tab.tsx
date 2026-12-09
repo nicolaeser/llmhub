@@ -37,6 +37,7 @@ import { MAX_ALERT_WEBHOOKS, WEBHOOK_EVENTS } from "@/lib/alerts/events";
 import {
   DEFAULT_CONTENT_MAX_GB,
   DEFAULT_CONTENT_RETENTION_DAYS,
+  DEFAULT_DOCS_RETENTION_DAYS,
   DEFAULT_LOG_RETENTION_DAYS,
   DEFAULT_OBJECT_RETENTION_DAYS,
   DEFAULT_SECURITY_RETENTION_DAYS,
@@ -74,6 +75,7 @@ export default function LoggingTab() {
   const [securityRetention, setSecurityRetention] = useState(DEFAULT_SECURITY_RETENTION_DAYS);
   const [objectRetention, setObjectRetention] = useState(DEFAULT_OBJECT_RETENTION_DAYS);
   const [fileRetention, setFileRetention] = useState(0);
+  const [docsRetention, setDocsRetention] = useState(DEFAULT_DOCS_RETENTION_DAYS);
   const [contentRetention, setContentRetention] = useState(DEFAULT_CONTENT_RETENTION_DAYS);
   const [contentMax, setContentMax] = useState(DEFAULT_CONTENT_MAX_GB);
   const [archive, setArchive] = useState(false);
@@ -105,6 +107,7 @@ export default function LoggingTab() {
     setSecurityRetention(next.securityRetentionDays);
     setObjectRetention(next.objectRetentionDays);
     setFileRetention(next.fileRetentionDays);
+    setDocsRetention(next.docsRetentionDays);
     setContentRetention(next.contentRetentionDays);
     setContentMax(next.contentMaxGb);
     setArchive(next.logArchive);
@@ -330,6 +333,7 @@ export default function LoggingTab() {
           {numberField(securityRetention, setSecurityRetention, t("securityRetention"), t("securityRetentionHint", { days: DEFAULT_SECURITY_RETENTION_DAYS }))}
           {numberField(objectRetention, setObjectRetention, t("objectRetention"), t("objectRetentionHint", { days: DEFAULT_OBJECT_RETENTION_DAYS }))}
           {numberField(fileRetention, setFileRetention, t("fileRetention"), t("fileRetentionHint"))}
+          {numberField(docsRetention, setDocsRetention, t("docsRetention"), t("docsRetentionHint", { days: DEFAULT_DOCS_RETENTION_DAYS }))}
         </div>
         <SettingSwitch
           label={t("archive")}
@@ -362,6 +366,7 @@ export default function LoggingTab() {
               securityRetentionDays: securityRetention,
               objectRetentionDays: objectRetention,
               fileRetentionDays: fileRetention,
+              docsRetentionDays: docsRetention,
               contentRetentionDays: contentRetention,
               contentMaxGb: contentMax,
               logArchive: archive,

@@ -109,6 +109,19 @@ function Diagnosis({
           ? t("ready", { label, name: serverName, count: diagnosis.tools.length, level: diagnosis.level })
           : t("notReady", { label, name: serverName })}
       </p>
+      {diagnosis.chat && diagnosis.chat.injected < diagnosis.chat.offered ? (
+        <Alert status="warning">
+          <Alert.Indicator />
+          <Alert.Content>
+            <Alert.Title>
+              {t("chatLimited.title", { injected: diagnosis.chat.injected, offered: diagnosis.chat.offered })}
+            </Alert.Title>
+            <Alert.Description>
+              {t("chatLimited.description", { label, limit: diagnosis.chat.limit, servers: diagnosis.chat.servers })}
+            </Alert.Description>
+          </Alert.Content>
+        </Alert>
+      ) : null}
       <ol aria-label={t("steps")} className="space-y-1">
         {diagnosis.steps.map((step) => {
           const Icon = step.ok ? CircleCheck : CircleX;

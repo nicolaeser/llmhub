@@ -23,6 +23,7 @@ import { resolveS3Config } from "@/lib/s3/config";
 import {
   DEFAULT_CONTENT_MAX_GB,
   DEFAULT_CONTENT_RETENTION_DAYS,
+  DEFAULT_DOCS_RETENTION_DAYS,
   DEFAULT_LOG_RETENTION_DAYS,
   DEFAULT_OBJECT_RETENTION_DAYS,
   DEFAULT_SECURITY_RETENTION_DAYS,
@@ -78,6 +79,7 @@ async function view(session: AuthenticatedSession): Promise<LoggingSettingsView>
     securityRetentionDays: enterprise.security_retention_days ?? DEFAULT_SECURITY_RETENTION_DAYS,
     objectRetentionDays: enterprise.object_retention_days ?? DEFAULT_OBJECT_RETENTION_DAYS,
     fileRetentionDays: enterprise.file_retention_days ?? 0,
+    docsRetentionDays: enterprise.docs_retention_days ?? DEFAULT_DOCS_RETENTION_DAYS,
     contentRetentionDays: enterprise.content_retention_days ?? DEFAULT_CONTENT_RETENTION_DAYS,
     contentMaxGb: enterprise.content_max_gb ?? DEFAULT_CONTENT_MAX_GB,
     storage: await contentStorage().catch(() => null),
@@ -110,6 +112,7 @@ export async function saveLogging(input: {
   securityRetentionDays: number;
   objectRetentionDays: number;
   fileRetentionDays: number;
+  docsRetentionDays?: number;
   contentRetentionDays: number;
   contentMaxGb?: number;
   logArchive: boolean;
@@ -147,6 +150,7 @@ export async function saveLogging(input: {
     security_retention_days: clampRetentionDays(input.securityRetentionDays),
     object_retention_days: clampRetentionDays(input.objectRetentionDays),
     file_retention_days: clampRetentionDays(input.fileRetentionDays),
+    ...(input.docsRetentionDays === undefined ? {} : { docs_retention_days: clampRetentionDays(input.docsRetentionDays) }),
     content_retention_days: clampRetentionDays(input.contentRetentionDays),
     ...(input.contentMaxGb === undefined ? {} : { content_max_gb: clampContentMaxGb(input.contentMaxGb) }),
     log_archive: input.logArchive,

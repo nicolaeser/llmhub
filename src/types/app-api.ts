@@ -150,6 +150,8 @@ export type InstanceMetadata = {
     policy: boolean;
     mcpInstances: boolean;
     mcpBuilds: boolean;
+    mcpBuildBudgets: boolean;
+    mcpInstanceToolRefresh: boolean;
   };
 };
 

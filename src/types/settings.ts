@@ -86,6 +86,7 @@ export type LoggingSettingsView = {
   securityRetentionDays: number;
   objectRetentionDays: number;
   fileRetentionDays: number;
+  docsRetentionDays: number;
   contentRetentionDays: number;
   contentMaxGb: number;
   storage: ContentStorage | null;
@@ -136,6 +137,7 @@ export type Enterprise = {
   security_retention_days?: number;
   object_retention_days?: number;
   file_retention_days?: number;
+  docs_retention_days?: number;
   cache_ttl_seconds?: number;
   cache_semantic?: SemanticCacheSettings;
   log_archive?: boolean;

@@ -92,6 +92,10 @@
     "inactive": "{label} ist gerade pausiert oder gesperrt. Anfragen scheitern deshalb, bevor der MCP-Zugriff geprüft wird.",
     "ready": "{label} kann {name} nutzen: {count, plural, one {# Tool} other {# Tools}} mit {level, select, read {Lesen} write {Lesen und Schreiben} all {Alles} other {seiner Stufe}}.",
     "notReady": "{label} kann {name} noch nicht nutzen.",
+    "chatLimited": {
+      "title": "Chat-Anfragen erhalten {injected, number} von {offered, number} Tools",
+      "description": "Modellanfragen tragen höchstens {limit, number} MCP-Tools, fair verteilt auf die {servers, plural, one {# Server} other {# Server}}, die {label} nutzen kann; Tools, die eine Regel oder die Tool-Auswahl des Servers ausdrücklich nennt, kommen zuerst. Die eigene MCP-Adresse des Servers bietet alle Tools an."
+    },
     "steps": "Prüfungen",
     "stepState": "{ok, select, yes {Erfüllt} other {Nicht erfüllt}}",
     "fix": "{kind, select, grant {Für {label} freigeben} edit {Regel bearbeiten} connection {Zugangsdaten hinterlegen} keyServers {Server des Keys bearbeiten} other {}}",

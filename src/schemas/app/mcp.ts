@@ -9,7 +9,7 @@ import {
   mcpServerInputSchema,
   mediaServerSchema,
 } from "@/schemas/mcp";
-import { buildReuseSchema, buildServerSchema } from "@/schemas/mcp-build";
+import { buildRetrySchema, buildReuseSchema, buildServerSchema } from "@/schemas/mcp-build";
 import { mcpInstanceCreateSchema, mcpInstanceTestSchema, mcpInstanceUpdateSchema } from "@/schemas/mcp-instances";
 import { bodyOf, idParam } from "@/schemas/app/strict";
 
@@ -52,6 +52,8 @@ export const mcpInstanceProbeBodySchema = z
 export const mcpInstanceTestBodySchema = z.object({ draft: mcpInstanceTestSchema.shape.draft }).strict();
 
 export const buildReuseBodySchema = bodyOf(buildReuseSchema, ["serverId"]);
+
+export const buildRetryBodySchema = bodyOf(buildRetrySchema, ["id"]);
 
 export const buildServerBodySchema = bodyOf(
   z.object({

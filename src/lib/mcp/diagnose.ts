@@ -12,6 +12,7 @@ import { personalPossible, serverInstanceReadiness, whitelistAllows } from "@/li
 import { classifyTools, defaultAccessOf, explainAccess, toolActionsOf } from "@/lib/mcp/resolve";
 import { editsMcpRules, managesMcp, mcpRuleCompany, visibleToCompany } from "@/lib/mcp/scope";
 import { credentialFallbackOf, credentialModeOf, loadMcpServers } from "@/lib/mcp/toolset";
+import { allocateTools, MAX_MCP_TOOLS } from "@/lib/mcp/tool-names";
 import { textList } from "@/lib/utils/lists";
 import { mcpDiagnoseSchema } from "@/schemas/mcp-readiness";
 import type { AuthenticatedSession } from "@/types/auth";
@@ -20,12 +21,14 @@ import type {
   McpAccessLevel,
   McpAssignmentView,
   McpChain,
+  McpChatInjection,
   McpCredentialFallback,
   McpCredentialGap,
   McpCredentialMode,
   McpDiagnosis,
   McpDiagnosisStep,
   McpDiagnosisSubject,
+  McpEffectiveServer,
   McpExplanation,
   McpInstanceReadiness,
   McpToolSpec,
@@ -49,6 +52,7 @@ export type CredentialFacts = {
   lacking: boolean;
   companyConnected: boolean;
   instances?: McpInstanceReadiness[];
+  chat?: McpChatInjection;
 };
 
 type AccessResult = { steps: McpDiagnosisStep[]; explained: McpExplanation | null };
@@ -151,6 +155,7 @@ export function diagnosisOf(
     level: ready && last?.check === "ready" ? last.level : "none",
     tools: ready && last?.check === "ready" ? last.tools : [],
     ...(facts?.instances ? { instances: facts.instances } : {}),
+    ...(ready && facts?.chat ? { chat: facts.chat } : {}),
   };
 }
 
@@ -239,12 +244,26 @@ async function diagnosisServer(company: string | null, serverId: string): Promis
   };
 }
 
+export function chatInjection(servers: readonly McpEffectiveServer[], serverId: string): McpChatInjection | undefined {
+  const own = servers.find((entry) => entry.serverId === serverId);
+  if (!own) return undefined;
+  const drop = allocateTools(servers).dropped.find((entry) => entry.serverId === serverId);
+  return {
+    limit: MAX_MCP_TOOLS,
+    servers: servers.length,
+    offered: own.tools.length,
+    injected: drop ? drop.kept : own.tools.length,
+    dropped: drop?.dropped ?? [],
+  };
+}
+
 async function credentialFacts(server: DiagnosisServer, chain: McpChain): Promise<CredentialFacts> {
-  const [loaded, installation] = await Promise.all([
+  const [loaded, installation, all] = await Promise.all([
     loadMcpServers({ ...chain, serverIds: [server.id] }),
     chain.orgId
       ? db.orm.public.McpInstallation.where({ serverId: server.id, orgId: chain.orgId, enabled: true }).select("id").first()
       : Promise.resolve(null),
+    loadMcpServers(chain),
   ]);
   const granted = loaded.servers.find((entry) => entry.serverId === server.id);
   return {
@@ -252,6 +271,7 @@ async function credentialFacts(server: DiagnosisServer, chain: McpChain): Promis
     lacking: loaded.lackingCredentials.includes(server.id),
     companyConnected: Boolean(installation),
     instances: await serverInstanceReadiness(chain, server.id, loaded.connections.get(server.id) ?? []),
+    chat: chatInjection(all.servers, server.id),
   };
 }
 

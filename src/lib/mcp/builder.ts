@@ -142,8 +142,9 @@ async function complete(alias: string, messages: JsonMap[], tools: JsonMap[] | n
     throw err;
   }
   const { json, tools: withTools } = routed.result;
-  await usage.ok(routed, usageFromUnknown(asRecord(json)?.usage, json));
-  return turnOf(json, withTools);
+  const tokens = usageFromUnknown(asRecord(json)?.usage, json);
+  await usage.ok(routed, tokens);
+  return { ...turnOf(json, withTools), usage: { inputTokens: tokens.prompt_tokens ?? 0, outputTokens: tokens.completion_tokens ?? 0 } };
 }
 
 function fileName(raw: string, fallback: string): string {
@@ -268,15 +269,16 @@ export async function setBuilderModel(raw: unknown): Promise<{ model: string }> 
   return { model: alias };
 }
 
-export async function pickOperations(instruction: string, tools: HostedTool[]): Promise<string[] | null> {
-  const alias = await builderAlias();
-  if (!alias) return null;
+export async function pickOperations(instruction: string, tools: HostedTool[], completeWith?: McpBuilderComplete): Promise<string[] | null> {
+  const alias = completeWith ? "" : await builderAlias();
+  if (!completeWith && !alias) return null;
+  const ask: McpBuilderComplete = completeWith ?? ((messages, offered) => complete(alias, messages, offered));
   const operations = tools.map((tool) => `${tool.name} ${tool.method} ${tool.path} ${tool.title}`).join("\n");
   try {
-    const answer = await complete(alias, [
+    const answer = await ask([
       { role: "system", content: PICK_SYSTEM },
       { role: "user", content: `Request:\n${instruction}\n\nOperations:\n${operations}` },
-    ]);
+    ], null);
     return readPick(answer.text, tools);
   } catch (err) {
     logger.warn("mcp.builder_pick_failed", errorFields(err));
@@ -309,6 +311,7 @@ export async function importSpecs(
   instruction: string,
   address: McpApiAddress,
   limit: number,
+  completeWith?: McpBuilderComplete,
 ): Promise<SpecImport | null> {
   let server: McpDraftServer | null = null;
   let tools: HostedTool[] = [];
@@ -329,7 +332,7 @@ export async function importSpecs(
     tools = mergeTools(tools, rebaseTools(server.baseUrl, imported.tools), limit);
   }
   if (!server || !tools.length) return null;
-  const picked = template === "custom" ? await pickOperations(instruction, tools) : null;
+  const picked = template === "custom" ? await pickOperations(instruction, tools, completeWith) : null;
   return { server, tools, picked: picked ? new Set(picked) : null, used, unused };
 }
 

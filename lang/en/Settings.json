@@ -305,6 +305,8 @@
     "objectRetentionHint": "Stored responses, batches, batch results, and videos. {days, plural, one {# day} other {# days}} by default, 0 keeps them indefinitely. Running batches are never deleted.",
     "fileRetention": "Uploaded file retention days",
     "fileRetentionHint": "Files uploaded through /api/v1/files. 0 keeps them indefinitely.",
+    "docsRetention": "MCP documentation retention days",
+    "docsRetentionHint": "Pages crawled for MCP server builds. {days, plural, one {# day} other {# days}} after a crawl ends by default, 0 keeps them indefinitely. Running crawls, open builds, and the latest build of each hosted server keep their pages; build results stay.",
     "alerts": "Alert webhooks",
     "webhookSecretState": "{set, select, true {A secret is stored. Enter a new one to replace it.} other {No secret stored}}",
     "clearSecret": "Remove the stored secret",

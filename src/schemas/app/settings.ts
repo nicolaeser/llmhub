@@ -63,6 +63,7 @@ export const loggingSettingsSchema = z
     securityRetentionDays: days,
     objectRetentionDays: days,
     fileRetentionDays: days,
+    docsRetentionDays: days.optional(),
     contentRetentionDays: days,
     contentMaxGb: amount.optional(),
     logArchive: z.boolean(),

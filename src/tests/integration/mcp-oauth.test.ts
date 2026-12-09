@@ -16,7 +16,7 @@ import {
   startInstallationOAuth,
   startMcpOAuth,
 } from "@/lib/mcp/server-oauth";
-import { probeMcpServer } from "@/lib/mcp/server-probe";
+import { probeMcpServer, refreshToolsFromInstance } from "@/lib/mcp/server-probe";
 import { createMcpServer, deleteMcpServer, loadMcpServerList, updateMcpServer } from "@/lib/mcp/servers";
 import { createExecutor, loadMcpServers, serverRecord } from "@/lib/mcp/toolset";
 import type { JsonMap } from "@/types/gateway";
@@ -388,9 +388,27 @@ test("a company signs in to a template server with its own account, steps up on 
     const chain = { orgId: org.id, teamId: "", projectId: "", memberId: "", keyId: "" };
     assert.equal((await loadMcpServers(chain)).servers.some((row) => row.serverId === id), false);
 
+    const before = await db.orm.public.McpServer.where({ id }).select("tools", "transport", "protocolVersion", "refreshedAt").firstOrThrow();
     const started = await runAsPrincipal(admin, () => startInstallationOAuth({ serverId: id, orgId: org.id }));
     const done = await runAsPrincipal(admin, () => completeMcpOAuth(approve(started.url)));
     const installation = done.server.installations.find((row) => row.orgId === org.id);
+    assert.deepEqual(
+      await db.orm.public.McpServer.where({ id }).select("tools", "transport", "protocolVersion", "refreshedAt").firstOrThrow(),
+      before,
+    );
+    assert.equal((await loadMcpServers(chain)).servers.some((row) => row.serverId === id), false);
+    await assert.rejects(
+      runAsPrincipal(admin, () => refreshToolsFromInstance({ serverId: id, instanceId: installation!.id })),
+      /FORBIDDEN/,
+    );
+    const refreshed = await runAsPrincipal(owner, () => refreshToolsFromInstance({ serverId: id, instanceId: installation!.id }));
+    assert.equal(refreshed.test.connected, true);
+    assert.equal(refreshed.test.instanceId, installation!.id);
+    assert.ok(refreshed.server.tools.length > 0);
+    assert.equal(
+      (await db.orm.public.McpServer.where({ id }).select("transport").firstOrThrow()).transport,
+      before.transport,
+    );
     assert.equal(installation?.authType, "oauth");
     assert.equal(installation?.oauth?.status, "active");
     assert.equal(done.instanceId, installation?.id);
