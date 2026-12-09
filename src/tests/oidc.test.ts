@@ -648,7 +648,9 @@ test("ID tokens need a known issuer and audience, a fresh exp and iat, a matchin
       await assert.rejects(verifyJwt(resign(token(extra, header)), cfg, now), error, JSON.stringify({ extra, header }));
     }
     const valid = resign(token({}));
-    await assert.rejects(verifyJwt(`${valid.slice(0, -2)}AA`, cfg, now), /jwt signature/);
+    const flip = valid.length - 5;
+    const tampered = `${valid.slice(0, flip)}${valid[flip] === "A" ? "B" : "A"}${valid.slice(flip + 1)}`;
+    await assert.rejects(verifyJwt(tampered, cfg, now), /jwt signature/);
     await assert.rejects(verifyJwt(valid.replace(/\.[^.]+$/, "."), cfg, now), /jwt signature/);
     await assert.rejects(verifyJwt(`${valid}.extra`, cfg, now), /invalid jwt/);
     await assert.rejects(verifyJwt(valid.replace(".", ".+"), cfg, now), /invalid jwt/);
