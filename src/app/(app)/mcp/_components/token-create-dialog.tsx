@@ -39,10 +39,11 @@ import type {
   SystemPermissionChoice,
 } from "@/types/mcp";
 import { createMcpTokenAction, loadMcpTokenKnowledgeBasesAction, loadMcpTokenServersAction } from "../_action";
+import { pinnedLevel } from "./token-levels";
 
 type Loaded = { key: string; servers: McpGrantableServer[]; knowledgeBases: McpGrantableKnowledgeBase[] };
 
-const TOKEN_LEVELS = ["inherit", "read", "write", "all"] as const satisfies readonly McpRuleAccess[];
+const TOKEN_LEVELS = ["read", "write", "all", "inherit"] as const satisfies readonly McpRuleAccess[];
 
 const DEFAULT_DAYS = 90;
 
@@ -90,6 +91,7 @@ function ServerPicker({
 }) {
   const t = useTranslations("Mcp.tokens.create");
   const tAccess = useTranslations("Mcp.access");
+  const tQuick = useTranslations("McpAccess.quick");
   return (
     <Card variant="secondary" className="gap-3">
       {servers.map((server, index) => {
@@ -139,7 +141,12 @@ function ServerPicker({
                         const label = level === "inherit" ? t("levelInherit", { level: ceiling }) : tAccess("level", { access: level });
                         return (
                           <ListBox.Item key={level} id={level} textValue={label}>
-                            {label}
+                            <div className="flex min-w-0 flex-col">
+                              <span>{label}</span>
+                              {level === "inherit" ? null : (
+                                <span className="text-xs text-muted">{tQuick("levelHint", { level })}</span>
+                              )}
+                            </div>
                             <ListBox.ItemIndicator />
                           </ListBox.Item>
                         );
@@ -227,7 +234,8 @@ export default function TokenCreateDialog({
   function toggle(serverId: string, on: boolean) {
     setChosen((current) => {
       const next = { ...current };
-      if (on) next[serverId] = "inherit";
+      const server = byId.get(serverId);
+      if (on) next[serverId] = (server && pinnedLevel(server)) ?? "inherit";
       else delete next[serverId];
       return next;
     });

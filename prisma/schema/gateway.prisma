@@ -1073,6 +1073,8 @@ model McpInstallation {
   authType   String       @default("bearer")
   authHeader String       @default("")
   authSecret String       @default("")
+  lastError  String       @default("")
+  checkedAt  DateTime?
   createdAt  DateTime     @default(now())
   updatedAt  DateTime     @updatedAt
 
@@ -1133,6 +1135,8 @@ model McpUserCredential {
   authType   String    @default("bearer")
   authHeader String    @default("")
   authSecret String    @default("")
+  lastError  String    @default("")
+  checkedAt  DateTime?
   createdAt  DateTime  @default(now())
   updatedAt  DateTime  @updatedAt
 
@@ -1177,6 +1181,8 @@ model McpAssignment {
   member       Member?       @relation(fields: [memberId], references: [id], onDelete: Cascade)
   keyId        String?
   key          VirtualKey?   @relation(fields: [keyId], references: [id], onDelete: Cascade)
+  userId       String?
+  user         User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
   access         String        @default("")
   extraTools     String[]      @default([])
   blockedTools   String[]      @default([])
@@ -1187,11 +1193,13 @@ model McpAssignment {
   @@unique([serverId, projectId])
   @@unique([serverId, memberId])
   @@unique([serverId, keyId])
+  @@unique([serverId, userId])
   @@index([orgId])
   @@index([teamId])
   @@index([projectId])
   @@index([memberId])
   @@index([keyId])
+  @@index([userId])
 }
 
 model IntegrationBlueprint {

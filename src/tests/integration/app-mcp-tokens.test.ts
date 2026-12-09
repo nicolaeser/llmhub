@@ -226,6 +226,7 @@ test("a keys manager sees MCP access of a token, and connected apps list and ref
         P.TENANCY_READ,
         P.TENANCY_MANAGE,
         P.MCP_INSTALL,
+        P.MCP_CONNECT,
       ],
       roleIds,
     );

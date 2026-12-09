@@ -8,7 +8,7 @@ import { MCP_REQUEST_TIMEOUT_MS, McpClient, toolSpecs } from "@/lib/mcp/client";
 import { callHosted, hostedSpec } from "@/lib/mcp/hosted";
 import { callKnowledge, KNOWLEDGE_TOOL_TIMEOUT_MS, knowledgeSpec } from "@/lib/mcp/knowledge-tools";
 import { callMedia, MEDIA_TOOL_TIMEOUT_MS, mediaSpec } from "@/lib/mcp/media";
-import { chainOf, classifyTools, defaultAccessOf, effectiveServers, ruleAccessOf, toolActionsOf } from "@/lib/mcp/resolve";
+import { chainIds, chainOf, classifyTools, defaultAccessOf, effectiveServers, ruleAccessOf, toolActionsOf } from "@/lib/mcp/resolve";
 import { bindTools } from "@/lib/mcp/tool-names";
 import { guardedFetch } from "@/lib/mcp/transport";
 import { MCP_STATIC_AUTH_TYPES, authUsesName, installedAuthName } from "@/schemas/mcp";
@@ -64,11 +64,14 @@ export function isCredentialFallback(value: unknown): value is McpCredentialFall
   return value === "none" || value === "company" || value === "shared";
 }
 
-export function credentialModeOf(row: { credentialMode?: string; template?: boolean; kind?: string }): McpCredentialMode {
+export function credentialModeOf(row: { credentialMode?: string; kind?: string }): McpCredentialMode {
   const kind = serverKindOf(row.kind);
   if (kind === "media" || kind === "knowledge") return "shared";
-  if (isCredentialMode(row.credentialMode) && row.credentialMode !== "shared") return row.credentialMode;
-  return row.template ? "company" : "shared";
+  return isCredentialMode(row.credentialMode) ? row.credentialMode : "shared";
+}
+
+export function installableMode(mode: McpCredentialMode, fallback: McpCredentialFallback): boolean {
+  return mode === "company" || (mode === "person" && fallback === "company");
 }
 
 export function credentialFallbackOf(value: string | undefined): McpCredentialFallback {
@@ -156,20 +159,22 @@ type AssignmentFields = ModelAccessor<Contract, "McpAssignment", "public">;
 type AssignmentTools = ModelCallbackTools<Contract, "McpAssignment", "public">;
 type ServerFields = ModelAccessor<Contract, "McpServer", "public">;
 type ServerTools = ModelCallbackTools<Contract, "McpServer", "public">;
-type ChainColumn = "orgId" | "teamId" | "projectId" | "memberId" | "keyId";
+type ChainColumn = "orgId" | "teamId" | "projectId" | "memberId" | "userId" | "keyId";
 
-function chainConditions(chain: McpChain): [ChainColumn, string][] {
+export function chainConditions(chain: McpChain): [ChainColumn, string][] {
+  const ids = chainIds(chain);
   const columns: [ChainColumn, string][] = [
-    ["orgId", chain.orgId],
-    ["teamId", chain.teamId],
-    ["projectId", chain.projectId],
-    ["memberId", chain.memberId],
-    ["keyId", chain.keyId],
+    ["orgId", ids.org],
+    ["teamId", ids.team],
+    ["projectId", ids.project],
+    ["memberId", ids.member],
+    ["userId", ids.user],
+    ["keyId", ids.key],
   ];
   return columns.filter(([, value]) => Boolean(value));
 }
 
-function inChainOf(conditions: [ChainColumn, string][]) {
+export function inChainOf(conditions: [ChainColumn, string][]) {
   return (assignment: AssignmentFields, { fns }: AssignmentTools) =>
     fns.or(...conditions.map(([column, value]) => assignment[column].eq(value)));
 }
@@ -196,9 +201,8 @@ type PersonalCredentialRow = {
   oauthLogin?: { status: string } | null;
 };
 
-type CredentialServerRow = {
+export type CredentialServerRow = {
   kind?: string;
-  template?: boolean;
   credentialMode?: string;
   credentialFallback?: string;
   authType: string;
@@ -209,7 +213,7 @@ type CredentialServerRow = {
   userCredentials?: PersonalCredentialRow[];
 };
 
-function personalCredentialWhere(chain: McpChain) {
+export function personalCredentialWhere(chain: McpChain) {
   if (chain.memberId) return { memberId: chain.memberId, enabled: true };
   if (!chain.projectId && chain.userId) return { userId: chain.userId, enabled: true };
   return { id: "__none__" };
@@ -224,7 +228,7 @@ function applyShared(row: CredentialServerRow, base: McpServerRecord, strictStat
   return base;
 }
 
-function applyCompany(row: CredentialServerRow, base: McpServerRecord): McpServerRecord | null {
+export function applyCompany(row: CredentialServerRow, base: McpServerRecord): McpServerRecord | null {
   const installation = (row.installations ?? [])[0];
   if (!installation) return null;
   if (installation.authType === "oauth") {
@@ -245,7 +249,7 @@ function applyCompany(row: CredentialServerRow, base: McpServerRecord): McpServe
   };
 }
 
-function applyPersonal(row: CredentialServerRow, base: McpServerRecord): McpServerRecord | null {
+export function applyPersonal(row: CredentialServerRow, base: McpServerRecord): McpServerRecord | null {
   const credential = (row.userCredentials ?? [])[0];
   if (!credential) return null;
   if (credential.authType === "oauth") {
@@ -285,7 +289,7 @@ export async function loadMcpServers(chain: McpChain) {
   const scoped = serverIds.length ? enabled.where((server) => server.id.in(serverIds)) : enabled;
   const offered = scoped.where(offeredTo(conditions));
   const anyOffered = await offered.select("id").first();
-  if (!anyOffered) return { servers: [], records: new Map<string, McpServerRecord>() };
+  if (!anyOffered) return { servers: [], records: new Map<string, McpServerRecord>(), lackingCredentials: [] };
   const rows = await offered
     .select(
       "id",
@@ -305,7 +309,6 @@ export async function loadMcpServers(chain: McpChain) {
       "enabled",
       "global",
       "globalAccess",
-      "template",
       "credentialMode",
       "credentialFallback",
       "toolsRestricted",
@@ -333,6 +336,7 @@ export async function loadMcpServers(chain: McpChain) {
         "teamId",
         "projectId",
         "memberId",
+        "userId",
         "keyId",
         "access",
         "extraTools",
@@ -346,12 +350,12 @@ export async function loadMcpServers(chain: McpChain) {
     const resolved = resolveServerCredentials(row, serverRecord(row));
     if (resolved) records.set(row.id, resolved);
   }
-  const servers = effectiveServers(
+  const granted = effectiveServers(
     rows.map((row) => ({
       id: row.id,
       name: row.name,
       defaultAccess: defaultAccessOf(row),
-      enabled: row.enabled && records.has(row.id),
+      enabled: row.enabled,
       toolsRestricted: row.toolsRestricted,
       allowedTools: asStringArray(row.allowedTools),
       tools: classifyTools(toolSpecs(row.tools), toolActionsOf(row.toolActions)),
@@ -366,7 +370,9 @@ export async function loadMcpServers(chain: McpChain) {
     ),
     chain,
   );
-  return { servers, records };
+  const servers = granted.filter((server) => records.has(server.serverId));
+  const lackingCredentials = granted.filter((server) => !records.has(server.serverId)).map((server) => server.serverId);
+  return { servers, records, lackingCredentials };
 }
 
 function changed(record: McpServerRecord, connection: McpConnection | null): connection is McpConnection {

@@ -56,14 +56,11 @@ test("role templates only contain catalog permissions", () => {
   for (const [key, list] of Object.entries(roleTemplates)) {
     assert.deepEqual(permissionList([...list]), [...list], key);
   }
-  assert.deepEqual(
-    [...roleTemplates.admin],
-    permissions.filter((permission) => permission !== "mcp:connect"),
-  );
+  assert.deepEqual([...roleTemplates.admin], permissions);
 });
 
-test("mcp:connect is opt-in: no role template has it, company users may hold it, and the owner has it", () => {
-  for (const [key, list] of Object.entries(roleTemplates)) assert.equal(list.includes("mcp:connect"), false, key);
+test("every role template may use MCP for itself, company users may hold it, and the owner has it", () => {
+  for (const [key, list] of Object.entries(roleTemplates)) assert.equal(list.includes("mcp:connect"), true, key);
   assert.equal(COMPANY_PERMISSIONS.includes("mcp:connect"), true);
   assert.deepEqual(effectivePermissions({ isOwner: false, rolePermissions: ["mcp:connect"], orgId: "org-1" }), ["mcp:connect"]);
   assert.equal(effectivePermissions({ isOwner: true, rolePermissions: [], orgId: null }).includes("mcp:connect"), true);
@@ -103,11 +100,11 @@ test("finance sees all spend without managing keys or settings", () => {
   assert.equal(finance.includes("playground:use"), false);
 });
 
-test("viewer is read-only plus playground", () => {
+test("viewer is read-only plus playground and its own MCP use", () => {
   const viewer = roleTemplates.viewer;
   for (const permission of viewer) {
     const meta = permissionCatalog[permission];
-    assert.ok(meta.level === "view" || meta.domain === "tools", permission);
+    assert.ok(meta.level === "view" || meta.domain === "tools" || permission === "mcp:connect", permission);
   }
   assert.equal(viewer.includes("roles:manage"), false);
 });
@@ -150,7 +147,7 @@ test("visibility follows permissions, not role names", () => {
 
 test("company users keep only company permissions of their role", () => {
   const scoped = effectivePermissions({ isOwner: false, rolePermissions: [...roleTemplates.admin], orgId: "org_a" });
-  assert.deepEqual(scoped, permissionList(COMPANY_PERMISSIONS.filter((permission) => permission !== "mcp:connect")));
+  assert.deepEqual(scoped, permissionList([...COMPANY_PERMISSIONS]));
   for (const permission of ["providers:manage", "settings:read", "users:read", "roles:manage", "models:read"] as const) {
     assert.equal(scoped.includes(permission), false, permission);
   }

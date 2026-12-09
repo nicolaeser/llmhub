@@ -32,6 +32,7 @@ export default function ServerAuthFields({
   headerValid,
   redirectUri,
   isDisabled,
+  showMode = true,
 }: {
   value: ServerAuth;
   onChange: (patch: Partial<ServerAuth>) => void;
@@ -41,6 +42,7 @@ export default function ServerAuthFields({
   headerValid: boolean;
   redirectUri: string;
   isDisabled: boolean;
+  showMode?: boolean;
 }) {
   const t = useTranslations("Mcp");
   const { authType, oauthGrant, credentialMode, credentialFallback } = value;
@@ -54,66 +56,68 @@ export default function ServerAuthFields({
 
   return (
     <>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Select
-          fullWidth
-          selectedKey={credentialMode}
-          onSelectionChange={(key) => {
-            const next = MCP_CREDENTIAL_MODES.find((mode) => mode === String(key));
-            if (!next) return;
-            const patch: Partial<ServerAuth> = { credentialMode: next };
-            if (next !== "person") patch.credentialFallback = "none";
-            if (next === "person" && oauthGrant === "client_credentials") patch.oauthGrant = "authorization_code";
-            onChange(patch);
-          }}
-          isDisabled={isDisabled}
-        >
-          <Label>{t("form.credentialMode")}</Label>
-          <Select.Trigger>
-            <Select.Value />
-            <Select.Indicator />
-          </Select.Trigger>
-          <Select.Popover>
-            <ListBox aria-label={t("form.credentialMode")}>
-              {MCP_CREDENTIAL_MODES.map((mode) => (
-                <ListBox.Item key={mode} id={mode} textValue={t("form.credentialModeOption", { mode })}>
-                  {t("form.credentialModeOption", { mode })}
-                  <ListBox.ItemIndicator />
-                </ListBox.Item>
-              ))}
-            </ListBox>
-          </Select.Popover>
-          <Description>{t("form.credentialModeHint", { mode: credentialMode })}</Description>
-        </Select>
-        {credentialMode === "person" ? (
+      {showMode ? (
+        <div className="grid gap-4 sm:grid-cols-2">
           <Select
             fullWidth
-            selectedKey={credentialFallback}
+            selectedKey={credentialMode}
             onSelectionChange={(key) => {
-              const next = MCP_CREDENTIAL_FALLBACKS.find((fallback) => fallback === String(key));
-              if (next) onChange({ credentialFallback: next });
+              const next = MCP_CREDENTIAL_MODES.find((mode) => mode === String(key));
+              if (!next) return;
+              const patch: Partial<ServerAuth> = { credentialMode: next };
+              if (next !== "person") patch.credentialFallback = "none";
+              if (next === "person" && oauthGrant === "client_credentials") patch.oauthGrant = "authorization_code";
+              onChange(patch);
             }}
             isDisabled={isDisabled}
           >
-            <Label>{t("form.credentialFallback")}</Label>
+            <Label>{t("form.credentialMode")}</Label>
             <Select.Trigger>
               <Select.Value />
               <Select.Indicator />
             </Select.Trigger>
             <Select.Popover>
-              <ListBox aria-label={t("form.credentialFallback")}>
-                {MCP_CREDENTIAL_FALLBACKS.map((fallback) => (
-                  <ListBox.Item key={fallback} id={fallback} textValue={t("form.credentialFallbackOption", { fallback })}>
-                    {t("form.credentialFallbackOption", { fallback })}
+              <ListBox aria-label={t("form.credentialMode")}>
+                {MCP_CREDENTIAL_MODES.map((mode) => (
+                  <ListBox.Item key={mode} id={mode} textValue={t("form.credentialModeOption", { mode })}>
+                    {t("form.credentialModeOption", { mode })}
                     <ListBox.ItemIndicator />
                   </ListBox.Item>
                 ))}
               </ListBox>
             </Select.Popover>
-            <Description>{t("form.credentialFallbackHint", { fallback: credentialFallback })}</Description>
+            <Description>{t("form.credentialModeHint", { mode: credentialMode })}</Description>
           </Select>
-        ) : null}
-      </div>
+          {credentialMode === "person" ? (
+            <Select
+              fullWidth
+              selectedKey={credentialFallback}
+              onSelectionChange={(key) => {
+                const next = MCP_CREDENTIAL_FALLBACKS.find((fallback) => fallback === String(key));
+                if (next) onChange({ credentialFallback: next });
+              }}
+              isDisabled={isDisabled}
+            >
+              <Label>{t("form.credentialFallback")}</Label>
+              <Select.Trigger>
+                <Select.Value />
+                <Select.Indicator />
+              </Select.Trigger>
+              <Select.Popover>
+                <ListBox aria-label={t("form.credentialFallback")}>
+                  {MCP_CREDENTIAL_FALLBACKS.map((fallback) => (
+                    <ListBox.Item key={fallback} id={fallback} textValue={t("form.credentialFallbackOption", { fallback })}>
+                      {t("form.credentialFallbackOption", { fallback })}
+                      <ListBox.ItemIndicator />
+                    </ListBox.Item>
+                  ))}
+                </ListBox>
+              </Select.Popover>
+              <Description>{t("form.credentialFallbackHint", { fallback: credentialFallback })}</Description>
+            </Select>
+          ) : null}
+        </div>
+      ) : null}
       <div className="grid gap-4 sm:grid-cols-2">
         <Select
           fullWidth

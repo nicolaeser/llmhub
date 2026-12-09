@@ -5,7 +5,7 @@ import { MAX_BUILDER_REQUEST_BYTES } from "@/schemas/mcp";
 
 export const dynamic = "force-dynamic";
 
-const MANAGER = { anyOf: [PERMISSIONS.SETTINGS_MANAGE, PERMISSIONS.MCP_MANAGE] };
+const MANAGER = { anyOf: [PERMISSIONS.MCP_MANAGE] };
 
 export const maxDuration = 300;
 

@@ -1,9 +1,10 @@
 import { z } from "zod";
 import { normalizeBaseUrl } from "@/lib/mcp/base-url";
 import { attributeFilterSchema } from "@/schemas/rag";
+import type { McpRuleScope } from "@/types/mcp";
 
 export const BUILDER_MODEL_KEY = "mcp_builder_model";
-export const MCP_SCOPES = ["org", "team", "project", "member", "key"] as const;
+export const MCP_SCOPES = ["org", "team", "project", "member", "user", "key"] as const satisfies readonly McpRuleScope[];
 export const MCP_ACTIONS = ["read", "write", "delete"] as const;
 export const MCP_HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 export const MCP_STATIC_AUTH_TYPES = ["none", "bearer", "basic", "header", "query"] as const;
@@ -398,11 +399,14 @@ export const mcpProbeSchema = z
 
 export const mcpAssignmentsSchema = z.object({
   serverId: z.string().min(1).max(64),
+  orgId: z.string().min(1).max(64).optional(),
   defaultAccess: z.enum(MCP_ACCESS_LEVELS),
   assignments: z
     .array(z.object({ scope: z.enum(MCP_SCOPES), id: z.string().min(1).max(64), ...accessRule }))
     .max(MAX_MCP_ASSIGNMENTS),
 });
+
+export const mcpTargetsQuerySchema = z.object({ orgId: z.string().min(1).max(64).optional() });
 
 export const mcpPermissionsSchema = z.object({
   serverId: z.string().min(1).max(64),
@@ -440,6 +444,43 @@ export const mcpTemplateSchema = z.object({
   id: z.string().min(1).max(64),
   template: z.boolean(),
 });
+
+export const mcpCredentialModeSchema = z.object({
+  id: z.string().min(1).max(64),
+  credentialMode: z.enum(MCP_CREDENTIAL_MODES),
+  credentialFallback: z.enum(MCP_CREDENTIAL_FALLBACKS).default("none"),
+});
+
+const credentialDraftSchema = z
+  .object({
+    authType: z.enum(MCP_STATIC_AUTH_TYPES),
+    authHeader: z.string().trim().max(64).default(""),
+    secret: z
+      .string()
+      .max(4096)
+      .default("")
+      .refine((value) => !hasControl(value), { message: "invalid characters" }),
+    baseUrl: z.string().trim().max(2048).default("").transform(normalizeBaseUrl),
+  })
+  .superRefine((value, ctx) => {
+    if (value.baseUrl && !/^https?:\/\//.test(value.baseUrl)) {
+      ctx.addIssue({ code: "custom", path: ["baseUrl"], message: "invalid url" });
+    }
+    if (value.authHeader && !authNameValid(value.authType, value.authHeader)) {
+      ctx.addIssue({ code: "custom", path: ["authHeader"], message: "invalid name" });
+    }
+  });
+
+export const mcpCredentialTestSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("server"), serverId: z.string().min(1).max(64) }),
+  z.object({
+    kind: z.literal("installation"),
+    serverId: z.string().min(1).max(64),
+    orgId: z.string().min(1).max(64),
+    draft: credentialDraftSchema.optional(),
+  }),
+  z.object({ kind: z.literal("personal"), serverId: z.string().min(1).max(64), draft: credentialDraftSchema.optional() }),
+]);
 
 export const mcpServerIdSchema = z.string().min(1).max(64);
 

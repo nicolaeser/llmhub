@@ -14,7 +14,7 @@ import {
   toast,
   type useOverlayState,
 } from "@heroui/react";
-import { Blocks, SearchX, ShieldCheck } from "lucide-react";
+import { ArrowUpRight, Blocks, SearchX, ShieldCheck } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import EmptyState from "@/components/console/empty-state";
 import FormDialog from "@/components/console/form-dialog";
@@ -23,6 +23,7 @@ import { useErrorToast } from "@/components/console/use-error-toast";
 import AccessLevelField from "@/components/mcp/access-level-field";
 import { useAccessLabels } from "@/components/mcp/access-labels";
 import ToolAccessList from "@/components/mcp/tool-access-list";
+import { Link } from "@/i18n/routing";
 import { isActionFail } from "@/lib/http/action-result";
 import { ceilingOf, cleanGrant, explainAccess } from "@/lib/mcp/resolve";
 import type { ActionFail } from "@/types/actions";
@@ -360,6 +361,13 @@ export default function KeyMcpDialog({
                       <Disclosure.Body className="flex flex-col gap-4 pt-4">
                         {server.description ? <p className="text-sm text-muted">{server.description}</p> : null}
                         <p className="text-sm text-muted">{aboveLine(server)}</p>
+                        <Link
+                          href={`/mcp/${server.serverId}?tab=access`}
+                          className="inline-flex items-center gap-1.5 self-start text-sm font-medium text-accent"
+                        >
+                          {t("allRules", { server: server.name })}
+                          <ArrowUpRight size={14} aria-hidden />
+                        </Link>
                         {status === "unconnected" ? (
                           <Alert status="warning">
                             <Alert.Indicator />

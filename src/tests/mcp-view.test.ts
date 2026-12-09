@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ancestorRules, newRule } from "@/app/(app)/mcp/_components/access-view";
-import { accessOf, enabledTools, inFilter, matchesQuery, serverFilterOf } from "@/app/(app)/mcp/_components/server-view";
+import { accessOf, enabledTools, matchesFilter, matchesQuery, serverFilterOf } from "@/app/(app)/mcp/_components/server-view";
 import type { McpAssignmentView, McpRuleAccess, McpServerView, McpTargetOptions, McpToolSpec } from "@/types/mcp";
 
 function tool(name: string, action?: McpToolSpec["action"]): McpToolSpec {
@@ -31,11 +31,13 @@ test("server filters read the status query and sort servers into views", () => {
   assert.equal(serverFilterOf("attention"), "attention");
   assert.equal(serverFilterOf("bogus"), "all");
   assert.equal(serverFilterOf(null), "all");
-  assert.equal(inFilter(server({ status: "signin" }), "attention"), true);
-  assert.equal(inFilter(server({ status: "error" }), "attention"), true);
-  assert.equal(inFilter(server({ status: "connected" }), "attention"), false);
-  assert.equal(inFilter(server({ enabled: false, status: "disabled" }), "disabled"), true);
-  assert.equal(inFilter(server({}), "all"), true);
+  assert.equal(matchesFilter(server({}), { kind: "health", value: "signin", tone: "warning" }, "attention"), true);
+  assert.equal(matchesFilter(server({}), { kind: "health", value: "error", tone: "danger" }, "attention"), true);
+  assert.equal(matchesFilter(server({}), { kind: "readiness", value: "ready", tone: "success" }, "attention"), false);
+  assert.equal(matchesFilter(server({}), { kind: "readiness", value: "ready", tone: "success" }, "connected"), true);
+  assert.equal(matchesFilter(server({ enabled: false }), { kind: "health", value: "disabled", tone: "default" }, "disabled"), true);
+  assert.equal(matchesFilter(server({}), { kind: "pending" }, "connected"), false);
+  assert.equal(matchesFilter(server({}), { kind: "pending" }, "all"), true);
 });
 
 test("server search matches name, description, and URL", () => {
@@ -60,19 +62,33 @@ test("enabledTools honours the server allowlist and accessOf counts granting and
 });
 
 test("ancestorRules lists the rules above a target in chain order", () => {
-  const none = { orgId: "", teamId: "", projectId: "", memberId: "" };
+  const none = { orgId: "", teamId: "", projectId: "", memberId: "", userId: "", serverIds: [], narrowsOnly: false };
   const options: McpTargetOptions = {
     org: [{ ...none, id: "acme", label: "Acme", detail: "" }],
     team: [{ ...none, id: "sales", label: "Sales", detail: "Acme", orgId: "acme" }],
     project: [],
     member: [],
-    key: [{ id: "k1", label: "ci", detail: "Acme", orgId: "acme", teamId: "sales", projectId: "", memberId: "" }],
+    user: [{ ...none, id: "u1", label: "ada", detail: "Acme", orgId: "acme" }],
+    key: [
+      { ...none, id: "k1", label: "ci", detail: "Acme", orgId: "acme", teamId: "sales" },
+      { ...none, id: "k2", label: "laptop", detail: "Acme", orgId: "acme", userId: "u1" },
+    ],
   };
   const key = newRule("key", options.key[0]!, "all");
   const rules = [assignment("sales", "write", "team"), assignment("acme", "read"), assignment("other", "all"), key];
   assert.deepEqual(
     ancestorRules(key, rules, options).map((rule) => `${rule.scope}:${rule.access}`),
     ["org:read", "team:write"],
+  );
+  const userKey = newRule("key", options.key[1]!, "all");
+  const person = newRule("user", options.user[0]!, "read");
+  assert.deepEqual(
+    ancestorRules(userKey, [...rules, person, userKey], options).map((rule) => `${rule.scope}:${rule.access}`),
+    ["org:read", "user:read"],
+  );
+  assert.deepEqual(
+    ancestorRules(person, [...rules, person], options).map((rule) => `${rule.scope}:${rule.access}`),
+    ["org:read"],
   );
   assert.deepEqual(ancestorRules(assignment("acme", "read"), rules, options), []);
   assert.deepEqual(key, { scope: "key", id: "k1", label: "ci", access: "all", extraTools: [], blockedTools: [] });

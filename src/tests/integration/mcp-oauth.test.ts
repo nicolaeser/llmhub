@@ -378,7 +378,7 @@ test("a company signs in to a template server with its own account, steps up on 
     const created = await runAsPrincipal(owner, () => createMcpServer(input()));
     const id = created.server.id;
     ids.push(id);
-    await db.orm.public.McpServer.where({ id }).update({ template: true, global: true });
+    await db.orm.public.McpServer.where({ id }).update({ template: true, credentialMode: "company", global: true });
 
     await runAsPrincipal(admin, () =>
       saveMcpInstallation({ serverId: id, orgId: org.id, enabled: true, baseUrl: "", authType: "oauth", authHeader: "", secret: "" }),

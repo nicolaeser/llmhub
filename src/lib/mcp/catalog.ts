@@ -7,13 +7,17 @@ import { requireActor } from "@/lib/auth/guards";
 import { companyOf } from "@/lib/auth/scope";
 import { seal } from "@/lib/crypto";
 import { toolSpecs } from "@/lib/mcp/client";
-import { toolActionsOf } from "@/lib/mcp/resolve";
-import { mcpAccess, requireMcpManager } from "@/lib/mcp/scope";
+import { assignmentData } from "@/lib/mcp/assignments";
+import { cleanGrant, ruleAccessOf, toolActionsOf } from "@/lib/mcp/resolve";
+import { mcpAccess, mcpRuleCompany, requireMcpManager, visibleToCompany } from "@/lib/mcp/scope";
 import { installAuthTypeOf, installationOAuthAllowed } from "@/lib/mcp/toolset";
 import { revokeAndForget } from "@/lib/mcp/oauth-revoke";
 import { checkServerUrl } from "@/lib/mcp/url-guard";
+import { asStringArray } from "@/lib/gateway/core";
+import { mcpInstallationAccessSchema } from "@/schemas/mcp-readiness";
 import { authNameValid, authUsesName, installedAuthName, mcpInstallationSchema, mcpPermissionsSchema, mcpTemplateSchema } from "@/schemas/mcp";
-import type { McpInstallationView, McpOAuthView } from "@/types/mcp";
+import type { AuthenticatedSession } from "@/types/auth";
+import type { McpAccessGrant, McpInstallationView, McpOAuthView, McpRuleAccess } from "@/types/mcp";
 
 function parse<T>(schema: { safeParse(value: unknown): { success: true; data: T } | { success: false } }, value: unknown): T {
   const parsed = schema.safeParse(value);
@@ -104,14 +108,40 @@ export async function setMcpTemplate(raw: unknown) {
   return { serverId: server.id };
 }
 
+async function requireCompanyRuleEditor(session: AuthenticatedSession, company: string | null, orgId: string, serverId: string): Promise<void> {
+  if ((await mcpRuleCompany(session, orgId)) !== orgId) throw new AuthError("FORBIDDEN");
+  if (!company) return;
+  const visible = await db.orm.public.McpServer.where({ id: serverId }).where(visibleToCompany(company)).select("id").first();
+  if (!visible) throw new Error("NOT_FOUND");
+}
+
+type CompanyRuleChange = { before: McpAccessGrant | null; after: McpAccessGrant | null };
+
+async function companyRuleChange(
+  serverId: string,
+  orgId: string,
+  access: McpRuleAccess,
+  tools: readonly { name: string }[],
+): Promise<CompanyRuleChange> {
+  const current = await db.orm.public.McpAssignment.where({ serverId, orgId }).select("access", "extraTools", "blockedTools").first();
+  const before = current
+    ? { access: ruleAccessOf(current.access), extraTools: asStringArray(current.extraTools), blockedTools: asStringArray(current.blockedTools) }
+    : null;
+  const known = new Set(tools.map((tool) => tool.name));
+  const after = cleanGrant({ access, extraTools: before?.extraTools ?? [], blockedTools: before?.blockedTools ?? [] }, known);
+  return { before, after };
+}
+
 export async function saveMcpInstallation(raw: unknown) {
   const session = await requireActor();
   const company = companyOf(session);
   if (!mcpAccess(session, company).canInstall) throw new AuthError("FORBIDDEN");
   const input = parse(mcpInstallationSchema, raw);
+  const { companyAccess } = parse(mcpInstallationAccessSchema, raw);
   if (company && company !== input.orgId) throw new AuthError("FORBIDDEN");
+  if (companyAccess !== undefined) await requireCompanyRuleEditor(session, company, input.orgId, input.serverId);
   const server = await db.orm.public.McpServer.where({ id: input.serverId })
-    .select("id", "template", "internal", "kind", "authType", "authHeader", "oauthGrant")
+    .select("id", "template", "internal", "kind", "authType", "authHeader", "oauthGrant", "tools")
     .first();
   if (!server) throw new Error("NOT_FOUND");
   if (!server.template || server.kind === "media" || server.kind === "knowledge") throw new Error("VALIDATION");
@@ -135,6 +165,7 @@ export async function saveMcpInstallation(raw: unknown) {
   else if (input.secret.trim()) authSecret = seal(input.secret.trim());
   if (input.enabled && input.authType !== "none" && input.authType !== "oauth" && !authSecret) throw new Error("MCP_SECRET_REQUIRED");
   const settings = { enabled: input.enabled, baseUrl: input.baseUrl, authType: input.authType, authHeader, authSecret };
+  const rule = companyAccess === undefined ? null : await companyRuleChange(input.serverId, input.orgId, companyAccess, toolSpecs(server.tools));
   await db.transaction(async (tx) => {
     const created = await tx.orm.public.McpInstallation.createAndCount(
       [{ serverId: input.serverId, orgId: input.orgId, ...settings }],
@@ -142,6 +173,10 @@ export async function saveMcpInstallation(raw: unknown) {
     );
     if (!created) {
       await tx.orm.public.McpInstallation.where({ serverId: input.serverId, orgId: input.orgId }).updateAndCount(settings);
+    }
+    if (rule) {
+      await tx.orm.public.McpAssignment.where({ serverId: input.serverId, orgId: input.orgId }).deleteAndCount();
+      if (rule.after) await tx.orm.public.McpAssignment.createAndCount([assignmentData(input.serverId, { scope: "org", id: input.orgId, ...rule.after })]);
     }
   });
   await writeAudit({
@@ -151,5 +186,20 @@ export async function saveMcpInstallation(raw: unknown) {
     objectId: input.serverId,
     after: { orgId: input.orgId, enabled: input.enabled, authType: input.authType, hosted: server.kind === "hosted" },
   });
+  if (rule) {
+    await writeAudit({
+      actor: session.user.id,
+      action: "mcp_server.company_access",
+      objectType: "mcp_server",
+      objectId: input.serverId,
+      before: { orgId: input.orgId, access: rule.before?.access ?? "inherit" },
+      after: {
+        orgId: input.orgId,
+        access: rule.after?.access ?? "inherit",
+        extraTools: rule.after?.extraTools ?? [],
+        blockedTools: rule.after?.blockedTools ?? [],
+      },
+    });
+  }
   return { serverId: input.serverId, orgId: input.orgId };
 }

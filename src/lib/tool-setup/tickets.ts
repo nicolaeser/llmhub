@@ -8,7 +8,7 @@ import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
 import { companyOf } from "@/lib/auth/scope";
 import { digest, open, randomToken, seal } from "@/lib/crypto";
 import { env } from "@/lib/env";
-import { sessionPrincipal } from "@/lib/gateway/access/principal";
+import { consolePrincipal } from "@/lib/gateway/access/principal";
 import { ApiProblem } from "@/lib/http/problem";
 import { MCP_KB_PATH, MCP_SYSTEM_PATH, mcpEndpointPath } from "@/lib/mcp/endpoint-paths";
 import { grantableKnowledgeBases } from "@/lib/mcp/kb-endpoint";
@@ -67,17 +67,13 @@ function canonicalOrigin(inputOrigin?: string): string {
 }
 
 export function canSeeConnectMcp(session: Pick<AuthenticatedSession, "permissions">): boolean {
-  return (
-    hasPerm(session.permissions, PERMISSIONS.MCP_CONNECT) ||
-    hasPerm(session.permissions, PERMISSIONS.MCP_READ) ||
-    hasPerm(session.permissions, PERMISSIONS.SETTINGS_READ)
-  );
+  return hasPerm(session.permissions, PERMISSIONS.MCP_CONNECT);
 }
 
 export async function loadAccessibleMcpTargets(session: AuthenticatedSession): Promise<ConnectMcpTarget[]> {
   if (!canSeeConnectMcp(session)) return [];
   const company = companyOf(session);
-  const principal = sessionPrincipal({ id: session.user.id, orgId: company });
+  const principal = consolePrincipal(session);
   const [loadedServers, kbAccess] = await Promise.all([
     loadMcpServers(chainOf(principal)),
     sessionKnowledgeAccess(session),

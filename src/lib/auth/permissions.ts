@@ -95,14 +95,10 @@ export const roleTemplateKeys = ["admin", "operator", "finance", "viewer"] as co
 const template = (list: readonly Permission[]): readonly Permission[] =>
   permissions.filter((permission) => list.includes(permission));
 
-const OPT_IN_PERMISSIONS: readonly Permission[] = ["mcp:connect"];
-
-const templated = permissions.filter((permission) => !OPT_IN_PERMISSIONS.includes(permission));
-
 export const roleTemplates: Readonly<Record<RoleTemplateKey, readonly Permission[]>> = {
-  admin: template(templated),
+  admin: template(permissions),
   operator: template(
-    templated.filter(
+    permissions.filter(
       (permission) =>
         permission !== "roles:manage" &&
         permission !== "settings:manage" &&
@@ -124,6 +120,7 @@ export const roleTemplates: Readonly<Record<RoleTemplateKey, readonly Permission
     "settings:read",
     "integrations:read",
     "mcp:read",
+    "mcp:connect",
     "knowledge:read",
   ]),
   viewer: template([
@@ -137,6 +134,7 @@ export const roleTemplates: Readonly<Record<RoleTemplateKey, readonly Permission
     "playground:use",
     "integrations:read",
     "mcp:read",
+    "mcp:connect",
     "knowledge:read",
   ]),
 };
@@ -162,6 +160,11 @@ export const COMPANY_PERMISSIONS = [
   "knowledge:read",
   "knowledge:manage",
 ] as const satisfies readonly Permission[];
+
+export function platformOnlyPermissions(): Permission[] {
+  const company = new Set<Permission>(COMPANY_PERMISSIONS);
+  return permissions.filter((permission) => !company.has(permission));
+}
 
 export function isRoleTemplateKey(value: unknown): value is RoleTemplateKey {
   return roleTemplateKeys.includes(value as RoleTemplateKey);

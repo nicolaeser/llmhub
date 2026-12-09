@@ -8,8 +8,7 @@ import SearchSelect from "@/components/console/search-select";
 import AccessLevelField from "@/components/mcp/access-level-field";
 import { useAccessLabels } from "@/components/mcp/access-labels";
 import ToolAccessList from "@/components/mcp/tool-access-list";
-import type { McpAssignmentView, McpCeiling, McpTargetOptions, McpToolSpec } from "@/types/mcp";
-import type { AssignmentScope } from "@/types/providers";
+import type { McpAssignmentView, McpCeiling, McpRuleScope, McpTargetOptions, McpToolSpec } from "@/types/mcp";
 import { ScopeSelect } from "./access-fields";
 import { newRule, ruleKey } from "./access-view";
 
@@ -33,13 +32,13 @@ export function AddRuleView({
 }: {
   rules: McpAssignmentView[];
   options: McpTargetOptions;
-  defaultScope: AssignmentScope;
+  defaultScope: McpRuleScope;
   pending: boolean;
   onAdd: (rule: McpAssignmentView) => void;
   onBack: () => void;
 }) {
   const t = useTranslations("Mcp.assign");
-  const [scope, setScope] = useState<AssignmentScope>(defaultScope);
+  const [scope, setScope] = useState<McpRuleScope>(defaultScope);
   const taken = new Set(rules.map(ruleKey));
   const candidates = options[scope].filter((item) => !taken.has(ruleKey({ scope, id: item.id })));
 

@@ -12,7 +12,7 @@ import {
   toGateError,
   withTrace,
 } from "@/lib/gateway/access/gate";
-import { sessionPrincipal } from "@/lib/gateway/access/principal";
+import { consolePrincipal } from "@/lib/gateway/access/principal";
 import { streamMcpChat } from "@/lib/mcp/chat-loop";
 import { FILE_SEARCH_RESULTS, takeFileSearchTool, withFileSearch, withFileSearchToolset } from "@/lib/rag/file-search-tool";
 import { playgroundSearchStores, playgroundSink } from "@/lib/rag/playground-knowledge";
@@ -21,7 +21,7 @@ import type { JsonMap } from "@/types/gateway";
 
 export async function playgroundChat(req: Request, session: AuthenticatedSession, body: JsonMap): Promise<Response> {
   const model = modelOf(body);
-  const principal = withTrace(sessionPrincipal(session.user), requestPath(req));
+  const principal = withTrace(consolePrincipal(session), requestPath(req));
   allowModel(principal, model);
   await admit(principal);
   const { body: screened, output } = await applyGuardrails(body, principal);

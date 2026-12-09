@@ -5,7 +5,7 @@ import { knowledgeServerBodySchema } from "@/schemas/app/knowledge";
 
 export const dynamic = "force-dynamic";
 
-const MANAGER = { anyOf: [PERMISSIONS.SETTINGS_MANAGE, PERMISSIONS.MCP_MANAGE] };
+const MANAGER = { anyOf: [PERMISSIONS.MCP_MANAGE] };
 
 export const POST = appRoute({ permission: MANAGER, platformOnly: true, body: knowledgeServerBodySchema }, ({ body }) =>
   createKnowledgeMcpServer(body),

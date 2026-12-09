@@ -175,7 +175,9 @@ export async function installationOAuthHandoff(raw: unknown): Promise<{ url: str
   const row = await loadRow(input.serverId);
   oauthInstallation(row, input.orgId);
   if (!redirectAllowed()) throw new McpError("MCP_OAUTH_APP_URL");
-  return { url: new URL("/mcp", env.NEXT_PUBLIC_APP_URL).toString() };
+  const url = new URL(`/mcp/${encodeURIComponent(row.id)}`, env.NEXT_PUBLIC_APP_URL);
+  url.searchParams.set("tab", "connection");
+  return { url: url.toString() };
 }
 
 export async function startPersonalMcpOAuth(rawServerId: unknown) {

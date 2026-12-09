@@ -8,10 +8,8 @@ import { SectionLoading } from "@/components/console/page-status";
 import RowCard, { RowCards, TABLE_FROM_LG } from "@/components/console/row-cards";
 import { levelColor, useAccessLabels } from "@/components/mcp/access-labels";
 import { ceilingOf, levelRank } from "@/lib/mcp/resolve";
-import type { McpAccessLevel, McpAssignmentView, McpCeiling, McpServerPolicy, McpTargetOptions } from "@/types/mcp";
-import type { AssignmentScope } from "@/types/providers";
+import type { McpAccessLevel, McpAssignmentView, McpCeiling, McpRuleScope, McpServerPolicy, McpTargetOptions } from "@/types/mcp";
 import { DefaultAccessSelect } from "./access-fields";
-import AccessPreview from "./access-preview";
 import { AddRuleView, EditRuleView } from "./access-rule-editor";
 import { ancestorRules, EMPTY_TARGETS, ruleKey } from "./access-view";
 
@@ -26,7 +24,6 @@ export default function AccessRules({
   options,
   policy,
   defaultScope = "org",
-  connectedOrgs = null,
   pending,
 }: {
   rules: McpAssignmentView[];
@@ -36,8 +33,7 @@ export default function AccessRules({
   showDefault: boolean;
   options: McpTargetOptions | null;
   policy: Pick<McpServerPolicy, "toolsRestricted" | "allowedTools" | "tools">;
-  defaultScope?: AssignmentScope;
-  connectedOrgs?: string[] | null;
+  defaultScope?: McpRuleScope;
   pending: boolean;
 }) {
   const t = useTranslations("Mcp.assign");
@@ -240,7 +236,6 @@ export default function AccessRules({
           </>
         )}
       </div>
-      <AccessPreview policy={server} rules={rules} options={known} labelOf={labelOf} connectedOrgs={connectedOrgs} isDisabled={pending} />
     </div>
   );
 }

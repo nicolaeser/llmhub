@@ -1,0 +1,470 @@
+[
+  {
+    "id": "column.public.McpAssignment.userId",
+    "label": "Add column \"userId\" to \"McpAssignment\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "userId",
+        "table": "McpAssignment"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"userId\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "McpAssignment",
+          "userId"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"userId\" on \"McpAssignment\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"userId\"",
+        "sql": "ALTER TABLE \"public\".\"McpAssignment\" ADD COLUMN \"userId\" text"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"userId\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "McpAssignment",
+          "userId"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"userId\" on \"McpAssignment\""
+        }
+      },
+      {
+        "description": "verify column \"userId\" has type \"text\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "McpAssignment",
+          "userId",
+          "text"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "column.public.McpInstallation.checkedAt",
+    "label": "Add column \"checkedAt\" to \"McpInstallation\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "checkedAt",
+        "table": "McpInstallation"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"checkedAt\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "McpInstallation",
+          "checkedAt"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"checkedAt\" on \"McpInstallation\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"checkedAt\"",
+        "sql": "ALTER TABLE \"public\".\"McpInstallation\" ADD COLUMN \"checkedAt\" timestamp(3)"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"checkedAt\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "McpInstallation",
+          "checkedAt"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"checkedAt\" on \"McpInstallation\""
+        }
+      },
+      {
+        "description": "verify column \"checkedAt\" has type \"timestamp(3) without time zone\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "McpInstallation",
+          "checkedAt",
+          "timestamp(3) without time zone"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "column.public.McpInstallation.lastError",
+    "label": "Add column \"lastError\" to \"McpInstallation\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "lastError",
+        "table": "McpInstallation"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"lastError\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "McpInstallation",
+          "lastError"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"lastError\" on \"McpInstallation\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"lastError\"",
+        "sql": "ALTER TABLE \"public\".\"McpInstallation\" ADD COLUMN \"lastError\" text DEFAULT '' NOT NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"lastError\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "McpInstallation",
+          "lastError"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"lastError\" on \"McpInstallation\""
+        }
+      },
+      {
+        "description": "verify column \"lastError\" has type \"text\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "McpInstallation",
+          "lastError",
+          "text"
+        ]
+      },
+      {
+        "description": "verify column \"lastError\" is NOT NULL",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3 AND \"is_nullable\" = $4)) AS \"result\"",
+        "params": [
+          "public",
+          "McpInstallation",
+          "lastError",
+          "NO"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "column.public.McpUserCredential.checkedAt",
+    "label": "Add column \"checkedAt\" to \"McpUserCredential\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "checkedAt",
+        "table": "McpUserCredential"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"checkedAt\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "McpUserCredential",
+          "checkedAt"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"checkedAt\" on \"McpUserCredential\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"checkedAt\"",
+        "sql": "ALTER TABLE \"public\".\"McpUserCredential\" ADD COLUMN \"checkedAt\" timestamp(3)"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"checkedAt\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "McpUserCredential",
+          "checkedAt"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"checkedAt\" on \"McpUserCredential\""
+        }
+      },
+      {
+        "description": "verify column \"checkedAt\" has type \"timestamp(3) without time zone\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "McpUserCredential",
+          "checkedAt",
+          "timestamp(3) without time zone"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "column.public.McpUserCredential.lastError",
+    "label": "Add column \"lastError\" to \"McpUserCredential\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "lastError",
+        "table": "McpUserCredential"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"lastError\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "McpUserCredential",
+          "lastError"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"lastError\" on \"McpUserCredential\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"lastError\"",
+        "sql": "ALTER TABLE \"public\".\"McpUserCredential\" ADD COLUMN \"lastError\" text DEFAULT '' NOT NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"lastError\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "McpUserCredential",
+          "lastError"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"lastError\" on \"McpUserCredential\""
+        }
+      },
+      {
+        "description": "verify column \"lastError\" has type \"text\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "McpUserCredential",
+          "lastError",
+          "text"
+        ]
+      },
+      {
+        "description": "verify column \"lastError\" is NOT NULL",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3 AND \"is_nullable\" = $4)) AS \"result\"",
+        "params": [
+          "public",
+          "McpUserCredential",
+          "lastError",
+          "NO"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.McpAssignment.McpAssignment_serverId_userId_key",
+    "label": "Create index \"McpAssignment_serverId_userId_key\" on \"McpAssignment\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "McpAssignment_serverId_userId_key",
+        "table": "McpAssignment"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"McpAssignment_serverId_userId_key\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"McpAssignment_serverId_userId_key\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"McpAssignment_serverId_userId_key\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"McpAssignment_serverId_userId_key\"",
+        "sql": "CREATE UNIQUE INDEX \"McpAssignment_serverId_userId_key\" ON \"public\".\"McpAssignment\" (\"serverId\", \"userId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"McpAssignment_serverId_userId_key\" exists on \"McpAssignment\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND \"i\".\"indisunique\" AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"McpAssignment_serverId_userId_key\"",
+          "i",
+          "I",
+          "\"public\".\"McpAssignment\"",
+          "btree",
+          "[\"serverId\",\"userId\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.McpAssignment.McpAssignment_userId_idx",
+    "label": "Create index \"McpAssignment_userId_idx\" on \"McpAssignment\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "McpAssignment_userId_idx",
+        "table": "McpAssignment"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"McpAssignment_userId_idx\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"McpAssignment_userId_idx\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"McpAssignment_userId_idx\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"McpAssignment_userId_idx\"",
+        "sql": "CREATE INDEX \"McpAssignment_userId_idx\" ON \"public\".\"McpAssignment\" (\"userId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"McpAssignment_userId_idx\" exists on \"McpAssignment\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"McpAssignment_userId_idx\"",
+          "i",
+          "I",
+          "\"public\".\"McpAssignment\"",
+          "btree",
+          "[\"userId\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.McpAssignment.McpAssignment_userId_fkey",
+    "label": "Add foreign key \"McpAssignment_userId_fkey\" on \"McpAssignment\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "McpAssignment_userId_fkey",
+        "table": "McpAssignment"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"McpAssignment_userId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "McpAssignment_userId_fkey",
+          "public",
+          "\"public\".\"McpAssignment\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"McpAssignment_userId_fkey\" on \"McpAssignment\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"McpAssignment_userId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"McpAssignment\"\nADD CONSTRAINT \"McpAssignment_userId_fkey\"\nFOREIGN KEY (\"userId\")\nREFERENCES \"public\".\"User\" (\"id\")\nON DELETE CASCADE\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"McpAssignment_userId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "McpAssignment_userId_fkey",
+          "public",
+          "\"public\".\"McpAssignment\"",
+          "f",
+          "[\"userId\"]",
+          "\"public\".\"User\"",
+          "[\"id\"]",
+          "c",
+          "c"
+        ]
+      }
+    ]
+  }
+]

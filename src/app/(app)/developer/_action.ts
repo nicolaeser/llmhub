@@ -15,7 +15,6 @@ export async function loadDeveloperTabsAction() {
     grantedPermissions([
       PERMISSIONS.PLAYGROUND_USE,
       PERMISSIONS.KEYS_READ,
-      PERMISSIONS.SETTINGS_READ,
       PERMISSIONS.MCP_READ,
       PERMISSIONS.MCP_CONNECT,
     ]),

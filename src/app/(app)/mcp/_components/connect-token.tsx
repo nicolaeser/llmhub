@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useTransition } from "react";
-import { Alert, Button, Card, Description, Input, InputGroup, Label, Separator, Spinner, TextField } from "@heroui/react";
+import { useState, useTransition, type ReactNode } from "react";
+import { Alert, Button, Card, Description, Input, InputGroup, Label, ListBox, Select, Separator, Spinner, TextField } from "@heroui/react";
 import { KeyRound, Plus } from "lucide-react";
 import { useTranslations } from "next-intl";
 import CopyButton from "@/components/console/copy-button";
@@ -11,20 +11,25 @@ import { useErrorToast } from "@/components/console/use-error-toast";
 import { TOKEN_PLACEHOLDER } from "./mcp-guides";
 import { useActionData } from "@/lib/hooks/use-action-data";
 import { isActionFail } from "@/lib/http/action-result";
+import SystemPermissionsField from "@/components/mcp/system-permissions-field";
 import type { Permission } from "@/types/auth";
+import type { McpGrantLevel, McpRuleAccess } from "@/types/mcp";
 import { createMcpTokenAction, loadMcpTokensAction, loadMcpTokenServersAction } from "../_action";
 import { defaultTokenName, tokenPrefix, TOKEN_NAME_MAX, type ConnectTarget } from "./connect-target";
+import { grantLevelsUpTo, pinnedLevel } from "./token-levels";
 
 const QUICK_TOKEN_DAYS = 90;
 
 export type ConnectToken = { secret: string; name: string; created: boolean };
 
-type Grant = { serverIds: string[]; knowledgeStoreIds: string[]; systemPermissions: Permission[] };
+type Grant = { servers: { serverId: string; access: McpRuleAccess }[]; knowledgeStoreIds: string[]; systemPermissions: Permission[] };
+
+const NO_GRANT: Grant = { servers: [], knowledgeStoreIds: [], systemPermissions: [] };
 
 const SELF = { kind: "self" } as const;
 
 function hasGrant(grant: Grant): boolean {
-  return grant.serverIds.length + grant.knowledgeStoreIds.length + grant.systemPermissions.length > 0;
+  return grant.servers.length + grant.knowledgeStoreIds.length + grant.systemPermissions.length > 0;
 }
 
 function CreateForm({
@@ -32,11 +37,13 @@ function CreateForm({
   grant,
   defaultName,
   onCreated,
+  children,
 }: {
   target: ConnectTarget;
   grant: Grant | null;
   defaultName: string;
   onCreated: (token: ConnectToken) => void;
+  children?: ReactNode;
 }) {
   const t = useTranslations("Mcp.connect.token");
   const showError = useErrorToast();
@@ -44,7 +51,8 @@ function CreateForm({
   const [pending, startCreate] = useTransition();
 
   if (!grant) return <SectionLoading shape="details" rows={1} />;
-  if (!hasGrant(grant)) {
+  const empty = !hasGrant(grant);
+  if (empty && !children) {
     return (
       <Alert status="warning">
         <Alert.Indicator />
@@ -57,12 +65,12 @@ function CreateForm({
 
   function create() {
     const trimmed = name.trim();
-    if (!trimmed || !grant) return;
+    if (!trimmed || !grant || empty) return;
     startCreate(async () => {
       const result = await createMcpTokenAction({
         name: trimmed,
         target: SELF,
-        servers: grant.serverIds.map((serverId) => ({ serverId, access: "inherit" })),
+        servers: grant.servers,
         knowledgeStoreIds: grant.knowledgeStoreIds,
         systemPermissions: grant.systemPermissions,
         days: QUICK_TOKEN_DAYS,
@@ -77,13 +85,15 @@ function CreateForm({
   }
 
   return (
-    <div className="flex flex-wrap items-start gap-2">
-      <TextField fullWidth value={name} onChange={setName} maxLength={TOKEN_NAME_MAX} isDisabled={pending} className="min-w-0 flex-1 basis-56">
+    <div className="space-y-4">
+      {children}
+      <div className="flex flex-wrap items-start gap-2">
+        <TextField fullWidth value={name} onChange={setName} maxLength={TOKEN_NAME_MAX} isDisabled={pending} className="min-w-0 flex-1 basis-56">
         <Label>{t("name")}</Label>
         <Input />
         <Description>{t("createHint", { kind: target.kind, count: grant.knowledgeStoreIds.length })}</Description>
       </TextField>
-      <Button className="sm:mt-6" isPending={pending} isDisabled={!name.trim()} onPress={create}>
+      <Button className="sm:mt-6" isPending={pending} isDisabled={!name.trim() || empty} onPress={create}>
         {({ isPending }) => (
           <>
             {isPending ? <Spinner color="current" size="sm" /> : <Plus size={16} aria-hidden />}
@@ -91,25 +101,71 @@ function CreateForm({
           </>
         )}
       </Button>
+      </div>
     </div>
   );
 }
 
-function ServerCreate({ serverId, ...props }: { serverId: string } & Omit<Parameters<typeof CreateForm>[0], "grant">) {
+type CreateProps = Omit<Parameters<typeof CreateForm>[0], "grant" | "children">;
+
+function ServerCreate({ serverId, ...props }: { serverId: string } & CreateProps) {
+  const t = useTranslations("McpAccess");
   const reach = useActionData(() => loadMcpTokenServersAction(SELF));
-  const grant = reach.data
-    ? { serverIds: reach.data.some((server) => server.serverId === serverId) ? [serverId] : [], knowledgeStoreIds: [], systemPermissions: [] }
-    : reach.error
-      ? { serverIds: [], knowledgeStoreIds: [], systemPermissions: [] }
-      : null;
-  return <CreateForm {...props} grant={grant} />;
+  const [level, setLevel] = useState<McpGrantLevel | null>(null);
+  const server = reach.data?.find((item) => item.serverId === serverId) ?? null;
+  const levels = server ? grantLevelsUpTo(server.level) : [];
+  const chosen = level && levels.includes(level) ? level : server ? pinnedLevel(server) : null;
+  const grant = reach.data || reach.error ? (server && chosen ? { ...NO_GRANT, servers: [{ serverId, access: chosen }] } : NO_GRANT) : null;
+  return (
+    <CreateForm {...props} grant={grant}>
+      {server && chosen ? (
+        <Select
+          fullWidth
+          selectedKey={chosen}
+          onSelectionChange={(key) => setLevel(levels.find((item) => item === key) ?? null)}
+        >
+          <Label>{t("connectLevel")}</Label>
+          <Select.Trigger>
+            <Select.Value />
+            <Select.Indicator />
+          </Select.Trigger>
+          <Select.Popover>
+            <ListBox aria-label={t("connectLevel")}>
+              {levels.map((item) => (
+                <ListBox.Item key={item} id={item} textValue={t("level", { level: item })}>
+                  <div className="flex min-w-0 flex-col">
+                    <span>{t("level", { level: item })}</span>
+                    <span className="text-xs text-muted">{t("quick.levelHint", { level: item })}</span>
+                  </div>
+                  <ListBox.ItemIndicator />
+                </ListBox.Item>
+              ))}
+            </ListBox>
+          </Select.Popover>
+          <Description>{t("quick.levelHint", { level: chosen })}</Description>
+        </Select>
+      ) : null}
+    </CreateForm>
+  );
 }
 
-function SystemCreate(props: Omit<Parameters<typeof CreateForm>[0], "grant">) {
+function SystemCreate(props: CreateProps) {
+  const t = useTranslations("McpAccess");
   const page = useActionData(loadMcpTokensAction);
-  const readOnly = page.data?.systemChoices.filter((choice) => !choice.write).map((choice) => choice.permission) ?? [];
-  const grant = page.data || page.error ? { serverIds: [], knowledgeStoreIds: [], systemPermissions: readOnly } : null;
-  return <CreateForm {...props} grant={grant} />;
+  const choices = page.data?.systemChoices ?? [];
+  const [picked, setPicked] = useState<Permission[] | null>(null);
+  const permissions = picked ?? choices.filter((choice) => !choice.write).map((choice) => choice.permission);
+  const grant = page.data || page.error ? { ...NO_GRANT, systemPermissions: permissions } : null;
+  return (
+    <CreateForm {...props} grant={grant}>
+      {choices.length ? (
+        <div className="space-y-2">
+          <p className="text-sm font-medium text-foreground">{t("connectSystem")}</p>
+          <SystemPermissionsField choices={choices} value={permissions} onChange={setPicked} />
+        </div>
+      ) : null}
+    </CreateForm>
+  );
 }
 
 function PasteForm({ onUse }: { onUse: (secret: string) => void }) {
@@ -188,7 +244,7 @@ export default function ConnectTokenPanel({
           {target.kind === "kb" ? (
             <CreateForm
               {...create}
-              grant={knowledgeStoreIds ? { serverIds: [], knowledgeStoreIds, systemPermissions: [] } : null}
+              grant={knowledgeStoreIds ? { ...NO_GRANT, knowledgeStoreIds } : null}
             />
           ) : null}
           <div className="flex items-center gap-3">

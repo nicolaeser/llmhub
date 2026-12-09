@@ -141,20 +141,20 @@
       "description": "Store, rotate, and revoke connection secrets."
     },
     "mcpRead": {
-      "label": "View MCP",
-      "description": "See MCP servers, roles, and connected companies without secrets."
+      "label": "View MCP servers",
+      "description": "See MCP servers, their tools, access rules, and connected companies without secrets."
     },
     "mcpConnect": {
-      "label": "Connect apps for yourself",
-      "description": "Approve MCP apps and create MCP access tokens for your own account, never wider than your own MCP and knowledge base access."
+      "label": "Use MCP for myself",
+      "description": "Use MCP servers with your own credentials, approve MCP apps, and create MCP access tokens for your own account, never wider than your own access."
     },
     "mcpInstall": {
-      "label": "Connect MCP for a company",
-      "description": "Store a company API key and set access inside that company."
+      "label": "Set up MCP for a company",
+      "description": "Store a company's credentials for an offered server and set who in that company may use it."
     },
     "mcpManage": {
-      "label": "Manage MCP",
-      "description": "Build servers, offer templates, and change a server's roles."
+      "label": "Manage the MCP platform",
+      "description": "Add and build servers, choose how they sign in, offer them to companies, and set access rules everywhere."
     },
     "knowledgeRead": {
       "label": "View knowledge bases",
@@ -166,6 +166,8 @@
     }
   },
   "templateBased": "Based on the built-in role {template}. Its permissions may have been changed.",
+  "platformOnly": "Platform only",
+  "platformOnlyHint": "Platform only marks permissions that work only on the platform level. A console user who belongs to a company does not get them, even when the role holds them.",
   "levelsHint": "Permissions are grouped by area. Work changes everyday things, Sensitive affects security, credentials, or other users. Everything else is read only.",
   "editorHint": "{count, plural, =0 {No permission selected yet.} one {# permission selected.} other {# permissions selected.}} You can only grant permissions you hold yourself.",
   "domainCount": "{count, number} of {total, number}",

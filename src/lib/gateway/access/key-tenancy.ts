@@ -7,6 +7,10 @@ import type { HeldPause } from "@/types/structure";
 const EMPTY: KeyTenancy = { userId: "", memberId: "", projectId: "", teamId: "", orgId: "" };
 
 
+export function ownerCompany(owner: { isOwner: boolean; orgId: string | null }, row: Pick<KeyBindingRow, "orgId">): string {
+  return owner.isOwner ? (row.orgId ?? "") : (owner.orgId ?? "");
+}
+
 export function isInternalKey(row: Pick<KeyBindingRow, "memberId" | "projectId">): boolean {
   return !row.memberId && !row.projectId;
 }
@@ -36,10 +40,10 @@ export async function resolveKeyTenancy(
     };
   }
   const owner = row.userId
-    ? await db.orm.public.User.select("id", "blocked", "credentialsSuspendedAt", "orgId").where({ id: row.userId }).first()
+    ? await db.orm.public.User.select("id", "blocked", "credentialsSuspendedAt", "orgId", "isOwner").where({ id: row.userId }).first()
     : null;
   return {
-    tenancy: { ...EMPTY, userId: owner?.id ?? "", orgId: owner?.orgId ?? "" },
+    tenancy: { ...EMPTY, userId: owner?.id ?? "", orgId: owner ? ownerCompany(owner, row) : "" },
     active: Boolean(owner && !owner.blocked && !owner.credentialsSuspendedAt),
     pause: null,
   };

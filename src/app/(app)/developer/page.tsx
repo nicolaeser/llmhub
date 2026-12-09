@@ -16,7 +16,7 @@ import ConnectTab from "./_components/connect-tab";
 import { movedConnectTarget } from "./_components/moved-connect";
 import PlaygroundTab from "./_components/playground-tab";
 
-const MCP_PAGE_PERMISSIONS = [PERMISSIONS.SETTINGS_READ, PERMISSIONS.MCP_READ, PERMISSIONS.MCP_CONNECT];
+const MCP_PAGE_PERMISSIONS = [PERMISSIONS.MCP_READ, PERMISSIONS.MCP_CONNECT];
 
 export default function DeveloperPage() {
   const t = useTranslations("Developer");

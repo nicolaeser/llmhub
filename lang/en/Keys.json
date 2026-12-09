@@ -139,7 +139,7 @@
   "mcp": {
     "action": "MCP access",
     "title": "MCP access for {name}",
-    "description": "Choose what this {kind, select, token {token} other {key}} may do on each MCP server. A level set here applies to this {kind, select, token {token} other {key}} only and can only narrow what the company, department, project, or person above allows.",
+    "description": "Choose what this {kind, select, token {token} other {key}} may do on each MCP server. {kind, select, token {A token never gets more than its owner, so a level here can only narrow it.} other {A level here gives this key a server, but never more than a level set for its company, department, project, or person allows.}}",
     "loadFailed": "The MCP access of this {kind, select, token {token} other {key}} could not be loaded.",
     "emptyTitle": "No MCP servers yet",
     "emptyDescription": "Connect a server or build one with MCP Anything under MCP servers, then come back to set this {kind, select, token {token's} other {key's}} access.",
@@ -154,7 +154,8 @@
     "unconnected": "The key's company has not connected this server yet. Calls work once the company enters its own API key under Companies.",
     "save": "{count, plural, =0 {Save} one {Save # change} other {Save # changes}}",
     "saved": "MCP access saved",
-    "aboveNone": "Nothing above grants this server. Set a level here to give this {kind, select, token {token} other {key}} access.",
+    "aboveNone": "{kind, select, token {Its owner has no access to this server, so this token cannot use it either.} other {Nothing above grants this server. Set a level here to give this key access.}}",
+    "allRules": "Everyone with access to {server}",
     "list": {
       "label": "Limit to selected servers",
       "hint": "{limited, select, true {This key can use only the servers you switch on below, and never more than the levels allow.} other {This key can use every server its levels grant. Switch this on to name the servers it may use.}}",

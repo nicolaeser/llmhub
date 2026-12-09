@@ -3,16 +3,15 @@
 import { Description, Label, ListBox, Select } from "@heroui/react";
 import { useTranslations } from "next-intl";
 import { MCP_ACCESS_LEVELS, MCP_SCOPES } from "@/schemas/mcp";
-import type { McpAccessLevel } from "@/types/mcp";
-import type { AssignmentScope } from "@/types/providers";
+import type { McpAccessLevel, McpRuleScope } from "@/types/mcp";
 
 export function ScopeSelect({
   value,
   onChange,
   isDisabled,
 }: {
-  value: AssignmentScope;
-  onChange: (next: AssignmentScope) => void;
+  value: McpRuleScope;
+  onChange: (next: McpRuleScope) => void;
   isDisabled?: boolean;
 }) {
   const t = useTranslations("Mcp.assign");

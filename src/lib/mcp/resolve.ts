@@ -15,17 +15,21 @@ import type {
   McpServerPolicy,
   McpToolAction,
   McpToolActions,
+  McpRuleScope,
+  McpTargetOption,
   McpToolSpec,
 } from "@/types/mcp";
-import type { AssignmentScope } from "@/types/providers";
 
 const CHAIN_COLUMNS = [
   ["orgId", "org"],
   ["teamId", "team"],
   ["projectId", "project"],
   ["memberId", "member"],
+  ["userId", "user"],
   ["keyId", "key"],
-] as const;
+] as const satisfies readonly (readonly [keyof McpChain, McpRuleScope])[];
+
+type ChainColumn = (typeof CHAIN_COLUMNS)[number][0];
 
 export function chainOf(principal: Principal): McpChain {
   const projectId = principal.key?.project_id ?? "";
@@ -48,12 +52,40 @@ function whitelisted(chain: Pick<McpChain, "serverIds" | "keyNarrowsOnly">, serv
   return !chain.serverIds?.length || chain.serverIds.includes(serverId);
 }
 
-export function chainIsEmpty(chain: McpChain): boolean {
-  return CHAIN_COLUMNS.every(([column]) => !chain[column]);
+export function chainForTarget(scope: McpRuleScope, option: McpTargetOption): McpChain {
+  const projectId = scope === "project" ? option.id : option.projectId;
+  const memberId = scope === "member" ? option.id : option.memberId;
+  const userId = scope === "user" ? option.id : option.userId;
+  return {
+    orgId: scope === "org" ? option.id : option.orgId,
+    teamId: scope === "team" ? option.id : option.teamId,
+    projectId,
+    memberId,
+    keyId: scope === "key" ? option.id : "",
+    ...(userId && !projectId && !memberId ? { userId } : {}),
+    serverIds: option.serverIds,
+    keyNarrowsOnly: scope === "key" && option.narrowsOnly,
+  };
 }
 
-export function inChain(rule: Pick<McpAssignmentRule, (typeof CHAIN_COLUMNS)[number][0]>, chain: McpChain): boolean {
-  return CHAIN_COLUMNS.some(([column]) => Boolean(rule[column]) && rule[column] === chain[column]);
+function chainValue(chain: McpChain, column: ChainColumn): string {
+  if (column === "userId") return chain.memberId || chain.projectId ? "" : (chain.userId ?? "");
+  return chain[column];
+}
+
+export function chainIds(chain: McpChain): Record<McpRuleScope, string> {
+  return Object.fromEntries(CHAIN_COLUMNS.map(([column, scope]) => [scope, chainValue(chain, column)])) as Record<McpRuleScope, string>;
+}
+
+export function chainIsEmpty(chain: McpChain): boolean {
+  return CHAIN_COLUMNS.every(([column]) => !chainValue(chain, column));
+}
+
+export function inChain(rule: Partial<Pick<McpAssignmentRule, ChainColumn>>, chain: McpChain): boolean {
+  return CHAIN_COLUMNS.some(([column]) => {
+    const value = rule[column];
+    return Boolean(value) && value === chainValue(chain, column);
+  });
 }
 
 export function isToolAction(value: unknown): value is McpToolAction {
@@ -78,7 +110,7 @@ const LEVEL_ACTIONS: Record<Exclude<McpAccessLevel, "all">, readonly McpToolActi
   write: ["read", "write"],
 };
 
-const SCOPE_ORDER: readonly AssignmentScope[] = ["org", "team", "project", "member", "key"];
+export const RULE_SCOPE_ORDER: readonly McpRuleScope[] = CHAIN_COLUMNS.map(([, scope]) => scope);
 
 function isAccessLevel(value: unknown): value is McpAccessLevel {
   return typeof value === "string" && (MCP_ACCESS_LEVELS as readonly string[]).includes(value);
@@ -139,8 +171,8 @@ function catalogOf(server: Pick<McpServerPolicy, "toolsRestricted" | "allowedToo
   return server.tools.filter((tool) => allowed.has(tool.name));
 }
 
-function scopeRank(scope: AssignmentScope): number {
-  return SCOPE_ORDER.indexOf(scope);
+export function scopeRank(scope: McpRuleScope): number {
+  return RULE_SCOPE_ORDER.indexOf(scope);
 }
 
 type Resolved<T> = {
@@ -207,14 +239,15 @@ function sourceOf(limitedBy: McpAssignmentView | "default" | null): McpAccessSou
 }
 
 const COLUMN_SCOPES = [
-  ["orgId", "org"],
-  ["teamId", "team"],
-  ["projectId", "project"],
-  ["memberId", "member"],
   ["keyId", "key"],
-] as const;
+  ["userId", "user"],
+  ["memberId", "member"],
+  ["projectId", "project"],
+  ["teamId", "team"],
+  ["orgId", "org"],
+] as const satisfies readonly (readonly [ChainColumn, McpRuleScope])[];
 
-function ruleScope(rule: McpAssignmentRule): AssignmentScope {
+function ruleScope(rule: McpAssignmentRule): McpRuleScope {
   return COLUMN_SCOPES.find(([column]) => Boolean(rule[column]))?.[1] ?? "key";
 }
 
@@ -239,7 +272,9 @@ export function effectiveServers(
 
 function chainMatch(view: McpAssignmentView, chain: McpChain): boolean {
   const column = CHAIN_COLUMNS.find(([, scope]) => scope === view.scope)?.[0];
-  return Boolean(column && chain[column] && chain[column] === view.id);
+  if (!column) return false;
+  const value = chainValue(chain, column);
+  return Boolean(value) && value === view.id;
 }
 
 function rulesInChain(assignments: readonly McpAssignmentView[], chain: McpChain): McpAssignmentView[] {
