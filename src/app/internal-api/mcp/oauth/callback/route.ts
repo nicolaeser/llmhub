@@ -22,7 +22,8 @@ export async function GET(req: NextRequest) {
     return NextResponse.redirect(failed);
   }
   const target = new URL(`/mcp/${encodeURIComponent(result.server.id)}`, env.NEXT_PUBLIC_APP_URL);
-  target.searchParams.set("tab", "connection");
+  target.searchParams.set("tab", result.instanceId ? "instances" : "connection");
+  if (result.instanceId) target.searchParams.set("instance", result.instanceId);
   target.searchParams.set("oauth", "connected");
   target.searchParams.set("server", result.server.id);
   return NextResponse.redirect(target);

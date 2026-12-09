@@ -135,10 +135,11 @@ test("platform and company instances stay apart per company and only editors cha
 
     await assert.rejects(
       runAsPrincipal(adminB, () => updateMcpInstance({ ...instanceInput(server.id, null, "Taken over"), instanceId: a1.instance.id, secret: "" })),
-      /FORBIDDEN/,
+      /NOT_FOUND/,
     );
-    await assert.rejects(runAsPrincipal(adminB, () => deleteMcpInstance({ serverId: server.id, instanceId: a1.instance.id })), /FORBIDDEN/);
-    await assert.rejects(runAsPrincipal(adminB, () => testMcpInstance({ serverId: server.id, instanceId: a1.instance.id })), /FORBIDDEN/);
+    await assert.rejects(runAsPrincipal(adminB, () => deleteMcpInstance({ serverId: server.id, instanceId: a1.instance.id })), /NOT_FOUND/);
+    await assert.rejects(runAsPrincipal(adminB, () => testMcpInstance({ serverId: server.id, instanceId: a1.instance.id })), /NOT_FOUND/);
+    await assert.rejects(runAsPrincipal(adminA, () => deleteMcpInstance({ serverId: server.id, instanceId: shared.instance.id })), /FORBIDDEN/);
     const before = await db.orm.public.McpInstallation.where({ id: a1.instance.id }).firstOrThrow();
     const updated = await runAsPrincipal(adminA, () =>
       updateMcpInstance({ ...instanceInput(server.id, null, "Acme Primary"), instanceId: a1.instance.id, secret: "", slug: "acme-primary" }),

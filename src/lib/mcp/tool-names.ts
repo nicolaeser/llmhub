@@ -1,10 +1,12 @@
 import { createHash } from "node:crypto";
+import { MAX_HOSTED_TOOLS } from "@/schemas/mcp";
 import type { McpBoundTool, McpEffectiveServer } from "@/types/mcp";
 
 const LEGACY_TOOL_PREFIX = "mcp__";
 export const HUB_TOOL_PREFIX = "hub__";
 export const MAX_TOOL_NAME_LENGTH = 64;
 const MAX_MCP_TOOLS = 128;
+const MAX_SERVER_ENDPOINT_TOOLS = MAX_HOSTED_TOOLS;
 
 const SERVER_PART = 24;
 
@@ -59,7 +61,7 @@ export function bindServerTools(server: McpEffectiveServer): McpBoundTool[] {
   const taken = new Set<string>();
   const out: McpBoundTool[] = [];
   for (const tool of server.tools) {
-    if (out.length >= MAX_MCP_TOOLS) return out;
+    if (out.length >= MAX_SERVER_ENDPOINT_TOOLS) return out;
     let name = plainToolName(tool.name, server.serverId);
     if (taken.has(name)) name = `${slug(name, MAX_TOOL_NAME_LENGTH - 9)}_${shortHash(server.serverId, tool.name)}`;
     if (taken.has(name)) continue;

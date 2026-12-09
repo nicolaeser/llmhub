@@ -7,7 +7,9 @@ import {
   Card,
   Chip,
   Disclosure,
+  ListBox,
   SearchField,
+  Select,
   ToggleButton,
   ToggleButtonGroup,
 } from "@heroui/react";
@@ -47,6 +49,13 @@ export default function BuilderCoverage({
     pending: coverage.pending,
   };
 
+  function choose(key: string) {
+    const next = FILTERS.find((item) => item === key);
+    if (!next) return;
+    setFilter(next);
+    setShown(COVERAGE_PAGE);
+  }
+
   return (
     <Card variant="secondary">
       <Card.Header>
@@ -78,20 +87,40 @@ export default function BuilderCoverage({
           </p>
         ) : null}
         <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-          <div className="max-w-full overflow-x-auto">
+          <div className="sm:hidden">
+            <Select
+              fullWidth
+              aria-label={t("coverage.filter")}
+              selectedKey={filter}
+              onSelectionChange={(key) => choose(String(key))}
+            >
+              <Select.Trigger>
+                <Select.Value />
+                <Select.Indicator />
+              </Select.Trigger>
+              <Select.Popover>
+                <ListBox aria-label={t("coverage.filter")}>
+                  {FILTERS.map((item) => {
+                    const label = t("coverage.filterOption", { filter: item, count: counts[item] });
+                    return (
+                      <ListBox.Item key={item} id={item} textValue={label}>
+                        {label}
+                        <ListBox.ItemIndicator />
+                      </ListBox.Item>
+                    );
+                  })}
+                </ListBox>
+              </Select.Popover>
+            </Select>
+          </div>
+          <div className="max-sm:hidden">
             <ToggleButtonGroup
               size="sm"
               selectionMode="single"
               disallowEmptySelection
               aria-label={t("coverage.filter")}
               selectedKeys={[filter]}
-              onSelectionChange={(keys) => {
-                const next = FILTERS.find((item) => item === [...keys][0]);
-                if (next) {
-                  setFilter(next);
-                  setShown(COVERAGE_PAGE);
-                }
-              }}
+              onSelectionChange={(keys) => choose(String([...keys][0] ?? ""))}
             >
               {FILTERS.map((item, index) => (
                 <ToggleButton key={item} id={item}>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition, type ReactNode } from "react";
+import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { Button, Chip, Dropdown, Spinner, Table, toast, useOverlayState } from "@heroui/react";
 import { KeyRound, LogIn, LogOut, MoreHorizontal, Pencil, PlugZap, Trash2, type LucideIcon } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
@@ -44,6 +44,7 @@ export default function InstanceList({
   showScope = true,
   personal = false,
   label,
+  focusId = null,
   onChanged,
   onDeleted,
   onEdit,
@@ -54,6 +55,7 @@ export default function InstanceList({
   showScope?: boolean;
   personal?: boolean;
   label: string;
+  focusId?: string | null;
   onChanged: (instance: McpInstanceView) => void;
   onDeleted: (id: string) => void;
   onEdit: (instance: McpInstanceView) => void;
@@ -68,6 +70,15 @@ export default function InstanceList({
   const [removing, setRemoving] = useState<McpInstanceView | null>(null);
   const [, start] = useTransition();
   const deleteState = useOverlayState();
+  const focused = focusId && instances.some((instance) => instance.id === focusId) ? focusId : null;
+
+  useEffect(() => {
+    if (!focused) return;
+    const shown = [...document.querySelectorAll<HTMLElement>(`[data-mcp-instance="${CSS.escape(focused)}"]`)].find(
+      (element) => element.getClientRects().length > 0,
+    );
+    shown?.scrollIntoView({ block: "center" });
+  }, [focused]);
 
   function test(instance: McpInstanceView) {
     setBusyId(instance.id);
@@ -159,9 +170,17 @@ export default function InstanceList({
     );
   }
 
+  function focusChip(instance: McpInstanceView) {
+    return instance.id === focused ? (
+      <Chip size="sm" variant="soft" color="accent">
+        {t("instances.focused")}
+      </Chip>
+    ) : null;
+  }
+
   function nameCell(instance: McpInstanceView) {
     return (
-      <div className="min-w-0 space-y-1">
+      <div className="min-w-0 space-y-1" data-mcp-instance={instance.id}>
         <p className="text-sm font-medium break-words text-foreground">{instance.name}</p>
         <p className="font-mono text-xs break-all text-muted">{instance.slug}</p>
         {instance.description ? <p className="text-xs break-words text-muted">{instance.description}</p> : null}
@@ -287,10 +306,11 @@ export default function InstanceList({
           <RowCard
             key={instance.id}
             variant="secondary"
-            title={instance.name}
+            title={<span data-mcp-instance={instance.id}>{instance.name}</span>}
             description={instance.description || undefined}
             chips={
               <>
+                {focusChip(instance)}
                 {showScope ? scopeChip(instance) : null}
                 <Chip size="sm" variant="soft">
                   <span className="font-mono">{instance.slug}</span>
@@ -322,7 +342,12 @@ export default function InstanceList({
                   <Table.Cell>
                     <div className="min-w-0 space-y-1">
                       {nameCell(instance)}
-                      {showScope ? <div className="flex flex-wrap gap-1">{scopeChip(instance)}</div> : null}
+                      {showScope || instance.id === focused ? (
+                        <div className="flex flex-wrap gap-1">
+                          {focusChip(instance)}
+                          {showScope ? scopeChip(instance) : null}
+                        </div>
+                      ) : null}
                     </div>
                   </Table.Cell>
                   <Table.Cell>{status(instance)}</Table.Cell>

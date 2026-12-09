@@ -46,8 +46,7 @@ import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
 import { mcpInstallationTargetSchema, mcpOAuthCallbackSchema, mcpPersonalTargetSchema, mcpServerIdSchema } from "@/schemas/mcp";
 import { mcpInstanceTargetSchema } from "@/schemas/mcp-instances";
-import { mcpCapabilities } from "@/lib/mcp/capabilities";
-import { canEditInstanceScope, instanceScopeOf } from "@/lib/mcp/instances";
+import { assertInstanceEditor, instanceScopeOf, requireInstanceEditor } from "@/lib/mcp/instances";
 import { personalInstanceTarget } from "@/lib/mcp/personal-credentials";
 import type { AuthenticatedSession } from "@/types/auth";
 import type { McpOAuthClient } from "@/types/mcp";
@@ -168,16 +167,12 @@ function oauthInstance<T extends ServerRow["installations"][number]>(row: Server
   return installation;
 }
 
-function assertInstanceEditor(session: AuthenticatedSession, orgId: string | null): void {
-  if (!canEditInstanceScope(mcpCapabilities(session), orgId)) throw new AuthError("FORBIDDEN");
-}
-
 function previousOf(login: { issuer: string; client: string; scope: string; needsScope: string } | null): PreviousLogin {
   return login ? { issuer: login.issuer, client: login.client, scope: login.scope, needsScope: login.needsScope } : null;
 }
 
 export async function startInstanceOAuth(raw: unknown) {
-  const session = await requireActor();
+  const session = await requireInstanceEditor();
   const input = parse(mcpInstanceTargetSchema, raw);
   const row = await loadVisibleRow(input.serverId, companyOf(session));
   const found = row.installations.find((item) => item.id === input.instanceId);
@@ -188,7 +183,7 @@ export async function startInstanceOAuth(raw: unknown) {
 }
 
 export async function disconnectInstanceOAuth(raw: unknown) {
-  const session = await requireActor();
+  const session = await requireInstanceEditor();
   const input = parse(mcpInstanceTargetSchema, raw);
   const row = await loadVisibleRow(input.serverId, companyOf(session));
   const installation = row.installations.find((item) => item.id === input.instanceId);
@@ -307,6 +302,7 @@ export async function completeMcpOAuth(raw: unknown) {
   let row: ServerRow;
   let installation: ServerRow["installations"][number] | null = null;
   let personalCredentialId = "";
+  let personalInstanceId: string | null = null;
   let expectedUrl: string;
   if (pending.credentialId) {
     if (!canConnectPersonalMcp(session)) throw new AuthError("FORBIDDEN");
@@ -328,6 +324,7 @@ export async function completeMcpOAuth(raw: unknown) {
       if (!instance || (instance.orgId && instance.orgId !== company)) throw new McpError("MCP_OAUTH_STATE", "instance changed");
     }
     personalCredentialId = own.id;
+    personalInstanceId = own.installationId;
     expectedUrl = instanceUrl(row, own.installationId);
   } else {
     row = await loadRow(pending.serverId);
@@ -384,10 +381,10 @@ export async function completeMcpOAuth(raw: unknown) {
       const result = await probe({ ...record, credentialId: personalCredentialId });
       if (result.connected && currentTools.length === 0) {
         const refreshed = await storeProbe(row.id, result);
-        return { server: scopedView(refreshed, session) };
+        return { server: scopedView(refreshed, session), instanceId: personalInstanceId };
       }
     }
-    return { server: scopedView(await loadRow(row.id), session) };
+    return { server: scopedView(await loadRow(row.id), session), instanceId: personalInstanceId };
   }
   const target: LoginTarget = installation ? { serverId: row.id, installationId: installation.id } : { serverId: row.id };
   await storeLogin(target, data, installation ? { connectedAt, connectedById: session.user.id } : { connectedAt });
@@ -405,11 +402,15 @@ export async function completeMcpOAuth(raw: unknown) {
   });
   if (installation) {
     const result = await probe({ ...record, installationId: installation.id });
+    await db.orm.public.McpInstallation.where({ id: installation.id }).updateAndCount({
+      lastError: result.connected ? "" : result.error,
+      checkedAt: new Date(),
+    });
     const refreshed = result.connected ? await storeProbe(row.id, result) : await loadRow(row.id);
-    return { server: scopedView(refreshed, session) };
+    return { server: scopedView(refreshed, session), instanceId: installation.id };
   }
   const refreshed = await storeProbe(row.id, await probe(record));
-  return { server: scopedView(refreshed, session) };
+  return { server: scopedView(refreshed, session), instanceId: null };
 }
 
 export async function disconnectMcpOAuth(rawId: unknown) {

@@ -769,6 +769,7 @@
     "deleteHint": "MCP clients that use its pinned URL or choose it per call stop reaching it. Stored credentials and sign-ins of this instance are removed.",
     "menu": "Actions for {name}",
     "copyPinned": "Copy the pinned URL of {name}",
+    "focused": "Selected",
     "upstream": "{own, select, true {Target: {url}} other {Target: server address {url}}}",
     "state": "{state, select, paused {Paused} signin {Sign-in needed} expired {Sign-in expired} error {Error} connected {Connected} other {Not checked}}",
     "mine": "{state, select, connected {My access: set up} more_access {My access: more rights needed} expired {My access: expired} other {My access: missing}}",

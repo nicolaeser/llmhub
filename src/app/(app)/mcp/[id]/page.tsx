@@ -201,7 +201,7 @@ export default function McpServerRoute({ params }: { params: Promise<{ id: strin
           <Alert.Content>
             <Alert.Title>{t("oauth.result", { result: "connected", named: "true", name: server.name })}</Alert.Title>
           </Alert.Content>
-          <CloseButton aria-label={t("oauth.dismiss")} onPress={() => setSearchParams({ oauth: null, server: null })} />
+          <CloseButton aria-label={t("oauth.dismiss")} onPress={() => setSearchParams({ oauth: null, server: null, instance: null })} />
         </Alert>
       ) : null}
       <PageTabs label={t("server.tabsLabel")} tabs={tabs} />

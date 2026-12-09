@@ -173,9 +173,9 @@ test("instances over the app API: platform and company scopes, company isolation
 
     const target = { id: server.id, instanceId: ownInstance.id };
     const patchByB = await call(instancePatch, { method: "PATCH", token: adminB.token, params: target, body: instanceBody("hijack", { slug: "hijack" }) });
-    assert.deepEqual([patchByB.status, patchByB.code], [403, "FORBIDDEN"]);
-    assert.equal((await call(instanceDelete, { method: "DELETE", token: adminB.token, params: target })).code, "FORBIDDEN");
-    assert.equal((await call(instanceTest, { method: "POST", token: adminB.token, params: target, body: {} })).code, "FORBIDDEN");
+    assert.deepEqual([patchByB.status, patchByB.code], [404, "NOT_FOUND"]);
+    assert.equal((await call(instanceDelete, { method: "DELETE", token: adminB.token, params: target })).code, "NOT_FOUND");
+    assert.equal((await call(instanceTest, { method: "POST", token: adminB.token, params: target, body: {} })).code, "NOT_FOUND");
     assert.equal((await call(instanceOAuthPost, { method: "POST", token: adminB.token, params: target, body: {} })).code, "NOT_FOUND");
     assert.equal(await db.orm.public.McpInstallation.where({ id: ownInstance.id }).select("name").first().then((row) => row?.name), "pve-02");
 
@@ -261,7 +261,7 @@ test("instance OAuth over the app API hands off to the console and disconnects o
     }
     assert.equal((await call(instanceOAuthPost, { method: "POST", token: adminA.token, params: target, body: { url: "x" } })).status, 422);
 
-    assert.equal((await call(instanceOAuthDelete, { method: "DELETE", token: adminB.token, params: target })).code, "FORBIDDEN");
+    assert.equal((await call(instanceOAuthDelete, { method: "DELETE", token: adminB.token, params: target })).code, "NOT_FOUND");
     const disconnected = await call(instanceOAuthDelete, { method: "DELETE", token: adminA.token, params: target });
     assert.equal(disconnected.status, 200, String(disconnected.code));
     assert.equal((disconnected.data?.server as { id: string }).id, server.id);

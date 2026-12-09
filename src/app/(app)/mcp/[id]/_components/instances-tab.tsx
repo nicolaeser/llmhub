@@ -18,6 +18,7 @@ import {
   withoutInstance,
 } from "@/components/mcp/instance-view";
 import { useActionData } from "@/lib/hooks/use-action-data";
+import { useSearchParam } from "@/lib/hooks/use-search-param";
 import { MCP_DEFAULT_INSTANCE_SLUG } from "@/lib/mcp/instance-slug";
 import type { McpInstanceView, McpServerView } from "@/types/mcp";
 import { listMcpInstancesAction } from "../../_action";
@@ -34,6 +35,7 @@ export default function InstancesTab({
 }) {
   const t = useTranslations("Mcp");
   const list = useActionData(() => listMcpInstancesAction({ serverId: server.id }));
+  const focusId = useSearchParam("instance") ?? null;
   const [editing, setEditing] = useState<McpInstanceView | null>(null);
   const [personalFor, setPersonalFor] = useState<McpInstanceView | null>(null);
   const [dialogKey, setDialogKey] = useState(0);
@@ -109,6 +111,7 @@ export default function InstancesTab({
               instances={instances}
               personal={personal}
               label={t("instances.title")}
+              focusId={focusId}
               onChanged={saved}
               onDeleted={(id) => setData((current) => ({ ...current, instances: withoutInstance(current.instances, id) }))}
               onEdit={open}

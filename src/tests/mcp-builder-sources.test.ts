@@ -364,15 +364,15 @@ test("uploads are limited in number, size, and type", async () => {
   assertNothingStored();
 });
 
-test("the draft route rejects cross-site posts and missing sessions before it reads the upload", async () => {
-  const { POST } = await import("@/app/internal-api/mcp/draft/route");
+test("the build route rejects cross-site posts and missing sessions before it reads the upload", async () => {
+  const { POST } = await import("@/app/internal-api/mcp/builds/route");
   const form = () => {
     const body = new FormData();
     body.append("request", JSON.stringify({ instruction: "x", links: [link("/guide", { auth: "bearer", secret: BEARER })] }));
     body.append("file", new Blob(["# doc"]), "doc.md");
     return body;
   };
-  const crossSite = new Request("http://localhost:3000/internal-api/mcp/draft", {
+  const crossSite = new Request("http://localhost:3000/internal-api/mcp/builds", {
     method: "POST",
     body: form(),
     headers: { origin: "https://evil.example", "sec-fetch-site": "cross-site" },
@@ -381,7 +381,7 @@ test("the draft route rejects cross-site posts and missing sessions before it re
   assert.equal(res.status, 403);
   assert.equal((await res.json()).code, "FORBIDDEN");
   assert.equal(crossSite.bodyUsed, false);
-  const anonymous = new Request("http://localhost:3000/internal-api/mcp/draft", { method: "POST", body: form() });
+  const anonymous = new Request("http://localhost:3000/internal-api/mcp/builds", { method: "POST", body: form() });
   const answer = await POST(anonymous).catch(() => null);
   assert.ok(answer === null || answer.status === 401);
   assert.equal(anonymous.bodyUsed, false);
@@ -397,7 +397,7 @@ test("readForm caps the streamed body and only parses multipart", async () => {
   const contentType = encoded.headers.get("content-type") ?? "";
   const bytes = new Uint8Array(await encoded.arrayBuffer());
   const multipart = () =>
-    new Request("http://hub.local/internal-api/mcp/draft", { method: "POST", body: bytes, headers: { "content-type": contentType } });
+    new Request("http://hub.local/internal-api/mcp/builds", { method: "POST", body: bytes, headers: { "content-type": contentType } });
   await assert.rejects(readForm(multipart(), 1024), (err: unknown) => isPayloadTooLarge(err));
   const parsed = await readForm(multipart(), 64 * 1024);
   assert.equal(parsed.get("request"), "{}");

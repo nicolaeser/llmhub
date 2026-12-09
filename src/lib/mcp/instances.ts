@@ -173,6 +173,20 @@ export function canEditInstanceScope(capabilities: Pick<McpCapabilities, "manage
   return orgId ? setsUpCompany(capabilities, orgId) : capabilities.managePlatform;
 }
 
+function seesInstanceScope(session: AuthenticatedSession, capabilities: McpCapabilities, orgId: string | null): boolean {
+  if (!orgId) return true;
+  const company = companyOf(session);
+  if (company) return orgId === company;
+  return capabilities.view || canEditInstanceScope(capabilities, orgId);
+}
+
+export function assertInstanceEditor(session: AuthenticatedSession, orgId: string | null): void {
+  const capabilities = mcpCapabilities(session);
+  if (canEditInstanceScope(capabilities, orgId)) return;
+  if (!seesInstanceScope(session, capabilities, orgId)) throw new Error("NOT_FOUND");
+  throw new AuthError("FORBIDDEN");
+}
+
 function shownUrl(url: string): string {
   const origin = URL.canParse(url) ? new URL(url).origin : "";
   return origin === "null" ? "" : origin;
@@ -256,10 +270,22 @@ function assertInstanceServer(server: ServerRow, orgId: string | null): void {
   if (!installableMode(mode, mode === "person" ? credentialFallbackOf(server.credentialFallback) : "none")) throw new Error("VALIDATION");
 }
 
-async function requireEditor(orgId: string | null): Promise<AuthenticatedSession> {
+export async function requireInstanceEditor(): Promise<AuthenticatedSession> {
   const session = await requireActor();
-  if (!canEditInstanceScope(mcpCapabilities(session), orgId)) throw new AuthError("FORBIDDEN");
+  const capabilities = mcpCapabilities(session);
+  if (!capabilities.managePlatform && !capabilities.setupCompany.all && !capabilities.setupCompany.orgIds.length) throw new AuthError("FORBIDDEN");
   return session;
+}
+
+function assertScopeEditor(session: AuthenticatedSession, orgId: string | null): void {
+  if (!canEditInstanceScope(mcpCapabilities(session), orgId)) throw new AuthError("FORBIDDEN");
+}
+
+async function editableInstance(session: AuthenticatedSession, serverId: string, instanceId: string) {
+  const server = await serverFor(serverId, companyOf(session));
+  const existing = await storedInstance(server.id, instanceId);
+  assertInstanceEditor(session, existing.orgId);
+  return { session, server, existing };
 }
 
 async function companyAlias(orgId: string | null): Promise<string> {
@@ -381,8 +407,9 @@ export async function listMcpInstances(raw: unknown): Promise<McpInstanceList> {
 }
 
 export async function createMcpInstance(raw: unknown): Promise<McpInstanceSaved> {
+  const session = await requireInstanceEditor();
   const input = parse(mcpInstanceCreateSchema, raw);
-  const session = await requireEditor(input.orgId);
+  assertScopeEditor(session, input.orgId);
   const server = await serverFor(input.serverId, companyOf(session));
   assertInstanceServer(server, input.orgId);
   await companyAlias(input.orgId);
@@ -401,10 +428,9 @@ export async function createMcpInstance(raw: unknown): Promise<McpInstanceSaved>
 }
 
 export async function updateMcpInstance(raw: unknown): Promise<McpInstanceSaved> {
+  const actor = await requireInstanceEditor();
   const input = parse(mcpInstanceUpdateSchema, raw);
-  const existing = await storedInstance(input.serverId, input.instanceId);
-  const session = await requireEditor(existing.orgId);
-  const server = await serverFor(input.serverId, companyOf(session));
+  const { session, server, existing } = await editableInstance(actor, input.serverId, input.instanceId);
   assertInstanceServer(server, existing.orgId);
   const settings = connectionSettings(server, input, existing);
   if (existing.authType === "oauth" && input.authType !== "oauth") {
@@ -440,10 +466,9 @@ async function revokeInstanceLogins(serverId: string, instanceId: string, intern
 }
 
 export async function deleteMcpInstance(raw: unknown): Promise<{ serverId: string; instanceId: string }> {
+  const actor = await requireInstanceEditor();
   const input = parse(mcpInstanceTargetSchema, raw);
-  const existing = await storedInstance(input.serverId, input.instanceId);
-  const session = await requireEditor(existing.orgId);
-  const server = await serverFor(input.serverId, companyOf(session));
+  const { session, server, existing } = await editableInstance(actor, input.serverId, input.instanceId);
   await revokeInstanceLogins(server.id, existing.id, server.internal);
   await db.orm.public.McpInstallation.where({ id: existing.id }).deleteAndCount();
   forgetUpstream(server.id);
@@ -458,11 +483,13 @@ export async function deleteMcpInstance(raw: unknown): Promise<{ serverId: strin
 }
 
 export async function testMcpInstance(raw: unknown): Promise<McpInstanceTestResult> {
+  const session = await requireInstanceEditor();
   const input = parse(mcpInstanceTestSchema, raw);
-  const existing = input.instanceId ? await storedInstance(input.serverId, input.instanceId) : null;
+  const target = input.instanceId ? await editableInstance(session, input.serverId, input.instanceId) : null;
+  const existing = target?.existing ?? null;
   const orgId = existing ? existing.orgId : input.orgId;
-  const session = await requireEditor(orgId);
-  const server = await serverFor(input.serverId, companyOf(session));
+  if (!target) assertScopeEditor(session, orgId);
+  const server = target?.server ?? (await serverFor(input.serverId, companyOf(session)));
   assertInstanceServer(server, orgId);
   if (!testedKind(server)) throw new Error("VALIDATION");
   let result: McpInstanceTestResult;

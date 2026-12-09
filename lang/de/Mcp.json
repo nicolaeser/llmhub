@@ -769,6 +769,7 @@
     "deleteHint": "MCP-Clients, die ihre feste URL nutzen oder sie pro Aufruf wählen, erreichen sie nicht mehr. Gespeicherte Zugangsdaten und Anmeldungen dieser Instanz werden entfernt.",
     "menu": "Aktionen für {name}",
     "copyPinned": "Feste URL von {name} kopieren",
+    "focused": "Ausgewählt",
     "upstream": "{own, select, true {Ziel: {url}} other {Ziel: Server-Adresse {url}}}",
     "state": "{state, select, paused {Pausiert} signin {Anmeldung nötig} expired {Anmeldung abgelaufen} error {Fehler} connected {Verbunden} other {Nicht geprüft}}",
     "mine": "{state, select, connected {Mein Zugang: eingerichtet} more_access {Mein Zugang: mehr Rechte nötig} expired {Mein Zugang: abgelaufen} other {Mein Zugang: fehlt}}",
