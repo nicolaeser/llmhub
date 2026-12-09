@@ -152,6 +152,7 @@ export type InstanceMetadata = {
     mcpBuilds: boolean;
     mcpBuildBudgets: boolean;
     mcpInstanceToolRefresh: boolean;
+    jevSource: boolean;
   };
 };
 

@@ -20,7 +20,8 @@ import type { AuthenticatedSession, Permission } from "@/types/auth";
 import type { JsonMap, Principal } from "@/types/gateway";
 import type { VirtualKeyView } from "@/types/keys";
 import type { RequestLogRow } from "@/types/logs";
-import type { JevTask } from "@/types/model-catalog";
+import { DEFAULT_JEV_SETTINGS } from "@/lib/gateway/catalog/jev-source";
+import type { JevSettings, JevTask } from "@/types/model-catalog";
 import type { UsageSlice } from "@/types/usage";
 
 type FakeRoute = { id: string; kind: string; internal?: boolean };
@@ -242,7 +243,7 @@ test("the feature model registry reads every admin-chosen model from its setting
 
   gateway.enterprise = {};
   recordedDb.reset();
-  assert.equal(await featureModel("catalog", "jev"), "jev-latest");
+  assert.equal(await featureModel("catalog", "jev"), "");
   assert.equal(await featureModel("mcp_builder", "chat"), "");
 });
 
@@ -332,16 +333,19 @@ test("Jev runs through an internal alias when no key is stored and maps provider
     candidates: [{ alias: "llama-3.3-70b-instruct", label: "Llama 3.3 70B Instruct" }],
   };
   resetGateway();
-  assert.deepEqual(await jevRoute({ enabled: true, model: "JEV-PRIVATE", api_key: "", base_url: "" }), { kind: "alias", alias: "jev-private" });
-  assert.equal(await jevRoute({ enabled: true, model: "chat-plan", api_key: "", base_url: "" }), null);
-  assert.equal(await jevRoute({ enabled: true, model: "no-such-model", api_key: "", base_url: "" }), null);
-  assert.equal(await jevRoute({ enabled: false, model: "jev-private", api_key: "", base_url: "" }), null);
-  assert.equal((await jevRoute({ enabled: true, model: "jev-private", api_key: "sk-or", base_url: "" }))?.kind, "endpoint");
-  assert.deepEqual(await jevRoute({ enabled: true, model: "acme/decider", api_key: "", base_url: "https://jev.example.test" }), {
-    kind: "endpoint",
-    settings: { enabled: true, model: "acme/decider", api_key: "", base_url: "https://jev.example.test" },
-  });
-  assert.equal(await jevRoute({ enabled: false, model: "acme/decider", api_key: "", base_url: "https://jev.example.test" }), null);
+  const jev = (patch: Partial<JevSettings>): JevSettings => ({ ...DEFAULT_JEV_SETTINGS, enabled: true, ...patch });
+  assert.deepEqual(await jevRoute(jev({ source: "provider", alias: "JEV-PRIVATE" })), { kind: "alias", alias: "jev-private" });
+  assert.equal(await jevRoute(jev({ source: "provider", alias: "chat-plan" })), null);
+  assert.equal(await jevRoute(jev({ source: "provider", alias: "no-such-model" })), null);
+  assert.equal(await jevRoute(jev({ source: "provider", alias: "" })), null);
+  assert.equal(await jevRoute(jev({ enabled: false, source: "provider", alias: "jev-private" })), null);
+  assert.equal((await jevRoute(jev({ enabled: false, source: "provider", alias: "jev-private" }), { ignoreEnabled: true }))?.kind, "alias");
+  assert.equal((await jevRoute(jev({ source: "system_one", alias: "jev-private", api_key: "sk-or" })))?.kind, "endpoint");
+  assert.equal(await jevRoute(jev({ source: "system_one", alias: "jev-private" })), null);
+  const custom = jev({ source: "custom", model: "acme/decider", base_url: "https://jev.example.test" });
+  assert.deepEqual(await jevRoute(custom), { kind: "endpoint", settings: custom });
+  assert.equal(await jevRoute(jev({ source: "custom", base_url: "" })), null);
+  assert.equal(await jevRoute({ ...custom, enabled: false }), null);
 
   gateway.reply = () =>
     Response.json({
@@ -366,16 +370,17 @@ test("Jev runs through an internal alias when no key is stored and maps provider
     [403, "JEV_AUTH"],
     [402, "JEV_CREDITS"],
     [429, "JEV_RATE_LIMITED"],
+    [404, "JEV_NOT_FOUND"],
   ] as const) {
     resetGateway();
     groups.set(`jev-${status}`, groupRow(`jev-${status}`, [{ id: `jev-${status}`, kind: "openai_compat", internal: true }]));
     gateway.reply = () => Response.json({ error: { message: "nope" } }, { status });
-    await assert.rejects(askJevStaged({ kind: "alias", alias: `jev-${status}` }, task), new RegExp(`^Error: ${code}$`));
+    await assert.rejects(askJevStaged({ kind: "alias", alias: `jev-${status}` }, task), new RegExp(`^JevError: ${code}$`));
     groups.delete(`jev-${status}`);
   }
 
   resetGateway();
-  await assert.rejects(askJevStaged({ kind: "alias", alias: "chat-plan" }, task), /JEV_FAILED/);
+  await assert.rejects(askJevStaged({ kind: "alias", alias: "chat-plan" }, task), /JEV_NOT_FOUND/);
   assert.deepEqual(gateway.upstream, []);
 });
 
@@ -413,7 +418,7 @@ test("a decision model on an OpenAI-compatible custom host serves /api/v1/system
 
     resetGateway();
     gateway.reply = () => Response.json(decision);
-    assert.deepEqual(await jevRoute({ enabled: true, model: "Acme-Decider", api_key: "", base_url: "" }), {
+    assert.deepEqual(await jevRoute({ ...DEFAULT_JEV_SETTINGS, enabled: true, source: "provider", alias: "Acme-Decider" }), {
       kind: "alias",
       alias: "acme-decider",
     });
@@ -434,23 +439,29 @@ test("a decision model on an OpenAI-compatible custom host serves /api/v1/system
   }
 });
 
-test("saving Jev without a key needs a model alias routable on the internal surface", async () => {
+test("saving Jev from a hub provider needs a chat alias routable on the internal surface", async () => {
   const { saveCatalogSettings } = await import("@/lib/settings/catalog");
-  const input = (model: string) => ({
+  const input = (alias: string, enabled = true) => ({
     catalog_auto_routes: true,
     catalog_min_confidence: 0.9,
-    catalog_jev: { enabled: true, model, api_key: "", clear_api_key: false },
+    catalog_jev: { enabled, source: "provider", model: "jev-latest", alias, api_key: "", clear_api_key: false },
     vector_stores: { embedding_model: "", embedding_dimensions: 0, ocr_model: "", rerank_model: "" },
   });
   resetGateway();
-  await assert.rejects(runAsPrincipal(platformAdmin, () => saveCatalogSettings(input("chat-plan"))), /JEV_KEY_REQUIRED/);
-  await assert.rejects(runAsPrincipal(platformAdmin, () => saveCatalogSettings(input(""))), /JEV_KEY_REQUIRED/);
-  const saved = await runAsPrincipal(platformAdmin, () => saveCatalogSettings(input("jev-private")));
-  assert.equal(saved.settings.catalog_jev.model, "jev-private");
+  await assert.rejects(runAsPrincipal(platformAdmin, () => saveCatalogSettings(input("chat-plan"))), /MODEL_NOT_ROUTABLE/);
+  await assert.rejects(runAsPrincipal(platformAdmin, () => saveCatalogSettings(input(""))), /MODEL_REQUIRED/);
+  await assert.rejects(runAsPrincipal(platformAdmin, () => saveCatalogSettings(input("no-such-model"))), /UNKNOWN_MODEL/);
+  const parked = await runAsPrincipal(platformAdmin, () => saveCatalogSettings(input("", false)));
+  assert.equal(parked.settings.catalog_jev.source, "provider");
+  const saved = await runAsPrincipal(platformAdmin, () => saveCatalogSettings(input("Jev-Private")));
+  assert.equal(saved.settings.catalog_jev.alias, "jev-private");
+  assert.equal(saved.settings.catalog_jev.model, "jev-latest");
   assert.equal(saved.models.find((model) => model.alias === "jev-private")?.internal, true);
+  assert.deepEqual(saved.jevProviders["jev-private"], ["openai_compat"]);
+  assert.equal("chat-plan" in saved.jevProviders, false);
 });
 
-test("a custom Jev endpoint is validated like a provider base URL and a stored key never moves to a new host", async () => {
+test("Jev endpoint sources validate their address and a stored key never follows a new endpoint or source", async () => {
   const { saveCatalogSettings } = await import("@/lib/settings/catalog");
   const storedKey = ["jev", "stored", "token"].join("-");
   const freshKey = ["jev", "fresh", "token"].join("-");
@@ -459,24 +470,37 @@ test("a custom Jev endpoint is validated like a provider base URL and a stored k
       saveCatalogSettings({
         catalog_auto_routes: true,
         catalog_min_confidence: 0.9,
-        catalog_jev: { enabled: true, model: "acme/decider", api_key: "", clear_api_key: false, ...jev },
+        catalog_jev: { enabled: true, source: "custom", model: "acme/decider", api_key: "", clear_api_key: false, ...jev },
         vector_stores: { embedding_model: "", embedding_dimensions: 0, ocr_model: "", rerank_model: "" },
       }),
     );
   resetGateway();
   const open = await save({ base_url: "https://jev.example.test/api/" });
   assert.equal(open.settings.catalog_jev.base_url, "https://jev.example.test/api");
+  assert.equal(open.settings.catalog_jev.internal, false);
   assert.equal(open.jevKeySet, false);
-  assert.equal((await save({ base_url: "http://10.0.0.7:8080" })).settings.catalog_jev.base_url, "http://10.0.0.7:8080");
-  await assert.rejects(save({ base_url: "https://openrouter.ai/api/v1/" }), /JEV_KEY_REQUIRED/);
+  await assert.rejects(save({ base_url: "http://10.0.0.7:8080" }), /JEV_URL_PRIVATE/);
+  await assert.rejects(save({ base_url: "https://localhost:8443" }), /JEV_URL_PRIVATE/);
+  const internal = await save({ base_url: "http://10.0.0.7:8080", internal: true });
+  assert.equal(internal.settings.catalog_jev.base_url, "http://10.0.0.7:8080");
+  assert.equal(internal.settings.catalog_jev.internal, true);
+  await assert.rejects(save({ base_url: "" }), /JEV_BASE_URL_REQUIRED/);
   await assert.rejects(save({ base_url: "ftp://jev.example.test" }), /INVALID_URL/);
-  await assert.rejects(save({ base_url: "http://169.254.169.254" }), /UPSTREAM_URL_BLOCKED/);
+  await assert.rejects(save({ base_url: "http://169.254.169.254", internal: true }), /UPSTREAM_URL_BLOCKED/);
+  await assert.rejects(save({ base_url: "http://metadata.google.internal", internal: true }), /UPSTREAM_URL_BLOCKED/);
+  await assert.rejects(save({ source: "system_one" }), /JEV_KEY_REQUIRED/);
+  const parked = await save({ source: "system_one", enabled: false, base_url: "https://ignored.example.test" });
+  assert.equal(parked.settings.catalog_jev.base_url, "");
+  assert.equal(parked.settings.catalog_jev.internal, false);
 
-  gateway.enterprise = { catalog_jev: { enabled: true, model: "jev-latest", api_key: storedKey, base_url: "" } };
+  gateway.enterprise = { catalog_jev: { enabled: true, source: "system_one", model: "jev-latest", api_key: storedKey } };
   await assert.rejects(save({ base_url: "https://jev.example.test" }), /JEV_KEY_REENTER/);
-  const kept = await save({});
+  const kept = await save({ source: "system_one" });
   assert.equal(kept.settings.catalog_jev.base_url, "");
   assert.equal(kept.jevKeySet, true);
+  const viaProvider = await save({ source: "provider", alias: "jev-private" });
+  assert.equal(viaProvider.jevKeySet, true);
+  assert.equal((await save({ source: "system_one" })).jevKeySet, true);
   const cleared = await save({ base_url: "https://jev.example.test", clear_api_key: true });
   assert.equal(cleared.settings.catalog_jev.base_url, "https://jev.example.test");
   assert.equal(cleared.jevKeySet, false);
@@ -484,10 +508,22 @@ test("a custom Jev endpoint is validated like a provider base URL and a stored k
   assert.equal(replaced.settings.catalog_jev.base_url, "https://jev.example.test");
   assert.equal(replaced.jevKeySet, true);
 
+  gateway.enterprise = { catalog_jev: { enabled: true, source: "custom", model: "acme/decider", api_key: storedKey, base_url: "https://jev.example.test" } };
+  await assert.rejects(save({ source: "system_one" }), /JEV_KEY_REENTER/);
+  await assert.rejects(save({ base_url: "https://other.example.test" }), /JEV_KEY_REENTER/);
+  assert.equal((await save({ base_url: "https://jev.example.test/" })).jevKeySet, true);
+  const parkedOnProvider = await save({ source: "provider", alias: "jev-private" });
+  assert.equal(parkedOnProvider.settings.catalog_jev.base_url, "https://jev.example.test");
+  assert.equal(parkedOnProvider.jevKeySet, true);
+
+  gateway.enterprise = { catalog_jev: { enabled: true, source: "provider", alias: "jev-private", model: "jev-latest", api_key: storedKey, base_url: "https://jev.example.test" } };
+  await assert.rejects(save({ source: "system_one" }), /JEV_KEY_REENTER/);
+  assert.equal((await save({ base_url: "https://jev.example.test" })).jevKeySet, true);
+
   gateway.enterprise = { catalog_jev: { enabled: true, model: "jev-latest", api_key: storedKey, base_url: "https://jev.example.test" } };
-  const same = await save({ base_url: "https://jev.example.test/" });
-  assert.equal(same.settings.catalog_jev.base_url, "https://jev.example.test");
-  assert.equal(same.jevKeySet, true);
+  const legacy = await save({ base_url: "https://jev.example.test/", internal: true });
+  assert.equal(legacy.settings.catalog_jev.base_url, "https://jev.example.test");
+  assert.equal(legacy.jevKeySet, true);
 });
 
 test("the semantic cache embeds with the admin-chosen model on internal routes for restricted keys", async () => {

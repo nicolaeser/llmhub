@@ -4,6 +4,7 @@ import type {
   alertEmailsSchema,
   alertWebhooksSchema,
   catalogSettingsSchema,
+  jevSettingsInputSchema,
   generalSettingsSchema,
 } from "@/schemas/settings";
 import type { AlertEmails, AlertWebhook, WebhookEvent, WebhookFormat } from "@/types/alerts";
@@ -67,9 +68,14 @@ export type StorageSettingsView = {
 
 export type CatalogSettings = z.infer<typeof catalogSettingsSchema>;
 
+export type JevSettingsInput = z.infer<typeof jevSettingsInputSchema>;
+
+export type CatalogSettingsDraft = Omit<CatalogSettings, "catalog_jev"> & { catalog_jev: Required<JevSettingsInput> };
+
 export type CatalogSettingsView = {
-  settings: CatalogSettings;
+  settings: CatalogSettingsDraft;
   jevKeySet: boolean;
+  jevProviders: Record<string, string[]>;
   models: FeatureModelChoice[];
   canManage: boolean;
 };

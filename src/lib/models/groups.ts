@@ -38,6 +38,7 @@ import type { ContextWindowView, DeploymentInput, ModelVariant, PriceWindow } fr
 import type { ContextIndex, WindowRoute } from "@/types/routing";
 import type { Permission } from "@/types/auth";
 import { money } from "@/lib/utils/money";
+import { isJevSource } from "@/lib/gateway/catalog/jev-source";
 
 
 function strategyOf(v: string | undefined, fallback = "least_inflight"): string {
@@ -507,7 +508,9 @@ function rewriteEnterpriseModels(raw: string, fromAlias: string, toAlias: string
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
   const record = parsed as Record<string, unknown>;
   let changed = false;
-  changed = rewriteNestedModel(record, "catalog_jev", "model", fromAlias, toAlias) || changed;
+  const jev = record.catalog_jev;
+  const legacyJev = Boolean(jev) && typeof jev === "object" && !isJevSource((jev as Record<string, unknown>).source);
+  changed = rewriteNestedModel(record, "catalog_jev", legacyJev ? "model" : "alias", fromAlias, toAlias) || changed;
   changed = rewriteNestedModel(record, "cache_semantic", "model", fromAlias, toAlias) || changed;
   changed = rewriteNestedModel(record, "vector_stores", "embedding_model", fromAlias, toAlias) || changed;
   changed = rewriteNestedModel(record, "vector_stores", "ocr_model", fromAlias, toAlias) || changed;

@@ -153,11 +153,47 @@ export type CatalogRouting = {
   minConfidence: number;
 };
 
+export type JevSource = "system_one" | "custom" | "provider";
+
 export type JevSettings = {
   enabled: boolean;
+  source: JevSource;
   model: string;
+  alias: string;
   api_key: string;
   base_url: string;
+  internal: boolean;
 };
 
 export type JevRoute = { kind: "endpoint"; settings: JevSettings } | { kind: "alias"; alias: string };
+
+export type JevErrorCode =
+  | "JEV_AUTH"
+  | "JEV_CREDITS"
+  | "JEV_RATE_LIMITED"
+  | "JEV_NOT_FOUND"
+  | "JEV_REDIRECT"
+  | "JEV_URL_BLOCKED"
+  | "JEV_DNS"
+  | "JEV_TLS"
+  | "JEV_UNREACHABLE"
+  | "JEV_TIMEOUT"
+  | "JEV_INVALID_RESPONSE"
+  | "JEV_FAILED";
+
+export type JevConnectionTest = {
+  answered: boolean;
+  source: JevSource;
+  model: string;
+  latencyMs: number;
+  status: number;
+  code: JevErrorCode | "";
+  answer: JevVerdict | null;
+};
+
+export type JevAliasChoice = {
+  alias: string;
+  label: string;
+  internal: boolean;
+  providers: string[];
+};
