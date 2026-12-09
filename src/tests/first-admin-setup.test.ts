@@ -118,7 +118,7 @@ test("boot seeds the role templates and settings defaults without creating users
   for (const role of roles) assert.deepEqual(role.permissions, [...roleTemplates[role.templateKey]]);
   assert.deepEqual(
     recordedDb.called("Setting", "createAndCount").flatMap((call) => (call.data as { key: string }[]).map((row) => row.key)),
-    ["role_templates_seeded", "enterprise", "retention_defaults_7d_5gb", "knowledge_permissions_adopted", "mcp_access_rework_adopted", "mcp_instances_adopted"],
+    ["role_templates_seeded", "enterprise", "retention_defaults_7d_5gb", "knowledge_permissions_adopted", "mcp_access_rework_adopted", "mcp_instances_adopted", "catalog_jev_source_adopted"],
   );
   assert.deepEqual(recordedDb.called("User"), []);
 });
