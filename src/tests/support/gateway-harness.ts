@@ -312,6 +312,8 @@ export const OTHER_POST_ROUTES = [
   "/api/v1/integrations/mcp",
   "/api/v1/mcp",
   "/api/v1/mcp/[serverId]",
+  "/api/v1/mcp/[serverId]/[instance]",
+  "/api/v1/mcp/[serverId]/[instance]/messages",
   "/api/v1/mcp/[serverId]/messages",
   "/api/v1/mcpkb",
   "/api/v1/mcpkb/[storeId]",
