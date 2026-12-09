@@ -138,6 +138,6 @@ function forwardRequestHeaders(
 
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|apple-icon|internal-api/(?!setup(?:/|$))|api/|v1/|subscription/|scim/|sso/|oauth/|\\.well-known/|.*\\.(?:png|jpg|jpeg|svg|gif|ico|webp|woff2?|txt)).*)",
+    "/((?!_next/static|_next/image|favicon.ico|apple-icon|internal-api/(?!setup(?:/|$))|api/|v1/|subscription/|scim/|sso/|oauth/|embed/|\\.well-known/|.*\\.(?:png|jpg|jpeg|svg|gif|ico|webp|woff2?|txt)).*)",
   ],
 };

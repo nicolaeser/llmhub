@@ -94,7 +94,7 @@ export function budgetView(
   };
 }
 
-async function activeBoosts(kind: BudgetKind, id: string, now: Date) {
+export async function activeBoosts(kind: BudgetKind, id: string, now: Date) {
   const rows = await db.orm.public.TempBudget.where({ entityType: kind, entityId: id })
     .where((boost) => boost.until.gt(now))
     .orderBy((boost) => boost.until.asc())

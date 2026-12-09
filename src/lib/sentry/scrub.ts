@@ -4,12 +4,14 @@ import type { SentryExceptionValues } from "@/types/sentry";
 
 const FILTERED = "[Filtered]";
 const SUB_ADD_TOKEN_IN_PATH = new RegExp(`(${SUB_ADD_PATH}/(?:manage/)?)[A-Za-z0-9_-]+`, "g");
+const EMBED_TOKEN = /\blhw_[A-Za-z0-9_-]+/g;
 const URL_PARAMETER_VALUE = /([?&#][^\s?&#="'<>]+=)[^\s&#"'<>]*/g;
 const UNSCRUBBED_KEYS = new Set(["stacktrace", "debug_meta", "sdkProcessingMetadata"]);
 
 export function scrubText(text: string): string {
   return text
     .replace(SUB_ADD_TOKEN_IN_PATH, `$1${FILTERED}`)
+    .replace(EMBED_TOKEN, `lhw_${FILTERED}`)
     .replace(URL_PARAMETER_VALUE, `$1${FILTERED}`);
 }
 

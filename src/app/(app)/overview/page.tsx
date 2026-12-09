@@ -1,11 +1,13 @@
 "use client";
 
-import { Activity, CircleDollarSign, KeyRound, LayoutDashboard, OctagonAlert, Plug } from "lucide-react";
+import { buttonVariants } from "@heroui/react";
+import { Activity, AppWindow, CircleDollarSign, KeyRound, LayoutDashboard, OctagonAlert, Plug } from "lucide-react";
 import { useTranslations } from "next-intl";
 import PageHeader from "@/components/console/page-header";
 import PageStatus, { LoadError } from "@/components/console/page-status";
 import StatCard from "@/components/console/stat-card";
 import type { NumberFormatName } from "@/i18n/formats";
+import { Link } from "@/i18n/routing";
 import { useActionData } from "@/lib/hooks/use-action-data";
 import type { Tone } from "@/types/console";
 import type { LucideIcon } from "lucide-react";
@@ -27,6 +29,7 @@ type Stat = {
 
 export default function OverviewPage() {
   const t = useTranslations("Overview");
+  const tEmbed = useTranslations("Embed");
   const state = useActionData(loadOverviewAction);
   const data = state.data;
 
@@ -96,7 +99,19 @@ export default function OverviewPage() {
 
   return (
     <div>
-      <PageHeader icon={LayoutDashboard} title={t("title")} subtitle={t("subtitle")} />
+      <PageHeader
+        icon={LayoutDashboard}
+        title={t("title")}
+        subtitle={t("subtitle")}
+        actions={
+          stats.length ? (
+            <Link href="/overview/widgets" className={buttonVariants({ variant: "secondary" })}>
+              <AppWindow size={16} aria-hidden />
+              {tEmbed("page.open")}
+            </Link>
+          ) : null
+        }
+      />
       <div className="space-y-5">
         <LoadError state={state} />
         <UpdateStatus />

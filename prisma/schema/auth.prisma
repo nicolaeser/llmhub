@@ -50,6 +50,7 @@ model User {
   pushDevices             PushDevice[]
   setupTickets            SetupTicket[]
   mcpCredentials          McpUserCredential[]
+  embedWidgets            EmbedWidget[]
 
   @@index([roleId])
   @@index([orgId])
