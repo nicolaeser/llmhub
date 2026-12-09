@@ -28,7 +28,8 @@ FROM base AS builder
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 ARG NEXT_PUBLIC_SENTRY_DSN=
-RUN DATABASE_URL=postgresql://build:build@localhost:5432/build \
+RUN NODE_OPTIONS=--max-old-space-size=8192 \
+    DATABASE_URL=postgresql://build:build@localhost:5432/build \
     APP_SECRET=build-only-placeholder-not-a-secret-000000 \
     sh -c "npx prisma contract emit && npm run build && npm run keeper:build"
 
