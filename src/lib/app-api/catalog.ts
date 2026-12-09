@@ -1788,6 +1788,13 @@ const SETTINGS: AppApiOperation[] = [
     platform,
   ),
   op(
+    "POST",
+    "/settings/catalog/jev-test",
+    P.SETTINGS_MANAGE,
+    "Test the Jev source of the model catalog (calls Jev)",
+    platform,
+  ),
+  op(
     "PUT",
     "/settings/label-keys",
     P.SETTINGS_MANAGE,

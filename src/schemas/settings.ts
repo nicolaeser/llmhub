@@ -15,6 +15,7 @@ import {
 } from "@/lib/compliance-archive/options";
 import { RETENTION_MAX_DAYS } from "@/lib/settings/retention-defaults";
 import { OUTBOUND_PROTOCOLS } from "@/lib/http/outbound-protocol";
+import { JEV_SOURCES } from "@/lib/gateway/catalog/jev-source";
 
 function isHttpUrl(value: string): boolean {
   try {
@@ -129,16 +130,21 @@ export const storageSettingsSchema = z.object({
   public_base_url: optionalUrl,
 });
 
+export const jevSettingsInputSchema = z.object({
+  enabled: z.boolean(),
+  source: z.enum(JEV_SOURCES).optional(),
+  model: z.string().trim().max(120).regex(/^[\w.~:/-]*$/),
+  alias: z.string().trim().max(200).optional(),
+  base_url: z.string().trim().max(500).optional(),
+  internal: z.boolean().optional(),
+  api_key: z.string().trim().max(500),
+  clear_api_key: z.boolean(),
+});
+
 export const catalogSettingsSchema = z.object({
   catalog_auto_routes: z.boolean(),
   catalog_min_confidence: z.number().min(0.5).max(1),
-  catalog_jev: z.object({
-    enabled: z.boolean(),
-    model: z.string().trim().max(120).regex(/^[\w.~:/-]*$/),
-    base_url: z.string().trim().max(500).optional(),
-    api_key: z.string().trim().max(500),
-    clear_api_key: z.boolean(),
-  }),
+  catalog_jev: jevSettingsInputSchema,
   vector_stores: vectorDefaultsSchema,
 });
 

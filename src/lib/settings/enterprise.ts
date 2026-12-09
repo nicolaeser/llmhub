@@ -32,6 +32,7 @@ import {
 } from "@/schemas/guardrails";
 import { SEMANTIC_THRESHOLD_DEFAULT, SEMANTIC_THRESHOLD_MIN } from "@/lib/gateway/cache/cache-settings";
 import { DEFAULT_AUTO_CONFIDENCE, DEFAULT_JEV_MODEL, JEV_SUGGEST_CONFIDENCE } from "@/lib/gateway/catalog/model-catalog";
+import { DEFAULT_JEV_SETTINGS, isJevSource, legacyJevSettings } from "@/lib/gateway/catalog/jev-source";
 import {
   anomalyFactor,
   DEFAULT_ERROR_RATE_PERCENT,
@@ -120,7 +121,7 @@ const DEFAULT_PII: PiiPolicy = {
 
 const DEFAULT_PII_DETECTOR: PiiDetectorSettings = { model: "", timeout_seconds: PII_TIMEOUT_DEFAULT_SECONDS };
 
-const DEFAULT_JEV: JevSettings = { enabled: false, model: DEFAULT_JEV_MODEL, api_key: "", base_url: "" };
+const DEFAULT_JEV: JevSettings = DEFAULT_JEV_SETTINGS;
 const DEFAULT_ANTIGRAVITY: AntigravitySettings = { client_secret: "" };
 const DEFAULT_MOBILE_APP: MobileAppSettings = {
   enabled: true,
@@ -335,12 +336,21 @@ export function normalizeAlertEmails(raw: unknown): AlertEmails {
 }
 
 export function normalizeJev(raw: unknown): JevSettings {
-  const rec = asRecord(raw) ?? {};
-  return {
+  const rec = asRecord(raw);
+  if (!rec) return DEFAULT_JEV;
+  const common = {
     enabled: asBool(rec.enabled, false),
     model: asString(rec.model).trim() || DEFAULT_JEV_MODEL,
     api_key: asString(rec.api_key),
     base_url: asString(rec.base_url).trim(),
+  };
+  if (!isJevSource(rec.source)) return legacyJevSettings(common);
+  return {
+    ...common,
+    source: rec.source,
+    alias: modelAlias(asString(rec.alias)),
+    base_url: rec.source === "system_one" ? "" : common.base_url,
+    internal: rec.source === "custom" && asBool(rec.internal, false),
   };
 }
 

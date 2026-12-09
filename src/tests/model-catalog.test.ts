@@ -16,7 +16,8 @@ import {
   vendorOf,
 } from "@/lib/gateway/catalog/model-catalog";
 import { digest } from "@/lib/crypto";
-import { jevBaseUrl, jevEndpointUrl, jevFingerprint, jevRequest, jevRounds, jevVerdict } from "@/lib/gateway/catalog/jev";
+import { jevCustomBaseUrl, jevEndpointUrl, jevFingerprint, jevRequest, jevRounds, jevVerdict } from "@/lib/gateway/catalog/jev";
+import { DEFAULT_JEV_SETTINGS } from "@/lib/gateway/catalog/jev-source";
 import type {
   CatalogEntryPlan,
   CatalogGroupInput,
@@ -336,22 +337,24 @@ test("Jev requests carry only model metadata and verdicts trust only offered ali
 });
 
 test("Jev endpoints default to OpenRouter, follow the provider URL rules, and change the settings fingerprint", () => {
-  assert.equal(jevBaseUrl(""), "");
-  assert.equal(jevBaseUrl(" https://openrouter.ai/api/v1/ "), "");
-  assert.equal(jevBaseUrl("https://jev.example.test/api/"), "https://jev.example.test/api");
-  assert.equal(jevBaseUrl("http://10.0.0.7:8080"), "http://10.0.0.7:8080");
-  assert.equal(jevBaseUrl("https://jev.example.test/api/", "https://jev.example.test/api"), "https://jev.example.test/api");
-  assert.throws(() => jevBaseUrl("ftp://jev.example.test"), /INVALID_URL/);
-  assert.throws(() => jevBaseUrl("not a url"), /INVALID_URL/);
-  assert.throws(() => jevBaseUrl("http://169.254.169.254/latest"), /UPSTREAM_URL_BLOCKED/);
+  assert.throws(() => jevCustomBaseUrl("", false), /JEV_BASE_URL_REQUIRED/);
+  assert.equal(jevCustomBaseUrl("https://jev.example.test/api/", false), "https://jev.example.test/api");
+  assert.equal(jevCustomBaseUrl("http://10.0.0.7:8080", true), "http://10.0.0.7:8080");
+  assert.throws(() => jevCustomBaseUrl("http://10.0.0.7:8080", false), /JEV_URL_PRIVATE/);
+  assert.throws(() => jevCustomBaseUrl("http://jev.example.test", false), /JEV_URL_PRIVATE/);
+  assert.equal(jevCustomBaseUrl("https://jev.example.test/api/", false, "https://jev.example.test/api"), "https://jev.example.test/api");
+  assert.throws(() => jevCustomBaseUrl("ftp://jev.example.test", true), /INVALID_URL/);
+  assert.throws(() => jevCustomBaseUrl("not a url", true), /INVALID_URL/);
+  assert.throws(() => jevCustomBaseUrl("https://user:pw@jev.example.test", true), /INVALID_URL/);
+  assert.throws(() => jevCustomBaseUrl("http://169.254.169.254/latest", true), /UPSTREAM_URL_BLOCKED/);
 
-  assert.equal(jevEndpointUrl({ base_url: "" }), "https://openrouter.ai/api/v1/systemone");
-  assert.equal(jevEndpointUrl({ base_url: "https://jev.example.test" }), "https://jev.example.test/v1/systemone");
-  assert.equal(jevEndpointUrl({ base_url: "https://jev.example.test/api/v1" }), "https://jev.example.test/api/v1/systemone");
+  assert.equal(jevEndpointUrl({ source: "system_one", base_url: "https://ignored.test" }), "https://openrouter.ai/api/v1/systemone");
+  assert.equal(jevEndpointUrl({ source: "custom", base_url: "https://jev.example.test" }), "https://jev.example.test/v1/systemone");
+  assert.equal(jevEndpointUrl({ source: "custom", base_url: "https://jev.example.test/api/v1" }), "https://jev.example.test/api/v1/systemone");
 
-  const stored = { enabled: true, model: "jev-latest", api_key: "", base_url: "" };
-  assert.equal(jevFingerprint(stored), digest("true|jev-latest|").slice(0, 16));
-  assert.notEqual(jevFingerprint({ ...stored, base_url: "https://jev.example.test" }), jevFingerprint(stored));
+  const stored = { ...DEFAULT_JEV_SETTINGS, enabled: true };
+  assert.equal(jevFingerprint(stored), digest("true|system_one|jev-latest||||false").slice(0, 16));
+  assert.notEqual(jevFingerprint({ ...stored, source: "custom", base_url: "https://jev.example.test" }), jevFingerprint(stored));
   assert.equal(jevFingerprint(undefined), "");
 });
 

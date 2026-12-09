@@ -11,7 +11,7 @@ import type { RoutePool } from "@/types/routing";
 
 function routedGroups() {
   return db.orm.public.ModelGroup.select("alias", "enabled", "displayName", "subscriptionDirect").include("deployments", (deployments) =>
-    deployments.select("kind", "model").include("provider", (provider) => provider.select("kind", "internal")),
+    deployments.select("kind", "model").include("provider", (provider) => provider.select("name", "kind", "internal")),
   );
 }
 
@@ -55,6 +55,27 @@ export async function routableAliases(surface: RoutePool, aliases: readonly stri
     groups
       .filter((group) => group.deployments.some(routable(effectivePool(surface, group.deployments, Boolean(group.subscriptionDirect)))))
       .map((group) => group.alias),
+  );
+}
+
+export async function routedProviderNames(surface: RoutePool, aliases: readonly string[]): Promise<Record<string, string[]>> {
+  const wanted = [...new Set(aliases.filter(Boolean))];
+  if (!wanted.length) return {};
+  const groups = await routedGroups()
+    .where({ enabled: true })
+    .where((group) => group.alias.in(wanted))
+    .all();
+  return Object.fromEntries(
+    groups.map((group) => [
+      group.alias,
+      [
+        ...new Set(
+          group.deployments
+            .filter(routable(effectivePool(surface, group.deployments, Boolean(group.subscriptionDirect))))
+            .map((deployment) => deployment.provider?.name || deployment.kind),
+        ),
+      ].sort((a, b) => a.localeCompare(b)),
+    ]),
   );
 }
 

@@ -2,7 +2,6 @@ import "server-only";
 
 import db from "@/lib/db/prisma";
 import { modelAlias } from "@/lib/gateway/catalog/model-alias";
-import { DEFAULT_JEV_MODEL } from "@/lib/gateway/catalog/model-catalog";
 import { env } from "@/lib/env";
 import { REDACTOR_ALIAS } from "@/lib/bootstrap/redactor-provider";
 import { getEnterprise, getPiiDetector, normalizeSemanticCache, normalizeVectorDefaults } from "@/lib/settings/enterprise";
@@ -28,7 +27,7 @@ export const FEATURE_MODELS: ReadonlyMap<ModelFeature, RoleReaders> = new Map<Mo
     readers([["chat", async () => (await db.orm.public.Setting.where({ key: BUILDER_MODEL_KEY }).first())?.value ?? ""]]),
 
   ],
-  ["catalog", readers([["jev", async () => (await getEnterprise()).catalog_jev?.model || DEFAULT_JEV_MODEL]])],
+  ["catalog", readers([["jev", async () => (await getEnterprise()).catalog_jev?.alias ?? ""]])],
   ["cache", readers([["embedding", async () => normalizeSemanticCache((await getEnterprise()).cache_semantic).model]])],
   [
     "knowledge",

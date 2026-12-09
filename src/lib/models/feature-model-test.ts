@@ -6,7 +6,7 @@ import { toGateError } from "@/lib/gateway/access/gate";
 import { systemPrincipal } from "@/lib/gateway/access/system-principal";
 import { embeddingTokenUsage, usageFromUnknown } from "@/lib/gateway/billing/billing";
 import { meter } from "@/lib/gateway/billing/meter";
-import { jevRequest } from "@/lib/gateway/catalog/jev";
+import { JEV_PROBE_TASK, jevRequest } from "@/lib/gateway/catalog/jev";
 import { modelAlias } from "@/lib/gateway/catalog/model-alias";
 import { asRecord } from "@/lib/gateway/core";
 import { forwardToModel } from "@/lib/gateway/dispatch/upstream";
@@ -21,7 +21,6 @@ import { featureModelTestSchema } from "@/schemas/models";
 import type { TokenUsage } from "@/types/billing";
 import type { JsonMap } from "@/types/gateway";
 import type { PiiModelTest } from "@/types/guardrails";
-import type { JevTask } from "@/types/model-catalog";
 import type { FeatureModelRole, FeatureModelTest } from "@/types/models";
 
 const MODEL_TEST_TIMEOUT_MS = 30_000;
@@ -29,15 +28,6 @@ const ERROR_LIMIT = 300;
 const PROBE_TEXT = "Reply with OK.";
 const PROBE_IMAGE =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=";
-const PROBE_TASK: JevTask = {
-  providerId: "",
-  upstreamId: "gpt-4o",
-  kind: "openai",
-  vendor: "openai",
-  name: "GPT-4o",
-  candidates: [{ alias: "gpt-4o", label: "GPT-4o" }],
-};
-
 type Probe = { path: string; body: JsonMap; usage: (json: unknown) => Partial<TokenUsage> };
 
 const tokenUsage = (json: unknown) => usageFromUnknown(asRecord(json)?.usage, json);
@@ -53,7 +43,7 @@ const PROBES: ReadonlyMap<FeatureModelRole, ProbeBuilder> = new Map<FeatureModel
       usage: tokenUsage,
     }),
   ],
-  ["jev", (model) => ({ path: "/systemone", body: jevRequest(PROBE_TASK, model), usage: tokenUsage })],
+  ["jev", (model) => ({ path: "/systemone", body: jevRequest(JEV_PROBE_TASK, model), usage: tokenUsage })],
   [
     "embedding",
     (model) => ({

@@ -497,16 +497,50 @@
       "title": "Model catalog",
       "subtitle": "How the catalog groups provider models and when it routes new providers on its own.",
       "enabled": "Group models with Jev",
-      "enabledHint": "{ready, select, true {Runs during each catalog refresh and only checks models that are new or could not be grouped by name.} other {Enter an API key or a custom endpoint, or set the Jev model to a model alias with an API or internal route.}}",
-      "baseUrl": "Jev endpoint",
-      "baseUrlHint": "Base URL of any System One compatible API, for example a self-hosted decision model. Leave empty to use OpenRouter.",
-      "apiKey": "API key for the Jev endpoint",
-      "apiKeyState": "{set, select, true {Stored. Leave empty to keep it.} other {sk-or-…}}",
-      "apiKeyHint": "Sent only to the Jev endpoint. Use a separate key so Jev costs stay apart from your provider connections, or leave it empty for an endpoint without sign-in. The key is stored encrypted, never shown again, and must be entered again when the endpoint changes.",
+      "enabledHint": "{ready, select, true {Runs during each catalog refresh and only checks models that are new or could not be grouped by name.} other {Finish the chosen source below first, then turn Jev on.}}",
+      "source": "Jev source",
+      "sourceHint": "Where the catalog asks Jev which public alias a provider model belongs to.",
+      "sources": {
+        "system_one": {
+          "label": "System One",
+          "hint": "The hosted System One standard endpoint on OpenRouter, with its own API key."
+        },
+        "custom": {
+          "label": "Own endpoint",
+          "hint": "A self-hosted or other System One compatible Jev endpoint."
+        },
+        "provider": {
+          "label": "Provider in the hub",
+          "hint": "A model alias the hub already routes, billed through that provider."
+        }
+      },
+      "readiness": "{ready, select, true {Ready} other {Not set up}}",
+      "routeEndpoint": "Requests go to <code>{url}</code>",
+      "routeProvider": "{alias, select, none {Choose a model alias.} other {Runs as internal request on {alias}{providers, select, none {} other { via {providers}}}.}}",
+      "baseUrl": "Base URL",
+      "baseUrlHint": "Self-hosting Jev? Enter the server root. The hub adds /v1 unless the URL already ends with it, then posts System One requests to …/v1/systemone.",
+      "internal": "Allow private network",
+      "internalHint": "Lets the hub reach private, loopback, and http addresses, for example a Jev container next to the hub. Cloud metadata addresses stay blocked.",
       "model": "Jev model",
-      "modelHint": "{route, select, endpoint {System One model id on the Jev endpoint. On OpenRouter, jev-latest follows the newest release.} alias {No key or custom endpoint is set, so Jev runs through the model alias {model} on the hub's internal routes.} other {System One model id on the Jev endpoint, or a model alias with an API or internal route that serves Jev while no key or custom endpoint is set.}}",
-      "clearKey": "Remove the stored key and turn Jev off",
+      "modelHint": "{source, select, system_one {System One model id. jev-latest follows the newest release.} other {Model id your endpoint expects in the model field.}}",
+      "apiKey": "API key",
+      "apiKeyState": "{set, select, true {Stored. Leave empty to keep it.} other {Not set}}",
+      "apiKeyHint": "{source, select, system_one {Required. Sent only to System One. Use a separate key so Jev costs stay apart from your provider connections.} other {Optional. Sent only to this endpoint as a bearer token.}} The key is stored encrypted, never shown again, and must be entered again when the endpoint changes.",
+      "keyMovesTitle": "Enter the key again",
+      "keyMoves": "The endpoint or source changed, so the stored key is not sent to the new address. Enter the key for the new endpoint, or remove the stored key if the endpoint needs none.",
+      "alias": "Model alias",
+      "aliasPlaceholder": "Choose a model alias",
+      "aliasHint": "Only aliases with an enabled API or internal route are listed. Jev requests run on the hub's internal routes and show in usage like other console features.",
+      "aliasEmpty": "No model alias has an API or internal route yet. Add a provider that serves a System One model first.",
+      "clearKey": "Remove the stored key",
       "keepKey": "Keep the stored key",
+      "test": {
+        "run": "Test connection",
+        "hint": "{source, select, provider {Sends one small Jev question through the chosen alias.} other {Sends one small Jev question with the values above, saved or not.}}",
+        "title": "{ok, select, true {Jev answered} other {Jev did not answer}}",
+        "ok": "{model} answered after {ms, number, integer} ms and chose {choice, select, none {none of the candidates} other {{choice}}} with {confidence, number, percent} confidence for the test question.",
+        "failed": "{code, select, JEV_AUTH {The endpoint rejected the credentials (HTTP 401 or 403).} JEV_CREDITS {The account behind Jev has no credits left (HTTP 402).} JEV_RATE_LIMITED {The endpoint is rate limiting requests (HTTP 429).} JEV_NOT_FOUND {Nothing answers at this path or the model id is unknown (HTTP 404 or 405). A self-hosted server must accept POST …/v1/systemone.} JEV_REDIRECT {The endpoint redirected the request. Enter the final address.} JEV_URL_BLOCKED {The hub refused this address. Private addresses need private network access, and cloud metadata addresses are always blocked.} JEV_DNS {The host name could not be resolved.} JEV_TLS {The TLS certificate could not be verified.} JEV_UNREACHABLE {The endpoint could not be reached.} JEV_TIMEOUT {The endpoint did not answer in time.} JEV_INVALID_RESPONSE {The answer holds no System One decision for the question.} other {The endpoint answered with an error.}} {model}, {status, select, none {no HTTP status} other {HTTP {status}}}, after {ms, number, integer} ms."
+      },
       "catalogHint": "Results and refresh status are on the <link>Model catalog</link> page.",
       "autoRoutes": "Add new providers automatically",
       "autoRoutesHint": "Default for every alias that does not set its own value. Only trusted providers that start offering a model are routed; own OpenAI-compatible servers are turned on by hand unless their provider turns new models on.",
