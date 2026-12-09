@@ -167,12 +167,12 @@ export default function SessionTrace({
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
           label={tSessions("columns.requests")}
-          value={format.number(summary.requests, "integer")}
+          value={summary.requests}
           icon={Activity}
           tone={summary.errors ? "danger" : "accent"}
           hint={tSessions("errorCount", { count: summary.errors })}
         />
-        <StatCard label={t("columns.cost")} value={format.number(summary.cost, "money")} icon={Coins} />
+        <StatCard label={t("columns.cost")} value={summary.cost} format="money" icon={Coins} />
         <StatCard
           label={tSessions("columns.duration")}
           value={session.duration(summary.durationMs)}
@@ -181,7 +181,7 @@ export default function SessionTrace({
         />
         <StatCard
           label={tSessions("columns.switches")}
-          value={format.number(summary.accountSwitches, "integer")}
+          value={summary.accountSwitches}
           icon={ArrowLeftRight}
           tone={summary.accountSwitches ? "warning" : "neutral"}
           hint={tSessions("accountCount", { count: summary.accounts })}

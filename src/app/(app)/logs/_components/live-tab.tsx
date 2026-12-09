@@ -102,7 +102,7 @@ export default function LiveTab({
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
           label={t("runningNow")}
-          value={format.number(stream.running.length, "integer")}
+          value={stream.running.length}
           icon={Activity}
           tone={stream.running.length ? "success" : "neutral"}
           hint={t("runningNowHint", {
@@ -112,14 +112,14 @@ export default function LiveTab({
         />
         <StatCard
           label={t("sessionsNow")}
-          value={format.number(counts.generating, "integer")}
+          value={counts.generating}
           icon={Bot}
           tone={counts.generating ? "success" : "neutral"}
           hint={t("sessionsWaiting", { count: counts.waiting })}
         />
         <StatCard
           label={t("finished", { minutes: PULSE_RECENT_MINUTES })}
-          value={recent ? format.number(recent.requests, "integer") : null}
+          value={recent ? recent.requests : null}
           icon={CheckCheck}
           tone={errors ? "warning" : "accent"}
           hint={tSessions("totals.errorRate", { errors, rate: errors / Math.max(1, recent?.requests ?? 0) })}

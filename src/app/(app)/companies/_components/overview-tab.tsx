@@ -40,7 +40,6 @@ export default function OverviewTab({
   const teams = [...data.teams]
     .sort((a, b) => (budgetRatio(b.budget) ?? -1) - (budgetRatio(a.budget) ?? -1) || a.alias.localeCompare(b.alias))
     .slice(0, SHOWN_TEAMS);
-  const count = (value: number) => format.number(value, "integer");
   const hidden = data.teams.length - teams.length;
   const extra = [
     ...(hidden > 0 ? [t("more", { count: hidden })] : []),
@@ -52,13 +51,13 @@ export default function OverviewTab({
       {showSteps ? <SetupSteps data={data} company={org.alias} steps={steps} onStep={onStep} /> : null}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard icon={Users} label={t("teams")} value={count(data.teams.length)} />
-        <StatCard icon={Folder} label={t("projects")} value={count(data.projects.length)} />
-        <StatCard icon={UserRound} label={t("members")} value={count(data.members.length)} />
+        <StatCard icon={Users} label={t("teams")} value={data.teams.length} />
+        <StatCard icon={Folder} label={t("projects")} value={data.projects.length} />
+        <StatCard icon={UserRound} label={t("members")} value={data.members.length} />
         {data.canSeeKeys ? (
-          <StatCard icon={KeyRound} label={t("keys")} value={count(data.keys.length)} />
+          <StatCard icon={KeyRound} label={t("keys")} value={data.keys.length} />
         ) : (
-          <StatCard icon={KeyRound} tone="neutral" label={t("users")} value={count(data.users.length)} />
+          <StatCard icon={KeyRound} tone="neutral" label={t("users")} value={data.users.length} />
         )}
       </div>
 

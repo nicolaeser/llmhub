@@ -202,20 +202,21 @@ export default function ProviderHealth() {
           icon={Snowflake}
           tone={cooling ? "warning" : "neutral"}
           label={t("metrics.cooling")}
-          value={format.number(cooling, "integer")}
+          value={cooling}
         />
         <StatCard
           icon={Send}
           tone="accent"
           label={t("metrics.attempts")}
-          value={format.number(attempts, "integer")}
+          value={attempts}
           hint={t("backend", { backend: report.backend })}
         />
         <StatCard
           icon={failures ? TriangleAlert : CircleCheck}
           tone={failures ? "danger" : "success"}
           label={t("metrics.errorRate")}
-          value={attempts ? format.number(failures / attempts, "percent") : "—"}
+          value={attempts ? failures / attempts : "—"}
+          format="percent"
         />
       </div>
 

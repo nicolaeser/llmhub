@@ -3,6 +3,7 @@
 import { Alert, Button, Card, Label, Meter } from "@heroui/react";
 import { Wallet, Zap } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
+import AnimatedNumber from "@/components/console/animated-number";
 import { useClock } from "@/lib/hooks/use-clock";
 import { Link } from "@/i18n/routing";
 import {
@@ -107,7 +108,7 @@ export default function BudgetCard({
           <div className="min-w-0">
             <dt className="text-xs text-muted">{t("spent")}</dt>
             <dd className="text-lg font-semibold tabular-nums">
-              {format.number(budget.spend, "currency")}
+              <AnimatedNumber value={budget.spend} format="currency" fromZero />
             </dd>
           </div>
           <div className="min-w-0">
@@ -126,13 +127,13 @@ export default function BudgetCard({
             <dd
               className={`text-lg font-semibold tabular-nums ${binding && binding.amount <= 0 ? "text-danger" : ""}`}
             >
-              {binding ? format.number(binding.amount, "currency") : t("unlimited")}
+              {binding ? <AnimatedNumber value={binding.amount} format="currency" fromZero /> : t("unlimited")}
             </dd>
           </div>
           <div className="min-w-0">
             <dt className="text-xs text-muted">{t("projected")}</dt>
             <dd className="text-lg font-semibold tabular-nums">
-              {format.number(budget.projectedMonth, "currency")}
+              <AnimatedNumber value={budget.projectedMonth} format="currency" fromZero />
             </dd>
           </div>
         </dl>

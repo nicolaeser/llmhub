@@ -34,6 +34,7 @@ import { SYSTEM_SLICE, UNASSIGNED_SLICE } from "@/lib/usage/usage-stats";
 import PageStatus, { LoadError, SectionLoading } from "@/components/console/page-status";
 import RowCard, { RowCards, TABLE_FROM_LG } from "@/components/console/row-cards";
 import SearchSelect from "@/components/console/search-select";
+import AnimatedNumber from "@/components/console/animated-number";
 import StatCard from "@/components/console/stat-card";
 import { columnSort, descriptorOf, sortByColumn, type ColumnSort } from "@/components/console/table-sort";
 import MarginCard from "./margin-card";
@@ -325,10 +326,10 @@ export default function OverviewTab() {
           <dl className="grid grid-cols-2 gap-4 md:grid-cols-4">
             {(
               [
-                ["spend", t("metrics.spend"), format.number(today.spend, "money")],
-                ["requests", t("metrics.requests"), format.number(today.requests, "integer")],
-                ["errors", t("metrics.errors"), format.number(today.errors, "integer")],
-                ["tokens", t("metrics.tokens"), format.number(today.tokens, "integer")],
+                ["spend", t("metrics.spend"), <AnimatedNumber value={today.spend} format="money" fromZero />],
+                ["requests", t("metrics.requests"), <AnimatedNumber value={today.requests} format="integer" fromZero />],
+                ["errors", t("metrics.errors"), <AnimatedNumber value={today.errors} format="integer" fromZero />],
+                ["tokens", t("metrics.tokens"), <AnimatedNumber value={today.tokens} format="integer" fromZero />],
               ] as const
             ).map(([key, label, value]) => (
               <div key={key}>
@@ -347,19 +348,19 @@ export default function OverviewTab() {
         })}
       </p>
       <div aria-busy={pending} className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard icon={CircleDollarSign} label={t("metrics.spend")} value={pending ? null : format.number(stats.spend, "money")} />
-        <StatCard icon={Coins} label={t("metrics.tokens")} value={pending ? null : format.number(stats.tokens, "integer")} />
+        <StatCard icon={CircleDollarSign} label={t("metrics.spend")} value={pending ? null : stats.spend} format="money" />
+        <StatCard icon={Coins} label={t("metrics.tokens")} value={pending ? null : stats.tokens} />
         <StatCard
           icon={Activity}
           tone="success"
           label={t("metrics.requests")}
-          value={pending ? null : format.number(stats.count, "integer")}
+          value={pending ? null : stats.count}
         />
         <StatCard
           icon={AlertTriangle}
           tone={stats.errors > 0 ? "danger" : "neutral"}
           label={t("metrics.errors")}
-          value={pending ? null : format.number(stats.errors, "integer")}
+          value={pending ? null : stats.errors}
         />
       </div>
       <div aria-busy={pending} className="mt-3 grid gap-3 sm:grid-cols-3">
@@ -379,7 +380,7 @@ export default function OverviewTab() {
           icon={Ban}
           tone={stats.rate429 > 0 ? "warning" : "neutral"}
           label={t("metrics.rate429")}
-          value={pending ? null : format.number(stats.rate429, "integer")}
+          value={pending ? null : stats.rate429}
         />
       </div>
       {pending ? (
@@ -593,10 +594,10 @@ export default function OverviewTab() {
             <dl className="grid grid-cols-2 gap-4 md:grid-cols-4">
               {(
                 [
-                  ["hitRate", t("columns.hitRate"), format.number(stats.cacheHitRate, "percent")],
-                  ["cacheRead", t("columns.cacheRead"), format.number(stats.cacheRead, "integer")],
-                  ["cacheWrite", t("columns.cacheWrite"), format.number(stats.cacheWrite, "integer")],
-                  ["savings", t("columns.savings"), format.number(stats.cacheSavings, "money")],
+                  ["hitRate", t("columns.hitRate"), <AnimatedNumber value={stats.cacheHitRate} format="percent" fromZero />],
+                  ["cacheRead", t("columns.cacheRead"), <AnimatedNumber value={stats.cacheRead} format="integer" fromZero />],
+                  ["cacheWrite", t("columns.cacheWrite"), <AnimatedNumber value={stats.cacheWrite} format="integer" fromZero />],
+                  ["savings", t("columns.savings"), <AnimatedNumber value={stats.cacheSavings} format="money" fromZero />],
                 ] as const
               ).map(([key, label, value]) => (
                 <div key={key}>

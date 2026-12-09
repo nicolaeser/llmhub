@@ -134,14 +134,14 @@ export default function SessionList({
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
           label={tSessions("totals.sessions")}
-          value={pending ? null : format.number(data.total, "integer")}
+          value={pending ? null : data.total}
           icon={Bot}
           hint={tSessions("totals.active", { count: totals.active })}
           tone={totals.active ? "success" : "accent"}
         />
         <StatCard
           label={tSessions("totals.cost")}
-          value={pending ? null : format.number(totals.cost, "money")}
+          value={pending ? null : totals.cost} format="money"
           icon={Coins}
           hint={tSessions("totals.perSession", {
             value: format.number(totals.cost / Math.max(1, data.total), "money"),
@@ -149,7 +149,7 @@ export default function SessionList({
         />
         <StatCard
           label={tSessions("totals.requests")}
-          value={pending ? null : format.number(totals.requests, "integer")}
+          value={pending ? null : totals.requests}
           icon={Activity}
           tone={totals.errors ? "warning" : "accent"}
           hint={tSessions("totals.errorRate", {

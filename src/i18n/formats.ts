@@ -61,3 +61,5 @@ export const formats = {
     alternatives: { type: "disjunction", style: "long" },
   },
 } satisfies Formats;
+
+export type NumberFormatName = keyof typeof formats.number;
