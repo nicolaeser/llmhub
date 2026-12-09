@@ -134,7 +134,7 @@ test("pausing and resuming an account is audited and the resume clears its marks
   try {
     assert.equal((await toggle(false)).provider.enabled, false);
     const paused = await db.orm.public.GatewayAuditLog.where({ action: "provider.pause", objectId: provider.id }).firstOrThrow();
-    assert.deepEqual(JSON.parse(paused.beforeJson), { enabled: true, internal: false, newModels: "auto" });
+    assert.deepEqual(JSON.parse(paused.beforeJson), { enabled: true, internal: false, newModels: "auto", usageCeiling: 100 });
     assert.equal(JSON.parse(paused.afterJson).enabled, false);
     await assert.rejects(acquireGroup(await loadGroup(alias), undefined), (err: unknown) => isRouterError(err, "all_paused"));
 
@@ -146,7 +146,7 @@ test("pausing and resuming an account is audited and the resume clears its marks
 
     assert.equal((await toggle(true)).provider.enabled, true);
     const resumed = await db.orm.public.GatewayAuditLog.where({ action: "provider.resume", objectId: provider.id }).firstOrThrow();
-    assert.deepEqual(JSON.parse(resumed.beforeJson), { enabled: false, internal: false, newModels: "auto" });
+    assert.deepEqual(JSON.parse(resumed.beforeJson), { enabled: false, internal: false, newModels: "auto", usageCeiling: 100 });
     assert.equal((await coolingDown([route])).size, 0);
     const login = await db.orm.public.ProviderLogin.where({ providerId: provider.id }).firstOrThrow();
     assert.equal(login.failures, 0);

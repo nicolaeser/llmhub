@@ -24,6 +24,7 @@ export const PATCH = managementRoute<{ id: string }>(PERMISSIONS.PROVIDERS_MANAG
       internal: body.internal,
       newModels: body.new_models,
       concurrency: { limit: body.max_concurrency, adaptive: body.adaptive_concurrency },
+      usageCeiling: body.usage_ceiling,
     });
   return respond(serializeProvider(provider));
 });

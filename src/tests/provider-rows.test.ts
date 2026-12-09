@@ -27,6 +27,7 @@ function provider(overrides: Partial<ProviderView> = {}): ProviderView {
     internal: false,
     newModels: "auto",
     concurrency: { limit: null, adaptive: false, defaultLimit: 8 },
+    usageCeiling: 100,
     assignments: [],
     signIn: { account: "user@example.test", plan: "max", status: "active" },
     connect: null,

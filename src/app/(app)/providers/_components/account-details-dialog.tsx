@@ -27,6 +27,7 @@ import { accountRow } from "./account-rows";
 import { ACCOUNT_STATE_COLOR } from "./account-status";
 import BankedResets from "./banked-resets";
 import ConnectLoggingChip, { ConnectPiiChip } from "./connect-logging-chip";
+import { CeilingChip } from "./ceiling-mark";
 import LimitMeter from "./limit-meter";
 import PolicyChips from "./policy-chips";
 import type { KeyUsageFeed } from "./use-key-usage";
@@ -118,6 +119,7 @@ export default function AccountDetailsDialog({
                           {t("sharedVia", { named: String(account.sharedVia !== ""), label: account.sharedVia })}
                         </Chip>
                       ) : null}
+                      <CeilingChip ceiling={account.ceiling} />
                       {account.manageOff ? (
                         <Chip size="sm" variant="soft" className="whitespace-nowrap">
                           {t("manageOff")}
@@ -223,7 +225,7 @@ export default function AccountDetailsDialog({
                     {account.groups.length > 0 ? (
                       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                         {account.groups.map((group) => (
-                          <LimitMeter key={group.id} group={group} />
+                          <LimitMeter key={group.id} group={group} ceiling={account.ceiling} />
                         ))}
                       </div>
                     ) : null}

@@ -38,6 +38,7 @@ function row(overrides: Partial<ProviderView>): ProviderView {
     internal: false,
     newModels: "auto",
     concurrency: { limit: null, adaptive: false, defaultLimit: 8 },
+    usageCeiling: 100,
     assignments: [],
     signIn: null,
     connect: null,

@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import {
   Alert,
   Description,
@@ -10,14 +10,15 @@ import {
   ListBox,
   Select,
   Separator,
+  Slider,
   Switch,
   TextField,
 } from "@heroui/react";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import SignInPanel from "@/components/providers/sign-in-panel";
 import { DATA_REGIONS } from "@/lib/gateway/access/model-policy";
 import { defaultConcurrency, isSignInKind } from "@/lib/gateway/upstreams/provider-kinds";
-import { NEW_MODEL_MODES } from "@/schemas/providers";
+import { NEW_MODEL_MODES, USAGE_CEILING_MAX, USAGE_CEILING_MIN } from "@/schemas/providers";
 import type {
   ProviderDraft,
   ProviderKindSpec,
@@ -258,6 +259,50 @@ export function DataHandlingFields({
   );
 }
 
+const USAGE_CEILING_STEP = 0.05;
+
+const USAGE_CEILING_MARKS = [USAGE_CEILING_MIN, 50, USAGE_CEILING_MAX];
+
+const PERCENT_FORMAT = { style: "percent", maximumFractionDigits: 0 } as const;
+
+function UsageCeilingField({ draft, isDisabled, onChange }: Pick<FieldsProps, "draft" | "isDisabled" | "onChange">) {
+  const t = useTranslations("Providers");
+  const format = useFormatter();
+  const set = patcher(onChange);
+  const hintId = useId();
+  return (
+    <div className="space-y-2">
+      <Slider
+        value={draft.usageCeiling / 100}
+        minValue={USAGE_CEILING_MIN / 100}
+        maxValue={USAGE_CEILING_MAX / 100}
+        step={USAGE_CEILING_STEP}
+        formatOptions={PERCENT_FORMAT}
+        onChange={(value) => set({ usageCeiling: Math.round((Array.isArray(value) ? value[0]! : value) * 100) })}
+        isDisabled={isDisabled}
+        aria-describedby={hintId}
+      >
+        <Label>{t("usageCeiling")}</Label>
+        <Slider.Output />
+        <Slider.Track>
+          <Slider.Fill />
+          <Slider.Thumb />
+        </Slider.Track>
+        <Slider.Marks>
+          {USAGE_CEILING_MARKS.map((mark) => (
+            <Slider.Mark key={mark} value={mark / 100}>
+              {format.number(mark / 100, PERCENT_FORMAT)}
+            </Slider.Mark>
+          ))}
+        </Slider.Marks>
+      </Slider>
+      <Description id={hintId}>
+        {t("usageCeilingHint", { ceiling: draft.usageCeiling / 100, full: String(draft.usageCeiling >= USAGE_CEILING_MAX) })}
+      </Description>
+    </div>
+  );
+}
+
 export function ModelSettingsFields({ spec, draft, isDisabled, onChange, bare }: Omit<FieldsProps, "editing">) {
   const t = useTranslations("Providers");
   const tCommon = useTranslations("Common");
@@ -306,6 +351,14 @@ export function ModelSettingsFields({ spec, draft, isDisabled, onChange, bare }:
           </Switch>
         )}
       </FieldSection>
+      {signInKind ? (
+        <>
+          <Separator />
+          <FieldSection title={t("form.usage")} hint={t("form.usageHint")} bare={bare}>
+            <UsageCeilingField draft={draft} isDisabled={isDisabled} onChange={onChange} />
+          </FieldSection>
+        </>
+      ) : null}
       <Separator />
       <Disclosure>
         <Disclosure.Heading>

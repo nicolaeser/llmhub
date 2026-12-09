@@ -27,6 +27,7 @@ export type ProviderRecord = {
   newModels: string;
   maxConcurrency?: number | null;
   adaptiveConcurrency?: boolean;
+  usageCeiling?: number;
   assignments?: AssignmentSource[];
   login?: { account: string; plan: string; status: string; lastUsedAt?: Date | null } | null;
   subAdd?: { label: string; manageHash: string | null } | null;
@@ -176,6 +177,7 @@ export type ProviderView = {
   internal: boolean;
   newModels: NewModelMode;
   concurrency: ProviderConcurrencyView;
+  usageCeiling: number;
   assignments: AssignmentTarget[];
   signIn: ProviderSignIn | null;
   connect: ProviderConnectView | null;
@@ -606,6 +608,7 @@ export type ProviderDraft = {
   newModels: NewModelMode;
   concurrencyLimit: string;
   adaptiveConcurrency: boolean;
+  usageCeiling: number;
 };
 
 export type ProviderBody = {
@@ -619,6 +622,7 @@ export type ProviderBody = {
   internal?: boolean;
   newModels: NewModelMode;
   concurrency: ProviderConcurrency;
+  usageCeiling?: number;
 };
 
 export type AddProviderSection = "api" | "subscription" | "import";

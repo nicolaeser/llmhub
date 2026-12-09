@@ -2,6 +2,7 @@
 
 import { useId } from "react";
 import { Tooltip } from "@heroui/react";
+import { CeilingLine } from "./ceiling-mark";
 import { useUsagePercent, type SegmentNamer } from "./key-usage-labels";
 import { barParts, type BarPart, type BarSegment, type SegmentKind } from "./key-usage-view";
 import { toneHue, type LimitTone } from "./limit-tone";
@@ -62,7 +63,17 @@ export function KeyUsageLegend({
   );
 }
 
-function KeyUsageTrack({ parts, tone, radius }: { parts: BarPart[]; tone: LimitTone; radius: number }) {
+function KeyUsageTrack({
+  parts,
+  tone,
+  radius,
+  ceiling,
+}: {
+  parts: BarPart[];
+  tone: LimitTone;
+  radius: number;
+  ceiling: number | null;
+}) {
   const clip = useId();
   return (
     <svg aria-hidden width="100%" height="100%" className="block">
@@ -91,6 +102,7 @@ function KeyUsageTrack({ parts, tone, radius }: { parts: BarPart[]; tone: LimitT
           />
         ))}
       </g>
+      {ceiling !== null ? <CeilingLine ceiling={ceiling} /> : null}
     </svg>
   );
 }
@@ -103,6 +115,7 @@ export default function KeyUsageBar({
   nameOf,
   freeLabel,
   size = "md",
+  ceiling = null,
 }: {
   label: string;
   segments: BarSegment[];
@@ -111,6 +124,7 @@ export default function KeyUsageBar({
   nameOf: SegmentNamer;
   freeLabel: string;
   size?: "sm" | "md";
+  ceiling?: number | null;
 }) {
   const percent = useUsagePercent();
   const parts = barParts(segments, used);
@@ -118,7 +132,7 @@ export default function KeyUsageBar({
   return (
     <Tooltip delay={0} closeDelay={0}>
       <Tooltip.Trigger role="img" aria-label={label} className={TRACK[size]}>
-        <KeyUsageTrack parts={parts} tone={tone} radius={RADIUS[size]} />
+        <KeyUsageTrack parts={parts} tone={tone} radius={RADIUS[size]} ceiling={ceiling} />
       </Tooltip.Trigger>
       <Tooltip.Content className="min-w-52">
         <p className="text-muted">{label}</p>

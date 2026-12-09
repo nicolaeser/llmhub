@@ -30,7 +30,13 @@ import {
   pickRoundRobin,
   pickWeighted,
 } from "@/lib/gateway/routing/router";
-import { modelRecoveryAt, quotaBottleneckReset, quotaExhausted, quotaPressure } from "@/lib/gateway/routing/quota";
+import {
+  ceilingHoldUntil,
+  modelRecoveryAt,
+  quotaBottleneckReset,
+  quotaExhausted,
+  quotaPressure,
+} from "@/lib/gateway/routing/quota";
 import { hydrateLimits } from "@/lib/gateway/upstreams/limit-store";
 import { limitsSnapshot } from "@/lib/gateway/upstreams/subscription-limits";
 import {
@@ -85,6 +91,7 @@ import type {
 import type { AccountAccess } from "@/types/providers";
 import type { DeploymentRule, RoutePolicy } from "@/types/model-templates";
 import { money } from "@/lib/utils/money";
+import { USAGE_CEILING_MAX } from "@/schemas/providers";
 
 const inflight = new Map<string, number>();
 const latencyEwma = new Map<string, number>();
@@ -119,6 +126,7 @@ const ROUTED_PROVIDER_FIELDS = [
   "internal",
   "maxConcurrency",
   "adaptiveConcurrency",
+  "usageCeiling",
 ] as const;
 
 const ASSIGNMENT_FIELDS = ["orgId", "teamId", "projectId", "memberId", "keyId"] as const;
@@ -300,6 +308,23 @@ async function recoveryEnds(items: ResolvedDeployment[], cooling: Map<string, nu
     if (recovery !== null && recovery > ends.get(dep.id)!) ends.set(dep.id, recovery);
   }
   return ends;
+}
+
+function ceilingOf(dep: ResolvedDeployment): number {
+  return limitedProvider(dep)?.usageCeiling ?? USAGE_CEILING_MAX;
+}
+
+async function ceilingHolds(items: ResolvedDeployment[]): Promise<Map<string, number>> {
+  const capped = items.filter((dep) => ceilingOf(dep) < USAGE_CEILING_MAX);
+  const held = new Map<string, number>();
+  if (!capped.length) return held;
+  await hydrateLimits([...new Set(capped.map((dep) => dep.provider!.id))]);
+  const now = Date.now();
+  for (const dep of capped) {
+    const until = ceilingHoldUntil(limitsSnapshot(dep.provider!.id), dep.model, ceilingOf(dep), now);
+    if (until !== null) held.set(dep.id, until);
+  }
+  return held;
 }
 
 async function withinQuota(
@@ -518,15 +543,17 @@ export async function acquireGroup(
   const allowed = active.filter((dep) => accountAllowed(dep.provider, access));
   const usable = allowed.filter(signedIn);
   const health = await healthy(usable);
-  const ready = untried(health.ready, run);
+  const capped = await ceilingHolds(health.ready);
+  const holding = capped.size ? new Map([...health.cooling, ...capped]) : health.cooling;
+  const ready = untried(capped.size ? health.ready.filter((dep) => !capped.has(dep.id)) : health.ready, run);
   if (!ready.length) {
     const rejected = await rejectedCooldowns([...health.cooling.keys()]);
-    const wait = cooldownWait(usable, await recoveryEnds(usable, health.cooling), Date.now(), rejected);
+    const wait = cooldownWait(usable, await recoveryEnds(usable, holding), Date.now(), rejected);
     if (group.overflow_group && group.overflow_group !== group.alias) {
       const overflow = await loadGroup(group.overflow_group);
       try {
         const acquired = await acquireGroup(overflow, rules, serves, strategy, cost, access, run);
-        const pinHeld = acquired.pinHeld || pinStaysPut(acquired.pinned, acquired.dep, usable, health.cooling, run);
+        const pinHeld = acquired.pinHeld || pinStaysPut(acquired.pinned, acquired.dep, usable, holding, run);
         return { ...acquired, overflow: true, pinHeld };
       } catch (err) {
         const merged = isUnavailableError(err) ? mergeWait(wait, err.wait) : null;
@@ -583,7 +610,7 @@ export async function acquireGroup(
     dep,
     overflow: false,
     pinned,
-    pinHeld: pinStaysPut(pinned, dep, usable, health.cooling, run, busy),
+    pinHeld: pinStaysPut(pinned, dep, usable, holding, run, busy),
     affinity,
     release: () => {
       if (released) return;

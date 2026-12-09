@@ -1,4 +1,4 @@
-import { latestRecovery, quotaExhausted } from "@/lib/gateway/routing/quota";
+import { cappedLimits, latestRecovery, quotaExhausted } from "@/lib/gateway/routing/quota";
 import { isAccountBucketGroup, limitGroups } from "@/lib/gateway/upstreams/limit-groups";
 import type {
   AccountLimits,
@@ -33,6 +33,10 @@ function exhaustedGroups(row: ProviderView, limits: SubscriptionLimits, now: num
   return everyGroupExhausted(groups) ? groups : null;
 }
 
+function routedLimits(row: Pick<ProviderView, "usageCeiling">, entry: AccountLimits | undefined): SubscriptionLimits | null {
+  return entry?.limits ? cappedLimits(entry.limits, row.usageCeiling) : null;
+}
+
 function latestReset(groups: LimitGroup[]): number | null {
   const resets = groups.flatMap((group) => group.members.map((member) => (member.resetsAt ? Date.parse(member.resetsAt) : NaN)));
   if (resets.some((time) => !Number.isFinite(time))) return null;
@@ -51,19 +55,22 @@ export function accountState(
   if (!reports) return "connected";
   if (!entry) return "checking";
   if (entry.error === "SIGN_IN_EXPIRED") return "expired";
-  if (!entry.limits) return "unavailable";
-  return quotaExhausted(entry.limits, "", now) || exhaustedGroups(row, entry.limits, now) ? "limited" : "available";
+  const limits = routedLimits(row, entry);
+  if (!limits) return "unavailable";
+  return quotaExhausted(limits, "", now) || exhaustedGroups(row, limits, now) ? "limited" : "available";
 }
 
 export function recoveryAt(row: ProviderView, entry: AccountLimits | undefined, now = Date.now()): number | null {
-  if (!entry?.limits) return null;
-  const groups = exhaustedGroups(row, entry.limits, now);
-  return groups ? latestReset(groups) : latestRecovery(entry.limits, now);
+  const limits = routedLimits(row, entry);
+  if (!limits) return null;
+  const groups = exhaustedGroups(row, limits, now);
+  return groups ? latestReset(groups) : latestRecovery(limits, now);
 }
 
 export function partialLimits(row: ProviderView, entry: AccountLimits | undefined, now = Date.now()): PartialLimits | null {
-  if (!entry?.limits || quotaExhausted(entry.limits, "", now)) return null;
-  const groups = limitGroups(row.kind, entry.limits, now);
+  const limits = routedLimits(row, entry);
+  if (!limits || quotaExhausted(limits, "", now)) return null;
+  const groups = limitGroups(row.kind, limits, now);
   const reached = groups.filter((group) => group.limitReached).length;
   if (!reached || everyGroupExhausted(routedGroups(groups))) return null;
   return { reached, total: groups.length };

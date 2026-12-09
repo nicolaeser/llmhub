@@ -98,7 +98,7 @@ export async function connectState(share: ConnectShareAuth, principal: Principal
   const [providers, routes] = share.accountIds.length
     ? await Promise.all([
         db.orm.public.ProviderConnection.where((provider) => provider.id.in(share.accountIds))
-          .select("id", "name", "kind", "enabled", "internal", "discovered")
+          .select("id", "name", "kind", "enabled", "internal", "discovered", "usageCeiling")
           .include("login", (login) => login.select("account", "plan", "status"))
           .include("limitSnapshot", (snapshot) => snapshot.select("limits", "fetchedAt"))
           .orderBy((provider) => provider.createdAt.asc())
@@ -142,7 +142,7 @@ export async function connectState(share: ConnectShareAuth, principal: Principal
         account: maskedAccount(provider.login.account),
         plan: stored?.plan || provider.login.plan,
         status: sharedStatus(share, provider),
-        limits: stored ? sharedLimits(stored, share.usageCeiling) : null,
+        limits: stored ? sharedLimits(stored, Math.min(share.usageCeiling, provider.usageCeiling)) : null,
         models: discoveredOf(provider.discovered).filter((model) => models.has(model.id)),
       },
     ];

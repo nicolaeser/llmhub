@@ -279,6 +279,7 @@ model ProviderConnection {
   newModels     String   @default("auto")
   maxConcurrency      Int?
   adaptiveConcurrency Boolean  @default(false)
+  usageCeiling  Int      @default(100)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 

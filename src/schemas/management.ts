@@ -9,7 +9,13 @@ import { MANAGEMENT_PERMISSIONS } from "@/lib/management/scope";
 import { accessWindowsSchema, allowedEndpointsSchema, keyAccountIdsSchema } from "@/schemas/keys";
 import { keyMcpServerIdsSchema } from "@/schemas/mcp";
 import { MAX_PAUSE_HOURS } from "@/lib/keys/pause";
-import { DEFAULT_NEW_MODEL_MODE, MAX_CONCURRENCY, NEW_MODEL_MODES, vertexTargetSchema } from "@/schemas/providers";
+import {
+  DEFAULT_NEW_MODEL_MODE,
+  MAX_CONCURRENCY,
+  NEW_MODEL_MODES,
+  usageCeilingSchema,
+  vertexTargetSchema,
+} from "@/schemas/providers";
 import { BUDGET_MODES, budgetPeriod, MAX_BOOST_HOURS, MAX_OVERRUN_PCT } from "@/lib/utils/budget";
 import { parseLabelFilter } from "@/lib/usage/labels";
 import { labelKeyOfGroup, parseExplorerGroupBy } from "@/lib/usage/usage-query";
@@ -177,6 +183,7 @@ export const providerCreateSchema = z
     new_models: z.enum(NEW_MODEL_MODES).default(DEFAULT_NEW_MODEL_MODE),
     max_concurrency: z.number().int().min(0).max(MAX_CONCURRENCY).nullable().optional(),
     adaptive_concurrency: z.boolean().optional(),
+    usage_ceiling: usageCeilingSchema.optional(),
   })
   .strict();
 
@@ -191,6 +198,7 @@ export const providerUpdateSchema = z
     new_models: z.enum(NEW_MODEL_MODES),
     max_concurrency: z.number().int().min(0).max(MAX_CONCURRENCY).nullable(),
     adaptive_concurrency: z.boolean(),
+    usage_ceiling: usageCeilingSchema,
   })
   .partial()
   .strict();

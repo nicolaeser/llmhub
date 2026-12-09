@@ -59,6 +59,8 @@
     "connectionHint": "{method, select, vertex {Der Anzeigename sowie die Zugangsdaten und das Google-Cloud-Projekt, die das Gateway aufruft.} signIn {Der Anzeigename und das Konto, mit dem sich das Gateway anmeldet.} other {Der Anzeigename, die API-Basis-URL und der API-Key, den das Gateway bei jeder Anfrage an diesen Anbieter mitsendet.}}",
     "models": "Modelle und Sichtbarkeit",
     "modelsHint": "{method, select, signIn {Wie neue Modelle dieses Kontos in den Modellkatalog gelangen.} other {Wie neue Modelle in den Modellkatalog gelangen und ob die API diesen Anbieter bedient.}}",
+    "usage": "Nutzungsgrenze",
+    "usageHint": "Wie viel der Limits dieses Kontos der Hub nutzen darf.",
     "advancedHint": "Gleichzeitige Anfragen."
   },
   "internalOnly": "Nur intern",
@@ -67,6 +69,8 @@
   "concurrencyLimitHint": "So viele Anfragen schickt diese Verbindung höchstens gleichzeitig an den Anbieter. Weitere Anfragen warten bis zu fünf Sekunden auf einen freien Platz und erhalten dann 429. Leer nutzt den Standard von {limit, number} für diesen Anbietertyp; 0 schaltet die Grenze ab.",
   "adaptiveConcurrency": "An Ratenlimits anpassen",
   "adaptiveConcurrencyHint": "Halbiert die Grenze bei jeder 429-Antwort des Anbieters und hebt sie schrittweise wieder an, solange Anfragen gelingen. Spätestens zehn Minuten nach der letzten 429 gilt wieder die volle Grenze.",
+  "usageCeiling": "Höchster Anteil je Limitfenster",
+  "usageCeilingHint": "{full, select, true {Der Hub nutzt jedes Limitfenster dieses Kontos bis zum echten Limit.} other {Der Hub nutzt höchstens {ceiling, number, percent} jedes Limitfensters und wechselt danach bis zum Reset des Fensters auf andere Konten.}}",
   "newModels": "Neue Modelle im Modellkatalog",
   "newModelsOption": "{mode, select, auto {Automatisch} active {Aktiviert} other {Deaktiviert}}",
   "newModelsHint": "{mode, select, auto {Die Katalogregeln entscheiden: Vertrauenswürdige Anbieter kommen zu Aliassen, die neue Anbieter automatisch aufnehmen, alles andere wartet als neu, bis du es einschaltest.} active {Der Katalog schaltet die Modelle dieses Anbieters ein, sobald er sie zugeordnet hat, und legt fehlende Aliasse an, auch bei eigenen Servern. Was du ausschaltest, bleibt aus, und Aliasse, die keine neuen Anbieter aufnehmen, bleiben unberührt.} other {Neue Modelle dieses Anbieters landen ausgeschaltet im Katalog und werden nie automatisch geroutet. Schalte sie dort einzeln ein.}}",
