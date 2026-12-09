@@ -8,6 +8,15 @@ import { pathToFileURL } from "node:url";
 import pg from "pg";
 
 export const LEGACY_BASELINE = "20261202T1504_baseline";
+export const RELEASE_CANDIDATE_SIGNATURES = new Map([
+  ["9da3fe52243c6228d18f3c8be4a6dc5b796d44e9ed7b2963ed810486d89808aa", "20261202T1504_baseline"],
+  ["1faf91aaaf6334e8220dff47daba46271666406888a747a57d1e9148940accb1", "20261202T1505_identity_providers"],
+  ["43b1f0ce29223733c6d614b00257ab2105e49437d606548d9038c326dc32ff6c", "20261202T1505_mcp_installation_login"],
+  ["bbdce26447d0cd5c926b024ebf8647e17c77cae873504172c23b5782297538a0", "20261204T1634_connect_privacy_flags"],
+  ["6aa1e33c5b27e9bc24880f3913843230522ec931c8c340a55679cb989f32fa72", "20261204T1738_mobile_app"],
+  ["00fdc137457c9e02377630e95e577d07aadb5dbb4293570c8d91b546746ece35", "20261207T0811_model_names_and_subscription_direct"],
+  ["716a29e26100c28f462ae8e38f9d19142bd8009f642d80960e825df96e3e251e", "20261207T1020_setup_tickets_and_mcp_personal_credentials"],
+]);
 export const BOOT_MIGRATION_LOCK = 72707370;
 const DATABASE_CONNECT_ATTEMPTS = 10;
 const DATABASE_CONNECT_DELAY_MS = 3_000;
@@ -57,16 +66,18 @@ export async function openDatabase(env) {
     async state() {
       const { rows } = await client.query(`SELECT
         to_regclass('public."_prisma_migrations"') IS NOT NULL AS legacy,
-        to_regclass('prisma_contract.marker') IS NOT NULL AS signed,
+        to_regclass('prisma.signatures') IS NOT NULL AS signed,
+        to_regclass('prisma_contract.marker') IS NOT NULL AS candidate,
         EXISTS (
           SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
           WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'S') AND c.relname <> '_prisma_migrations'
         ) AS occupied`);
       const [state] = rows;
-      const marker = state.signed
-        ? (await client.query("SELECT core_hash FROM prisma_contract.marker WHERE space = 'app'")).rows[0]?.core_hash ?? null
+      const table = state.signed ? "prisma.signatures" : state.candidate ? "prisma_contract.marker" : null;
+      const signature = table
+        ? (await client.query(`SELECT core_hash FROM ${table} WHERE space = 'app'`)).rows[0]?.core_hash ?? null
         : null;
-      return { legacy: state.legacy, occupied: state.occupied, marker };
+      return { legacy: state.legacy, occupied: state.occupied, signature };
     },
     async close() {
       await client.end();
@@ -196,7 +207,17 @@ export async function migrateDatabase({
     await database.lock();
     const state = await database.state();
     let schemaChanged = false;
-    if (!state.marker) {
+    const candidateMigration = state.signature ? RELEASE_CANDIDATE_SIGNATURES.get(state.signature) : undefined;
+    if (candidateMigration) {
+      write(`[migrate] Signing the database again for this Prisma release at ${candidateMigration}.`);
+      schemaChanged = true;
+      onStatus({ schemaChanged });
+      const signed = await runOrmStep(runOrm, ["db", "sign", "--contract", candidateMigration, "--no-advance-ref"], env, write);
+      if (!signed.ok) {
+        throw new Error("The database does not match the schema its previous release recorded, so it was not signed for this Prisma release. No LLM Hub table was changed. Back it up and compare it with the published schema before restarting.");
+      }
+    }
+    if (!state.signature) {
       if (state.legacy) {
         write("[migrate] Completing the Prisma 7 migration history before handing the database to Prisma 8.");
         const legacy = await deployLegacy({ env, run, wait, write, attempts, delayMs, onStatus, recover, preflight });

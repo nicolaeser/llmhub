@@ -42,7 +42,7 @@ P3005 means a nonempty database has no migration history: refuse boot. Adoption 
 
 P3009/P3018 in the Prisma 7 step requires operator investigation. Correct or complete the schema, then use `prisma7 migrate resolve --rolled-back <name>` or `--applied <name>` with `--config prisma7.config.ts`. Never rewrite `_prisma_migrations` manually. The compatibility bridge itself is transactional and rolls back its copy on failure.
 
-A refused `db sign` means the tables differ from the baseline: nothing was changed. A failed `db migrate` is rolled back as one transaction and keeps the previous marker. Never write `prisma_contract.marker` by hand.
+A refused `db sign` means the tables differ from the baseline: nothing was changed. A failed `db migrate` is rolled back as one transaction and keeps the previous signature. Never write `prisma.signatures` or `prisma.config` by hand.
 
 ## Definition of done
 

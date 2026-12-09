@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { existsSync } from "node:fs";
 import {
   LEGACY_BASELINE,
+  RELEASE_CANDIDATE_SIGNATURES,
   databaseSchemaProblem,
   migrateDatabase,
   migrationFailureHelp,
@@ -21,7 +23,7 @@ const env = {
   APP_SECRET: "test-app-secret-aaaaaaaaaaaaaaaaaaaa",
 };
 
-type State = { legacy: boolean; occupied: boolean; marker: string | null };
+type State = { legacy: boolean; occupied: boolean; signature: string | null };
 type Result = { code: number; signal: null; output: string };
 
 function database(state: State, events: string[] = []) {
@@ -32,8 +34,8 @@ function database(state: State, events: string[] = []) {
   });
 }
 
-const legacyDatabase = (events?: string[]) => database({ legacy: true, occupied: true, marker: null }, events);
-const signedDatabase = database({ legacy: true, occupied: true, marker: "hash" });
+const legacyDatabase = (events?: string[]) => database({ legacy: true, occupied: true, signature: null }, events);
+const signedDatabase = database({ legacy: true, occupied: true, signature: "hash" });
 
 function envelope(result: object): string {
   return `${JSON.stringify({ kind: "step-started", step: "x" })}\n${JSON.stringify({ kind: "result", envelope: { ok: true, result } })}\n`;
@@ -70,7 +72,7 @@ test("a Prisma 7 database completes its history, is signed with the baseline, an
 });
 
 test("a signed database skips the Prisma 7 history and a fresh database migrates from the baseline", async () => {
-  for (const open of [signedDatabase, database({ legacy: false, occupied: false, marker: null })]) {
+  for (const open of [signedDatabase, database({ legacy: false, occupied: false, signature: null })]) {
     const modern: string[][] = [];
     const result = await migrateDatabase({ env, write: () => {}, open, runOrm: orm(1, modern),
       run: async () => assert.fail("the Prisma 7 history must not run"),
@@ -80,8 +82,50 @@ test("a signed database skips the Prisma 7 history and a fresh database migrates
   }
 });
 
+test("a database an earlier Prisma release candidate signed is signed again at its migration before migrating", async () => {
+  for (const [hash, migration] of RELEASE_CANDIDATE_SIGNATURES) {
+    const modern: string[][] = [];
+    const messages: string[] = [];
+    const statuses: unknown[] = [];
+    const result = await migrateDatabase({ env, write: (message: string) => messages.push(message), runOrm: orm(0, modern),
+      onStatus: (status: unknown) => statuses.push(status),
+      open: database({ legacy: true, occupied: true, signature: hash }),
+      run: async () => assert.fail("the Prisma 7 history must not run"),
+      preflight: async () => assert.fail("a signed database skips the preflight"),
+    });
+    assert.deepEqual(modern, [
+      ["db", "sign", "--contract", migration, "--no-advance-ref", "--json"],
+      ["db", "migrate", "--no-advance-ref", "--json"],
+    ]);
+    assert.ok(messages.some((message) => message.includes(migration)));
+    assert.equal(result.schemaChanged, true);
+    assert.deepEqual(statuses[0], { schemaChanged: true });
+  }
+});
+
+test("a refused signature for an earlier release candidate stops before migrating", async () => {
+  const [hash] = RELEASE_CANDIDATE_SIGNATURES.keys();
+  const modern: string[][] = [];
+  const statuses: unknown[] = [];
+  await assert.rejects(migrateDatabase({ env, write: () => {}, runOrm: orm(0, modern, "sign"), onStatus: (status: unknown) => statuses.push(status),
+    open: database({ legacy: false, occupied: true, signature: hash! }),
+    run: async () => assert.fail("the Prisma 7 history must not run"),
+  }), /not signed for this Prisma release/);
+  assert.deepEqual(modern.map((args) => args[1]), ["sign"]);
+  assert.deepEqual(statuses, [{ schemaChanged: true }]);
+});
+
+test("every release candidate signature names a shipped migration package", () => {
+  assert.equal(new Set(RELEASE_CANDIDATE_SIGNATURES.values()).size, RELEASE_CANDIDATE_SIGNATURES.size);
+  assert.ok(RELEASE_CANDIDATE_SIGNATURES.has("716a29e26100c28f462ae8e38f9d19142bd8009f642d80960e825df96e3e251e"));
+  for (const [hash, migration] of RELEASE_CANDIDATE_SIGNATURES) {
+    assert.match(hash, /^[0-9a-f]{64}$/);
+    assert.ok(existsSync(`prisma/contract-migrations/app/${migration}/migration.json`), migration);
+  }
+});
+
 test("a nonempty database without any history is refused without running Prisma", async () => {
-  await assert.rejects(migrateDatabase({ env, write: () => {}, open: database({ legacy: false, occupied: true, marker: null }),
+  await assert.rejects(migrateDatabase({ env, write: () => {}, open: database({ legacy: false, occupied: true, signature: null }),
     run: async () => assert.fail("no Prisma 7 run"), runOrm: async () => assert.fail("no Prisma 8 run"),
   }), /No automatic baseline/);
 });
@@ -346,7 +390,7 @@ test("a busy or unreachable MCP access preflight retries before deploying, other
 });
 
 test("the MCP access preflight runs only before finishing a Prisma 7 history", async () => {
-  for (const open of [signedDatabase, database({ legacy: false, occupied: false, marker: null })]) {
+  for (const open of [signedDatabase, database({ legacy: false, occupied: false, signature: null })]) {
     await migrateDatabase({ env, write: () => {}, open, runOrm: orm(),
       preflight: async () => assert.fail("signed and fresh databases skip the preflight"),
       run: async () => assert.fail("the Prisma 7 history must not run"),

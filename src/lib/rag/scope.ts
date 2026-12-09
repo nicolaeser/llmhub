@@ -1,4 +1,4 @@
-import type { Condition } from "@prisma/orm-postgres/orm-client";
+import type { Condition } from "@/lib/db/types";
 import { GateError } from "@/lib/gateway/errors";
 import type { Principal } from "@/types/gateway";
 import type { VectorScope, VectorStoreOwner } from "@/types/rag";

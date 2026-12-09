@@ -1,9 +1,9 @@
 import "server-only";
-import { not, type Condition, type ModelAccessor, type ModelCallbackTools } from "@prisma/orm-postgres/orm-client";
+import { not, type ModelAccessor, type ModelCallbackTools } from "@prisma/orm-postgres/orm-client";
 import type { Contract } from "@/generated/prisma/contract";
 import { containsPattern, prefixPattern } from "@/lib/db/like";
 import { arrays } from "@/lib/db/sql";
-import type { ModelName } from "@/lib/db/types";
+import type { Condition, ModelName } from "@/lib/db/types";
 import { CONNECT_PREFIX } from "@/lib/gateway/api-paths";
 import { createdAtRange, type DateRange } from "@/lib/gateway/request-logs/request-log-query";
 import { parseLabelFilter, storedLabel } from "@/lib/usage/labels";

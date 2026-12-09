@@ -1,4 +1,4 @@
-import { param } from "@prisma/orm-postgres/relational-core/expression";
+import { param } from "@prisma/orm-postgres/runtime";
 import type { OrmFunctions } from "@prisma/orm-postgres/orm-client";
 import type { Contract } from "@/generated/prisma/contract";
 import contractJson from "@/generated/prisma/contract.json";

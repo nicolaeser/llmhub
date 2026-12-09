@@ -1,5 +1,6 @@
 import "server-only";
-import { and, or, type Condition } from "@prisma/orm-postgres/orm-client";
+import { and, or } from "@prisma/orm-postgres/orm-client";
+import type { Condition } from "@/lib/db/types";
 import db from "@/lib/db/prisma";
 import { getAlertState, saveAlertState } from "@/lib/settings/enterprise";
 import type { AlertStateKind } from "@/types/alerts";
