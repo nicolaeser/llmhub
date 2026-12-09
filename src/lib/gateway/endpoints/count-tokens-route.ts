@@ -16,6 +16,7 @@ import {
   messagesToChat,
 } from "@/lib/gateway/protocols/messages";
 import { chatToResponsesCountBody } from "@/lib/gateway/protocols/responses";
+import { viaConnect } from "@/lib/gateway/upstreams/connect";
 import { deploymentAuth } from "@/lib/gateway/upstreams/credentials";
 import { isSignInKind, speaksAnthropic, speaksGoogle, speaksMuse } from "@/lib/gateway/upstreams/provider-kinds";
 import { messagesRequestSchema } from "@/schemas/anthropic";
@@ -63,7 +64,7 @@ export function countTokensRoute(pool: PublicPool, options: ModelRouteOptions = 
         const issue = chatIncompatibility(request, { webSearch: dep.kind === "codex" || speaksMuse(dep.kind) });
         if (issue) throw new GateError(400, "unsupported_parameter", issue);
         const chat = messagesToChat(request);
-        if (isSignInKind(dep.kind) || speaksGoogle(dep.kind)) return estimatedInputTokens(chat);
+        if (isSignInKind(dep.kind) || speaksGoogle(dep.kind) || viaConnect(dep)) return estimatedInputTokens(chat);
         const proxied = await proxyJson({
           dep,
           auth: await deploymentAuth(dep),
@@ -75,7 +76,7 @@ export function countTokensRoute(pool: PublicPool, options: ModelRouteOptions = 
         if (proxied.status >= 400) throw upstreamError(proxied.status, proxied.json, proxied.headers);
         return asNumber(asRecord(proxied.json)?.input_tokens, 0);
       },
-      { strategy: requestRoutingOverride(clean), pool, principal, request: clean, headers, health: false },
+      { strategy: requestRoutingOverride(clean), pool: principal.pool ?? pool, principal, request: clean, headers, health: false },
     ).catch((err: unknown) => {
       if (rateLimited(err)) return { result: estimate() };
       throw err;

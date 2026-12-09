@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 import { Button, Chip, toast, useOverlayState } from "@heroui/react";
 import {
   Cable,
-  KeyRound,
+  Gauge,
   Pause,
   Pencil,
   Play,
@@ -16,22 +16,23 @@ import {
   ShieldOff,
   Trash2,
   Unplug,
+  Wallet,
 } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import ConfirmDialog from "@/components/console/confirm-dialog";
 import EmptyState from "@/components/console/empty-state";
 import PageStatus, { LoadError } from "@/components/console/page-status";
-import RowCard from "@/components/console/row-cards";
+import RowCard, { type RowDetail } from "@/components/console/row-cards";
 import { PlanBadge } from "@/components/console/subscription-badge";
 import { useErrorToast } from "@/components/console/use-error-toast";
 import { kindIcon } from "@/components/providers/kind-icons";
 import RowMenu, { type RowMenuItem } from "@/components/providers/row-menu";
 import { StepUpDialog } from "@/components/security/step-up-dialog";
-import { useRouter } from "@/i18n/routing";
 import { useActionData } from "@/lib/hooks/use-action-data";
 import { useClock } from "@/lib/hooks/use-clock";
 import { isActionFail } from "@/lib/http/action-result";
 import type {
+  ConnectAccountPool,
   ConnectAccountStatus,
   ConnectLinkView,
   ConnectPage,
@@ -40,7 +41,6 @@ import type {
   ConnectSyncOutcome,
   ConnectUsage,
 } from "@/types/connect";
-import type { SignInKind } from "@/types/providers";
 import {
   deleteConnectLinkAction,
   deleteConnectShareAction,
@@ -49,12 +49,14 @@ import {
   setConnectLinkLoggingAction,
   syncConnectLinkAction,
   updateConnectShareAction,
+  updateProviderAction,
 } from "../_action";
 import ConnectInviteDialog from "./connect-invite-dialog";
 import ConnectJoinDialog from "./connect-join-dialog";
 import ConnectLoggingChip, { ConnectPiiChip } from "./connect-logging-chip";
 import ConnectShareDialog from "./connect-share-dialog";
 import {
+  ACCOUNT_POOLS,
   ACCOUNT_STATUS_COLOR,
   LINK_STATE_COLOR,
   linkState,
@@ -63,13 +65,16 @@ import {
   SHARE_STATE_COLOR,
   shareState,
 } from "./connect-view";
+import ShareBudgetMeter from "./share-budget-meter";
 
 type LinkAction = "sync" | "noLogging" | "allowLogging" | "noPii" | "allowPii" | "disconnect";
-type ShareAction = "edit" | "pause" | "resume" | "limits" | "invite" | "delete";
+type ShareAction = "edit" | "pause" | "resume" | "invite" | "delete";
 
 type AccountLine = {
   id: string;
-  kind: SignInKind;
+  kind: string;
+  pool: ConnectAccountPool;
+  enabled?: boolean;
   account: string;
   plan: string;
   status: ConnectAccountStatus;
@@ -85,7 +90,6 @@ export default function ConnectTab({ onAccountsChanged }: { onAccountsChanged: (
   const tCommon = useTranslations("Common");
   const format = useFormatter();
   const now = useClock(60_000);
-  const router = useRouter();
   const showError = useErrorToast();
   const page = useActionData<ConnectPage>(loadConnectPageAction);
   const { data, setData } = page;
@@ -215,6 +219,26 @@ export default function ConnectTab({ onAccountsChanged }: { onAccountsChanged: (
     });
   }
 
+  function setMirrorEnabled(link: ConnectLinkView, line: AccountLine, enabled: boolean) {
+    run(line.id, async () => {
+      const result = await updateProviderAction({ id: line.id, name: "", baseUrl: "", apiKey: "", enabled });
+      if (isActionFail(result)) {
+        showError(result.error);
+        return;
+      }
+      putLink({
+        ...link,
+        accounts: link.accounts.map((account) =>
+          account.providerId === line.id ? { ...account, enabled: result.provider.enabled } : account,
+        ),
+      });
+      onAccountsChanged();
+      toast(tProviders("toasts.enabled", { enabled: String(result.provider.enabled), name: result.provider.name }), {
+        variant: "success",
+      });
+    });
+  }
+
   function remove() {
     const share = target;
     if (!share) return;
@@ -241,7 +265,6 @@ export default function ConnectTab({ onAccountsChanged }: { onAccountsChanged: (
     if (action === "edit") openShare(share);
     if (action === "pause") setEnabled(share, false);
     if (action === "resume") setEnabled(share, true);
-    if (action === "limits") router.push(`/keys/${share.keyId}?tab=limits`);
     if (action === "invite") {
       setTarget(share);
       renewState.open();
@@ -273,7 +296,7 @@ export default function ConnectTab({ onAccountsChanged }: { onAccountsChanged: (
 
   const seen = (at: string | null) => (at ? format.relativeTime(new Date(at), now) : t("never"));
 
-  const accountList = (label: string, lines: AccountLine[]) => (
+  const accountList = (label: string, lines: AccountLine[], link?: ConnectLinkView) => (
     <ul aria-label={label} className="space-y-2">
       {lines.map((line) => {
         const Icon = kindIcon(line.kind);
@@ -281,20 +304,82 @@ export default function ConnectTab({ onAccountsChanged }: { onAccountsChanged: (
           <li key={line.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span className="flex min-w-0 flex-1 basis-56 items-center gap-2">
               <Icon size={14} aria-hidden className="shrink-0 text-muted" />
-              <span className="min-w-0 break-words">{line.account || tProviders("kindShort", { kind: line.kind })}</span>
+              <span className="min-w-0 break-words">
+                {line.account || tProviders(line.pool === "api" ? "kindName" : "kindShort", { kind: line.kind })}
+              </span>
               <PlanBadge plan={line.plan} />
               {line.status !== "active" ? (
                 <Chip size="sm" variant="soft" color={ACCOUNT_STATUS_COLOR[line.status]} className="whitespace-nowrap">
                   {t("accountStatus", { status: line.status })}
                 </Chip>
+              ) : line.enabled === false ? (
+                <Chip size="sm" variant="soft" color="warning" className="whitespace-nowrap">
+                  {t("accountStatus", { status: "paused" })}
+                </Chip>
               ) : null}
             </span>
             <span className="text-xs whitespace-nowrap text-muted tabular-nums">{usageText(line.usage)}</span>
+            {link && canManage && line.pool === "api" ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                isIconOnly
+                isPending={busy === line.id}
+                aria-label={t("links.mirrorToggle", {
+                  enabled: String(line.enabled !== false),
+                  name: line.account || tProviders("kindName", { kind: line.kind }),
+                })}
+                onPress={() => setMirrorEnabled(link, line, line.enabled === false)}
+              >
+                {line.enabled === false ? <Play size={14} aria-hidden /> : <Pause size={14} aria-hidden />}
+              </Button>
+            ) : null}
           </li>
         );
       })}
     </ul>
   );
+
+  const accountDetails = (
+    lines: AccountLine[],
+    listLabel: (pool: ConnectAccountPool) => string,
+    empty: string,
+    link?: ConnectLinkView,
+  ): RowDetail[] => {
+    if (lines.length === 0) {
+      return [{ label: t("columns.accounts"), value: <span className="text-muted">{empty}</span>, wide: true }];
+    }
+    return ACCOUNT_POOLS.flatMap((pool) => {
+      const pooled = lines.filter((line) => line.pool === pool);
+      if (pooled.length === 0) return [];
+      return [{ label: t("columns.pool", { pool }), value: accountList(listLabel(pool), pooled, link), wide: true }];
+    });
+  };
+
+  const shareLimitChips = (share: ConnectShareView) =>
+    share.settings.allowApi ? (
+      <>
+        <Chip size="sm" variant="soft" color="warning" className="whitespace-nowrap">
+          {t("shares.apiShared")}
+        </Chip>
+        {share.budgetUsage ? null : (
+          <Chip size="sm" variant="soft" className="whitespace-nowrap tabular-nums">
+            <Wallet size={12} aria-hidden />
+            {t("shares.budgetChip", {
+              capped: String(share.settings.budget > 0),
+              amount: format.number(share.settings.budget, "money"),
+              period: share.settings.budgetPeriod,
+            })}
+          </Chip>
+        )}
+        {share.settings.rpm > 0 ? (
+          <Chip size="sm" variant="soft" className="whitespace-nowrap tabular-nums">
+            <Gauge size={12} aria-hidden />
+            {t("shares.rpmChip", { rpm: share.settings.rpm })}
+          </Chip>
+        ) : null}
+      </>
+    ) : null;
 
   const linkItems = (link: ConnectLinkView): RowMenuItem<LinkAction>[] => [
     { id: "sync", label: t("links.sync"), icon: RefreshCw },
@@ -312,7 +397,6 @@ export default function ConnectTab({ onAccountsChanged }: { onAccountsChanged: (
     share.enabled
       ? { id: "pause", label: t("shares.pause"), icon: Pause }
       : { id: "resume", label: t("shares.resume"), icon: Play },
-    { id: "limits", label: t("shares.limits"), icon: KeyRound },
     { id: "invite", label: t("shares.newInvite"), icon: RotateCcwKey },
     { id: "delete", label: t("shares.delete"), icon: Trash2, danger: true },
   ];
@@ -416,19 +500,12 @@ export default function ConnectTab({ onAccountsChanged }: { onAccountsChanged: (
                         ]),
                     { label: t("columns.logging"), value: t("links.loggingHint", { logging: link.logging }), wide: true },
                     { label: t("columns.pii"), value: t("links.piiHint", { pii: link.pii }), wide: true },
-                    {
-                      label: t("columns.accounts"),
-                      value:
-                        link.accounts.length > 0 ? (
-                          accountList(
-                            t("links.accountsOf", { label: link.label }),
-                            link.accounts.map((account) => ({ ...account, id: account.providerId })),
-                          )
-                        ) : (
-                          <span className="text-muted">{t("links.noAccounts")}</span>
-                        ),
-                      wide: true,
-                    },
+                    ...accountDetails(
+                      link.accounts.map((account) => ({ ...account, id: account.providerId })),
+                      (pool) => t("links.accountsOf", { label: link.label, pool }),
+                      t("links.noAccounts"),
+                      link,
+                    ),
                     { label: t("columns.usage", { days: data.usageDays }), value: usageText(link.usage) },
                     { label: t("columns.synced"), value: seen(link.syncedAt) },
                   ]}
@@ -517,6 +594,7 @@ export default function ConnectTab({ onAccountsChanged }: { onAccountsChanged: (
                           {t("shares.reserve", { percent: format.number(reservePercent(share.usageCeiling) / 100, "percent") })}
                         </Chip>
                       ) : null}
+                      {shareLimitChips(share)}
                     </>
                   }
                   details={[
@@ -532,6 +610,21 @@ export default function ConnectTab({ onAccountsChanged }: { onAccountsChanged: (
                                   date: format.dateTime(new Date(share.refusedAt), { dateStyle: "medium", timeStyle: "short" }),
                                 })}
                               </span>
+                            ),
+                            wide: true,
+                          },
+                        ]
+                      : []),
+                    ...(share.settings.allowApi && share.budgetUsage
+                      ? [
+                          {
+                            label: t("columns.budget"),
+                            value: (
+                              <ShareBudgetMeter
+                                usage={share.budgetUsage}
+                                period={share.settings.budgetPeriod}
+                                label={share.label}
+                              />
                             ),
                             wide: true,
                           },
@@ -561,19 +654,11 @@ export default function ConnectTab({ onAccountsChanged }: { onAccountsChanged: (
                       ),
                       wide: true,
                     },
-                    {
-                      label: t("columns.accounts"),
-                      value:
-                        share.accounts.length > 0 ? (
-                          accountList(
-                            t("shares.accountsOf", { label: share.label }),
-                            share.accounts.map((account) => ({ ...account, id: account.providerId })),
-                          )
-                        ) : (
-                          <span className="text-muted">{t("shares.noAccounts")}</span>
-                        ),
-                      wide: true,
-                    },
+                    ...accountDetails(
+                      share.accounts.map((account) => ({ ...account, id: account.providerId })),
+                      (pool) => t("shares.accountsOf", { label: share.label, pool }),
+                      t("shares.noAccounts"),
+                    ),
                     { label: t("columns.usage", { days: data.usageDays }), value: usageText(share.usage) },
                     {
                       label: t("columns.peer"),
@@ -600,6 +685,8 @@ export default function ConnectTab({ onAccountsChanged }: { onAccountsChanged: (
             state={shareDialog}
             editing={editing}
             accounts={data.shareable}
+            gatewayLogs={data.gatewayLogs}
+            platformPii={data.platformPii}
             onCreated={reveal}
             onSaved={putShare}
           />

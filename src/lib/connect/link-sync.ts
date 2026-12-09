@@ -12,7 +12,7 @@ import { forgetConnectAccounts } from "@/lib/gateway/routing/connect-accounts";
 import { forgetConnectLink } from "@/lib/gateway/upstreams/connect";
 import { storeProviderModels } from "@/lib/gateway/upstreams/discovery";
 import { storeSharedLimits } from "@/lib/gateway/upstreams/limit-store";
-import { PROVIDER_CATALOG } from "@/lib/gateway/upstreams/provider-kinds";
+import { isSignInKind, PROVIDER_CATALOG } from "@/lib/gateway/upstreams/provider-kinds";
 import { acquireLease, releaseLease } from "@/lib/jobs/lease";
 import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
@@ -36,6 +36,7 @@ const SWEEP_BATCH = 20;
 const LEASE_ATTEMPTS = 40;
 const LEASE_RETRY_MS = 500;
 const SWEEP_CONCURRENCY = 4;
+const PROVIDER_NAME_MAX = 120;
 
 
 type LinkRow = {
@@ -89,7 +90,9 @@ export function connectSyncPlan(
 }
 
 function accountName(account: ConnectStateAccount): string {
-  return PROVIDER_CATALOG.find((spec) => spec.kind === account.kind)?.name ?? account.kind;
+  const kindName = PROVIDER_CATALOG.find((spec) => spec.kind === account.kind)?.name ?? account.kind;
+  if (isSignInKind(account.kind) || !account.account) return kindName;
+  return account.account.slice(0, PROVIDER_NAME_MAX);
 }
 
 async function addAccount(link: LinkRow, account: ConnectStateAccount, actor: string, now: number): Promise<boolean> {
@@ -117,7 +120,7 @@ async function addAccount(link: LinkRow, account: ConnectStateAccount, actor: st
     if (isUniqueViolation(err)) return false;
     throw err;
   }
-  await storeSharedLimits(providerId, account.limits, now);
+  if (isSignInKind(account.kind)) await storeSharedLimits(providerId, account.limits, now);
   await writeAudit({
     actor,
     action: "connect_link.account_added",
@@ -159,7 +162,7 @@ async function updateAccount(
   if (unheld && !reactivated && account.status === "active") await reactivateAccount(providerId);
   const modelsChanged =
     now - provider.updatedAt.getTime() >= CONNECT_MODELS_GAP_MS && (await updateModels(provider, account, actor));
-  const stored = await storeSharedLimits(providerId, account.limits, now);
+  const stored = isSignInKind(account.kind) && (await storeSharedLimits(providerId, account.limits, now));
   return changed || modelsChanged || stored;
 }
 

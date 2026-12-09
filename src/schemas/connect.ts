@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CONNECT_MAX_CEILING, CONNECT_MIN_CEILING, isConnectToken } from "@/lib/connect/protocol";
+import { MAX_BUDGET_AMOUNT } from "@/lib/utils/budget";
 
 export const CONNECT_LABEL_MAX = 80;
 export const CONNECT_MAX_SHARED_ACCOUNTS = 100;
@@ -13,10 +14,23 @@ const labelSchema = z.string().trim().min(1).max(CONNECT_LABEL_MAX);
 const ceilingSchema = z.number().int().min(CONNECT_MIN_CEILING).max(CONNECT_MAX_CEILING);
 const accountIdsSchema = z.array(idSchema).min(1).max(CONNECT_MAX_SHARED_ACCOUNTS);
 
+export const CONNECT_BUDGET_PERIODS = ["daily", "weekly", "monthly"] as const;
+export const CONNECT_MAX_RPM = 1_000_000;
+
+const budgetSchema = z.number().finite().min(0).max(MAX_BUDGET_AMOUNT);
+const budgetPeriodSchema = z.enum(CONNECT_BUDGET_PERIODS);
+const rpmSchema = z.number().int().min(0).max(CONNECT_MAX_RPM);
+
 export const connectShareCreateSchema = z.object({
   label: labelSchema,
   accountIds: accountIdsSchema,
   usageCeiling: ceilingSchema.default(CONNECT_MAX_CEILING),
+  allowApi: z.boolean().default(false),
+  budget: budgetSchema.default(0),
+  budgetPeriod: budgetPeriodSchema.default("monthly"),
+  rpm: rpmSchema.default(0),
+  logContent: z.boolean().default(false),
+  inspectPii: z.boolean().default(true),
   code: z.string().trim().min(1).max(64),
 });
 
@@ -26,6 +40,13 @@ export const connectShareUpdateSchema = z.object({
   accountIds: z.array(idSchema).max(CONNECT_MAX_SHARED_ACCOUNTS),
   usageCeiling: ceilingSchema,
   enabled: z.boolean(),
+  allowApi: z.boolean().optional(),
+  budget: budgetSchema.optional(),
+  budgetPeriod: budgetPeriodSchema.optional(),
+  rpm: rpmSchema.optional(),
+  logContent: z.boolean().optional(),
+  inspectPii: z.boolean().optional(),
+  code: z.string().trim().max(64).optional(),
 });
 
 export const connectShareTokenSchema = z.object({ id: idSchema, code: z.string().trim().min(1).max(64) });

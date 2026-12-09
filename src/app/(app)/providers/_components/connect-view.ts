@@ -1,10 +1,12 @@
 import { CONNECT_MAX_CEILING } from "@/lib/connect/protocol";
 import type {
+  ConnectAccountPool,
   ConnectAccountStatus,
   ConnectHostLogging,
   ConnectLinkStatus,
   ConnectLinkView,
   ConnectShareView,
+  ShareableAccount,
 } from "@/types/connect";
 
 export type ChipColor = "success" | "warning" | "danger" | "default";
@@ -39,6 +41,8 @@ export const ACCOUNT_STATUS_COLOR = {
   expired: "danger",
 } as const satisfies Record<ConnectAccountStatus, ChipColor>;
 
+export const ACCOUNT_POOLS = ["subscription", "api"] as const satisfies readonly ConnectAccountPool[];
+
 export const CEILING_OPTIONS = [100, 90, 80, 70, 60, 50, 40, 30, 20, 10] as const;
 
 export function linkState(link: Pick<ConnectLinkView, "status" | "paused" | "held">): LinkState {
@@ -51,6 +55,18 @@ export function linkState(link: Pick<ConnectLinkView, "status" | "paused" | "hel
 export function shareState(share: Pick<ConnectShareView, "enabled" | "claimed">): ShareState {
   if (!share.enabled) return "paused";
   return share.claimed ? "active" : "waiting";
+}
+
+export function sharedAccountIds(
+  accounts: readonly Pick<ShareableAccount, "providerId" | "pool">[],
+  selected: readonly string[],
+  allowApi: boolean,
+): string[] {
+  const offered = new Map(accounts.map((account) => [account.providerId, account.pool]));
+  return [...new Set(selected)].filter((id) => {
+    const pool = offered.get(id);
+    return pool === "subscription" || (allowApi && pool === "api");
+  });
 }
 
 export function reserves(ceiling: number): boolean {

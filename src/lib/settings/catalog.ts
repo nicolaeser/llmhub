@@ -3,7 +3,7 @@ import "server-only";
 import { requirePlatformPermission } from "@/lib/auth/guards";
 import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
 import { writeAudit } from "@/lib/audit";
-import { jevAliasRoutable } from "@/lib/gateway/catalog/jev";
+import { jevAliasRoutable, jevBaseUrl } from "@/lib/gateway/catalog/jev";
 import { assertModelRoles, featureModelChoices } from "@/lib/models/aliases";
 import { DEFAULT_JEV_MODEL } from "@/lib/gateway/catalog/model-catalog";
 import { catalogRouting, getEnterprise, normalizeVectorDefaults, patchEnterprise } from "@/lib/settings/enterprise";
@@ -21,6 +21,7 @@ async function view(enterprise: Enterprise, permissions: readonly Permission[]):
       catalog_jev: {
         enabled: enterprise.catalog_jev?.enabled === true,
         model: enterprise.catalog_jev?.model ?? DEFAULT_JEV_MODEL,
+        base_url: enterprise.catalog_jev?.base_url ?? "",
         api_key: "",
         clear_api_key: false,
       },
@@ -51,9 +52,15 @@ export async function saveCatalogSettings(raw: unknown) {
   if (!parsed.success) throw new Error("VALIDATION");
   const { catalog_jev: jevInput, ...rest } = parsed.data;
   const current = await getEnterprise();
-  const apiKey = jevInput.clear_api_key ? "" : jevInput.api_key || current.catalog_jev?.api_key || "";
-  const jev = { enabled: jevInput.enabled, model: jevInput.model || DEFAULT_JEV_MODEL };
-  if (jev.enabled && !apiKey && !(await jevAliasRoutable(jev.model))) throw new Error("JEV_KEY_REQUIRED");
+  const storedKey = current.catalog_jev?.api_key ?? "";
+  const storedBaseUrl = current.catalog_jev?.base_url ?? "";
+  const baseUrl = jevInput.base_url === undefined ? storedBaseUrl : jevBaseUrl(jevInput.base_url, storedBaseUrl);
+  if (baseUrl !== storedBaseUrl && storedKey && !jevInput.api_key && !jevInput.clear_api_key) {
+    throw new Error("JEV_KEY_REENTER");
+  }
+  const apiKey = jevInput.clear_api_key ? "" : jevInput.api_key || storedKey;
+  const jev = { enabled: jevInput.enabled, model: jevInput.model || DEFAULT_JEV_MODEL, base_url: baseUrl };
+  if (jev.enabled && !apiKey && !baseUrl && !(await jevAliasRoutable(jev.model))) throw new Error("JEV_KEY_REQUIRED");
   await assertNewAliases(rest.vector_stores, normalizeVectorDefaults(current.vector_stores));
   const enterprise = await patchEnterprise({ ...rest, catalog_jev: { ...jev, api_key: apiKey } });
   await writeAudit({

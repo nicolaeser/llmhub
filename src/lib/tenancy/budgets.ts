@@ -8,7 +8,7 @@ import { assertPlatform, inCompany, keyVisibleTo } from "@/lib/auth/scope";
 import { writeAudit } from "@/lib/audit";
 import { forecastBudget, spendWindow } from "@/lib/usage/forecast";
 import { resolveKeyTenancy } from "@/lib/gateway/access/key-tenancy";
-import { parseBudgetDurationMs, periodElapsed } from "@/lib/gateway/billing/period";
+import { parseBudgetDurationMs, periodSpend } from "@/lib/gateway/billing/period";
 import { patchEnterprise } from "@/lib/settings/enterprise";
 import {
   budgetAmount,
@@ -113,15 +113,15 @@ export async function keyBudgetUsage(scope: SpendScope, keyId: string, now = new
     .first();
   if (!row) return null;
   const budget = budgetView(row, await activeBoosts("key", row.id, now), now);
-  const elapsed = periodElapsed(row.budgetDuration, row.spendResetAt, now, row.createdAt);
+  const period = periodSpend(row, now);
   return {
     keyId: row.id,
     label: row.keyAlias || row.prefix,
-    spend: elapsed ? 0 : budget.spend,
+    spend: period.spend,
     maxBudget: budget.maxBudget,
     boost: budget.boost,
     budgetDuration: budget.budgetDuration,
-    resetsAt: elapsed ? null : budget.resetsAt,
+    resetsAt: period.resetsAt,
   };
 }
 

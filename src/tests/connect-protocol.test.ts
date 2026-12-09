@@ -97,7 +97,7 @@ test("a shared account is the only route a connected hub can take", () => {
   assert.equal(accountAllowed({ ...account, restricted: true }, shared), true);
   assert.equal(accountAllowed({ ...account, id: "acct-2" }, shared), false);
   assert.equal(accountAllowed({ id: "api-1", kind: "anthropic", restricted: false, assignments: [] }, shared), false);
-  assert.equal(accountAllowed({ id: "acct-1", kind: "anthropic", restricted: false, assignments: [] }, shared), false);
+  assert.equal(accountAllowed({ id: "acct-1", kind: "anthropic", restricted: false, assignments: [] }, shared), true);
   assert.equal(accountAllowed(null, shared), false);
   assert.equal(accountAllowed({ id: "api-1", kind: "anthropic", restricted: false, assignments: [] }, ACCESS), true);
 });

@@ -1,3 +1,4 @@
+import { asRecord } from "@/lib/gateway/core";
 import { costOf } from "@/lib/gateway/billing/cost";
 import { GateError } from "@/lib/gateway/errors";
 import { groupBilling } from "@/lib/gateway/billing/price-schedule";
@@ -18,6 +19,16 @@ export function requestTokens(body: JsonMap): RequestTokens {
   return { prompt: tokensForLength(promptLength(body)), completion: outputTokenLimit(body) * requestChoices(body) };
 }
 
+function plannedWebSearches(body: JsonMap): number {
+  const tools = Array.isArray(body.tools) ? body.tools : [];
+  return tools.reduce<number>((sum, tool) => {
+    const rec = asRecord(tool);
+    if (typeof rec?.type !== "string" || !rec.type.startsWith("web_search_")) return sum;
+    const uses = typeof rec.max_uses === "number" && rec.max_uses >= 1 ? Math.floor(rec.max_uses) : 1;
+    return sum + uses;
+  }, 0);
+}
+
 export function estimateCost(
   dep: ResolvedDeployment,
   group: ResolvedModelGroup,
@@ -32,6 +43,7 @@ export function estimateCost(
     completion_tokens: tokens.completion,
     ...(typeof served.service_tier === "string" ? { service_tier: served.service_tier } : {}),
     ...(typeof served.speed === "string" ? { speed: served.speed } : {}),
+    web_search_requests: plannedWebSearches(body),
   };
   return costOf(dep, usage, group.alias === "auto" ? undefined : groupBilling(group, at));
 }

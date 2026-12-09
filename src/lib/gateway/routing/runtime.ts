@@ -68,7 +68,7 @@ import {
   rejectedCooldowns,
 } from "@/lib/gateway/routing/provider-health";
 import { attachModelFacts } from "@/lib/gateway/routing/model-facts";
-import { attachConnectAccounts } from "@/lib/gateway/routing/connect-accounts";
+import { attachConnectAccounts, lacksOwnCredential } from "@/lib/gateway/routing/connect-accounts";
 import type { CostFilter } from "@/types/billing";
 import type {
   AccountPin,
@@ -379,10 +379,10 @@ function pinnedProvider(dep: ResolvedDeployment): boolean {
 }
 
 function signedIn(dep: ResolvedDeployment): boolean {
-  if (!signInProvider(dep)) return true;
-  const provider = dep.provider!;
-  if (provider.connect) return provider.connect.status === "active" && !provider.connect.held;
-  return provider.login?.status === "active";
+  const shared = dep.provider?.connect;
+  if (shared) return shared.status === "active" && !shared.held;
+  if (!signInProvider(dep)) return !lacksOwnCredential(dep);
+  return dep.provider!.login?.status === "active";
 }
 
 function unusableError(allowed: ResolvedDeployment[]): RouterError {

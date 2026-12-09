@@ -317,7 +317,7 @@ test("routing on /api/subscription/v1 dispatches subscriptionDirect models to AP
     models: [],
     routeLimits: {},
     pool: "subscription",
-    connect: { shareId: "s1", accountId: "a1", usageCeiling: 0, model: "qwen4-35b-a3b" },
+    connect: { shareId: "s1", accountId: "a1", usageCeiling: 0, pool: "subscription", model: "qwen4-35b-a3b" },
   };
   await assert.rejects(
     withDeployment(["qwen4-35b-a3b"], {}, pick, { pool: "subscription", principal: connectPrincipal }),

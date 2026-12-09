@@ -71,6 +71,7 @@ async function structurePayload(session: AuthenticatedSession, only?: string): P
       .all(),
     seesKeys
       ? db.orm.public.VirtualKey.where({ ...keyScope(session), ...inScope, kind: "api" })
+          .where((key) => key.connectShare.none())
           .orderBy((row) => row.keyAlias.asc())
           .all()
       : Promise.resolve([]),

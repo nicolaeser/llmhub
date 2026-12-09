@@ -56,10 +56,10 @@
   "apiKeyKeep": "Leer lassen, um den gespeicherten Key zu behalten.",
   "form": {
     "connection": "Verbindung",
-    "connectionHint": "{method, select, vertex {Die Zugangsdaten und das Google-Cloud-Projekt, die das Gateway aufruft.} other {Der API-Key, den das Gateway bei jeder Anfrage an diesen Anbieter mitsendet.}}",
+    "connectionHint": "{method, select, vertex {Der Anzeigename sowie die Zugangsdaten und das Google-Cloud-Projekt, die das Gateway aufruft.} signIn {Der Anzeigename und das Konto, mit dem sich das Gateway anmeldet.} other {Der Anzeigename, die API-Basis-URL und der API-Key, den das Gateway bei jeder Anfrage an diesen Anbieter mitsendet.}}",
     "models": "Modelle und Sichtbarkeit",
     "modelsHint": "{method, select, signIn {Wie neue Modelle dieses Kontos in den Modellkatalog gelangen.} other {Wie neue Modelle in den Modellkatalog gelangen und ob die API diesen Anbieter bedient.}}",
-    "advancedHint": "{method, select, apiKey {Anzeigename, API-Basis-URL und gleichzeitige Anfragen.} other {Anzeigename und gleichzeitige Anfragen.}}"
+    "advancedHint": "Gleichzeitige Anfragen."
   },
   "internalOnly": "Nur intern",
   "internalOnlyHint": "Nicht über die API erreichbar; für Konsolenfunktionen nutzbar.",

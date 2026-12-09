@@ -33,9 +33,9 @@ async function guideKnowledgeBases(session: AuthenticatedSession): Promise<Conne
 
 async function scopedKeyCount(session: AuthenticatedSession): Promise<number> {
   const scope = keyScope(session);
-  const counted = await db.orm.public.VirtualKey.where({ orgId: scope.orgId, userId: scope.userId, kind: "api" }).aggregate((aggregate) => ({
-    keys: aggregate.count(),
-  }));
+  const counted = await db.orm.public.VirtualKey.where({ orgId: scope.orgId, userId: scope.userId, kind: "api" })
+    .where((key) => key.connectShare.none())
+    .aggregate((aggregate) => ({ keys: aggregate.count() }));
   return counted.keys;
 }
 

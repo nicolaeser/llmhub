@@ -164,7 +164,7 @@ export default function ProvidersPage() {
       label: t("tabs", { tab: "api" }),
       panel: (
         <ApiProviders
-          rows={data.connected.filter((row) => !isSignInKind(row.kind))}
+          rows={data.connected.filter((row) => !isSignInKind(row.kind) && !row.connect)}
           presets={data.presets}
           actions={actions}
           canManage={canManage}

@@ -310,6 +310,29 @@ test("AnthropicSseTranslator flushes events without blank separators and surface
   assert.throws(() => failing.pushLine(""), /Overloaded/);
 });
 
+test("AnthropicSseTranslator keeps the final web search count in chat usage", () => {
+  const translator = new AnthropicSseTranslator("alias");
+  const out: string[] = [];
+  const feed = (event: string, data: JsonMap) => {
+    out.push(...translator.pushLine(`event: ${event}`));
+    out.push(...translator.pushLine(`data: ${JSON.stringify(data)}`));
+    out.push(...translator.pushLine(""));
+  };
+  feed("message_start", {
+    type: "message_start",
+    message: { id: "msg_1", usage: { input_tokens: 5, output_tokens: 1, server_tool_use: { web_search_requests: 0 } } },
+  });
+  feed("message_delta", {
+    type: "message_delta",
+    delta: { stop_reason: "end_turn" },
+    usage: { output_tokens: 4, server_tool_use: { web_search_requests: 2 } },
+  });
+  const tail = translator.flush();
+  if (tail) out.push(tail);
+  const usage = out.map((line) => JSON.parse(line.replace(/^data: /, "")) as JsonMap).find((chunk) => chunk.usage)?.usage;
+  assert.deepEqual((usage as JsonMap).server_tool_use, { web_search_requests: 2 });
+});
+
 test("claudeVersion reads dated, aliased, and dotted Claude ids", () => {
   assert.equal(claudeVersion("claude-3-7-sonnet-20250219"), 3.7);
   assert.equal(claudeVersion("claude-sonnet-4-20250514"), 4);

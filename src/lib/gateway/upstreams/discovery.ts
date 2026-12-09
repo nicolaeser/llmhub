@@ -235,7 +235,7 @@ function alertMessage(name: string, diff: DiscoveredDiff, groups: string[]): str
 }
 
 async function sharedThroughConnect(row: ProviderSyncRecord): Promise<boolean> {
-  if (!isSignInKind(row.kind)) return false;
+  if (!isSignInKind(row.kind) && row.apiKey) return false;
   return (await db.orm.public.ConnectAccount.where({ providerId: row.id }).select("providerId").first()) !== null;
 }
 

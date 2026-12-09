@@ -265,8 +265,9 @@ export default function AddProviderDialog({
   const connectStep: DialogStep = {
     id: "connect",
     title: tAdd("step", { step: "connect" }),
-    description:
-      spec && !signInKind ? t("form.connectionHint", { method: spec.kind === "vertex" ? "vertex" : "apiKey" }) : undefined,
+    description: spec
+      ? t("form.connectionHint", { method: signInKind ? "signIn" : spec.kind === "vertex" ? "vertex" : "apiKey" })
+      : undefined,
     isValid: spec !== null && !needsSetup(spec.kind) && draftReady(spec, null, draft),
     content: spec ? (
       <>

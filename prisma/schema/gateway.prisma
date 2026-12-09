@@ -446,6 +446,7 @@ model ConnectShare {
   key           VirtualKey @relation(fields: [keyId], references: [id], onDelete: Cascade)
   enabled       Boolean    @default(true)
   usageCeiling  Int        @default(100)
+  allowApi      Boolean    @default(false)
   peerName      String     @default("")
   peerVersion   String     @default("")
   peerNoLogging Boolean    @default(false)

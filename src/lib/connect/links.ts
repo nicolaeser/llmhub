@@ -15,6 +15,7 @@ import { reactivateAccount } from "@/lib/gateway/routing/account-reactivation";
 import { forgetConnectAccounts } from "@/lib/gateway/routing/connect-accounts";
 import { forgetConnectLink } from "@/lib/gateway/upstreams/connect";
 import { isSignInKind } from "@/lib/gateway/upstreams/provider-kinds";
+import { getEnterprise } from "@/lib/settings/enterprise";
 import { connectJoinSchema, connectLinkLoggingSchema, connectLinkUpdateSchema } from "@/schemas/connect";
 import type {
   ConnectLinkAccountView,
@@ -74,12 +75,12 @@ function linkView(row: LinkRow, usageOf: (providerId: string) => ConnectUsage): 
   const accounts: ConnectLinkAccountView[] = row.accounts.flatMap((account) => {
     if (!account.provider) return [];
     const { kind } = account.provider;
-    if (!isSignInKind(kind)) return [];
     return [
       {
         providerId: account.providerId,
         remoteId: account.remoteId,
         kind,
+        pool: isSignInKind(kind) ? "subscription" : "api",
         account: account.account,
         plan: account.plan,
         status: connectAccountStatus(account.status),
@@ -134,11 +135,18 @@ async function linkViews(): Promise<ConnectLinkView[]> {
 
 export async function loadConnectPage(): Promise<ConnectPage> {
   const session = await requirePlatformPermission(PERMISSIONS.PROVIDERS_READ);
-  const [shares, links, shareable] = await Promise.all([connectShareViews(), linkViews(), shareableAccounts()]);
+  const [shares, links, shareable, enterprise] = await Promise.all([
+    connectShareViews(),
+    linkViews(),
+    shareableAccounts(),
+    getEnterprise(),
+  ]);
   return {
     shares,
     links,
     shareable,
+    gatewayLogs: enterprise.log_content !== false,
+    platformPii: Boolean(enterprise.pii?.enabled),
     usageDays: CONNECT_USAGE_DAYS,
     appUrl: env.NEXT_PUBLIC_APP_URL,
     canManage: hasPerm(session.permissions, PERMISSIONS.PROVIDERS_MANAGE),

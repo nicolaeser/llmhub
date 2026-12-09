@@ -145,6 +145,7 @@ function scopedKeyRows(session: AuthenticatedSession) {
   const scope = keyScope(session);
   return db.orm.public.VirtualKey.include("templates", (templates) => templates.select("templateId"))
     .where({ orgId: scope.orgId, userId: scope.userId, kind: "api" })
+    .where((key) => key.connectShare.none())
     .orderBy((key) => key.createdAt.desc())
     .all();
 }
