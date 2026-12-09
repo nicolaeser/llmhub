@@ -1,0 +1,21 @@
+{
+  "heading": "<lead>Connect</lead> <accent>the mobile app</accent>",
+  "subtitle": "Allow this device to use your account.",
+  "platform": "{platform, select, ios {iPhone or iPad} android {Android} web {Web app} other {Mobile app}}",
+  "explanation": "The app gets its own session. You can see and end it on your account page at any time.",
+  "connect": "Connect",
+  "cancel": "Cancel",
+  "returnHeading": "<lead>Connected.</lead> <accent>Back to the app</accent>",
+  "returnDeniedHeading": "<lead>Not connected.</lead> <accent>Back to the app</accent>",
+  "returnSubtitle": "If the app does not open by itself, use the button.",
+  "returnDone": "The app can finish signing in now.",
+  "returnDenied": "The app was not connected.",
+  "returnButton": "Return to the app",
+  "problemHeading": "<lead>Start</lead> <accent>again in the app</accent>",
+  "problem": {
+    "invalid": "This sign-in link is not valid.",
+    "expired": "This sign-in request has expired or was already used.",
+    "server": "Something went wrong while starting the sign-in."
+  },
+  "problemHint": "Go back to the app and start the sign-in again."
+}

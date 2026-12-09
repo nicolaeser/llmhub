@@ -31,12 +31,19 @@ model Organization {
   mcpInstallations McpInstallation[]
 
   vectorStores VectorStore[]
+  knowledgeConnections KnowledgeConnection[]
+  knowledgePolicy      KnowledgePolicy?
 
   integrationAudiences IntegrationAudience[]
   companyIntegrations  CompanyIntegration[]
   hubAgents            HubAgent[]
   toolExecutions       ToolExecution[]
   integrationApprovals ApprovalRequest[]
+
+  identityProviders       IdentityProvider[] @relation("IdentityProviderOrg")
+  defaultIdentityProviders IdentityProvider[] @relation("IdentityProviderDefaultOrg")
+
+  embedWidgets EmbedWidget[]
 }
 
 model Team {
@@ -146,6 +153,7 @@ model Member {
   accounts      ProviderAssignment[]
   subAddTargets SubAddTarget[]
   mcp           McpAssignment[]
+  mcpCredentials McpUserCredential[]
   vectorStores  VectorStore[]
 
   @@index([orgId])
@@ -157,6 +165,7 @@ model VirtualKey {
   hash             String        @unique
   prefix           String
   keyAlias         String        @default("")
+  kind              String        @default("api")
   userId           String?
   user             User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
   teamId           String?
@@ -186,6 +195,9 @@ model VirtualKey {
   pausedUntil      DateTime?
   logContent       Boolean       @default(true)
   accountIds       String[]      @default([])
+  mcpServerIds      String[]      @default([])
+  systemPermissions String[]      @default([])
+  knowledgeStoreIds String[]      @default([])
   prevHash         String        @default("")
   prevHashUntil    DateTime?
   spendResetAt     DateTime?
@@ -197,6 +209,8 @@ model VirtualKey {
   accounts      ProviderAssignment[]
   subAddTargets SubAddTarget[]
   mcp           McpAssignment[]
+  connectShare  ConnectShare?
+  oauthGrant    OAuthGrant?
 
   @@index([teamId])
   @@index([userId])
@@ -267,6 +281,7 @@ model ProviderConnection {
   newModels     String   @default("auto")
   maxConcurrency      Int?
   adaptiveConcurrency Boolean  @default(false)
+  usageCeiling  Int      @default(100)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
@@ -276,6 +291,8 @@ model ProviderConnection {
   limitSnapshot  ProviderLimitSnapshot?
   assignments    ProviderAssignment[]
   subAdd         SubAddAccount?
+  connect        ConnectAccount?
+  connectShares  ConnectShareAccount[]
 }
 
 model ProviderAssignment {
@@ -419,6 +436,88 @@ model SubAddAccount {
   @@index([manageHash])
 }
 
+model ConnectShare {
+  id            String     @id @default(cuid())
+  label         String
+  tokenHash     String     @unique
+  secretHash    String?    @unique
+  claimedAt     DateTime?
+  confirmedAt   DateTime?
+  refusedAt     DateTime?
+  refusedPeer   String     @default("")
+  keyId         String     @unique
+  key           VirtualKey @relation(fields: [keyId], references: [id], onDelete: Cascade)
+  enabled       Boolean    @default(true)
+  usageCeiling  Int        @default(100)
+  allowApi      Boolean    @default(false)
+  peerName      String     @default("")
+  peerVersion   String     @default("")
+  peerNoLogging Boolean    @default(false)
+  peerNoPii     Boolean    @default(false)
+  lastSeenAt    DateTime?
+  createdById   String     @default("")
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  accounts ConnectShareAccount[]
+
+  @@index([createdAt])
+}
+
+model ConnectShareAccount {
+  shareId    String
+  share      ConnectShare       @relation(fields: [shareId], references: [id], onDelete: Cascade)
+  providerId String
+  provider   ProviderConnection @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  createdAt  DateTime           @default(now())
+
+  @@id([shareId, providerId])
+  @@index([providerId])
+}
+
+model ConnectLink {
+  id               String    @id @default(cuid())
+  label            String
+  baseUrl          String
+  token            String
+  inviteHash       String    @default("")
+  internal         Boolean   @default(false)
+  status           String    @default("active")
+  error            String    @default("")
+  hostName         String    @default("")
+  hostVersion      String    @default("")
+  hostPaused       Boolean   @default(false)
+  hostLogsContent  Boolean?
+  hostInspectsPii  Boolean?
+  requireNoLogging Boolean   @default(false)
+  requireNoPii     Boolean   @default(false)
+  usageCeiling     Int       @default(100)
+  syncedAt         DateTime?
+  checkedAt        DateTime?
+  createdById      String    @default("")
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  accounts ConnectAccount[]
+
+  @@index([createdAt])
+}
+
+model ConnectAccount {
+  providerId String             @id
+  provider   ProviderConnection @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  linkId     String
+  link       ConnectLink        @relation(fields: [linkId], references: [id], onDelete: Cascade)
+  remoteId   String
+  account    String             @default("")
+  plan       String             @default("")
+  status     String             @default("active")
+  createdAt  DateTime           @default(now())
+  updatedAt  DateTime           @updatedAt
+
+  @@unique([linkId, remoteId])
+}
+
 model ModelGroup {
   alias          String   @id
   enabled        Boolean  @default(true)
@@ -435,6 +534,8 @@ model ModelGroup {
   autoRoutes     Boolean?
   variants       String[] @default([])
   extraNames     String[] @default([])
+  hiddenExtraNames    String[] @default([])
+  subscriptionDirect  Boolean  @default(false)
   mergeSystemMessages Boolean @default(false)
   sessionAffinity     Boolean @default(false)
 
@@ -602,6 +703,7 @@ model RequestLog {
   projectId        String             @default("")
   memberId         String             @default("")
   model            String             @default("")
+  requestedModel   String             @default("")
   endpoint         String             @default("")
   deploymentId     String             @default("")
   provider         String             @default("")
@@ -642,6 +744,7 @@ model RequestLog {
   @@index([memberId, createdAt])
   @@index([sessionId, createdAt])
   @@index([providerId, createdAt])
+  @@index([requestedModel, createdAt])
   @@index([status])
   @@index([labels], type: Gin)
 }
@@ -728,8 +831,11 @@ model VectorStore {
   expiresAt           DateTime?
   lastActiveAt        DateTime      @default(now())
   createdAt           DateTime      @default(now())
+  storageLimitMb      Int?
 
-  files VectorStoreFile[]
+  files   VectorStoreFile[]
+  folders KnowledgeFolder[]
+  sources KnowledgeSource[]
 
   @@index([orgId])
   @@index([projectId])
@@ -751,12 +857,24 @@ model VectorStoreFile {
   chunkMaxTokens     Int
   chunkOverlapTokens Int
   usageBytes         Int          @default(0)
+  bytes              Int          @default(0)
   chunkCount         Int          @default(0)
   lastError          Json?
   ingestBy           Json         @default("{}")
   attempts           Int          @default(0)
   leaseUntil         DateTime?
   indexedAt          DateTime?
+  generation         Int          @default(0)
+  folderId           String?
+  folder             KnowledgeFolder? @relation(fields: [folderId], references: [id], onDelete: SetNull)
+  sourceId           String?
+  source             KnowledgeSource? @relation(fields: [sourceId], references: [id], onDelete: SetNull)
+  origin             String       @default("file")
+  externalId         String       @default("")
+  title              String       @default("")
+  contentHash        String       @default("")
+  remoteVersion      String       @default("")
+  createdBy          String       @default("")
   createdAt          DateTime     @default(now())
   updatedAt          DateTime     @updatedAt
 
@@ -766,6 +884,8 @@ model VectorStoreFile {
   @@index([fileId])
   @@index([status, leaseUntil])
   @@index([storeId, batchId])
+  @@index([storeId, folderId])
+  @@index([sourceId, externalId])
 }
 
 model VectorChunk {
@@ -780,6 +900,91 @@ model VectorChunk {
   terms     Bytes
 
   @@index([storeId, fileId, position])
+}
+
+model KnowledgeFolder {
+  id        String            @id @default(cuid())
+  storeId   String
+  store     VectorStore       @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  parentId  String?
+  parent    KnowledgeFolder?  @relation("KnowledgeFolderTree", fields: [parentId], references: [id], onDelete: Cascade)
+  children  KnowledgeFolder[] @relation("KnowledgeFolderTree")
+  name      String
+  createdBy String            @default("")
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+
+  files   VectorStoreFile[]
+  sources KnowledgeSource[]
+
+  @@index([storeId, parentId])
+}
+
+model KnowledgeConnection {
+  id           String        @id @default(cuid())
+  orgId        String?
+  org          Organization? @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  provider     String
+  name         String
+  authType     String        @default("static")
+  config       Json          @default("{}")
+  sealedSecret String        @default("")
+  status       String        @default("unverified")
+  lastError    String        @default("")
+  checkedAt    DateTime?
+  expiresAt    DateTime?
+  createdBy    String        @default("")
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  sources KnowledgeSource[]
+
+  @@index([orgId])
+}
+
+model KnowledgeSource {
+  id            String               @id @default(cuid())
+  storeId       String
+  store         VectorStore          @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  folderId      String?
+  folder        KnowledgeFolder?     @relation(fields: [folderId], references: [id], onDelete: SetNull)
+  connectionId  String?
+  connection    KnowledgeConnection? @relation(fields: [connectionId], references: [id], onDelete: Restrict)
+  kind          String
+  name          String               @default("")
+  config        Json                 @default("{}")
+  schedule      String               @default("manual")
+  autoRemove    Boolean              @default(false)
+  autoDiscover  Boolean              @default(true)
+  status        String               @default("idle")
+  cursor        Json                 @default("{}")
+  stats         Json                 @default("{}")
+  lastError     String               @default("")
+  attempts      Int                  @default(0)
+  leaseUntil    DateTime?
+  lastRunAt     DateTime?
+  lastSuccessAt DateTime?
+  nextRunAt     DateTime?
+  createdBy     String               @default("")
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+
+  files VectorStoreFile[]
+
+  @@index([storeId])
+  @@index([connectionId])
+  @@index([status, nextRunAt])
+}
+
+model KnowledgePolicy {
+  orgId          String       @id
+  org            Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  enabled        Boolean      @default(true)
+  storageLimitMb Int?
+  userLimitMb    Int?
+  restrictUsers  Boolean      @default(false)
+  userIds        String[]     @default([])
+  updatedAt      DateTime     @updatedAt
 }
 
 model TempBudget {
@@ -839,8 +1044,10 @@ model McpServer {
   enabled         Boolean   @default(true)
   global          Boolean   @default(false)
   globalAccess    String    @default("all")
-  template        Boolean   @default(false)
-  toolsRestricted Boolean   @default(false)
+  template           Boolean   @default(false)
+  credentialMode     String    @default("shared")
+  credentialFallback String    @default("none")
+  toolsRestricted    Boolean   @default(false)
   allowedTools    String[]  @default([])
   tools           Json      @default("[]")
   toolActions     Json      @default("{}")
@@ -849,48 +1056,38 @@ model McpServer {
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
-  assignments   McpAssignment[]
-  roles         McpRole[]
-  installations McpInstallation[]
-  oauthLogin    McpOAuthLogin?
-}
-
-model McpRole {
-  id          String   @id @default(cuid())
-  serverId    String
-  server      McpServer @relation(fields: [serverId], references: [id], onDelete: Cascade)
-  key         String
-  name        String
-  description String   @default("")
-  tools       String[] @default([])
-  deniedTools String[] @default([])
-  allActions  Boolean  @default(false)
-  actions     String[] @default([])
-  builtin     Boolean  @default(false)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-
-  assignments McpAssignment[]
-
-  @@unique([serverId, key])
-  @@index([serverId])
+  assignments     McpAssignment[]
+  installations   McpInstallation[]
+  oauthLogin      McpOAuthLogin?
+  userCredentials McpUserCredential[]
+  docsCrawls      McpDocsCrawl[]
+  docsBuilds      McpDocsBuild[]
 }
 
 model McpInstallation {
-  id         String       @id @default(cuid())
-  serverId   String
-  server     McpServer    @relation(fields: [serverId], references: [id], onDelete: Cascade)
-  orgId      String
-  org        Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
-  enabled    Boolean      @default(true)
-  baseUrl    String       @default("")
-  authType   String       @default("bearer")
-  authHeader String       @default("")
-  authSecret String       @default("")
-  createdAt  DateTime     @default(now())
-  updatedAt  DateTime     @updatedAt
+  id          String        @id @default(cuid())
+  serverId    String
+  server      McpServer     @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  orgId       String?
+  org         Organization? @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  name        String        @default("")
+  slug        String?
+  description String        @default("")
+  enabled     Boolean       @default(true)
+  baseUrl     String        @default("")
+  authType    String        @default("bearer")
+  authHeader  String        @default("")
+  authSecret  String        @default("")
+  lastError   String        @default("")
+  checkedAt   DateTime?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
 
-  @@unique([serverId, orgId])
+  oauthLogin      McpInstallationLogin?
+  userCredentials McpUserCredential[]
+
+  @@unique([serverId, slug])
+  @@index([serverId, orgId])
   @@index([orgId])
 }
 
@@ -907,8 +1104,173 @@ model McpOAuthLogin {
   status        String    @default("active")
   version       Int       @default(0)
   leaseUntil    DateTime?
+  revocationEndpoint String @default("")
+  needsScope    String    @default("")
   connectedAt   DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
+}
+
+model McpInstallationLogin {
+  installationId     String          @id
+  installation       McpInstallation @relation(fields: [installationId], references: [id], onDelete: Cascade)
+  issuer             String
+  tokenEndpoint      String
+  revocationEndpoint String          @default("")
+  resource           String
+  client             String
+  tokens             String
+  scope              String          @default("")
+  needsScope         String          @default("")
+  expiresAt          DateTime?
+  status             String          @default("active")
+  version            Int             @default(0)
+  leaseUntil         DateTime?
+  connectedById      String          @default("")
+  connectedAt        DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+}
+
+model McpUserCredential {
+  id             String           @id @default(cuid())
+  serverId       String
+  server         McpServer        @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  installationId String?
+  installation   McpInstallation? @relation(fields: [installationId], references: [id], onDelete: Cascade)
+  instanceKey    String           @default("")
+  userId         String?
+  user           User?            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  memberId       String?
+  member         Member?          @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  enabled        Boolean          @default(true)
+  authType       String           @default("bearer")
+  authHeader     String           @default("")
+  authSecret     String           @default("")
+  lastError      String           @default("")
+  checkedAt      DateTime?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  oauthLogin McpUserOAuthLogin?
+
+  @@unique([serverId, userId, instanceKey])
+  @@unique([serverId, memberId, instanceKey])
+  @@index([userId])
+  @@index([memberId])
+  @@index([installationId])
+}
+
+model McpUserOAuthLogin {
+  credentialId       String            @id
+  credential         McpUserCredential @relation(fields: [credentialId], references: [id], onDelete: Cascade)
+  issuer             String
+  tokenEndpoint      String
+  revocationEndpoint String            @default("")
+  resource           String
+  client             String
+  tokens             String
+  scope              String            @default("")
+  needsScope         String            @default("")
+  expiresAt          DateTime?
+  status             String            @default("active")
+  version            Int               @default(0)
+  leaseUntil         DateTime?
+  connectedAt        DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+}
+
+model McpDocsCrawl {
+  id          String       @id @default(cuid())
+  createdById String
+  createdBy   User         @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  serverId    String?
+  server      McpServer?   @relation(fields: [serverId], references: [id], onDelete: SetNull)
+  status      String       @default("queued")
+  config      Json         @default("{}")
+  stats       Json         @default("{}")
+  error       String       @default("")
+  leaseUntil  DateTime?
+  leaseToken  String       @default("")
+  startedAt   DateTime?
+  finishedAt  DateTime?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  pages  McpDocsPage[]
+  chunks McpDocsChunk[]
+  builds McpDocsBuild[]
+
+  @@index([status, leaseUntil])
+  @@index([createdById, createdAt])
+  @@index([serverId])
+}
+
+model McpDocsPage {
+  id          String       @id @default(cuid())
+  crawlId     String
+  crawl       McpDocsCrawl @relation(fields: [crawlId], references: [id], onDelete: Cascade)
+  url         String
+  title       String       @default("")
+  status      String       @default("indexed")
+  reason      String       @default("")
+  kind        String       @default("page")
+  text        String       @default("")
+  bytes       Int          @default(0)
+  contentHash String       @default("")
+  depth       Int          @default(0)
+  attempts    Int          @default(0)
+  fetchedAt   DateTime?
+  chunkedHash String       @default("")
+  via         String       @default("")
+  version     String       @default("")
+
+  chunks McpDocsChunk[]
+
+  @@unique([crawlId, url])
+  @@index([crawlId, status])
+}
+
+model McpDocsChunk {
+  id        String       @id @default(cuid())
+  crawlId   String
+  crawl     McpDocsCrawl @relation(fields: [crawlId], references: [id], onDelete: Cascade)
+  pageId    String
+  page      McpDocsPage  @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  ord       Int
+  section   String       @default("")
+  text      String
+  tokens    Int          @default(0)
+  terms     Bytes
+  embedding Bytes?
+
+  @@index([pageId])
+  @@index([crawlId, pageId, ord])
+}
+
+model McpDocsBuild {
+  id          String        @id @default(cuid())
+  crawlId     String
+  crawl       McpDocsCrawl  @relation(fields: [crawlId], references: [id], onDelete: Cascade)
+  createdById String
+  createdBy   User          @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  serverId    String?
+  server      McpServer?    @relation(fields: [serverId], references: [id], onDelete: SetNull)
+  status      String        @default("queued")
+  input       Json          @default("{}")
+  progress    Json          @default("{}")
+  inventory   Json          @default("[]")
+  coverage    Json          @default("{}")
+  draft       Json?
+  error       String        @default("")
+  leaseUntil  DateTime?
+  leaseToken  String        @default("")
+  startedAt   DateTime?
+  finishedAt  DateTime?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  @@index([crawlId])
+  @@index([status, leaseUntil])
+  @@index([createdById, createdAt])
 }
 
 model McpAssignment {
@@ -925,13 +1287,11 @@ model McpAssignment {
   member       Member?       @relation(fields: [memberId], references: [id], onDelete: Cascade)
   keyId        String?
   key          VirtualKey?   @relation(fields: [keyId], references: [id], onDelete: Cascade)
-  mode           String        @default("allow")
+  userId       String?
+  user         User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
   access         String        @default("")
   extraTools     String[]      @default([])
   blockedTools   String[]      @default([])
-  blockedActions String[]      @default([])
-  roleId         String?
-  role           McpRole?      @relation(fields: [roleId], references: [id], onDelete: SetNull)
   createdAt      DateTime      @default(now())
 
   @@unique([serverId, orgId])
@@ -939,12 +1299,13 @@ model McpAssignment {
   @@unique([serverId, projectId])
   @@unique([serverId, memberId])
   @@unique([serverId, keyId])
+  @@unique([serverId, userId])
   @@index([orgId])
   @@index([teamId])
   @@index([projectId])
   @@index([memberId])
   @@index([keyId])
-  @@index([roleId])
+  @@index([userId])
 }
 
 model IntegrationBlueprint {
@@ -1258,4 +1619,32 @@ model ComplianceArchiveRun {
   @@unique([dataset, day])
   @@index([status, nextAttemptAt])
   @@index([day])
+}
+
+model EmbedWidget {
+  id           String        @id @default(cuid())
+  tokenHash    String        @unique
+  metric       String
+  period       String        @default("today")
+  target       String?
+  orgId        String?
+  title        String        @default("")
+  theme        String        @default("auto")
+  transparent  Boolean       @default(false)
+  locale       String        @default("auto")
+  size         String        @default("compact")
+  visual       String        @default("none")
+  origins      String[]      @default([])
+  expiresAt    DateTime?
+  enabled      Boolean       @default(true)
+  createdById  String?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @default(now())
+  rotatedAt    DateTime?
+  lastViewedAt DateTime?
+  org          Organization? @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  createdBy    User?         @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([orgId])
+  @@index([createdById])
 }

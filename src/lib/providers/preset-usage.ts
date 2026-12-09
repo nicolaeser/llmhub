@@ -1,14 +1,14 @@
 import "server-only";
 
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { asStringArray } from "@/lib/gateway/core";
 import type { ProviderPresetUsage } from "@/types/providers";
 
 export async function providerPresetUsage(): Promise<ProviderPresetUsage> {
-  const presets = await prisma.modelTemplate.findMany({
-    select: { name: true, providerIds: true },
-    orderBy: { name: "asc" },
-  });
+  const presets = await db.orm.public.ModelTemplate.select("name", "providerIds")
+    .orderBy((preset) => preset.name.asc())
+    .all();
+
   const usage: ProviderPresetUsage = {};
   for (const preset of presets) {
     for (const id of new Set(asStringArray(preset.providerIds))) {

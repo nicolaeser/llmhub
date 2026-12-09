@@ -1,0 +1,29 @@
+{
+  "navAlert": "Vektordatenbank benötigt Aufmerksamkeit",
+  "title": {
+    "unconfigured": "Vektordatenbank nicht eingerichtet",
+    "unreachable": "Vektordatenbank nicht erreichbar",
+    "extension_missing": "pgvector-Erweiterung fehlt",
+    "backfilling": "Vektorindex wird aufgebaut"
+  },
+  "body": {
+    "unconfigured": "Die Suche funktioniert, lädt dafür aber bei jeder Suche ganze Wissensbasen in den Speicher der App. Eine pgvector-Datenbank macht die Suche schneller und sparsamer.",
+    "unreachable": "Die Suche nutzt den Speicher der App, bis die Vektordatenbank wieder antwortet.",
+    "extension_missing": "Die Vektordatenbank läuft ohne pgvector 0.8 oder neuer. Die Suche nutzt den Speicher der App, bis die Erweiterung verfügbar ist.",
+    "backfilling": "{count, plural, =1 {# Abschnitt wird} other {# Abschnitte werden}} noch in die Vektordatenbank kopiert. Für noch nicht kopierte Wissensbasen nutzt die Suche den Speicher der App."
+  },
+  "member": "Ein Administrator kann sie einrichten. Die Ergebnisse bleiben gleich.",
+  "detail": "Gemeldeter Fehler: {code}",
+  "setup": "Anleitung zur Einrichtung",
+  "steps": {
+    "fetch": "Aktuelle Compose-Dateien abrufen. Die Werte in .env bleiben erhalten, neue Werte sind nicht nötig.",
+    "service": "Oder diesen Dienst zur eigenen docker-compose.yml hinzufügen:",
+    "env": "Und diese Zeile zur environment des Dienstes app:",
+    "start": "Starten. Die App legt Erweiterung und Tabellen selbst an und kopiert vorhandene Wissensbasen.",
+    "status": "Container und Protokoll prüfen:",
+    "restart": "Erneut starten:",
+    "image": "Für den Dienst vector das Image pgvector/pgvector:pg18 verwenden und ihn neu erstellen:",
+    "update": "Ist die Erweiterung in einer älteren Version installiert, diese aktualisieren:"
+  },
+  "copy": "Befehl kopieren"
+}

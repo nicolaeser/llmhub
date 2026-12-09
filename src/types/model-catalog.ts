@@ -157,6 +157,7 @@ export type JevSettings = {
   enabled: boolean;
   model: string;
   api_key: string;
+  base_url: string;
 };
 
-export type JevRoute = { kind: "key"; settings: JevSettings } | { kind: "alias"; alias: string };
+export type JevRoute = { kind: "endpoint"; settings: JevSettings } | { kind: "alias"; alias: string };

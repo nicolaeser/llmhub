@@ -1,21 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { clearedSessionCookieOptions, SESSION_COOKIE, sessionCookieOptions } from "@/lib/auth/cookie";
 import { createSession, revokeSessionCookie } from "@/lib/auth/session";
+import { finishAppSso } from "@/lib/app-api/authorization";
 import { completeAppRolesCheck } from "@/lib/auth/app-roles-check";
-import {
-  OIDC_STATE_COOKIE,
-  exchangeOidcGrant,
-  oidcIsReady,
-  oidcStateCookieOptions,
-  resolveOidc,
-  verifyOidcState,
-} from "@/lib/auth/oidc";
+import { providerById, providerReady, resolveProvider, soleReadyProvider } from "@/lib/auth/identity-providers";
+import { OIDC_STATE_COOKIE, exchangeOidcGrant, oidcStateCookieOptions, verifyOidcState } from "@/lib/auth/oidc";
 import { sanitizeReturnPath, withReturnQuery } from "@/lib/auth/return-path";
 import { recordSsoSession } from "@/lib/auth/sso-sessions";
 import { sessionHeldBy, signInWithSso, SsoError } from "@/lib/auth/sso-user";
 import { SetupRequiredError } from "@/lib/bootstrap/operators";
 import { env } from "@/lib/env";
-import { getEnterprise, normalizeOidc } from "@/lib/settings/enterprise";
 import { clientIp } from "@/lib/http/client-ip";
 import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
@@ -34,7 +28,20 @@ function clearOidcCookie(res: NextResponse) {
   res.cookies.set(opts.name, "", opts);
 }
 
-async function finishRoleCheck(input: { code: string; nonce: string; verifier: string; idpError: string }) {
+const PUBLIC_FAILURES = new Set(["owner", "domain", "conflict", "email", "no_role"]);
+
+async function signInProvider(providerId: string) {
+  const provider = providerId ? await providerById(providerId) : await soleReadyProvider();
+  return provider && providerReady(provider) ? provider : null;
+}
+
+async function finishRoleCheck(input: {
+  code: string;
+  nonce: string;
+  verifier: string;
+  idpError: string;
+  providerId: string;
+}) {
   const result = await completeAppRolesCheck(input);
   const target = result ? "/settings?tab=sign-in" : "/account/login";
   const res = NextResponse.redirect(new URL(target, env.NEXT_PUBLIC_APP_URL));
@@ -47,6 +54,7 @@ export async function GET(req: NextRequest) {
   loginError.searchParams.set("sso", "error");
   const browserSession = req.cookies.get(SESSION_COOKIE)?.value;
   let silentReturn: string | null = null;
+  let slug = "";
   const leave = async (target: URL) => {
     const res = NextResponse.redirect(target);
     clearOidcCookie(res);
@@ -78,23 +86,40 @@ export async function GET(req: NextRequest) {
     const verified = verifyOidcState({ cookie, state });
     if (!verified) return refuse("state_mismatch");
     if (verified.purpose === "role_check") {
-      return finishRoleCheck({ code, nonce: verified.nonce, verifier: verified.verifier, idpError });
+      return finishRoleCheck({
+        code,
+        nonce: verified.nonce,
+        verifier: verified.verifier,
+        idpError,
+        providerId: verified.providerId,
+      });
+    }
+    if (verified.purpose === "app") {
+      const res = await finishAppSso(req, {
+        code,
+        nonce: verified.nonce,
+        verifier: verified.verifier,
+        idpError,
+        providerId: verified.providerId,
+      });
+      clearOidcCookie(res);
+      return res;
     }
     if (verified.purpose === "silent") silentReturn = verified.returnPath;
     if (idpError) return reject("idp_error", { idpError });
     if (!code) return reject("missing_code");
 
-    const enterprise = await getEnterprise();
-    if (!oidcIsReady(enterprise.oidc)) return reject("not_configured");
-    const resolved = resolveOidc(enterprise.oidc);
+    const provider = await signInProvider(verified.providerId);
+    if (!provider) return reject("not_configured");
+    slug = provider.slug;
     const grant = await exchangeOidcGrant({
-      resolved,
+      resolved: resolveProvider(provider),
       code,
       nonce: verified.nonce,
       verifier: verified.verifier,
     });
     if (silentReturn !== null && !(await sessionHeldBy(browserSession, grant.identity))) return reject("other_account");
-    const user = await signInWithSso(grant.identity, normalizeOidc(enterprise.oidc), clientIp(req.headers));
+    const user = await signInWithSso(grant.identity, provider, clientIp(req.headers));
     if (user.blocked) {
       loginError.searchParams.set("sso", "blocked");
       return leave(loginError);
@@ -105,7 +130,7 @@ export async function GET(req: NextRequest) {
       ipAddress: clientIp(req.headers),
       userAgent: req.headers.get("user-agent")?.slice(0, 512) ?? null,
     });
-    await recordSsoSession(session.id, grant);
+    await recordSsoSession(session.id, grant, provider.id);
     const dest = sanitizeReturnPath(verified.returnPath) ?? "/";
     const res = NextResponse.redirect(new URL(dest, env.NEXT_PUBLIC_APP_URL));
     const opts = sessionCookieOptions(session.expiresAt);
@@ -114,7 +139,9 @@ export async function GET(req: NextRequest) {
     return res;
   } catch (err) {
     if (err instanceof SsoError) {
-      loginError.searchParams.set("sso", err.reason);
+      if (!PUBLIC_FAILURES.has(err.reason)) logger.warn("sso.callback.rejected", { reason: `${err.reason}_mismatch` });
+      loginError.searchParams.set("sso", PUBLIC_FAILURES.has(err.reason) ? err.reason : "error");
+      if (err.reason === "no_role" && slug) loginError.searchParams.set("provider", slug);
       return leave(loginError);
     }
     if (err instanceof SetupRequiredError || (err instanceof Error && err.message === "SETUP_REQUIRED")) {

@@ -1,24 +1,30 @@
 import "server-only";
 import { cookies, headers } from "next/headers";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { effectivePermissions } from "@/lib/auth/permissions";
 import { digest, randomToken } from "@/lib/crypto";
+import { bearerToken } from "@/lib/http/api";
 import { clientIp } from "@/lib/http/client-ip";
 import {
   SESSION_ABSOLUTE_TTL_MS,
   SESSION_COOKIE,
-  SESSION_IDLE_TTL_MS,
   SSO_UNVERIFIED_LIMIT_MS,
   sessionCookieOptions,
   signSessionToken,
   verifySessionCookie,
 } from "@/lib/auth/cookie";
 import { localSessionRefused } from "@/lib/auth/local-sign-in";
-import { readWorkspaceOrgId } from "@/lib/auth/workspace-cookie";
-import type { RequestMeta, SessionResult } from "@/types/auth";
+import {
+  APP_SESSION_ABSOLUTE_TTL_MS,
+  APP_TOKEN_PREFIX,
+  MAX_SESSIONS_PER_KIND,
+  sessionIdleTtl,
+  wellFormedAppToken,
+} from "@/lib/auth/session-kind";
+import { readWorkspaceOrgId, validWorkspaceOrgId } from "@/lib/auth/workspace-cookie";
+import type { RequestMeta, SessionKind, SessionResult } from "@/types/auth";
 import type { SessionFactor } from "@/types/security";
 
-const MAX_SESSIONS = 10;
 const ACTIVITY_WRITE_INTERVAL_MS = 60_000;
 
 export function newSessionToken(now = new Date()) {
@@ -30,20 +36,29 @@ export function newSessionToken(now = new Date()) {
   };
 }
 
+export function newAppSessionToken(now = new Date()) {
+  const token = `${APP_TOKEN_PREFIX}${randomToken()}`;
+  return {
+    token,
+    tokenHash: digest(token),
+    expiresAt: new Date(now.getTime() + APP_SESSION_ABSOLUTE_TTL_MS),
+  };
+}
+
 export async function requestMeta(): Promise<RequestMeta> {
   const h = await headers();
   return { ipAddress: clientIp(h), userAgent: h.get("user-agent")?.slice(0, 512) ?? null };
 }
 
-export async function pruneSessions(userId: string): Promise<void> {
-  const rows = await prisma.session.findMany({
-    where: { userId },
-    orderBy: { createdAt: "desc" },
-    select: { id: true },
-    skip: MAX_SESSIONS - 1,
-  });
+export async function pruneSessions(userId: string, kind: SessionKind = "web"): Promise<void> {
+  const rows = await db.orm.public.Session.where({ userId, kind })
+    .orderBy((session) => session.createdAt.desc())
+    .select("id")
+    .offset(MAX_SESSIONS_PER_KIND - 1)
+    .all();
   if (rows.length) {
-    await prisma.session.deleteMany({ where: { id: { in: rows.map((row) => row.id) } } });
+    const ids = rows.map((row) => row.id);
+    await db.orm.public.Session.where((session) => session.id.in(ids)).deleteAndCount();
   }
 }
 
@@ -54,15 +69,13 @@ export async function createSession(
 ): Promise<{ id: string; cookie: string; expiresAt: Date }> {
   await pruneSessions(userId);
   const session = newSessionToken();
-  const row = await prisma.session.create({
-    data: {
-      userId,
-      tokenHash: session.tokenHash,
-      expiresAt: session.expiresAt,
-      secondFactor,
-      ipAddress: meta.ipAddress,
-      userAgent: meta.userAgent,
-    },
+  const row = await db.orm.public.Session.create({
+    userId,
+    tokenHash: session.tokenHash,
+    expiresAt: session.expiresAt,
+    secondFactor,
+    ipAddress: meta.ipAddress,
+    userAgent: meta.userAgent,
   });
   return { id: row.id, cookie: await signSessionToken(session.token), expiresAt: session.expiresAt };
 }
@@ -75,12 +88,12 @@ export async function currentSessionToken(): Promise<string | null> {
 export async function sessionUserId(value: string | null | undefined): Promise<string | null> {
   const token = value ? await verifySessionCookie(value) : null;
   if (!token) return null;
-  const row = await prisma.session.findUnique({ where: { tokenHash: digest(token) }, select: { userId: true } });
+  const row = await db.orm.public.Session.where({ tokenHash: digest(token) }).select("userId").first();
   return row?.userId ?? null;
 }
 
 export async function revokeSessionByToken(token: string) {
-  await prisma.session.deleteMany({ where: { tokenHash: digest(token) } });
+  await db.orm.public.Session.where({ tokenHash: digest(token) }).deleteAndCount();
 }
 
 export async function revokeSessionCookie(value: string | null | undefined) {
@@ -109,48 +122,56 @@ export async function startSession(
 export const SESSION_FACTORS: readonly SessionFactor[] = ["TOTP", "RECOVERY", "PASSKEY", "SSO"];
 export const SSO_RECHECK = "SSO_RECHECK";
 
-function ssoRecheckDue(sso: { refreshToken: string | null; validatedAt: Date } | null, createdAt: Date, now: number) {
-  if (sso?.refreshToken) return false;
-  return now - (sso?.validatedAt ?? createdAt).getTime() >= SSO_UNVERIFIED_LIMIT_MS;
+type SsoCheck = { refreshToken: string | null; validatedAt: Date } | null;
+
+export function ssoRecheckDueAt(sso: SsoCheck, createdAt: Date): Date | null {
+  if (sso?.refreshToken) return null;
+  return new Date((sso?.validatedAt ?? createdAt).getTime() + SSO_UNVERIFIED_LIMIT_MS);
 }
 
-export async function getSession(): Promise<SessionResult> {
-  const token = await currentSessionToken();
-  if (!token) return { error: true, message: "Unauthorized" };
-  const row = await prisma.session.findUnique({
-    where: { tokenHash: digest(token) },
-    include: {
-      sso: { select: { refreshToken: true, validatedAt: true } },
-      user: {
-        include: {
-          role: { select: { id: true, templateKey: true, name: true, permissions: true } },
-          identities: { select: { issuer: true } },
-        },
-      },
-    },
-  });
+function ssoRecheckDue(sso: SsoCheck, createdAt: Date, now: number) {
+  const due = ssoRecheckDueAt(sso, createdAt);
+  return due !== null && now >= due.getTime();
+}
+
+type StoredWorkspace = (isOwner: boolean, stored: string | null) => Promise<string | null>;
+
+async function resolveSession(
+  tokenHash: string,
+  kind: SessionKind,
+  workspace: StoredWorkspace,
+  allowRecheck = false,
+): Promise<SessionResult> {
+  const row = await db.orm.public.Session.where({ tokenHash, kind })
+    .include("sso", (sso) => sso.select("refreshToken", "validatedAt"))
+    .include("user", (owner) =>
+      owner
+        .include("role", (role) => role.select("id", "templateKey", "name", "permissions"))
+        .include("identities", (identity) => identity.select("issuer")),
+    )
+    .first();
   const now = Date.now();
   const factor = SESSION_FACTORS.find((value) => value === row?.secondFactor);
   if (
     !row ||
+    !row.user ||
     !factor ||
     row.expiresAt.getTime() <= now ||
-    now - row.lastActive.getTime() > SESSION_IDLE_TTL_MS ||
+    now - row.lastActive.getTime() > sessionIdleTtl(kind) ||
     row.user.blocked
   ) {
     return { error: true, message: "Unauthorized" };
   }
   const { role, identities, ...user } = row.user;
-  if (factor === "SSO" && ssoRecheckDue(row.sso, row.createdAt, now)) return { error: true, message: SSO_RECHECK };
+  const recheckDue = factor === "SSO" && ssoRecheckDue(row.sso, row.createdAt, now);
+  if (recheckDue && !allowRecheck) return { error: true, message: SSO_RECHECK };
   if (factor !== "SSO" && (await localSessionRefused({ ...user, identities }))) {
     return { error: true, message: "Unauthorized" };
   }
 
   if (now - row.lastActive.getTime() > ACTIVITY_WRITE_INTERVAL_MS) {
-    await prisma.session.update({
-      where: { id: row.id },
-      data: { lastActive: new Date(now) },
-    });
+    const touched = await db.orm.public.Session.where({ id: row.id }).select("id").update({ lastActive: new Date(now) });
+    if (!touched) return { error: true, message: "Unauthorized" };
   }
 
   return {
@@ -158,7 +179,7 @@ export async function getSession(): Promise<SessionResult> {
     sessionId: row.id,
     user: { ...user, roleId: user.roleId },
     isOwner: user.isOwner,
-    workspaceOrgId: await readWorkspaceOrgId(user.isOwner),
+    workspaceOrgId: await workspace(user.isOwner, row.workspaceOrgId ?? null),
     role: role ? { id: role.id, templateKey: role.templateKey, name: role.name } : null,
     permissions: effectivePermissions({
       isOwner: user.isOwner,
@@ -168,6 +189,23 @@ export async function getSession(): Promise<SessionResult> {
     secondFactor: factor,
     ipAddress: row.ipAddress,
     userAgent: row.userAgent,
+    sessionKind: kind,
+    ...(recheckDue ? { ssoRecheckDue: true } : {}),
   };
+}
+
+export async function getSession(): Promise<SessionResult> {
+  const token = await currentSessionToken();
+  if (!token) return { error: true, message: "Unauthorized" };
+  return resolveSession(digest(token), "web", (isOwner) => readWorkspaceOrgId(isOwner));
+}
+
+export async function authenticateAppSession(
+  req: Request,
+  options: { allowRecheck?: boolean } = {},
+): Promise<SessionResult> {
+  const token = bearerToken(req);
+  if (!wellFormedAppToken(token)) return { error: true, message: "Unauthorized" };
+  return resolveSession(digest(token), "app", validWorkspaceOrgId, options.allowRecheck === true);
 }
 

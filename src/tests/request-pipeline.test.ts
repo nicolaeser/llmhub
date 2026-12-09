@@ -3,17 +3,9 @@ import test from "node:test";
 import { GateError } from "@/lib/gateway/errors";
 import { completionsRequestSchema } from "@/schemas/completions";
 import { systemOneRequestSchema } from "@/schemas/decisions";
+import { recordedDb } from "./support/recorded-db";
 
-const keyLookups: string[] = [];
-
-(globalThis as { prisma?: unknown }).prisma = {
-  virtualKey: {
-    findFirst: async () => {
-      keyLookups.push("virtualKey");
-      return null;
-    },
-  },
-};
+const keyLookups = () => recordedDb.calls.map((call) => `${call.model}.${call.method}`);
 
 function post(path: string, body: string, headers: Record<string, string> = {}): Request {
   return new Request(`http://hub.local${path}`, {
@@ -79,7 +71,7 @@ test("screenModelRequest authenticates before it reads the body", async () => {
 
   const management = post("/api/v1/chat/completions", "not json", { authorization: "Bearer sk-mgmt-abc" });
   await assert.rejects(screenModelRequest(management), gateError(401, "invalid_api_key"));
-  assert.deepEqual(keyLookups, []);
+  assert.deepEqual(keyLookups(), []);
 
   const route = gatewayRoute(async (req) => {
     await screenModelRequest(req, { auth: apiKeyRequest(req) });
@@ -89,6 +81,6 @@ test("screenModelRequest authenticates before it reads the body", async () => {
   const res = await route(unknown);
   assert.equal(res.status, 401);
   assert.equal((await res.json()).error.type, "authentication_error");
-  assert.deepEqual(keyLookups, ["virtualKey"]);
+  assert.deepEqual(keyLookups(), ["VirtualKey.first"]);
   assert.equal(unknown.bodyUsed, false);
 });

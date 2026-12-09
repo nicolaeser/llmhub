@@ -1,4 +1,5 @@
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb } from "./support/recorded-db";
+import { whereValue } from "./support/recorded-where";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { responseCacheColumns } from "@/lib/gateway/billing/billing";
@@ -167,8 +168,8 @@ test("semantic matching needs the embeddings endpoint on the api pool and a mode
     "embed-mixed": { enabled: true, deployments: [route(true), route(false)] },
     "embed-off": { enabled: false, deployments: [route(true)] },
   };
-  recordedPrisma.reset({
-    modelGroup: { findUnique: ({ where }: { where: { alias: string } }) => groups[where.alias] ?? null },
+  recordedDb.reset({
+    ModelGroup: { first: (call) => groups[String(whereValue(call.where, "alias"))] ?? null },
   });
   const on = { enabled: true, model: "embed", threshold: 0.95 };
   assert.equal(await semanticAllowed("api", principal([]), on), true);
@@ -188,7 +189,7 @@ test("semantic matching needs the embeddings endpoint on the api pool and a mode
   assert.equal(await semanticAllowed("api", restricted, { ...on, model: "embed-off" }), false);
   assert.equal(await semanticAllowed("api", restricted, { ...on, model: "embed-missing" }), false);
   assert.equal(await semanticAllowed("api", principal([], ["chat"]), { ...on, model: "embed-private" }), false);
-  recordedPrisma.reset();
+  recordedDb.reset();
 });
 
 test("response cache keys and semantic scopes are separate per route pool", () => {

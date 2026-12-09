@@ -1,4 +1,5 @@
-import type { PlaygroundMessage, PlaygroundReplay, PlaygroundSession } from "@/types/playground";
+import { PLAYGROUND_SOURCES_OBJECT } from "@/lib/rag/playground-sources";
+import type { PlaygroundMessage, PlaygroundReplay, PlaygroundSession, PlaygroundSource } from "@/types/playground";
 
 export const STORAGE_KEY = "llmhub.playground.sessions";
 
@@ -39,6 +40,11 @@ function isMsg(value: unknown): value is PlaygroundMessage {
   return typeof row.content === "string" || Array.isArray(row.content);
 }
 
+function storedMessage(message: PlaygroundMessage): PlaygroundMessage {
+  const sources = mergeSources([], message.sources);
+  return { role: message.role, content: message.content, ...(sources.length ? { sources } : {}) };
+}
+
 export function parseSessions(raw: string): PlaygroundSession[] {
   const data = JSON.parse(raw) as unknown;
   if (!Array.isArray(data)) return [];
@@ -52,7 +58,7 @@ export function parseSessions(raw: string): PlaygroundSession[] {
       title: typeof row.title === "string" ? row.title : "",
       model: typeof row.model === "string" ? row.model : "",
       system: typeof row.system === "string" ? row.system : "",
-      messages: Array.isArray(row.messages) ? row.messages.filter(isMsg) : [],
+      messages: Array.isArray(row.messages) ? row.messages.filter(isMsg).map(storedMessage) : [],
       updatedAt: row.updatedAt,
     });
   }
@@ -91,15 +97,45 @@ export function parseTools(raw: string): unknown[] | undefined | "error" {
   }
 }
 
+function sourceOf(value: unknown): PlaygroundSource | null {
+  if (!value || typeof value !== "object") return null;
+  const row = value as Record<string, unknown>;
+  if (typeof row.file_id !== "string") return null;
+  return {
+    file_id: row.file_id,
+    filename: typeof row.filename === "string" ? row.filename : "",
+    score: typeof row.score === "number" ? row.score : 0,
+    text: typeof row.text === "string" ? row.text : "",
+  };
+}
+
+export function mergeSources(known: PlaygroundSource[], raw: unknown): PlaygroundSource[] {
+  const added = (Array.isArray(raw) ? raw : []).map(sourceOf).filter((source): source is PlaygroundSource => source !== null);
+  const merged = new Map(known.map((source) => [`${source.file_id}\u0000${source.text}`, source]));
+  for (const source of added) merged.set(`${source.file_id}\u0000${source.text}`, source);
+  return [...merged.values()].sort((a, b) => b.score - a.score);
+}
+
+export function requestMessages(messages: PlaygroundMessage[]): { role: PlaygroundMessage["role"]; content: PlaygroundMessage["content"] }[] {
+  return messages.map(({ role, content }) => ({ role, content }));
+}
+
+export function withKnowledgeTool(tools: unknown[] | undefined, storeIds: readonly string[]): unknown[] | undefined {
+  if (!storeIds.length) return tools;
+  return [...(tools ?? []), { type: "file_search", vector_store_ids: [...storeIds] }];
+}
+
 export async function readAssistantStream(
   res: Response,
   onUpdate: (text: string) => void,
+  onSources: (sources: PlaygroundSource[]) => void = () => undefined,
 ): Promise<string> {
   const reader = res.body?.getReader();
   if (!reader) throw new Error("stream");
   const decoder = new TextDecoder();
   let assistant = "";
   let leftover = "";
+  let sources: PlaygroundSource[] = [];
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
@@ -112,8 +148,15 @@ export async function readAssistantStream(
       if (!data || data === "[DONE]") continue;
       try {
         const json = JSON.parse(data) as {
+          object?: string;
+          results?: unknown;
           choices?: { delta?: { content?: string }; message?: { content?: string } }[];
         };
+        if (json.object === PLAYGROUND_SOURCES_OBJECT) {
+          sources = mergeSources(sources, json.results);
+          onSources(sources);
+          continue;
+        }
         assistant +=
           json.choices?.[0]?.delta?.content ||
           json.choices?.[0]?.message?.content ||

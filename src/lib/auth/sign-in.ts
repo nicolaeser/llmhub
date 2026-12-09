@@ -1,15 +1,12 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
-import { AuthError, isPrismaCode, parseAuthInput } from "@/lib/auth/errors";
+import db from "@/lib/db/prisma";
+import { isUniqueViolation } from "@/lib/db/errors";
+import { atomic } from "@/lib/db/sql";
+import { AuthError, parseAuthInput } from "@/lib/auth/errors";
 import { digest, randomToken } from "@/lib/crypto";
 import { assertPasswordPolicy, hashPassword, verifyPassword } from "@/lib/auth/password";
-import {
-  newSessionToken,
-  pruneSessions,
-  requestMeta,
-  setSessionCookie,
-  startSession,
-} from "@/lib/auth/session";
+import { requestMeta, startSession } from "@/lib/auth/session";
+import { webSignIn } from "@/lib/auth/sign-in-transport";
 import {
   advanceToPasswordStep,
   challengeExpired,
@@ -59,7 +56,17 @@ import {
   secondFactorProofSchema,
   totpCodeSchema,
 } from "@/schemas/auth";
-import type { EnrollmentConfirmation, LoginChallengeRecord, LoginMethod, LoginResult, LoginStep, SecondFactorMethod, TotpEnrollment } from "@/types/security";
+import type {
+  EnrollmentConfirmation,
+  IssuedSession,
+  LoginChallengeRecord,
+  LoginMethod,
+  LoginResult,
+  LoginStep,
+  SecondFactorMethod,
+  SignInTransport,
+  TotpEnrollment,
+} from "@/types/security";
 
 const ENROLLMENT_WINDOW_MS = 15 * 60 * 1000;
 const MINUTE_MS = 60 * 1000;
@@ -75,7 +82,7 @@ let dummyHash: Promise<string> | null = null;
 
 async function verifyMethods(userId: string): Promise<LoginMethod[]> {
   if (!passkeysAvailable()) return ["totp", "recovery"];
-  const passkeys = await prisma.userPasskey.count({ where: { userId } });
+  const { passkeys } = await db.orm.public.UserPasskey.where({ userId }).aggregate((aggregate) => ({ passkeys: aggregate.count() }));
   return passkeys ? ["totp", "recovery", "passkey"] : ["totp", "recovery"];
 }
 
@@ -90,18 +97,21 @@ async function assertPasswordlessRate() {
 }
 
 async function checkCredentials(email: string, password: string) {
-  const user = await prisma.user.findUnique({ where: { email } });
+  const user = await db.orm.public.User.where({ email }).first();
   dummyHash ??= hashPassword(randomToken());
   const valid = await verifyPassword(user?.password ?? (await dummyHash), password);
   return user && !user.blocked && valid ? user : null;
 }
 
-export async function issueEnrollmentChallenge(userId: string): Promise<LoginStep> {
-  const { expiresAt } = await issueLoginChallenge(userId, "ENROLL");
+export async function issueEnrollmentChallenge(
+  userId: string,
+  transport: SignInTransport = webSignIn,
+): Promise<LoginStep> {
+  const { expiresAt } = await issueLoginChallenge(userId, "ENROLL", undefined, transport);
   return { step: "enroll", expiresAt: expiresAt.toISOString() };
 }
 
-export async function passwordSignIn(raw: unknown): Promise<LoginResult> {
+export async function passwordSignIn(raw: unknown, transport: SignInTransport = webSignIn): Promise<LoginResult> {
   const input = parseAuthInput(passwordSignInSchema, raw);
   const meta = await requestMeta();
   const client = clientBucket(meta.ipAddress);
@@ -121,15 +131,12 @@ export async function passwordSignIn(raw: unknown): Promise<LoginResult> {
   await releaseAttempts(reservation);
   await localSignInAccess(user);
   if ((await secondFactorThrottle(user.id)).blocked) throw new AuthError("SECOND_FACTOR_LOCKED");
-  const totp = await prisma.userTotp.findUnique({
-    where: { userId: user.id },
-    select: { enabledAt: true },
-  });
+  const totp = await db.orm.public.UserTotp.where({ userId: user.id }).select("enabledAt").first();
   if (!totp?.enabledAt) {
-    const { expiresAt } = await issueLoginChallenge(user.id, "ENROLL");
+    const { expiresAt } = await issueLoginChallenge(user.id, "ENROLL", undefined, transport);
     return { step: "enroll", expiresAt: expiresAt.toISOString() };
   }
-  const { expiresAt } = await issueLoginChallenge(user.id, "VERIFY");
+  const { expiresAt } = await issueLoginChallenge(user.id, "VERIFY", undefined, transport);
   return {
     step: "verify",
     methods: await verifyMethods(user.id),
@@ -149,27 +156,29 @@ export async function loginState(): Promise<LoginStep> {
   }
 }
 
-export async function cancelSignIn(): Promise<LoginStep> {
-  await clearLoginChallenge();
+export async function cancelSignIn(transport: SignInTransport = webSignIn): Promise<LoginStep> {
+  await clearLoginChallenge(transport);
   return { step: null };
 }
 
 async function completeSignIn(
   challenge: LoginChallengeRecord,
   method: SecondFactorMethod,
+  transport: SignInTransport,
 ): Promise<LoginResult> {
   if (challenge.user.mustChangePassword) {
     const { expiresAt } = await advanceToPasswordStep(
       challenge.id,
       challenge.purpose as "VERIFY" | "ENROLL",
       method,
+      transport,
     );
     return { step: "password", expiresAt: expiresAt.toISOString() };
   }
   const emergency = await localSignInAccess(challenge.user);
   await consumeLoginChallenge(challenge.id);
-  await startSession(challenge.userId, method);
-  await clearLoginChallenge();
+  await transport.startSession(challenge.userId, method);
+  await clearLoginChallenge(transport);
   if (emergency) await recordEmergencySignIn(challenge.user, method, (await requestMeta()).ipAddress);
   return {
     step: "done",
@@ -179,32 +188,26 @@ async function completeSignIn(
   };
 }
 
-export async function startEnrollment(): Promise<TotpEnrollment> {
-  const challenge = await currentLoginChallenge("ENROLL");
+export async function startEnrollment(transport: SignInTransport = webSignIn): Promise<TotpEnrollment> {
+  const challenge = await currentLoginChallenge("ENROLL", transport);
   const userId = challenge.userId;
   await assertRequestRate(`totp-enroll:${userId}`, ENROLLMENT_STARTS, ENROLLMENT_WINDOW_MS);
   const secret = newTotpSecret();
   const pendingSecret = sealTotpSecret(userId, secret);
   const pendingAt = new Date();
-  const existing = await prisma.userTotp.findUnique({
-    where: { userId },
-    select: { enabledAt: true },
-  });
+  const existing = await db.orm.public.UserTotp.where({ userId }).select("enabledAt").first();
   if (existing?.enabledAt) throw new AuthError("TWO_FACTOR_ALREADY_ENABLED");
   let stored = false;
   if (!existing) {
     try {
-      await prisma.userTotp.create({ data: { userId, pendingSecret, pendingAt } });
+      await db.orm.public.UserTotp.create({ userId, pendingSecret, pendingAt });
       stored = true;
     } catch (error) {
-      if (!isPrismaCode(error, "P2002")) throw error;
+      if (!isUniqueViolation(error)) throw error;
     }
   }
   if (!stored) {
-    const { count } = await prisma.userTotp.updateMany({
-      where: { userId, enabledAt: null },
-      data: { pendingSecret, pendingAt },
-    });
+    const count = await db.orm.public.UserTotp.where({ userId, enabledAt: null }).updateAndCount({ pendingSecret, pendingAt });
     if (count !== 1) throw new AuthError("TWO_FACTOR_ALREADY_ENABLED");
   }
   return {
@@ -213,15 +216,15 @@ export async function startEnrollment(): Promise<TotpEnrollment> {
   };
 }
 
-export async function confirmEnrollment(raw: unknown): Promise<EnrollmentConfirmation> {
+export async function confirmEnrollment(
+  raw: unknown,
+  transport: SignInTransport = webSignIn,
+): Promise<EnrollmentConfirmation> {
   const { code } = parseAuthInput(totpCodeSchema, raw);
-  const challenge = await currentLoginChallenge("ENROLL");
+  const challenge = await currentLoginChallenge("ENROLL", transport);
   const userId = challenge.userId;
   await reserveChallengeAttempt(challenge.id);
-  const row = await prisma.userTotp.findUnique({
-    where: { userId },
-    select: { pendingSecret: true, pendingAt: true, enabledAt: true },
-  });
+  const row = await db.orm.public.UserTotp.where({ userId }).select("pendingSecret", "pendingAt", "enabledAt").first();
   if (
     !row?.pendingSecret ||
     !row.pendingAt ||
@@ -238,101 +241,88 @@ export async function confirmEnrollment(raw: unknown): Promise<EnrollmentConfirm
   const emergency = mustChange ? false : await localSignInAccess(challenge.user);
   const meta = await requestMeta();
   let next: LoginResult;
-  const session = mustChange ? null : newSessionToken();
+  let session: IssuedSession | null = null;
   if (mustChange) {
-    const { expiresAt } = await advanceToPasswordStep(challenge.id, "ENROLL", "TOTP");
+    const { expiresAt } = await advanceToPasswordStep(challenge.id, "ENROLL", "TOTP", transport);
     next = { step: "password", expiresAt: expiresAt.toISOString() };
   } else {
     await consumeLoginChallenge(challenge.id);
-    await pruneSessions(userId);
+    session = await transport.prepareSession(userId);
     next = { step: "done", method: "TOTP", recoveryCodesRemaining: null };
   }
   const { codes, hashes } = newRecoveryCodes();
-  try {
-    await prisma.userTotp.update({
-      where: { userId, pendingSecret: row.pendingSecret, enabledAt: null },
-      data: {
-        secret: row.pendingSecret,
-        enabledAt: new Date(),
-        lastTimeStep: step,
-        pendingSecret: null,
-        pendingAt: null,
-        recoveryCodes: {
-          deleteMany: {},
-          createMany: { data: hashes.map((codeHash) => ({ codeHash })) },
-        },
-        user: {
-          update: {
-            ...(session
-              ? {
-                  sessions: {
-                    create: {
-                      tokenHash: session.tokenHash,
-                      expiresAt: session.expiresAt,
-                      secondFactor: "TOTP",
-                      ipAddress: meta.ipAddress,
-                      userAgent: meta.userAgent,
-                    },
-                  },
-                }
-              : {}),
-            securityEvents: {
-              create: securityEvent(userActor(userId), "2fa.enrolled", meta.ipAddress),
-            },
-          },
-        },
-      },
-      select: { userId: true },
+  const enrolled = await db.transaction(async (tx) => {
+    const updated = await tx.orm.public.UserTotp.where({ userId, pendingSecret, enabledAt: null }).updateAndCount({
+      secret: pendingSecret,
+      enabledAt: new Date(),
+      lastTimeStep: step,
+      pendingSecret: null,
+      pendingAt: null,
     });
-  } catch (error) {
-    if (isPrismaCode(error, "P2025")) throw new AuthError("TWO_FACTOR_CHANGED");
-    throw error;
-  }
+    if (!updated) return false;
+    await tx.orm.public.RecoveryCode.where({ userId }).deleteAndCount();
+    await tx.orm.public.RecoveryCode.createAndCount(hashes.map((codeHash) => ({ userId, codeHash })));
+    if (session) {
+      await tx.orm.public.Session.create({
+        userId,
+        tokenHash: session.tokenHash,
+        expiresAt: session.expiresAt,
+        secondFactor: "TOTP",
+        ipAddress: meta.ipAddress,
+        userAgent: meta.userAgent,
+        ...session.fields,
+      });
+    }
+    await tx.orm.public.UserSecurityEvent.create({ userId, ...securityEvent(userActor(userId), "2fa.enrolled", meta.ipAddress) });
+    return true;
+  });
+  if (!enrolled) throw new AuthError("TWO_FACTOR_CHANGED");
   if (session) {
-    await setSessionCookie(session.token, session.expiresAt);
-    await clearLoginChallenge();
+    await transport.deliverSession(session, "TOTP");
+    await clearLoginChallenge(transport);
   }
   if (emergency) await recordEmergencySignIn(challenge.user, "TOTP", meta.ipAddress);
   return { recoveryCodes: codes, next };
 }
 
-export async function verifyLoginSecondFactor(raw: unknown): Promise<LoginResult> {
+export async function verifyLoginSecondFactor(
+  raw: unknown,
+  transport: SignInTransport = webSignIn,
+): Promise<LoginResult> {
   const proof = parseAuthInput(secondFactorProofSchema, raw);
-  const challenge = await currentLoginChallenge("VERIFY");
+  const challenge = await currentLoginChallenge("VERIFY", transport);
   await reserveChallengeAttempt(challenge.id);
   const method = await verifySecondFactor(challenge.userId, proof);
-  return completeSignIn(challenge, method);
+  return completeSignIn(challenge, method, transport);
 }
 
-export async function passkeySecondFactorOptions() {
-  const challenge = await currentLoginChallenge("VERIFY");
-  const passkeys = await prisma.userPasskey.findMany({
-    where: { userId: challenge.userId },
-    select: { credentialId: true, transports: true },
-  });
+export async function passkeySecondFactorOptions(transport: SignInTransport = webSignIn) {
+  const challenge = await currentLoginChallenge("VERIFY", transport);
+  const passkeys = await db.orm.public.UserPasskey.where({ userId: challenge.userId }).select("credentialId", "transports").all();
   if (!passkeys.length) throw passkeyFailed();
   const options = await passkeyAuthenticationOptions(passkeys);
-  const { count } = await prisma.loginChallenge.updateMany({
-    where: { id: challenge.id, consumedAt: null, purpose: "VERIFY" },
-    data: { webauthnChallenge: options.challenge },
+  const count = await db.orm.public.LoginChallenge.where({ id: challenge.id, consumedAt: null, purpose: "VERIFY" }).updateAndCount({
+    webauthnChallenge: options.challenge,
   });
   if (count !== 1) throw challengeExpired();
   return options;
 }
 
-export async function verifyPasskeySecondFactor(raw: unknown): Promise<LoginResult> {
+export async function verifyPasskeySecondFactor(
+  raw: unknown,
+  transport: SignInTransport = webSignIn,
+): Promise<LoginResult> {
   const { response } = parseAuthInput(passkeyAssertionSchema, raw);
-  const challenge = await currentLoginChallenge("VERIFY");
+  const challenge = await currentLoginChallenge("VERIFY", transport);
   await reserveChallengeAttempt(challenge.id);
   const expected = challenge.webauthnChallenge;
   if (!expected) throw passkeyChallengeExpired();
-  const { count } = await prisma.loginChallenge.updateMany({
-    where: { id: challenge.id, webauthnChallenge: expected },
-    data: { webauthnChallenge: null },
+  const count = await db.orm.public.LoginChallenge.where({ id: challenge.id, webauthnChallenge: expected }).updateAndCount({
+    webauthnChallenge: null,
   });
   if (count !== 1) throw passkeyChallengeExpired();
   await verifyPasskeyAssertion(response, expected, false, challenge.userId);
-  return completeSignIn(challenge, "PASSKEY");
+  return completeSignIn(challenge, "PASSKEY", transport);
 }
 
 export async function passwordlessOptions() {
@@ -348,20 +338,10 @@ export async function verifyPasswordless(raw: unknown): Promise<LoginResult> {
   const expected = await consumePasswordlessCeremony();
   if (!expected) throw passkeyChallengeExpired();
   const { userId } = await verifyPasskeyAssertion(response, expected, true);
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    select: {
-      id: true,
-      username: true,
-      email: true,
-      blocked: true,
-      isOwner: true,
-      emergencyAccess: true,
-      externalId: true,
-      mustChangePassword: true,
-      totp: { select: { enabledAt: true } },
-    },
-  });
+  const user = await db.orm.public.User.where({ id: userId })
+    .select("id", "username", "email", "blocked", "isOwner", "emergencyAccess", "externalId", "mustChangePassword")
+    .include("totp", (totp) => totp.select("enabledAt"))
+    .first();
   if (!user || user.blocked || !user.totp?.enabledAt) throw passkeyFailed();
   const emergency = await localSignInAccess(user);
   if (user.mustChangePassword) {
@@ -374,55 +354,55 @@ export async function verifyPasswordless(raw: unknown): Promise<LoginResult> {
   return { step: "done", method: "PASSKEY", recoveryCodesRemaining: null };
 }
 
-export async function completePasswordChange(raw: unknown): Promise<LoginResult> {
+export async function completePasswordChange(
+  raw: unknown,
+  transport: SignInTransport = webSignIn,
+): Promise<LoginResult> {
   const { password } = parseAuthInput(requiredPasswordChangeSchema, raw);
-  const challenge = await currentLoginChallenge("PASSWORD");
+  const challenge = await currentLoginChallenge("PASSWORD", transport);
   assertPasswordPolicy(password, [challenge.user.email, challenge.user.username]);
   await reserveChallengeAttempt(challenge.id);
   const factor = secondFactorMethods.find((method) => method === challenge.factor);
   if (!factor) throw challengeExpired();
-  const user = await prisma.user.findUnique({
-    where: { id: challenge.userId },
-    select: { password: true, totp: { select: { enabledAt: true } } },
-  });
+  const user = await db.orm.public.User.where({ id: challenge.userId })
+    .select("password")
+    .include("totp", (totp) => totp.select("enabledAt"))
+    .first();
   if (!user) throw challengeExpired();
   if (!user.totp?.enabledAt) throw new AuthError("TWO_FACTOR_ENROLLMENT_REQUIRED");
   if (await verifyPassword(user.password, password)) throw new AuthError("PASSWORD_REUSED");
   const passwordHash = await hashPassword(password);
   const emergency = await localSignInAccess(challenge.user);
   await consumeLoginChallenge(challenge.id);
-  await pruneSessions(challenge.userId);
-  const session = newSessionToken();
+  const session = await transport.prepareSession(challenge.userId);
   const meta = await requestMeta();
-  try {
-    await prisma.user.update({
-      where: { id: challenge.userId, password: user.password },
-      data: {
-        password: passwordHash,
-        mustChangePassword: false,
-        passwordChangedAt: new Date(),
-        revision: { increment: 1 },
-        sessions: {
-          create: {
-            tokenHash: session.tokenHash,
-            expiresAt: session.expiresAt,
-            secondFactor: factor,
-            ipAddress: meta.ipAddress,
-            userAgent: meta.userAgent,
-          },
-        },
-        securityEvents: {
-          create: securityEvent(userActor(challenge.userId), "password.changed", meta.ipAddress),
-        },
-      },
-      select: { id: true },
+  const changed = await db.transaction(async (tx) => {
+    const updated = await atomic.increment(
+      tx,
+      "User",
+      { id: challenge.userId, password: user.password },
+      { revision: 1 },
+      { password: passwordHash, mustChangePassword: false, passwordChangedAt: new Date() },
+    );
+    if (!updated) return false;
+    await tx.orm.public.Session.create({
+      userId: challenge.userId,
+      tokenHash: session.tokenHash,
+      expiresAt: session.expiresAt,
+      secondFactor: factor,
+      ipAddress: meta.ipAddress,
+      userAgent: meta.userAgent,
+      ...session.fields,
     });
-  } catch (error) {
-    if (isPrismaCode(error, "P2025")) throw challengeExpired();
-    throw error;
-  }
-  await setSessionCookie(session.token, session.expiresAt);
-  await clearLoginChallenge();
+    await tx.orm.public.UserSecurityEvent.create({
+      userId: challenge.userId,
+      ...securityEvent(userActor(challenge.userId), "password.changed", meta.ipAddress),
+    });
+    return true;
+  });
+  if (!changed) throw challengeExpired();
+  await transport.deliverSession(session, factor);
+  await clearLoginChallenge(transport);
   if (emergency) await recordEmergencySignIn(challenge.user, factor, meta.ipAddress);
   return { step: "done", method: factor, recoveryCodesRemaining: null };
 }

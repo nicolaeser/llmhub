@@ -1,6 +1,9 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { SESSION_IDLE_TTL_MS } from "@/lib/auth/cookie";
+import { ssoRecheckDueAt } from "@/lib/auth/session";
+import { APP_SESSION_IDLE_TTL_MS } from "@/lib/auth/session-kind";
+import { mobileAppSettings, roleAllowed } from "@/lib/settings/mobile-app";
 import { accessKey, effectivePermissions, hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
 import { spendScopeFor } from "@/lib/auth/scope";
 import { errorFields } from "@/lib/logging/format";
@@ -40,35 +43,61 @@ export function sseEvent(event: string, data: string): string {
   return `event: ${event}\ndata: ${data}\n\n`;
 }
 
+type LiveUser = {
+  id: string;
+  blocked: boolean;
+  isOwner: boolean;
+  orgId: string | null;
+  roleId: string | null;
+  role: { permissions: unknown } | null;
+};
+
+function accessOfUser(user: LiveUser, workspaceOrgId: string | null): LiveAccess {
+  const permissions = effectivePermissions({
+    isOwner: user.isOwner,
+    rolePermissions: user.role?.permissions ?? [],
+    orgId: user.orgId,
+  });
+  const scope = spendScopeFor({
+    company: user.isOwner ? workspaceOrgId : user.orgId,
+    seesAll: hasPerm(permissions, PERMISSIONS.SPEND_READ_ALL),
+    userId: user.id,
+  });
+  return liveAccess(permissions, scope, accessKey({ isOwner: user.isOwner, orgId: user.orgId, permissions }));
+}
+
+function liveSessions() {
+  return db.orm.public.Session.include("user", (user) =>
+    user.select("id", "blocked", "isOwner", "orgId", "roleId").include("role", (role) => role.select("permissions")),
+  );
+}
+
 export function liveSessionAccess(workspaceOrgId: string | null) {
   return async (sessionId: string, now: number): Promise<LiveAccess | null> => {
-    const row = await prisma.session.findUnique({
-      where: { id: sessionId },
-      select: {
-        expiresAt: true,
-        lastActive: true,
-        user: {
-          select: { id: true, blocked: true, isOwner: true, orgId: true, role: { select: { permissions: true } } },
-        },
-      },
-    });
-    if (!row || row.user.blocked || row.expiresAt.getTime() <= now) return null;
+    const row = await liveSessions().where({ id: sessionId }).first();
+    const user = row?.user;
+    if (!row || !user || user.blocked || row.expiresAt.getTime() <= now) return null;
     if (now - row.lastActive.getTime() > SESSION_IDLE_TTL_MS) return null;
-    const permissions = effectivePermissions({
-      isOwner: row.user.isOwner,
-      rolePermissions: row.user.role?.permissions ?? [],
-      orgId: row.user.orgId,
-    });
-    const scope = spendScopeFor({
-      company: row.user.isOwner ? workspaceOrgId : row.user.orgId,
-      seesAll: hasPerm(permissions, PERMISSIONS.SPEND_READ_ALL),
-      userId: row.user.id,
-    });
-    return liveAccess(
-      permissions,
-      scope,
-      accessKey({ isOwner: row.user.isOwner, orgId: row.user.orgId, permissions }),
-    );
+    return accessOfUser(user, workspaceOrgId);
+  };
+}
+
+export function appLiveSessionAccess(workspaceOrgId: string | null) {
+  return async (sessionId: string, now: number): Promise<LiveAccess | null> => {
+    const [row, policy] = await Promise.all([
+      liveSessions()
+        .where({ id: sessionId })
+        .include("sso", (sso) => sso.select("refreshToken", "validatedAt"))
+        .first(),
+      mobileAppSettings(),
+    ]);
+    const user = row?.user;
+    if (!row || !user || row.kind !== "app" || user.blocked || row.expiresAt.getTime() <= now) return null;
+    if (now - row.lastActive.getTime() > APP_SESSION_IDLE_TTL_MS) return null;
+    const due = row.secondFactor === "SSO" ? ssoRecheckDueAt(row.sso, row.createdAt) : null;
+    if (due && due.getTime() <= now) return null;
+    if (!policy.enabled || !roleAllowed(policy, { isOwner: user.isOwner, roleId: user.roleId })) return null;
+    return accessOfUser(user, workspaceOrgId);
   };
 }
 

@@ -1,3 +1,5 @@
+import { recordedDb, type DbCall } from "./support/recorded-db";
+import { applyIncrement, matchesCondition, matchesWhere } from "./support/db-match";
 import assert from "node:assert/strict";
 import test, { afterEach, beforeEach } from "node:test";
 import { GateError } from "@/lib/gateway/errors";
@@ -21,26 +23,22 @@ type FakeLogin = {
 
 const logins = new Map<string, FakeLogin>();
 
-(globalThis as { prisma?: unknown }).prisma = {
-  providerLogin: {
-    findUnique: async ({ where }: { where: { providerId: string } }) => {
-      const row = logins.get(where.providerId);
+recordedDb.base = {
+  ProviderLogin: {
+    first: (call: DbCall) => {
+      const row = [...logins.values()].find((item) => matchesWhere(item, call.where));
       return row ? { ...row } : null;
     },
-    updateMany: async ({
-      where,
-      data,
-    }: {
-      where: { providerId: string; version: number };
-      data: Partial<FakeLogin> & { version?: { increment: number } };
-    }) => {
-      const row = logins.get(where.providerId);
-      if (!row || row.version !== where.version) return { count: 0 };
-      if (row.leaseUntil && row.leaseUntil.getTime() >= Date.now() && data.leaseUntil) return { count: 0 };
-      const { version, ...rest } = data;
-      Object.assign(row, rest);
-      if (version) row.version += version.increment;
-      return { count: 1 };
+    updateAndCount: (call: DbCall) => {
+      const rows = [...logins.values()].filter((item) => matchesWhere(item, call.where));
+      for (const row of rows) Object.assign(row, call.data);
+      return rows.length;
+    },
+    increment: (call: DbCall) => {
+      const [match, add, set] = call.args as [Record<string, unknown>, Record<string, unknown>, Record<string, unknown>?];
+      const rows = [...logins.values()].filter((item) => matchesCondition(item, match));
+      for (const row of rows) applyIncrement(row, add, set);
+      return rows.length;
     },
   },
 };

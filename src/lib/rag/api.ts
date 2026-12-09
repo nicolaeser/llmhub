@@ -7,6 +7,8 @@ import { loadGroup } from "@/lib/gateway/routing/runtime";
 import { parseRequest } from "@/lib/gateway/protocols/parse-request";
 import { chunkSettings } from "@/lib/rag/chunking";
 import { kickIngest } from "@/lib/rag/ingest";
+import { assertKnowledgeEnabled } from "@/lib/rag/access";
+import { assertApiStorageRoom, pendingAttachBytes } from "@/lib/rag/limits";
 import { rankingOptions } from "@/lib/rag/rank";
 import { storeOwner } from "@/lib/rag/scope";
 import {
@@ -65,7 +67,17 @@ async function assertApiRoutable(model: string, param: string): Promise<void> {
   });
   if (hiddenFrom("api", group.mapped)) throw unknown;
   if (group.mapped.length && !group.mapped.some(routable("api")) && !group.overflow_group) {
-    throw new GateError(404, "model_not_found", outsidePool("api").message, { param });
+    throw new GateError(
+      404,
+      "model_not_found",
+      outsidePool("api", "api", {
+        requested: model,
+        alias: group.alias,
+        hasApiRoute: false,
+        hasSubscriptionRoute: group.mapped.some(routable("subscription")),
+      }).message,
+      { param },
+    );
   }
 }
 
@@ -75,7 +87,7 @@ export async function allowCallerModels(
 ): Promise<void> {
   for (const [param, model] of Object.entries(models)) {
     if (!model) continue;
-    allowModel(principal, model);
+    allowModel(principal, model, model);
     await assertApiRoutable(model, param);
   }
 }
@@ -84,6 +96,7 @@ export async function createStoreFor(
   principal: Principal,
   body: z.infer<typeof createVectorStoreSchema>,
 ): Promise<JsonMap> {
+  await assertKnowledgeEnabled(principal.orgId || null);
   const defaults = await vectorDefaults();
   const embeddingModel = body.embedding_model || defaults.embedding_model;
   if (!embeddingModel) {
@@ -128,6 +141,7 @@ export async function createStoreFor(
 }
 
 export async function attachFor(principal: Principal, store: VectorStoreRow, files: FileAttachRequest[], batchId: string) {
+  await assertApiStorageRoom(store, await pendingAttachBytes(store.id, files.map((file) => file.fileId)));
   const rows = await attachFiles({
     store,
     fileOwner: ownerId(principal),

@@ -1,5 +1,5 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import type { SecurityEventAction, SecurityEventView } from "@/types/security";
 
 const securityEventActions = [
@@ -24,8 +24,11 @@ const securityEventActions = [
   "emergency_access.granted",
   "emergency_access.removed",
   "emergency_access.sign_in",
+  "sso.refused",
   "management_key.created",
   "management_key.revoked",
+  "app_session.created",
+  "app_session.revoked",
 ] as const satisfies readonly SecurityEventAction[];
 
 export const SYSTEM_ACTOR = "system";
@@ -48,21 +51,18 @@ export async function recordSecurityEvent(
   action: SecurityEventAction,
   ipAddress: string | null = null,
 ) {
-  await prisma.userSecurityEvent.create({
-    data: { userId, ...securityEvent(actor, action, ipAddress) },
-  });
+  await db.orm.public.UserSecurityEvent.create({ userId, ...securityEvent(actor, action, ipAddress) });
 }
 
 export async function securityEventViews(
   userId: string,
   take: number,
 ): Promise<SecurityEventView[]> {
-  const rows = await prisma.userSecurityEvent.findMany({
-    where: { userId },
-    orderBy: { createdAt: "desc" },
-    take,
-    select: { id: true, actor: true, action: true, createdAt: true },
-  });
+  const rows = await db.orm.public.UserSecurityEvent.where({ userId })
+    .orderBy((event) => event.createdAt.desc())
+    .limit(take)
+    .select("id", "actor", "action", "createdAt")
+    .all();
   const otherIds = [
     ...new Set(
       rows
@@ -72,10 +72,7 @@ export async function securityEventViews(
   ];
   const names = new Map(
     (otherIds.length
-      ? await prisma.user.findMany({
-          where: { id: { in: otherIds } },
-          select: { id: true, username: true },
-        })
+      ? await db.orm.public.User.where((user) => user.id.in(otherIds)).select("id", "username").all()
       : []
     ).map((row) => [row.id, row.username]),
   );

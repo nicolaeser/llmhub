@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import { after, test } from "node:test";
 import { Client } from "pg";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { acquireLease, releaseLease } from "@/lib/jobs/lease";
 import { adoptRetentionDefaults, RETENTION_DEFAULTS_ADOPTED } from "@/lib/bootstrap/retention-defaults";
@@ -24,9 +24,8 @@ function ago(days: number): Date {
   return new Date(NOW.getTime() - days * DAY_MS);
 }
 
-function dayAgo(days: number): Date {
-  const at = ago(days);
-  return new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate()));
+function dayAgo(days: number): string {
+  return ago(days).toISOString().slice(0, 10);
 }
 
 async function retentionDefaultsSql(): Promise<string> {
@@ -98,22 +97,20 @@ class RolledBack extends Error {}
 
 async function adoptOnce(value: string, loggingSaved: boolean, adoptedBefore = false) {
   let outcome: { value: string | null; adopted: boolean } | null = null;
-  await prisma
-    .$transaction(async (tx) => {
-      await tx.gatewayAuditLog.deleteMany({ where: { action: "settings.logging" } });
+  await db
+    .transaction(async (tx) => {
+      await tx.orm.public.GatewayAuditLog.where({ action: "settings.logging" }).deleteAndCount();
       if (loggingSaved) {
-        await tx.gatewayAuditLog.create({
-          data: { actor: "it", action: "settings.logging", objectType: "enterprise", objectId: "enterprise" },
-        });
+        await tx.orm.public.GatewayAuditLog.create({ actor: "it", action: "settings.logging", objectType: "enterprise", objectId: "enterprise" });
       }
-      await tx.setting.deleteMany({ where: { key: RETENTION_DEFAULTS_ADOPTED } });
-      if (adoptedBefore) await tx.setting.create({ data: { key: RETENTION_DEFAULTS_ADOPTED, value: "1" } });
-      await tx.setting.upsert({ where: { key: "enterprise" }, update: { value }, create: { key: "enterprise", value } });
+      await tx.orm.public.Setting.where({ key: RETENTION_DEFAULTS_ADOPTED }).deleteAndCount();
+      if (adoptedBefore) await tx.orm.public.Setting.create({ key: RETENTION_DEFAULTS_ADOPTED, value: "1" });
+      await tx.orm.public.Setting.upsert({ create: { key: "enterprise", value }, update: { value }, conflictOn: { key: "enterprise" } });
       await adoptRetentionDefaults(tx);
       await adoptRetentionDefaults(tx);
       outcome = {
-        value: (await tx.setting.findUnique({ where: { key: "enterprise" } }))?.value ?? null,
-        adopted: Boolean(await tx.setting.findUnique({ where: { key: RETENTION_DEFAULTS_ADOPTED } })),
+        value: (await tx.orm.public.Setting.where({ key: "enterprise" }).first())?.value ?? null,
+        adopted: Boolean(await tx.orm.public.Setting.where({ key: RETENTION_DEFAULTS_ADOPTED }).first()),
       };
       throw new RolledBack();
     })
@@ -159,7 +156,7 @@ test("saving the logging settings keeps an explicit 0 and unsaved values use the
   const data = new TestData();
   const restore = await preserveSetting("enterprise");
   try {
-    await prisma.setting.deleteMany({ where: { key: "enterprise" } });
+    await db.orm.public.Setting.where({ key: "enterprise" }).deleteAndCount();
     const admin = sessionOf(await data.user(), { permissions: ["settings:read", "settings:manage"] });
     const fresh = await runAsPrincipal(admin, () => loadLogging());
     assert.deepEqual(retentionOf(fresh), { log: 7, content: 7, security: 90, spend: 0, usage: 0, audit: 0 });
@@ -208,18 +205,24 @@ function retentionOf(view: LoggingSettingsView) {
 }
 
 async function requestLog(tag: string, days: number) {
-  return prisma.requestLog.create({
-    data: { tag, createdAt: ago(days), contents: { create: { request: { tag }, createdAt: ago(days) } } },
+  return db.orm.public.RequestLog.create({
+    tag,
+    createdAt: ago(days),
+    contents: (contents) => contents.create([{ request: { tag }, createdAt: ago(days) }]),
   });
 }
 
+async function securityEvents(userId: string): Promise<number> {
+  return (await db.orm.public.UserSecurityEvent.where({ userId }).aggregate((aggregate) => ({ rows: aggregate.count() }))).rows;
+}
+
 async function removeFixtures(tag: string) {
-  await prisma.requestLog.deleteMany({ where: { tag } });
-  await prisma.toolExecution.deleteMany({ where: { correlationId: tag } });
-  await prisma.approvalRequest.deleteMany({ where: { subjectId: tag } });
-  await prisma.gatewayAuditLog.deleteMany({ where: { objectId: tag } });
-  await prisma.spendEvent.deleteMany({ where: { tag } });
-  await prisma.usageDaily.deleteMany({ where: { keyId: tag } });
+  await db.orm.public.RequestLog.where({ tag }).deleteAndCount();
+  await db.orm.public.ToolExecution.where({ correlationId: tag }).deleteAndCount();
+  await db.orm.public.ApprovalRequest.where({ subjectId: tag }).deleteAndCount();
+  await db.orm.public.GatewayAuditLog.where({ objectId: tag }).deleteAndCount();
+  await db.orm.public.SpendEvent.where({ tag }).deleteAndCount();
+  await db.orm.public.UsageDaily.where({ keyId: tag }).deleteAndCount();
 }
 
 test("the sweep deletes expired rows in chunks across tables and keeps recent and load-bearing ones", async () => {
@@ -230,17 +233,17 @@ test("the sweep deletes expired rows in chunks across tables and keeps recent an
     await Promise.all([requestLog(tag, 40), requestLog(tag, 41), requestLog(tag, 42)]);
     const contentOnly = await requestLog(tag, 10);
     const recent = await requestLog(tag, 1);
-    await prisma.userSecurityEvent.createMany({
-      data: [100, 101, 102, 10].map((days) => ({
+    await db.orm.public.UserSecurityEvent.createAndCount(
+      [100, 101, 102, 10].map((days) => ({
         userId: user.id,
         actor: "system",
         action: "password.changed",
         ipAddress: "192.0.2.1",
         createdAt: ago(days),
       })),
-    });
-    await prisma.toolExecution.createMany({
-      data: [40, 41, 9, 1].map((days) => ({
+    );
+    await db.orm.public.ToolExecution.createAndCount(
+      [40, 41, 9, 1].map((days) => ({
         toolId: tag,
         actor: "it",
         correlationId: tag,
@@ -248,22 +251,22 @@ test("the sweep deletes expired rows in chunks across tables and keeps recent an
         status: "succeeded",
         startedAt: ago(days),
       })),
-    });
-    await prisma.approvalRequest.createMany({
-      data: [
+    );
+    await db.orm.public.ApprovalRequest.createAndCount(
+      [
         { status: "rejected", decidedAt: ago(400) },
         { status: "rejected", decidedAt: ago(10) },
         { status: "approved", decidedAt: ago(400) },
         { status: "pending", decidedAt: null },
       ].map((row) => ({ ...row, kind: "publish", subjectType: "tool", subjectId: tag, requestedBy: "it", createdAt: ago(500) })),
-    });
-    await prisma.gatewayAuditLog.createMany({
-      data: [400, 10].map((days) => ({ actor: "it", action: "it.retention", objectType: "it", objectId: tag, createdAt: ago(days) })),
-    });
-    await prisma.spendEvent.createMany({ data: [400, 10].map((days) => ({ tag, createdAt: ago(days) })) });
-    await prisma.usageDaily.createMany({
-      data: [800, 731, 10].map((days) => ({ day: dayAgo(days), keyId: tag })),
-    });
+    );
+    await db.orm.public.GatewayAuditLog.createAndCount(
+      [400, 10].map((days) => ({ actor: "it", action: "it.retention", objectType: "it", objectId: tag, createdAt: ago(days) })),
+    );
+    await db.orm.public.SpendEvent.createAndCount([400, 10].map((days) => ({ tag, createdAt: ago(days) })));
+    await db.orm.public.UsageDaily.createAndCount(
+      [800, 731, 10].map((days) => ({ day: dayAgo(days), keyId: tag })),
+    );
 
     const settings = normalizeEnterprise({
       log_retention_days: 30,
@@ -277,7 +280,7 @@ test("the sweep deletes expired rows in chunks across tables and keeps recent an
     assert.ok(run);
     assert.deepEqual(run.backlog, []);
 
-    const logs = await prisma.requestLog.findMany({ where: { tag }, include: { contents: true } });
+    const logs = await db.orm.public.RequestLog.where({ tag }).include("contents").all();
     assert.deepEqual(
       logs.map((row) => [row.id, row.contents.length > 0]).sort(),
       [
@@ -285,21 +288,21 @@ test("the sweep deletes expired rows in chunks across tables and keeps recent an
         [recent.id, true],
       ].sort(),
     );
-    const events = await prisma.userSecurityEvent.findMany({ where: { userId: user.id } });
+    const events = await db.orm.public.UserSecurityEvent.where({ userId: user.id }).all();
     assert.deepEqual(events.map((row) => row.createdAt.toISOString()), [ago(10).toISOString()]);
-    const executions = await prisma.toolExecution.findMany({ where: { correlationId: tag }, orderBy: { startedAt: "asc" } });
+    const executions = await db.orm.public.ToolExecution.where({ correlationId: tag }).orderBy((row) => row.startedAt.asc()).all();
     assert.deepEqual(executions.map((row) => row.startedAt.toISOString()), [ago(1).toISOString()]);
-    const approvals = await prisma.approvalRequest.findMany({ where: { subjectId: tag } });
+    const approvals = await db.orm.public.ApprovalRequest.where({ subjectId: tag }).all();
     assert.deepEqual(approvals.map((row) => `${row.status}:${row.decidedAt?.toISOString() ?? ""}`).sort(), [
       `approved:${ago(400).toISOString()}`,
       "pending:",
       `rejected:${ago(10).toISOString()}`,
     ]);
-    const audits = await prisma.gatewayAuditLog.findMany({ where: { objectId: tag } });
+    const audits = await db.orm.public.GatewayAuditLog.where({ objectId: tag }).all();
     assert.deepEqual(audits.map((row) => row.createdAt.toISOString()), [ago(10).toISOString()]);
-    const spend = await prisma.spendEvent.findMany({ where: { tag } });
+    const spend = await db.orm.public.SpendEvent.where({ tag }).all();
     assert.deepEqual(spend.map((row) => row.createdAt.toISOString()), [ago(10).toISOString()]);
-    assert.equal(await prisma.usageDaily.count({ where: { keyId: tag } }), 1);
+    assert.equal((await db.orm.public.UsageDaily.where({ keyId: tag }).aggregate((a) => ({ rows: a.count() }))).rows, 1);
   } finally {
     await removeFixtures(tag);
     await data.cleanup();
@@ -311,23 +314,23 @@ test("a sweep stops at its time budget, keeps a backlog, and the next sweep cont
   const user = await data.user();
   const leaseKey = uniqueName("lease");
   try {
-    await prisma.userSecurityEvent.createMany({
-      data: [91, 92, 93, 94, 95].map((days) => ({
+    await db.orm.public.UserSecurityEvent.createAndCount(
+      [91, 92, 93, 94, 95].map((days) => ({
         userId: user.id,
         actor: "system",
         action: "sessions.revoked",
         createdAt: ago(days),
       })),
-    });
+    );
     const settings = normalizeEnterprise({ log_retention_days: 0, content_retention_days: 0, security_retention_days: 90 });
     let tick = 0;
     const first = await runRetentionSweep(settings, NOW, { chunk: 2, budgetMs: 3, clock: () => tick++, leaseKey });
     assert.deepEqual(first, { deleted: { securityEvents: 2 }, backlog: ["securityEvents"] });
-    assert.equal(await prisma.setting.findUnique({ where: { key: leaseKey } }), null);
+    assert.equal(await db.orm.public.Setting.where({ key: leaseKey }).first(), null);
 
     const rest = await runRetentionSweep(settings, NOW, { chunk: 2, leaseKey });
     assert.deepEqual(rest?.backlog, []);
-    assert.equal(await prisma.userSecurityEvent.count({ where: { userId: user.id } }), 0);
+    assert.equal(await securityEvents(user.id), 0);
   } finally {
     await data.cleanup();
   }
@@ -338,22 +341,20 @@ test("only the replica holding the retention lease cleans up", async () => {
   const user = await data.user();
   const leaseKey = uniqueName("lease");
   try {
-    await prisma.userSecurityEvent.create({
-      data: { userId: user.id, actor: "system", action: "sessions.revoked", createdAt: ago(120) },
-    });
+    await db.orm.public.UserSecurityEvent.create({ userId: user.id, actor: "system", action: "sessions.revoked", createdAt: ago(120) });
     const settings = normalizeEnterprise({ log_retention_days: 0, content_retention_days: 0 });
     const token = await acquireLease(leaseKey, 60_000);
     assert.ok(token);
     assert.equal(await runRetentionSweep(settings, NOW, { leaseKey }), null);
-    assert.equal(await prisma.userSecurityEvent.count({ where: { userId: user.id } }), 1);
+    assert.equal(await securityEvents(user.id), 1);
 
     await releaseLease(leaseKey, token);
     const run = await runRetentionSweep(settings, NOW, { leaseKey });
     assert.ok(run);
-    assert.equal(await prisma.userSecurityEvent.count({ where: { userId: user.id } }), 0);
-    assert.equal(await prisma.setting.findUnique({ where: { key: leaseKey } }), null);
+    assert.equal(await securityEvents(user.id), 0);
+    assert.equal(await db.orm.public.Setting.where({ key: leaseKey }).first(), null);
   } finally {
-    await prisma.setting.deleteMany({ where: { key: leaseKey } });
+    await db.orm.public.Setting.where({ key: leaseKey }).deleteAndCount();
     await data.cleanup();
   }
 });

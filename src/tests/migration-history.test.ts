@@ -4,7 +4,15 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { migrationHistoryProblems, migrationOrderProblems } from "../../scripts/check-migration-order.mjs";
+import {
+  FINAL_LEGACY_MIGRATION,
+  legacyFreezeProblems,
+  migrationHistoryProblems,
+  migrationOrderProblems,
+  packageFileUnchanged,
+  packageProblems,
+  RELEASE_CANDIDATE_REHASH,
+} from "../../scripts/check-migration-order.mjs";
 import { COMPATIBILITY_MIGRATION, LEGACY_MIGRATIONS } from "./support/migration-history";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
@@ -123,4 +131,34 @@ test("the CI history check rejects changed SQL even when folder names are unchan
   assert.deepEqual(migrationHistoryProblems(base, changed), [
     `${name} exists on the base branch and its SQL must not change`,
   ]);
+});
+
+test("the Prisma 7 history is frozen at its final migration", async () => {
+  const folders = await migrationFolders();
+  assert.equal(folders.at(-1), FINAL_LEGACY_MIGRATION);
+  assert.deepEqual(legacyFreezeProblems(folders), []);
+  assert.equal(legacyFreezeProblems([...folders, "20261203000000_late_change"]).length, 1);
+});
+
+test("Prisma 8 migration packages are immutable and ordered", () => {
+  const files = (sql: string) => new Map([["migration.json", "{}"], ["ops.json", sql]]);
+  const base = new Map([["20261202T1504_baseline", files("[1]")]]);
+  assert.deepEqual(packageProblems(base, new Map([...base, ["20261203T0900_next", files("[2]")]])), []);
+  assert.equal(packageProblems(base, new Map([["20261202T1504_baseline", files("[changed]")]])).length, 1);
+  assert.equal(packageProblems(base, new Map()).length, 1);
+  assert.equal(packageProblems(base, new Map([...base, ["20261130T0900_earlier", files("[3]")]])).length, 1);
+  assert.equal(packageProblems(base, new Map([...base, ["Not-A-Package", files("[4]")]])).length, 1);
+});
+
+test("Prisma 8 packages accept only the release candidate rehash as a change", () => {
+  const [[before, after]] = RELEASE_CANDIDATE_REHASH;
+  const old = JSON.stringify({ from: null, to: before, migrationHash: "a".repeat(64), label: "baseline" });
+  const moved = JSON.stringify({ formatVersion: 1, from: null, to: after, migrationHash: "b".repeat(64), label: "baseline" });
+  assert.equal(packageFileUnchanged("migration.json", old, moved), true);
+  assert.equal(packageFileUnchanged("migration.json", old, moved.replace("baseline", "renamed")), false);
+  assert.equal(packageFileUnchanged("migration.json", old, moved.replace(after, "c".repeat(64))), false);
+  assert.equal(packageFileUnchanged("migration.json", moved, moved.replace("b".repeat(64), "d".repeat(64))), false);
+  assert.equal(packageFileUnchanged("migration.ts", `import '../../snapshots/${before}/contract';`, `import '../../snapshots/${after}/contract';`), true);
+  assert.equal(packageFileUnchanged("migration.ts", `import '../../snapshots/${before}/contract';`, `import '../../snapshots/${after}/contract';\nrun();`), false);
+  assert.equal(packageFileUnchanged("ops.json", "[1]", "[2]"), false);
 });

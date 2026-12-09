@@ -1,5 +1,5 @@
 import { chatReply, gateway, gatewayRequest, groupRow, MODEL, resetGateway, UPSTREAM } from "./support/gateway-harness";
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import { contextDemand } from "@/lib/gateway/billing/tokens";
@@ -20,11 +20,11 @@ let serial = 0;
 
 beforeEach(() => {
   resetGateway();
-  recordedPrisma.reset({
-    providerConnection: {
-      findMany: () => [...catalog].map(([id, discovered]) => ({ id, name: id, kind: "openai_compat", discovered })),
+  recordedDb.reset({
+    ProviderConnection: {
+      all: () => [...catalog].map(([id, discovered]) => ({ id, name: id, kind: "openai_compat", discovered })),
     },
-    deployment: { findMany: () => memberships },
+    Deployment: { all: () => memberships },
   });
 });
 

@@ -1,7 +1,7 @@
 {
   "title": "Einstellungen",
   "subtitle": "Anmeldung, Speicher, Protokollierung, Cache und Modellkatalog. Infrastruktur-Secrets bleiben in der Umgebung.",
-  "tabs": "{tab, select, general {Allgemein} updates {Updates} sign_in {Anmeldung} storage {Speicher} logging {Protokollierung & Alarme} archive {Compliance-Archiv} cache {Antwort-Cache} catalog {Modellkatalog} other {Einstellungen}}",
+  "tabs": "{tab, select, general {Allgemein} updates {Updates} sign_in {Anmeldung} storage {Speicher} logging {Protokollierung & Alarme} archive {Compliance-Archiv} cache {Antwort-Cache} catalog {Modellkatalog} mobile_app {Mobile App} other {Einstellungen}}",
   "save": "Speichern",
   "saved": "Einstellungen gespeichert",
   "readOnly": "Du kannst diese Einstellungen ansehen. Zum Ändern brauchst du die Berechtigung Einstellungen verwalten.",
@@ -13,6 +13,14 @@
       "subtitle": "Personen können auf der Anmeldeseite selbst ein Konsolenkonto anlegen.",
       "registrationHint": "Standardmäßig aus. Neue Konten bekommen die Rolle Viewer und müssen die Zwei-Faktor-Authentifizierung einrichten. Solange nur SSO erlaubt ist, gilt die Einstellung nicht."
     },
+    "outbound": {
+      "title": "Ausgehende Verbindungen",
+      "subtitle": "Wie LLM Hub sich mit Anbietern und allen anderen aufgerufenen Diensten verbindet.",
+      "protocol": "Protokoll",
+      "option": "{protocol, select, http2 {HTTP/2} other {HTTP/1.1 (empfohlen)}}",
+      "hint": "{protocol, select, http2 {Parallele Anfragen an einen Host teilen sich eine Verbindung mit 10 MB Puffer. Mehrere große Prompts gleichzeitig können mit NGHTTP2_ENHANCE_YOUR_CALM scheitern.} other {Jede Anfrage bekommt eine eigene Verbindung, parallele Anfragen können sich also nicht in die Quere kommen.}}",
+      "applies": "Gilt für neue Anfragen, sobald du speicherst. Laufende Anfragen enden auf ihrer bisherigen Verbindung."
+    },
     "env": {
       "title": "Umgebung",
       "subtitle": "Diese Werte kommen aus der Prozessumgebung. Sie werden nicht in der Konsole bearbeitet.",
@@ -21,7 +29,7 @@
       "state": "{ready, select, true {Gesetzt} other {Nicht gesetzt}}",
       "hint": "Secrets kommen aus der Umgebung: S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, OIDC_CLIENT_SECRET, SMTP_URL und REDIS_URL."
     },
-    "description": "Selbstregistrierung und die Serverumgebung."
+    "description": "Selbstregistrierung, ausgehende Verbindungen und die Serverumgebung."
   },
   "updates": {
     "description": "Live-Status des Updaters, wie er neue Images installiert, und die letzten Läufe.",
@@ -48,8 +56,6 @@
   },
   "signIn": {
     "scim": {
-      "title": "SCIM-Provisionierung",
-      "subtitle": "Dein Identitätsanbieter legt Konsolen-Benutzer und Gruppen per SCIM 2.0 an, aktualisiert und sperrt sie. Für den Token brauchst du alle Berechtigungen, weil Gruppenregeln jede Rolle vergeben können.",
       "endpoint": "Basis-URL",
       "token": "Bearer-Token",
       "state": "{set, select, true {Aktiv} other {Nicht erstellt}}",
@@ -57,31 +63,29 @@
       "issueDescription": "{set, select, true {Bestätige mit deinem Authenticator. Der aktuelle Token funktioniert danach sofort nicht mehr.} other {Bestätige mit deinem Authenticator. Der Token wird nur einmal angezeigt.}}",
       "revoke": "Token widerrufen",
       "revokeDescription": "Bestätige mit deinem Authenticator. SCIM-Anfragen schlagen fehl, bis du einen neuen Token erstellst.",
-      "tokenTitle": "Token jetzt kopieren",
+      "tokenTitle": "SCIM-Token von {name} jetzt kopieren",
       "tokenHint": "Er wird nur einmal angezeigt. Trage ihn bei deinem Identitätsanbieter als Bearer-Token ein.",
       "copy": "Token kopieren",
       "issued": "SCIM-Token erstellt",
       "revoked": "SCIM-Token widerrufen",
-      "manageHint": "Nur Benutzer mit allen Berechtigungen können den SCIM-Token erstellen oder widerrufen.",
+      "manageHint": "Nur Benutzer mit allen Berechtigungen können SCIM-Tokens erstellen oder widerrufen.",
       "copyEndpoint": "SCIM-Basis-URL kopieren",
-      "groups": "Provisionierte Gruppen",
-      "groupCount": "{count, plural, =0 {Keine} one {# Gruppe} other {# Gruppen}}",
-      "mappingHint": "Richte deinen Anbieter auf /Users und /Groups unter dieser URL aus. Gruppen nutzen dieselben Regeln wie das Single Sign-on, und provisionierte Benutzer landen bei der Anmeldung im selben Konto."
+      "mappingHint": "Richten Sie jeden Anbieter mit seinem eigenen Token auf /Users und /Groups unterhalb dieser URL ein. Das Token eines Unternehmensanbieters sieht nur Personen und Gruppen seines Unternehmens.",
+      "since": "Aktiv seit {at}",
+      "issueFor": "{set, select, true {SCIM-Token von {name} ersetzen} other {SCIM-Token für {name} erstellen}}",
+      "revokeFor": "SCIM-Token von {name} widerrufen",
+      "dismiss": "Fertig",
+      "legacyTitle": "SCIM-Token ohne Identitätsanbieter",
+      "legacyBody": "Ein SCIM-Token aus der Zeit vor den Identitätsanbietern gilt weiter für alle Benutzer und Gruppen. Erstellen Sie ein Token bei einem Identitätsanbieter und widerrufen Sie dieses."
     },
-    "description": "Single Sign-on mit OpenID Connect, Regeln von Gruppen zu Rollen und SCIM-Provisionierung. Der Inhaber behält immer die Anmeldung mit Passwort und Zwei-Faktor-Authentifizierung.",
+    "description": "Single Sign-on mit OpenID Connect über einen oder mehrere Identitätsanbieter, jeweils für die ganze Plattform oder an ein Unternehmen gebunden, mit Regeln von Gruppen zu Rollen und SCIM-Bereitstellung. Der Inhaber meldet sich immer mit Passwort und Zwei-Faktor-Authentifizierung an.",
     "sso": {
-      "title": "Single Sign-on",
-      "subtitle": "Verbinde einen OpenID-Connect-Identitätsanbieter. Das Client-Secret bleibt als OIDC_CLIENT_SECRET in der Umgebung.",
-      "enabled": "Mit OpenID Connect anmelden",
-      "enabledHint": "{ready, select, true {OIDC_CLIENT_SECRET ist gesetzt.} other {Setze zuerst OIDC_CLIENT_SECRET in der Umgebung.}}",
       "provider": "Identitätsanbieter",
       "issuer": "Issuer-URL",
       "issuerHint": "Der Anbieter veröffentlicht /.well-known/openid-configuration unter dieser URL.",
       "check": "Issuer prüfen",
       "clientId": "Client-ID",
-      "displayName": "Name des Anbieters",
       "displayNamePlaceholder": "Bekannter Name",
-      "displayNameHint": "Wird Personen angezeigt, etwa bei Verwaltet von und in Anmeldemeldungen. Leer nutzt den Host des Issuers.",
       "scopes": "Scopes",
       "scopesHint": "openid wird immer angefragt. Ergänze groups, wenn dein Anbieter für den Gruppen-Claim einen Scope braucht. app_roles kommt automatisch dazu, wenn der Anbieter es anbietet."
     },
@@ -104,7 +108,6 @@
       "stateHint": "{state, select, on {{provider} entscheidet, wer sich anmelden darf und mit welcher Rolle. Gib Personen dort die Rolle Admin oder Viewer für diese App.} lost {Personen ohne Standardrolle können sich nicht anmelden. Schalte das aus oder biete die App-Rollen bei {provider} wieder an.} first {Beim Speichern entscheidet {provider}, wer sich anmelden darf und mit welcher Rolle, weil dies die erste Anmelde-Einrichtung ist. Du kannst es danach ausschalten.} available {Schalte das ein, damit {provider} entscheidet, wer sich anmelden darf und mit welcher Rolle. Bis dahin gilt die Anmeldung wie unten eingerichtet.} absent {Rollen kommen aus Gruppenregeln oder der Standardrolle unten.} checking {LLM Hub liest das Discovery-Dokument des Anbieters.} other {LLM Hub prüft die Issuer-URL selbst. Wenn sie nicht erreichbar ist, steht oben der Grund.}}",
       "mode": "Rollen kommen von {provider}",
       "consequence": "Wer bei {provider} keine Rolle hat, verliert bei der nächsten Anmeldung den Zugriff. Offene Sitzungen enden spätestens nach 7 Tagen ohne Aktivität.",
-      "saveFirst": "Speichere zuerst deine Änderungen.",
       "toast": "{on, select, true {Rollen kommen jetzt von {provider}.} other {Rollen kommen nicht mehr von {provider}.}}",
       "missing": "Fehlt. Stelle sie unter Konsolen-Benutzer, Rollen wieder her.",
       "check": {
@@ -119,29 +122,21 @@
         "role": "Rolle in LLM Hub",
         "can": "Was sie darf"
       },
-      "footer": "Die höchste Rolle gilt. Operator und Finance wirken, sobald du sie beim Anbieter als Rollen dieser App anlegst. Andere Werte werden ignoriert, außer eine Gruppenregel unten ordnet sie zu."
+      "footer": "Die höchste Rolle gilt. Operator und Finance wirken, sobald du sie beim Anbieter als Rollen dieser App anlegst. Andere Werte werden ignoriert, außer eine Gruppenregel unten ordnet sie zu.",
+      "dialogTitle": "Rollen von {provider}"
     },
     "checklist": {
-      "title": "Checkliste zur Einrichtung",
-      "subtitle": "Registriere LLM Hub bei deinem Anbieter als vertrauliche Webanwendung mit Authorization-Code-Flow.",
-      "step": "{step, select, callback {{position}. Diese Redirect-URI beim Anbieter eintragen} logout {{position}. Diese Back-Channel-Logout-URL beim Anbieter eintragen} secret {{position}. Client-Secret als OIDC_CLIENT_SECRET hinterlegen} client {{position}. Issuer-URL und Client-ID eintragen} issuer {{position}. Issuer prüfen} enabled {{position}. Anmeldung mit OpenID Connect einschalten} other {{position}.}}",
-      "state": "{ok, select, true {Erledigt} other {Offen}}",
       "copyCallback": "Redirect-URI kopieren",
       "copyLogout": "Back-Channel-Logout-URL kopieren",
-      "logoutHint": "Optional, aber empfohlen. Wenn sich jemand beim Anbieter abmeldet oder dort den Zugriff verliert, ruft der Anbieter diese URL auf und LLM Hub beendet sofort dessen Sitzungen. Kommen Rollen vom Anbieter, prüft LLM Hub zusätzlich alle 5 Minuten jede Sitzung beim Anbieter.",
-      "secretHint": "Starte LLM Hub nach Änderungen an der Umgebung neu. Das Secret wird nie in der Datenbank gespeichert oder hier angezeigt."
+      "logoutHint": "Optional, aber empfohlen. Wenn sich jemand beim Anbieter abmeldet oder dort den Zugriff verliert, ruft der Anbieter diese URL auf und LLM Hub beendet sofort dessen Sitzungen. Kommen Rollen vom Anbieter, prüft LLM Hub zusätzlich alle 5 Minuten jede Sitzung beim Anbieter."
     },
     "accounts": {
-      "title": "Konten und Rollen",
-      "subtitle": "Gilt für Konsolen-Benutzer, die sich per SSO anmelden oder per SCIM angelegt werden.",
       "defaultRole": "Standardrolle für Personen ohne Rolle",
       "noDefault": "{appRoles, select, true {Keine: Anmeldung ablehnen} other {Viewer (eingebaut)}}",
       "defaultRoleHint": "{appRoles, select, true {Für Personen, deren Anbieter keine bekannte App-Rolle und keine passende Gruppe sendet. Mit Keine wird ihre Anmeldung abgelehnt.} other {Neue Konten bekommen diese Rolle, wenn keine Gruppenregel passt.}}",
       "defaultCompany": "Standardunternehmen",
       "platform": "Keine (Plattform-Benutzer)",
-      "defaultCompanyHint": "Neue Konten sind auf dieses Unternehmen beschränkt. Bestehende Konten behalten ihre.",
-      "domains": "Erlaubte E-Mail-Domains",
-      "domainsHint": "Mit Kommas trennen. Leer lassen, um jedes Konto zuzulassen, das dein Anbieter anmeldet."
+      "defaultCompanyHint": "Neue Konten sind auf dieses Unternehmen beschränkt. Bestehende Konten behalten ihre."
     },
     "mapping": {
       "title": "Regeln von Gruppen zu Rollen",
@@ -156,15 +151,100 @@
       "add": "Regel hinzufügen"
     },
     "ssoOnly": {
-      "title": "Nur SSO",
-      "subtitle": "Blendet die Passwort-Anmeldung für alle außer dem Inhaber aus.",
-      "enabled": "Nur Single Sign-on erlauben",
-      "hint": "{ready, select, true {Anmeldung mit Passwort oder Passkey und Selbstregistrierung enden für alle außer dem Inhaber, der Passwort und Zwei-Faktor-Authentifizierung als Notzugang behält.} other {Schließe zuerst die SSO-Einrichtung ab, damit sich niemand aussperrt.}}"
+      "enabled": "Nur Single Sign-on erlauben"
     },
     "matching": {
       "title": "So werden Konten zugeordnet",
-      "body": "Die Anmeldung sucht zuerst ein Konto, das schon mit dem Subject dieses Issuers verknüpft ist, dann ein Konto, dessen SCIM-externe-ID dem Subject oder der Entra-Objekt-ID entspricht, dann die bestätigte E-Mail-Adresse. Der erste Treffer wird dauerhaft verknüpft. Ein Konto, das schon mit einem anderen Subject desselben Issuers verknüpft ist, wird abgelehnt."
-    }
+      "body": "Die Anmeldung sucht zuerst ein Konto, das bereits mit dem Subjekt bei diesem Aussteller verknüpft ist, dann ein Konto, dessen SCIM External ID dem Subjekt oder der Entra-Objekt-ID entspricht, und dann die bestätigte E-Mail-Adresse. Der erste Treffer wird dauerhaft verknüpft. Ein Konto, das bereits mit einem anderen Subjekt desselben Ausstellers verknüpft ist, wird abgelehnt, und ein an ein Unternehmen gebundener Anbieter lehnt Konten anderer Unternehmen ab."
+    },
+    "providers": {
+      "title": "Identitätsanbieter",
+      "subtitle": "Jeder Anbieter meldet Personen mit OpenID Connect an. Ein an ein Unternehmen gebundener Anbieter meldet nur Konten dieses Unternehmens an und legt nur dort Konten an.",
+      "add": "Identitätsanbieter hinzufügen",
+      "emptyTitle": "Noch kein Identitätsanbieter",
+      "emptyBody": "Fügen Sie einen OpenID-Connect-Anbieter wie Microsoft Entra ID, Okta oder Keycloak hinzu. Personen melden sich dann darüber an, und SCIM kann ihre Konten anlegen.",
+      "summary": "{company, select, other {{company}} __none {Plattform}} · {domains, plural, =0 {jede E-Mail-Domain} one {{firstDomain}} other {{firstDomain} und # weitere}} · {people, plural, =0 {noch niemand verknüpft} one {# Person verknüpft} other {# Personen verknüpft}}",
+      "status": "{status, select, active {Aktiv} disabled {Deaktiviert} incomplete {Unvollständig} other {Unbekannt}}",
+      "ssoOnly": "Nur SSO",
+      "appRoles": "Rollen vom Anbieter",
+      "scim": "SCIM",
+      "actions": "Aktionen für {name}",
+      "edit": "Bearbeiten",
+      "roles": "Rollen vom Anbieter",
+      "toggle": "{enabled, select, true {Deaktivieren} other {Aktivieren}}",
+      "toggled": "{enabled, select, true {{name} ist aktiviert.} other {{name} ist deaktiviert.}}",
+      "anyDomain": "Jede E-Mail-Domain",
+      "columns": {
+        "provider": "Anbieter",
+        "company": "Unternehmen",
+        "domains": "E-Mail-Domains",
+        "status": "Status",
+        "actions": "Aktionen",
+        "issuer": "Aussteller"
+      }
+    },
+    "endpoints": {
+      "title": "Einrichtung beim Anbieter",
+      "subtitle": "Registrieren Sie LLM Hub bei jedem Anbieter als vertrauliche Webanwendung mit dem Authorization Code Flow. Alle Anbieter verwenden dieselben Adressen.",
+      "callback": "Weiterleitungs-URI",
+      "logout": "Back-Channel-Logout-URL"
+    },
+    "dialog": {
+      "title": "{created, select, true {Identitätsanbieter hinzufügen} other {{name} bearbeiten}}",
+      "description": "Verbinden Sie einen OpenID-Connect-Anbieter und legen Sie fest, wen er anmelden darf.",
+      "submit": "{created, select, true {Anbieter hinzufügen} other {Anbieter speichern}}",
+      "saved": "{created, select, true {{name} wurde hinzugefügt.} other {{name} wurde gespeichert.}}",
+      "steps": {
+        "connection": "Verbindung",
+        "company": "Unternehmen",
+        "roles": "Rollen",
+        "policy": "Anmeldung"
+      },
+      "stepHints": {
+        "connection": "Aussteller, Client-ID und Client-Secret der App, die Sie beim Anbieter registriert haben.",
+        "company": "Binden Sie den Anbieter an ein Unternehmen oder lassen Sie ihn Personen der ganzen Plattform anmelden.",
+        "roles": "Welche Rolle Personen bei der Anmeldung über diesen Anbieter erhalten.",
+        "policy": "Schalten Sie den Anbieter ein und legen Sie fest, ob die Anmeldung mit Passwort möglich bleibt."
+      },
+      "name": "Name",
+      "nameHint": "Erscheint auf der Anmeldeschaltfläche und in Hinweisen wie Verwaltet von.",
+      "slug": "Kurzname",
+      "slugHint": "Kleinbuchstaben, Ziffern und Bindestriche. Anmeldelinks verwenden /sso/login?provider={slug}.",
+      "secret": "Client-Secret",
+      "secretKeep": "Gespeichert, leer lassen zum Beibehalten",
+      "secretState": "{state, select, entered {Wird beim Speichern verschlüsselt abgelegt und danach nie wieder angezeigt.} stored {Ein Secret ist verschlüsselt gespeichert. Geben Sie ein neues ein, um es zu ersetzen.} environment {Leer verwendet OIDC_CLIENT_SECRET aus der Serverumgebung.} other {Geben Sie das Client-Secret ein. Ein an ein Unternehmen gebundener Anbieter braucht immer ein eigenes Secret.}}",
+      "clearSecret": "Gespeichertes Secret entfernen",
+      "clearSecretHint": "{company, select, true {Ein an ein Unternehmen gebundener Anbieter braucht ein Secret. Geben Sie daher ein neues ein.} other {Der Anbieter verwendet dann OIDC_CLIENT_SECRET aus der Serverumgebung.}}",
+      "company": "Unternehmen",
+      "platform": "Ganze Plattform",
+      "platformHint": "Meldet Personen aller Unternehmen und Plattform-Benutzer an.",
+      "companyOption": "Meldet nur Personen dieses Unternehmens an.",
+      "companyHint": "{bound, select, true {Nur Personen von {company} melden sich über diesen Anbieter an, und neue Konten gehören zu {company}.} other {Personen aller Unternehmen und Plattform-Benutzer können sich über diesen Anbieter anmelden.}}",
+      "bindingTitle": "Gebunden an {company}",
+      "bindingBody": "Konten anderer Unternehmen und Plattform-Benutzer werden über diesen Anbieter abgelehnt. Sein SCIM-Token sieht nur Personen und Gruppen von {company}.",
+      "domains": "E-Mail-Domains",
+      "domainsHint": "Mit Kommas trennen. Nur diese Domains dürfen sich hier anmelden, und Mit SSO fortfahren auf der Anmeldeseite leitet sie zu diesem Anbieter. Eine Domain gehört höchstens zu einem Anbieter.",
+      "noDomainsTitle": "Jede E-Mail-Adresse kann sich anmelden",
+      "noDomainsBody": "Ohne E-Mail-Domains darf dieser Anbieter in {company} Konten für jede Adresse anlegen, die er bestätigt. Tragen Sie die Domains von {company} ein, um ihn zu begrenzen.",
+      "showOnLogin": "Schaltfläche auf der Anmeldeseite anzeigen",
+      "showOnLoginHint": "Ohne Schaltfläche erreichen Personen {name}, indem sie unter Mit SSO fortfahren ihre E-Mail-Adresse eingeben.",
+      "thisProvider": "diesen Anbieter",
+      "enabled": "Anmeldung über diesen Anbieter erlauben",
+      "enabledHint": "Ein deaktivierter Anbieter behält seine Einstellungen und sein SCIM-Token, aber niemand kann sich darüber anmelden.",
+      "ssoOnlyHint": "{bound, select, true {Personen von {company} können sich nicht mehr mit Passwort oder Passkey anmelden. Konten mit Notfallzugang und der Inhaber behalten ihre lokale Anmeldung.} other {Anmeldung mit Passwort und Passkey sowie die Selbstregistrierung enden für alle außer Konten mit Notfallzugang und den Inhaber.}}",
+      "ssoOnlyDisabled": "Nur SSO wirkt erst, wenn der Anbieter aktiviert und vollständig ist."
+    },
+    "delete": {
+      "action": "Anbieter löschen",
+      "title": "{name} löschen?",
+      "description": "Niemand kann sich mehr über diesen Anbieter anmelden. Konten bleiben bestehen und behalten ihre Rollen.",
+      "cancel": "Anbieter behalten",
+      "done": "{name} wurde gelöscht.",
+      "sessions": "{count, plural, one {# offene Sitzung, die über diesen Anbieter begonnen wurde, endet jetzt.} other {# offene Sitzungen, die über diesen Anbieter begonnen wurden, enden jetzt.}}",
+      "groups": "{count, plural, one {# SCIM-Gruppe dieses Anbieters wird mit ihm gelöscht.} other {# SCIM-Gruppen dieses Anbieters werden mit ihm gelöscht.}}",
+      "identities": "{count, plural, one {# verknüpftes Konto behält seinen Zugang über andere Anbieter oder die lokale Anmeldung.} other {# verknüpfte Konten behalten ihren Zugang über andere Anbieter oder die lokale Anmeldung.}}"
+    },
+    "errors": "{code, select, DOMAIN_TAKEN {Ein anderer Identitätsanbieter beansprucht bereits eine dieser E-Mail-Domains.} SLUG_TAKEN {Ein anderer Identitätsanbieter verwendet diesen Kurznamen bereits.} CLIENT_SECRET_REQUIRED {Geben Sie das Client-Secret ein. Ein an ein Unternehmen gebundener Anbieter braucht ein eigenes Secret.} SSO_NOT_READY {Vervollständigen und aktivieren Sie diesen Anbieter zuerst: Aussteller, Client-ID und Client-Secret.} other {Etwas ist schiefgelaufen. Versuchen Sie es erneut.}}"
   },
   "storage": {
     "description": "Dateien, Batch-Ausgaben, Videos und Log-Archive landen in S3-kompatiblem Speicher, wenn Bucket und Schlüssel gesetzt sind. Sonst bleiben sie in Postgres.",
@@ -415,12 +495,14 @@
       "title": "Modellkatalog",
       "subtitle": "Wie der Katalog Anbieter-Modelle gruppiert und wann er neue Anbieter selbst routet.",
       "enabled": "Modelle mit Jev gruppieren",
-      "enabledHint": "{ready, select, true {Läuft bei jeder Katalog-Aktualisierung und prüft nur Modelle, die neu sind oder sich nicht über den Namen zuordnen ließen.} other {Trage einen OpenRouter-API-Key ein oder setze das Jev-Modell unter Erweitert auf einen Modell-Alias mit API- oder interner Route.}}",
-      "apiKey": "OpenRouter-API-Key für Jev",
+      "enabledHint": "{ready, select, true {Läuft bei jeder Katalog-Aktualisierung und prüft nur Modelle, die neu sind oder sich nicht über den Namen zuordnen ließen.} other {Trage einen API-Key oder einen eigenen Endpunkt ein oder setze das Jev-Modell auf einen Modell-Alias mit API- oder interner Route.}}",
+      "baseUrl": "Jev-Endpunkt",
+      "baseUrlHint": "Basis-URL einer beliebigen System-One-kompatiblen API, zum Beispiel eines selbst betriebenen Entscheidungsmodells. Leer lassen, um OpenRouter zu nutzen.",
+      "apiKey": "API-Key für den Jev-Endpunkt",
       "apiKeyState": "{set, select, true {Gespeichert. Leer lassen, um ihn zu behalten.} other {sk-or-…}}",
-      "apiKeyHint": "Nutze einen eigenen OpenRouter-Key, damit die Jev-Kosten getrennt von deinen Anbieter-Verbindungen bleiben. Der Key wird verschlüsselt gespeichert und nie wieder angezeigt.",
+      "apiKeyHint": "Wird nur an den Jev-Endpunkt gesendet. Nutze einen eigenen Key, damit die Jev-Kosten getrennt von deinen Anbieter-Verbindungen bleiben, oder lass ihn für einen Endpunkt ohne Anmeldung leer. Der Key wird verschlüsselt gespeichert, nie wieder angezeigt und muss neu eingetragen werden, wenn sich der Endpunkt ändert.",
       "model": "Jev-Modell",
-      "modelHint": "{route, select, key {Modell-ID für OpenRouter System One mit dem gespeicherten Key. jev-latest folgt der neuesten Version.} alias {Es ist kein Key gespeichert, deshalb läuft Jev über den Modell-Alias {model} auf den internen Routen des Hubs.} other {Modell-ID für OpenRouter System One mit dem Key, oder ein Modell-Alias mit API- oder interner Route, der Jev bedient, solange kein Key gespeichert ist.}}",
+      "modelHint": "{route, select, endpoint {Modell-ID für System One am Jev-Endpunkt. Bei OpenRouter folgt jev-latest der neuesten Version.} alias {Es ist weder ein Key noch ein eigener Endpunkt gesetzt, deshalb läuft Jev über den Modell-Alias {model} auf den internen Routen des Hubs.} other {Modell-ID für System One am Jev-Endpunkt, oder ein Modell-Alias mit API- oder interner Route, der Jev bedient, solange weder Key noch eigener Endpunkt gesetzt ist.}}",
       "clearKey": "Gespeicherten Key entfernen und Jev ausschalten",
       "keepKey": "Gespeicherten Key behalten",
       "catalogHint": "Ergebnisse und Status der Aktualisierung findest du im <link>Modellkatalog</link>.",
@@ -444,5 +526,48 @@
       "manageHint": "Wissensbasen legst du unter <link>Wissensbasen</link> an, dort lädst du auch Dateien hoch."
     },
     "description": "Wie der Katalog Anbietermodelle gruppiert, und die Standardmodelle für Wissensdatenbanken."
+  },
+  "mobileApp": {
+    "description": "Lege fest, wer die LLM Hub Mobile App mit dieser Instanz nutzen darf und wie sie sich verhält.",
+    "access": {
+      "title": "Zugriff",
+      "subtitle": "Ob sich die App verbinden darf und für welche Rollen.",
+      "enabled": "Mobile App erlauben",
+      "enabledHint": "{count, plural, =0 {Gerade ist keine App verbunden.} one {Gerade ist # App-Sitzung verbunden.} other {Gerade sind # App-Sitzungen verbunden.}}",
+      "endsSessions": "Speichern mit ausgeschalteter App meldet {count, plural, one {# App-Sitzung} other {# App-Sitzungen}} sofort ab.",
+      "limitRoles": "Nur ausgewählte Rollen",
+      "limitRolesHint": "Wer eine nicht ausgewählte Rolle hat, kann sich nicht in der App anmelden. Bestehende App-Sitzungen funktionieren erst wieder, wenn die Rolle wieder erlaubt ist.",
+      "roles": "Rollen, die die App nutzen dürfen",
+      "ownerAlways": "Der Owner kann die App immer nutzen."
+    },
+    "push": {
+      "title": "Benachrichtigungen",
+      "subtitle": "Push-Benachrichtigungen an angemeldete Telefone.",
+      "enabled": "Push-Benachrichtigungen senden",
+      "thirdPartyTitle": "Push läuft über andere Dienste",
+      "thirdParty": "Push-Nachrichten werden über den Push-Dienst von Expo und dann über Apple oder Google gesendet. Sie enthalten einen kurzen Titel und mit vollen Details eine Textzeile. Sie enthalten nie Geheimnisse, E-Mail-Adressen oder Anfrageinhalte.",
+      "detail": "Details",
+      "detailOption": "{detail, select, minimal {Minimal} other {Voll}}",
+      "detailHint": "{detail, select, minimal {Nur die Kategorie. Die App lädt die Details nach dem Öffnen.} other {Ein Titel und eine kurze Zeile aus der Meldung.}}",
+      "token": "Expo-Zugriffstoken",
+      "tokenState": "{set, select, true {Ein Token ist gespeichert. Gib ein neues ein, um es zu ersetzen.} other {Kein Token gespeichert}}",
+      "tokenHint": "Optional. Nur nötig, wenn dein Expo-Projekt Zugriffstokens verlangt. Es wird verschlüsselt gespeichert und nie wieder angezeigt.",
+      "clearToken": "Token entfernen",
+      "keepToken": "Token behalten"
+    },
+    "verification": {
+      "title": "Anmeldeprüfung",
+      "subtitle": "Wie App-Sitzungen aus dem Identitätsanbieter gültig bleiben.",
+      "enabled": "App-Anmeldungen im Hintergrund prüfen",
+      "hint": "Die App fordert beim Identitätsanbieter ein Refresh-Token an, damit LLM Hub die Anmeldung regelmäßig ohne die Person prüfen kann. Lehnt der Anbieter ab, endet nur diese App-Sitzung. Ohne diese Option bestätigen die Personen die Anmeldung einmal am Tag in der App."
+    },
+    "lock": {
+      "title": "App-Sperre",
+      "subtitle": "Vor dem Öffnen der App die Sperre des Telefons verlangen.",
+      "enabled": "App-Sperre verlangen",
+      "after": "Sperren nach",
+      "delay": "{minutes, plural, one {# Minute} other {# Minuten}} im Hintergrund",
+      "honest": "Die App setzt diese Sperre auf dem Telefon durch. LLM Hub kann sie vom Server aus nicht prüfen."
+    }
   }
 }

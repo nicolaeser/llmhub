@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { AuthError } from "@/lib/auth/errors";
 import { permissions } from "@/lib/auth/permissions";
@@ -29,6 +29,13 @@ import type { Permission } from "@/types/auth";
 import { closeDatabase, uniqueName } from "./support/database";
 import { sessionOf, TestData } from "./support/fixtures";
 
+
+async function keyCount(ids: string[], paused?: boolean): Promise<number> {
+  const counted = await db.orm.public.VirtualKey.where({ paused })
+    .where((key) => key.id.in(ids))
+    .aggregate((aggregate) => ({ keys: aggregate.count() }));
+  return counted.keys;
+}
 after(closeDatabase);
 
 const forbidden = (err: unknown) => err instanceof AuthError && err.code === "FORBIDDEN";
@@ -72,7 +79,7 @@ test("a key binds to a project or a person, never both", async () => {
     );
 
     const { key } = await runAsPrincipal(admin, () => createKey(keyInput({ projectId: world.homeProject.id })));
-    const stored = await prisma.virtualKey.findUniqueOrThrow({ where: { id: key.token_id } });
+    const stored = await db.orm.public.VirtualKey.where({ id: key.token_id }).firstOrThrow();
     assert.equal(stored.projectId, world.homeProject.id);
     assert.equal(stored.teamId, world.homeTeam.id);
     assert.equal(stored.orgId, world.home.id);
@@ -115,7 +122,7 @@ test("company users can only bind keys to projects and people of their own compa
       runAsPrincipal(manager, () => updateKey(updateInput(personKey.token_id, { projectId: world.awayProject.id }))),
       failsWith("PROJECT_NOT_FOUND"),
     );
-    const unchanged = await prisma.virtualKey.findUniqueOrThrow({ where: { id: personKey.token_id } });
+    const unchanged = await db.orm.public.VirtualKey.where({ id: personKey.token_id }).firstOrThrow();
     assert.equal(unchanged.memberId, world.homeMember.id);
   } finally {
     await data.cleanup();
@@ -146,7 +153,7 @@ test("binding or rebinding a key needs tenancy:manage, keeping a binding does no
       failsWith("FORBIDDEN"),
     );
     await assert.rejects(runAsPrincipal(keyOnly, () => updateKey(updateInput(key.token_id))), failsWith("FORBIDDEN"));
-    assert.equal((await prisma.virtualKey.findUniqueOrThrow({ where: { id: key.token_id } })).projectId, world.homeProject.id);
+    assert.equal((await db.orm.public.VirtualKey.where({ id: key.token_id }).firstOrThrow()).projectId, world.homeProject.id);
   } finally {
     await data.cleanup();
   }
@@ -181,8 +188,8 @@ test("key services need keys:manage and only reach keys the caller may see", asy
       await assert.rejects(runAsPrincipal(own, () => pauseKey({ id })), failsWith("NOT_FOUND"));
       await assert.rejects(runAsPrincipal(own, () => resumeKey(id)), failsWith("NOT_FOUND"));
     }
-    assert.equal(await prisma.virtualKey.count({ where: { id: { in: [colleagueKey.id, awayKey.id] }, paused: true } }), 0);
-    assert.equal(await prisma.virtualKey.count({ where: { id: { in: [colleagueKey.id, awayKey.id] } } }), 2);
+    assert.equal(await keyCount([colleagueKey.id, awayKey.id], true), 0);
+    assert.equal(await keyCount([colleagueKey.id, awayKey.id]), 2);
 
     const page = await runAsPrincipal(own, () => loadKeysPage());
     assert.deepEqual(page.keys, []);
@@ -193,7 +200,7 @@ test("key services need keys:manage and only reach keys the caller may see", asy
     const visible = await runAsPrincipal(companyAdmin, () => loadKeysPage());
     assert.deepEqual(visible.keys.map((key) => key.token_id), [colleagueKey.id]);
     const rotated = await runAsPrincipal(companyAdmin, () => rotateKey(colleagueKey.id));
-    const rotatedRow = await prisma.virtualKey.findUniqueOrThrow({ where: { id: colleagueKey.id } });
+    const rotatedRow = await db.orm.public.VirtualKey.where({ id: colleagueKey.id }).firstOrThrow();
     assert.equal(rotatedRow.prevHash, colleagueKey.hash);
     assert.equal(rotatedRow.hash, digest(rotated.key.key ?? ""));
   } finally {
@@ -206,7 +213,7 @@ test("key details open only keys the caller may see, with their template names",
   const templateName = uniqueName("template");
   try {
     const world = await twoCompanies(data);
-    const template = await prisma.modelTemplate.create({ data: { name: templateName } });
+    const template = await db.orm.public.ModelTemplate.create({ name: templateName });
     const colleague = await data.user({ orgId: world.home.id });
     const outsider = await data.user({ orgId: world.away.id });
     const homeKey = await data.key({
@@ -215,7 +222,7 @@ test("key details open only keys the caller may see, with their template names",
       teamId: world.homeTeam.id,
       projectId: world.homeProject.id,
     });
-    await prisma.virtualKeyTemplate.create({ data: { keyId: homeKey.id, templateId: template.id } });
+    await db.orm.public.VirtualKeyTemplate.create({ keyId: homeKey.id, templateId: template.id });
     const awayKey = await data.key({ userId: outsider.id, orgId: world.away.id });
 
     const tenancyOnly = sessionOf(await data.user(), { permissions: ["tenancy:read"] });
@@ -251,7 +258,7 @@ test("key details open only keys the caller may see, with their template names",
     await assert.rejects(runAsPrincipal(platformReader, () => loadKeyDetail(" ")), failsWith("MISSING_ID"));
   } finally {
     await data.cleanup();
-    await prisma.modelTemplate.deleteMany({ where: { name: templateName } });
+    await db.orm.public.ModelTemplate.where({ name: templateName }).deleteAndCount();
   }
 });
 
@@ -261,14 +268,12 @@ test("PATCH /api/mgmt/keys replaces the whole binding when either reference is s
     const world = await twoCompanies(data);
     const owner = await data.user({ isOwner: true });
     const secret = `sk-mgmt-${uniqueName("secret")}`;
-    await prisma.managementKey.create({
-      data: {
-        userId: owner.id,
-        name: "integration",
-        prefix: secret.slice(0, 16),
-        hash: digest(secret),
-        permissions: ["keys:read", "keys:read-all", "keys:manage", "tenancy:manage"],
-      },
+    await db.orm.public.ManagementKey.create({
+      userId: owner.id,
+      name: "integration",
+      prefix: secret.slice(0, 16),
+      hash: digest(secret),
+      permissions: ["keys:read", "keys:read-all", "keys:manage", "tenancy:manage"],
     });
     const key = await data.key({ userId: owner.id, orgId: world.home.id, teamId: world.homeTeam.id, memberId: world.homeMember.id });
     const patch = async (body: unknown) => {
@@ -307,7 +312,7 @@ test("PATCH /api/mgmt/keys replaces the whole binding when either reference is s
 });
 
 async function auditOf(action: string, objectId: string) {
-  const row = await prisma.gatewayAuditLog.findFirstOrThrow({ where: { action, objectId }, orderBy: { createdAt: "desc" } });
+  const row = await db.orm.public.GatewayAuditLog.where({ action, objectId }).orderBy((audit) => audit.createdAt.desc()).firstOrThrow();
   return { before: JSON.parse(row.beforeJson), after: JSON.parse(row.afterJson) };
 }
 
@@ -356,7 +361,7 @@ test("a paused key is refused at the gateway until it is resumed or its pause en
     assert.ok(until >= before + 24 * 3_600_000 && until <= Date.now() + 24 * 3_600_000);
     await assert.rejects(gate(), refusedAsPaused(`this key is paused until ${timed.key.paused_until}`));
 
-    await prisma.virtualKey.update({ where: { id }, data: { pausedUntil: new Date(Date.now() - 1000) } });
+    await db.orm.public.VirtualKey.where({ id }).update({ pausedUntil: new Date(Date.now() - 1000) });
     assert.equal((await gate()).key?.paused, false);
     const listed = (await runAsPrincipal(admin, () => loadKeysPage())).keys.find((key) => key.token_id === id);
     assert.equal(listed?.paused, false);
@@ -373,14 +378,12 @@ test("POST /api/mgmt/keys/{id}/pause and /resume switch the pause and return the
   try {
     const owner = await data.user({ isOwner: true });
     const secret = `sk-mgmt-${uniqueName("secret")}`;
-    await prisma.managementKey.create({
-      data: {
-        userId: owner.id,
-        name: "integration",
-        prefix: secret.slice(0, 16),
-        hash: digest(secret),
-        permissions: ["keys:read", "keys:read-all", "keys:manage"],
-      },
+    await db.orm.public.ManagementKey.create({
+      userId: owner.id,
+      name: "integration",
+      prefix: secret.slice(0, 16),
+      hash: digest(secret),
+      permissions: ["keys:read", "keys:read-all", "keys:manage"],
     });
     const key = await data.key({ userId: owner.id });
     const post = async (handler: typeof pauseRoute, action: string, body?: unknown) => {
@@ -411,7 +414,7 @@ test("POST /api/mgmt/keys/{id}/pause and /resume switch the pause and return the
     assert.equal(resumed.status, 200);
     assert.equal(resumed.body.paused, false);
     assert.equal(resumed.body.paused_until, null);
-    const stored = await prisma.virtualKey.findUniqueOrThrow({ where: { id: key.id } });
+    const stored = await db.orm.public.VirtualKey.where({ id: key.id }).firstOrThrow();
     assert.equal(stored.paused, false);
     assert.equal(stored.pausedUntil, null);
   } finally {
@@ -478,7 +481,7 @@ test("keys are refused while their person, project, department, or company is pa
     await runAsPrincipal(admin, () => pauseNode({ kind: "project", id: world.homeProject.id }));
     await assert.rejects(gate(project.key.key), refused("this key's project is paused"));
 
-    await prisma.member.update({ where: { id: world.homeMember.id }, data: { pausedUntil: new Date(Date.now() - 1000) } });
+    await db.orm.public.Member.where({ id: world.homeMember.id }).update({ pausedUntil: new Date(Date.now() - 1000) });
     assert.ok(await gate(personal.key.key));
 
     const companyUser = sessionOf(await data.user({ orgId: world.home.id }), { permissions: KEY_MANAGER });
@@ -510,14 +513,12 @@ test("POST /api/mgmt/organizations/{id}/pause and /resume and the person routes 
     const member = await data.member(org.id);
     const owner = await data.user({ isOwner: true });
     const secret = `sk-mgmt-${uniqueName("secret")}`;
-    await prisma.managementKey.create({
-      data: {
-        userId: owner.id,
-        name: "integration",
-        prefix: secret.slice(0, 16),
-        hash: digest(secret),
-        permissions: ["tenancy:read", "tenancy:manage"],
-      },
+    await db.orm.public.ManagementKey.create({
+      userId: owner.id,
+      name: "integration",
+      prefix: secret.slice(0, 16),
+      hash: digest(secret),
+      permissions: ["tenancy:read", "tenancy:manage"],
     });
     const post = async (handler: typeof pauseOrgRoute, path: string, id: string, body?: unknown) => {
       const res = await handler(
@@ -540,7 +541,7 @@ test("POST /api/mgmt/organizations/{id}/pause and /resume and the person routes 
     const resumed = await post(resumeOrgRoute, `organizations/${org.id}/resume`, org.id);
     assert.equal(resumed.status, 200);
     assert.equal(resumed.body.paused, false);
-    assert.equal((await prisma.organization.findUniqueOrThrow({ where: { id: org.id } })).paused, false);
+    assert.equal((await db.orm.public.Organization.where({ id: org.id }).firstOrThrow()).paused, false);
 
     const person = await post(pauseMemberRoute, `members/${member.id}/pause`, member.id, { hours: 24 });
     assert.equal(person.status, 200);
@@ -556,9 +557,9 @@ test("POST /api/mgmt/organizations/{id}/pause and /resume and the person routes 
 
 test("only platform users who read providers limit a key to subscription accounts, and stale accounts stay put", async () => {
   const data = new TestData();
-  const account = await prisma.providerConnection.create({ data: { name: uniqueName("claude"), kind: "claude" } });
-  const second = await prisma.providerConnection.create({ data: { name: uniqueName("codex"), kind: "codex" } });
-  const api = await prisma.providerConnection.create({ data: { name: uniqueName("openai"), kind: "openai" } });
+  const account = await db.orm.public.ProviderConnection.create({ name: uniqueName("claude"), kind: "claude" });
+  const second = await db.orm.public.ProviderConnection.create({ name: uniqueName("codex"), kind: "codex" });
+  const api = await db.orm.public.ProviderConnection.create({ name: uniqueName("openai"), kind: "openai" });
   try {
     const world = await twoCompanies(data);
     const platform = sessionOf(await data.user(), { permissions: [...KEY_MANAGER, "providers:read"] });
@@ -600,7 +601,7 @@ test("only platform users who read providers limit a key to subscription account
       failsWith("FORBIDDEN"),
     );
 
-    await prisma.providerConnection.delete({ where: { id: second.id } });
+    await db.orm.public.ProviderConnection.where({ id: second.id }).delete();
     const stale = await runAsPrincipal(platform, () =>
       updateKey(updateInput(key.token_id, { accountIds: [account.id, second.id] })),
     );
@@ -612,14 +613,12 @@ test("only platform users who read providers limit a key to subscription account
 
     const owner = await data.user({ isOwner: true });
     const secret = `sk-mgmt-${uniqueName("secret")}`;
-    await prisma.managementKey.create({
-      data: {
-        userId: owner.id,
-        name: "integration",
-        prefix: secret.slice(0, 16),
-        hash: digest(secret),
-        permissions: ["keys:read", "keys:read-all", "keys:manage", "providers:read"],
-      },
+    await db.orm.public.ManagementKey.create({
+      userId: owner.id,
+      name: "integration",
+      prefix: secret.slice(0, 16),
+      hash: digest(secret),
+      permissions: ["keys:read", "keys:read-all", "keys:manage", "providers:read"],
     });
     const res = await patchKey(
       new Request(`http://hub.local/api/mgmt/keys/${key.token_id}`, {
@@ -633,6 +632,6 @@ test("only platform users who read providers limit a key to subscription account
     assert.deepEqual((await res.json()).account_ids, [account.id]);
   } finally {
     await data.cleanup();
-    await prisma.providerConnection.deleteMany({ where: { id: { in: [account.id, second.id, api.id] } } });
+    await db.orm.public.ProviderConnection.where((row) => row.id.in([account.id, second.id, api.id])).deleteAndCount();
   }
 });

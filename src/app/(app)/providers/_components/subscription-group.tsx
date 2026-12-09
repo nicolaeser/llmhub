@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Button, Chip, Skeleton, Table } from "@heroui/react";
 import {
+  Cable,
   Download,
   Info,
   Link2,
@@ -12,6 +13,7 @@ import {
   Play,
   Plus,
   RefreshCw,
+  RotateCcwKey,
   SlidersHorizontal,
   Sunrise,
   TimerReset,
@@ -29,6 +31,7 @@ import { limitsFromTraffic, reportsLimits } from "@/lib/gateway/upstreams/provid
 import type {
   AccountStrategy,
   LimitSnapshot,
+  ProviderConnectView,
   ProviderView,
   SignInKind,
   SubscriptionKeyUsage,
@@ -36,6 +39,8 @@ import type {
 import type { AutoResetPolicy } from "@/types/resets";
 import { STRATEGY_ICONS } from "./account-routing-picker";
 import { accountMenuActions, accountRow, type AccountMenuAction, type AccountRow } from "./account-rows";
+import { CeilingChip } from "./ceiling-mark";
+import ConnectLoggingChip, { ConnectPiiChip } from "./connect-logging-chip";
 import { ACCOUNT_STATE_COLOR, type CountedState } from "./account-status";
 import { useSegmentName } from "./key-usage-labels";
 import { accountUsage, groupSegments } from "./key-usage-view";
@@ -51,6 +56,7 @@ const MENU_ICONS = {
   refresh: RefreshCw,
   signIn: LogIn,
   edit: Pencil,
+  relink: RotateCcwKey,
   access: Users,
   pause: Pause,
   resume: Play,
@@ -122,6 +128,10 @@ export default function SubscriptionGroup({
   const tRouting = useTranslations("Subscriptions.routing");
   const tLimits = useTranslations("Subscriptions.limits");
   const tProviders = useTranslations("Providers");
+  const connectHint = (connect: ProviderConnectView) =>
+    connect.held && connect.status === "active"
+      ? t("connectLoggingHint", { reason: connect.holdReason, logging: connect.logging, pii: connect.pii })
+      : t("connectHint", { status: connect.status });
   const tError = useTranslations("Error");
   const tCommon = useTranslations("Common");
   const format = useFormatter();
@@ -165,6 +175,7 @@ export default function SubscriptionGroup({
     if (action === "refresh") return t("menu.refresh");
     if (action === "signIn") return t("menu.signIn");
     if (action === "edit") return tCommon("edit");
+    if (action === "relink") return t("menu.relink");
     if (action === "access") return t("menu.access");
     if (action === "pause") return tProviders("menu.pause");
     if (action === "resume") return tProviders("menu.resume");
@@ -200,10 +211,21 @@ export default function SubscriptionGroup({
             {t("sharedVia", { named: String(account.sharedVia !== ""), label: account.sharedVia })}
           </Chip>
         ) : null}
+        <CeilingChip ceiling={account.ceiling} />
         {account.manageOff ? (
           <Chip size="sm" variant="soft" className="whitespace-nowrap">
             {t("manageOff")}
           </Chip>
+        ) : null}
+        {account.connect ? (
+          <>
+            <Chip size="sm" variant="soft" color="accent" className="whitespace-nowrap">
+              <Cable size={12} aria-hidden />
+              {t("connectVia", { label: account.connect.label })}
+            </Chip>
+            <ConnectLoggingChip logging={account.connect.logging} />
+            <ConnectPiiChip pii={account.connect.pii} />
+          </>
         ) : null}
       </>
     );
@@ -253,6 +275,9 @@ export default function SubscriptionGroup({
 
   function usage(row: ProviderView, account: AccountRow) {
     if (account.needsSignIn && account.summary.groups.length === 0) return signIn(row, account);
+    if (account.connect && account.state === "withheld") {
+      return <p className="text-xs text-warning">{connectHint(account.connect)}</p>;
+    }
     if (!reports) return <p className="text-xs text-muted">{t("noLimits")}</p>;
     if (account.state === "checking") {
       return (
@@ -279,7 +304,7 @@ export default function SubscriptionGroup({
       <div className="space-y-3">
         {account.needsSignIn ? signIn(row, account) : null}
         {account.summary.groups.map((group) => (
-          <LimitMeter key={group.id} group={group} compact keys={keys(group.id)} />
+          <LimitMeter key={group.id} group={group} compact keys={keys(group.id)} ceiling={account.ceiling} />
         ))}
         {showsResetSummary(account.limits?.resetCredits) ? (
           <ResetSummary

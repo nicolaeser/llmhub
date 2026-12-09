@@ -10,6 +10,7 @@ const isProduction = process.env.NODE_ENV === "production";
 export const SESSION_COOKIE = isProduction ? "__Host-llmhub-session" : "llmhub_session";
 export const CHALLENGE_COOKIE = isProduction ? "__Host-llmhub-challenge" : "llmhub_challenge";
 export const PASSKEY_COOKIE = isProduction ? "__Host-llmhub-passkey" : "llmhub_passkey";
+export const APP_REQUEST_COOKIE = isProduction ? "__Host-llmhub-app-request" : "llmhub_app_request";
 
 export const SESSION_IDLE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const SESSION_ABSOLUTE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -93,5 +94,16 @@ export function ceremonyCookieOptions(name: string, expires: Date) {
     httpOnly: true,
     secure: isProduction,
     sameSite: "strict" as const,
+  };
+}
+
+export function appRequestCookieOptions(maxAgeSeconds: number) {
+  return {
+    name: APP_REQUEST_COOKIE,
+    maxAge: maxAgeSeconds,
+    path: "/",
+    httpOnly: true,
+    secure: isProduction,
+    sameSite: "lax" as const,
   };
 }

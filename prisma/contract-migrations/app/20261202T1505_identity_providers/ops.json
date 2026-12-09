@@ -1,0 +1,879 @@
+[
+  {
+    "id": "table.IdentityProvider",
+    "label": "Create table \"IdentityProvider\"",
+    "summary": "Creates table \"IdentityProvider\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "IdentityProvider"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"IdentityProvider\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"IdentityProvider\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"IdentityProvider\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"IdentityProvider\"",
+        "sql": "CREATE TABLE \"public\".\"IdentityProvider\" (\n  \"appRoles\" bool DEFAULT false NOT NULL,\n  \"clientId\" text NOT NULL,\n  \"clientSecret\" text,\n  \"createdAt\" timestamp(3) DEFAULT (now()) NOT NULL,\n  \"defaultOrgId\" text,\n  \"defaultRoleId\" text,\n  \"domains\" text[] DEFAULT '{}',\n  \"enabled\" bool DEFAULT true NOT NULL,\n  \"groupsClaim\" text DEFAULT '' NOT NULL,\n  \"id\" text NOT NULL,\n  \"issuer\" text NOT NULL,\n  \"name\" text NOT NULL,\n  \"orgId\" text,\n  \"preset\" text DEFAULT 'generic' NOT NULL,\n  \"roleMappings\" jsonb NOT NULL,\n  \"scimTokenAt\" timestamp(3),\n  \"scimTokenHash\" text,\n  \"scopes\" text DEFAULT 'openid email profile' NOT NULL,\n  \"showOnLogin\" bool DEFAULT true NOT NULL,\n  \"slug\" text NOT NULL,\n  \"ssoOnly\" bool DEFAULT false NOT NULL,\n  \"updatedAt\" timestamp(3) NOT NULL,\n  PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"IdentityProvider\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"IdentityProvider\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"IdentityProvider\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "column.public.ScimGroup.providerId",
+    "label": "Add column \"providerId\" to \"ScimGroup\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "providerId",
+        "table": "ScimGroup"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"providerId\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "ScimGroup",
+          "providerId"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"providerId\" on \"ScimGroup\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"providerId\"",
+        "sql": "ALTER TABLE \"public\".\"ScimGroup\" ADD COLUMN \"providerId\" text"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"providerId\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "ScimGroup",
+          "providerId"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"providerId\" on \"ScimGroup\""
+        }
+      },
+      {
+        "description": "verify column \"providerId\" has type \"text\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "ScimGroup",
+          "providerId",
+          "text"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "column.public.SsoSession.providerId",
+    "label": "Add column \"providerId\" to \"SsoSession\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "providerId",
+        "table": "SsoSession"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"providerId\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "SsoSession",
+          "providerId"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"providerId\" on \"SsoSession\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"providerId\"",
+        "sql": "ALTER TABLE \"public\".\"SsoSession\" ADD COLUMN \"providerId\" text"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"providerId\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "SsoSession",
+          "providerId"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"providerId\" on \"SsoSession\""
+        }
+      },
+      {
+        "description": "verify column \"providerId\" has type \"text\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "SsoSession",
+          "providerId",
+          "text"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "column.public.UserIdentity.providerId",
+    "label": "Add column \"providerId\" to \"UserIdentity\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "providerId",
+        "table": "UserIdentity"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"providerId\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "UserIdentity",
+          "providerId"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"providerId\" on \"UserIdentity\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"providerId\"",
+        "sql": "ALTER TABLE \"public\".\"UserIdentity\" ADD COLUMN \"providerId\" text"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"providerId\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "UserIdentity",
+          "providerId"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"providerId\" on \"UserIdentity\""
+        }
+      },
+      {
+        "description": "verify column \"providerId\" has type \"text\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "UserIdentity",
+          "providerId",
+          "text"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.IdentityProvider.IdentityProvider_issuer_idx",
+    "label": "Create index \"IdentityProvider_issuer_idx\" on \"IdentityProvider\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "IdentityProvider_issuer_idx",
+        "table": "IdentityProvider"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"IdentityProvider_issuer_idx\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"IdentityProvider_issuer_idx\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"IdentityProvider_issuer_idx\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"IdentityProvider_issuer_idx\"",
+        "sql": "CREATE INDEX \"IdentityProvider_issuer_idx\" ON \"public\".\"IdentityProvider\" (\"issuer\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"IdentityProvider_issuer_idx\" exists on \"IdentityProvider\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"IdentityProvider_issuer_idx\"",
+          "i",
+          "I",
+          "\"public\".\"IdentityProvider\"",
+          "btree",
+          "[\"issuer\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.IdentityProvider.IdentityProvider_orgId_idx",
+    "label": "Create index \"IdentityProvider_orgId_idx\" on \"IdentityProvider\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "IdentityProvider_orgId_idx",
+        "table": "IdentityProvider"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"IdentityProvider_orgId_idx\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"IdentityProvider_orgId_idx\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"IdentityProvider_orgId_idx\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"IdentityProvider_orgId_idx\"",
+        "sql": "CREATE INDEX \"IdentityProvider_orgId_idx\" ON \"public\".\"IdentityProvider\" (\"orgId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"IdentityProvider_orgId_idx\" exists on \"IdentityProvider\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"IdentityProvider_orgId_idx\"",
+          "i",
+          "I",
+          "\"public\".\"IdentityProvider\"",
+          "btree",
+          "[\"orgId\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.IdentityProvider.IdentityProvider_scimTokenHash_key",
+    "label": "Create index \"IdentityProvider_scimTokenHash_key\" on \"IdentityProvider\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "IdentityProvider_scimTokenHash_key",
+        "table": "IdentityProvider"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"IdentityProvider_scimTokenHash_key\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"IdentityProvider_scimTokenHash_key\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"IdentityProvider_scimTokenHash_key\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"IdentityProvider_scimTokenHash_key\"",
+        "sql": "CREATE UNIQUE INDEX \"IdentityProvider_scimTokenHash_key\" ON \"public\".\"IdentityProvider\" (\"scimTokenHash\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"IdentityProvider_scimTokenHash_key\" exists on \"IdentityProvider\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND \"i\".\"indisunique\" AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"IdentityProvider_scimTokenHash_key\"",
+          "i",
+          "I",
+          "\"public\".\"IdentityProvider\"",
+          "btree",
+          "[\"scimTokenHash\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.IdentityProvider.IdentityProvider_slug_key",
+    "label": "Create index \"IdentityProvider_slug_key\" on \"IdentityProvider\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "IdentityProvider_slug_key",
+        "table": "IdentityProvider"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"IdentityProvider_slug_key\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"IdentityProvider_slug_key\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"IdentityProvider_slug_key\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"IdentityProvider_slug_key\"",
+        "sql": "CREATE UNIQUE INDEX \"IdentityProvider_slug_key\" ON \"public\".\"IdentityProvider\" (\"slug\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"IdentityProvider_slug_key\" exists on \"IdentityProvider\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND \"i\".\"indisunique\" AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"IdentityProvider_slug_key\"",
+          "i",
+          "I",
+          "\"public\".\"IdentityProvider\"",
+          "btree",
+          "[\"slug\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.ScimGroup.ScimGroup_providerId_idx",
+    "label": "Create index \"ScimGroup_providerId_idx\" on \"ScimGroup\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "ScimGroup_providerId_idx",
+        "table": "ScimGroup"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"ScimGroup_providerId_idx\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"ScimGroup_providerId_idx\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"ScimGroup_providerId_idx\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"ScimGroup_providerId_idx\"",
+        "sql": "CREATE INDEX \"ScimGroup_providerId_idx\" ON \"public\".\"ScimGroup\" (\"providerId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"ScimGroup_providerId_idx\" exists on \"ScimGroup\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"ScimGroup_providerId_idx\"",
+          "i",
+          "I",
+          "\"public\".\"ScimGroup\"",
+          "btree",
+          "[\"providerId\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.SsoSession.SsoSession_providerId_idx",
+    "label": "Create index \"SsoSession_providerId_idx\" on \"SsoSession\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "SsoSession_providerId_idx",
+        "table": "SsoSession"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"SsoSession_providerId_idx\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"SsoSession_providerId_idx\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"SsoSession_providerId_idx\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"SsoSession_providerId_idx\"",
+        "sql": "CREATE INDEX \"SsoSession_providerId_idx\" ON \"public\".\"SsoSession\" (\"providerId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"SsoSession_providerId_idx\" exists on \"SsoSession\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"SsoSession_providerId_idx\"",
+          "i",
+          "I",
+          "\"public\".\"SsoSession\"",
+          "btree",
+          "[\"providerId\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.UserIdentity.UserIdentity_providerId_idx",
+    "label": "Create index \"UserIdentity_providerId_idx\" on \"UserIdentity\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "UserIdentity_providerId_idx",
+        "table": "UserIdentity"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"UserIdentity_providerId_idx\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"UserIdentity_providerId_idx\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"UserIdentity_providerId_idx\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"UserIdentity_providerId_idx\"",
+        "sql": "CREATE INDEX \"UserIdentity_providerId_idx\" ON \"public\".\"UserIdentity\" (\"providerId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"UserIdentity_providerId_idx\" exists on \"UserIdentity\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"UserIdentity_providerId_idx\"",
+          "i",
+          "I",
+          "\"public\".\"UserIdentity\"",
+          "btree",
+          "[\"providerId\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.IdentityProvider.IdentityProvider_defaultRoleId_fkey",
+    "label": "Add foreign key \"IdentityProvider_defaultRoleId_fkey\" on \"IdentityProvider\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "IdentityProvider_defaultRoleId_fkey",
+        "table": "IdentityProvider"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"IdentityProvider_defaultRoleId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "IdentityProvider_defaultRoleId_fkey",
+          "public",
+          "\"public\".\"IdentityProvider\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"IdentityProvider_defaultRoleId_fkey\" on \"IdentityProvider\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"IdentityProvider_defaultRoleId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"IdentityProvider\"\nADD CONSTRAINT \"IdentityProvider_defaultRoleId_fkey\"\nFOREIGN KEY (\"defaultRoleId\")\nREFERENCES \"public\".\"Role\" (\"id\")\nON DELETE SET NULL\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"IdentityProvider_defaultRoleId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "IdentityProvider_defaultRoleId_fkey",
+          "public",
+          "\"public\".\"IdentityProvider\"",
+          "f",
+          "[\"defaultRoleId\"]",
+          "\"public\".\"Role\"",
+          "[\"id\"]",
+          "n",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.IdentityProvider.IdentityProvider_defaultOrgId_fkey",
+    "label": "Add foreign key \"IdentityProvider_defaultOrgId_fkey\" on \"IdentityProvider\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "IdentityProvider_defaultOrgId_fkey",
+        "table": "IdentityProvider"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"IdentityProvider_defaultOrgId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "IdentityProvider_defaultOrgId_fkey",
+          "public",
+          "\"public\".\"IdentityProvider\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"IdentityProvider_defaultOrgId_fkey\" on \"IdentityProvider\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"IdentityProvider_defaultOrgId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"IdentityProvider\"\nADD CONSTRAINT \"IdentityProvider_defaultOrgId_fkey\"\nFOREIGN KEY (\"defaultOrgId\")\nREFERENCES \"public\".\"Organization\" (\"id\")\nON DELETE SET NULL\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"IdentityProvider_defaultOrgId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "IdentityProvider_defaultOrgId_fkey",
+          "public",
+          "\"public\".\"IdentityProvider\"",
+          "f",
+          "[\"defaultOrgId\"]",
+          "\"public\".\"Organization\"",
+          "[\"id\"]",
+          "n",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.IdentityProvider.IdentityProvider_orgId_fkey",
+    "label": "Add foreign key \"IdentityProvider_orgId_fkey\" on \"IdentityProvider\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "IdentityProvider_orgId_fkey",
+        "table": "IdentityProvider"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"IdentityProvider_orgId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "IdentityProvider_orgId_fkey",
+          "public",
+          "\"public\".\"IdentityProvider\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"IdentityProvider_orgId_fkey\" on \"IdentityProvider\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"IdentityProvider_orgId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"IdentityProvider\"\nADD CONSTRAINT \"IdentityProvider_orgId_fkey\"\nFOREIGN KEY (\"orgId\")\nREFERENCES \"public\".\"Organization\" (\"id\")\nON DELETE RESTRICT\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"IdentityProvider_orgId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "IdentityProvider_orgId_fkey",
+          "public",
+          "\"public\".\"IdentityProvider\"",
+          "f",
+          "[\"orgId\"]",
+          "\"public\".\"Organization\"",
+          "[\"id\"]",
+          "r",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.ScimGroup.ScimGroup_providerId_fkey",
+    "label": "Add foreign key \"ScimGroup_providerId_fkey\" on \"ScimGroup\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "ScimGroup_providerId_fkey",
+        "table": "ScimGroup"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"ScimGroup_providerId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "ScimGroup_providerId_fkey",
+          "public",
+          "\"public\".\"ScimGroup\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"ScimGroup_providerId_fkey\" on \"ScimGroup\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"ScimGroup_providerId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"ScimGroup\"\nADD CONSTRAINT \"ScimGroup_providerId_fkey\"\nFOREIGN KEY (\"providerId\")\nREFERENCES \"public\".\"IdentityProvider\" (\"id\")\nON DELETE CASCADE\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"ScimGroup_providerId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "ScimGroup_providerId_fkey",
+          "public",
+          "\"public\".\"ScimGroup\"",
+          "f",
+          "[\"providerId\"]",
+          "\"public\".\"IdentityProvider\"",
+          "[\"id\"]",
+          "c",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.SsoSession.SsoSession_providerId_fkey",
+    "label": "Add foreign key \"SsoSession_providerId_fkey\" on \"SsoSession\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "SsoSession_providerId_fkey",
+        "table": "SsoSession"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"SsoSession_providerId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "SsoSession_providerId_fkey",
+          "public",
+          "\"public\".\"SsoSession\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"SsoSession_providerId_fkey\" on \"SsoSession\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"SsoSession_providerId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"SsoSession\"\nADD CONSTRAINT \"SsoSession_providerId_fkey\"\nFOREIGN KEY (\"providerId\")\nREFERENCES \"public\".\"IdentityProvider\" (\"id\")\nON DELETE RESTRICT\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"SsoSession_providerId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "SsoSession_providerId_fkey",
+          "public",
+          "\"public\".\"SsoSession\"",
+          "f",
+          "[\"providerId\"]",
+          "\"public\".\"IdentityProvider\"",
+          "[\"id\"]",
+          "r",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.UserIdentity.UserIdentity_providerId_fkey",
+    "label": "Add foreign key \"UserIdentity_providerId_fkey\" on \"UserIdentity\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "UserIdentity_providerId_fkey",
+        "table": "UserIdentity"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"UserIdentity_providerId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "UserIdentity_providerId_fkey",
+          "public",
+          "\"public\".\"UserIdentity\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"UserIdentity_providerId_fkey\" on \"UserIdentity\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"UserIdentity_providerId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"UserIdentity\"\nADD CONSTRAINT \"UserIdentity_providerId_fkey\"\nFOREIGN KEY (\"providerId\")\nREFERENCES \"public\".\"IdentityProvider\" (\"id\")\nON DELETE SET NULL\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"UserIdentity_providerId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "UserIdentity_providerId_fkey",
+          "public",
+          "\"public\".\"UserIdentity\"",
+          "f",
+          "[\"providerId\"]",
+          "\"public\".\"IdentityProvider\"",
+          "[\"id\"]",
+          "n",
+          "c"
+        ]
+      }
+    ]
+  }
+]

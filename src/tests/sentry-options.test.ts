@@ -99,6 +99,10 @@ test("add-account link tokens and URL parameter values never leave the scrubber"
   );
   assert.equal(scrubText("GET /providers/sub-add/[token]"), "GET /providers/sub-add/[token]");
   assert.equal(
+    scrubText(`https://hub.example/embed/lhw_${SUB_ADD_TOKEN}/data`),
+    "https://hub.example/embed/lhw_[Filtered]/data",
+  );
+  assert.equal(
     scrubText("/account/reset-password?token=secret-reset&lang=de#state=s1"),
     "/account/reset-password?token=[Filtered]&lang=[Filtered]#state=[Filtered]",
   );

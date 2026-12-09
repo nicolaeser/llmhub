@@ -5,7 +5,7 @@ import { s3FromParts } from "@/lib/s3/config";
 import { hasPlaceholder, presetEndpoint, S3_PRESETS, s3Preset } from "@/lib/s3/presets";
 import { probeStorage, s3ProbeCode } from "@/lib/s3/probe";
 import { authorizationHeader, sha256Hex } from "@/lib/s3/sign";
-import { endpointAllowed, joinKey, objectUrl, publicObjectUrl, resolveAddressing } from "@/lib/s3/url";
+import { allowedObjectUrl, endpointAllowed, joinKey, objectUrl, publicObjectUrl, resolveAddressing } from "@/lib/s3/url";
 import { storageSettingsSchema } from "@/schemas/settings";
 import type { S3Location } from "@/types/s3";
 
@@ -208,6 +208,16 @@ test("storage endpoints reach private object stores but never metadata or link-l
   ]) {
     assert.equal(endpointAllowed(endpoint), false, endpoint);
   }
+});
+
+test("an object URL is handed out only for an allowed endpoint", () => {
+  const location = { bucket: "hub", region: "eu-central-1", prefix: "prod", addressing: "path" as const, publicBaseUrl: "" };
+  assert.equal(
+    allowedObjectUrl({ ...location, endpoint: "https://minio.internal:9000" }, "files/a.json")?.toString(),
+    "https://minio.internal:9000/hub/prod/files/a.json",
+  );
+  assert.equal(allowedObjectUrl({ ...location, endpoint: "http://169.254.169.254" }, "files/a.json"), null);
+  assert.equal(allowedObjectUrl({ ...location, endpoint: "http://metadata.google.internal" }, "files/a.json"), null);
 });
 
 test("S3 requests to a blocked endpoint fail before any fetch", async () => {

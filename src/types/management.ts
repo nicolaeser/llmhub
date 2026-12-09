@@ -31,7 +31,7 @@ export type ManagementKeyRow = {
   id: string;
   name: string;
   prefix: string;
-  permissions: string[];
+  permissions: readonly (string | null)[] | null;
   expiresAt: Date | null;
   lastUsedAt: Date | null;
   createdAt: Date;

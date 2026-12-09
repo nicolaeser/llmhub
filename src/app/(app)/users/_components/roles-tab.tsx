@@ -316,6 +316,7 @@ export default function RolesTab() {
         state={editor}
         editing={editing}
         grantable={data.grantable}
+        platformOnly={data.platformOnly}
         onSaved={saved}
       />
       <ConfirmDialog

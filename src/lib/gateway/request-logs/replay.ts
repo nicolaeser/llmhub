@@ -1,6 +1,6 @@
 import "server-only";
 
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { requirePermission } from "@/lib/auth/guards";
 import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
 import { spendScope } from "@/lib/auth/scope";
@@ -17,16 +17,11 @@ export async function loadReplay(id: string): Promise<PlaygroundReplay> {
     throw new Error("FORBIDDEN");
   }
   if (typeof id !== "string" || !id) throw new Error("MISSING_ID");
-  const row = await prisma.requestLog.findFirst({
-    where: { id, ...spendScope(session) },
-    select: {
-      id: true,
-      model: true,
-      endpoint: true,
-      piiInput: true,
-      contents: { select: { request: true, truncated: true }, take: 1 },
-    },
-  });
+  const scope = spendScope(session);
+  const row = await db.orm.public.RequestLog.select("id", "model", "endpoint", "piiInput")
+    .include("contents", (contents) => contents.select("request", "truncated").limit(1))
+    .where({ id, orgId: scope.orgId, userId: scope.userId })
+    .first();
   if (!row) throw new Error("NOT_FOUND");
   const content = row.contents[0];
   const draft = content ? replayDraft(row.endpoint, content.request) : null;
@@ -42,6 +37,6 @@ export async function loadReplay(id: string): Promise<PlaygroundReplay> {
     id: row.id,
     model: row.model,
     truncated: content.truncated,
-    masked: row.piiInput.length > 0,
+    masked: (row.piiInput?.length ?? 0) > 0,
   } satisfies PlaygroundReplay;
 }

@@ -1,10 +1,13 @@
 "use client";
 
-import { Activity, CircleDollarSign, KeyRound, LayoutDashboard, OctagonAlert, Plug } from "lucide-react";
-import { useFormatter, useTranslations } from "next-intl";
+import { buttonVariants } from "@heroui/react";
+import { Activity, AppWindow, CircleDollarSign, KeyRound, LayoutDashboard, OctagonAlert, Plug } from "lucide-react";
+import { useTranslations } from "next-intl";
 import PageHeader from "@/components/console/page-header";
 import PageStatus, { LoadError } from "@/components/console/page-status";
 import StatCard from "@/components/console/stat-card";
+import type { NumberFormatName } from "@/i18n/formats";
+import { Link } from "@/i18n/routing";
 import { useActionData } from "@/lib/hooks/use-action-data";
 import type { Tone } from "@/types/console";
 import type { LucideIcon } from "lucide-react";
@@ -14,11 +17,19 @@ import ConceptCards from "./_components/concept-cards";
 import SetupChecklist from "./_components/setup-checklist";
 import UpdateStatus from "./_components/update-status";
 
-type Stat = { id: string; label: string; value: string; hint?: string; icon: LucideIcon; tone: Tone };
+type Stat = {
+  id: string;
+  label: string;
+  value: number;
+  format?: NumberFormatName;
+  hint?: string;
+  icon: LucideIcon;
+  tone: Tone;
+};
 
 export default function OverviewPage() {
   const t = useTranslations("Overview");
-  const format = useFormatter();
+  const tEmbed = useTranslations("Embed");
   const state = useActionData(loadOverviewAction);
   const data = state.data;
 
@@ -41,7 +52,8 @@ export default function OverviewPage() {
       {
         id: "spend",
         label: t("stats.spendToday"),
-        value: format.number(data.today.spend, "money"),
+        value: data.today.spend,
+        format: "money",
         hint: t("stats.weekSpend", { amount: data.week.spend }),
         icon: CircleDollarSign,
         tone: "accent",
@@ -49,7 +61,7 @@ export default function OverviewPage() {
       {
         id: "requests",
         label: t("stats.requestsToday"),
-        value: format.number(data.today.requests, "integer"),
+        value: data.today.requests,
         hint: t("stats.weekRequests", { count: data.week.requests }),
         icon: Activity,
         tone: data.today.requests > 0 ? "success" : "neutral",
@@ -60,7 +72,7 @@ export default function OverviewPage() {
     stats.push({
       id: "keys",
       label: t("stats.activeKeys"),
-      value: format.number(data.keys.active, "integer"),
+      value: data.keys.active,
       hint: t("stats.keysTotal", { count: data.keys.total }),
       icon: KeyRound,
       tone: data.keys.active > 0 ? "accent" : "neutral",
@@ -70,7 +82,7 @@ export default function OverviewPage() {
     stats.push({
       id: "providers",
       label: t("stats.providersOnline"),
-      value: format.number(data.providers.online, "integer"),
+      value: data.providers.online,
       hint: t("stats.providersTotal", { count: data.providers.total }),
       icon: Plug,
       tone: data.providers.total === 0 ? "neutral" : data.providers.online < data.providers.total ? "warning" : "success",
@@ -79,7 +91,7 @@ export default function OverviewPage() {
     stats.push({
       id: "errors",
       label: t("stats.errorsToday"),
-      value: format.number(data.today.errors, "integer"),
+      value: data.today.errors,
       icon: OctagonAlert,
       tone: data.today.errors > 0 ? "danger" : "neutral",
     });
@@ -87,7 +99,19 @@ export default function OverviewPage() {
 
   return (
     <div>
-      <PageHeader icon={LayoutDashboard} title={t("title")} subtitle={t("subtitle")} />
+      <PageHeader
+        icon={LayoutDashboard}
+        title={t("title")}
+        subtitle={t("subtitle")}
+        actions={
+          stats.length ? (
+            <Link href="/overview/widgets" className={buttonVariants({ variant: "secondary" })}>
+              <AppWindow size={16} aria-hidden />
+              {tEmbed("page.open")}
+            </Link>
+          ) : null
+        }
+      />
       <div className="space-y-5">
         <LoadError state={state} />
         <UpdateStatus />
@@ -99,6 +123,7 @@ export default function OverviewPage() {
                   key={stat.id}
                   label={stat.label}
                   value={stat.value}
+                  format={stat.format}
                   hint={stat.hint}
                   icon={stat.icon}
                   tone={stat.tone}

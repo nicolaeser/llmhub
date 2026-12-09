@@ -1,4 +1,4 @@
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -48,7 +48,7 @@ test("cookie-authenticated account routes reject cross-site requests before any 
   ];
   for (const [name, handler] of Object.entries(routes)) {
     for (const headers of crossSite) {
-      recordedPrisma.reset();
+      recordedDb.reset();
       const res = await handler(
         new NextRequest(`http://localhost:3000/internal-api/account/${name}`, {
           method: "POST",
@@ -59,7 +59,7 @@ test("cookie-authenticated account routes reject cross-site requests before any 
       assert.equal(res.status, 403, `${name} ${JSON.stringify(headers)}`);
       assert.equal(res.headers.get("content-type"), "application/problem+json");
       assert.equal((await res.json()).code, "FORBIDDEN");
-      assert.deepEqual(recordedPrisma.calls, [], name);
+      assert.deepEqual(recordedDb.calls, [], name);
     }
   }
 });
@@ -68,22 +68,22 @@ test("the maintenance sweep purges stale sessions, sign-in records, and day-old 
   const { runMaintenanceSweep } = await import("@/worker/jobs");
   const { SESSION_IDLE_TTL_MS } = await import("@/lib/auth/cookie");
   const now = new Date("2026-10-12T12:00:00Z");
-  recordedPrisma.reset();
+  recordedDb.reset();
 
   await runMaintenanceSweep(now);
 
   const where = (model: string, method: string) =>
-    recordedPrisma.called(model, method).map((call) => JSON.stringify((call.args as { where: unknown }).where));
+    recordedDb.called(model, method).map((call) => JSON.stringify(call.where));
+  const before = (field: string, ms: number) => `{"field":"${field}","op":"lt","args":["${new Date(ms).toISOString()}"]}`;
   const at = now.getTime();
-  const iso = (ms: number) => new Date(ms).toISOString();
-  assert.ok(where("session", "deleteMany").some((clause) => clause.includes(iso(at - SESSION_IDLE_TTL_MS))));
-  assert.ok(where("session", "deleteMany").some((clause) => clause.includes(`"expiresAt":{"lt":"${iso(at)}"}`)));
-  assert.ok(where("loginChallenge", "deleteMany").some((clause) => clause.includes(iso(at - 3_600_000))));
-  assert.ok(where("authCeremony", "deleteMany").some((clause) => clause.includes(iso(at))));
-  assert.ok(where("userTotp", "updateMany").some((clause) => clause.includes(iso(at - 24 * 3_600_000))));
-  assert.deepEqual(where("loginAttempt", "deleteMany"), [
-    JSON.stringify({ createdAt: { lt: new Date(at - 24 * 3_600_000) } }),
-  ]);
+  assert.ok(where("Session", "deleteAndCount").some((clause) => clause.includes(before("lastActive", at - SESSION_IDLE_TTL_MS))));
+  assert.ok(where("Session", "deleteAndCount").some((clause) => clause.includes(before("expiresAt", at))));
+  assert.ok(where("LoginChallenge", "deleteAndCount").some((clause) => clause.includes(before("consumedAt", at - 3_600_000))));
+  assert.ok(where("AuthCeremony", "deleteAndCount").some((clause) => clause.includes(before("expiresAt", at))));
+  assert.ok(where("UserTotp", "updateAndCount").some((clause) => clause.includes(before("pendingAt", at - 24 * 3_600_000))));
+  const attempts = recordedDb.called("LoginAttempt").filter((call) => call.method.startsWith("delete"));
+  assert.equal(attempts.length, 1);
+  assert.ok(JSON.stringify(attempts[0].where).includes(before("createdAt", at - 24 * 3_600_000)));
 });
 
 test("unknown accounts still pay for a password hash check", async () => {

@@ -1,0 +1,21 @@
+{
+  "heading": "<lead>Mobile App</lead> <accent>verbinden</accent>",
+  "subtitle": "Erlaube diesem Gerät, dein Konto zu verwenden.",
+  "platform": "{platform, select, ios {iPhone oder iPad} android {Android} web {Web-App} other {Mobile App}}",
+  "explanation": "Die App erhält eine eigene Sitzung. Du kannst sie jederzeit auf deiner Kontoseite sehen und beenden.",
+  "connect": "Verbinden",
+  "cancel": "Abbrechen",
+  "returnHeading": "<lead>Verbunden.</lead> <accent>Zurück zur App</accent>",
+  "returnDeniedHeading": "<lead>Nicht verbunden.</lead> <accent>Zurück zur App</accent>",
+  "returnSubtitle": "Falls sich die App nicht von selbst öffnet, nutze die Schaltfläche.",
+  "returnDone": "Die App kann die Anmeldung jetzt abschließen.",
+  "returnDenied": "Die App wurde nicht verbunden.",
+  "returnButton": "Zurück zur App",
+  "problemHeading": "<lead>In der App</lead> <accent>neu starten</accent>",
+  "problem": {
+    "invalid": "Dieser Anmeldelink ist ungültig.",
+    "expired": "Diese Anmeldeanfrage ist abgelaufen oder wurde bereits verwendet.",
+    "server": "Beim Starten der Anmeldung ist etwas schiefgelaufen."
+  },
+  "problemHint": "Kehre zur App zurück und starte die Anmeldung erneut."
+}

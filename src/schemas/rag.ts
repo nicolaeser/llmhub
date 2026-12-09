@@ -9,6 +9,16 @@ export const MAX_CHUNK_TOKENS = 4096;
 
 const alias = z.string().trim().max(200).transform(modelAlias);
 
+export const MAX_STORAGE_LIMIT_MB = 10_000_000;
+export const MAX_BULK_DOCUMENTS = 500;
+export const MAX_FOLDER_NAME = 120;
+export const MAX_TEXT_TITLE = 200;
+export const MAX_TEXT_CHARS = 2_000_000;
+export const MAX_ACTIVITY_STORES = 200;
+export const MAX_POLICY_USERS = 2000;
+
+const storageLimit = z.number().int().min(1).max(MAX_STORAGE_LIMIT_MB).nullable();
+
 const limitedKeys = <T extends z.ZodType>(value: T) =>
   z
     .record(z.string().min(1).max(64), value)
@@ -172,6 +182,7 @@ export const companyStoreSchema = z.object({
   chunkMaxTokens: z.number().int().min(MIN_CHUNK_TOKENS).max(MAX_CHUNK_TOKENS),
   chunkOverlapTokens: z.number().int().min(0),
   expiresAfterDays: z.number().int().min(1).max(365).nullable(),
+  storageLimitMb: storageLimit.default(null),
 }).refine((value) => value.chunkOverlapTokens <= value.chunkMaxTokens / 2, {
   message: "overlap must not exceed half of the chunk size",
   path: ["chunkOverlapTokens"],
@@ -184,4 +195,55 @@ export const updateCompanyStoreSchema = z.object({
   rerankModel: alias,
   ocrModel: alias,
   expiresAfterDays: z.number().int().min(1).max(365).nullable(),
+  storageLimitMb: storageLimit.optional(),
+});
+
+const id = z.string().trim().min(1).max(200);
+const fileIdList = z.array(id).min(1).max(MAX_BULK_DOCUMENTS);
+const folderName = z.string().trim().min(1).max(MAX_FOLDER_NAME).refine((value) => !/[\\/]/.test(value), {
+  message: "folder names must not contain slashes",
+});
+
+export const createFolderSchema = z.object({ storeId: id, parentId: id.nullable(), name: folderName });
+
+export const renameFolderSchema = z.object({ storeId: id, id, name: folderName });
+
+export const moveFolderSchema = z.object({ storeId: id, id, parentId: id.nullable() });
+
+export const folderRefSchema = z.object({ storeId: id, id });
+
+export const moveDocumentsSchema = z.object({ storeId: id, fileIds: fileIdList, folderId: id.nullable() });
+
+export const removeDocumentsSchema = z.object({ storeId: id, fileIds: fileIdList });
+
+export const textDocumentSchema = z.object({
+  storeId: id,
+  folderId: id.nullable(),
+  title: z.string().trim().min(1).max(MAX_TEXT_TITLE),
+  content: z.string().max(MAX_TEXT_CHARS).refine((value) => value.trim().length > 0, { message: "content is required" }),
+  fileId: id.optional(),
+});
+
+export const documentRefSchema = z.object({ storeId: id, fileId: id });
+
+export const sourceRefSchema = z.object({ storeId: id, id });
+
+export const deleteSourceSchema = z.object({ storeId: id, id, removeDocuments: z.boolean() });
+
+export const activitySchema = z.object({ storeIds: z.array(id).max(MAX_ACTIVITY_STORES) });
+
+export const knowledgeSettingsSchema = z.object({
+  access: z.enum(["all", "selected"]),
+  storage_limit_mb: storageLimit,
+  company_limit_mb: storageLimit,
+  store_limit_mb: storageLimit,
+});
+
+export const knowledgePolicySchema = z.object({
+  orgId: id,
+  enabled: z.boolean(),
+  storageLimitMb: storageLimit,
+  userLimitMb: storageLimit,
+  restrictUsers: z.boolean(),
+  userIds: z.array(id).max(MAX_POLICY_USERS),
 });

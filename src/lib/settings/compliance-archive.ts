@@ -1,6 +1,6 @@
 import "server-only";
 
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { requirePlatformPermission } from "@/lib/auth/guards";
 import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
 import { writeAudit } from "@/lib/audit";
@@ -39,7 +39,7 @@ import type { Enterprise } from "@/types/settings";
 type RunRow = {
   id: string;
   dataset: string;
-  day: Date;
+  day: string;
   status: string;
   rows: number;
   bytes: bigint;
@@ -82,7 +82,7 @@ export function archiveRunView(row: RunRow): ArchiveRunView {
   return {
     id: row.id,
     dataset: row.dataset as ArchiveDataset,
-    day: dayKey(row.day),
+    day: row.day,
     status,
     rows: row.rows,
     bytes: Number(row.bytes),
@@ -96,16 +96,22 @@ export function archiveRunView(row: RunRow): ArchiveRunView {
   };
 }
 
+async function runCount(statuses: string[]): Promise<number> {
+  const { runs } = await db.orm.public.ComplianceArchiveRun.where((run) => run.status.in(statuses)).aggregate((aggregate) => ({
+    runs: aggregate.count(),
+  }));
+  return runs;
+}
+
 async function summary(settings: ComplianceArchiveSettings): Promise<ArchiveSummary> {
   const [pending, failed, done, last] = await Promise.all([
-    prisma.complianceArchiveRun.count({ where: { status: { in: ["pending", "running"] } } }),
-    prisma.complianceArchiveRun.count({ where: { status: "failed" } }),
-    prisma.complianceArchiveRun.count({ where: { status: { in: ["done", "expired"] } } }),
-    prisma.complianceArchiveRun.findFirst({
-      where: { status: { in: ["done", "expired"] } },
-      orderBy: { day: "desc" },
-      select: { day: true },
-    }),
+    runCount(["pending", "running"]),
+    runCount(["failed"]),
+    runCount(["done", "expired"]),
+    db.orm.public.ComplianceArchiveRun.where((run) => run.status.in(["done", "expired"]))
+      .orderBy((run) => run.day.desc())
+      .select("day")
+      .first(),
   ]);
   let heldSince: Date | null = null;
   if (settings.enabled) {
@@ -118,7 +124,7 @@ async function summary(settings: ComplianceArchiveSettings): Promise<ArchiveSumm
     pending,
     failed,
     done,
-    lastDay: last ? dayKey(last.day) : null,
+    lastDay: last ? last.day : null,
     heldSince: heldSince && heldSince.getTime() > 0 ? dayKey(heldSince) : null,
   };
 }
@@ -127,25 +133,24 @@ async function view(session: AuthenticatedSession, enterprise?: Enterprise): Pro
   const ent = enterprise ?? (await getEnterprise());
   const settings = current(ent);
   const keys = s3KeysPresent();
-  const runs = await prisma.complianceArchiveRun.findMany({
-    orderBy: [{ day: "desc" }, { dataset: "asc" }],
-    take: ARCHIVE_RECENT_RUNS,
-    select: {
-      id: true,
-      dataset: true,
-      day: true,
-      status: true,
-      rows: true,
-      bytes: true,
-      sha256: true,
-      objectKey: true,
-      attempts: true,
-      error: true,
-      finishedAt: true,
-      nextAttemptAt: true,
-      retainUntil: true,
-    },
-  });
+  const runs = await db.orm.public.ComplianceArchiveRun.orderBy([(run) => run.day.desc(), (run) => run.dataset.asc()])
+    .limit(ARCHIVE_RECENT_RUNS)
+    .select(
+      "id",
+      "dataset",
+      "day",
+      "status",
+      "rows",
+      "bytes",
+      "sha256",
+      "objectKey",
+      "attempts",
+      "error",
+      "finishedAt",
+      "nextAttemptAt",
+      "retainUntil",
+    )
+    .all();
   return {
     settings: withoutPassword(settings),
     passwordSet: Boolean(settings.password),
@@ -241,13 +246,13 @@ export async function testComplianceArchive(raw: unknown): Promise<S3ProbeResult
 export async function retryComplianceArchive() {
   const session = await requirePlatformPermission(PERMISSIONS.SETTINGS_MANAGE);
   const now = new Date();
-  const retried = await prisma.complianceArchiveRun.updateMany({ where: { status: "failed" }, data: { nextAttemptAt: now } });
+  const retried = await db.orm.public.ComplianceArchiveRun.where({ status: "failed" }).updateAndCount({ nextAttemptAt: now });
   await writeAudit({
     actor: session.user.id,
     action: "settings.compliance_archive_retry",
     objectType: "enterprise",
     objectId: "enterprise",
-    after: { runs: retried.count },
+    after: { runs: retried },
   });
   await kickArchive();
   return view(session);

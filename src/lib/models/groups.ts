@@ -1,13 +1,17 @@
 import "server-only";
 
-import prisma from "@/lib/db/prisma";
+import db, { type Queryable } from "@/lib/db/prisma";
+import { arrays } from "@/lib/db/sql";
 import { requirePlatformPermission } from "@/lib/auth/guards";
 import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
 import { writeAudit } from "@/lib/audit";
 import { isReservedAlias, modelAlias } from "@/lib/gateway/catalog/model-alias";
-import { extraNameProblem, extraNamesOf, MAX_EXTRA_NAMES } from "@/lib/gateway/catalog/model-names";
+import { extraNameProblem, extraNamesOf, hiddenExtraNamesOf, MAX_EXTRA_NAMES } from "@/lib/gateway/catalog/model-names";
 import { splitVariant, variantAlias, variantsOf } from "@/lib/gateway/catalog/model-variants";
+import { forgetAccountPolicies } from "@/lib/gateway/routing/account-routing";
+import { forgetDeploymentPins } from "@/lib/gateway/routing/deployment-affinity";
 import { forgetModelNames } from "@/lib/gateway/routing/name-route";
+import { BUILDER_MODEL_KEY } from "@/schemas/mcp";
 import {
   asStringArray,
   KNOWN_BILLING_MODES,
@@ -20,20 +24,21 @@ import {
   discoveredOf,
   priceForUpstream,
 } from "@/lib/gateway/upstreams/provider-prices";
+import { sameBaseUrl, upstreamBaseUrl } from "@/lib/gateway/upstreams/base-url";
 import {
   clockMinute,
   isTimeZone,
   MAX_PRICE_WINDOWS,
   minuteClock,
-  priceWindowQuery,
   scheduleOverlaps,
   validPrice,
   windowValid,
 } from "@/lib/gateway/billing/price-schedule";
 import type { ContextWindowView, DeploymentInput, ModelVariant, PriceWindow } from "@/types/models";
 import type { ContextIndex, WindowRoute } from "@/types/routing";
+import type { Permission } from "@/types/auth";
 import { money } from "@/lib/utils/money";
-import type { Prisma } from "@/generated/prisma/client";
+
 
 function strategyOf(v: string | undefined, fallback = "least_inflight"): string {
   const s = (v ?? "").trim();
@@ -47,6 +52,7 @@ function kindOf(v: string | undefined): string {
 
 const VENDOR_MAX = 60;
 const DISPLAY_NAME_MAX = 120;
+const SETTING_ENTERPRISE = "enterprise";
 
 function labelOf(v: string | undefined, fallback: string, max: number): string {
   if (v === undefined) return fallback;
@@ -81,18 +87,28 @@ function priceWindowsOf(windows: PriceWindow[] | undefined) {
   return windows.map((w) => ({
     startMinute: clockMinute(w.start)!,
     endMinute: clockMinute(w.end)!,
-    priceInput: Number(w.priceInput),
-    priceOutput: Number(w.priceOutput),
+    priceInput: String(Number(w.priceInput)),
+    priceOutput: String(Number(w.priceOutput)),
   }));
 }
 
-const groupInclude = { deployments: true, priceWindows: priceWindowQuery } as const;
+function groupRows() {
+  return db.orm.public.ModelGroup.include("deployments").include("priceWindows", (windows) =>
+    windows
+      .select("startMinute", "endMinute", "priceInput", "priceOutput")
+      .orderBy((window) => window.startMinute.asc()),
+  );
+}
+
+function findGroup(alias: string) {
+  return groupRows().where({ alias }).first();
+}
 
 type PriceWindowRow = {
   startMinute: number;
   endMinute: number;
-  priceInput: Prisma.Decimal;
-  priceOutput: Prisma.Decimal;
+  priceInput: string;
+  priceOutput: string;
 };
 
 function mapPriceWindow(w: PriceWindowRow): PriceWindow {
@@ -116,8 +132,8 @@ function mapDeployment(d: {
   baseUrl: string;
   model: string;
   weight: number;
-  costInput: Prisma.Decimal;
-  costOutput: Prisma.Decimal;
+  costInput: string;
+  costOutput: string;
   providerId: string | null;
 }) {
   return {
@@ -139,14 +155,16 @@ function groupAudit(g: {
   vendor: string;
   displayName: string;
   autoRoutes: boolean | null;
-  variants: string[];
-  extraNames: string[];
+  variants: unknown;
+  extraNames: unknown;
+  hiddenExtraNames?: unknown;
+  subscriptionDirect: boolean;
   mergeSystemMessages: boolean;
   sessionAffinity: boolean;
   strategy: string;
   billingMode: string;
-  priceInput: Prisma.Decimal;
-  priceOutput: Prisma.Decimal;
+  priceInput: string;
+  priceOutput: string;
   priceTimeZone: string;
   overflowGroup: string;
   numRetries: number;
@@ -154,6 +172,7 @@ function groupAudit(g: {
   deployments?: Parameters<typeof mapDeployment>[0][];
   priceWindows?: PriceWindowRow[];
 }) {
+  const extraNames = extraNamesOf(g.extraNames);
   return {
     alias: g.alias,
     enabled: g.enabled,
@@ -161,7 +180,9 @@ function groupAudit(g: {
     displayName: g.displayName,
     autoRoutes: g.autoRoutes,
     variants: variantsOf(g.variants),
-    extraNames: extraNamesOf(g.extraNames),
+    extraNames,
+    hiddenExtraNames: hiddenExtraNamesOf(g.hiddenExtraNames, extraNames),
+    subscriptionDirect: g.subscriptionDirect,
     mergeSystemMessages: g.mergeSystemMessages,
     sessionAffinity: g.sessionAffinity,
     strategy: g.strategy,
@@ -183,14 +204,16 @@ function mapGroup(g: {
   vendor: string;
   displayName: string;
   autoRoutes: boolean | null;
-  variants: string[];
-  extraNames: string[];
+  variants: unknown;
+  extraNames: unknown;
+  hiddenExtraNames?: unknown;
+  subscriptionDirect: boolean;
   mergeSystemMessages: boolean;
   sessionAffinity: boolean;
   strategy: string;
   billingMode: string;
-  priceInput: Prisma.Decimal;
-  priceOutput: Prisma.Decimal;
+  priceInput: string;
+  priceOutput: string;
   priceTimeZone: string;
   overflowGroup: string;
   numRetries: number;
@@ -198,6 +221,7 @@ function mapGroup(g: {
   deployments: Parameters<typeof mapDeployment>[0][];
   priceWindows: PriceWindowRow[];
 }) {
+  const extraNames = extraNamesOf(g.extraNames);
   return {
     alias: g.alias,
     enabled: g.enabled,
@@ -205,7 +229,9 @@ function mapGroup(g: {
     displayName: g.displayName,
     autoRoutes: g.autoRoutes,
     variants: variantsOf(g.variants),
-    extraNames: extraNamesOf(g.extraNames),
+    extraNames,
+    hiddenExtraNames: hiddenExtraNamesOf(g.hiddenExtraNames, extraNames),
+    subscriptionDirect: g.subscriptionDirect,
     mergeSystemMessages: g.mergeSystemMessages,
     sessionAffinity: g.sessionAffinity,
     strategy: g.strategy,
@@ -223,10 +249,9 @@ function mapGroup(g: {
 }
 
 async function listGroups() {
-  const groups = await prisma.modelGroup.findMany({
-    include: groupInclude,
-    orderBy: { alias: "asc" },
-  });
+  const groups = await groupRows()
+    .orderBy((group) => group.alias.asc())
+    .all();
   return groups.map(mapGroup);
 }
 
@@ -241,18 +266,9 @@ function contextWindowsOf(sources: ContextIndex, providerId: string, models: str
 }
 
 async function listProviders(routes: WindowRoute[]) {
-  const rows = await prisma.providerConnection.findMany({
-    orderBy: { name: "asc" },
-    select: {
-      id: true,
-      name: true,
-      kind: true,
-      baseUrl: true,
-      apiKey: true,
-      internal: true,
-      discovered: true,
-    },
-  });
+  const rows = await db.orm.public.ProviderConnection.select("id", "name", "kind", "baseUrl", "apiKey", "internal", "discovered")
+    .orderBy((provider) => provider.name.asc())
+    .all();
   const sources = contextIndex(rows, routes);
   return rows.map((row) => ({
     id: row.id,
@@ -299,10 +315,7 @@ async function withCatalogPrices(deps: DeploymentInput[]): Promise<DeploymentInp
     ...new Set(deps.map((d) => d.providerId).filter((id): id is string => Boolean(id))),
   ];
   if (!ids.length) return deps;
-  const rows = await prisma.providerConnection.findMany({
-    where: { id: { in: ids } },
-    select: { id: true, discovered: true },
-  });
+  const rows = await db.orm.public.ProviderConnection.where((provider) => provider.id.in(ids)).select("id", "discovered").all();
   const byId = new Map(rows.map((row) => [row.id, catalogPricesOf(row.discovered)]));
   return deps.map((d) => {
     if (!d.providerId) return d;
@@ -320,8 +333,8 @@ function depFields(d: DeploymentInput) {
     baseUrl: d.baseUrl.trim(),
     model: d.model.trim(),
     weight: Math.max(1, Math.trunc(d.weight) || 1),
-    costInput: Number(d.costInput) || 0,
-    costOutput: Number(d.costOutput) || 0,
+    costInput: String(Number(d.costInput) || 0),
+    costOutput: String(Number(d.costOutput) || 0),
     providerId: d.providerId || null,
   };
 }
@@ -330,26 +343,76 @@ function depCreateData(groupAlias: string, d: DeploymentInput) {
   return { groupAlias, ...depFields(d) };
 }
 
+type StoredRoute = { id: string; kind: string; baseUrl: string; providerId: string | null };
+
+async function routedDeployments(
+  deps: DeploymentInput[],
+  stored: StoredRoute[],
+  canRouteProviders: boolean,
+): Promise<DeploymentInput[]> {
+  const ids = [...new Set(deps.flatMap((d) => (d.providerId ? [d.providerId] : [])))];
+  const providers = ids.length
+    ? await db.orm.public.ProviderConnection.where((provider) => provider.id.in(ids))
+        .select("id", "kind", "baseUrl")
+        .all()
+    : [];
+  const byId = new Map(providers.map((row) => [row.id, row]));
+  return deps.map((d) => {
+    const providerId = d.providerId || null;
+    const kept = d.id ? stored.find((row) => row.id === d.id && row.providerId === providerId) : undefined;
+    const requested = d.baseUrl.trim();
+    const unchanged = kept !== undefined && sameBaseUrl(kept.baseUrl, requested);
+    if (!providerId) return { ...d, baseUrl: unchanged ? kept.baseUrl : upstreamBaseUrl(requested) };
+    const provider = byId.get(providerId);
+    if (!provider) throw new Error("NOT_FOUND");
+    const kind = kindOf(d.kind);
+    const custom = requested && !sameBaseUrl(requested, provider.baseUrl) ? requested : "";
+    const kindKept = kind === provider.kind || kept?.kind === kind;
+    if (!canRouteProviders && !(kindKept && (!custom || unchanged))) throw new Error("PROVIDER_ROUTE_LOCKED");
+    return { ...d, kind, baseUrl: !custom ? "" : unchanged ? kept.baseUrl : upstreamBaseUrl(custom) };
+  });
+}
+
+function canRouteProviders(permissions: readonly Permission[]): boolean {
+  return hasPerm(permissions, PERMISSIONS.PROVIDERS_MANAGE);
+}
+
 export async function loadModels() {
   const session = await requirePlatformPermission(PERMISSIONS.MODELS_READ);
   const canManage = hasPerm(session.permissions, PERMISSIONS.MODELS_MANAGE);
   const priced = canManage || hasPerm(session.permissions, PERMISSIONS.PRICING_READ);
   const models = await payload();
-  return { ...(priced ? models : withoutPurchaseCosts(models)), canManage };
+  return {
+    ...(priced ? models : withoutPurchaseCosts(models)),
+    canManage,
+    canManageProviders: canManage && canRouteProviders(session.permissions),
+  };
 }
 
-async function assertNotVariant(alias: string): Promise<void> {
+async function assertNotVariant(alias: string, excludeAlias?: string): Promise<void> {
   const parent = splitVariant(alias);
-  if (!parent) return;
-  const base = await prisma.modelGroup.findUnique({ where: { alias: parent.alias }, select: { variants: true } });
+  if (!parent || parent.alias === excludeAlias) return;
+  const base = await db.orm.public.ModelGroup.where({ alias: parent.alias }).select("variants").first();
   if (base && variantsOf(base.variants).includes(parent.variant)) throw new Error("ALIAS_EXISTS");
 }
 
-async function assertAliasUnnamed(alias: string): Promise<void> {
-  if (await prisma.modelGroup.count({ where: { extraNames: { has: alias } } })) throw new Error("ALIAS_EXISTS");
+async function assertAliasUnnamed(alias: string, excludeAlias?: string): Promise<void> {
+  const named = await db.orm.public.ModelGroup.where((group, { fns }) =>
+    excludeAlias
+      ? fns.and(group.alias.neq(excludeAlias), arrays.has(fns, group.extraNames, alias))
+      : arrays.has(fns, group.extraNames, alias),
+  )
+    .select("alias")
+    .first();
+  if (named) throw new Error("ALIAS_EXISTS");
 }
 
-async function extraNamesFor(alias: string, value: unknown): Promise<string[]> {
+async function extraNamesFor(
+  alias: string,
+  value: unknown,
+  excludeAlias?: string,
+  ownVariants?: readonly ModelVariant[],
+): Promise<string[]> {
   const names = extraNamesOf(value).filter((name) => name !== alias);
   if (names.length > MAX_EXTRA_NAMES || names.some((name) => extraNameProblem(name))) {
     throw new Error("EXTRA_NAME_INVALID");
@@ -359,30 +422,142 @@ async function extraNamesFor(alias: string, value: unknown): Promise<string[]> {
     const split = splitVariant(name);
     return split ? [split] : [];
   });
-  const [clashes, bases] = await Promise.all([
-    prisma.modelGroup.count({
-      where: { alias: { not: alias }, OR: [{ alias: { in: names } }, { extraNames: { hasSome: names } }] },
-    }),
+  const [clash, bases] = await Promise.all([
+    db.orm.public.ModelGroup.where((group, { fns }) =>
+      fns.and(
+        excludeAlias ? group.alias.notIn([alias, excludeAlias]) : group.alias.neq(alias),
+        fns.or(group.alias.in(names), arrays.hasSome(fns, group.extraNames, names)),
+      ),
+    )
+      .select("alias")
+      .first(),
     variantBases.length
-      ? prisma.modelGroup.findMany({
-          where: { alias: { in: variantBases.map((split) => split.alias) } },
-          select: { alias: true, variants: true },
-        })
+      ? db.orm.public.ModelGroup.where((group, { fns }) =>
+          excludeAlias
+            ? fns.and(group.alias.neq(excludeAlias), group.alias.in(variantBases.map((split) => split.alias)))
+            : group.alias.in(variantBases.map((split) => split.alias)),
+        )
+          .select("alias", "variants")
+          .all()
       : [],
   ]);
-  const variantTaken = variantBases.some((split) =>
-    bases.some((base) => base.alias === split.alias && variantsOf(base.variants).includes(split.variant)),
+  const variantTaken = variantBases.some(
+    (split) =>
+      (ownVariants && split.alias === alias && ownVariants.includes(split.variant)) ||
+      bases.some((base) => base.alias === split.alias && variantsOf(base.variants).includes(split.variant)),
   );
-  if (clashes || variantTaken) throw new Error("EXTRA_NAME_TAKEN");
+  if (clash || variantTaken) throw new Error("EXTRA_NAME_TAKEN");
   return names;
 }
 
-async function assertVariantsFree(alias: string, variants: ModelVariant[]): Promise<void> {
+async function assertVariantsFree(alias: string, variants: ModelVariant[], excludeAlias?: string): Promise<void> {
   if (!variants.length) return;
-  const taken = await prisma.modelGroup.count({
-    where: { alias: { in: variants.map((variant) => variantAlias(alias, variant)) } },
-  });
+  const names = variants.map((variant) => variantAlias(alias, variant));
+  const taken = await db.orm.public.ModelGroup.where((group, { fns }) => {
+    const match = fns.or(group.alias.in(names), arrays.hasSome(fns, group.extraNames, names));
+    return excludeAlias ? fns.and(group.alias.neq(excludeAlias), match) : match;
+  })
+    .select("alias")
+    .first();
   if (taken) throw new Error("VARIANT_TAKEN");
+}
+
+function replacedAliases(value: unknown, fromAlias: string, toAlias: string, exclude?: string): string[] | null {
+  const list = asStringArray(value);
+  let changed = false;
+  const next: string[] = [];
+  for (const item of list) {
+    const mapped = modelAlias(item) === fromAlias ? toAlias : item;
+    if (mapped !== item) changed = true;
+    if (exclude && modelAlias(mapped) === exclude) {
+      changed = true;
+      continue;
+    }
+    if (!next.some((existing) => modelAlias(existing) === modelAlias(mapped))) {
+      next.push(mapped);
+    } else if (mapped !== item) {
+      changed = true;
+    }
+  }
+  return changed ? next : null;
+}
+
+function rewriteNestedModel(
+  record: Record<string, unknown>,
+  section: string,
+  field: string,
+  fromAlias: string,
+  toAlias: string,
+): boolean {
+  const nested = record[section];
+  if (!nested || typeof nested !== "object" || Array.isArray(nested)) return false;
+  const obj = nested as Record<string, unknown>;
+  if (typeof obj[field] !== "string" || modelAlias(obj[field]) !== fromAlias) return false;
+  obj[field] = toAlias;
+  return true;
+}
+
+function rewriteEnterpriseModels(raw: string, fromAlias: string, toAlias: string): string | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+  const record = parsed as Record<string, unknown>;
+  let changed = false;
+  changed = rewriteNestedModel(record, "catalog_jev", "model", fromAlias, toAlias) || changed;
+  changed = rewriteNestedModel(record, "cache_semantic", "model", fromAlias, toAlias) || changed;
+  changed = rewriteNestedModel(record, "vector_stores", "embedding_model", fromAlias, toAlias) || changed;
+  changed = rewriteNestedModel(record, "vector_stores", "ocr_model", fromAlias, toAlias) || changed;
+  changed = rewriteNestedModel(record, "vector_stores", "rerank_model", fromAlias, toAlias) || changed;
+  changed = rewriteNestedModel(record, "pii_detector", "model", fromAlias, toAlias) || changed;
+  return changed ? JSON.stringify(record) : null;
+}
+
+async function rewriteAliasReferences(tx: Queryable, fromAlias: string, toAlias: string): Promise<void> {
+  await tx.orm.public.ModelGroup.where((group, { fns }) =>
+    fns.and(group.overflowGroup.eq(fromAlias), group.alias.neq(toAlias)),
+  ).updateAndCount({ overflowGroup: toAlias });
+  const groups = await tx.orm.public.ModelGroup.select("alias", "fallbackGroups").all();
+  for (const group of groups) {
+    const next = replacedAliases(group.fallbackGroups, fromAlias, toAlias, group.alias);
+    if (next) {
+      await tx.orm.public.ModelGroup.where({ alias: group.alias }).update({ fallbackGroups: next });
+    }
+  }
+  const keys = await tx.orm.public.VirtualKey.select("id", "models").all();
+  for (const key of keys) {
+    const next = replacedAliases(key.models, fromAlias, toAlias);
+    if (next) {
+      await tx.orm.public.VirtualKey.where({ id: key.id }).update({ models: next });
+    }
+  }
+  const templates = await tx.orm.public.ModelTemplate.select("id", "models").all();
+  for (const template of templates) {
+    const next = replacedAliases(template.models, fromAlias, toAlias);
+    if (next) {
+      await tx.orm.public.ModelTemplate.where({ id: template.id }).update({ models: next });
+    }
+  }
+  await tx.orm.public.CatalogEntry.where({ alias: fromAlias }).updateAndCount({ alias: toAlias });
+  await tx.orm.public.PriceMarkup.where({ model: fromAlias }).updateAndCount({ model: toAlias });
+  await tx.orm.public.AccountRouting.where({ kickoffModel: fromAlias }).updateAndCount({ kickoffModel: toAlias });
+  await tx.orm.public.VectorStore.where({ embeddingModel: fromAlias }).updateAndCount({ embeddingModel: toAlias });
+  await tx.orm.public.VectorStore.where({ rerankModel: fromAlias }).updateAndCount({ rerankModel: toAlias });
+  await tx.orm.public.VectorStore.where({ ocrModel: fromAlias }).updateAndCount({ ocrModel: toAlias });
+  const builder = await tx.orm.public.Setting.where({ key: BUILDER_MODEL_KEY }).first();
+  if (builder && modelAlias(builder.value) === fromAlias) {
+    await tx.orm.public.Setting.where({ key: BUILDER_MODEL_KEY }).update({ value: toAlias });
+  }
+  const enterprise = await tx.orm.public.Setting.where({ key: SETTING_ENTERPRISE }).first();
+  if (enterprise) {
+    const rewritten = rewriteEnterpriseModels(enterprise.value, fromAlias, toAlias);
+    if (rewritten !== null) {
+      await tx.orm.public.Setting.where({ key: SETTING_ENTERPRISE }).update({ value: rewritten });
+    }
+  }
 }
 
 export async function createModelGroup(input: {
@@ -393,6 +568,8 @@ export async function createModelGroup(input: {
   autoRoutes?: boolean | null;
   variants?: ModelVariant[];
   extraNames?: string[] | string;
+  hiddenExtraNames?: string[] | string;
+  subscriptionDirect?: boolean;
   mergeSystemMessages?: boolean;
   sessionAffinity?: boolean;
   strategy: string;
@@ -410,42 +587,46 @@ export async function createModelGroup(input: {
   const alias = modelAlias(input.alias);
   if (!alias) throw new Error("ALIAS_REQUIRED");
   if (isReservedAlias(alias)) throw new Error("ALIAS_RESERVED");
-  const existing = await prisma.modelGroup.findUnique({ where: { alias } });
+  const existing = await db.orm.public.ModelGroup.where({ alias }).select("alias").first();
   if (existing) throw new Error("ALIAS_EXISTS");
   await assertNotVariant(alias);
   await assertAliasUnnamed(alias);
   const variants = variantsOf(input.variants);
   await assertVariantsFree(alias, variants);
   const extraNames = await extraNamesFor(alias, input.extraNames);
-  const deployments = await withCatalogPrices(
+  const hiddenExtraNames = hiddenExtraNamesOf(input.hiddenExtraNames, extraNames);
+  const routes = await routedDeployments(
     (input.deployments ?? []).filter((d) => d.model.trim()),
+    [],
+    canRouteProviders(session.permissions),
   );
-  const row = await prisma.modelGroup.create({
-    data: {
-      alias,
-      enabled: input.enabled ?? true,
-      vendor: labelOf(input.vendor, "", VENDOR_MAX).toLowerCase(),
-      displayName: labelOf(input.displayName, "", DISPLAY_NAME_MAX),
-      autoRoutes: input.autoRoutes ?? null,
-      variants,
-      extraNames,
-      mergeSystemMessages: input.mergeSystemMessages ?? false,
-      sessionAffinity: input.sessionAffinity ?? false,
-      strategy: strategyOf(input.strategy),
-      billingMode: billingModeOf(input.billingMode),
-      priceInput: priceOf(input.priceInput, 0),
-      priceOutput: priceOf(input.priceOutput, 0),
-      priceTimeZone: timeZoneOf(input.priceTimeZone, "UTC"),
-      priceWindows: { create: priceWindowsOf(input.priceWindows) ?? [] },
-      numRetries: Math.max(0, Math.trunc(input.numRetries) || 0),
-      overflowGroup: modelAlias(input.overflowGroup),
-      fallbackGroups: fallbacksOf(input.fallbackGroups),
-      deployments: deployments.length
-        ? { create: deployments.map((d) => depFields(d)) }
-        : undefined,
-    },
-    include: groupInclude,
+  const deployments = await withCatalogPrices(routes);
+  const windows = priceWindowsOf(input.priceWindows) ?? [];
+  await db.orm.public.ModelGroup.create({
+    alias,
+    enabled: input.enabled ?? true,
+    vendor: labelOf(input.vendor, "", VENDOR_MAX).toLowerCase(),
+    displayName: labelOf(input.displayName, "", DISPLAY_NAME_MAX),
+    autoRoutes: input.autoRoutes ?? null,
+    variants,
+    extraNames,
+    hiddenExtraNames,
+    subscriptionDirect: input.subscriptionDirect ?? false,
+    mergeSystemMessages: input.mergeSystemMessages ?? false,
+    sessionAffinity: input.sessionAffinity ?? false,
+    strategy: strategyOf(input.strategy),
+    billingMode: billingModeOf(input.billingMode),
+    priceInput: String(priceOf(input.priceInput, 0)),
+    priceOutput: String(priceOf(input.priceOutput, 0)),
+    priceTimeZone: timeZoneOf(input.priceTimeZone, "UTC"),
+    numRetries: Math.max(0, Math.trunc(input.numRetries) || 0),
+    overflowGroup: modelAlias(input.overflowGroup),
+    fallbackGroups: fallbacksOf(input.fallbackGroups),
+    ...(windows.length ? { priceWindows: (relation) => relation.create(windows) } : {}),
+    ...(deployments.length ? { deployments: (relation) => relation.create(deployments.map((d) => depFields(d))) } : {}),
   });
+  const row = await findGroup(alias);
+  if (!row) throw new Error("NOT_FOUND");
   forgetModelNames();
   await writeAudit({
     actor: session.user.id,
@@ -459,12 +640,16 @@ export async function createModelGroup(input: {
 
 export async function updateModelGroup(input: {
   alias: string;
+  newAlias?: string;
+  keepOldName?: boolean;
   enabled?: boolean;
   vendor?: string;
   displayName?: string;
   autoRoutes?: boolean | null;
   variants?: ModelVariant[];
   extraNames?: string[] | string;
+  hiddenExtraNames?: string[] | string;
+  subscriptionDirect?: boolean;
   mergeSystemMessages?: boolean;
   sessionAffinity?: boolean;
   strategy: string;
@@ -480,53 +665,104 @@ export async function updateModelGroup(input: {
 }) {
   const session = await requirePlatformPermission(PERMISSIONS.MODELS_MANAGE);
   const alias = modelAlias(input.alias);
-  const existing = await prisma.modelGroup.findUnique({
-    where: { alias },
-    include: groupInclude,
-  });
+  const existing = await findGroup(alias);
   if (!existing) throw new Error("NOT_FOUND");
+  const targetAlias = input.newAlias === undefined ? alias : modelAlias(input.newAlias);
+  const renaming = targetAlias !== alias;
   const windows = priceWindowsOf(input.priceWindows);
   const known = variantsOf(existing.variants);
   const variants = input.variants === undefined ? known : variantsOf(input.variants);
-  await assertVariantsFree(alias, variants.filter((variant) => !known.includes(variant)));
-  const extraNames =
-    input.extraNames === undefined ? extraNamesOf(existing.extraNames) : await extraNamesFor(alias, input.extraNames);
-  await prisma.modelGroup.update({
-    where: { alias },
-    data: {
-      enabled: input.enabled ?? existing.enabled,
-      vendor: labelOf(input.vendor, existing.vendor, VENDOR_MAX).toLowerCase(),
-      displayName: labelOf(input.displayName, existing.displayName, DISPLAY_NAME_MAX),
-      autoRoutes: input.autoRoutes === undefined ? existing.autoRoutes : input.autoRoutes,
-      variants,
-      extraNames,
-      mergeSystemMessages: input.mergeSystemMessages ?? existing.mergeSystemMessages,
-      sessionAffinity: input.sessionAffinity ?? existing.sessionAffinity,
-      strategy: strategyOf(input.strategy, existing.strategy),
-      billingMode: billingModeOf(input.billingMode, existing.billingMode),
-      priceInput: priceOf(input.priceInput, money(existing.priceInput)),
-      priceOutput: priceOf(input.priceOutput, money(existing.priceOutput)),
-      priceTimeZone: timeZoneOf(input.priceTimeZone, existing.priceTimeZone),
-      priceWindows: windows ? { deleteMany: {}, create: windows } : undefined,
-      numRetries: Math.max(0, Math.trunc(input.numRetries) || 0),
-      overflowGroup: modelAlias(input.overflowGroup),
-      fallbackGroups: fallbacksOf(input.fallbackGroups),
-    },
-  });
-  if (input.deployments) {
-    const priced = await withCatalogPrices(input.deployments);
-    const keep = new Set(
-      priced.map((d) => d.id).filter((id): id is string => Boolean(id)),
-    );
-    await prisma.deployment.deleteMany({
-      where: { groupAlias: alias, id: { notIn: [...keep] } },
-    });
-    for (const d of priced) {
-      const data = depCreateData(alias, d);
-      if (d.id && existing.deployments.some((x) => x.id === d.id)) {
-        await prisma.deployment.update({
-          where: { id: d.id },
-          data: {
+  if (renaming) {
+    if (!targetAlias) throw new Error("ALIAS_REQUIRED");
+    if (isReservedAlias(targetAlias)) throw new Error("ALIAS_RESERVED");
+    const taken = await db.orm.public.ModelGroup.where({ alias: targetAlias }).select("alias").first();
+    if (taken) throw new Error("ALIAS_EXISTS");
+    await assertNotVariant(targetAlias, alias);
+    await assertAliasUnnamed(targetAlias, alias);
+    await assertVariantsFree(targetAlias, variants, alias);
+  } else {
+    await assertVariantsFree(alias, variants.filter((variant) => !known.includes(variant)));
+  }
+  const extraNames = renaming
+    ? await extraNamesFor(
+        targetAlias,
+        input.keepOldName === false
+          ? input.extraNames === undefined
+            ? extraNamesOf(existing.extraNames)
+            : input.extraNames
+          : [...(input.extraNames === undefined ? extraNamesOf(existing.extraNames) : extraNamesOf(input.extraNames)), alias],
+        alias,
+        variants,
+      )
+    : input.extraNames === undefined
+      ? extraNamesOf(existing.extraNames)
+      : await extraNamesFor(alias, input.extraNames, undefined, variants);
+  const hiddenExtraNames = hiddenExtraNamesOf(
+    input.hiddenExtraNames === undefined ? existing.hiddenExtraNames : input.hiddenExtraNames,
+    extraNames,
+  );
+  const routes = input.deployments
+    ? await routedDeployments(input.deployments, existing.deployments, canRouteProviders(session.permissions))
+    : undefined;
+  const priced = routes ? await withCatalogPrices(routes) : undefined;
+  const rawOverflow = modelAlias(input.overflowGroup);
+  const overflowGroup = rawOverflow === targetAlias || (renaming && rawOverflow === alias) ? "" : rawOverflow;
+  const fallbackGroups = fallbacksOf(input.fallbackGroups).filter(
+    (name) => name !== targetAlias && (!renaming || name !== alias),
+  );
+  const groupData = {
+    enabled: input.enabled ?? existing.enabled,
+    vendor: labelOf(input.vendor, existing.vendor, VENDOR_MAX).toLowerCase(),
+    displayName: labelOf(input.displayName, existing.displayName, DISPLAY_NAME_MAX),
+    autoRoutes: input.autoRoutes === undefined ? existing.autoRoutes : input.autoRoutes,
+    variants,
+    extraNames,
+    hiddenExtraNames,
+    subscriptionDirect: input.subscriptionDirect ?? existing.subscriptionDirect,
+    mergeSystemMessages: input.mergeSystemMessages ?? existing.mergeSystemMessages,
+    sessionAffinity: input.sessionAffinity ?? existing.sessionAffinity,
+    strategy: strategyOf(input.strategy, existing.strategy),
+    billingMode: billingModeOf(input.billingMode, existing.billingMode),
+    priceInput: String(priceOf(input.priceInput, money(existing.priceInput))),
+    priceOutput: String(priceOf(input.priceOutput, money(existing.priceOutput))),
+    priceTimeZone: timeZoneOf(input.priceTimeZone, existing.priceTimeZone),
+    numRetries: Math.max(0, Math.trunc(input.numRetries) || 0),
+    overflowGroup,
+    fallbackGroups,
+  };
+  await db.transaction(async (tx) => {
+    if (renaming) {
+      await tx.orm.public.ModelGroup.create({ alias: targetAlias, ...groupData });
+      await tx.orm.public.Deployment.where({ groupAlias: alias }).updateAndCount({ groupAlias: targetAlias });
+      if (windows) {
+        await tx.orm.public.ModelPriceWindow.where({ groupAlias: alias }).deleteAndCount();
+        if (windows.length) {
+          await tx.orm.public.ModelPriceWindow.createAndCount(windows.map((window) => ({ groupAlias: targetAlias, ...window })));
+        }
+      } else {
+        await tx.orm.public.ModelPriceWindow.where({ groupAlias: alias }).updateAndCount({ groupAlias: targetAlias });
+      }
+      const deleted = await tx.orm.public.ModelGroup.where({ alias }).delete();
+      if (!deleted) throw new Error("NOT_FOUND");
+      await rewriteAliasReferences(tx, alias, targetAlias);
+    } else {
+      const updated = await tx.orm.public.ModelGroup.where({ alias }).update(groupData);
+      if (!updated) throw new Error("NOT_FOUND");
+      if (windows) {
+        await tx.orm.public.ModelPriceWindow.where({ groupAlias: alias }).deleteAndCount();
+        if (windows.length) {
+          await tx.orm.public.ModelPriceWindow.createAndCount(windows.map((window) => ({ groupAlias: alias, ...window })));
+        }
+      }
+    }
+    if (priced) {
+      const keep = [...new Set(priced.map((d) => d.id).filter((id): id is string => Boolean(id)))];
+      const stored = tx.orm.public.Deployment.where({ groupAlias: targetAlias });
+      await (keep.length ? stored.where((route) => route.id.notIn(keep)) : stored).deleteAndCount();
+      for (const d of priced) {
+        const data = depCreateData(targetAlias, d);
+        if (d.id && existing.deployments.some((x) => x.id === d.id)) {
+          const changed = await tx.orm.public.Deployment.where({ id: d.id }).update({
             kind: data.kind,
             baseUrl: data.baseUrl,
             model: data.model,
@@ -534,23 +770,25 @@ export async function updateModelGroup(input: {
             costInput: data.costInput,
             costOutput: data.costOutput,
             providerId: data.providerId,
-          },
-        });
-      } else {
-        await prisma.deployment.create({ data });
+          });
+          if (!changed) throw new Error("NOT_FOUND");
+        } else {
+          await tx.orm.public.Deployment.create(data);
+        }
       }
     }
-  }
-  const after = await prisma.modelGroup.findUnique({
-    where: { alias },
-    include: groupInclude,
   });
+  const after = await findGroup(targetAlias);
   forgetModelNames();
+  if (renaming) {
+    forgetAccountPolicies();
+    forgetDeploymentPins();
+  }
   await writeAudit({
     actor: session.user.id,
-    action: "model.update",
+    action: renaming ? "model.rename" : "model.update",
     objectType: "model",
-    objectId: alias,
+    objectId: targetAlias,
     before: groupAudit(existing),
     after: after ? groupAudit(after) : undefined,
   });
@@ -561,16 +799,11 @@ export async function updateModelGroup(input: {
 export async function setModelGroupEnabled(input: { alias: string; enabled: boolean }) {
   const session = await requirePlatformPermission(PERMISSIONS.MODELS_MANAGE);
   const alias = modelAlias(input.alias);
-  const existing = await prisma.modelGroup.findUnique({
-    where: { alias },
-    include: groupInclude,
-  });
+  const existing = await findGroup(alias);
   if (!existing) throw new Error("NOT_FOUND");
-  const row = await prisma.modelGroup.update({
-    where: { alias },
-    data: { enabled: input.enabled },
-    include: groupInclude,
-  });
+  const updated = await db.orm.public.ModelGroup.where({ alias }).update({ enabled: input.enabled });
+  const row = updated ? await findGroup(alias) : null;
+  if (!row) throw new Error("NOT_FOUND");
   forgetModelNames();
   await writeAudit({
     actor: session.user.id,
@@ -587,13 +820,11 @@ export async function deleteModelGroup(alias: string) {
   const session = await requirePlatformPermission(PERMISSIONS.MODELS_MANAGE);
   const id = modelAlias(alias);
   if (!id) throw new Error("MISSING_ID");
-  if (!(await prisma.modelGroup.findUnique({ where: { alias: id }, select: { alias: true } }))) {
-    throw new Error("NOT_FOUND");
-  }
-  const row = await prisma.modelGroup.delete({
-    where: { alias: id },
-    include: groupInclude,
-  });
+  const row = await findGroup(id);
+  if (!row) throw new Error("NOT_FOUND");
+  const deleted = await db.orm.public.ModelGroup.where({ alias: id }).delete();
+  if (!deleted) throw new Error("NOT_FOUND");
+
   forgetModelNames();
   await writeAudit({
     actor: session.user.id,

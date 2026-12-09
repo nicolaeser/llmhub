@@ -1,5 +1,5 @@
 import { API_KEY, errorOf, gateway, gatewayRequest } from "./support/gateway-harness";
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
 import path from "node:path";
@@ -160,7 +160,10 @@ test("/api/v1 never routes to subscriptions and /api/subscription/v1 reaches API
   );
   await assert.rejects(
     withDeployment(["gpt-api"], {}, pick, { pool: "subscription" }),
-    (err: unknown) => err instanceof GateError && err.status === 404 && err.message === "model has no subscription route",
+    (err: unknown) =>
+      err instanceof GateError &&
+      err.status === 404 &&
+      err.message === "model gpt-api has no subscription route; use api/gpt-api",
   );
   await assert.rejects(
     forwardToModel(["grok-build"], apiCaller, "/embeddings", { input: "hi" }),
@@ -189,7 +192,11 @@ test("subscription model requests run in the subscription pool and /api/v1 reque
     assert.equal(viaApi.status, 404, dir);
     assert.match(viaApi.message, /\/api\/subscription\/v1/, dir);
     const viaPlan = await errorOf(await subscription.POST!(gatewayRequest(`/api/subscription/${dir}`, body("gpt-api"))));
-    assert.deepEqual([viaPlan.status, viaPlan.message], [404, "model has no subscription route"], dir);
+    assert.deepEqual(
+      [viaPlan.status, viaPlan.message],
+      [404, "model gpt-api has no subscription route; use api/gpt-api"],
+      dir,
+    );
   }
   assert.deepEqual(gateway.upstream, []);
 });
@@ -269,7 +276,10 @@ test("a prefixed model runs on the API pool and a fallback can move from plan qu
   }
   await assert.rejects(
     withDeployment(["api/grok-build"], {}, pick, surface),
-    (err: unknown) => err instanceof GateError && err.status === 404 && err.message === "model has no API route",
+    (err: unknown) =>
+      err instanceof GateError &&
+      err.status === 404 &&
+      err.message === "model grok-build has no API route; call grok-build without api/ on /api/subscription/v1",
   );
   await assert.rejects(withDeployment(["api/gpt-5.5"], {}, pick), (err: unknown) => isRouterError(err, "unknown_group"));
 });
@@ -286,8 +296,8 @@ test("the API fallback switch moves exhausted subscription requests to the API r
     return dep.id;
   };
   const fallbackKinds = { kinds: [] as string[] };
-  recordedPrisma.base.accountRouting = {
-    findMany: () => fallbackKinds.kinds.map((kind) => ({ kind, strategy: "smart", apiFallback: true })),
+  recordedDb.base.AccountRouting = {
+    all: () => fallbackKinds.kinds.map((kind) => ({ kind, strategy: "smart", apiFallback: true })),
   };
   const aliases = ["spill-a", "spill-b", "spill-on", "spill-cool", "spill-c", "spill-d", "spill-e", "spill-sub"];
   groups.set("spill-a", groupRow("spill-a", [{ id: "seat-a", kind: "codex" }, { id: "paygo-a", kind: "openai" }]));
@@ -341,7 +351,7 @@ test("the API fallback switch moves exhausted subscription requests to the API r
     assert.equal((await withDeployment(["spill-a"], {}, limited)).result, "paygo-a");
   } finally {
     for (const alias of aliases) groups.delete(alias);
-    delete recordedPrisma.base.accountRouting;
+    delete recordedDb.base.AccountRouting;
     forgetAccountPolicies();
   }
 });
@@ -405,7 +415,7 @@ test("the subscription model list adds the API models with the api/ prefix and a
   );
 });
 
-test("model lists show each model once, keep variants beside it, and leave additional names to lookups", async () => {
+test("model lists keep variants and additional names beside their model and label the additional names", async () => {
   const { extraNameEntries, gatewayDiscoveryEntries, modelEntries } = await import("@/lib/gateway/endpoints/models-route");
   const created = new Date("2026-11-16T12:00:00Z");
   const model = (alias: string, displayName: string, extra: Partial<PublicModel>): PublicModel => ({
@@ -428,6 +438,7 @@ test("model lists show each model once, keep variants beside it, and leave addit
     }),
     model("gpt-5.5", "GPT-5.5", { variants: [{ variant: "fast", pools: ["subscription"] }] }),
     model("gpt-image-2", "GPT Image 2", {}),
+    model("qwen4-35b-a3b", "", { pools: ["api"], extraNames: ["qwen-local"] }),
   ];
   const all = () => true;
   const listed = modelEntries(models, "subscription", all, created);
@@ -436,20 +447,51 @@ test("model lists show each model once, keep variants beside it, and leave addit
     [
       "claude-opus-5-5 | Claude Opus 5.5",
       "claude-opus-5-5-fast | Claude Opus 5.5 (Fast)",
+      "claude-opus-5.5 | Claude Opus 5.5 (claude-opus-5.5)",
       "gpt-5.5 | GPT-5.5",
       "gpt-5.5-fast | GPT-5.5 (Fast)",
       "gpt-image-2 | GPT Image 2",
       "api/claude-opus-5-5 | Claude Opus 5.5 (API)",
       "api/claude-opus-5-5-fast | Claude Opus 5.5 (API, Fast)",
+      "api/claude-opus-5.5 | Claude Opus 5.5 (API, claude-opus-5.5)",
+      "api/qwen4-35b-a3b | qwen4-35b-a3b (API)",
+      "api/qwen-local | qwen-local (API)",
     ],
   );
   assert.deepEqual(
+    modelEntries(models, "api", all, created).map((entry) => `${entry.id} | ${entry.display_name}`),
+    [
+      "claude-opus-5-5 | Claude Opus 5.5",
+      "claude-opus-5-5-fast | Claude Opus 5.5 (Fast)",
+      "claude-opus-5.5 | Claude Opus 5.5 (claude-opus-5.5)",
+      "qwen4-35b-a3b | qwen4-35b-a3b",
+      "qwen-local | qwen-local",
+    ],
+  );
+  assert.deepEqual(
+    modelEntries(models, "api", (alias) => alias !== "qwen4-35b-a3b", created).map((entry) => entry.id),
+    ["claude-opus-5-5", "claude-opus-5-5-fast", "claude-opus-5.5"],
+  );
+  assert.deepEqual(
+    modelEntries(models, "subscription", all, created, { extraNames: false }).map((entry) => entry.id),
+    ["claude-opus-5-5", "claude-opus-5-5-fast", "gpt-5.5", "gpt-5.5-fast", "gpt-image-2", "api/claude-opus-5-5", "api/claude-opus-5-5-fast", "api/qwen4-35b-a3b"],
+  );
+  assert.deepEqual(
     extraNameEntries(models, "subscription", all, created).map((entry) => entry.id),
-    ["claude-opus-5.5", "api/claude-opus-5.5"],
+    ["claude-opus-5.5", "api/claude-opus-5.5", "api/qwen-local"],
   );
   assert.deepEqual(
     gatewayDiscoveryEntries(listed).map((entry) => entry.id),
-    ["claude-opus-5-5", "anthropic/gpt-5.5", "anthropic/gpt-5.5-fast", "api/claude-opus-5-5"],
+    [
+      "claude-opus-5-5",
+      "claude-opus-5.5",
+      "anthropic/gpt-5.5",
+      "anthropic/gpt-5.5-fast",
+      "api/claude-opus-5-5",
+      "api/claude-opus-5.5",
+      "anthropic/api/qwen4-35b-a3b",
+      "anthropic/api/qwen-local",
+    ],
   );
 });
 

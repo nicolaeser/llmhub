@@ -5,6 +5,7 @@ const UNKNOWN_PRESSURE = 50;
 export const KICKOFF_RESET_GRACE_MS = 30_000;
 export const KICKOFF_IDLE_RETRY_MS = 60 * 60_000;
 export const KICKOFF_UNSTARTED_SLACK_MS = 2 * 60_000;
+export const CEILING_RECHECK_MS = 3 * 60_000;
 
 function normalized(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -69,6 +70,43 @@ export function quotaBottleneckReset(limits: SubscriptionLimits | null, model: s
   return resets.length ? Math.min(...resets) : Infinity;
 }
 
+export function ceilingReset(
+  limits: SubscriptionLimits | null,
+  model: string,
+  ceiling: number,
+  now = Date.now(),
+): number | null | undefined {
+  if (!limits || ceiling >= FULL_PERCENT) return undefined;
+  const held = liveWindows(limits, model, now).filter((window) => window.limitReached || window.usedPercent >= ceiling);
+  if (!held.length) return undefined;
+  const resets = held.map((window) => (window.resetsAt ? Date.parse(window.resetsAt) : NaN));
+  return resets.some((time) => !Number.isFinite(time)) ? null : Math.max(...resets);
+}
+
+export function ceilingHoldUntil(
+  limits: SubscriptionLimits | null,
+  model: string,
+  ceiling: number,
+  now = Date.now(),
+): number | null {
+  if (quotaExhausted(limits, model, now)) return null;
+  const reset = ceilingReset(limits, model, ceiling, now);
+  if (reset === undefined) return null;
+  return reset ?? now + CEILING_RECHECK_MS;
+}
+
+function overCeiling(window: LimitWindow, ceiling: number): boolean {
+  return !isAccountBucket(window) && !window.limitReached && window.usedPercent >= ceiling;
+}
+
+export function cappedLimits(limits: SubscriptionLimits, ceiling: number): SubscriptionLimits {
+  if (ceiling >= FULL_PERCENT || !limits.windows.some((window) => overCeiling(window, ceiling))) return limits;
+  return {
+    ...limits,
+    windows: limits.windows.map((window) => (overCeiling(window, ceiling) ? { ...window, limitReached: true } : window)),
+  };
+}
+
 export function latestRecovery(limits: SubscriptionLimits | null, now = Date.now()): number | null {
   return modelRecoveryAt(limits, "", now);
 }
@@ -116,6 +154,19 @@ function notStarted(window: LimitWindow, reset: number, readAt: number): boolean
   return reset - readAt >= window.windowSeconds * 1000 - KICKOFF_UNSTARTED_SLACK_MS;
 }
 
+function idleRetryDue(lastKickoff: number | null, now: number): boolean {
+  return lastKickoff === null || now - lastKickoff >= KICKOFF_IDLE_RETRY_MS;
+}
+
+export function idleKickoffDue(
+  limits: SubscriptionLimits | null,
+  model: string,
+  lastKickoff: number | null,
+  now = Date.now(),
+): boolean {
+  return limits !== null && !quotaExhausted(limits, model, now) && idleRetryDue(lastKickoff, now);
+}
+
 export function windowKickoffDue(
   limits: SubscriptionLimits | null,
   model: string,
@@ -131,7 +182,6 @@ export function windowKickoffDue(
       if (Number.isFinite(reset) && reset <= now) {
         return reset + KICKOFF_RESET_GRACE_MS <= now && (lastKickoff === null || lastKickoff < reset);
       }
-      if (!notStarted(window, reset, readAt)) return false;
-      return lastKickoff === null || now - lastKickoff >= KICKOFF_IDLE_RETRY_MS;
+      return notStarted(window, reset, readAt) && idleRetryDue(lastKickoff, now);
     });
 }

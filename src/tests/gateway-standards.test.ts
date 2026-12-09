@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { nativeMessagesBody } from "@/lib/gateway/protocols/anthropic";
+import { chatUsageFromAnthropic, nativeMessagesBody } from "@/lib/gateway/protocols/anthropic";
 import { embeddingTokenUsage, usageFromUnknown } from "@/lib/gateway/billing/billing";
 import { PROVIDER_CATALOG } from "@/lib/gateway/upstreams/provider-kinds";
 import { modelEntry } from "@/lib/gateway/core";
@@ -175,6 +175,21 @@ test("cache writes bill at 1.25x for 5 minutes and 2x for 1 hour", () => {
     cache_creation_1h_input_tokens: 1000,
   });
   assert.equal(cost, 1 + 0.1 + 1.25 + 2);
+});
+
+test("Anthropic web searches reach the usage record and bill per search", () => {
+  const anthropic = chatUsageFromAnthropic({ input_tokens: 1000, output_tokens: 0, server_tool_use: { web_search_requests: 3 } });
+  const usage = usageFromUnknown(anthropic);
+  assert.equal(usage.web_search_requests, 3);
+  const rates: Deployment = { ...dep("anthropic"), cost_input_per_1k: 1, cost_output_per_1k: 0 };
+  assert.ok(Math.abs(costOf(rates, usage) - 1.03) < 1e-9);
+  assert.ok(Math.abs(costOf(rates, usage, { mode: "custom", price: { cost_input_per_1k: 2, cost_output_per_1k: 0 } }) - 2.03) < 1e-9);
+  assert.equal(usageFromUnknown(chatUsageFromAnthropic({ input_tokens: 1, output_tokens: 1, server_tool_use: { web_search_requests: 0 } })).web_search_requests, undefined);
+});
+
+test("reported OpenRouter cost already includes web searches", () => {
+  const routed: Deployment = { ...dep("openrouter"), cost_input_per_1k: 1, cost_output_per_1k: 0 };
+  assert.equal(costOf(routed, { prompt_tokens: 1000, completion_tokens: 0, web_search_requests: 2, cost: 0.5 }), 0.5);
 });
 
 test("object retention defaults keep uploads and expire generated objects after 30 days", () => {

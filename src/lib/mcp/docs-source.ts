@@ -1,5 +1,14 @@
+import { brotliDecompressSync, gunzipSync, inflateRawSync, inflateSync } from "node:zlib";
 import { sameSite } from "@/lib/mcp/docs-login";
 import { cancelQuietly } from "@/lib/utils/streams";
+import type {
+  McpDocsFetchDeps,
+  McpDocsFetchFailure,
+  McpDocsFetchOptions,
+  McpDocsFetchOutcome,
+  McpDocsFetchPolicy,
+  McpDocsReason,
+} from "@/types/mcp-docs";
 import type {
   McpDocsAuth,
   McpDocsCookie,
@@ -280,4 +289,278 @@ export async function fetchDocs(link: string, fetchImpl: McpFetch, auth: McpDocs
 export function linkedText(doc: Pick<McpLinkedDocument, "contentType" | "bytes">): string {
   const text = Buffer.from(doc.bytes).toString("utf8");
   return isHtml(doc.contentType, text) ? htmlText(text) : text;
+}
+
+export const DOCS_FETCH_POLICY: McpDocsFetchPolicy = {
+  hostConcurrency: 4,
+  minIntervalMs: 100,
+  timeoutMs: 30_000,
+  retries: 4,
+  retryBaseMs: 1_000,
+  maxRetryWaitMs: 120_000,
+};
+
+const CRAWL_ACCEPT = "text/html, application/xhtml+xml, text/markdown, text/plain;q=0.9, application/json;q=0.9, application/yaml;q=0.8, */*;q=0.5";
+const CRAWL_REDIRECTS = 5;
+const RETRY_STATUS = new Set([408, 425, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524]);
+const PAUSE_STATUS = new Set([429, 503]);
+const NOT_FOUND_STATUS = new Set([404, 410]);
+const CHARSET_SNIFF = 2048;
+
+class HostGate {
+  private active = 0;
+  private nextAt = 0;
+  private readonly waiting: (() => void)[] = [];
+
+  constructor(
+    private limit: number,
+    private interval: number,
+  ) {}
+
+  pace(crawlDelayMs: number): void {
+    this.interval = Math.max(this.interval, crawlDelayMs);
+    this.limit = 1;
+  }
+
+  pause(until: number): void {
+    this.nextAt = Math.max(this.nextAt, until);
+  }
+
+  async acquire(deps: McpDocsFetchDeps, signal: AbortSignal): Promise<void> {
+    if (this.active >= this.limit) await new Promise<void>((resolve) => this.waiting.push(resolve));
+    else this.active += 1;
+    const now = deps.now();
+    const wait = this.nextAt - now;
+    this.nextAt = Math.max(now, this.nextAt) + this.interval;
+    if (wait > 0) await deps.sleep(wait, signal);
+  }
+
+  release(): void {
+    const next = this.waiting.shift();
+    if (next) next();
+    else this.active = Math.max(0, this.active - 1);
+  }
+}
+
+export function decompressed(bytes: Uint8Array, encoding: string, limit: number): Uint8Array {
+  const kind = encoding.trim().toLowerCase();
+  if (!kind || kind === "identity" || !bytes.byteLength) return bytes;
+  try {
+    if (kind === "gzip" || kind === "x-gzip") {
+      return bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzipSync(bytes, { maxOutputLength: limit }) : bytes;
+    }
+    if (kind === "br") return brotliDecompressSync(bytes, { maxOutputLength: limit });
+    if (kind === "deflate") {
+      try {
+        return inflateSync(bytes, { maxOutputLength: limit });
+      } catch (err) {
+        if (err instanceof RangeError) throw err;
+        return inflateRawSync(bytes, { maxOutputLength: limit });
+      }
+    }
+  } catch (err) {
+    if (err instanceof RangeError || (err instanceof Error && /maxOutputLength|buffer/i.test(err.message))) {
+      throw new Error("MCP_BUILDER_FETCH_SIZE", { cause: err });
+    }
+    return bytes;
+  }
+  return bytes;
+}
+
+function charsetOf(contentType: string, bytes: Uint8Array): string {
+  const declared = /charset\s*=\s*["']?([\w.:-]+)/i.exec(contentType)?.[1];
+  if (declared) return declared.toLowerCase();
+  if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) return "utf-8";
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return "utf-16le";
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return "utf-16be";
+  const head = Buffer.from(bytes.subarray(0, CHARSET_SNIFF)).toString("latin1");
+  const meta = /<meta[^>]+charset\s*=\s*["']?([\w.:-]+)/i.exec(head)?.[1] ?? /<\?xml[^>]+encoding\s*=\s*["']([\w.:-]+)/i.exec(head)?.[1];
+  return (meta ?? "utf-8").toLowerCase();
+}
+
+export function decodeBody(bytes: Uint8Array, contentType: string): string {
+  const charset = charsetOf(contentType, bytes);
+  try {
+    return new TextDecoder(charset).decode(bytes).replace(/^\uFEFF/, "");
+  } catch {
+    return new TextDecoder("utf-8").decode(bytes).replace(/^\uFEFF/, "");
+  }
+}
+
+function retryAfterMs(headers: Headers, now: number): number | null {
+  const header = headers.get("retry-after")?.trim() ?? "";
+  if (/^\d+$/.test(header)) return Number(header) * 1000;
+  const at = Date.parse(header);
+  return Number.isFinite(at) ? Math.max(0, at - now) : null;
+}
+
+function statusReason(status: number): McpDocsReason {
+  if (status === 401 || status === 403) return "auth_required";
+  if (NOT_FOUND_STATUS.has(status)) return "not_found";
+  if (status === 429) return "rate_limited";
+  if (status === 408) return "timeout";
+  if (status >= 500) return "server_error";
+  return "http_error";
+}
+
+function errorReason(err: unknown): McpDocsReason {
+  const code = err instanceof Error ? err.message : "";
+  const cause = err instanceof Error && err.cause instanceof Error ? err.cause.message : "";
+  if (/^MCP_URL_/.test(code) || /^MCP_URL_/.test(cause)) return "blocked_address";
+  if (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError")) return "timeout";
+  return "network";
+}
+
+export class DocsFetcher {
+  readonly bytes = { wire: 0 };
+  readonly requests = { sent: 0 };
+  private readonly gates = new Map<string, HostGate>();
+
+  constructor(
+    readonly session: McpDocsSession,
+    readonly policy: McpDocsFetchPolicy,
+    readonly deps: McpDocsFetchDeps,
+  ) {}
+
+  private gate(url: URL): HostGate {
+    let gate = this.gates.get(url.origin);
+    if (!gate) {
+      gate = new HostGate(this.policy.hostConcurrency, this.policy.minIntervalMs);
+      this.gates.set(url.origin, gate);
+    }
+    return gate;
+  }
+
+  pace(origin: URL, crawlDelayMs: number): void {
+    this.gate(origin).pace(crawlDelayMs);
+  }
+
+  private backoff(attempt: number): number {
+    return Math.round(this.policy.retryBaseMs * 2 ** attempt * (0.5 + this.deps.random()));
+  }
+
+  private headers(target: URL, accept: string): { url: string; headers: Record<string, string> } {
+    const { start, auth, jar } = this.session;
+    const trusted = sameSite(start, target);
+    const current = new URL(target);
+    if (!trusted && auth.type === "query" && current.searchParams.get(auth.name) === auth.secret) current.searchParams.delete(auth.name);
+    const request = trusted ? authorizedRequest(current, auth, cookieHeader(jar, current)) : authorizedRequest(current, NO_AUTH, "");
+    request.headers.Accept = accept;
+    request.headers["Accept-Encoding"] = "gzip, deflate, br";
+    return request;
+  }
+
+  async fetch(target: URL, options: McpDocsFetchOptions): Promise<McpDocsFetchOutcome> {
+    const signals = [this.session.signal, options.signal].filter((signal): signal is AbortSignal => Boolean(signal));
+    const outer = signals.length ? AbortSignal.any(signals) : new AbortController().signal;
+    const accept = options.accept ?? CRAWL_ACCEPT;
+    let current = new URL(target);
+    current.hash = "";
+    let attempts = 0;
+    let wireBytes = 0;
+    const failure = (status: McpDocsFetchFailure["status"], reason: McpDocsReason, httpStatus = 0): McpDocsFetchFailure => ({
+      ok: false,
+      status,
+      reason,
+      httpStatus,
+      attempts,
+      wireBytes,
+    });
+    for (let hop = 0; hop <= CRAWL_REDIRECTS; hop += 1) {
+      let redirect: URL;
+      for (let attempt = 0; ; attempt += 1) {
+        if (outer.aborted) return failure("skipped", "cancelled");
+        const gate = this.gate(current);
+        await gate.acquire(this.deps, outer);
+        if (outer.aborted) {
+          gate.release();
+          return failure("skipped", "cancelled");
+        }
+        attempts += 1;
+        this.requests.sent += 1;
+        const request = this.headers(current, accept);
+        let response: Response;
+        try {
+          response = await this.session.fetchImpl(request.url, {
+            method: "GET",
+            headers: request.headers,
+            signal: AbortSignal.any([outer, AbortSignal.timeout(this.policy.timeoutMs)]),
+          });
+        } catch (err) {
+          gate.release();
+          if (outer.aborted) return failure("skipped", "cancelled");
+          const reason = errorReason(err);
+          if (reason === "blocked_address") return failure("skipped", reason);
+          if (attempt + 1 >= this.policy.retries) return failure("failed", reason);
+          await this.deps.sleep(this.backoff(attempt), outer);
+          continue;
+        }
+        try {
+          if (sameSite(this.session.start, current)) rememberCookies(this.session.jar, response.headers, current);
+          const { status } = response;
+          if (REDIRECTS.has(status)) {
+            await cancelQuietly(response.body);
+            const location = response.headers.get("location");
+            if (!location || !URL.canParse(location, current)) return failure("failed", "http_error", status);
+            redirect = new URL(location, current);
+            redirect.hash = "";
+            break;
+          }
+          if (RETRY_STATUS.has(status)) {
+            await cancelQuietly(response.body);
+            const hinted = retryAfterMs(response.headers, this.deps.now());
+            const wait = hinted === null ? this.backoff(attempt) : hinted + Math.round(this.deps.random() * 250);
+            if (attempt + 1 >= this.policy.retries || wait > this.policy.maxRetryWaitMs) return failure("failed", statusReason(status), status);
+            if (PAUSE_STATUS.has(status)) gate.pause(this.deps.now() + wait);
+            else await this.deps.sleep(wait, outer);
+            continue;
+          }
+          if (!response.ok) {
+            await cancelQuietly(response.body);
+            return failure("failed", statusReason(status), status);
+          }
+          const declared = Number(response.headers.get("content-length") ?? 0);
+          const encoding = response.headers.get("content-encoding") ?? "";
+          if (!encoding && Number.isFinite(declared) && declared > options.maxBytes) {
+            await cancelQuietly(response.body);
+            return failure("skipped", "too_large", status);
+          }
+          let raw: Uint8Array;
+          try {
+            raw = await readUpTo(response, options.maxBytes);
+          } catch (err) {
+            if (err instanceof Error && err.message === "MCP_BUILDER_FETCH_SIZE") return failure("skipped", "too_large", status);
+            if (outer.aborted) return failure("skipped", "cancelled");
+            if (attempt + 1 >= this.policy.retries) return failure("failed", errorReason(err), status);
+            continue;
+          }
+          wireBytes += raw.byteLength;
+          this.bytes.wire += raw.byteLength;
+          let bytes: Uint8Array;
+          try {
+            bytes = decompressed(raw, encoding, options.maxBytes);
+          } catch {
+            return failure("skipped", "too_large", status);
+          }
+          return {
+            ok: true,
+            url: docsPageUrl(current, this.session.auth),
+            requested: docsPageUrl(target, this.session.auth),
+            redirected: hop > 0,
+            status,
+            headers: response.headers,
+            contentType: response.headers.get("content-type") ?? "",
+            bytes,
+            wireBytes,
+            attempts,
+          };
+        } finally {
+          gate.release();
+        }
+      }
+      if (options.follows && !options.follows(redirect)) return failure("skipped", "redirect_out_of_scope");
+      current = redirect;
+    }
+    return failure("failed", "http_error");
+  }
 }

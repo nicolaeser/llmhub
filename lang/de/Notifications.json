@@ -1,0 +1,198 @@
+{
+  "fallback": {
+    "title": "Benachrichtigung",
+    "allTraffic": "Gesamter Datenverkehr"
+  },
+  "categories": {
+    "budgets": "Budgets",
+    "limits": "Nutzungslimits",
+    "keys": "Schlüssel",
+    "providers": "Anbieter",
+    "spend": "Ausgaben",
+    "traffic": "Datenverkehr",
+    "models": "Modelle",
+    "security": "Sicherheit",
+    "safety": "Schutz",
+    "updates": "Updates",
+    "system": "System",
+    "digest": "Zusammenfassung"
+  },
+  "types": {
+    "budget_threshold": {
+      "title": "Budgetschwelle erreicht",
+      "body": "{alias} hat {threshold} % des Budgets erreicht ({spend} von {cap})"
+    },
+    "limit_near": {
+      "title": "Nutzungslimit fast erreicht",
+      "body": "{provider} {account}: {window} bei {usedPct} %"
+    },
+    "limit_exhausted": {
+      "title": "Nutzungslimit erreicht",
+      "body": "{provider} {account}: {window} ist aufgebraucht"
+    },
+    "limit_reset": {
+      "title": "Nutzungslimit zurückgesetzt",
+      "body": "{provider} {account}: {window} ist wieder verfügbar"
+    },
+    "key_expiring": {
+      "title": "Schlüssel läuft bald ab",
+      "body": "{alias} läuft in {days, plural, one {# Tag} other {# Tagen}} ab"
+    },
+    "key_blocked": {
+      "title": "Schlüssel gesperrt",
+      "body": "{alias} wurde von {actor} gesperrt"
+    },
+    "provider_unhealthy": {
+      "title": "Anbieter fällt aus",
+      "body": "{provider} beantwortet Anfragen nicht mehr"
+    },
+    "provider_recovered": {
+      "title": "Anbieter wieder erreichbar",
+      "body": "{provider} beantwortet Anfragen wieder"
+    },
+    "deployment_unhealthy": {
+      "title": "Deployment pausiert",
+      "body": "{provider} {model} ist nach Fehlern pausiert"
+    },
+    "deployment_recovered": {
+      "title": "Deployment wieder erreichbar",
+      "body": "{provider} {model} beantwortet Anfragen wieder"
+    },
+    "account_signed_out": {
+      "title": "Abo-Konto abgemeldet",
+      "body": "{provider} {account} muss neu angemeldet werden"
+    },
+    "upstream_exhaustion": {
+      "title": "Kein Anbieter verfügbar",
+      "body": "{model}: kein Anbieter konnte antworten ({reason})"
+    },
+    "connect_link_revoked": {
+      "title": "Verbundener Hub hat den Zugriff entzogen",
+      "body": "{label} hat den Zugriff entzogen. LLM Hub versucht es alle 15 Minuten erneut."
+    },
+    "connect_link_error": {
+      "title": "Verbundener Hub nicht erreichbar",
+      "body": "{label} ist nicht erreichbar. LLM Hub versucht es jede Minute erneut."
+    },
+    "connect_share_first_use": {
+      "title": "Freigabe zum ersten Mal genutzt",
+      "body": "{label} wurde zum ersten Mal von einem anderen Hub genutzt"
+    },
+    "connect_invite_refused": {
+      "title": "Genutzte Einladung erneut versucht",
+      "body": "{peer} hat versucht, die Einladung von {label} zu nutzen, die schon ein anderer Hub verwendet hat"
+    },
+    "connect_account_withheld": {
+      "title": "Geteiltes Konto zurückgehalten",
+      "body": "{label} teilt ein Konto nicht mehr"
+    },
+    "spend_anomaly": {
+      "title": "Ungewöhnliche Ausgaben",
+      "body": "{alias} hat in der letzten Stunde {spend} ausgegeben (sonst {usual})"
+    },
+    "error_rate_spike": {
+      "title": "Fehlerquote gestiegen",
+      "body": "{scope}: {ratePct} % Fehler bei {requests} Anfragen"
+    },
+    "latency_spike": {
+      "title": "Latenz gestiegen",
+      "body": "{scope}: p95 {p95Ms} ms (sonst {baselineMs} ms)"
+    },
+    "models_changed": {
+      "title": "Modelle geändert",
+      "body": "{provider}: {added} hinzugefügt, {removed} entfernt"
+    },
+    "sign_in_new": {
+      "title": "Neue Anmeldung",
+      "body": "Dein Konto wurde {deviceName, select, none {in einem Browser} other {auf {deviceName}}} angemeldet"
+    },
+    "app_device_added": {
+      "title": "Neues App-Gerät",
+      "body": "{deviceName} wurde mit deinem Konto verbunden"
+    },
+    "password_changed": {
+      "title": "Passwort geändert",
+      "body": "Das Passwort deines Kontos wurde geändert"
+    },
+    "two_factor_changed": {
+      "title": "Zwei-Faktor geändert",
+      "body": "Die Zwei-Faktor-Einrichtung deines Kontos wurde geändert"
+    },
+    "recovery_code_used": {
+      "title": "Wiederherstellungscode benutzt",
+      "body": "Ein Wiederherstellungscode deines Kontos wurde benutzt"
+    },
+    "passkey_added": {
+      "title": "Passkey hinzugefügt",
+      "body": "deinem Konto wurde ein Passkey hinzugefügt"
+    },
+    "passkey_removed": {
+      "title": "Passkey entfernt",
+      "body": "Ein Passkey wurde von deinem Konto entfernt"
+    },
+    "management_key_created": {
+      "title": "Verwaltungsschlüssel erstellt",
+      "body": "Für Dein Konto wurde ein Verwaltungsschlüssel erstellt"
+    },
+    "management_key_revoked": {
+      "title": "Verwaltungsschlüssel widerrufen",
+      "body": "Ein Verwaltungsschlüssel deines Kontos wurde widerrufen"
+    },
+    "sessions_revoked": {
+      "title": "Sitzungen beendet",
+      "body": "Sitzungen deines Kontos wurden beendet"
+    },
+    "credentials_suspended": {
+      "title": "Zugangsdaten gesperrt",
+      "body": "Die lokalen Zugangsdaten deines Kontos wurden gesperrt"
+    },
+    "credentials_restored": {
+      "title": "Zugangsdaten wiederhergestellt",
+      "body": "Die lokalen Zugangsdaten deines Kontos wurden wiederhergestellt"
+    },
+    "role_changed": {
+      "title": "Rolle geändert",
+      "body": "Die Rolle deines Kontos wurde geändert"
+    },
+    "emergency_sign_in": {
+      "title": "Notfallanmeldung",
+      "body": "{username} hat sich mit Notfallzugang angemeldet"
+    },
+    "session_recheck_required": {
+      "title": "Anmeldung bestätigen",
+      "body": "Öffne die App, um deine Anmeldung zu bestätigen"
+    },
+    "sign_in_settings_changed": {
+      "title": "Anmeldeeinstellungen geändert",
+      "body": "Die Anmeldeeinstellungen dieser Instanz wurden geändert"
+    },
+    "pii_blocked": {
+      "title": "Anfrage blockiert",
+      "body": "{alias}: von der PII-Richtlinie blockiert ({entities})"
+    },
+    "update_available": {
+      "title": "Update verfügbar",
+      "body": "Version {version} ist verfügbar"
+    },
+    "update_finished": {
+      "title": "Update abgeschlossen",
+      "body": "LLM Hub läuft mit Version {version}"
+    },
+    "update_failed": {
+      "title": "Update fehlgeschlagen",
+      "body": "Das Update wurde nicht abgeschlossen; die bisherige Version läuft weiter"
+    },
+    "archive_failed": {
+      "title": "Compliance-Archiv fehlgeschlagen",
+      "body": "Der Export {dataset} für {day} ist fehlgeschlagen"
+    },
+    "digest_daily": {
+      "title": "Tägliche Zusammenfassung",
+      "body": "{spend} ausgegeben bei {requests} Anfragen"
+    },
+    "digest_weekly": {
+      "title": "Wöchentliche Zusammenfassung",
+      "body": "{spend} ausgegeben bei {requests} Anfragen"
+    }
+  }
+}

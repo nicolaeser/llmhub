@@ -1,12 +1,22 @@
-import type { AssignmentScope, AssignmentSource } from "@/types/providers";
+import type { McpCoverage } from "@/types/mcp-build";
+import type { AssignmentSource } from "@/types/providers";
 import type { JsonMap, Principal } from "@/types/gateway";
 import type { OutputGuard } from "@/types/guardrails";
+import type { VectorScope } from "@/types/rag";
+import type { KeyKind } from "@/types/keys";
+import type { Permission } from "@/types/auth";
 
 export type McpStaticAuthType = "none" | "bearer" | "basic" | "header" | "query";
 
 export type McpAuthType = McpStaticAuthType | "oauth";
 
 export type McpOAuthGrant = "authorization_code" | "client_credentials";
+
+export type McpCredentialMode = "shared" | "company" | "person";
+
+export type McpRuleScope = "org" | "team" | "project" | "member" | "user" | "key";
+
+export type McpCredentialFallback = "none" | "company" | "shared";
 
 export type McpTransport = "streamable_http" | "sse";
 
@@ -27,6 +37,7 @@ export type McpChallenge = {
 export type McpAuth = {
   headers(signal?: AbortSignal): Promise<Record<string, string>>;
   rejected(challenge: McpChallenge | null, signal?: AbortSignal): Promise<boolean>;
+  insufficientScope?(scope: string): Promise<void>;
 };
 
 export type McpConnection = {
@@ -41,7 +52,7 @@ export type McpHeaderParam = {
 
 export type McpToolAction = "read" | "write" | "delete";
 
-export type McpServerKind = "remote" | "hosted" | "media";
+export type McpServerKind = "remote" | "hosted" | "media" | "knowledge";
 
 export type McpMediaKind = "image" | "speech" | "video" | "transcription";
 
@@ -52,6 +63,26 @@ export type McpMediaSpec = {
   transcription: { model: string };
 };
 
+export type McpKnowledgeSpec = {
+  storeIds: string[] | "all";
+  maxResults: number;
+  allowRead: boolean;
+};
+
+export type McpKnowledgeView = {
+  allStores: boolean;
+  storeIds: string[];
+  maxResults: number;
+  allowRead: boolean;
+};
+
+export type McpKnowledgeStoreChoice = {
+  id: string;
+  name: string;
+  orgName: string;
+  scope: VectorScope;
+};
+
 export type McpToolSpec = {
   name: string;
   title: string;
@@ -59,6 +90,9 @@ export type McpToolSpec = {
   inputSchema: JsonMap;
   action?: McpToolAction;
   hint?: McpToolAction;
+  outputSchema?: JsonMap;
+  icons?: JsonMap[];
+  annotations?: JsonMap;
 };
 
 export type McpToolActions = Record<string, McpToolAction>;
@@ -269,6 +303,7 @@ export type McpDraft = McpDraftServer & {
   crawls: McpCrawlSummary[];
   passes: number;
   parts: number;
+  coverage: McpCoverage | null;
 };
 
 export type McpMediaModel = {
@@ -299,6 +334,9 @@ export type McpServerRecord = {
   kind: McpServerKind;
   spec: HostedSpec;
   media: McpMediaSpec;
+  knowledge: McpKnowledgeSpec;
+  installationId?: string;
+  credentialId?: string;
 };
 
 export type McpAccessGrant = {
@@ -313,10 +351,120 @@ export type McpInstallationView = {
   orgLabel: string;
   enabled: boolean;
   baseUrl: string;
-  authType: McpStaticAuthType;
+  authType: McpAuthType;
   authHeader: string;
   hasSecret: boolean;
+  oauth: McpOAuthView | null;
 };
+
+export type McpCredentialCheck = {
+  lastError: string;
+  checkedAt: string | null;
+};
+
+export type McpInstallationStatusView = McpInstallationView & McpCredentialCheck;
+
+export type McpInstanceScope = "platform" | "company";
+
+export type McpInstanceView = McpCredentialCheck & {
+  id: string;
+  serverId: string;
+  scope: McpInstanceScope;
+  orgId: string | null;
+  orgLabel: string;
+  name: string;
+  slug: string;
+  description: string;
+  enabled: boolean;
+  baseUrl: string;
+  authType: McpAuthType;
+  authHeader: string;
+  hasSecret: boolean;
+  oauth: McpOAuthView | null;
+  canEdit: boolean;
+  myCredential: McpPersonalCredentialView | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type McpInstanceCount = {
+  total: number;
+  enabled: number;
+  failing: number;
+};
+
+export type McpInstanceInput = {
+  serverId: string;
+  orgId: string | null;
+  name: string;
+  slug?: string;
+  description: string;
+  enabled: boolean;
+  baseUrl: string;
+  authType: McpAuthType;
+  authHeader: string;
+  secret: string;
+  clearSecret: boolean;
+};
+
+export type McpInstanceUpdate = Omit<McpInstanceInput, "orgId"> & { instanceId: string };
+
+export type McpInstanceTarget = { serverId: string; instanceId: string };
+
+export type McpInstanceDraft = {
+  authType: McpStaticAuthType;
+  authHeader: string;
+  secret: string;
+  baseUrl: string;
+};
+
+export type McpInstanceTestInput = {
+  serverId: string;
+  instanceId?: string;
+  orgId?: string | null;
+  draft?: McpInstanceDraft;
+};
+
+export type McpInstanceList = {
+  serverId: string;
+  instances: McpInstanceView[];
+  canManagePlatform: boolean;
+  companyIds: string[] | "all";
+};
+
+export type McpInstanceCredentialSource = "server" | "instance" | "personal";
+
+export type McpInstanceRef = {
+  id: string | null;
+  slug: string;
+  name: string;
+  scope: "default" | McpInstanceScope;
+  orgId: string | null;
+};
+
+export type McpInstanceConnection = McpInstanceRef & {
+  credential: McpInstanceCredentialSource;
+  record: McpServerRecord;
+};
+
+export type McpInstanceTestResult = McpProbeResult & {
+  instanceId: string | null;
+  checkedAt: string;
+};
+
+export type McpInstanceSaved = {
+  instance: McpInstanceView;
+  test: McpInstanceTestResult | null;
+};
+
+export type McpPersonalCredentialView = {
+  id: string;
+  authType: McpAuthType;
+  authHeader: string;
+  hasSecret: boolean;
+  enabled: boolean;
+  oauth: McpOAuthView | null;
+} & McpCredentialCheck;
 
 export type McpAssignmentRule = {
   serverId: string;
@@ -325,6 +473,7 @@ export type McpAssignmentRule = {
   projectId: string | null;
   memberId: string | null;
   keyId: string | null;
+  userId?: string | null;
 } & McpAccessGrant;
 
 export type McpChain = {
@@ -333,6 +482,9 @@ export type McpChain = {
   projectId: string;
   memberId: string;
   keyId: string;
+  userId?: string;
+  serverIds?: readonly string[];
+  keyNarrowsOnly?: boolean;
 };
 
 export type McpServerPolicy = {
@@ -349,6 +501,7 @@ export type McpEffectiveServer = {
   serverId: string;
   serverName: string;
   tools: McpToolSpec[];
+  level?: McpAccessLevel;
 };
 
 export type McpBoundTool = {
@@ -356,6 +509,7 @@ export type McpBoundTool = {
   serverId: string;
   serverName: string;
   tool: McpToolSpec;
+  instanceArg?: string;
 };
 
 export type McpHostedAuth = {
@@ -366,6 +520,9 @@ export type McpHostedAuth = {
 export type McpToolOutcome = {
   text: string;
   isError: boolean;
+  structured?: JsonMap;
+  item?: JsonMap;
+  content?: JsonMap[];
 };
 
 export type McpToolCall = {
@@ -375,7 +532,7 @@ export type McpToolCall = {
 };
 
 export type McpExecutor = {
-  call(bound: McpBoundTool, args: JsonMap, signal: AbortSignal): Promise<McpToolOutcome>;
+  call(bound: McpBoundTool, args: JsonMap, signal: AbortSignal, hooks?: McpRpcHooks): Promise<McpToolOutcome>;
   timeoutMs(bound: McpBoundTool): number;
   close(): Promise<void>;
 };
@@ -422,15 +579,21 @@ export type McpServerView = {
   internal: boolean;
   kind: McpServerKind;
   media: McpMediaSpec | null;
+  knowledge: McpKnowledgeView | null;
   enabled: boolean;
   global: boolean;
   defaultAccess: McpAccessLevel;
   template: boolean;
+  credentialMode: McpCredentialMode;
+  credentialFallback: McpCredentialFallback;
+  myCredential: McpPersonalCredentialView | null;
+  personalConnectionCount: number;
   toolsRestricted: boolean;
   allowedTools: string[];
   tools: McpToolSpec[];
   toolActions: McpToolActions;
-  installations: McpInstallationView[];
+  installations: McpInstallationStatusView[];
+  instanceCount: McpInstanceCount;
   transport: McpTransport;
   protocolVersion: string;
   era: McpEra | null;
@@ -444,18 +607,19 @@ export type McpServerView = {
 export type McpOAuthView = {
   status: "active" | "expired";
   scope: string;
+  needsScope: string;
   expiresAt: string | null;
   connectedAt: string;
 };
 
 export type McpAssignmentView = {
-  scope: AssignmentScope;
+  scope: McpRuleScope;
   id: string;
   label: string;
 } & McpAccessGrant;
 
 export type McpAssignmentInput = {
-  scope: AssignmentScope;
+  scope: McpRuleScope;
   id: string;
 } & McpAccessGrant;
 
@@ -467,9 +631,12 @@ export type McpTargetOption = {
   teamId: string;
   projectId: string;
   memberId: string;
+  userId: string;
+  serverIds: string[];
+  narrowsOnly: boolean;
 };
 
-export type McpTargetOptions = Record<AssignmentScope, McpTargetOption[]>;
+export type McpTargetOptions = Record<McpRuleScope, McpTargetOption[]>;
 
 export type McpServerInput = {
   name: string;
@@ -484,6 +651,8 @@ export type McpServerInput = {
   oauthScopes: string;
   internal: boolean;
   enabled: boolean;
+  credentialMode: McpCredentialMode;
+  credentialFallback: McpCredentialFallback;
   toolsRestricted: boolean;
   allowedTools: string[];
 };
@@ -579,9 +748,11 @@ export type McpMessagesBlock = {
 };
 
 export type McpAssignmentSource = AssignmentSource & {
+  userId?: string | null;
+  user?: { username: string; email: string; orgId: string | null } | null;
   access: string;
-  extraTools: string[];
-  blockedTools: string[];
+  extraTools: unknown;
+  blockedTools: unknown;
 };
 
 export type McpTokenAuthMethod = "none" | "client_secret_basic" | "client_secret_post";
@@ -605,6 +776,7 @@ export type McpAuthServer = {
   authorizationEndpoint: string;
   tokenEndpoint: string;
   registrationEndpoint: string;
+  revocationEndpoint: string;
   scopesSupported: string[];
   codeChallengeMethods: string[];
   tokenAuthMethods: string[];
@@ -627,6 +799,8 @@ export type McpTokenGrant = {
 
 export type McpOAuthPending = {
   serverId: string;
+  installationId: string;
+  credentialId?: string;
   userId: string;
   url: string;
   state: string;
@@ -634,6 +808,7 @@ export type McpOAuthPending = {
   issuer: string;
   issParameter: boolean;
   tokenEndpoint: string;
+  revocationEndpoint: string;
   resource: string;
   scope: string;
   client: McpOAuthClient;
@@ -643,6 +818,7 @@ export type McpOAuthPending = {
 export type McpOAuthLoginState = {
   issuer: string;
   tokenEndpoint: string;
+  revocationEndpoint: string;
   resource: string;
   client: McpOAuthClient;
   tokens: { access: string; refresh: string };
@@ -670,6 +846,8 @@ export type McpKeyServerAccess = {
 export type McpKeyAccess = {
   keyId: string;
   label: string;
+  keyKind: KeyKind;
+  serverIds: string[];
   company: string;
   chain: McpChain;
   servers: McpKeyServerAccess[];
@@ -681,4 +859,251 @@ export type McpCompanyServers = {
   company: { id: string; alias: string };
   servers: McpServerView[];
   canInstall: boolean;
+};
+
+export type McpEndpointScope =
+  | { kind: "server"; serverId: string; instance?: string }
+  | { kind: "kb"; storeId?: string }
+  | { kind: "system" };
+
+type McpAccessKeyKind = Exclude<KeyKind, "api">;
+
+export type McpAccessKeyInput = {
+  kind: McpAccessKeyKind;
+  name: string;
+  orgId?: string | null;
+  memberId?: string | null;
+  projectId?: string | null;
+  userId?: string | null;
+  serverIds: string[];
+  access: Record<string, McpRuleAccess>;
+  expiresAt?: Date | null;
+  allowedIps?: string[];
+  systemPermissions?: Permission[];
+  knowledgeStoreIds?: string[];
+  actor: string;
+};
+
+export type McpIssuedAccessKey = { keyId: string; prefix: string; secret?: string };
+
+export type McpTokenTarget = { kind: "self" } | { kind: "member"; id: string } | { kind: "project"; id: string };
+
+export type McpTokenTargetOption = { target: McpTokenTarget; label: string; detail: string };
+
+export type McpGrantableServer = {
+  serverId: string;
+  name: string;
+  description: string;
+  kind: McpServerKind;
+  level: McpAccessLevel;
+  usefulFrom: McpAccessLevel;
+  toolCount: number;
+};
+
+export type McpGrantLevel = Exclude<McpAccessLevel, "none">;
+
+export type McpReadinessState =
+  | "ready"
+  | "not_available"
+  | "needs_my_credential"
+  | "person_only"
+  | "needs_company_credential"
+  | "needs_shared_signin"
+  | "needs_scope"
+  | "no_tools";
+
+export type McpReadinessAction =
+  | { kind: "connect_personal"; serverId: string }
+  | { kind: "ask_admin" }
+  | { kind: "ask_company_admin" }
+  | { kind: "none" };
+
+export type McpReadinessServer = {
+  name: string;
+  description: string;
+  kind: McpServerKind;
+  credentialMode: McpCredentialMode;
+  signIn: "oauth" | "static";
+};
+
+export type McpReadinessGrant = {
+  maxAccess: McpAccessLevel;
+  usefulFrom: McpAccessLevel;
+  toolCount: number;
+  toolsAt: Record<McpGrantLevel, number>;
+};
+
+export type McpInstanceReadinessState = "ready" | "needs_scope" | "needs_my_credential" | "needs_company_credential" | "needs_shared_signin";
+
+export type McpInstanceReadiness = McpInstanceRef & {
+  state: McpInstanceReadinessState;
+  lastError: string;
+  checkedAt: string | null;
+};
+
+export type McpReadiness = {
+  serverId: string;
+  state: McpReadinessState;
+  nextAction: McpReadinessAction;
+  server: McpReadinessServer | null;
+  grant: McpReadinessGrant | null;
+  instances?: McpInstanceReadiness[];
+};
+
+export type McpDiagnosisSubject =
+  | { kind: "user"; id: string }
+  | { kind: "member"; id: string }
+  | { kind: "project"; id: string }
+  | { kind: "key"; id: string };
+
+export type McpCredentialGap = "personal" | "person_only" | "company" | "shared";
+
+export type McpDiagnosisStep =
+  | { check: "enabled"; ok: boolean }
+  | { check: "whitelist"; ok: boolean; serverIds: string[]; narrowsOnly: boolean }
+  | { check: "default"; ok: boolean; usesDefault: boolean; defaultAccess: McpAccessLevel }
+  | { check: "blocked"; ok: boolean; rule: McpAssignmentView | null }
+  | { check: "level"; ok: boolean; level: McpAccessLevel; limitedBy: McpAccessSource | null; catalogCount: number; reachable: number }
+  | { check: "allowlist"; ok: boolean; restricted: boolean; allowed: number }
+  | { check: "credentials"; ok: boolean; mode: McpCredentialMode; fallback: McpCredentialFallback; missing: McpCredentialGap | null }
+  | { check: "company"; ok: boolean; companyId: string }
+  | { check: "ready"; ok: boolean; level: McpAccessLevel; tools: string[] };
+
+export type McpDiagnosis = {
+  subject: McpDiagnosisSubject & { label: string; active: boolean; narrowsOnly: boolean };
+  server: { id: string; name: string };
+  steps: McpDiagnosisStep[];
+  ready: boolean;
+  level: McpAccessLevel;
+  tools: string[];
+  instances?: McpInstanceReadiness[];
+};
+
+export type McpTokenKnowledgeBase = { id: string; name: string };
+
+export type McpGrantableKnowledgeBase = {
+  id: string;
+  name: string;
+  description: string;
+  scope: VectorScope;
+};
+
+type McpTokenServerGrant = { serverId: string; access: McpRuleAccess };
+
+export type McpTokenIssue = {
+  kind: McpAccessKeyKind;
+  target: McpTokenTarget;
+  name: string;
+  servers: McpTokenServerGrant[];
+  expiresAt: Date | null;
+  allowedIps?: string[];
+  systemPermissions?: string[];
+  knowledgeStoreIds?: string[];
+};
+
+export type McpTokenStatus = "active" | "expired" | "blocked" | "paused";
+
+type McpTokenOwnerKind = "self" | "user" | "member" | "project";
+
+export type McpTokenView = {
+  id: string;
+  kind: McpAccessKeyKind;
+  name: string;
+  prefix: string;
+  owner: { kind: McpTokenOwnerKind; label: string };
+  servers: { serverId: string; name: string; access: McpRuleAccess }[];
+  systemPermissions: Permission[];
+  knowledgeBases: McpTokenKnowledgeBase[];
+  allowedIps: string[];
+  createdAt: string;
+  lastUsedAt: string;
+  expiresAt: string;
+  status: McpTokenStatus;
+};
+
+export type McpTokensPage = {
+  tokens: McpTokenView[];
+  targets: McpTokenTargetOption[];
+  systemChoices: SystemPermissionChoice[];
+  canManage: boolean;
+  canManageOthers: boolean;
+  canEditAccess: boolean;
+};
+
+export type McpIssuedToken = { token: McpTokenView; secret: string };
+
+export type McpEndpointInstanceEntry = {
+  slug: string;
+  name: string;
+  scope: McpInstanceRef["scope"];
+  path: string;
+};
+
+export type McpEndpointEntry = {
+  id: string;
+  name: string;
+  title: string;
+  description: string;
+  tools: number;
+  path: string;
+  instances?: McpEndpointInstanceEntry[];
+};
+
+export type McpEndpointList = { object: "list"; data: McpEndpointEntry[] };
+
+export type SystemMcpArea = "usage" | "catalog" | "manage" | "structure";
+
+export type SystemPermissionChoice = { permission: Permission; area: SystemMcpArea; write: boolean };
+
+export type McpLogLevel = "debug" | "info" | "notice" | "warning" | "error" | "critical" | "alert" | "emergency";
+
+export type McpPage = { items: JsonMap[]; nextCursor?: string };
+
+export type McpListenFilter = {
+  toolsListChanged?: boolean;
+  promptsListChanged?: boolean;
+  resourcesListChanged?: boolean;
+  resourceSubscriptions?: string[];
+};
+
+export type McpRpcHooks = {
+  onNotification?(message: JsonRpcMessage): void;
+  onRequest?(message: JsonRpcMessage): Promise<JsonMap | null>;
+  onInputRequired?(requests: JsonMap): Promise<JsonMap | null>;
+  progressToken?: string;
+};
+
+export type McpCapabilityKey = "view" | "useSelf" | "setupCompany" | "managePlatform" | "issueForOthers";
+
+export type McpCapabilityReason =
+  | "needsMcpRead"
+  | "needsMcpConnect"
+  | "needsMcpInstall"
+  | "needsMcpManage"
+  | "needsKeysAndTenancyManage"
+  | "leaveCompanyWorkspace";
+
+export type McpCapabilities = {
+  view: boolean;
+  useSelf: boolean;
+  setupCompany: { all: boolean; orgIds: string[] };
+  managePlatform: boolean;
+  issueForOthers: boolean;
+  reasons: Partial<Record<McpCapabilityKey, McpCapabilityReason>>;
+};
+
+export type McpCredentialModeChange = {
+  id: string;
+  credentialMode: McpCredentialMode;
+  credentialFallback: McpCredentialFallback;
+};
+
+export type McpCredentialTestTarget =
+  | { kind: "server" }
+  | { kind: "installation"; orgId: string }
+  | { kind: "personal" };
+
+export type McpCredentialTestResult = McpProbeResult & {
+  target: McpCredentialTestTarget["kind"];
+  checkedAt: string;
 };

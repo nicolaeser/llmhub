@@ -45,24 +45,25 @@ export function zipEntries(bytes: Uint8Array): ZipEntry[] {
   return entries;
 }
 
-export function readZipEntry(bytes: Uint8Array, entry: ZipEntry): Buffer | null {
+export function readZipEntry(bytes: Uint8Array, entry: ZipEntry, maxBytes = MAX_ENTRY_BYTES): Buffer | null {
   const buf = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const at = entry.localOffset;
+  const cap = Math.min(maxBytes, MAX_ENTRY_BYTES);
   if (at + 30 > buf.length || buf.readUInt32LE(at) !== LOCAL_HEADER) return null;
-  if (entry.uncompressedSize > MAX_ENTRY_BYTES) return null;
+  if (entry.uncompressedSize > cap) return null;
   const start = at + 30 + buf.readUInt16LE(at + 26) + buf.readUInt16LE(at + 28);
   const data = buf.subarray(start, start + entry.compressedSize);
-  if (entry.method === STORED) return Buffer.from(data);
+  if (entry.method === STORED) return data.length > cap ? null : Buffer.from(data);
   if (entry.method !== DEFLATED) return null;
   try {
-    return inflateRawSync(data, { maxOutputLength: MAX_ENTRY_BYTES });
+    return inflateRawSync(data, { maxOutputLength: cap });
   } catch {
     return null;
   }
 }
 
-export function readZipText(bytes: Uint8Array, entries: ZipEntry[], name: string): string | null {
+export function readZipText(bytes: Uint8Array, entries: ZipEntry[], name: string, maxBytes?: number): string | null {
   const entry = entries.find((item) => item.name === name);
-  const data = entry ? readZipEntry(bytes, entry) : null;
+  const data = entry ? readZipEntry(bytes, entry, maxBytes) : null;
   return data ? data.toString("utf8") : null;
 }

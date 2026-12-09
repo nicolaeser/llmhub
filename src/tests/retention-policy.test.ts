@@ -1,4 +1,5 @@
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb, type DbCall } from "./support/recorded-db";
+import { whereValue } from "./support/recorded-where";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { retentionCutoff, shorterRetention } from "@/worker/retention";
@@ -8,13 +9,12 @@ import type { RetentionStep, RetentionTable, RetentionTask } from "@/types/jobs"
 let enterprise: Record<string, number> = {};
 let leaseHeld = false;
 
-recordedPrisma.base = {
-  setting: {
-    findUnique: (args: { where: { key: string } }) =>
-      args.where.key === "enterprise" ? { key: "enterprise", value: JSON.stringify(enterprise) } : null,
-    createMany: (args: { data: { key: string; value: string }[]; skipDuplicates: boolean }) => ({
-      count: args.data.filter((row) => !(leaseHeld && row.key === RETENTION_LEASE)).length,
-    }),
+recordedDb.base = {
+  Setting: {
+    first: (call) =>
+      whereValue(call.where, "key") === "enterprise" ? { key: "enterprise", value: JSON.stringify(enterprise) } : null,
+    createAndCount: (call) =>
+      (call.args[0] as { key: string; value: string }[]).filter((row) => !(leaseHeld && row.key === RETENTION_LEASE)).length,
   },
 };
 
@@ -28,31 +28,45 @@ function daysBefore(days: number): string {
   return new Date(now.getTime() - days * 86_400_000).toISOString();
 }
 
-const RETENTION_QUERIES: Record<string, { method: string; field: string }> = {
-  requestLog: { method: "findMany", field: "createdAt" },
-  requestLogContent: { method: "findMany", field: "createdAt" },
-  spendEvent: { method: "findMany", field: "createdAt" },
-  gatewayAuditLog: { method: "findMany", field: "createdAt" },
-  userSecurityEvent: { method: "findMany", field: "createdAt" },
-  toolExecution: { method: "findMany", field: "startedAt" },
-  approvalRequest: { method: "findMany", field: "decidedAt" },
-  usageDaily: { method: "findFirst", field: "day" },
-  usageLabelDaily: { method: "findFirst", field: "day" },
+const RETENTION_QUERIES: Record<string, { model: string; method: string; field: string }> = {
+  requestLog: { model: "RequestLog", method: "all", field: "createdAt" },
+  requestLogContent: { model: "RequestLogContent", method: "all", field: "createdAt" },
+  spendEvent: { model: "SpendEvent", method: "all", field: "createdAt" },
+  gatewayAuditLog: { model: "GatewayAuditLog", method: "all", field: "createdAt" },
+  userSecurityEvent: { model: "UserSecurityEvent", method: "all", field: "createdAt" },
+  toolExecution: { model: "ToolExecution", method: "all", field: "startedAt" },
+  approvalRequest: { model: "ApprovalRequest", method: "all", field: "decidedAt" },
+  usageDaily: { model: "UsageDaily", method: "first", field: "day" },
+  usageLabelDaily: { model: "UsageLabelDaily", method: "first", field: "day" },
 };
+
+type Clause = { field?: unknown; op?: unknown; args?: unknown[] };
+
+function ordersBy(call: DbCall, field: string): boolean {
+  return call.steps.some(
+    (step) => step.method === "orderBy" && step.args.some((arg) => (arg as Clause | undefined)?.field === field),
+  );
+}
+
+function cutoffOf(call: DbCall | undefined, field: string): string | null {
+  const clause = call?.where.find((entry) => {
+    const node = entry as Clause;
+    return node.field === field && node.op === "lt";
+  }) as Clause | undefined;
+  const value = clause?.args?.[0];
+  return value instanceof Date ? value.toISOString() : typeof value === "string" ? value : null;
+}
 
 async function sweepCutoffs(settings: Record<string, number>) {
   const { runMaintenanceSweep } = await import("@/worker/jobs");
   enterprise = settings;
-  recordedPrisma.reset();
+  recordedDb.reset();
   await runMaintenanceSweep(now);
   return Object.fromEntries(
-    Object.entries(RETENTION_QUERIES).map(([model, { method, field }]) => {
-      const reads = recordedPrisma
-        .called(model, method)
-        .filter((call) => Boolean((call.args as { orderBy?: Record<string, string> }).orderBy?.[field]));
-      assert.ok(reads.length <= 1, model);
-      const where = (reads[0]?.args as { where?: Record<string, { lt?: Date }> } | undefined)?.where;
-      return [model, where?.[field]?.lt?.toISOString() ?? null];
+    Object.entries(RETENTION_QUERIES).map(([name, { model, method, field }]) => {
+      const reads = recordedDb.called(model, method).filter((call) => ordersBy(call, field));
+      assert.ok(reads.length <= 1, name);
+      return [name, cutoffOf(reads[0], field)];
     }),
   );
 }
@@ -111,11 +125,11 @@ test("an explicit 0 keeps every table and explicit days are used as set", async 
     userSecurityEvent: daysBefore(60),
     toolExecution: daysBefore(14),
     approvalRequest: daysBefore(180),
-    usageDaily: "2024-09-09T00:00:00.000Z",
-    usageLabelDaily: "2024-09-09T00:00:00.000Z",
+    usageDaily: "2024-09-09",
+    usageLabelDaily: "2024-09-09",
   });
-  const [rejected] = recordedPrisma.called("approvalRequest", "findMany");
-  assert.equal((rejected?.args as { where: { status: string } }).where.status, "rejected");
+  const [rejected] = recordedDb.called("ApprovalRequest", "all");
+  assert.equal(whereValue(rejected?.where ?? [], "status"), "rejected");
 });
 
 test("a sweep that finds the retention lease taken deletes nothing", async () => {

@@ -6,6 +6,12 @@ import createNextIntlPlugin from "next-intl/plugin";
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  serverExternalPackages: [
+    "@prisma/orm-postgres",
+    "@prisma/orm-family-sql",
+    "@prisma/orm-framework",
+    "@prisma/orm-target-postgres",
+  ],
   outputFileTracingIncludes: {
     "/internal-api/usage/export": ["./src/lib/export/fonts/*"],
     "/internal-api/logs/\\[id\\]/export": ["./src/lib/export/fonts/*"],

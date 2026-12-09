@@ -1,18 +1,20 @@
 import "server-only";
 
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { systemPrincipal } from "@/lib/gateway/access/system-principal";
 import { usageFromUnknown } from "@/lib/gateway/billing/billing";
 import { meter } from "@/lib/gateway/billing/meter";
 import { asRecord } from "@/lib/gateway/core";
 import { chatOnce } from "@/lib/gateway/dispatch/chat";
 import { GateError } from "@/lib/gateway/errors";
-import { windowKickoffDue } from "@/lib/gateway/routing/quota";
+import { idleKickoffDue, windowKickoffDue } from "@/lib/gateway/routing/quota";
 import { loadGroup } from "@/lib/gateway/routing/runtime";
+import { sessionUnknown } from "@/lib/gateway/upstreams/claude-usage";
 import { limitsOf, nudgeLimits } from "@/lib/gateway/upstreams/limit-store";
-import { startsWindows } from "@/lib/gateway/upstreams/provider-kinds";
+import { hidesIdleSession, startsWindows } from "@/lib/gateway/upstreams/provider-kinds";
 import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
+import type { SubscriptionLimits } from "@/types/providers";
 import type { ResolvedDeployment, ResolvedModelGroup } from "@/types/routing";
 
 const KICKOFF_PROMPT = "Only reply with ok.";
@@ -39,17 +41,28 @@ async function kickoffGroups(models: string[]): Promise<Map<string, ResolvedMode
   return groups;
 }
 
+function sessionProbeDue(
+  kind: string,
+  limits: SubscriptionLimits | null,
+  model: string,
+  lastKickoff: number | null,
+  now: number,
+): boolean {
+  if (!limits || !hidesIdleSession(kind) || !sessionUnknown(limits)) return false;
+  return idleKickoffDue(limits, model, lastKickoff, now);
+}
+
 async function dueKickoffs(now = Date.now()): Promise<KickoffTarget[]> {
-  const policies = await prisma.accountRouting.findMany({
-    where: { kickoffModel: { not: "" } },
-    select: { kind: true, kickoffModel: true },
-  });
+  const policies = await db.orm.public.AccountRouting.where((row) => row.kickoffModel.neq(""))
+    .select("kind", "kickoffModel")
+    .all();
   const models = new Map(policies.filter((row) => startsWindows(row.kind)).map((row) => [row.kind, row.kickoffModel]));
   if (!models.size) return [];
-  const accounts = await prisma.providerConnection.findMany({
-    where: { kind: { in: [...models.keys()] }, enabled: true, login: { is: { status: "active" } } },
-    select: { id: true, kind: true, limitSnapshot: { select: { limits: true, fetchedAt: true, kickoffAt: true } } },
-  });
+  const accounts = await db.orm.public.ProviderConnection.where({ enabled: true })
+    .where((provider, { fns }) => fns.and(provider.kind.in([...models.keys()]), provider.login.some({ status: "active" })))
+    .select("id", "kind")
+    .include("limitSnapshot", (snapshot) => snapshot.select("limits", "fetchedAt", "kickoffAt"))
+    .all();
   const groups = await kickoffGroups([...models.values()]);
   const due: KickoffTarget[] = [];
   for (const account of accounts) {
@@ -59,7 +72,11 @@ async function dueKickoffs(now = Date.now()): Promise<KickoffTarget[]> {
     const snapshot = account.limitSnapshot;
     if (!group || !dep || !snapshot?.fetchedAt) continue;
     const lastKickoff = snapshot.kickoffAt;
-    if (!windowKickoffDue(limitsOf(snapshot.limits), dep.model, lastKickoff?.getTime() ?? null, now)) continue;
+    const limits = limitsOf(snapshot.limits);
+    const last = lastKickoff?.getTime() ?? null;
+    if (!windowKickoffDue(limits, dep.model, last, now) && !sessionProbeDue(account.kind, limits, dep.model, last, now)) {
+      continue;
+    }
     due.push({ providerId: account.id, kind: account.kind, model, dep, group, lastKickoff });
     if (due.length >= KICKOFF_SWEEP_LIMIT) break;
   }
@@ -67,11 +84,12 @@ async function dueKickoffs(now = Date.now()): Promise<KickoffTarget[]> {
 }
 
 async function claimKickoff(target: KickoffTarget, now: number): Promise<boolean> {
-  const claimed = await prisma.providerLimitSnapshot.updateMany({
-    where: { providerId: target.providerId, kickoffAt: target.lastKickoff },
-    data: { kickoffAt: new Date(now) },
-  });
-  return claimed.count > 0;
+  const last = target.lastKickoff;
+  const claimed = await db.orm.public.ProviderLimitSnapshot.where({ providerId: target.providerId })
+    .where((snapshot) => (last === null ? snapshot.kickoffAt.isNull() : snapshot.kickoffAt.eq(last)))
+    .updateAndCount({ kickoffAt: new Date(now) });
+  return claimed > 0;
+
 }
 
 async function sendKickoff(target: KickoffTarget): Promise<boolean> {

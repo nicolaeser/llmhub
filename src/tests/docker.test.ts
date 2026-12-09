@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { appendFile, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -105,13 +106,13 @@ test("the Prisma CLI stage keeps the project overrides so its closure gets the p
   assert.match(stage, /overrides: pkg\.overrides/);
 });
 
-test("the dependency stage skips the postinstall generate that the builder runs with the schema", async () => {
+test("the dependency stage skips the postinstall contract emit that the builder runs with the schema", async () => {
   const [dockerfile, pkg] = await Promise.all([file("Dockerfile"), file("package.json")]);
-  assert.equal(JSON.parse(pkg).scripts.postinstall, "prisma generate");
+  assert.equal(JSON.parse(pkg).scripts.postinstall, "prisma contract emit");
   const deps = dockerfile.slice(dockerfile.indexOf("AS deps"), dockerfile.indexOf("AS prismacli"));
   assert.match(deps, /npm ci --ignore-scripts/);
   const builder = dockerfile.slice(dockerfile.indexOf("AS builder"), dockerfile.indexOf("AS runner"));
-  assert.match(builder, /npx prisma generate && npm run build/);
+  assert.match(builder, /npx prisma contract emit && npm run build/);
 });
 
 test("CI bakes the release version into the image as BUILD_ID", async () => {
@@ -204,13 +205,47 @@ test("CI smoke-tests each platform image natively before tagging it", async () =
   assert.ok(script.indexOf("expect_clean_stop\n") < script.indexOf('docker start "${app}"'), "the restart checks a clean stop first");
 });
 
+test("releases emit mode=max provenance, attest SLSA and SPDX SBOM, sign with Cosign, and attach the SBOM", async () => {
+  const [pipeline, release] = await Promise.all([
+    file(".github/workflows/pipeline.yml"),
+    file(".github/workflows/release.yml"),
+  ]);
+  assert.match(pipeline, /provenance: \$\{\{ inputs\.publish && 'mode=max' \|\| 'false' \}\}/);
+  assert.doesNotMatch(pipeline, /: write/);
+  const publish = release.slice(release.indexOf("\n  publish:\n"), release.indexOf("\n  scan:\n"));
+  assert.match(publish, /id-token: write/);
+  assert.match(publish, /attestations: write/);
+  assert.match(publish, /uses: actions\/attest-build-provenance@v4/);
+  assert.match(publish, /format: spdx-json/);
+  assert.match(publish, /output: sbom\.spdx\.json/);
+  assert.match(publish, /uses: actions\/attest-sbom@v4/);
+  assert.match(publish, /sbom-path: sbom\.spdx\.json/);
+  assert.match(publish, /uses: sigstore\/cosign-installer@[0-9a-f]{40}/);
+  assert.match(publish, /cosign sign --yes "\$\{IMAGE\}@\$\{DIGEST\}" "\$\{refs\[@\]\}"/);
+  assert.match(publish, /gh release create "\$\{VERSION\}" \\\n\s+sbom\.spdx\.json \\/);
+  assert.match(publish, /## Verification/);
+  assert.match(publish, /gh attestation verify/);
+  assert.match(publish, /cosign verify/);
+  const order = [
+    "docker buildx imagetools create",
+    "actions/attest-build-provenance@v4",
+    "format: spdx-json",
+    "actions/attest-sbom@v4",
+    "sigstore/cosign-installer@",
+    "cosign sign --yes",
+    "gh release create",
+  ].map((marker) => publish.indexOf(marker));
+  assert.ok(order.every((index, i) => index > 0 && (i === 0 || index > order[i - 1]!)), String(order));
+});
+
 test("CI migrates a real Postgres, checks schema drift, and runs integration tests", async () => {
   const pipeline = await file(".github/workflows/pipeline.yml");
   const quality = pipeline.slice(pipeline.indexOf("\n  quality:\n"), pipeline.indexOf("\n  image:\n"));
   assert.match(quality, /image: postgres:18-alpine/);
   const steps = [
     "node scripts/migrate-deploy.mjs",
-    "npx prisma migrate diff --from-config-datasource --to-schema prisma/schema --exit-code",
+    "npx prisma migration check",
+    "npx prisma db verify --strict",
     "npm run test:migrations",
     "npm test",
     "npm run test:integration",
@@ -281,18 +316,30 @@ test("the container starts through the supervisor, which migrates before the web
   assert.doesNotMatch(dockerfile, /ENTRYPOINT|seed/);
 });
 
-test("migrations use Prisma deploy and delegate recovery to the guarded compatibility verifier", async () => {
+test("migrations finish the frozen Prisma 7 history, sign the baseline, and apply Prisma 8 migrations without rewriting records", async () => {
   const runner = await file("scripts/migrate-deploy.mjs");
   assert.match(runner, /"migrate", "deploy"/);
-  assert.doesNotMatch(runner, /_prisma_migrations|pg_advisory|"resolve"|"reset"|"db", "push"/);
+  assert.match(runner, /"db", "sign", "--contract", LEGACY_BASELINE, "--no-advance-ref"/);
+  assert.match(runner, /"db", "migrate", "--no-advance-ref"/);
+  assert.doesNotMatch(runner, /"resolve"|"reset"|"db", "push"|"db", "update"|\b(?:INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE)\b/);
   assert.match(runner, /recoverCompatibility/);
+  assert.match(runner, /checkMcpAccess/);
   assert.match(await file("scripts/prisma-runner.mjs"), /APP_SECRET/);
+  const baseline = /LEGACY_BASELINE = "([^"]+)"/.exec(runner)?.[1] ?? "";
+  assert.ok(existsSync(path.join(root, "prisma/contract-migrations/app", baseline, "migration.json")), baseline);
+  const preflight = await file("scripts/mcp-access-preflight.mjs");
+  assert.match(preflight, /default_transaction_read_only = on/);
+  assert.doesNotMatch(preflight, /\b(?:INSERT|UPDATE|DELETE|ALTER|DROP|CREATE|TRUNCATE)\b|"resolve"|runPrisma/);
 });
 
 test("the image ships the explicit compatibility recovery tool and its database driver", async () => {
   const dockerfile = await file("Dockerfile");
-  assert.match(dockerfile, /const keep = \["prisma", "dotenv", "pg"\]/);
+  assert.match(dockerfile, /const keep = \["prisma", "@prisma\/orm-postgres", "@prisma\/orm-framework", "@prisma\/orm-family-sql", "@prisma\/orm-target-postgres", "@prisma\/orm-toolchain", "@prisma\/prisma7", "temporal-polyfill", "dotenv", "pg"\]/);
+  assert.match(dockerfile, /COPY --chown=node:node prisma\/contract-migrations \.\/prisma\/contract-migrations\n/);
+  assert.match(dockerfile, /COPY --from=builder --chown=node:node \/app\/src\/generated\/prisma \.\/src\/generated\/prisma\n/);
+  assert.match(dockerfile, /COPY --chown=node:node prisma7\.config\.ts \.\/\n/);
   assert.match(dockerfile, /COPY --chown=node:node scripts\/recover-compatibility\.mjs \.\//);
+  assert.match(dockerfile, /COPY --chown=node:node scripts\/mcp-access-preflight\.mjs \.\//);
 });
 
 test("image context excludes secrets and local build output", async () => {
@@ -332,6 +379,44 @@ test("compose keeps postgres and redis data in bind mounts next to the compose f
     assert.ok(gitignore.split("\n").includes(`/${dir}/`), dir);
     assert.ok(dockerignore.split("\n").includes(dir), dir);
   }
+});
+
+test("compose runs the optional pgvector database next to the main database without making the app wait for it", async () => {
+  const [deploy, dev, envExample, gitignore, dockerignore, eslint] = await Promise.all([
+    file("docker-compose.yml"),
+    file("docker-compose.dev.yml"),
+    file(".env.example"),
+    file(".gitignore"),
+    file(".dockerignore"),
+    file("eslint.config.mjs"),
+  ]);
+  for (const source of [deploy, dev]) {
+    const services = composeServices(source);
+    const vector = services.get("vector") ?? "";
+    const app = services.get("app") ?? "";
+    assert.match(vector, /^ {4}image: pgvector\/pgvector:pg18$/m);
+    assert.match(vector, /^ {6}- \.\/vector-data:\/var\/lib\/postgresql$/m);
+    for (const name of ["POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB"]) {
+      assert.match(vector, new RegExp(`${name}: \\$\\{${name}\\}`), name);
+    }
+    assert.match(vector, /pg_isready -U \$\{POSTGRES_USER\} -d \$\{POSTGRES_DB\}/);
+    assert.match(vector, /"shared_buffers=\d+MB"/);
+    assert.match(vector, /"maintenance_work_mem=\d+MB"/);
+    assert.match(
+      app,
+      /^ {6}VECTOR_DATABASE_URL: postgresql:\/\/\$\{POSTGRES_USER\}:\$\{POSTGRES_PASSWORD\}@vector:5432\/\$\{POSTGRES_DB\}$/m,
+    );
+    assert.doesNotMatch(app, /^ {6}vector:$/m);
+  }
+  const deployVector = composeServices(deploy).get("vector") ?? "";
+  assert.doesNotMatch(deployVector, /ports:/);
+  assert.match(deployVector, /^ {4}mem_limit: \$\{VECTOR_MEMORY_LIMIT:-(\d+)m\}$/m);
+  assert.ok(Number(/VECTOR_MEMORY_LIMIT:-(\d+)m/.exec(deployVector)?.[1]) <= 512);
+  assert.match(composeServices(dev).get("vector") ?? "", /^ {6}- "127\.0\.0\.1:5434:5432"$/m);
+  assert.match(envExample, /^VECTOR_DATABASE_URL=postgresql:\/\/[^@\s]+@127\.0\.0\.1:5434\/\w+$/m);
+  assert.ok(gitignore.split("\n").includes("/vector-data/"));
+  assert.ok(dockerignore.split("\n").includes("vector-data"));
+  assert.match(eslint, /"vector-data\/\*\*"/);
 });
 
 test("production compose drains requests on stop, rotates logs, and caps memory", async () => {

@@ -7,7 +7,7 @@ Read [SUMMARY.md](SUMMARY.md) before starting work. Load only the documents that
 - Must inspect current implementations before adding patterns, abstractions, libraries, or dependencies.
 - Must prefer existing project conventions and the sources of truth listed in [SUMMARY.md](SUMMARY.md).
 - Must preserve unrelated files and existing user changes.
-- Must not add comments to source, tests, scripts, config, SQL, or CSS. Express intent through names and types, and record durable rationale in the matching `.ai/` document. Script shebangs and untouched Prisma-generated migration SQL and metadata comments are the only exceptions.
+- Must not add comments to source, tests, scripts, config, SQL, or CSS. Express intent through names and types, and record durable rationale in the matching `.ai/` document. Script shebangs, untouched Prisma-generated migration SQL and metadata comments, and untouched Prisma 8 migration packages are the only exceptions.
 - Must not create commits unless the user explicitly asks for a commit.
 - Must never claim or disclose that repository work was assisted or generated in commits, pull requests, changelogs, documentation, or code comments unless the user explicitly requests that disclosure.
 - Must never add `Co-authored-by`, attribution, or generated-by trailers.
@@ -18,7 +18,7 @@ Read [SUMMARY.md](SUMMARY.md) before starting work. Load only the documents that
 
 - Must not write exploits, malware, or attack any system.
 - Must not put secrets, credentials, personal data, or private machine paths into the repository or into `.ai/` documents.
-- Must treat `src/app/internal-api/`, `/api` (`/api/v1`, `/api/subscription`, `/api/mgmt`), `/scim`, and `/sso` as gated surfaces. `src/app/api/mgmt/` is only the management-key API; must not expose internal or session-cookie routes under `src/app/api/`.
+- Must treat `src/app/internal-api/`, `/api` (`/api/v1`, `/api/subscription`, `/api/connect`, `/api/mgmt`, `/api/app`), `/scim`, and `/sso` as gated surfaces. `src/app/api/mgmt/` is only the management-key API; must not expose internal or session-cookie routes under `src/app/api/`.
 
 ## Precedence
 

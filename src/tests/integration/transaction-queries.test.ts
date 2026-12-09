@@ -53,6 +53,23 @@ function resetProbe() {
 }
 
 type Fixtures = typeof import("./support/fixtures");
+type Queryable = import("@/lib/db/prisma").Queryable;
+
+function loadOrganization(q: Queryable, id: string) {
+  return q.orm.public.Organization.select("id")
+    .include("teams", (teams) =>
+      teams
+        .select("id")
+        .include("projects", (projects) => projects.select("id"))
+        .include("members", (members) => members.select("id")),
+    )
+    .include("projects", (projects) => projects.select("id"))
+    .include("members", (members) => members.select("id"))
+    .include("users", (users) => users.select("id"))
+    .include("keys", (keys) => keys.select("id"))
+    .where({ id })
+    .first();
+}
 
 async function seedOrganization(data: InstanceType<Fixtures["TestData"]>) {
   const org = await data.org();
@@ -60,38 +77,32 @@ async function seedOrganization(data: InstanceType<Fixtures["TestData"]>) {
   const project = await data.project(org.id, team.id);
   const member = await data.member(org.id, team.id);
   const user = await data.user({ orgId: org.id });
-  const select = {
-    teams: { select: { id: true, projects: { select: { id: true } }, members: { select: { id: true } } } },
-    projects: { select: { id: true } },
-    members: { select: { id: true } },
-    users: { select: { id: true } },
-    keys: { select: { id: true } },
-  };
   const expected = {
+    id: org.id,
     teams: [{ id: team.id, projects: [{ id: project.id }], members: [{ id: member.id }] }],
     projects: [{ id: project.id }],
     members: [{ id: member.id }],
     users: [{ id: user.id }],
     keys: [],
   };
-  return { org, select, expected };
+  return { org, expected };
 }
 
 test("a transaction that loads several relations at once sends one query at a time on its connection", async () => {
-  const { default: prisma } = await import("@/lib/db/prisma");
+  const { default: db } = await import("@/lib/db/prisma");
   const { withSerializableRetry } = await import("@/lib/db/serializable");
   const { TestData } = await import("./support/fixtures");
   const data = new TestData();
   try {
-    const { org, select, expected } = await seedOrganization(data);
+    const { org, expected } = await seedOrganization(data);
     resetProbe();
-    const interactive = await prisma.$transaction((tx) => tx.organization.findUnique({ where: { id: org.id }, select }));
-    const serializable = await withSerializableRetry((tx) =>
-      tx.organization.findUnique({ where: { id: org.id }, select }),
+    const interactive = await db.transaction((tx) =>
+      Promise.all([loadOrganization(tx, org.id), loadOrganization(tx, org.id), loadOrganization(tx, org.id)]),
     );
-    assert.deepEqual(interactive, expected);
+    const serializable = await withSerializableRetry((tx) => loadOrganization(tx, org.id));
+    assert.deepEqual(interactive, [expected, expected, expected]);
     assert.deepEqual(serializable, expected);
-    assert.ok(probe.calls > 2 * Object.keys(select).length);
+    assert.ok(probe.calls > 4);
     assert.equal(probe.overlaps, 0);
   } finally {
     await data.cleanup();
@@ -99,28 +110,28 @@ test("a transaction that loads several relations at once sends one query at a ti
 });
 
 test("a transaction that fails after loading relations rolls back and later transactions still run", async () => {
-  const { default: prisma } = await import("@/lib/db/prisma");
+  const { default: db } = await import("@/lib/db/prisma");
+  const { isUniqueViolation } = await import("@/lib/db/errors");
   const { TestData } = await import("./support/fixtures");
   const data = new TestData();
   try {
-    const { org, select, expected } = await seedOrganization(data);
+    const { org, expected } = await seedOrganization(data);
     resetProbe();
     await assert.rejects(
-      prisma.$transaction(async (tx) => {
-        const loaded = await tx.organization.findUnique({ where: { id: org.id }, select });
+      db.transaction(async (tx) => {
+        const loaded = await loadOrganization(tx, org.id);
         assert.deepEqual(loaded, expected);
-        await tx.team.create({ data: { alias: `${org.alias}-rolled-back`, orgId: org.id } });
-        await tx.organization.create({ data: { id: org.id, alias: org.alias } });
+        await tx.orm.public.Team.create({ alias: `${org.alias}-rolled-back`, orgId: org.id });
+        await tx.orm.public.Organization.create({ id: org.id, alias: org.alias });
       }),
-      (error: unknown) => typeof error === "object" && error !== null && "code" in error && error.code === "P2002",
+      (error: unknown) => isUniqueViolation(error, "Organization_pkey"),
     );
-    const attempts = await Promise.all(
-      Array.from({ length: 3 }, () =>
-        prisma.$transaction((tx) => tx.organization.findUnique({ where: { id: org.id }, select })),
-      ),
-    );
+    const attempts = await Promise.all(Array.from({ length: 3 }, () => db.transaction((tx) => loadOrganization(tx, org.id))));
     assert.deepEqual(attempts, [expected, expected, expected]);
-    assert.equal(await prisma.team.count({ where: { alias: `${org.alias}-rolled-back` } }), 0);
+    const rolledBack = await db.orm.public.Team.where({ alias: `${org.alias}-rolled-back` }).aggregate((aggregate) => ({
+      teams: aggregate.count(),
+    }));
+    assert.equal(rolledBack.teams, 0);
     assert.equal(probe.overlaps, 0);
   } finally {
     await data.cleanup();

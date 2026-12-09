@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, beforeEach, test } from "node:test";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { AuthError } from "@/lib/auth/errors";
 import { verifyPassword } from "@/lib/auth/password";
 import { permissions } from "@/lib/auth/permissions";
@@ -24,13 +24,11 @@ beforeEach(() => setRequestHeaders({}));
 const authError = (code: string) => (err: unknown) => err instanceof AuthError && err.code === code;
 
 function openSession(userId: string) {
-  return prisma.session.create({
-    data: {
-      userId,
-      tokenHash: uniqueName("token"),
-      secondFactor: "TOTP",
-      expiresAt: new Date(Date.now() + 86_400_000),
-    },
+  return db.orm.public.Session.create({
+    userId,
+    tokenHash: uniqueName("token"),
+    secondFactor: "TOTP",
+    expiresAt: new Date(Date.now() + 86_400_000),
   });
 }
 
@@ -52,7 +50,7 @@ test("replacing the authenticator needs a step-up code and a code from the new s
       startTotpReplacement(session, { code: await wrongTotpCode(secret) }),
       authError("INVALID_SECOND_FACTOR"),
     );
-    assert.equal((await prisma.userTotp.findUniqueOrThrow({ where: { userId: user.id } })).pendingSecret, null);
+    assert.equal((await db.orm.public.UserTotp.where({ userId: user.id }).firstOrThrow()).pendingSecret, null);
 
     const enrollment = await startTotpReplacement(session, { code: await totpCode(secret) });
     assert.notEqual(enrollment.secret, secret);
@@ -66,10 +64,10 @@ test("replacing the authenticator needs a step-up code and a code from the new s
     assert.deepEqual(await confirmTotpReplacement(session, { code: await totpCode(enrollment.secret) }), {
       replaced: true,
     });
-    const stored = await prisma.userTotp.findUniqueOrThrow({ where: { userId: user.id } });
+    const stored = await db.orm.public.UserTotp.where({ userId: user.id }).firstOrThrow();
     assert.equal(stored.pendingSecret, null);
     assert.equal(typeof stored.lastTimeStep, "number");
-    const sessions = await prisma.session.findMany({ where: { userId: user.id }, select: { id: true } });
+    const sessions = await db.orm.public.Session.where({ userId: user.id }).select("id").all();
     assert.deepEqual(sessions, [{ id: current.id }]);
     await assert.rejects(
       startTotpReplacement(session, { code: await totpCode(secret, 1) }),
@@ -84,11 +82,11 @@ test("regenerating recovery codes needs a step-up code and invalidates the old c
   const data = new TestData();
   try {
     const { user, session, secret, recoveryCodes } = await signedInUser(data);
-    const before = await prisma.recoveryCode.findMany({ where: { userId: user.id }, select: { codeHash: true } });
+    const before = await db.orm.public.RecoveryCode.where({ userId: user.id }).select("codeHash").all();
 
     await assert.rejects(regenerateRecoveryCodes(session, { code: "nope" }), authError("INVALID_SECOND_FACTOR"));
     assert.deepEqual(
-      await prisma.recoveryCode.findMany({ where: { userId: user.id }, select: { codeHash: true } }),
+      await db.orm.public.RecoveryCode.where({ userId: user.id }).select("codeHash").all(),
       before,
     );
 
@@ -111,36 +109,34 @@ test("adding or removing a passkey needs a step-up code", async () => {
   const data = new TestData();
   try {
     const { user, session, secret } = await signedInUser(data);
-    const passkey = await prisma.userPasskey.create({
-      data: {
-        userId: user.id,
-        credentialIdHash: uniqueName("credential"),
-        credentialId: uniqueName("credential"),
-        publicKey: Buffer.from("key"),
-        name: "laptop",
-      },
+    const passkey = await db.orm.public.UserPasskey.create({
+      userId: user.id,
+      credentialIdHash: uniqueName("credential"),
+      credentialId: uniqueName("credential"),
+      publicKey: Buffer.from("key"),
+      name: "laptop",
     });
 
     await assert.rejects(
       startPasskeyRegistration(session, { code: await wrongTotpCode(secret) }),
       authError("INVALID_SECOND_FACTOR"),
     );
-    assert.equal(await prisma.authCeremony.count({ where: { userId: user.id } }), 0);
+    assert.equal((await db.orm.public.AuthCeremony.where({ userId: user.id }).all()).length, 0);
 
     await assert.rejects(
       removeOwnPasskey(session, { id: passkey.id, code: await wrongTotpCode(secret) }),
       authError("INVALID_SECOND_FACTOR"),
     );
-    assert.equal(await prisma.userPasskey.count({ where: { id: passkey.id } }), 1);
+    assert.equal((await db.orm.public.UserPasskey.where({ id: passkey.id }).all()).length, 1);
 
     const options = await startPasskeyRegistration(session, { code: await totpCode(secret) });
     assert.equal(options.authenticatorSelection?.userVerification, "required");
-    assert.equal(await prisma.authCeremony.count({ where: { userId: user.id, challenge: options.challenge } }), 1);
+    assert.equal((await db.orm.public.AuthCeremony.where({ userId: user.id, challenge: options.challenge }).all()).length, 1);
 
     assert.deepEqual(await removeOwnPasskey(session, { id: passkey.id, code: await totpCode(secret, 1) }), {
       removed: true,
     });
-    assert.equal(await prisma.userPasskey.count({ where: { id: passkey.id } }), 0);
+    assert.equal((await db.orm.public.UserPasskey.where({ id: passkey.id }).all()).length, 0);
   } finally {
     await data.cleanup();
   }
@@ -151,7 +147,7 @@ test("changing the own password checks identifiers, is throttled, and signs out 
   try {
     const { user, current } = await signedInUser(data);
     const password = await givePassword(user.id);
-    const fresh = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+    const fresh = await db.orm.public.User.where({ id: user.id }).firstOrThrow();
     const session = sessionOf(fresh, { sessionId: current.id });
     await openSession(user.id);
     const hexName = user.username.split("-").at(-1);
@@ -168,10 +164,10 @@ test("changing the own password checks identifiers, is throttled, and signs out 
     assert.deepEqual(await changeOwnPassword(session, { currentPassword: password, newPassword: next }), {
       changed: true,
     });
-    const updated = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+    const updated = await db.orm.public.User.where({ id: user.id }).firstOrThrow();
     assert.equal(await verifyPassword(updated.password, next), true);
     assert.deepEqual(
-      await prisma.session.findMany({ where: { userId: user.id }, select: { id: true } }),
+      await db.orm.public.Session.where({ userId: user.id }).select("id").all(),
       [{ id: current.id }],
     );
 
@@ -198,20 +194,20 @@ test("resetting another user's two-factor needs the actor's step-up code and cle
     const target = await data.user();
     const { secret: targetSecret } = await enrollTotp(target.id);
     await openSession(target.id);
-    await prisma.loginAttempt.create({ data: { key: `2fa:${target.id}` } });
+    await db.orm.public.LoginAttempt.create({ key: `2fa:${target.id}` });
 
     await assert.rejects(
       resetUserTwoFactor(actor.session, { userId: target.id, code: await totpCode(targetSecret) }),
       authError("INVALID_SECOND_FACTOR"),
     );
-    assert.equal(await prisma.userTotp.count({ where: { userId: target.id } }), 1);
-    assert.equal(await prisma.session.count({ where: { userId: target.id } }), 1);
+    assert.equal((await db.orm.public.UserTotp.where({ userId: target.id }).all()).length, 1);
+    assert.equal((await db.orm.public.Session.where({ userId: target.id }).all()).length, 1);
 
     await resetUserTwoFactor(actor.session, { userId: target.id, code: await totpCode(actor.secret) });
-    assert.equal(await prisma.userTotp.count({ where: { userId: target.id } }), 0);
-    assert.equal(await prisma.session.count({ where: { userId: target.id } }), 0);
+    assert.equal((await db.orm.public.UserTotp.where({ userId: target.id }).all()).length, 0);
+    assert.equal((await db.orm.public.Session.where({ userId: target.id }).all()).length, 0);
     assert.equal(await secondFactorFailures(target.id), 0);
-    assert.equal(await prisma.userSecurityEvent.count({ where: { userId: target.id, action: "2fa.reset" } }), 1);
+    assert.equal((await db.orm.public.UserSecurityEvent.where({ userId: target.id, action: "2fa.reset" }).all()).length, 1);
   } finally {
     await data.cleanup();
   }
@@ -243,7 +239,7 @@ test("setting another user's password needs a step-up code, applies the policy, 
       }),
       authError("INVALID_SECOND_FACTOR"),
     );
-    assert.equal(await prisma.session.count({ where: { userId: target.id } }), 1);
+    assert.equal((await db.orm.public.Session.where({ userId: target.id }).all()).length, 1);
 
     await setUserPassword(actor.session, {
       userId: target.id,
@@ -251,10 +247,10 @@ test("setting another user's password needs a step-up code, applies the policy, 
       requireChange: true,
       code: await totpCode(actor.secret),
     });
-    const updated = await prisma.user.findUniqueOrThrow({ where: { id: target.id } });
+    const updated = await db.orm.public.User.where({ id: target.id }).firstOrThrow();
     assert.equal(await verifyPassword(updated.password, "Fine-pass-4821x"), true);
     assert.equal(updated.mustChangePassword, true);
-    assert.equal(await prisma.session.count({ where: { userId: target.id } }), 0);
+    assert.equal((await db.orm.public.Session.where({ userId: target.id }).all()).length, 0);
   } finally {
     await data.cleanup();
   }

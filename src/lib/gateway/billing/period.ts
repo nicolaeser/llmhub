@@ -1,16 +1,14 @@
+import { parseBudgetPeriodParts } from "@/lib/utils/budget";
+import { money } from "@/lib/utils/money";
+import type { SpendHolder } from "@/types/billing";
+
+const MS_PER_HOUR = 3_600_000;
 const MS_PER_DAY = 86_400_000;
 
 export function parseBudgetDurationMs(duration: string): number | null {
-  const raw = duration.trim().toLowerCase();
-  if (!raw) return null;
-  if (raw === "daily" || raw === "1d") return MS_PER_DAY;
-  if (raw === "weekly" || raw === "7d") return 7 * MS_PER_DAY;
-  if (raw === "monthly" || raw === "1mo" || raw === "30d") return 30 * MS_PER_DAY;
-  const match = /^(\d+)d$/.exec(raw);
-  if (!match) return null;
-  const days = Number(match[1]);
-  if (!Number.isFinite(days) || days <= 0) return null;
-  return days * MS_PER_DAY;
+  const parts = parseBudgetPeriodParts(duration);
+  if (!parts) return null;
+  return parts.count * (parts.unit === "hour" ? MS_PER_HOUR : MS_PER_DAY);
 }
 
 export function periodElapsed(
@@ -23,6 +21,23 @@ export function periodElapsed(
   if (windowMs == null) return false;
   const start = resetAt ?? createdAt ?? now;
   return now.getTime() - start.getTime() >= windowMs;
+}
+
+export type PeriodSpend = { spend: number; resetsAt: string | null };
+
+export function periodSpend(
+  holder: Pick<SpendHolder, "spend" | "budgetDuration" | "spendResetAt" | "createdAt">,
+  now: Date,
+): PeriodSpend {
+  if (periodElapsed(holder.budgetDuration, holder.spendResetAt, now, holder.createdAt)) {
+    return { spend: 0, resetsAt: null };
+  }
+  const windowMs = parseBudgetDurationMs(holder.budgetDuration);
+  const start = holder.spendResetAt ?? holder.createdAt;
+  return {
+    spend: money(holder.spend),
+    resetsAt: windowMs == null ? null : new Date(start.getTime() + windowMs).toISOString(),
+  };
 }
 
 export function capExceeded(

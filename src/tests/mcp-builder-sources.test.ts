@@ -1,5 +1,5 @@
 import { chatReply, gateway, MODEL, resetGateway } from "./support/gateway-harness";
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb, type DbCall } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -111,7 +111,7 @@ function operator(permissions: Permission[]): AuthenticatedSession {
   };
 }
 
-const manager = operator(["settings:manage"]);
+const manager = operator(["mcp:manage"]);
 const logs: string[] = [];
 const original = { log: console.log, error: console.error, warn: console.warn };
 
@@ -119,9 +119,10 @@ function prepare(reply: (body: JsonMap) => Response = () => chatReply(DRAFT)) {
   resetGateway();
   docRequests.length = 0;
   logs.length = 0;
-  recordedPrisma.reset({
-    setting: {
-      findUnique: ({ where }: { where: { key: string } }) => (where.key === BUILDER_MODEL_KEY ? { key: where.key, value: MODEL } : null),
+  recordedDb.reset({
+    Setting: {
+      first: (call: DbCall) =>
+        call.where.some((where) => (where as { key?: string }).key === BUILDER_MODEL_KEY) ? { key: BUILDER_MODEL_KEY, value: MODEL } : null,
     },
   });
   gateway.reply = (call) => reply(call.body ?? {});
@@ -147,18 +148,21 @@ function link(path: string, auth: JsonMap): JsonMap {
   return { url: `http://127.0.0.1:${port}${path}`, internal: true, ...auth };
 }
 
-const METERING_WRITES = new Set(["usageDaily.upsert", "spendEvent.create", "requestLog.create"]);
+const READS = new Set(["first", "firstOrThrow", "all", "aggregate", "groupBy"]);
+const METERING_WRITES = new Set(["UsageDaily.add", "UsageLabelDaily.add", "SpendEvent.create", "RequestLog.create"]);
 const SOURCE_TEXT = ["Pets guide", "# Reference", "Pasted note", "DELETE /pets", "%PDF-1.4"];
 
 function assertNothingStored() {
-  const writes = recordedPrisma.calls.filter((call) => !/^(find|count|aggregate|groupBy)/.test(call.method));
+  const writes = recordedDb.calls.filter((call) => !READS.has(call.method));
   assert.deepEqual(
-    writes.map((call) => `${call.model}.${call.method}`).filter((write) => !METERING_WRITES.has(write)),
+    writes
+      .map((call) => `${call.model}.${call.method}`)
+      .filter((write) => !METERING_WRITES.has(write) && !write.endsWith(".increment")),
     [],
   );
   for (const call of writes) {
-    const data = (call.args as { data?: JsonMap }).data;
-    if (call.model === "requestLog") {
+    const data = call.data as JsonMap | undefined;
+    if (call.model === "RequestLog") {
       assert.deepEqual([data?.endpoint, data?.contentSkip, data?.contents], ["internal:mcp_builder", "system", undefined]);
     }
     const text = JSON.stringify(call.args);
@@ -182,7 +186,12 @@ async function rejection(work: Promise<unknown>): Promise<Error> {
   assert.fail("expected the draft to fail");
 }
 
-test("every source reaches the model in labeled sections while credentials stay with the docs server", async () => {
+function userParts(body: JsonMap): JsonMap[] {
+  const content = (body.messages as JsonMap[])[1]!.content;
+  return Array.isArray(content) ? (content as JsonMap[]) : [{ type: "text", text: content }];
+}
+
+test("every source reaches the model with its own section while credentials stay with the docs server", async () => {
   prepare();
   const result = await draft(
     {
@@ -200,16 +209,20 @@ test("every source reaches the model in labeled sections while credentials stay 
   assert.equal(result.source, "model");
   assert.deepEqual(result.tools.map((tool) => tool.name), ["list_pets"]);
   assert.equal(result.importedFrom, null);
-  assert.equal(gateway.upstream.length, 1);
-  const body = gateway.upstream[0]!.body!;
-  const user = (body.messages as JsonMap[])[1]!;
-  const parts = user.content as JsonMap[];
-  assert.ok(Array.isArray(parts));
+  const operations = new Map((result.coverage?.operations ?? []).map((entry) => [`${entry.method} ${entry.path}`, entry]));
+  assert.equal(operations.get("GET /pets")?.status, "covered");
+  assert.equal(operations.get("DELETE /pets/{id}")?.code, "template");
+  assert.equal(operations.get("GET /owners")?.code, "no_answer");
+  assert.equal(operations.get("POST /pets")?.code, "no_answer");
+  assert.equal(result.coverage?.pending, 0);
+  const batch = gateway.upstream.map((call) => call.body!).find((body) => String(userParts(body)[0]!.text).includes("Operations in this batch"))!;
+  const parts = userParts(batch);
   const text = String(parts[0]!.text);
-  assert.match(text, new RegExp(`Source 1: 127\\.0\\.0\\.1:${port}\\nPets guide`));
-  assert.match(text, new RegExp(`Source 2: 127\\.0\\.0\\.1:${port}\\n# Reference`));
-  assert.match(text, /Source 3: pasted text\nPasted note/);
-  assert.match(text, /Source 4: notes\.md\n# Notes/);
+  assert.match(text, /### op\d+: GET \/pets/);
+  assert.match(text, /GET \/pets lists every pet\./);
+  assert.match(text, /POST \/pets creates a pet\./);
+  assert.match(text, /Pasted note: GET \/owners lists owners\./);
+  assert.doesNotMatch(text, /DELETE \/pets/);
   assert.equal(parts[1]!.text, "Source 5: manual.pdf (attached file)");
   assert.deepEqual(parts[2], {
     type: "file",
@@ -228,26 +241,19 @@ test("every source reaches the model in labeled sections while credentials stay 
   assertNothingStored();
 });
 
-test("an OpenAPI document in any source is imported and the other sources are reported", async () => {
+test("OpenAPI documents on one API base are imported and a spec for another base is reported", async () => {
   prepare();
   const result = await draft(
-    {
-      template: "readonly",
-      instruction: "Build the read operations.",
-      docs: "Some prose about the API.",
-      links: [link("/guide", { auth: "bearer", secret: BEARER })],
-    },
+    { template: "readonly", instruction: "Build the read operations.", docs: "Some prose about the API." },
     [upload("orders.yaml", "application/yaml", YAML_SPEC), upload("other.json", "application/json", SPEC)],
   );
   assert.equal(result.source, "openapi");
   assert.equal(result.name, "Uploaded Orders");
   assert.equal(result.baseUrl, "https://orders.example.com/api");
   assert.deepEqual(result.importedFrom, { kind: "file", name: "orders.yaml" });
-  assert.deepEqual(result.unused, [
-    { kind: "link", name: `127.0.0.1:${port}` },
-    { kind: "text", name: "" },
-    { kind: "file", name: "other.json" },
-  ]);
+  assert.deepEqual(result.unused, [{ kind: "file", name: "other.json" }]);
+  assert.deepEqual(result.tools.map((tool) => tool.name), ["listOrders"]);
+  assert.equal(result.coverage?.covered, 1);
   assert.equal(gateway.upstream.length, 0);
   assertNothingStored();
 
@@ -262,6 +268,32 @@ test("an OpenAPI document in any source is imported and the other sources are re
   assert.equal(linked.internal, true);
   assert.deepEqual(linked.importedFrom, { kind: "link", name: `127.0.0.1:${port}` });
   assertNoSecret("draft", linked);
+});
+
+test("documentation pages next to an OpenAPI document add the operations the spec lacks", async () => {
+  const created = { ...JSON.parse(DRAFT).tools[0], name: "create_pet", title: "Create pet", action: "write", method: "POST", path: "/pets" };
+  prepare(() => chatReply(JSON.stringify({ ...JSON.parse(DRAFT), tools: [created] })));
+  const result = await draft(
+    {
+      template: "full",
+      instruction: "Build every operation.",
+      links: [link("/guide", { auth: "bearer", secret: BEARER }), link("/reference", { auth: "query", name: "api_key", secret: QUERY })],
+    },
+    [upload("other.json", "application/json", SPEC)],
+  );
+  assert.equal(result.coverage?.mode, "mixed");
+  const operations = new Map((result.coverage?.operations ?? []).map((entry) => [`${entry.method} ${entry.path}`, entry]));
+  assert.deepEqual([...operations.keys()].sort(), ["GET /pets", "POST /pets"]);
+  assert.equal(operations.get("GET /pets")?.tool, "listPets");
+  assert.deepEqual(operations.get("GET /pets")?.sources.map((source) => source.origin).sort(), ["hint", "spec", "text"]);
+  assert.equal(operations.get("POST /pets")?.tool, "create_pet");
+  assert.deepEqual(result.tools.map((tool) => tool.name), ["listPets", "create_pet"]);
+  assert.deepEqual(result.importedFrom, { kind: "file", name: "other.json" });
+  const prompts = gateway.upstream.map((call) => String((call.body!.messages as JsonMap[])[1]!.content));
+  assert.ok(prompts.some((prompt) => /### op\d+: POST \/pets/.test(prompt)));
+  assert.ok(prompts.every((prompt) => !/### op\d+: GET \/pets/.test(prompt)));
+  assertNoSecret("draft", result);
+  assertNoSecret("model request", gateway.upstream);
 });
 
 test("a pasted single link still loads like before", async () => {
@@ -332,15 +364,15 @@ test("uploads are limited in number, size, and type", async () => {
   assertNothingStored();
 });
 
-test("the draft route rejects cross-site posts and missing sessions before it reads the upload", async () => {
-  const { POST } = await import("@/app/internal-api/mcp/draft/route");
+test("the build route rejects cross-site posts and missing sessions before it reads the upload", async () => {
+  const { POST } = await import("@/app/internal-api/mcp/builds/route");
   const form = () => {
     const body = new FormData();
     body.append("request", JSON.stringify({ instruction: "x", links: [link("/guide", { auth: "bearer", secret: BEARER })] }));
     body.append("file", new Blob(["# doc"]), "doc.md");
     return body;
   };
-  const crossSite = new Request("http://localhost:3000/internal-api/mcp/draft", {
+  const crossSite = new Request("http://localhost:3000/internal-api/mcp/builds", {
     method: "POST",
     body: form(),
     headers: { origin: "https://evil.example", "sec-fetch-site": "cross-site" },
@@ -349,7 +381,7 @@ test("the draft route rejects cross-site posts and missing sessions before it re
   assert.equal(res.status, 403);
   assert.equal((await res.json()).code, "FORBIDDEN");
   assert.equal(crossSite.bodyUsed, false);
-  const anonymous = new Request("http://localhost:3000/internal-api/mcp/draft", { method: "POST", body: form() });
+  const anonymous = new Request("http://localhost:3000/internal-api/mcp/builds", { method: "POST", body: form() });
   const answer = await POST(anonymous).catch(() => null);
   assert.ok(answer === null || answer.status === 401);
   assert.equal(anonymous.bodyUsed, false);
@@ -365,7 +397,7 @@ test("readForm caps the streamed body and only parses multipart", async () => {
   const contentType = encoded.headers.get("content-type") ?? "";
   const bytes = new Uint8Array(await encoded.arrayBuffer());
   const multipart = () =>
-    new Request("http://hub.local/internal-api/mcp/draft", { method: "POST", body: bytes, headers: { "content-type": contentType } });
+    new Request("http://hub.local/internal-api/mcp/builds", { method: "POST", body: bytes, headers: { "content-type": contentType } });
   await assert.rejects(readForm(multipart(), 1024), (err: unknown) => isPayloadTooLarge(err));
   const parsed = await readForm(multipart(), 64 * 1024);
   assert.equal(parsed.get("request"), "{}");

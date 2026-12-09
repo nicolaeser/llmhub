@@ -31,6 +31,10 @@ export function dayKey(day: Date): string {
   return day.toISOString().slice(0, 10);
 }
 
+export function dayFromKey(key: string): Date {
+  return new Date(`${key}T00:00:00Z`);
+}
+
 export function lastClosedDay(now: Date, graceMs = ARCHIVE_GRACE_MS): Date {
   return addDays(utcDay(new Date(now.getTime() - graceMs)), -1);
 }

@@ -1,6 +1,9 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
-import { Prisma } from "@/generated/prisma/client";
+import { randomInt } from "node:crypto";
+import db from "@/lib/db/prisma";
+import { prefixPattern } from "@/lib/db/like";
+import { atomic } from "@/lib/db/sql";
+import type { RowInput } from "@/lib/db/types";
 import { asRecord, asStringMap, newId } from "@/lib/gateway/core";
 import { GateError } from "@/lib/gateway/errors";
 import { deleteObject } from "@/lib/gateway/storage/objects";
@@ -9,8 +12,13 @@ import { getEnterprise, normalizeVectorDefaults } from "@/lib/settings/enterpris
 import { chunkingJson } from "@/lib/rag/chunking";
 import { attributesOf } from "@/lib/rag/filters";
 import { evictFiles, evictStore } from "@/lib/rag/index-cache";
-import { ownsStore, readableStores, readsStore, scopeOf } from "@/lib/rag/scope";
+import { dropFileVectors, dropStoreVectors } from "@/lib/rag/vector-index";
+import { errorFields } from "@/lib/logging/format";
+import { logger } from "@/lib/logging/logger";
+import { ownsStore, readableStores, readsStore, scopeOf, storeIn } from "@/lib/rag/scope";
+import { assertKnowledgeEnabled } from "@/lib/rag/access";
 import type { JsonMap, Principal } from "@/types/gateway";
+import type { VirtualKeyView } from "@/types/keys";
 import type {
   Attributes,
   ChunkSettings,
@@ -47,21 +55,23 @@ export function emptyCounts(): FileCounts {
 }
 
 export async function storeUsage(ids: string[]): Promise<Map<string, StoreUsage>> {
-  const out = new Map<string, StoreUsage>(ids.map((id) => [id, { counts: emptyCounts(), usageBytes: 0 }]));
+  const out = new Map<string, StoreUsage>(ids.map((id) => [id, { counts: emptyCounts(), usageBytes: 0, storageBytes: 0 }]));
   if (!ids.length) return out;
-  const rows = await prisma.vectorStoreFile.groupBy({
-    by: ["storeId", "status"],
-    where: { storeId: { in: ids } },
-    _count: { _all: true },
-    _sum: { usageBytes: true },
-  });
+  const rows = await db.orm.public.VectorStoreFile.where((file) => file.storeId.in(ids))
+    .groupBy("storeId", "status")
+    .aggregate((aggregate) => ({
+      count: aggregate.count(),
+      usageBytes: aggregate.sum("usageBytes"),
+      bytes: aggregate.sum("bytes"),
+    }));
   for (const row of rows) {
     const usage = out.get(row.storeId);
     if (!usage) continue;
     const status = row.status as VectorFileStatus;
-    if (FILE_STATUSES.includes(status)) usage.counts[status] += row._count._all;
-    usage.counts.total += row._count._all;
-    usage.usageBytes += row._sum.usageBytes ?? 0;
+    if (FILE_STATUSES.includes(status)) usage.counts[status] += row.count;
+    usage.counts.total += row.count;
+    usage.usageBytes += row.usageBytes ?? 0;
+    usage.storageBytes += (row.usageBytes ?? 0) + (row.bytes ?? 0);
   }
   return out;
 }
@@ -129,8 +139,10 @@ function notFound(id: string): GateError {
 }
 
 export async function readableStore(principal: Principal, id: string): Promise<VectorStoreRow> {
-  const row = await prisma.vectorStore.findUnique({ where: { id } });
+  await assertKnowledgeEnabled(principal.orgId || null);
+  const row = await db.orm.public.VectorStore.where({ id }).first();
   if (!row || !readsStore(principal, row)) throw notFound(id);
+  await assertKnowledgeEnabled(row.orgId);
   return row;
 }
 
@@ -161,26 +173,26 @@ export async function createVectorStore(input: {
   chunk: Pick<ChunkSettings, "maxTokens" | "overlapTokens">;
   metadata: Record<string, string>;
   expiresAfterDays: number | null;
+  storageLimitMb?: number | null;
 }): Promise<VectorStoreRow> {
   const now = new Date();
-  return prisma.vectorStore.create({
-    data: {
-      id: `${STORE_PREFIX}${newId(12)}`,
-      ...input.owner,
-      createdBy: input.createdBy,
-      name: input.name,
-      description: input.description,
-      embeddingModel: input.embeddingModel,
-      embeddingDimensions: input.embeddingDimensions,
-      rerankModel: input.rerankModel,
-      ocrModel: input.ocrModel,
-      chunkMaxTokens: input.chunk.maxTokens,
-      chunkOverlapTokens: input.chunk.overlapTokens,
-      metadata: input.metadata,
-      expiresAfterDays: input.expiresAfterDays,
-      expiresAt: expiresAtOf(input.expiresAfterDays, now),
-      lastActiveAt: now,
-    },
+  return db.orm.public.VectorStore.create({
+    id: `${STORE_PREFIX}${newId(12)}`,
+    ...input.owner,
+    createdBy: input.createdBy,
+    name: input.name,
+    description: input.description,
+    embeddingModel: input.embeddingModel,
+    embeddingDimensions: input.embeddingDimensions,
+    rerankModel: input.rerankModel,
+    ocrModel: input.ocrModel,
+    chunkMaxTokens: input.chunk.maxTokens,
+    chunkOverlapTokens: input.chunk.overlapTokens,
+    metadata: input.metadata,
+    expiresAfterDays: input.expiresAfterDays,
+    expiresAt: expiresAtOf(input.expiresAfterDays, now),
+    lastActiveAt: now,
+    storageLimitMb: input.storageLimitMb ?? null,
   });
 }
 
@@ -193,37 +205,53 @@ export async function updateVectorStore(
     expiresAfterDays?: number | null;
     rerankModel?: string;
     ocrModel?: string;
+    storageLimitMb?: number | null;
   },
+  now = new Date(),
 ): Promise<VectorStoreRow> {
-  const data: Prisma.VectorStoreUpdateInput = {};
+  const data: { -readonly [K in keyof RowInput<"VectorStore">]?: RowInput<"VectorStore">[K] } = {};
+  if (patch.storageLimitMb !== undefined) data.storageLimitMb = patch.storageLimitMb;
   if (patch.name !== undefined) data.name = patch.name;
   if (patch.description !== undefined) data.description = patch.description;
   if (patch.metadata !== undefined) data.metadata = patch.metadata;
   if (patch.rerankModel !== undefined) data.rerankModel = patch.rerankModel;
   if (patch.ocrModel !== undefined) data.ocrModel = patch.ocrModel;
-  if (patch.expiresAfterDays !== undefined) {
+  if (patch.expiresAfterDays !== undefined && patch.expiresAfterDays !== row.expiresAfterDays) {
     data.expiresAfterDays = patch.expiresAfterDays;
-    data.expiresAt = expiresAtOf(patch.expiresAfterDays, row.lastActiveAt);
+    data.expiresAt = expiresAtOf(patch.expiresAfterDays, now);
+    data.lastActiveAt = now;
   }
-  return prisma.vectorStore.update({ where: { id: row.id }, data });
+  if (!Object.keys(data).length) return row;
+  const updated = await db.orm.public.VectorStore.where({ id: row.id }).update(data);
+  if (!updated) throw notFound(row.id);
+  return updated;
 }
 
 export async function deleteVectorStore(id: string): Promise<boolean> {
-  const deleted = await prisma.vectorStore.deleteMany({ where: { id } });
+  const deleted = await db.orm.public.VectorStore.where({ id }).deleteAndCount();
   evictStore(id);
-  return deleted.count > 0;
+  await dropStoreVectors(id).catch((err) => logger.warn("rag.vector_drop_failed", { storeId: id, ...errorFields(err) }));
+  return deleted > 0;
 }
 
 export async function touchStores(rows: Pick<VectorStoreRow, "id" | "expiresAfterDays">[]): Promise<void> {
   const now = new Date();
   await Promise.all(
     rows.map((row) =>
-      prisma.vectorStore.updateMany({
-        where: { id: row.id },
-        data: { lastActiveAt: now, expiresAt: expiresAtOf(row.expiresAfterDays, now) },
+      db.orm.public.VectorStore.where({ id: row.id }).updateAndCount({
+        lastActiveAt: now,
+        expiresAt: expiresAtOf(row.expiresAfterDays, now),
       }),
     ),
   );
+}
+
+export async function touchStoreIds(ids: string[]): Promise<void> {
+  if (!ids.length) return;
+  const rows = await db.orm.public.VectorStore.where((store) => store.id.in(ids))
+    .select("id", "expiresAfterDays")
+    .all();
+  await touchStores(rows);
 }
 
 export function listQuery(url: URL): ListQuery {
@@ -251,15 +279,19 @@ function flip(order: "asc" | "desc"): "asc" | "desc" {
 }
 
 export async function listStores(principal: Principal, query: ListQuery): Promise<JsonMap> {
+  await assertKnowledgeEnabled(principal.orgId || null);
   const backwards = Boolean(query.before && !query.after);
   const order = backwards ? flip(query.order) : query.order;
   const cursor = query.after ?? query.before;
-  const rows = await prisma.vectorStore.findMany({
-    where: readableStores(principal),
-    orderBy: [{ createdAt: order }, { id: order }],
-    take: query.limit + 1,
-    ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-  });
+  const anchor = cursor ? await db.orm.public.VectorStore.where({ id: cursor }).select("createdAt").first() : null;
+  const rows =
+    cursor && !anchor
+      ? []
+      : await db.orm.public.VectorStore.where((store, { fns }) => storeIn(fns, store, readableStores(principal)))
+          .orderBy([(store) => store.createdAt[order](), (store) => store.id[order]()])
+          .cursor(cursor && anchor ? { createdAt: anchor.createdAt, id: cursor } : {})
+          .limit(query.limit + 1)
+          .all();
   const page = rows.slice(0, query.limit);
   if (backwards) page.reverse();
   return listPage(await storesJson(page), rows.length > query.limit);
@@ -272,16 +304,15 @@ export async function listStoreFiles(
   const backwards = Boolean(query.before && !query.after);
   const order = backwards ? flip(query.order) : query.order;
   const cursor = query.after ?? query.before;
-  const rows = await prisma.vectorStoreFile.findMany({
-    where: {
-      storeId,
-      ...(query.status ? { status: query.status } : {}),
-      ...(query.batchId ? { batchId: query.batchId } : {}),
-    },
-    orderBy: [{ createdAt: order }, { fileId: order }],
-    take: query.limit + 1,
-    ...(cursor ? { cursor: { storeId_fileId: { storeId, fileId: cursor } }, skip: 1 } : {}),
-  });
+  const anchor = cursor ? await db.orm.public.VectorStoreFile.where({ storeId, fileId: cursor }).select("createdAt").first() : null;
+  const rows =
+    cursor && !anchor
+      ? []
+      : await db.orm.public.VectorStoreFile.where({ storeId, status: query.status || undefined, batchId: query.batchId || undefined })
+          .orderBy([(file) => file.createdAt[order](), (file) => file.fileId[order]()])
+          .cursor(cursor && anchor ? { createdAt: anchor.createdAt, fileId: cursor } : {})
+          .limit(query.limit + 1)
+          .all();
   const page = rows.slice(0, query.limit);
   if (backwards) page.reverse();
   return listPage(page.map(fileJson), rows.length > query.limit);
@@ -292,20 +323,89 @@ export function ingestSnapshot(principal: Principal): IngestSnapshot {
   return { kind: "user", userId: principal.userId, orgId: principal.orgId, actor: principal.actor };
 }
 
-export async function ingestPrincipal(raw: unknown): Promise<Principal | null> {
+type PrincipalStore = Pick<VectorStoreRow, "id" | "orgId" | "projectId" | "memberId" | "userId">;
+
+function companyStore(store: PrincipalStore): boolean {
+  return Boolean(store.orgId) && !store.memberId && !store.userId;
+}
+
+function projectKey(project: { id: string; orgId: string | null; teamId: string | null }): VirtualKeyView {
+  return {
+    token_id: "",
+    key_name: "",
+    key_alias: "",
+    user_id: "",
+    team_id: project.teamId ?? "",
+    org_id: project.orgId ?? "",
+    project_id: project.id,
+    member_id: "",
+    models: [],
+    templates: [],
+    max_budget: 0,
+    spend: 0,
+    rpm_limit: 0,
+    tpm_limit: 0,
+    max_request_cost: 0,
+    budget_duration: "",
+    expires: "",
+    allowed_ips: [],
+    allowed_endpoints: [],
+    access_windows: [],
+    access_time_zone: "",
+    blocked: false,
+    paused: false,
+    paused_until: "",
+    log_content: true,
+    account_ids: [],
+    mcp_server_ids: [],
+    knowledge_store_ids: [],
+    kind: "api",
+    created_at: "",
+  };
+}
+
+async function storePrincipal(store: PrincipalStore, actor: string): Promise<Principal> {
+  const base: Principal = { ...sessionPrincipal({ id: "", orgId: store.orgId }), actor };
+  if (!store.projectId) return base;
+  const project = await db.orm.public.Project.where({ id: store.projectId }).select("id", "orgId", "teamId").first();
+  if (!project) return base;
+  return { ...base, teamId: project.teamId ?? "", key: projectKey(project) };
+}
+
+export async function ingestPrincipal(raw: unknown, store?: PrincipalStore): Promise<Principal | null> {
   const snap = asRecord(raw);
+  const actor = typeof snap?.actor === "string" ? snap.actor : "";
   if (snap?.kind === "key" && typeof snap.keyId === "string") return keyPrincipal(snap.keyId);
+  if (snap?.kind === "store" && typeof snap.storeId === "string") {
+    const owner =
+      store?.id === snap.storeId
+        ? store
+        : await db.orm.public.VectorStore.where({ id: snap.storeId }).select("id", "orgId", "projectId", "memberId", "userId").first();
+    return owner ? storePrincipal(owner, actor) : null;
+  }
   if (snap?.kind !== "user" || typeof snap.userId !== "string" || !snap.userId) return null;
-  const user = await prisma.user.findUnique({
-    where: { id: snap.userId },
-    select: { id: true, orgId: true, blocked: true },
-  });
-  if (!user || user.blocked) return null;
+  const user = await db.orm.public.User.where({ id: snap.userId }).select("id", "orgId", "blocked").first();
+  if (!user || user.blocked) return store && companyStore(store) ? storePrincipal(store, actor || snap.userId) : null;
   const orgId = typeof snap.orgId === "string" && snap.orgId ? snap.orgId : (user.orgId ?? "");
   return { ...sessionPrincipal(user), orgId };
 }
 
 const CONSOLE_OWNER = "vector-store:";
+const DOCUMENT_DEFAULTS = {
+  folderId: null,
+  sourceId: null,
+  origin: "file",
+  externalId: "",
+  title: "",
+  remoteVersion: "",
+  createdBy: "",
+  contentHash: "",
+};
+const GENERATION_SPAN = 2 ** 30;
+
+function firstGeneration(): number {
+  return randomInt(1, GENERATION_SPAN);
+}
 const ORPHAN_GRACE_MS = 60 * 60_000;
 
 export function consoleFileOwner(storeId: string): string {
@@ -313,27 +413,25 @@ export function consoleFileOwner(storeId: string): string {
 }
 
 export async function purgeOrphanUploads(now = new Date()): Promise<number> {
-  const rows = await prisma.storedObject.findMany({
-    where: {
-      kind: "file",
-      owner: { startsWith: CONSOLE_OWNER },
-      createdAt: { lt: new Date(now.getTime() - ORPHAN_GRACE_MS) },
-      vectorFiles: { none: {} },
-    },
-    select: { id: true },
-    take: 200,
-  });
+  const rows = await db.orm.public.StoredObject.where({ kind: "file" })
+    .where((object) => object.owner.like(prefixPattern(CONSOLE_OWNER)))
+    .where((object) => object.createdAt.lt(new Date(now.getTime() - ORPHAN_GRACE_MS)))
+    .where((object) => object.vectorFiles.none())
+    .select("id")
+    .limit(200)
+    .all();
   let purged = 0;
   for (const row of rows) if (await deleteObject(row.id, "")) purged += 1;
   return purged;
 }
 
-async function readableFiles(owner: string, ids: string[]): Promise<Map<string, string>> {
-  const rows = await prisma.storedObject.findMany({
-    where: { id: { in: ids }, kind: "file", owner: { in: [owner, ""] } },
-    select: { id: true, filename: true },
-  });
-  return new Map(rows.map((row) => [row.id, row.filename]));
+async function readableFiles(owner: string, ids: string[]): Promise<Map<string, { filename: string; bytes: number }>> {
+  const rows = await db.orm.public.StoredObject.where({ kind: "file" })
+    .where((object) => object.id.in(ids))
+    .where((object) => object.owner.in([owner, ""]))
+    .select("id", "filename", "bytes")
+    .all();
+  return new Map(rows.map((row) => [row.id, { filename: row.filename, bytes: row.bytes }]));
 }
 
 export async function attachFiles(input: {
@@ -348,9 +446,9 @@ export async function attachFiles(input: {
   const names = await readableFiles(input.fileOwner, ids);
   const missing = ids.find((id) => !names.has(id));
   if (missing) throw new GateError(404, "not_found", `file ${missing} not found`, { param: "file_id" });
-  const existing = await prisma.vectorStoreFile.count({
-    where: { storeId: input.store.id, fileId: { notIn: ids } },
-  });
+  const { count: existing } = await db.orm.public.VectorStoreFile.where({ storeId: input.store.id })
+    .where((file) => file.fileId.notIn(ids))
+    .aggregate((aggregate) => ({ count: aggregate.count() }));
   if (existing + ids.length > MAX_STORE_FILES) {
     throw new GateError(400, "invalid_request", `a vector store holds at most ${MAX_STORE_FILES} files`, {
       param: "file_ids",
@@ -361,59 +459,73 @@ export async function attachFiles(input: {
   for (const file of input.files) {
     if (seen.has(file.fileId)) continue;
     seen.add(file.fileId);
+    const stored = names.get(file.fileId);
     const data = {
       batchId: input.batchId,
       status: "in_progress",
-      filename: names.get(file.fileId) ?? "",
+      filename: stored?.filename ?? "",
+      bytes: stored?.bytes ?? 0,
       attributes: file.attributes,
       chunkingType: file.chunk.type,
       chunkMaxTokens: file.chunk.maxTokens,
       chunkOverlapTokens: file.chunk.overlapTokens,
       usageBytes: 0,
       chunkCount: 0,
-      lastError: Prisma.DbNull,
+      lastError: null,
       ingestBy: input.snapshot,
       attempts: 0,
       leaseUntil: null,
       indexedAt: null,
+      ...(file.document ?? {}),
     };
+    const key = { storeId: input.store.id, fileId: file.fileId };
+    const now = new Date();
+    const create = { ...key, ...DOCUMENT_DEFAULTS, ...data, generation: firstGeneration(), createdAt: now, updatedAt: now };
     rows.push(
-      await prisma.vectorStoreFile.upsert({
-        where: { storeId_fileId: { storeId: input.store.id, fileId: file.fileId } },
-        create: { storeId: input.store.id, fileId: file.fileId, ...data },
-        update: data,
+      await db.transaction(async (tx) => {
+        await atomic.upsertIncrement(tx, "VectorStoreFile", {
+          create,
+          conflictOn: key,
+          set: data,
+          add: { generation: 1 },
+        });
+        return tx.orm.public.VectorStoreFile.where(key).firstOrThrow();
       }),
     );
   }
   evictFiles(input.store.id, ids);
+  await touchStores([input.store]);
   return rows;
 }
 
 export async function storeFile(storeId: string, fileId: string): Promise<VectorStoreFileRow> {
-  const row = await prisma.vectorStoreFile.findUnique({ where: { storeId_fileId: { storeId, fileId } } });
+  const row = await db.orm.public.VectorStoreFile.where({ storeId, fileId }).first();
   if (!row) throw new GateError(404, "not_found", `file ${fileId} is not in vector store ${storeId}`, { param: "file_id" });
   return row;
 }
 
 export async function updateFileAttributes(row: VectorStoreFileRow, attributes: Attributes): Promise<VectorStoreFileRow> {
-  return prisma.vectorStoreFile.update({
-    where: { storeId_fileId: { storeId: row.storeId, fileId: row.fileId } },
-    data: { attributes },
-  });
+  const updated = await db.orm.public.VectorStoreFile.where({ storeId: row.storeId, fileId: row.fileId }).update({ attributes });
+  if (!updated) {
+    throw new GateError(404, "not_found", `file ${row.fileId} is not in vector store ${row.storeId}`, { param: "file_id" });
+  }
+  return updated;
 }
 
 export async function detachFile(storeId: string, fileId: string): Promise<boolean> {
-  const deleted = await prisma.vectorStoreFile.deleteMany({ where: { storeId, fileId } });
+  const deleted = await db.orm.public.VectorStoreFile.where({ storeId, fileId }).deleteAndCount();
   evictFiles(storeId, [fileId]);
-  return deleted.count > 0;
+  await dropFileVectors(storeId, [fileId]).catch((err) =>
+    logger.warn("rag.vector_drop_failed", { storeId, fileId, ...errorFields(err) }),
+  );
+  return deleted > 0;
 }
 
 export async function fileChunksJson(row: VectorStoreFileRow): Promise<JsonMap> {
-  const chunks = await prisma.vectorChunk.findMany({
-    where: { storeId: row.storeId, fileId: row.fileId },
-    orderBy: { position: "asc" },
-    select: { text: true },
-  });
+  const chunks = await db.orm.public.VectorChunk.where({ storeId: row.storeId, fileId: row.fileId })
+    .orderBy((chunk) => chunk.position.asc())
+    .select("text")
+    .all();
   return {
     object: "vector_store.file_content.page",
     data: chunks.map((chunk) => ({ type: "text", text: chunk.text })),
@@ -427,12 +539,9 @@ export function newBatchId(): string {
 }
 
 export async function batchJson(storeId: string, batchId: string): Promise<JsonMap> {
-  const rows = await prisma.vectorStoreFile.groupBy({
-    by: ["status"],
-    where: { storeId, batchId },
-    _count: { _all: true },
-    _min: { createdAt: true },
-  });
+  const rows = await db.orm.public.VectorStoreFile.where({ storeId, batchId })
+    .groupBy("status")
+    .aggregate((aggregate) => ({ count: aggregate.count(), createdAt: aggregate.min("createdAt") }));
   if (!batchId || !rows.length) {
     throw new GateError(404, "not_found", `file batch ${batchId} not found`, { param: "batch_id" });
   }
@@ -440,9 +549,9 @@ export async function batchJson(storeId: string, batchId: string): Promise<JsonM
   let createdAt: Date | null = null;
   for (const row of rows) {
     const status = row.status as VectorFileStatus;
-    if (FILE_STATUSES.includes(status)) counts[status] += row._count._all;
-    counts.total += row._count._all;
-    const first = row._min.createdAt;
+    if (FILE_STATUSES.includes(status)) counts[status] += row.count;
+    counts.total += row.count;
+    const first = row.createdAt;
     if (first && (!createdAt || first < createdAt)) createdAt = first;
   }
   const status =
@@ -464,18 +573,17 @@ export async function batchJson(storeId: string, batchId: string): Promise<JsonM
 }
 
 export async function cancelBatch(storeId: string, batchId: string): Promise<void> {
-  await prisma.vectorStoreFile.updateMany({
-    where: { storeId, batchId, status: "in_progress" },
-    data: { status: "cancelled", leaseUntil: null },
+  await db.orm.public.VectorStoreFile.where({ storeId, batchId, status: "in_progress" }).updateAndCount({
+    status: "cancelled",
+    leaseUntil: null,
   });
 }
 
 export async function expireVectorStores(now = new Date()): Promise<number> {
-  const rows = await prisma.vectorStore.findMany({
-    where: { expiresAt: { lt: now } },
-    select: { id: true },
-    take: 100,
-  });
+  const rows = await db.orm.public.VectorStore.where((store) => store.expiresAt.lt(now))
+    .select("id")
+    .limit(100)
+    .all();
   let removed = 0;
   for (const row of rows) if (await deleteVectorStore(row.id)) removed += 1;
   return removed;

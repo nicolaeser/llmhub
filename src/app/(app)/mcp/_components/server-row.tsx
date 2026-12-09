@@ -1,93 +1,105 @@
 "use client";
 
-import { Chip } from "@heroui/react";
+import { Chip, Skeleton } from "@heroui/react";
 import { useFormatter, useTranslations } from "next-intl";
-import { useClock } from "@/lib/hooks/use-clock";
-import type { McpServerStatus, McpServerView } from "@/types/mcp";
-import { accessOf, companyConnected, enabledTools } from "./server-view";
+import { useOrigin } from "@/lib/hooks/use-origin";
+import { mcpEndpointPath } from "@/lib/mcp/endpoint-paths";
+import type { McpReadiness, McpServerView } from "@/types/mcp";
+import EndpointLine from "./endpoint-line";
+import {
+  enabledTools,
+  healthOf,
+  PERSONAL_TONE,
+  signInKindOf,
+  type PersonalState,
+  type RowStatus,
+  type ServerHealth,
+} from "./server-view";
 
-const STATUS_COLOR = {
-  connected: "success",
-  error: "danger",
-  disabled: "default",
-  unchecked: "warning",
-  signin: "warning",
-} as const satisfies Record<McpServerStatus, "success" | "danger" | "warning" | "default">;
-
-export function ServerStatusChip({ server }: { server: McpServerView }) {
+export function PersonalStatusChip({ state }: { state: PersonalState }) {
   const t = useTranslations("Mcp");
   return (
-    <Chip size="sm" variant="soft" color={STATUS_COLOR[server.status]}>
-      {t("status", { status: server.status })}
+    <Chip size="sm" variant="soft" color={PERSONAL_TONE[state]}>
+      {t("personal.state", { state })}
     </Chip>
   );
 }
 
-export function ServerStatusLine({ server }: { server: McpServerView }) {
-  const t = useTranslations("Mcp");
-  const format = useFormatter();
-  const now = useClock(60_000);
-  if (server.status === "error" && server.lastError) {
-    return <p className="text-xs break-words text-danger">{t("errors.code", { code: server.lastError })}</p>;
-  }
-  if (server.status === "signin") return <p className="text-xs text-warning">{t("list.signInHint")}</p>;
-  if (server.status === "disabled") return <p className="text-xs text-muted">{t("list.disabledHint")}</p>;
+export function KindChip({ server }: { server: Pick<McpServerView, "kind"> }) {
+  const t = useTranslations("Mcp.server");
   return (
-    <p className="text-xs text-muted">
-      {server.refreshedAt
-        ? t("refreshed", { when: format.relativeTime(new Date(server.refreshedAt), now) })
-        : t("neverRefreshed")}
-    </p>
+    <Chip size="sm" variant="soft">
+      {t("kind", { kind: server.kind })}
+    </Chip>
   );
 }
 
-export function ServerStatus({ server }: { server: McpServerView }) {
-  return (
-    <div className="min-w-0 space-y-1">
-      <ServerStatusChip server={server} />
-      <ServerStatusLine server={server} />
-    </div>
-  );
-}
-
-export function ServerKindChips({ server }: { server: McpServerView }) {
+export function InstanceChips({ server }: { server: Pick<McpServerView, "instanceCount"> }) {
   const t = useTranslations("Mcp");
+  const { total, failing } = server.instanceCount;
+  if (total === 0) return null;
   return (
     <>
-      {server.kind === "hosted" ? (
-        <Chip size="sm" variant="soft">
-          {t("hosted")}
-        </Chip>
-      ) : null}
-      {server.kind === "media" ? (
-        <Chip size="sm" variant="soft">
-          {t("media.badge")}
-        </Chip>
-      ) : null}
-      {server.template ? (
-        <Chip size="sm" variant="soft">
-          {t("card.template")}
-        </Chip>
-      ) : null}
-      {server.internal ? (
-        <Chip size="sm" variant="soft">
-          {t("internal")}
+      <Chip size="sm" variant="soft">
+        {t("instances.count", { count: total })}
+      </Chip>
+      {failing ? (
+        <Chip size="sm" variant="soft" color="danger">
+          {t("instances.failing", { count: failing })}
         </Chip>
       ) : null}
     </>
   );
 }
 
-export function ServerName({ server }: { server: McpServerView }) {
+export function StatusChip({ status }: { status: RowStatus }) {
+  const t = useTranslations("Mcp.server");
+  if (status.kind === "pending") return <Skeleton className="h-6 w-24 rounded-lg" />;
   return (
-    <div className="min-w-0 space-y-1">
-      <p className="text-sm font-medium break-words text-foreground">{server.name}</p>
-      {server.description ? <p className="text-xs break-words text-muted">{server.description}</p> : null}
-      {server.url ? <p className="font-mono text-xs break-all text-muted">{server.url}</p> : null}
-      <div className="flex flex-wrap gap-1 empty:hidden">
-        <ServerKindChips server={server} />
-      </div>
+    <Chip size="sm" variant="soft" color={status.tone}>
+      {status.kind === "health" ? t("health", { health: status.value }) : t("readiness", { state: status.value })}
+    </Chip>
+  );
+}
+
+export function HealthLine({ server, health }: { server: McpServerView; health: ServerHealth }) {
+  const t = useTranslations("Mcp");
+  const format = useFormatter();
+  if (health === "error") {
+    return <p className="text-xs break-words text-danger">{t("errors.code", { code: server.lastError })}</p>;
+  }
+  const when = server.refreshedAt ? format.dateTime(new Date(server.refreshedAt), { dateStyle: "medium", timeStyle: "short" }) : "";
+  return <p className="text-xs break-words text-muted">{t("server.healthLine", { health, when })}</p>;
+}
+
+export function ReadinessLine({ server, readiness }: { server: McpServerView; readiness: McpReadiness }) {
+  const t = useTranslations("Mcp.server");
+  return (
+    <p className="text-xs break-words text-muted">
+      {t("readinessLine", {
+        state: readiness.state,
+        auth: readiness.server?.signIn ?? signInKindOf(server),
+        count: readiness.grant?.toolCount ?? 0,
+      })}
+    </p>
+  );
+}
+
+export function StatusCell({ server, status, readiness }: { server: McpServerView; status: RowStatus; readiness: McpReadiness | null }) {
+  return (
+    <div className="min-w-0 max-w-64 space-y-1">
+      <StatusChip status={status} />
+      {status.kind === "health" ? <HealthLine server={server} health={healthOf(server)} /> : null}
+      {status.kind === "readiness" && readiness ? <ReadinessLine server={server} readiness={readiness} /> : null}
     </div>
+  );
+}
+
+export function ServerEndpoint({ server }: { server: Pick<McpServerView, "id" | "name"> }) {
+  const t = useTranslations("Mcp");
+  const origin = useOrigin();
+  return (
+    <EndpointLine url={`${origin}${mcpEndpointPath({ kind: "server", serverId: server.id })}`} copyLabel={t("list.copyEndpoint", { name: server.name })} />
   );
 }
 
@@ -99,32 +111,5 @@ export function ServerTools({ server }: { server: McpServerView }) {
         ? t("allowedCount", { allowed: enabledTools(server), count: server.tools.length })
         : t("toolCount", { count: server.tools.length })}
     </span>
-  );
-}
-
-export function ServerAccess({ server, companyId }: { server: McpServerView; companyId: string | null }) {
-  const t = useTranslations("Mcp");
-  const access = accessOf(server);
-  const connected = companyConnected(server, companyId);
-  return (
-    <div className="min-w-0 space-y-1">
-      <p className="text-sm break-words text-foreground">
-        {t("list.access", {
-          level: server.defaultAccess,
-          allowed: access.allowed,
-          first: access.first,
-          more: Math.max(access.allowed - 1, 0),
-        })}
-      </p>
-      {access.limits ? <p className="text-xs text-muted">{t("list.limits", { count: access.limits })}</p> : null}
-      {server.template && companyId ? (
-        <Chip size="sm" variant="soft" color={connected ? "success" : "warning"}>
-          {connected ? t("install.connected") : t("install.missing")}
-        </Chip>
-      ) : null}
-      {server.template && !companyId ? (
-        <p className="text-xs text-muted">{t("install.companies", { count: server.installations.length })}</p>
-      ) : null}
-    </div>
   );
 }

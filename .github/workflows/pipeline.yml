@@ -100,8 +100,10 @@ jobs:
           npm run migrations:check -- "${base}"
       - name: Apply migrations
         run: node scripts/migrate-deploy.mjs
+      - name: Check migration packages
+        run: npx prisma migration check
       - name: Check schema drift
-        run: npx prisma migrate diff --from-config-datasource --to-schema prisma/schema --exit-code
+        run: npx prisma db verify --strict
       - run: npm run test:migrations
       - run: npm test
         env:
@@ -155,7 +157,7 @@ jobs:
             antigravity_client_secret=${{ secrets.antigravity_client_secret }}
           cache-from: type=gha,scope=image-${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=image-${{ matrix.arch }}
-          provenance: ${{ inputs.publish }}
+          provenance: ${{ inputs.publish && 'mode=max' || 'false' }}
           sbom: ${{ inputs.publish }}
 
       - name: Smoke test

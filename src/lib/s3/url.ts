@@ -85,6 +85,11 @@ export function objectUrl(location: S3Location, key: string): URL {
   return url;
 }
 
+export function allowedObjectUrl(location: S3Location, key: string): URL | null {
+  const url = objectUrl(location, key);
+  return endpointAllowed(url.origin) ? url : null;
+}
+
 export function publicObjectUrl(location: S3Location, key: string): string {
   if (!location.publicBaseUrl) return objectUrl(location, key).toString();
   const base = location.publicBaseUrl.endsWith("/") ? location.publicBaseUrl : `${location.publicBaseUrl}/`;

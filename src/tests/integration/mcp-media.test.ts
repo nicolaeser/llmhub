@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { stopLocalCatalogTasks } from "@/lib/gateway/catalog/catalog-tasks";
 import { createKey } from "@/lib/keys/manage";
@@ -17,7 +17,7 @@ import {
 import { createProvider } from "@/lib/providers/connections";
 import { GET as downloadMedia } from "@/app/api/media/[id]/route";
 import { POST as chatCompletions } from "@/app/api/v1/chat/completions/route";
-import { POST as hubMcp } from "@/app/api/v1/mcp/route";
+import { POST as serverMcp } from "@/app/api/v1/mcp/[serverId]/route";
 import type { JsonMap } from "@/types/gateway";
 import { closeDatabase, ownerSession, uniqueName } from "./support/database";
 import { preserveSetting, TestData } from "./support/fixtures";
@@ -67,8 +67,13 @@ function bearer(secret: string, path: string, body: JsonMap, headers: Record<str
   });
 }
 
-async function hubTools(secret: string): Promise<string[]> {
-  const res = await hubMcp(bearer(secret, "/api/v1/mcp", { jsonrpc: "2.0", id: 1, method: "tools/list" }));
+function serverCall(serverId: string, req: Request): Promise<Response> {
+  return serverMcp(req, { params: Promise.resolve({ serverId }) });
+}
+
+async function serverTools(secret: string, serverId: string): Promise<string[]> {
+  const res = await serverCall(serverId, bearer(secret, `/api/v1/mcp/${serverId}`, { jsonrpc: "2.0", id: 1, method: "tools/list" }));
+  if (res.status === 404) return [];
   assert.equal(res.status, 200);
   return (((await res.json()) as { result: { tools: JsonMap[] } }).result.tools).map((tool) => String(tool.name));
 }
@@ -95,8 +100,9 @@ test("media tools work from the console through the hub endpoint and the gateway
     stopLocalCatalogTasks();
     providerIds.push(created.provider.id);
     for (const [kind, alias] of Object.entries(aliases) as [keyof typeof aliases, string][]) {
-      await prisma.modelGroup.create({
-        data: { alias, deployments: { create: [{ kind: "openai_compat", providerId: created.provider.id, model: upstreamModels[kind] }] } },
+      await db.orm.public.ModelGroup.create({
+        alias,
+        deployments: (relation) => relation.create([{ kind: "openai_compat", providerId: created.provider.id, model: upstreamModels[kind] }]),
       });
     }
 
@@ -142,18 +148,18 @@ test("media tools work from the console through the hub endpoint and the gateway
     const key = await runAsPrincipal(owner, () => createKey({ alias: uniqueName("key"), projectId: project.id }));
     keyId = key.key.token_id;
     const secret = key.key.key;
-    const named = (tools: string[]) => tools.map((tool) => `mcp__${input.name}__${tool}`);
+    const named = (tools: string[]) => tools;
 
-    assert.deepEqual(await hubTools(secret), []);
+    assert.deepEqual(await serverTools(secret, serverId), []);
     const readable = await runAsPrincipal(owner, () => updateMediaMcpServer({ id: serverId, ...input, defaultAccess: "read" }));
     assert.deepEqual([readable.server.global, readable.server.defaultAccess], [true, "read"]);
-    assert.deepEqual(await hubTools(secret), named(["get_video", "transcribe_audio"]));
+    assert.deepEqual(await serverTools(secret, serverId), named(["get_video", "transcribe_audio"]));
     await runAsPrincipal(owner, () => updateMediaMcpServer({ id: serverId, ...input }));
-    assert.deepEqual(await hubTools(secret), []);
+    assert.deepEqual(await serverTools(secret, serverId), []);
     await runAsPrincipal(owner, () =>
       saveMcpAssignments({ serverId, defaultAccess: "none", assignments: [{ scope: "org", id: org.id, access: "all" }] }),
     );
-    assert.deepEqual(await hubTools(secret), named(["generate_image", "text_to_speech", "generate_video", "get_video", "transcribe_audio"]));
+    assert.deepEqual(await serverTools(secret, serverId), named(["generate_image", "text_to_speech", "generate_video", "get_video", "transcribe_audio"]));
 
     await runAsPrincipal(owner, () =>
       saveKeyMcpAccess({ keyId, servers: [{ serverId, access: "read", extraTools: [], blockedTools: [] }] }),
@@ -161,17 +167,18 @@ test("media tools work from the console through the hub endpoint and the gateway
     const keyAccess = await runAsPrincipal(owner, () => loadKeyMcpAccess(keyId));
     const entry = keyAccess.servers.find((row) => row.serverId === serverId);
     assert.deepEqual([entry?.kind, entry?.rule?.access, entry?.inherited.map((rule) => rule.access)], ["media", "read", ["all"]]);
-    assert.deepEqual(await hubTools(secret), named(["get_video", "transcribe_audio"]));
+    assert.deepEqual(await serverTools(secret, serverId), named(["get_video", "transcribe_audio"]));
 
     await runAsPrincipal(owner, () =>
       saveKeyMcpAccess({ keyId, servers: [{ serverId, access: "inherit", extraTools: [], blockedTools: [] }] }),
     );
     const meta = { "io.modelcontextprotocol/protocolVersion": MCP_PROTOCOL_VERSION, "io.modelcontextprotocol/clientCapabilities": {} };
     const toolName = named(["generate_image"])[0]!;
-    const called = await hubMcp(
+    const called = await serverCall(
+      serverId,
       bearer(
         secret,
-        "/api/v1/mcp",
+        `/api/v1/mcp/${serverId}`,
         { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: toolName, arguments: { prompt: "a fox" }, _meta: meta } },
         { "MCP-Protocol-Version": MCP_PROTOCOL_VERSION, "Mcp-Method": "tools/call", "Mcp-Name": toolName },
       ),
@@ -186,13 +193,14 @@ test("media tools work from the console through the hub endpoint and the gateway
     assert.equal(served.status, 200);
     assert.equal(served.headers.get("content-type"), "image/png");
     assert.deepEqual(Buffer.from(await served.arrayBuffer()), PNG);
-    const stored = await prisma.storedObject.findUniqueOrThrow({ where: { id: String(image.file_id) } });
+    const stored = await db.orm.public.StoredObject.where({ id: String(image.file_id) }).firstOrThrow();
     assert.deepEqual([stored.kind, stored.purpose, stored.owner], ["file", "media", keyId]);
-    const logged = await prisma.requestLog.findMany({ where: { model: aliases.image } });
+    const logged = await db.orm.public.RequestLog.where({ model: aliases.image }).all();
     assert.deepEqual(logged.map((row) => [row.endpoint, row.keyId, row.status]), [["/api/v1/images/generations", keyId, 200]]);
 
     const pii = JSON.stringify({ pii: { enabled: true, mode: "block", output: true, entities: [] } });
-    await prisma.setting.upsert({ where: { key: "enterprise" }, update: { value: pii }, create: { key: "enterprise", value: pii } });
+    await db.orm.public.Setting.upsert({ create: { key: "enterprise", value: pii }, update: { value: pii }, conflictOn: { key: "enterprise" } });
+
     const chat = await chatCompletions(
       bearer(secret, "/api/v1/chat/completions", { model: aliases.chat, messages: [{ role: "user", content: "Draw a fox" }] }),
     );
@@ -206,22 +214,22 @@ test("media tools work from the console through the hub endpoint and the gateway
 
     const updated = await runAsPrincipal(owner, () => updateMediaMcpServer({ id: serverId, ...input, videoModel: "", transcriptionModel: "" }));
     assert.deepEqual(updated.server.tools.map((tool) => tool.name), ["generate_image", "text_to_speech"]);
-    assert.deepEqual(await hubTools(secret), named(["generate_image", "text_to_speech"]));
+    assert.deepEqual(await serverTools(secret, serverId), named(["generate_image", "text_to_speech"]));
     await runAsPrincipal(owner, () => setMcpServerEnabled({ id: serverId, enabled: false }));
-    assert.deepEqual(await hubTools(secret), []);
+    assert.deepEqual(await serverTools(secret, serverId), []);
   } finally {
     stopLocalCatalogTasks();
     await restoreEnterprise();
     if (serverId) await runAsPrincipal(owner, () => deleteMcpServer(serverId)).catch(() => undefined);
     const models = Object.values(aliases);
-    if (keyId) await prisma.storedObject.deleteMany({ where: { owner: keyId } });
-    await prisma.usageDaily.deleteMany({ where: { model: { in: models } } });
-    await prisma.requestLog.deleteMany({ where: { model: { in: models } } });
-    await prisma.spendEvent.deleteMany({ where: { model: { in: models } } });
-    await prisma.modelGroup.deleteMany({ where: { alias: { in: models } } });
-    await prisma.providerConnection.deleteMany({ where: { id: { in: providerIds } } });
+    if (keyId) await db.orm.public.StoredObject.where({ owner: keyId }).deleteAndCount();
+    await db.orm.public.UsageDaily.where((row) => row.model.in(models)).deleteAndCount();
+    await db.orm.public.RequestLog.where((row) => row.model.in(models)).deleteAndCount();
+    await db.orm.public.SpendEvent.where((row) => row.model.in(models)).deleteAndCount();
+    await db.orm.public.ModelGroup.where((row) => row.alias.in(models)).deleteAndCount();
+    await db.orm.public.ProviderConnection.where((row) => row.id.in(providerIds)).deleteAndCount();
     await data.cleanup();
-    await prisma.gatewayAuditLog.deleteMany({ where: { actor: owner.user.id } });
-    await prisma.user.deleteMany({ where: { id: owner.user.id } });
+    await db.orm.public.GatewayAuditLog.where({ actor: owner.user.id }).deleteAndCount();
+    await db.orm.public.User.where({ id: owner.user.id }).deleteAndCount();
   }
 });

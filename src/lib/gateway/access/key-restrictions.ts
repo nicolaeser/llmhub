@@ -1,5 +1,6 @@
 import { clockMinute, isTimeZone, localTime, WEEKDAYS } from "@/lib/gateway/billing/price-schedule";
-import type { AccessWindow, KeyEndpoint, Weekday } from "@/types/keys";
+import { mcpOnlyKind } from "@/lib/keys/kind";
+import type { AccessWindow, KeyEndpoint, KeyKind, Weekday } from "@/types/keys";
 
 export const KEY_ENDPOINTS = [
   "chat",
@@ -40,7 +41,11 @@ const ENDPOINT_SEGMENTS = new Map<string, KeyEndpoint>([
   ["systemone", "systemone"],
   ["integrations", "integrations"],
   ["mcp", "mcp"],
+  ["mcpkb", "mcp"],
+  ["mcpsys", "mcp"],
 ]);
+
+const MCP_SEGMENTS = new Set(["mcp", "mcpkb", "mcpsys"]);
 
 const OPEN_SEGMENTS = new Set(["models"]);
 
@@ -60,6 +65,15 @@ export function endpointAllowed(allowed: readonly KeyEndpoint[], path: string): 
   if (segment && OPEN_SEGMENTS.has(segment)) return true;
   const endpoint = endpointOf(path);
   return endpoint !== null && allowed.includes(endpoint);
+}
+
+function isMcpEndpointPath(path: string): boolean {
+  const segment = v1Segment(path);
+  return segment !== null && MCP_SEGMENTS.has(segment);
+}
+
+export function kindAllowsEndpoint(kind: KeyKind, path: string): boolean {
+  return !mcpOnlyKind(kind) || isMcpEndpointPath(path);
 }
 
 export function isWeekday(value: unknown): value is Weekday {

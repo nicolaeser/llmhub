@@ -78,7 +78,7 @@ export function emptyDep(providers: ProviderOpt[]): DeploymentDraft {
   const p = providers.find((x) => x.hasApiKey) ?? providers[0];
   return {
     kind: p?.kind || "openai_compat",
-    baseUrl: p?.baseUrl || "",
+    baseUrl: "",
     model: "",
     weight: "1",
     costInput: "0",
@@ -87,12 +87,21 @@ export function emptyDep(providers: ProviderOpt[]): DeploymentDraft {
   };
 }
 
+function trimmedUrl(value: string): string {
+  return value.trim().replace(/\/+$/, "");
+}
+
+function overrideOf(providers: ProviderOpt[], providerId: string | null, baseUrl: string): string {
+  const provider = providerId ? providers.find((p) => p.id === providerId) : undefined;
+  return provider && trimmedUrl(provider.baseUrl) === trimmedUrl(baseUrl) ? "" : baseUrl;
+}
+
 export function draftsOf(group: ModelGroupView | null, providers: ProviderOpt[]): DeploymentDraft[] {
   if (!group?.deployments.length) return [emptyDep(providers)];
   return group.deployments.map((d) => ({
     id: d.id,
     kind: d.kind,
-    baseUrl: d.baseUrl,
+    baseUrl: overrideOf(providers, d.providerId, d.baseUrl),
     model: d.model,
     weight: String(d.weight),
     costInput: String(d.costInput || 0),

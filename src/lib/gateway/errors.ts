@@ -28,11 +28,14 @@ export const GATEWAY_ERRORS = {
   outside_access_window: 403,
   model_access_denied: 403,
   account_not_assigned: 403,
+  content_logged: 403,
+  pii_inspected: 403,
   model_not_found: 404,
   not_found: 404,
   batch_not_cancellable: 409,
   idempotency_key_reused: 409,
   idempotency_key_in_progress: 409,
+  invite_already_used: 409,
   payload_too_large: 413,
   rate_limit_exceeded: 429,
   concurrency_limit_exceeded: 429,
@@ -40,6 +43,7 @@ export const GATEWAY_ERRORS = {
   client_closed_request: 499,
   internal_error: 500,
   upstream_error: 502,
+  upstream_url_blocked: 502,
   no_healthy_deployment: 503,
   no_provider_key: 503,
   pii_detector_unavailable: 503,
@@ -81,6 +85,12 @@ export function clientClosedError(): GateError {
 
 export function isClientClosed(err: unknown): boolean {
   return err instanceof GateError && err.code === "client_closed_request";
+}
+
+export function upstreamBlockedError(): GateError {
+  return new GateError(502, "upstream_url_blocked", "the upstream address is link-local or cloud metadata and was refused", {
+    requestScoped: true,
+  });
 }
 
 export function isConnectionFailure(err: unknown): err is TypeError {

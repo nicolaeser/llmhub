@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Button, SearchField, Spinner, useOverlayState } from "@heroui/react";
 import { CircleCheck, CirclePause, Gauge, KeyRound, Link2, Plus, RefreshCw, UserRound } from "lucide-react";
-import { useFormatter, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import EmptyState from "@/components/console/empty-state";
 import { LoadError } from "@/components/console/page-status";
 import StatCard from "@/components/console/stat-card";
@@ -34,6 +34,7 @@ import AccountDetailsDialog from "./account-details-dialog";
 import { accountMatches, type AccountMenuAction } from "./account-rows";
 import { accountState, byAccountOrder, COUNTED_STATES, countedState, recoveryAt, type CountedState } from "./account-status";
 import ProviderSettingsDialog from "./provider-settings-dialog";
+import RelinkDialog from "./relink-dialog";
 import { SUBSCRIPTION_CATALOG } from "./provider-options";
 import SubscriptionGroup from "./subscription-group";
 import type { AccountLimitsState } from "./use-account-limits";
@@ -71,7 +72,6 @@ export default function SubscriptionAccounts({
   const t = useTranslations("Subscriptions");
   const tProviders = useTranslations("Providers");
   const tCommon = useTranslations("Common");
-  const format = useFormatter();
   const timeZone = useConsoleTimeZone();
   const reset = useResetTime();
   const { now } = reset;
@@ -86,10 +86,13 @@ export default function SubscriptionAccounts({
   const [accessKey, setAccessKey] = useState(0);
   const [settingsKind, setSettingsKind] = useState<SignInKind | null>(null);
   const [detailsId, setDetailsId] = useState<string | null>(null);
+  const [relinking, setRelinking] = useState<ProviderView | null>(null);
+  const [relinkKey, setRelinkKey] = useState(0);
   const [query, setQuery] = useState("");
   const accessState = useOverlayState();
   const settingsState = useOverlayState();
   const detailsState = useOverlayState();
+  const relinkState = useOverlayState();
   const rowActions = useProviderRowActions({ presets, onReplace: actions.replace, onRemove: actions.remove });
   const { items } = limits;
   const versions = rows
@@ -132,10 +135,23 @@ export default function SubscriptionAccounts({
     detailsState.open();
   }
 
+  function openRelink(row: ProviderView) {
+    setRelinking(row);
+    setRelinkKey((n) => n + 1);
+    relinkState.open();
+  }
+
+  function relinked(provider: ProviderView, superseded: string[]) {
+    actions.replace(provider);
+    for (const id of superseded) actions.remove(id);
+    limits.refreshOne(provider.id);
+  }
+
   function runMenu(row: ProviderView, action: AccountMenuAction) {
     if (action === "details") openDetails(row);
     if (action === "refresh") limits.refreshOne(row.id);
-    if (action === "signIn" || action === "edit") {
+    if (action === "signIn" || action === "relink") openRelink(row);
+    if (action === "edit") {
       actions.openForm(SUBSCRIPTION_CATALOG.find((spec) => spec.kind === row.kind) ?? null, row);
     }
     if (action === "access") openAccess(row);
@@ -228,7 +244,7 @@ export default function SubscriptionAccounts({
           icon={CircleCheck}
           tone={available > 0 ? "success" : "neutral"}
           label={t("stats.available")}
-          value={format.number(available)}
+          value={available}
           pending={limits.checking}
           hint={t("stats.total", { count: rows.length })}
         />
@@ -236,7 +252,7 @@ export default function SubscriptionAccounts({
           icon={Gauge}
           tone={limited > 0 ? "warning" : "neutral"}
           label={t("stats.limited")}
-          value={format.number(limited)}
+          value={limited}
           pending={limits.checking}
           hint={nextRecovery ? t("stats.nextFree", { when: reset.countdown(nextRecovery) }) : undefined}
         />
@@ -244,11 +260,11 @@ export default function SubscriptionAccounts({
           icon={KeyRound}
           tone={expired > 0 ? "danger" : "neutral"}
           label={t("stats.expired")}
-          value={format.number(expired)}
+          value={expired}
           pending={limits.checking}
           hint={expired > 0 ? t("stats.expiredHint") : undefined}
         />
-        <StatCard icon={CirclePause} tone="neutral" label={t("stats.paused")} value={format.number(paused)} />
+        <StatCard icon={CirclePause} tone="neutral" label={t("stats.paused")} value={paused} />
       </div>
 
       {groups.length === 0 ? <EmptyState icon={UserRound} title={t("noMatches")} /> : null}
@@ -313,6 +329,7 @@ export default function SubscriptionAccounts({
           />
 
           <AccessDialog key={`access-${accessKey}`} state={accessState} provider={access} onSaved={actions.replace} />
+          <RelinkDialog key={`relink-${relinkKey}`} state={relinkState} provider={relinking} onRelinked={relinked} />
           {rowActions.dialogs}
         </>
       ) : null}

@@ -6,6 +6,7 @@ import type {
   signInTicketSchema,
 } from "@/schemas/providers";
 import type { ActionFail } from "@/types/actions";
+import type { ConnectAccountStatus, ConnectHoldReason, ConnectHostLogging } from "@/types/connect";
 import type { NewModelMode } from "@/types/model-catalog";
 import type { AutoResetPolicies, ResetCredits, StoredResetView } from "@/types/resets";
 
@@ -26,9 +27,24 @@ export type ProviderRecord = {
   newModels: string;
   maxConcurrency?: number | null;
   adaptiveConcurrency?: boolean;
+  usageCeiling?: number;
   assignments?: AssignmentSource[];
   login?: { account: string; plan: string; status: string; lastUsedAt?: Date | null } | null;
   subAdd?: { label: string; manageHash: string | null } | null;
+  connect?: {
+    linkId: string;
+    account: string;
+    plan: string;
+    status: string;
+    link: {
+      label: string;
+      status: string;
+      requireNoLogging: boolean;
+      hostLogsContent: boolean | null;
+      requireNoPii: boolean;
+      hostInspectsPii: boolean | null;
+    };
+  } | null;
 };
 
 export type ProviderConcurrency = z.infer<typeof providerConcurrencySchema>;
@@ -68,6 +84,16 @@ export type ProviderSignIn = {
   status: SignInStatus;
 };
 
+export type ProviderConnectView = {
+  linkId: string;
+  label: string;
+  status: ConnectAccountStatus;
+  logging: ConnectHostLogging;
+  pii: ConnectHostLogging;
+  held: boolean;
+  holdReason: ConnectHoldReason;
+};
+
 export type AssignmentScope = "org" | "team" | "project" | "member" | "key";
 
 export type AssignmentRow = {
@@ -93,6 +119,7 @@ export type AccountAccess = {
   memberId: string;
   keyId: string;
   accountIds: string[];
+  sharedAccountId?: string;
 };
 
 export type AssignmentTarget = {
@@ -150,8 +177,10 @@ export type ProviderView = {
   internal: boolean;
   newModels: NewModelMode;
   concurrency: ProviderConcurrencyView;
+  usageCeiling: number;
   assignments: AssignmentTarget[];
   signIn: ProviderSignIn | null;
+  connect: ProviderConnectView | null;
   sharedVia: string | null;
   manageActive: boolean;
   lastUsedAt: string | null;
@@ -271,6 +300,7 @@ export type SubscriptionLimits = {
   extraUsage: { usedCents: number; limitCents: number; percent: number | null } | null;
   fetchedAt: string;
   observedAt?: string;
+  sessionWindow?: boolean;
 };
 
 export type AccountLimits = {
@@ -354,7 +384,11 @@ export type StoredLimitSnapshot = {
 
 export type LimitFetchFailure = { code: LimitErrorCode; retryAfterMs: number | null };
 
-export type LimitRefreshMode = { kind: "scheduled" } | { kind: "manual" } | { kind: "fresh"; maxAgeMs: number };
+export type LimitRefreshMode =
+  | { kind: "scheduled" }
+  | { kind: "manual" }
+  | { kind: "live" }
+  | { kind: "fresh"; maxAgeMs: number };
 
 export type LimitRefreshResult = {
   status: "fetched" | "skipped" | "busy" | "gone";
@@ -363,7 +397,15 @@ export type LimitRefreshResult = {
   snapshot: StoredLimitSnapshot | null;
 };
 
-export type AccountState = "paused" | "available" | "limited" | "expired" | "unavailable" | "checking" | "connected";
+export type AccountState =
+  | "paused"
+  | "available"
+  | "limited"
+  | "expired"
+  | "withheld"
+  | "unavailable"
+  | "checking"
+  | "connected";
 
 export type SignInPollResult =
   | { state: "pending"; interval: number }
@@ -487,6 +529,12 @@ export type VertexConnectionInput = {
 
 export type GoogleAccessToken = { token: string; expiresAt: number };
 
+export type ModelGeneration = {
+  maxOutputTokens?: number;
+  thinkingLevel?: number;
+  thinkingBudget?: number;
+};
+
 export type DiscoveredModel = {
   id: string;
   name: string;
@@ -498,6 +546,7 @@ export type DiscoveredModel = {
   serviceTiers?: string[];
   accessPrograms?: string[];
   variants?: string[];
+  generation?: ModelGeneration;
 };
 
 export type DiscoveredPage = { models: DiscoveredModel[]; next: string };
@@ -543,7 +592,7 @@ export type ProviderListActions = {
   remove: (id: string) => void;
 };
 
-export type ProvidersTab = "api" | "subscriptions" | "health";
+export type ProvidersTab = "api" | "subscriptions" | "connect" | "health";
 
 export type ProviderDraft = {
   name: string;
@@ -559,6 +608,7 @@ export type ProviderDraft = {
   newModels: NewModelMode;
   concurrencyLimit: string;
   adaptiveConcurrency: boolean;
+  usageCeiling: number;
 };
 
 export type ProviderBody = {
@@ -572,6 +622,7 @@ export type ProviderBody = {
   internal?: boolean;
   newModels: NewModelMode;
   concurrency: ProviderConcurrency;
+  usageCeiling?: number;
 };
 
 export type AddProviderSection = "api" | "subscription" | "import";

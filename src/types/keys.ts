@@ -1,7 +1,9 @@
 import type { z } from "zod";
-import type { accessWindowSchema } from "@/schemas/keys";
+import type { accessWindowSchema, keyPatchSchema } from "@/schemas/keys";
 import type { TemplateOption } from "@/types/model-templates";
 import type { BudgetDetail, HeldPause } from "@/types/structure";
+
+export type KeyPatch = z.infer<typeof keyPatchSchema>;
 
 export type KeyBindingOption = { id: string; alias: string; orgId: string; teamId: string };
 
@@ -24,6 +26,8 @@ export type KeyOptions = KeyChoices & {
 };
 
 export type KeyBindingKind = "project" | "member" | "internal";
+
+export type KeyKind = "api" | "mcp" | "oauth";
 
 export type KeyPreset = { kind: Exclude<KeyBindingKind, "internal">; id: string };
 
@@ -54,6 +58,7 @@ export type AccessWindowDraft = AccessWindow & { key: number };
 export type VirtualKeyView = {
   token_id: string;
   key?: string;
+  kind: KeyKind;
   key_name: string;
   key_alias: string;
   user_id: string;
@@ -79,6 +84,8 @@ export type VirtualKeyView = {
   paused_until: string;
   log_content: boolean;
   account_ids: string[];
+  mcp_server_ids: string[];
+  knowledge_store_ids: string[];
   created_at: string;
 };
 
@@ -101,6 +108,7 @@ export type KeyFieldsInput = {
   accessTimeZone: string;
   logContent: boolean;
   accountIds: string[];
+  mcpServerIds?: string[];
 };
 
 export type KeyCreateInput = KeyFieldsInput & { days: number };

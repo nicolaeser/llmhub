@@ -24,6 +24,7 @@ export default function LoginPage() {
   const [step, setStep] = useState<LoginFlowStep>({ step: null });
   const returnParam = useSearchParam("return") ?? null;
   const ssoStatus = useSearchParam("sso");
+  const ssoProviderSlug = useSearchParam("provider");
 
   const announced = useRef<string | null>(null);
 
@@ -32,10 +33,10 @@ export default function LoginPage() {
 
   useEffect(() => {
     if (!noRole) return;
-    ssoAccessHelpAction().then((result) => {
+    ssoAccessHelpAction(ssoProviderSlug ?? "").then((result) => {
       setAccess(isActionFail(result) ? { provider: "", requestAccessUrl: "" } : result);
     });
-  }, [noRole]);
+  }, [noRole, ssoProviderSlug]);
 
   useEffect(() => {
     if (!ssoStatus || noRole || !context || announced.current === ssoStatus) return;
@@ -49,6 +50,8 @@ export default function LoginPage() {
         setContext({
           ssoEnabled: false,
           ssoProvider: "",
+          ssoProviders: [],
+          ssoDiscovery: false,
           ssoOnly: false,
           passkeysEnabled: false,
           registrationEnabled: false,
@@ -60,6 +63,8 @@ export default function LoginPage() {
       setContext({
         ssoEnabled: result.ssoEnabled,
         ssoProvider: result.ssoProvider,
+        ssoProviders: result.ssoProviders,
+        ssoDiscovery: result.ssoDiscovery,
         ssoOnly: result.ssoOnly,
         passkeysEnabled: result.passkeysEnabled,
         registrationEnabled: result.registrationEnabled,
@@ -131,6 +136,8 @@ export default function LoginPage() {
           ssoEnabled={context.ssoEnabled}
           ssoOnly={context.ssoOnly}
           ssoProvider={context.ssoProvider}
+          ssoProviders={context.ssoProviders}
+          ssoDiscovery={context.ssoDiscovery}
           passkeysEnabled={context.passkeysEnabled}
           passwordResetEnabled={context.passwordResetEnabled}
           returnParam={returnParam}

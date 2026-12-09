@@ -328,7 +328,7 @@ export function screenRequest(
   return { body: scanRequestValue(body, "", false, scan) as JsonMap, blocked: scan.blocked };
 }
 
-export function outputGuard(policy: GuardrailPolicy, pii: string[] | null): OutputGuard | null {
+export function outputGuard(policy: GuardrailPolicy, pii: string[] | null, piiFlagOnly = false): OutputGuard | null {
   const secrets = policy.secrets.enabled
     ? (policy.secrets.entities.length ? policy.secrets.entities : SECRET_ENTITIES).map((entity) =>
         secretRule(entity, policy.secrets.action),
@@ -336,7 +336,7 @@ export function outputGuard(policy: GuardrailPolicy, pii: string[] | null): Outp
     : [];
   const rules = ordered([...policy.rules.filter((rule) => rule.target !== "input").map(compileRule), ...secrets]);
   if (!rules.length && !pii) return null;
-  return { pii, rules };
+  return piiFlagOnly ? { pii, piiFlagOnly: true, rules } : { pii, rules };
 }
 
 export class OutputScreen {
@@ -366,7 +366,9 @@ export class OutputScreen {
       this.blocked = true;
       if (this.trace) this.trace.guardBlocked = true;
     }
-    return this.guard.pii ? redactPii(result.text, this.guard.pii, this.trace?.piiOutput) : result.text;
+    if (!this.guard.pii) return result.text;
+    const redacted = redactPii(result.text, this.guard.pii, this.trace?.piiOutput);
+    return this.guard.piiFlagOnly ? result.text : redacted;
   }
 }
 

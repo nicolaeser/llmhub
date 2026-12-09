@@ -1,5 +1,6 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
+import { asStringArray } from "@/lib/gateway/core";
 import { nameIndex } from "@/lib/gateway/catalog/model-names";
 import { modeSupport } from "@/lib/gateway/dispatch/service-mode";
 import { routePool } from "@/lib/gateway/routing/route-pool";
@@ -22,8 +23,12 @@ export function routeCatalogFacts(groups: ContextGroup[]): CatalogFacts {
     internal: new Map(),
   };
   for (const group of groups) {
+    let hasSubscription = false;
+    let hasApi = false;
     for (const route of group.deployments) {
       const pool = routePool(route);
+      if (pool === "subscription") hasSubscription = true;
+      if (pool === "api") hasApi = true;
       const found = discoveredOf(route.provider?.discovered).find((model) => model.id === route.model);
       if (found && found.contextLength > 0) {
         const known = windows[pool].get(group.alias);
@@ -35,6 +40,12 @@ export function routeCatalogFacts(groups: ContextGroup[]): CatalogFacts {
       );
       const known = speeds[pool].get(group.alias) ?? [];
       speeds[pool].set(group.alias, SPEED_VARIANTS.filter((variant) => known.includes(variant) || confirmed.includes(variant)));
+    }
+    if (group.subscriptionDirect && !hasSubscription && hasApi) {
+      const apiWindow = windows.api.get(group.alias);
+      if (apiWindow !== undefined) windows.subscription.set(group.alias, apiWindow);
+      const apiSpeeds = speeds.api.get(group.alias);
+      if (apiSpeeds) speeds.subscription.set(group.alias, apiSpeeds);
     }
   }
   const taken = new Set(groups.map((group) => group.alias));
@@ -50,15 +61,19 @@ export function routeCatalogFacts(groups: ContextGroup[]): CatalogFacts {
 }
 
 export async function catalogFacts(): Promise<CatalogFacts> {
-  const groups = await prisma.modelGroup.findMany({
-    where: { enabled: true },
-    select: {
-      alias: true,
-      extraNames: true,
-      deployments: {
-        select: { kind: true, model: true, provider: { select: { kind: true, internal: true, discovered: true } } },
-      },
-    },
-  });
-  return routeCatalogFacts(groups);
+  const groups = await db.orm.public.ModelGroup.select("alias", "extraNames", "subscriptionDirect")
+    .include("deployments", (deployments) =>
+      deployments
+        .select("kind", "model")
+        .include("provider", (provider) => provider.select("kind", "internal", "discovered")),
+    )
+    .where({ enabled: true })
+    .all();
+  return routeCatalogFacts(
+    groups.map((group) => ({
+      ...group,
+      extraNames: asStringArray(group.extraNames),
+      subscriptionDirect: Boolean(group.subscriptionDirect),
+    })),
+  );
 }

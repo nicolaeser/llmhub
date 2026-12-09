@@ -3,7 +3,7 @@ import "./support/mail-env";
 import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 import { NextRequest } from "next/server";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { env } from "@/lib/env";
 import { verifyPassword } from "@/lib/auth/password";
 import { ensureSystemCatalog } from "@/lib/bootstrap/system-catalog";
@@ -60,7 +60,7 @@ test("self-registration is off unless enabled and refuses before reading the req
   data.ownAttempts(`register:${clientBucket(ip)}`);
   try {
     await data.user();
-    await prisma.setting.update({ where: { key: "enterprise" }, data: { value: "{}" } });
+    await db.orm.public.Setting.where({ key: "enterprise" }).update({ value: "{}" });
 
     const context = await loginContextAction();
     assert.ok(!isActionFail(context));
@@ -69,7 +69,7 @@ test("self-registration is off unless enabled and refuses before reading the req
     const res = await register(post("/internal-api/account/register", { nonsense: true }, ip));
     assert.equal(res.status, 403);
     assert.equal(await problem(res), "REGISTRATION_DISABLED");
-    assert.equal(await prisma.loginAttempt.count({ where: { key: `register:${clientBucket(ip)}` } }), 0);
+    assert.equal((await db.orm.public.LoginAttempt.where({ key: `register:${clientBucket(ip)}` }).all()).length, 0);
   } finally {
     await data.cleanup();
   }
@@ -93,12 +93,12 @@ test("enabled self-registration creates a viewer who must enroll a second factor
 
     const res = await register(post("/internal-api/account/register", input, ip));
     assert.deepEqual(await res.json(), { redirect: "/account/login" });
-    const user = await prisma.user.findUniqueOrThrow({ where: { email: input.email }, include: { role: true } });
+    const user = await db.orm.public.User.where({ email: input.email }).include("role").firstOrThrow();
     data.ownUser(user.id);
     assert.equal(user.role?.templateKey, "viewer");
     assert.equal(user.isOwner, false);
-    assert.equal(await prisma.session.count({ where: { userId: user.id } }), 0);
-    assert.equal(await prisma.loginChallenge.count({ where: { userId: user.id, purpose: "ENROLL" } }), 1);
+    assert.equal((await db.orm.public.Session.where({ userId: user.id }).all()).length, 0);
+    assert.equal((await db.orm.public.LoginChallenge.where({ userId: user.id, purpose: "ENROLL" }).all()).length, 1);
 
     const duplicate = await register(post("/internal-api/account/register", input, ip));
     assert.equal(duplicate.status, 409);
@@ -135,9 +135,7 @@ test("password reset answers the same for every address and mails from a deferre
   try {
     const user = await data.user();
     data.ownAttempts(`reset:${digest(user.email)}`);
-    const stale = await prisma.passwordResetToken.create({
-      data: { userId: user.id, hash: digest(randomToken()), expiresAt: new Date(Date.now() + 3_600_000) },
-    });
+    const stale = await db.orm.public.PasswordResetToken.create({ userId: user.id, hash: digest(randomToken()), expiresAt: new Date(Date.now() + 3_600_000) });
 
     const known = await withDeferredWork(() => forgotPassword(post("/internal-api/account/forgot-password", { email: user.email }, ip)));
     const missing = await withDeferredWork(() => forgotPassword(post("/internal-api/account/forgot-password", { email: unknown }, ip)));
@@ -146,7 +144,7 @@ test("password reset answers the same for every address and mails from a deferre
     assert.deepEqual(await missing.result.json(), { ok: true });
     assert.equal(known.result.status, missing.result.status);
     assert.deepEqual(
-      (await prisma.passwordResetToken.findMany({ where: { userId: user.id }, select: { id: true } })).map((row) => row.id),
+      (await db.orm.public.PasswordResetToken.where({ userId: user.id }).select("id").all()).map((row) => row.id),
       [stale.id],
     );
 
@@ -156,7 +154,7 @@ test("password reset answers the same for every address and mails from a deferre
     for (const task of [...known.deferred, ...missing.deferred]) await task();
     t.mock.restoreAll();
 
-    const tokens = await prisma.passwordResetToken.findMany({ where: { userId: user.id } });
+    const tokens = await db.orm.public.PasswordResetToken.where({ userId: user.id }).all();
     assert.equal(tokens.length, 1);
     assert.notEqual(tokens[0].id, stale.id);
     assert.ok(tokens[0].expiresAt.getTime() <= Date.now() + 3_600_000);
@@ -205,20 +203,14 @@ test("a reset token works once, applies the password policy, and ends every sess
     const user = await data.user();
     const current = await givePassword(user.id);
     const token = randomToken();
-    await prisma.passwordResetToken.createMany({
-      data: [
-        { userId: user.id, hash: digest(token), expiresAt: new Date(Date.now() + 3_600_000) },
-        { userId: user.id, hash: digest(randomToken()), expiresAt: new Date(Date.now() + 3_600_000) },
-      ],
-    });
-    await prisma.session.create({
-      data: { userId: user.id, tokenHash: uniqueName("token"), secondFactor: "TOTP", expiresAt: new Date(Date.now() + 86_400_000) },
-    });
+    await db.orm.public.PasswordResetToken.createAndCount([
+      { userId: user.id, hash: digest(token), expiresAt: new Date(Date.now() + 3_600_000) },
+      { userId: user.id, hash: digest(randomToken()), expiresAt: new Date(Date.now() + 3_600_000) },
+    ]);
+    await db.orm.public.Session.create({ userId: user.id, tokenHash: uniqueName("token"), secondFactor: "TOTP", expiresAt: new Date(Date.now() + 86_400_000) });
     const expired = randomToken();
     const other = await data.user();
-    await prisma.passwordResetToken.create({
-      data: { userId: other.id, hash: digest(expired), expiresAt: new Date(Date.now() - 1_000) },
-    });
+    await db.orm.public.PasswordResetToken.create({ userId: other.id, hash: digest(expired), expiresAt: new Date(Date.now() - 1_000) });
     const reset = (body: unknown) => resetPassword(post("/internal-api/account/reset-password", body, ip));
     const hexName = user.username.split("-").at(-1);
 
@@ -228,11 +220,11 @@ test("a reset token works once, applies the password policy, and ends every sess
 
     const done = await reset({ token, password: "Another-pass-3391" });
     assert.deepEqual(await done.json(), { ok: true });
-    const updated = await prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+    const updated = await db.orm.public.User.where({ id: user.id }).firstOrThrow();
     assert.equal(await verifyPassword(updated.password, "Another-pass-3391"), true);
-    assert.equal(await prisma.session.count({ where: { userId: user.id } }), 0);
-    assert.equal(await prisma.passwordResetToken.count({ where: { userId: user.id } }), 0);
-    assert.equal(await prisma.userSecurityEvent.count({ where: { userId: user.id, action: "password.reset" } }), 1);
+    assert.equal((await db.orm.public.Session.where({ userId: user.id }).all()).length, 0);
+    assert.equal((await db.orm.public.PasswordResetToken.where({ userId: user.id }).all()).length, 0);
+    assert.equal((await db.orm.public.UserSecurityEvent.where({ userId: user.id, action: "password.reset" }).all()).length, 1);
 
     assert.equal(await problem(await reset({ token, password: "Third-pass-7720x" })), "INVALID_TOKEN");
   } finally {

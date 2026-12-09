@@ -1,186 +1,31 @@
 {
-  "intro": "Every tool needs the same three things: the hub address, an API key, and a model name. Pick your tool and follow the steps. The values are already filled in.",
-  "mode": {
-    "label": "What do you want to connect?",
-    "option": "{mode, select, mcp {MCP tools} other {Models}}",
-    "hint": "{mode, select, mcp {Give your tools the hub's MCP servers through one address.} other {Use the hub's models in your tools: address, key, and model name.}}"
-  },
-  "mcp": {
-    "intro": "The hub bundles every MCP server your key may use behind one MCP address. Your tool signs in with your hub API key, the hub runs each tool call with that key's access, and the servers' own credentials never leave the hub.",
-    "auto": {
-      "title": "Already using the hub for models?",
-      "body": "Then your tools already have these MCP tools: the hub adds them to every model request and runs them itself. Connect the MCP address for tools that use other models, or when you want the tool to call the MCP tools itself."
-    },
-    "pick": "Not listed? Choose Other tool. Every MCP client that can send a header works.",
-    "access": {
-      "url": "MCP address",
-      "urlHint": "Streamable HTTP for every MCP version. The key goes in the Authorization header.",
-      "tools": "{manage, select, yes {Which tools you get depends on the MCP servers allowed for your key. You manage them on the <mcp>MCP servers</mcp> page.} other {Which tools you get depends on the MCP servers allowed for your key. Your admin decides that.}}"
-    },
-    "result": {
-      "ok": "{count, plural, =0 {It reaches no MCP tools yet.} one {It reaches # MCP tool.} other {It reaches # MCP tools.}}",
-      "none": "{manage, select, yes {Allow an MCP server for this key on the <mcp>MCP servers</mcp> page.} other {Ask your admin to allow MCP servers for this key.}}",
-      "fail": "{code, select, invalid_api_key {This key is unknown. Copy the whole key, starting with sk-hub-, without spaces.} key_paused {This key is paused. Resume it under API keys.} ip_not_allowed {This key only works from certain IP addresses, and this browser is not one of them. Your tool may still work.} outside_access_window {This key only works at certain times. Check its access window under API keys.} endpoint_not_allowed {This key may not use MCP. Add MCP to its allowed endpoints under API keys.} budget_exceeded {This key's budget is used up.} rate_limit_exceeded {Too many requests right now. Try again in a moment.} network {The hub did not answer. Check your connection.} other {The check failed. Open the help below.}}"
-    },
-    "fields": "{field, select, url {MCP address} header {Header name} value {Header value} other {Address for older SSE clients}}",
-    "check": "Ask your tool for something one of the MCP tools does. The first time, the tool may ask you to allow the call.",
-    "help": "The most common problems and what to do.",
-    "topics": {
-      "endpoint": {
-        "title": "403 with endpoint_not_allowed: the key may not use MCP",
-        "body": "The key only allows certain endpoints. Open it under <keys>API keys</keys> and add MCP to its allowed endpoints, or leave the list empty."
-      },
-      "noTools": {
-        "title": "The tool connects but shows no tools",
-        "body": "{manage, select, yes {The hub only offers MCP servers that are allowed for your key, its project, department, or company. Check the access rules on the <mcp>MCP servers</mcp> page. Changes show up once the tool reloads its tool list.} other {The hub only offers MCP servers that are allowed for your key, its project, department, or company. Ask your admin to allow the servers you need. Changes show up once the tool reloads its tool list.}}"
-      },
-      "sse": {
-        "title": "The tool only offers SSE",
-        "body": "Older tools speak the HTTP+SSE transport from 2024. Choose Other tool above and use the address ending in /mcp/sse. The header stays the same."
-      },
-      "twice": {
-        "title": "Every tool shows up twice",
-        "body": "Your tool also uses the hub for models, and the hub adds the same tools to every model request. Have the tool send the header X-LLMHub-MCP: off with its model requests. The notes for Claude Code, Codex CLI, and OpenCode show where."
-      },
-      "network": {
-        "title": "Timeout or connection refused",
-        "body": "The tool cannot reach the hub. MCP tools connect from your computer, so the hub address must be reachable from there. localhost only works on the same computer."
-      }
-    },
-    "tools": {
-      "claudeCode": {
-        "name": "Claude Code",
-        "hint": "Anthropic's coding agent in the terminal",
-        "about": "Claude Code adds the hub as one MCP server for all your projects.",
-        "steps": {
-          "add": "Run this in a terminal. <code>--scope user</code> makes the tools available in every project.",
-          "verify": "Start <code>claude</code> and type <code>/mcp</code>. llmhub must show as connected, with its tools."
-        },
-        "notes": {
-          "twice": "Claude Code also uses the hub for models? Add <code>{setting}</code> to the <code>env</code> block in <code>~/.claude/settings.json</code>, so the tools are not offered twice.",
-          "remove": "To remove the server again, run <code>{command}</code>."
-        }
-      },
-      "codex": {
-        "name": "Codex CLI",
-        "hint": "OpenAI's coding agent in the terminal",
-        "about": "Codex reads the MCP address from its config file and the key from an environment variable.",
-        "steps": {
-          "config": "Open <code>~/.codex/config.toml</code> (on Windows <code>%USERPROFILE%\\.codex\\config.toml</code>). Create the file if it does not exist and add this at the end.",
-          "key": "Save your API key as the environment variable <code>LLMHUB_API_KEY</code>. The model setup uses the same variable:",
-          "verify": "Open a new terminal, start <code>codex</code>, and type <code>/mcp</code>. llmhub must show its tools."
-        },
-        "notes": {
-          "twice": "Codex also uses the hub for models? Add <code>{setting}</code> under <code>[model_providers.llmhub]</code>, so the tools are not offered twice."
-        }
-      },
-      "opencode": {
-        "name": "OpenCode",
-        "hint": "Open-source coding agent in the terminal",
-        "about": "OpenCode reads MCP servers from its config file.",
-        "steps": {
-          "config": "Open <code>~/.config/opencode/opencode.json</code>. Create the file if it does not exist and paste this. If it already has an <code>mcp</code> block, add only the <code>llmhub</code> entry.",
-          "verify": "Start <code>opencode</code>. The hub's tools are available right away."
-        },
-        "notes": {
-          "twice": "OpenCode also uses the hub for models? Add <code>{setting}</code> to the <code>options</code> of the <code>llmhub</code> provider, so the tools are not offered twice."
-        }
-      },
-      "cursor": {
-        "name": "Cursor",
-        "hint": "AI code editor",
-        "about": "Cursor reads MCP servers from mcp.json in your home folder.",
-        "steps": {
-          "config": "Open <code>~/.cursor/mcp.json</code> (on Windows <code>%USERPROFILE%\\.cursor\\mcp.json</code>). Create the file if it does not exist and paste this. If it already has an <code>mcpServers</code> block, add only the <code>llmhub</code> entry.",
-          "verify": "Open <b>Cursor Settings → Tools & MCP</b>. llmhub must show a green dot and its tools."
-        },
-        "notes": {
-          "project": "For one project only, put the same content in <code>.cursor/mcp.json</code> inside the project."
-        }
-      },
-      "vscode": {
-        "name": "VS Code",
-        "hint": "GitHub Copilot in agent mode",
-        "about": "VS Code reads MCP servers from your user configuration and offers them in Copilot's agent mode.",
-        "steps": {
-          "open": "Open the Command Palette (Ctrl+Shift+P, on macOS Cmd+Shift+P) and run <b>MCP: Open User Configuration</b>.",
-          "config": "Paste this. If the file already has a <code>servers</code> block, add only the <code>llmhub</code> entry.",
-          "verify": "Run <b>MCP: List Servers</b>. llmhub must show as running. In Copilot Chat, switch to Agent; the tools button lists the hub's tools."
-        },
-        "notes": {
-          "project": "For one project only, put the same content in <code>.vscode/mcp.json</code> inside the project. Do not commit the file with your key in it."
-        }
-      },
-      "claudeDesktop": {
-        "name": "Claude Desktop",
-        "hint": "Anthropic's app for chat, Cowork, and Code",
-        "about": "Claude Desktop reaches the hub through mcp-remote, a small bridge that sends your key along.",
-        "steps": {
-          "node": "Install Node.js from nodejs.org if it is not installed yet. Claude Desktop starts the bridge with <code>npx</code>.",
-          "open": "In Claude Desktop, open <b>Settings → Developer</b> and click <b>Edit Config</b>. This opens <code>claude_desktop_config.json</code>.",
-          "config": "Paste this. If the file already has an <code>mcpServers</code> block, add only the <code>llmhub</code> entry.",
-          "restart": "Quit Claude Desktop completely and start it again. <b>Settings → Developer</b> then shows llmhub as running."
-        },
-        "notes": {
-          "connectors": "Custom connectors under Settings → Connectors cannot send an API key, so Claude Desktop needs the bridge.",
-          "header": "The key sits in the env block because Windows breaks arguments that contain spaces. Keep <code>Authorization:</code> without a space after the colon."
-        }
-      },
-      "gemini": {
-        "name": "Gemini CLI",
-        "hint": "Google's coding agent in the terminal",
-        "about": "Gemini CLI reads MCP servers from its settings file.",
-        "steps": {
-          "config": "Open <code>~/.gemini/settings.json</code> (on Windows <code>%USERPROFILE%\\.gemini\\settings.json</code>). Create the file if it does not exist and paste this. If it already has an <code>mcpServers</code> block, add only the <code>llmhub</code> entry.",
-          "verify": "Start <code>gemini</code> and type <code>/mcp</code>. llmhub must show as ready, with its tools."
-        }
-      },
-      "other": {
-        "name": "Other tool",
-        "hint": "Any MCP client that can send a header",
-        "about": "Every MCP client needs the address and one header.",
-        "steps": {
-          "fields": "Enter these values in your tool. Choose Streamable HTTP (sometimes just HTTP) as the transport.",
-          "test": "Check from a terminal that your key reaches tools:",
-          "sse": "Your tool only offers SSE? Use this address instead. The header stays the same."
-        },
-        "notes": {
-          "versions": "The address speaks every MCP version from 2024-11-05 to 2026-07-28 and needs no session.",
-          "noHeader": "Tools that cannot send a header cannot use the hub's MCP address. The key never goes in the address."
-        }
-      }
-    }
-  },
   "local": {
-    "title": "This address only works on this computer",
-    "body": "You opened the hub at {host}. Other computers and cloud tools such as Cursor cannot reach it. Open the console at the hub's public address, and the steps below use that one."
+    "title": "{host} only works on this computer",
+    "body": "Cloud tools such as Cursor cannot reach it. Open the console at the hub's public address to get snippets that work everywhere."
   },
   "pick": {
-    "title": "Pick your tool",
-    "description": "Not listed? Choose Other tool. Almost every AI tool can use an OpenAI-compatible address."
+    "title": "Tool"
   },
   "group": "{group, select, coding {Coding tools} apps {Chat apps} code {Your own code} other {Everything else}}",
   "access": {
-    "title": "Your access details",
-    "description": "Paste your API key, and it is filled into the steps below. It stays in this browser tab.",
-    "route": "Which accounts should answer?",
+    "route": "Answered by",
     "routeOption": "{route, select, subscription {Subscriptions} other {API providers}}",
-    "routeHint": "{route, select, subscription {Uses the connected Claude, ChatGPT, and other subscriptions. Chat and coding agents only.} other {Billed per use. Works for every endpoint, including embeddings and images.}}",
-    "url": "Address (base URL)",
-    "urlHint": "{protocol, select, anthropic {For Anthropic tools, without /v1 at the end. The tool adds the rest.} other {For OpenAI-compatible tools, ending in /v1. Do not add /chat/completions; the tool does that.}}",
+    "routeHint": "{route, select, subscription {Connected Claude, ChatGPT, and other subscriptions.} other {Billed per request, every model.}}",
+    "url": "Base URL",
+    "urlHint": "{protocol, select, anthropic {Without /v1. The tool adds the rest.} other {Ends in /v1. The tool adds the rest.}}",
     "key": "API key",
-    "keyHint": "The full key is shown only once, when it is created. The key list shows only its beginning, which is not enough. Lost it? Create a new one.",
+    "keyHint": "Optional. Fills in the snippets and stays in this browser tab.",
     "check": "Check key",
     "createKey": "Create API key",
-    "noKey": "You have no API key yet",
-    "noKeyHint": "{create, select, yes {Create one first. Every tool needs it.} other {Ask an admin of your company for an API key.}}",
+    "noKey": "No API key yet",
+    "noKeyHint": "{create, select, yes {Every tool needs one.} other {Ask an admin of your company for one.}}",
     "model": "Model",
-    "modelHint": "Enter this name in the tool exactly as written.",
+    "modelHint": "Enter it in the tool exactly like this.",
     "noModels": "No models are enabled yet."
   },
   "result": {
     "title": "{ok, select, yes {The key works} other {The key does not work}}",
-    "ok": "It may use {count, plural, =0 {no models yet} one {# model} other {# models}}. The model list now shows exactly those.",
+    "ok": "It may use {count, plural, =0 {no models yet} one {# model} other {# models}}; the model list shows exactly those.",
     "fail": "{code, select, invalid_api_key {This key is unknown. Copy the whole key, starting with sk-hub-, without spaces.} key_paused {This key is paused. Resume it under API keys.} ip_not_allowed {This key only works from certain IP addresses, and this browser is not one of them. Your tool may still work.} outside_access_window {This key only works at certain times. Check its access window under API keys.} endpoint_not_allowed {This key may not list models. Your tool may still work for chat.} budget_exceeded {This key's budget is used up.} rate_limit_exceeded {Too many requests right now. Try again in a moment.} network {The hub did not answer. Check your connection.} other {The check failed. Open the help below.}}"
   },
   "setup": {
@@ -191,56 +36,52 @@
     "shellName": "{shell, select, windows {Windows} other {macOS and Linux}}",
     "notes": "Good to know",
     "download": "Download file",
-    "replaceKey": "Replace {placeholder} with your full API key, or paste the key above."
+    "replaceKey": "The snippets show {placeholder} until you paste your key under API key."
   },
-  "check": "{withLogs, select, yes {Send a short test message. If an answer comes back, you are done. Every request also shows up under <logs>Logs</logs> within seconds, with the exact error if something went wrong.} other {Send a short test message. If an answer comes back, you are done.}}",
+  "check": "{withLogs, select, yes {Send a short test message. An answer means you are done; <logs>Logs</logs> shows every request with its exact error.} other {Send a short test message. An answer means you are done.}}",
   "persist": "{shell, select, windows {$env: lines apply only to this PowerShell window. To keep a variable, run setx NAME \"value\" once and open a new window.} other {export lines apply only to this terminal window. To keep them, add them to ~/.zshrc or ~/.bashrc.}}",
   "tools": {
     "claudeCode": {
       "name": "Claude Code",
-      "hint": "Anthropic's coding agent in the terminal",
       "about": "Claude Code reads the hub address and your key from its settings file.",
       "steps": {
-        "settings": "Open <code>~/.claude/settings.json</code> (on Windows <code>%USERPROFILE%\\.claude\\settings.json</code>). Create the file if it does not exist and paste this. If it already has an <code>env</code> block, add only the lines inside it.",
-        "start": "Open a new terminal and start <code>claude</code>. Type <code>/model</code> to pick one of the hub's models.",
-        "status": "Type <code>/status</code>. The line Anthropic base URL must show the hub address."
+        "settings": "Paste this into <code>~/.claude/settings.json</code> (Windows: <code>%USERPROFILE%\\.claude\\settings.json</code>). If the file already has an <code>env</code> block, add only its lines.",
+        "start": "Start <code>claude</code> in a new terminal and pick a hub model with <code>/model</code>.",
+        "status": "<code>/status</code> must show the hub address as Anthropic base URL."
       },
       "alt": {
-        "terminal": "Just want to try it once? Run this in a terminal instead. It applies to that window only."
+        "terminal": "Only trying it once? Run this in a terminal instead; it applies to that window only."
       },
       "notes": {
-        "models": "{route, select, subscription {/model lists every chat model your key may use, each once.} other {/model lists only the hub's Claude models. Use any other model by typing /model followed by its exact name.}} Claude Code keeps its own Opus, Sonnet, Haiku, and Fable entries; the ANTHROPIC_DEFAULT_… lines point them at the hub's newest matching model.",
-        "vscode": "Using the Claude Code extension in VS Code? Add the same variables under the VS Code setting claudeCode.environmentVariables as well.",
-        "gatewayMode": "CLAUDE_CODE_USE_GATEWAY=1 lets Claude Code read usage-limit resets from the hub, so apps such as T3 Code resume on their own. Keep the ANTHROPIC_DEFAULT_… lines with it: without them, the Opus, Sonnet, and Haiku entries ask for older models."
+        "models": "{route, select, subscription {/model lists every chat model your key may use.} other {/model lists the hub's Claude models; pick any other with /model and its exact name.}} The ANTHROPIC_DEFAULT_… lines point Opus, Sonnet, Haiku, and Fable at the hub's newest match.",
+        "vscode": "In the VS Code extension, add the same variables under claudeCode.environmentVariables.",
+        "gatewayMode": "CLAUDE_CODE_USE_GATEWAY=1 lets Claude Code read limit resets from the hub, so apps such as T3 Code resume on their own."
       }
     },
     "codex": {
       "name": "Codex CLI",
-      "hint": "OpenAI's coding agent in the terminal",
       "about": "Codex uses the hub as a model provider and loads its model list from the hub.",
       "steps": {
-        "config": "Open <code>~/.codex/config.toml</code> (on Windows <code>%USERPROFILE%\\.codex\\config.toml</code>). Create the file if it does not exist and paste this at the top. If it already has a <code>model_provider</code> line, replace that line.",
-        "key": "Save your API key as the environment variable <code>LLMHUB_API_KEY</code>:",
-        "start": "Open a new terminal and start <code>codex</code>. Type <code>/model</code> to pick one of the hub's models."
+        "config": "Paste this at the top of <code>~/.codex/config.toml</code> (Windows: <code>%USERPROFILE%\\.codex\\config.toml</code>) and replace any existing <code>model_provider</code> line.",
+        "key": "Save your key as <code>LLMHUB_API_KEY</code>:",
+        "start": "Start <code>codex</code> in a new terminal and pick a hub model with <code>/model</code>."
       }
     },
     "opencode": {
       "name": "OpenCode",
-      "hint": "Open-source coding agent in the terminal",
       "about": "OpenCode adds the hub as its own provider from a config file.",
       "steps": {
-        "config": "Open <code>~/.config/opencode/opencode.json</code>. Create the file if it does not exist and paste this. If it already has a <code>provider</code> block, add only the <code>llmhub</code> entry.",
+        "config": "Paste this into <code>~/.config/opencode/opencode.json</code>. If it already has a <code>provider</code> block, add only the <code>llmhub</code> entry.",
         "start": "Start <code>opencode</code>. It uses {model} right away; <code>/models</code> switches between models.",
-        "verify": "Not sure it worked? This command must list llmhub/{model}:"
+        "verify": "To verify, this must list llmhub/{model}:"
       },
       "notes": {
-        "moreModels": "To use more models, add one entry per model under models, with the exact name from the model list.",
-        "project": "An opencode.json in a project folder applies only to that project. Do not commit it while your key is in it."
+        "moreModels": "Add one entry under models per extra model, with its exact name.",
+        "project": "An opencode.json in a project folder applies only there; do not commit it with your key."
       }
     },
     "cursor": {
       "name": "Cursor",
-      "hint": "AI code editor",
       "about": "Cursor sends its chat and agent requests through the hub with your key.",
       "steps": {
         "open": "Open <b>Cursor Settings → Models</b>.",
@@ -249,17 +90,16 @@
         "model": "Click <b>Add model</b> and enter the model name exactly like this:"
       },
       "notes": {
-        "public": "Cursor's servers call this address, so the hub must be reachable over public HTTPS. localhost and private network addresses do not work.",
+        "public": "Cursor's servers call this address, so the hub must be on public HTTPS.",
         "builtIn": "Only chat and agent requests use your key. Tab completion and Cursor's built-in models do not."
       }
     },
     "cline": {
       "name": "Cline",
-      "hint": "Coding agent for VS Code",
       "about": "Cline talks to the hub as an OpenAI-compatible provider.",
       "steps": {
         "open": "Open Cline in VS Code and click the gear icon. Under <b>API Provider</b>, choose <b>OpenAI Compatible</b>, not OpenAI.",
-        "fields": "Fill in these fields. Once address and key are in, the Model ID list fills with the hub's models."
+        "fields": "Fill in these fields; the Model ID list then loads the hub's models."
       },
       "fields": {
         "url": "Base URL",
@@ -269,11 +109,10 @@
     },
     "continue": {
       "name": "Continue",
-      "hint": "AI assistant for VS Code and JetBrains",
       "about": "Continue reads its models from a config file.",
       "steps": {
-        "config": "Open <code>~/.continue/config.yaml</code> (on Windows <code>%USERPROFILE%\\.continue\\config.yaml</code>). In Continue, the gear next to <b>Local Config</b> opens it too. Paste this. If the file already has a <code>models</code> list, add only the entry that starts with - name.",
-        "start": "Save the file; Continue reloads it on its own. Pick {model} in the chat's model selector."
+        "config": "Paste this into <code>~/.continue/config.yaml</code> (Windows: <code>%USERPROFILE%\\.continue\\config.yaml</code>; the gear next to <b>Local Config</b> opens it). If it already has a <code>models</code> list, add only the entry.",
+        "start": "Save; Continue reloads on its own. Pick {model} in the chat's model selector."
       },
       "notes": {
         "moreModels": "To use more models, add one entry per model under models."
@@ -281,7 +120,6 @@
     },
     "aider": {
       "name": "Aider",
-      "hint": "Pair programming in the terminal",
       "about": "Aider talks to the hub as an OpenAI-compatible API.",
       "steps": {
         "env": "Set the address and your key in the terminal:",
@@ -294,7 +132,6 @@
     },
     "zed": {
       "name": "Zed",
-      "hint": "Code editor with an AI agent",
       "about": "Zed adds the hub as an OpenAI-compatible provider.",
       "steps": {
         "open": "Open <b>Settings → AI → LLM Providers</b> and click <b>Add Provider</b>.",
@@ -313,23 +150,21 @@
     },
     "claudeDesktop": {
       "name": "Claude Desktop",
-      "hint": "Anthropic's app for chat, Cowork, and Code",
-      "about": "Claude Desktop runs chat, Cowork, and Code through the hub after you import a configuration file once.",
+      "about": "Import a configuration file once, then chat, Cowork, and Code run through the hub.",
       "steps": {
         "download": "Download the configuration file. {filled, select, yes {It already contains the address and your key.} other {It already contains the address.}}",
-        "developer": "Open Claude Desktop without signing in, choose <b>Help → Troubleshooting → Enable Developer Mode…</b>, and confirm. On Windows, these menus are in the app menu at the top left.",
+        "developer": "Open Claude Desktop without signing in and choose <b>Help → Troubleshooting → Enable Developer Mode…</b> (Windows: app menu at the top left).",
         "import": "Choose <b>Developer → Configure Third-Party Inference…</b>, then <b>Import configuration…</b>, and pick {file}.",
-        "apply": "{filled, select, yes {Check that your key is under Gateway API key,} other {Replace {key} under Gateway API key with your API key,}} then click <b>Apply Changes</b> and <b>Save & Restart</b>. After the restart, start in the third-party configuration instead of signing in to Claude.ai."
+        "apply": "{filled, select, yes {Check your key under Gateway API key,} other {Replace {key} under Gateway API key with your key,}} click <b>Apply Changes</b> and <b>Save & Restart</b>, then start in the third-party configuration."
       },
       "notes": {
         "claudeOnly": "Claude Desktop shows only Claude models and hides all others.",
         "https": "The hub must be reachable over HTTPS. Plain http only works on a loopback address such as 127.0.0.1.",
-        "fleet": "For every user of a Linux device, save the same file as root at /etc/claude-desktop/managed-settings.json; it must belong to root and must not be writable by others. For macOS and Windows fleets, Export in the same window creates a .mobileconfig or .reg profile for your MDM."
+        "fleet": "Linux fleets: save the same file as root at /etc/claude-desktop/managed-settings.json, owned by root and not writable by others. On macOS and Windows, Export creates a .mobileconfig or .reg profile for your MDM."
       }
     },
     "openWebui": {
       "name": "Open WebUI",
-      "hint": "Self-hosted chat interface",
       "about": "Open WebUI adds the hub as a connection and lists every model your key may use.",
       "steps": {
         "open": "Open <b>Admin Panel → Settings → Connections</b>. Next to <b>Manage OpenAI API Connections</b>, click <b>+</b>.",
@@ -341,38 +176,35 @@
         "key": "API Key"
       },
       "notes": {
-        "server": "The Open WebUI server calls the hub, not your browser. If both run in Docker on the same machine, localhost inside the container is not the hub; use the hub's network address."
+        "server": "The Open WebUI server calls the hub, not your browser; inside Docker, localhost is not the hub."
       }
     },
     "python": {
       "name": "Python",
-      "hint": "With the OpenAI or Anthropic SDK",
-      "about": "The official SDKs work unchanged. Only the address and key change.",
+      "about": "The official SDKs work as they are; only address and key change.",
       "steps": {
         "install": "Install the SDK:",
         "code": "Save this as hello.py:",
         "run": "Run it. The model's answer appears."
       },
       "notes": {
-        "env": "{sdk, select, anthropic {Instead of writing the key into the code, set ANTHROPIC_BASE_URL and ANTHROPIC_API_KEY as environment variables and leave base_url and api_key out.} other {Instead of writing the key into the code, set OPENAI_BASE_URL and OPENAI_API_KEY as environment variables and leave base_url and api_key out.}}"
+        "env": "{sdk, select, anthropic {Or set ANTHROPIC_BASE_URL and ANTHROPIC_API_KEY and leave base_url and api_key out.} other {Or set OPENAI_BASE_URL and OPENAI_API_KEY and leave base_url and api_key out.}}"
       }
     },
     "node": {
       "name": "JavaScript",
-      "hint": "Node.js with the OpenAI or Anthropic SDK",
-      "about": "The official SDKs work unchanged. Only the address and key change.",
+      "about": "The official SDKs work as they are; only address and key change.",
       "steps": {
         "install": "Install the SDK:",
         "code": "Save this as hello.mjs:",
         "run": "Run it. The model's answer appears."
       },
       "notes": {
-        "env": "{sdk, select, anthropic {Instead of writing the key into the code, set ANTHROPIC_BASE_URL and ANTHROPIC_API_KEY as environment variables and leave baseURL and apiKey out.} other {Instead of writing the key into the code, set OPENAI_BASE_URL and OPENAI_API_KEY as environment variables and leave baseURL and apiKey out.}}"
+        "env": "{sdk, select, anthropic {Or set ANTHROPIC_BASE_URL and ANTHROPIC_API_KEY and leave baseURL and apiKey out.} other {Or set OPENAI_BASE_URL and OPENAI_API_KEY and leave baseURL and apiKey out.}}"
       }
     },
     "curl": {
       "name": "Terminal test",
-      "hint": "Check key and model without installing anything",
       "about": "Two commands that show whether your key and model work.",
       "steps": {
         "models": "{shell, select, windows {Run this in PowerShell. It lists the models your key may use:} other {Run this in a terminal. It lists the models your key may use:}}",
@@ -381,7 +213,6 @@
     },
     "other": {
       "name": "Other tool",
-      "hint": "Anything with an OpenAI-compatible setting",
       "about": "Look for a setting named OpenAI-compatible, Custom provider, Custom endpoint, or Base URL.",
       "steps": {
         "fields": "Enter these three values there:",
@@ -394,17 +225,17 @@
         "model": "Model"
       },
       "notes": {
-        "suffix": "If a tool asks for the full endpoint, add /chat/completions to the address. Most tools only want the address."
+        "suffix": "If a tool wants the full endpoint, append /chat/completions."
       }
     }
   },
   "help": {
     "title": "Not working?",
-    "description": "The most common errors and what to do. Tools usually show the code in their error message.",
+    "description": "Common error codes and what helps.",
     "topics": {
       "key": {
         "title": "401 or invalid_api_key: the key is rejected",
-        "body": "Copy the whole key. It starts with sk-hub-. The beginning shown in the key list is not enough. Watch for spaces or line breaks at the end. Lost the key? Create a new one under <keys>API keys</keys>."
+        "body": "Copy the whole key starting with sk-hub-, without trailing spaces; the prefix in the key list is not enough. Lost it? Create a new one under <keys>API keys</keys>."
       },
       "url": {
         "title": "404 or Not Found: wrong address",
@@ -416,7 +247,7 @@
       },
       "subscription": {
         "title": "account_not_assigned",
-        "body": "No subscription account is assigned to your key. Switch to API providers above, or ask your admin to assign an account."
+        "body": "No subscription account is assigned to your key. Switch to API providers, or ask your admin to assign one."
       },
       "limit": {
         "title": "429, budget_exceeded, or rate_limit_exceeded",
@@ -428,11 +259,11 @@
       },
       "network": {
         "title": "Timeout or connection refused",
-        "body": "The tool cannot reach the hub. Cloud tools such as Cursor call the address from their own servers, so the hub must be public over HTTPS. localhost only works for programs on the same computer."
+        "body": "The tool cannot reach the hub. Cloud tools such as Cursor call it from their own servers, so the hub must be public over HTTPS."
       },
       "models": {
         "title": "The tool shows no models",
-        "body": "Some tools do not load the model list themselves. Enter the model name by hand, exactly as in the model list above."
+        "body": "Some tools do not load the model list. Enter the model name by hand, exactly as in the model list."
       },
       "home": {
         "title": "Where is ~?",
@@ -443,5 +274,35 @@
         "body": "{withLogs, select, yes {Every error answer carries an x-request-id header. Open <logs>Logs</logs> to see the request with its exact error.} other {Every error answer carries an x-request-id header. Send it to your admin; it points to the exact request.}}"
       }
     }
+  },
+  "settings": "Connection settings",
+  "mcpHint": {
+    "title": "MCP tools and knowledge bases",
+    "body": "Connect them per server on the MCP servers page.",
+    "action": "Open MCP servers"
+  },
+  "quickSetup": {
+    "title": "One-command setup",
+    "description": "{mode, select, combined {Configures {tool} for models and {count, plural, one {# MCP server} other {# MCP servers}}, backs up existing files first, and merges safely.} other {Configures {tool} automatically, backs up existing files first, and merges safely without overwriting other settings.}}",
+    "generate": "Generate one-time setup command",
+    "regenerate": "Generate new command",
+    "downloadScript": "Download script",
+    "downloadConfig": "Download {file}",
+    "inspect": "Inspect script before running",
+    "commandFile": "Run in terminal",
+    "expiresIn": "Single-use command. Expires in {minutes, plural, =0 {{seconds, number, integer} s} other {# min {seconds, number, integer} s}}.",
+    "expired": "This setup command expired. Generate a new one to run it.",
+    "backupNote": "Existing config files are backed up with a timestamp before any change, and the script prints the exact restore command.",
+    "combinedOptOut": "Combined mode automatically sends X-LLMHub-MCP: off on model requests so your tool runs MCP tools directly instead of twice.",
+    "mcpLabel": "Include MCP tools (combined setup)",
+    "mcpHint": "Optional. Configure models and MCP endpoints together in one step.",
+    "mcpTargetKind": "{kind, select, kb {Knowledge base} system {LLM Hub system} other {MCP server}}",
+    "mcpAllKb": "All knowledge bases",
+    "mcpSystem": "LLM Hub system",
+    "mcpAuth": "MCP authentication",
+    "mcpAuthOption": "{auth, select, oauth {Browser sign-in (OAuth)} apiKey {Reuse API key} other {Dedicated MCP token}}",
+    "mcpAuthHint": "{auth, select, oauth {Recommended. Sign in once in the browser; no static MCP secret in config.} apiKey {Uses the API key pasted above for MCP endpoints too.} other {Paste a scoped sk-mcp- token created under MCP servers.}}",
+    "mcpTokenLabel": "MCP token",
+    "mcpTokenHint": "Optional. Leave empty to fill in a placeholder you can replace later."
   }
 }

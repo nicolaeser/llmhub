@@ -1,22 +1,26 @@
 import { parseDate, parseDateTime } from "@internationalized/date";
-import { parseLabelFilter, storedLabel } from "@/lib/usage/labels";
-import type { Prisma } from "@/generated/prisma/client";
-import type { LogFilterValues } from "@/types/logs";
-import type { SpendScope } from "@/types/structure";
+import type { GuardrailLogFilter, LogFilterValues } from "@/types/logs";
 
 const DAY_MS = 86_400_000;
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 const WALL_CLOCK = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?$/;
 const UTC_OFFSET = /(?:Z|[+-]\d{2}:?\d{2})$/i;
 
+export const GUARDRAIL_LOG_FILTERS = ["", "any", "blocked", "flagged"] as const satisfies readonly GuardrailLogFilter[];
+
 function text(value: unknown, max: number): string {
   return typeof value === "string" ? value.trim().slice(0, max) : "";
+}
+
+function guardrailFilter(value: unknown): GuardrailLogFilter {
+  return value === "any" || value === "blocked" || value === "flagged" ? value : "";
 }
 
 export function parseLogFilters(input: unknown): LogFilterValues {
   const rec = input && typeof input === "object" ? (input as Record<string, unknown>) : {};
   return {
     model: text(rec.model, 200),
+    requestedModel: text(rec.requestedModel ?? rec.requested_model, 200),
     status: text(rec.status, 3),
     endpoint: text(rec.endpoint, 200),
     keyId: text(rec.keyId, 64),
@@ -24,6 +28,8 @@ export function parseLogFilters(input: unknown): LogFilterValues {
     label: text(rec.label, 200),
     session: text(rec.session, 512),
     pii: rec.pii === true || rec.pii === "true" || rec.pii === "1",
+    guardrail: guardrailFilter(rec.guardrail),
+    guardrailHit: text(rec.guardrailHit ?? rec.guardrail_hit, 128),
     from: text(rec.from, 32),
     to: text(rec.to, 32),
   };
@@ -33,6 +39,7 @@ export function logFilterParams(filters: Partial<LogFilterValues>): Record<keyof
   const value = (name: Exclude<keyof LogFilterValues, "pii">) => filters[name] || null;
   return {
     model: value("model"),
+    requestedModel: value("requestedModel"),
     status: value("status"),
     endpoint: value("endpoint"),
     keyId: value("keyId"),
@@ -40,6 +47,8 @@ export function logFilterParams(filters: Partial<LogFilterValues>): Record<keyof
     label: value("label"),
     session: value("session"),
     pii: filters.pii ? "1" : null,
+    guardrail: value("guardrail"),
+    guardrailHit: value("guardrailHit"),
     from: value("from"),
     to: value("to"),
   };
@@ -90,8 +99,10 @@ function rangeInstant(value: string): Date | null {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
-export function createdAtRange(from: string, to: string): Prisma.DateTimeFilter | undefined {
-  const range: Prisma.DateTimeFilter = {};
+export type DateRange = { gte?: Date; lt?: Date; lte?: Date };
+
+export function createdAtRange(from: string, to: string): DateRange | undefined {
+  const range: DateRange = {};
   const start = rangeInstant(from);
   if (start) range.gte = start;
   const end = rangeInstant(to);
@@ -100,41 +111,4 @@ export function createdAtRange(from: string, to: string): Prisma.DateTimeFilter 
     else range.lte = end;
   }
   return Object.keys(range).length ? range : undefined;
-}
-
-function scoped(filters: LogFilterValues, scope: SpendScope) {
-  const requested = {
-    ...(filters.userId ? { userId: filters.userId } : {}),
-    ...(filters.keyId ? { keyId: filters.keyId } : {}),
-    ...(filters.model ? { model: filters.model } : {}),
-  };
-  return { AND: [requested, scope] };
-}
-
-export function requestLogWhere(filters: LogFilterValues, scope: SpendScope): Prisma.RequestLogWhereInput {
-  const status = filters.status ? Number(filters.status) : Number.NaN;
-  const createdAt = createdAtRange(filters.from, filters.to);
-  const label = parseLabelFilter(filters.label);
-  return {
-    ...scoped(filters, scope),
-    ...(Number.isInteger(status) ? { status } : {}),
-    ...(label ? { labels: { has: storedLabel(label) } } : {}),
-    ...(filters.session ? { sessionId: filters.session } : {}),
-    ...(filters.endpoint ? { endpoint: { contains: filters.endpoint } } : {}),
-    ...(filters.pii ? { OR: [{ piiInput: { isEmpty: false } }, { piiOutput: { isEmpty: false } }] } : {}),
-    ...(createdAt ? { createdAt } : {}),
-  };
-}
-
-export function spendEventWhere(filters: LogFilterValues, scope: SpendScope): Prisma.SpendEventWhereInput {
-  const createdAt = createdAtRange(filters.from, filters.to);
-  return {
-    ...scoped(filters, scope),
-    ...(createdAt ? { createdAt } : {}),
-  };
-}
-
-export function auditLogWhere(filters: LogFilterValues): Prisma.GatewayAuditLogWhereInput {
-  const createdAt = createdAtRange(filters.from, filters.to);
-  return createdAt ? { createdAt } : {};
 }

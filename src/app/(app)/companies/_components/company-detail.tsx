@@ -51,7 +51,6 @@ import {
   resumeNodeAction,
   revokeKeyAction,
   rotateKeyAction,
-  saveCompanyMcpInstallationAction,
   saveKeyMcpAccessAction,
   setBudgetAction,
   updateKeyAction,
@@ -405,11 +404,7 @@ export default function CompanyDetail({ orgId, back }: { orgId: string; back?: P
             id: "integrations",
             label: t("tabs", { tab: "integrations" }),
             panel: (
-              <McpConnectionsCard
-                orgId={org.id}
-                load={loadCompanyMcpAction}
-                onInstall={saveCompanyMcpInstallationAction}
-              />
+              <McpConnectionsCard orgId={org.id} load={loadCompanyMcpAction} />
             ),
           },
         ]

@@ -2,21 +2,23 @@ import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import test, { afterEach, beforeEach } from "node:test";
 import { alertWebhooksSchema } from "@/schemas/settings";
+import { recordedDb } from "./support/recorded-db";
+import { matchesWhere } from "./support/db-match";
 
 const db = {
   enterprise: {} as Record<string, unknown>,
   audit: [] as { action: string; afterJson: string }[],
 };
 
-(globalThis as { prisma?: unknown }).prisma = {
-  setting: {
-    findUnique: async ({ where }: { where: { key: string } }) =>
-      where.key === "enterprise" ? { key: where.key, value: JSON.stringify(db.enterprise) } : null,
+recordedDb.base = {
+  Setting: {
+    first: (call) =>
+      matchesWhere({ key: "enterprise" }, call.where) ? { key: "enterprise", value: JSON.stringify(db.enterprise) } : null,
   },
-  gatewayAuditLog: {
-    create: async ({ data }: { data: (typeof db.audit)[number] }) => {
-      db.audit.push(data);
-      return data;
+  GatewayAuditLog: {
+    create: (call) => {
+      db.audit.push(call.data as (typeof db.audit)[number]);
+      return call.data;
     },
   },
 };

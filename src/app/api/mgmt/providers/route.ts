@@ -22,6 +22,7 @@ export const POST = managementRoute(PERMISSIONS.PROVIDERS_MANAGE, async ({ req }
       internal: body.internal,
       newModels: body.new_models,
       concurrency: { limit: body.max_concurrency, adaptive: body.adaptive_concurrency },
+      usageCeiling: body.usage_ceiling,
     });
   return respond(serializeProvider(provider), 201);
 });

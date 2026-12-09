@@ -18,7 +18,7 @@ import { Braces, ChevronDown, Download, FileCode, FileText, Play, Route, type Lu
 import { useFormatter, useTranslations } from "next-intl";
 import { loadAliasesAction } from "../_action";
 import AttachmentTile from "./attachment-tile";
-import Markdown from "./markdown";
+import Markdown from "../../_components/markdown";
 import CopyButton from "@/components/console/copy-button";
 import SearchSelect from "@/components/console/search-select";
 import { SectionLoading } from "@/components/console/page-status";
@@ -30,10 +30,11 @@ import type { RequestLogDetail, RequestLogExportFormat, TranscriptEntry } from "
 import GuardrailChip from "./guardrail-chip";
 import LabelChips from "./label-chips";
 import PiiChip from "./pii-chip";
-import { PiiCode, PiiPlaceholder } from "./pii-placeholder";
+import { PiiCode, PiiPlaceholder } from "../../_components/pii-placeholder";
 import PiiRestore from "./pii-restore";
 import { shortId } from "./session-cells";
 import StatusChip from "./status-chip";
+import { WindowedList } from "./windowed-list";
 
 const EXPORT_FORMATS: { id: RequestLogExportFormat; icon: LucideIcon }[] = [
   { id: "pdf", icon: FileText },
@@ -165,13 +166,21 @@ function Content({ detail }: { detail: RequestLogDetail }) {
                   <Label>{t("markdown")}</Label>
                 </Switch.Content>
               </Switch>
-              {input.map((entry, index) => (
-                <Entry key={`in-${index}`} entry={entry} markdown={markdown} />
-              ))}
+              <WindowedList
+                className="space-y-4"
+                items={input}
+                itemKey={(_, index) => `in-${index}`}
+                estimatePx={96}
+                render={(entry) => <Entry entry={entry} markdown={markdown} />}
+              />
               {input.length && output.length ? <Separator /> : null}
-              {output.map((entry, index) => (
-                <Entry key={`out-${index}`} entry={entry} markdown={markdown} />
-              ))}
+              <WindowedList
+                className="space-y-4"
+                items={output}
+                itemKey={(_, index) => `out-${index}`}
+                estimatePx={96}
+                render={(entry) => <Entry entry={entry} markdown={markdown} />}
+              />
             </>
           ) : (
             <p className="text-sm text-muted">{t("noText")}</p>
@@ -395,6 +404,11 @@ export default function LogDetailDialog({
                         <CopyButton text={detail.id} label={tDetail("copyId")} />
                       </span>
                     </Field>
+                    {detail.requestedModel && detail.requestedModel !== detail.model ? (
+                      <Field label={tDetail("requestedModel")}>
+                        <span className="font-mono text-xs break-all">{detail.requestedModel}</span>
+                      </Field>
+                    ) : null}
                     <Field label={t("columns.endpoint")}>
                       <span className="font-mono text-xs break-all">{detail.endpoint || tCommon("none")}</span>
                     </Field>

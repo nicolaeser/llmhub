@@ -10,7 +10,7 @@ import { parseJsonOrNull } from "@/lib/utils/json";
 export async function POST(req: Request) {
   try {
     const principal = await gateRequest(req);
-    const { body, rawBody, contentType } = await readModelRequest(req);
+    const { body, rawBody, contentType } = await readModelRequest(req, principal);
     const model = modelOf(body);
     allowModel(principal, model);
     const aliases = modelChain(principal, model, {});

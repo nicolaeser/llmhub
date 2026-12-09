@@ -1,5 +1,5 @@
 import { gateway, gatewayRequest, groupRow, resetGateway } from "./support/gateway-harness";
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import test, { beforeEach } from "node:test";
 import { seal } from "@/lib/crypto";
@@ -96,13 +96,13 @@ function events(text: string): { event: string; data: JsonMap }[] {
 }
 
 async function logged(): Promise<{ status: number; outcome: string }[]> {
-  for (let wait = 0; wait < 400 && !recordedPrisma.called("requestLog", "create").length; wait++) {
+  for (let wait = 0; wait < 400 && !recordedDb.called("RequestLog", "create").length; wait++) {
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
   await new Promise((resolve) => setTimeout(resolve, 20));
-  return recordedPrisma
-    .called("requestLog", "create")
-    .map((call) => (call.args as { data: { status: number; outcome: string } }).data)
+  return recordedDb
+    .called("RequestLog", "create")
+    .map((call) => (call.data as { status: number; outcome: string }))
     .map(({ status, outcome }) => ({ status, outcome }));
 }
 
@@ -213,9 +213,9 @@ test("a client that cancels before the upstream answers is logged as cancelled w
   assert.equal(res.status, 499);
   assert.equal(calls, 1);
   assert.deepEqual(await logged(), [{ status: 499, outcome: "cancelled" }]);
-  const usage = recordedPrisma.called("usageDaily", "upsert")[0]!.args as { create: { errors: number; requests: number } };
-  assert.equal(usage.create.requests, 1);
-  assert.equal(usage.create.errors, 0);
+  const usage = recordedDb.called("UsageDaily", "add")[0]!.data as { errors: number; requests: number };
+  assert.equal(usage.requests, 1);
+  assert.equal(usage.errors, 0);
   const { cooldownEnds } = await import("@/lib/gateway/routing/provider-health");
   assert.equal((await cooldownEnds([`${alias}-route`])).size, 0);
 });
@@ -240,7 +240,7 @@ async function hangUpAfterFirstChunk(res: Response): Promise<string> {
 }
 
 function bookedUsage(): { requests: number; errors: number; promptTokens: number } {
-  return (recordedPrisma.called("usageDaily", "upsert")[0]!.args as { create: { requests: number; errors: number; promptTokens: number } }).create;
+  return recordedDb.called("UsageDaily", "add")[0]!.data as { requests: number; errors: number; promptTokens: number };
 }
 
 test("a client that hangs up during a Messages stream is booked as cancelled with the tokens streamed so far", async () => {

@@ -1,5 +1,5 @@
 import { gateway, gatewayRequest, groupRow, MODEL, resetGateway, UPSTREAM } from "./support/gateway-harness";
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb, type DbCall } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import { splitVariant, variantAlias, variantBody, variantsOf } from "@/lib/gateway/catalog/model-variants";
@@ -54,10 +54,9 @@ async function errorCode(res: Response): Promise<string> {
 }
 
 function countGroups(): void {
-  recordedPrisma.reset({
-    modelGroup: {
-      count: ({ where }: { where: { alias?: { in: string[] } } }) =>
-        where.alias ? [...gateway.groups.keys()].filter((alias) => where.alias?.in.includes(alias)).length : 0,
+  recordedDb.reset({
+    ModelGroup: {
+      update: (call: DbCall) => ({ ...(call.data as object), alias: MODEL }),
     },
   });
 }
@@ -226,9 +225,9 @@ test("tiers and programs survive the Responses and ChatGPT conversions", () => {
 });
 
 test("routing reads model facts once per provider for every route", async () => {
-  recordedPrisma.reset({
-    providerConnection: {
-      findMany: () => [
+  recordedDb.reset({
+    ProviderConnection: {
+      all: () => [
         { id: "facts-provider", discovered: [{ id: "gpt-6-astra", serviceTiers: ["priority", "ultrafast"] }] },
         { id: "api-provider", discovered: [{ id: "gpt-6-astra", contextLength: 400_000 }] },
       ],
@@ -253,7 +252,7 @@ test("routing reads model facts once per provider for every route", async () => 
     { kind: "codex", model: "gpt-6-astra", provider_id: "facts-provider" },
     { kind: "openai", model: "gpt-6-astra", provider_id: "api-provider" },
   ]);
-  assert.equal(recordedPrisma.called("providerConnection", "findMany").length, 1);
+  assert.equal(recordedDb.called("ProviderConnection", "all").length, 1);
 });
 
 test("a variant alias routes to its model with the mode applied", async () => {
@@ -366,7 +365,7 @@ test("updating a model keeps its variants unless they are sent", async () => {
     await assert.rejects(updateModelGroup({ ...base, variants: ["fast", "daybreak"] }), /VARIANT_TAKEN/);
     await updateModelGroup(base);
   });
-  const update = recordedPrisma.called("modelGroup", "update").at(-1)?.args as { data: { variants: string[] } } | undefined;
-  assert.deepEqual(update?.data.variants, ["fast"]);
+  const update = recordedDb.called("ModelGroup", "update").at(-1)?.data as { variants: string[] } | undefined;
+  assert.deepEqual(update?.variants, ["fast"]);
   gateway.groups.delete(`${MODEL}-daybreak`);
 });

@@ -14,6 +14,7 @@ export const GET = managementRoute(PERMISSIONS.SPEND_READ, async ({ req }) => {
       pageSize: query.page_size,
       filters: {
         model: query.model,
+        requestedModel: query.requested_model,
         endpoint: query.endpoint,
         keyId: query.key_id,
         userId: query.user_id,

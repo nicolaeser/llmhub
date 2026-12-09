@@ -3,11 +3,10 @@
 import { Description, Label, Switch } from "@heroui/react";
 import { useTranslations } from "next-intl";
 import { PII_DETECTORS, PII_FAILURES } from "@/lib/gateway/safety/pii";
-import type { PiiMode, PiiPolicy } from "@/types/guardrails";
+import { PII_MODES } from "@/schemas/guardrails";
+import type { PiiPolicy } from "@/types/guardrails";
 import ChoiceCards from "@/components/console/choice-cards";
 import ChoiceSelect from "./choice-select";
-
-const PII_MODES: readonly PiiMode[] = ["mask", "block", "restore"];
 
 type FieldProps = {
   value: PiiPolicy;
@@ -39,6 +38,7 @@ export function PiiBehaviorFields({ value, onChange, isDisabled }: FieldProps) {
         options={PII_MODES.map((id) => ({ id, label: t("modeOption", { mode: id }), hint: t("modeHint", { mode: id }) }))}
         onChange={(mode) => onChange({ ...value, mode })}
         description={t("modeNote")}
+        columns={2}
         isDisabled={isDisabled || !value.enabled}
       />
       <Switch
@@ -52,7 +52,7 @@ export function PiiBehaviorFields({ value, onChange, isDisabled }: FieldProps) {
           </Switch.Control>
           <Label>{t("output")}</Label>
         </Switch.Content>
-        <Description>{t("outputHint")}</Description>
+        <Description>{t("outputHint", { mode: value.mode })}</Description>
       </Switch>
     </div>
   );

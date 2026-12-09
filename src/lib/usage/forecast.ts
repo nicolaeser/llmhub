@@ -2,6 +2,7 @@ import { parseBudgetDurationMs } from "@/lib/gateway/billing/period";
 import type { BudgetForecast } from "@/types/usage";
 
 const MS_PER_DAY = 86_400_000;
+const MIN_SUBDAY_DAYS = 1 / 1440;
 
 export function spendWindow(
   entity: { budgetDuration: string; spendResetAt: Date | null; createdAt: Date },
@@ -20,8 +21,19 @@ export function forecastBudget(
   cap: number,
   elapsedDays: number,
   remainingDays: number | null = null,
+  periodMs: number | null = null,
 ): BudgetForecast {
-  const days = Math.max(1, elapsedDays);
+  const safeElapsed = Number.isFinite(elapsedDays) ? Math.max(0, elapsedDays) : 0;
+  const safeRemaining =
+    remainingDays != null && Number.isFinite(remainingDays) ? Math.max(0, remainingDays) : null;
+  const windowDays =
+    periodMs != null && Number.isFinite(periodMs) && periodMs > 0
+      ? periodMs / MS_PER_DAY
+      : safeRemaining != null
+        ? safeElapsed + safeRemaining
+        : null;
+  const subDay = windowDays != null && windowDays <= 1 + 1e-9;
+  const days = subDay ? Math.max(MIN_SUBDAY_DAYS, safeElapsed) : Math.max(1, safeElapsed);
   const safeSpend = Number.isFinite(spend) ? Math.max(0, spend) : 0;
   const safeCap = Number.isFinite(cap) ? Math.max(0, cap) : 0;
   const dailyAvg = safeSpend / days;
@@ -30,7 +42,7 @@ export function forecastBudget(
   const exhaustIn =
     remaining != null && dailyAvg > 0 ? remaining / dailyAvg : null;
   const daysToExhaust =
-    exhaustIn != null && remainingDays != null && exhaustIn > remainingDays
+    exhaustIn != null && safeRemaining != null && exhaustIn > safeRemaining
       ? null
       : exhaustIn;
   const pctUsed = safeCap > 0 ? Math.min(1, safeSpend / safeCap) : null;

@@ -1,6 +1,8 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
-import { Prisma } from "@/generated/prisma/client";
+import type { Condition } from "@/lib/db/types";
+import db, { type Tx } from "@/lib/db/prisma";
+import { atomic } from "@/lib/db/sql";
+import type { RowInput } from "@/lib/db/types";
 import { assertBudget } from "@/lib/gateway/billing/billing";
 import { GateError } from "@/lib/gateway/errors";
 import { getObject } from "@/lib/gateway/storage/objects";
@@ -9,9 +11,10 @@ import { logger } from "@/lib/logging/logger";
 import { chunkText } from "@/lib/rag/chunking";
 import { extractDocument } from "@/lib/rag/extract";
 import { evictFiles } from "@/lib/rag/index-cache";
+import { indexFileVectors } from "@/lib/rag/vector-index";
 import { encodeTerms, termBag } from "@/lib/rag/lexical";
 import { embedTexts, ocrDocument } from "@/lib/rag/models";
-import { ingestPrincipal, vectorDefaults } from "@/lib/rag/stores";
+import { ingestPrincipal, touchStores, vectorDefaults } from "@/lib/rag/stores";
 import { encodeVector } from "@/lib/rag/vectors";
 import type { Principal } from "@/types/gateway";
 import type { TextChunk, VectorFileError } from "@/types/rag";
@@ -24,9 +27,18 @@ const EMBED_BATCH = 64;
 const EMBED_BATCH_CHARS = 300_000;
 const INSERT_BATCH = 200;
 const CONCURRENCY = 2;
+const COMMIT_TIMEOUT_MS = 120_000;
 const STATE_KEY = Symbol.for("llmhub.rag.ingest");
 
 type FileKey = { storeId: string; fileId: string };
+
+type Claim = { key: FileKey; generation: number };
+
+type FileChanges = Partial<RowInput<"VectorStoreFile">>;
+
+type LeaseFields = { leaseUntil: { isNull(): Condition; lt(value: Date): Condition } };
+
+type Logic = { and(...conditions: Condition[]): Condition; or(...conditions: Condition[]): Condition };
 
 class IngestFailure extends Error {
   constructor(readonly error: VectorFileError) {
@@ -38,20 +50,23 @@ function fail(code: VectorFileError["code"], message: string): never {
   throw new IngestFailure({ code, message });
 }
 
-function where(key: FileKey) {
-  return { storeId_fileId: key };
+function leaseFree(now: Date) {
+  return (file: LeaseFields, { fns }: { fns: Logic }) => fns.or(file.leaseUntil.isNull(), file.leaseUntil.lt(now));
 }
 
-function claimable(now: Date): Prisma.VectorStoreFileWhereInput {
-  return { status: "in_progress", OR: [{ leaseUntil: null }, { leaseUntil: { lt: now } }] };
+function claimable(now: Date) {
+  return db.orm.public.VectorStoreFile.where({ status: "in_progress" }).where(leaseFree(now));
 }
 
-async function renewLease(key: FileKey): Promise<boolean> {
-  const renewed = await prisma.vectorStoreFile.updateMany({
-    where: { ...key, status: "in_progress" },
-    data: { leaseUntil: new Date(Date.now() + LEASE_MS) },
+function owned(claim: Claim) {
+  return { ...claim.key, generation: claim.generation, status: "in_progress" };
+}
+
+async function renewLease(claim: Claim): Promise<boolean> {
+  const renewed = await db.orm.public.VectorStoreFile.where(owned(claim)).updateAndCount({
+    leaseUntil: new Date(Date.now() + LEASE_MS),
   });
-  return renewed.count === 1;
+  return renewed === 1;
 }
 
 function embedBatches(chunks: TextChunk[]): TextChunk[][] {
@@ -110,14 +125,14 @@ async function documentText(
 }
 
 async function embedChunks(
-  key: FileKey,
+  claim: Claim,
   principal: Principal,
   store: { embeddingModel: string; embeddingDimensions: number },
   chunks: TextChunk[],
 ): Promise<Float32Array[] | null> {
   const vectors: Float32Array[] = [];
   for (const batch of embedBatches(chunks)) {
-    if (!(await renewLease(key))) return null;
+    if (!(await renewLease(claim))) return null;
     await assertBudget(principal);
     vectors.push(
       ...(await embedTexts({
@@ -133,15 +148,15 @@ async function embedChunks(
 }
 
 async function settleDimensions(storeId: string, dims: number): Promise<void> {
-  await prisma.vectorStore.updateMany({ where: { id: storeId, dimensions: 0 }, data: { dimensions: dims } });
-  const store = await prisma.vectorStore.findUnique({ where: { id: storeId }, select: { dimensions: true } });
+  await db.orm.public.VectorStore.where({ id: storeId, dimensions: 0 }).updateAndCount({ dimensions: dims });
+  const store = await db.orm.public.VectorStore.where({ id: storeId }).select("dimensions").first();
   if (store && store.dimensions !== dims) {
     fail("server_error", `the embedding model returned ${dims} dimensions but this vector store uses ${store.dimensions}`);
   }
 }
 
-async function writeChunks(key: FileKey, chunks: TextChunk[], vectors: Float32Array[]): Promise<number> {
-  await prisma.vectorChunk.deleteMany({ where: key });
+async function writeChunks(tx: Tx, key: FileKey, chunks: TextChunk[], vectors: Float32Array[]): Promise<number> {
+  await tx.orm.public.VectorChunk.where(key).deleteAndCount();
   let bytes = 0;
   for (let i = 0; i < chunks.length; i += INSERT_BATCH) {
     const data = chunks.slice(i, i + INSERT_BATCH).map((chunk, offset) => {
@@ -157,70 +172,107 @@ async function writeChunks(key: FileKey, chunks: TextChunk[], vectors: Float32Ar
         terms: new Uint8Array(terms),
       };
     });
-    await prisma.vectorChunk.createMany({ data });
+    await tx.orm.public.VectorChunk.createAndCount(data);
   }
   return bytes;
 }
 
-async function finish(key: FileKey, data: Prisma.VectorStoreFileUpdateManyMutationInput): Promise<boolean> {
-  const done = await prisma.vectorStoreFile.updateMany({ where: { ...key, status: "in_progress" }, data });
-  evictFiles(key.storeId, [key.fileId]);
-  if (done.count === 0) await prisma.vectorChunk.deleteMany({ where: key });
-  return done.count === 1;
+async function commitChunks(claim: Claim, chunks: TextChunk[], vectors: Float32Array[]): Promise<number | null> {
+  return db.transaction(
+    async (tx) => {
+      const held = await tx.orm.public.VectorStoreFile.where(owned(claim)).updateAndCount({
+        leaseUntil: new Date(Date.now() + LEASE_MS),
+      });
+      if (held !== 1) return null;
+      return writeChunks(tx, claim.key, chunks, vectors);
+    },
+    { timeout: COMMIT_TIMEOUT_MS },
+  );
 }
 
-async function ingest(key: FileKey): Promise<void> {
-  const row = await prisma.vectorStoreFile.findUnique({ where: where(key), include: { store: true } });
-  if (!row || row.status !== "in_progress") return;
+async function finish(claim: Claim, data: FileChanges): Promise<boolean> {
+  const done = await db.orm.public.VectorStoreFile.where(owned(claim)).updateAndCount(data);
+  evictFiles(claim.key.storeId, [claim.key.fileId]);
+  if (done === 0) {
+    await db.transaction(async (tx) => {
+      const row = await tx.orm.public.VectorStoreFile.where(claim.key).select("generation", "status").first();
+      if (row && row.generation === claim.generation && row.status !== "in_progress" && row.status !== "completed") {
+        await tx.orm.public.VectorChunk.where(claim.key).deleteAndCount();
+      }
+    });
+  }
+  return done === 1;
+}
+
+async function ingest(claim: Claim): Promise<void> {
+  const key = claim.key;
+  const found = await db.orm.public.VectorStoreFile.where(key).include("store").first();
+  const row = found?.store ? { ...found, store: found.store } : null;
+  if (!row || row.status !== "in_progress" || row.generation !== claim.generation) return;
   try {
     if (row.attempts > MAX_ATTEMPTS) fail("server_error", "the file could not be processed after several attempts");
-    const principal = await ingestPrincipal(row.ingestBy);
+    const principal = await ingestPrincipal(row.ingestBy, row.store);
     if (!principal) fail("server_error", "the key or user that added this file is no longer active");
     const object = await getObject(row.fileId);
     if (!object || object.kind !== "file") fail("invalid_file", "the file no longer exists");
     const text = await documentText(principal, object, row.store.ocrModel);
     const chunks = chunkText(text, { maxTokens: row.chunkMaxTokens, overlapTokens: row.chunkOverlapTokens });
     if (!chunks.length) fail("invalid_file", "the file contains no text");
-    const vectors = await embedChunks(key, principal, row.store, chunks);
+    const vectors = await embedChunks(claim, principal, row.store, chunks);
     if (!vectors) return;
     await settleDimensions(row.storeId, vectors[0]!.length);
-    if (!(await renewLease(key))) return;
-    const usageBytes = await writeChunks(key, chunks, vectors);
-    await finish(key, {
+    const usageBytes = await commitChunks(claim, chunks, vectors);
+    if (usageBytes === null) return;
+    await indexFileVectors(claim.key, chunks, vectors).catch((err) => {
+      logger.warn("rag.vector_index_failed", { ...claim.key, ...errorFields(err) });
+    });
+    const done = await finish(claim, {
       status: "completed",
       usageBytes,
       chunkCount: chunks.length,
       indexedAt: new Date(),
-      lastError: Prisma.DbNull,
+      lastError: null,
       leaseUntil: null,
     });
+    if (done) await touchStores([row.store]);
   } catch (err) {
     const outcome = classify(err, row.attempts);
     if (outcome.retry) {
-      await prisma.vectorStoreFile.updateMany({
-        where: { ...key, status: "in_progress" },
-        data: { leaseUntil: new Date(Date.now() + RETRY_BASE_MS * Math.max(1, row.attempts)), lastError: outcome.error },
+      await db.orm.public.VectorStoreFile.where(owned(claim)).updateAndCount({
+        leaseUntil: new Date(Date.now() + RETRY_BASE_MS * Math.max(1, row.attempts)),
+        lastError: outcome.error,
       });
       return;
     }
-    await finish(key, { status: "failed", lastError: outcome.error, leaseUntil: null, usageBytes: 0, chunkCount: 0 });
+    await finish(claim, { status: "failed", lastError: outcome.error, leaseUntil: null, usageBytes: 0, chunkCount: 0 });
   }
 }
 
-async function claimNext(): Promise<FileKey | null> {
+async function claimNext(): Promise<Claim | null> {
   for (let tries = 0; tries < 5; tries++) {
     const now = new Date();
-    const next = await prisma.vectorStoreFile.findFirst({
-      where: claimable(now),
-      orderBy: { createdAt: "asc" },
-      select: { storeId: true, fileId: true },
-    });
+    const next = await claimable(now)
+      .orderBy((file) => file.createdAt.asc())
+      .select("storeId", "fileId", "generation")
+      .first();
     if (!next) return null;
-    const claimed = await prisma.vectorStoreFile.updateMany({
-      where: { ...next, ...claimable(now) },
-      data: { leaseUntil: new Date(now.getTime() + LEASE_MS), attempts: { increment: 1 } },
+    const key = { storeId: next.storeId, fileId: next.fileId };
+    const claimed = await db.transaction(async (tx) => {
+      const locked = await tx.orm.public.VectorStoreFile.where({ ...key, generation: next.generation, status: "in_progress" })
+        .where(leaseFree(now))
+        .select("generation")
+        .forUpdate()
+        .first();
+      if (!locked) return 0;
+      return atomic.increment(
+        tx,
+        "VectorStoreFile",
+        { ...key, generation: next.generation, status: "in_progress" },
+        { attempts: 1 },
+        { leaseUntil: new Date(now.getTime() + LEASE_MS) },
+      );
     });
-    if (claimed.count === 1) return next;
+    if (claimed === 1) return { key, generation: next.generation };
   }
   return null;
 }
@@ -238,10 +290,10 @@ async function drain(): Promise<void> {
   state.running += 1;
   try {
     for (;;) {
-      const key = await claimNext();
-      if (!key) return;
-      await ingest(key).catch((err) => {
-        logger.error("vector_store.ingest_failed", { ...key, ...errorFields(err) });
+      const claim = await claimNext();
+      if (!claim) return;
+      await ingest(claim).catch((err) => {
+        logger.error("vector_store.ingest_failed", { ...claim.key, ...errorFields(err) });
       });
     }
   } finally {
@@ -258,7 +310,7 @@ export function kickIngest(): void {
 }
 
 export async function runPendingIngests(): Promise<number> {
-  const pending = await prisma.vectorStoreFile.count({ where: claimable(new Date()) });
+  const { count: pending } = await claimable(new Date()).aggregate((aggregate) => ({ count: aggregate.count() }));
   if (pending) kickIngest();
   return pending;
 }

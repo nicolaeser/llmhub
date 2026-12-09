@@ -1,5 +1,5 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { systemPrincipal } from "@/lib/gateway/access/system-principal";
 import { usageFromUnknown } from "@/lib/gateway/billing/billing";
 import { meter } from "@/lib/gateway/billing/meter";
@@ -9,19 +9,36 @@ import { chatOnce, withDeployment } from "@/lib/gateway/dispatch/chat";
 import { GateError } from "@/lib/gateway/errors";
 import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
-import { addressInText, normalizeBaseUrl, rebaseTools } from "@/lib/mcp/base-url";
-import { DRAFT_TIME_MS, draftWithAgent, turnOf } from "@/lib/mcp/builder-agent";
+import { addressInText, basePathOf, normalizeBaseUrl, rebaseTools } from "@/lib/mcp/base-url";
+import {
+  DRAFT_TIME_MS,
+  coverageCounts,
+  discoverOperations,
+  draftCoverage,
+  finishPending,
+  turnOf,
+} from "@/lib/mcp/builder-agent";
+import { endpointHints } from "@/lib/mcp/docs-content";
 import { crawlBudget, crawlDocs, fetchSitePage, withoutSecrets } from "@/lib/mcp/docs-crawl";
+import { memoryDocsLibrary, operationContextReader, type Embed } from "@/lib/mcp/docs-index";
+import {
+  addDiscovered,
+  inventoryCollector,
+  operationKeyOf,
+  toolKey,
+  type InventoryPage,
+} from "@/lib/mcp/docs-inventory";
 import { sameSite } from "@/lib/mcp/docs-login";
 import { docsLink, linkedText } from "@/lib/mcp/docs-source";
 import { McpSourceError } from "@/lib/mcp/errors";
-import { PICK_SYSTEM, readPick, templateAllows } from "@/lib/mcp/hosted";
+import { PICK_SYSTEM, mergeTools, readPick, templateAllows } from "@/lib/mcp/hosted";
 import { importOpenApi, readApiDocument } from "@/lib/mcp/openapi";
 import { guardedFetch } from "@/lib/mcp/transport";
 import { requireMcpManager } from "@/lib/mcp/scope";
 import { featureModelChoices } from "@/lib/models/aliases";
 import { featureModel } from "@/lib/models/feature-models";
 import { extensionOf, extractDocument } from "@/lib/rag/extract";
+import { embedTexts, ocrDocument } from "@/lib/rag/models";
 import {
   BUILDER_MODEL_KEY,
   MAX_BUILDER_FILES,
@@ -35,7 +52,7 @@ import type { JsonMap } from "@/types/gateway";
 import type {
   HostedTool,
   McpApiAddress,
-  McpBuilderLibrary,
+  McpBuilderComplete,
   McpBuilderModel,
   McpBuilderTemplate,
   McpBuilderTurn,
@@ -49,7 +66,10 @@ import type {
   McpDocsSource,
   McpDocsSourceRef,
   McpDraft,
+  McpDraftServer,
 } from "@/types/mcp";
+import type { McpCoverage, McpCoverageState, McpDocsLibrary, McpInventory } from "@/types/mcp-build";
+import type { McpDocsManualPage } from "@/types/mcp-docs";
 import type { Extraction } from "@/types/rag";
 
 const DRAFT_MAX_TOKENS = 16_000;
@@ -61,6 +81,8 @@ const CONTEXT_LIMIT = /context[ _-]?(?:length|window)|too many tokens|prompt is 
 const MODEL_INPUT_STATUSES = new Set([400, 413, 415, 422]);
 const DRAFT_CODES = new Set(["MCP_BUILDER_MODEL", "MCP_BUILDER_DRAFT", "MCP_BUILDER_EMPTY"]);
 const BUILDER_FEATURE = "mcp_builder";
+const OCR_ENDPOINT = "mcp_builder:upload";
+const EMBED_ENDPOINT = "mcp_builder:docs_index";
 
 type LinkRead = { sources: McpDocsSource[]; site: McpDocsSite | null; crawl: boolean };
 
@@ -174,6 +196,35 @@ function readUploads(uploads: McpBuilderUpload[]): McpDocsSource[] {
   });
 }
 
+export async function uploadPages(uploads: McpBuilderUpload[]): Promise<McpDocsManualPage[]> {
+  const sources = readUploads(uploads);
+  const ocrModel = sources.some((source) => "part" in source) ? await featureModel("knowledge", "ocr") : "";
+  const pages: McpDocsManualPage[] = [];
+  for (const [index, source] of sources.entries()) {
+    if ("text" in source) {
+      pages.push({ name: source.ref.name, kind: "file", text: source.text });
+      continue;
+    }
+    const pointer = `#/files/${index}`;
+    if (!ocrModel) throw new McpSourceError("MCP_BUILDER_FILE_UNSUPPORTED", pointer);
+    const file = asRecord(source.part.file);
+    const image = asRecord(source.part.image_url);
+    const document: JsonMap =
+      typeof file?.file_data === "string"
+        ? { type: "document_url", document_url: file.file_data }
+        : { type: "image_url", image_url: typeof image?.url === "string" ? image.url : "" };
+    let text = "";
+    try {
+      text = await ocrDocument({ principal: systemPrincipal(BUILDER_FEATURE), endpoint: OCR_ENDPOINT, model: ocrModel, document });
+    } catch (err) {
+      logger.warn("mcp.builder_upload_ocr_failed", errorFields(err));
+    }
+    if (!text.trim()) throw new McpSourceError("MCP_BUILDER_FILE_UNSUPPORTED", pointer);
+    pages.push({ name: source.ref.name, kind: "file", text });
+  }
+  return pages;
+}
+
 function withoutSearch(url: URL): string {
   const copy = new URL(url);
   copy.search = "";
@@ -208,15 +259,16 @@ export async function setBuilderModel(raw: unknown): Promise<{ model: string }> 
   await requireMcpManager();
   const alias = modelAlias(parse(builderModelSchema, raw));
   if (alias && !(await builderModels()).some((model) => model.alias === alias)) throw new Error("MCP_BUILDER_MODEL");
-  await prisma.setting.upsert({
-    where: { key: BUILDER_MODEL_KEY },
-    update: { value: alias },
+  await db.orm.public.Setting.upsert({
     create: { key: BUILDER_MODEL_KEY, value: alias },
+    update: { value: alias },
+    conflictOn: { key: BUILDER_MODEL_KEY },
   });
+
   return { model: alias };
 }
 
-async function pickOperations(instruction: string, tools: HostedTool[]): Promise<string[] | null> {
+export async function pickOperations(instruction: string, tools: HostedTool[]): Promise<string[] | null> {
   const alias = await builderAlias();
   if (!alias) return null;
   const operations = tools.map((tool) => `${tool.name} ${tool.method} ${tool.path} ${tool.title}`).join("\n");
@@ -232,40 +284,127 @@ async function pickOperations(instruction: string, tools: HostedTool[]): Promise
   }
 }
 
-type DraftBody = Omit<McpDraft, "crawls">;
+export async function docsEmbedder(): Promise<Embed | null> {
+  const model = await featureModel("knowledge", "embedding");
+  if (!model) return null;
+  const principal = systemPrincipal(BUILDER_FEATURE);
+  return (texts) => embedTexts({ principal, endpoint: EMBED_ENDPOINT, model, dimensions: 0, texts });
+}
 
-async function draftFromSpec(
+export async function requireBuilderAlias(): Promise<string> {
+  const alias = await builderAlias();
+  if (!alias) throw new Error("MCP_BUILDER_MODEL");
+  return alias;
+}
+
+export function builderComplete(alias: string): McpBuilderComplete {
+  return (messages, tools) => complete(alias, messages, tools);
+}
+
+export type SpecImport = { server: McpDraftServer; tools: HostedTool[]; picked: Set<string> | null; used: string[]; unused: string[] };
+
+export async function importSpecs(
+  specs: { url: string; document: JsonMap }[],
   template: McpBuilderTemplate,
   instruction: string,
-  document: JsonMap,
-  origin: Extract<McpDocsSource, { text: string }>,
-  others: McpDocsSource[],
   address: McpApiAddress,
-): Promise<DraftBody> {
-  const imported = importOpenApi(document, origin.link, address);
-  if (!imported.tools.length) throw new Error("MCP_BUILDER_EMPTY");
-  const picked =
-    template === "custom"
-      ? await pickOperations(instruction, imported.tools)
-      : imported.tools.filter((tool) => templateAllows(template, tool.action)).map((tool) => tool.name);
-  const wanted = new Set(picked ?? imported.tools.map((tool) => tool.name));
-  const first = [...imported.tools.filter((tool) => wanted.has(tool.name)), ...imported.tools.filter((tool) => !wanted.has(tool.name))];
-  const kept = new Set(first.slice(0, MAX_HOSTED_TOOLS).map((tool) => tool.name));
-  const tools = imported.tools.filter((tool) => kept.has(tool.name));
+  limit: number,
+): Promise<SpecImport | null> {
+  let server: McpDraftServer | null = null;
+  let tools: HostedTool[] = [];
+  const used: string[] = [];
+  const unused: string[] = [];
+  for (const spec of specs) {
+    const imported = importOpenApi(spec.document, spec.url, address);
+    if (!imported.tools.length) {
+      unused.push(spec.url);
+      continue;
+    }
+    if (server && normalizeBaseUrl(imported.server.baseUrl) !== normalizeBaseUrl(server.baseUrl)) {
+      unused.push(spec.url);
+      continue;
+    }
+    server ??= imported.server;
+    used.push(spec.url);
+    tools = mergeTools(tools, rebaseTools(server.baseUrl, imported.tools), limit);
+  }
+  if (!server || !tools.length) return null;
+  const picked = template === "custom" ? await pickOperations(instruction, tools) : null;
+  return { server, tools, picked: picked ? new Set(picked) : null, used, unused };
+}
+
+export function applySpecImport(state: McpCoverageState, imported: SpecImport, template: McpBuilderTemplate, basePath: string): void {
+  state.server ??= imported.server;
+  state.tools = mergeTools(state.tools, imported.tools, Number.MAX_SAFE_INTEGER);
+  const serverBase = basePathOf(normalizeBaseUrl(state.server.baseUrl));
+  const byKey = new Map(imported.tools.map((tool) => [toolKey(tool, basePath, serverBase), tool]));
+  for (const operation of state.operations) {
+    if (operation.status !== "pending" || !operation.sources.some((source) => source.origin === "spec")) continue;
+    const tool = byKey.get(operationKeyOf(operation, basePath, serverBase));
+    if (!tool) {
+      operation.status = "failed";
+      operation.code = imported.tools.length >= MAX_HOSTED_TOOLS ? "limit" : "convert";
+      continue;
+    }
+    operation.tool = tool.name;
+    if (!templateAllows(template, tool.action)) {
+      operation.status = "skipped";
+      operation.code = "template";
+    } else if (imported.picked && !imported.picked.has(tool.name)) {
+      operation.status = "skipped";
+      operation.code = "instruction";
+    } else {
+      operation.status = "covered";
+      operation.code = "";
+    }
+  }
+}
+
+export function coverageOf(state: McpCoverageState, inventory: Pick<McpInventory, "emptyPages" | "specs">): McpCoverage {
+  const fromSpec = state.operations.filter((operation) => operation.sources.some((source) => source.origin === "spec")).length;
+  const mode = !fromSpec ? "docs" : fromSpec === state.operations.length ? "spec" : "mixed";
   return {
-    ...imported.server,
-    tools,
-    included: tools.filter((tool) => wanted.has(tool.name)).map((tool) => tool.name),
-    source: "openapi",
-    operations: imported.operations,
-    importedFrom: origin.ref,
-    unused: others.map((source) => source.ref),
-    passes: 0,
-    parts: 0,
+    mode,
+    ...coverageCounts(state.operations),
+    operations: state.operations,
+    emptyPages: inventory.emptyPages,
+    extraTools: state.extraTools,
+    specs: inventory.specs,
   };
 }
 
-function draftFailure(err: unknown, attached: boolean): Error {
+export function includedTools(state: McpCoverageState): string[] {
+  const off = new Set(state.operations.filter((operation) => operation.status === "skipped" && operation.tool).map((operation) => operation.tool));
+  return state.tools.filter((tool) => !off.has(tool.name)).map((tool) => tool.name);
+}
+
+export function draftFromState(
+  state: McpCoverageState,
+  coverage: McpCoverage,
+  meta: { address: McpApiAddress; importedFrom: McpDocsSourceRef | null; crawls: McpCrawlSummary[] },
+): McpDraft {
+  if (!state.server) throw new Error("MCP_BUILDER_DRAFT");
+  if (!state.tools.length) throw new Error("MCP_BUILDER_EMPTY");
+  const drafted = normalizeBaseUrl(state.server.baseUrl);
+  const baseUrl = meta.address.given || (/^https?:\/\/[^/]/.test(drafted) ? drafted : meta.address.hinted || drafted);
+  const tools = rebaseTools(baseUrl, state.tools);
+  return {
+    ...state.server,
+    baseUrl,
+    tools,
+    included: includedTools({ ...state, tools }),
+    source: coverage.mode === "spec" ? "openapi" : "model",
+    operations: coverage.total,
+    importedFrom: meta.importedFrom,
+    unused: [],
+    crawls: meta.crawls,
+    passes: state.passes,
+    parts: state.passes,
+    coverage,
+  };
+}
+
+export function draftFailure(err: unknown, attached: boolean): Error {
   if (err instanceof Error && DRAFT_CODES.has(err.message)) return err;
   if (err instanceof GateError && MODEL_INPUT_STATUSES.has(err.status)) {
     if (contextLimited(err)) return new Error("MCP_BUILDER_DOCS_LONG", { cause: err });
@@ -274,66 +413,12 @@ function draftFailure(err: unknown, attached: boolean): Error {
   return new Error("MCP_BUILDER_DRAFT", { cause: err });
 }
 
-function libraryOf(sources: McpDocsSource[], fetchPage: McpBuilderLibrary["fetchPage"]): McpBuilderLibrary {
-  const library: McpBuilderLibrary = { sections: [], attachments: [], fetchPage };
-  sources.forEach((source, index) => {
-    const label = `Source ${index + 1}: ${sourceLabel(source.ref)}`;
-    if ("text" in source) library.sections.push({ label, pages: source.pages });
-    else library.attachments.push({ type: "text", text: `${label} (attached file)` }, source.part);
-  });
-  return library;
-}
-
-function sitePageFetcher(sites: McpDocsSite[]): McpBuilderLibrary["fetchPage"] {
+function sitePageFetcher(sites: McpDocsSite[]): McpDocsLibrary["fetch"] {
   if (!sites.length) return null;
   return async (raw: string): Promise<McpDocsFetched> => {
     const site = URL.canParse(raw) ? sites.find((entry) => sameSite(entry.session.start, new URL(raw))) : undefined;
     if (!site) return { error: "Only pages on the site of a documentation link with sub pages turned on can be fetched." };
     return fetchSitePage(site, raw);
-  };
-}
-
-function addressNote(instruction: string, address: McpApiAddress): string {
-  const known = address.given || address.hinted;
-  return known ? `${instruction}\n\nThe API is reached at ${known}. Use it as baseUrl and keep tool paths relative to it.` : instruction;
-}
-
-async function draftFromModel(
-  instruction: string,
-  sources: McpDocsSource[],
-  sites: McpDocsSite[],
-  deadline: number,
-  address: McpApiAddress,
-): Promise<DraftBody> {
-  const alias = await builderAlias();
-  if (!alias) throw new Error("MCP_BUILDER_MODEL");
-  const library = libraryOf(sources, sitePageFetcher(sites));
-  let result;
-  try {
-    result = await draftWithAgent({
-      instruction: addressNote(instruction, address),
-      library,
-      complete: (messages, tools) => complete(alias, messages, tools),
-      deadline,
-    });
-  } catch (err) {
-    throw draftFailure(err, library.attachments.length > 0);
-  }
-  logger.info("mcp.builder_drafted", { passes: result.passes, parts: result.parts, tools: result.tools.length });
-  const drafted = normalizeBaseUrl(result.server.baseUrl);
-  const baseUrl = address.given || (/^https?:\/\/[^/]/.test(drafted) ? drafted : address.hinted || drafted);
-  const tools = rebaseTools(baseUrl, result.tools);
-  return {
-    ...result.server,
-    baseUrl,
-    tools,
-    included: tools.map((tool) => tool.name),
-    source: "model",
-    operations: result.tools.length,
-    importedFrom: null,
-    unused: [],
-    passes: result.passes,
-    parts: result.parts,
   };
 }
 
@@ -345,9 +430,38 @@ function crawlSummaries(reads: LinkRead[]): McpCrawlSummary[] {
   });
 }
 
-function builderAddress(given: string, instruction: string): McpApiAddress {
+export function builderAddress(given: string, instruction: string): McpApiAddress {
   const address = normalizeBaseUrl(given);
   return /^https?:\/\//.test(address) ? { given: address } : { hinted: addressInText(instruction) };
+}
+
+export function addressText(address: McpApiAddress): string {
+  return address.given || address.hinted || "";
+}
+
+function libraryPages(sources: McpDocsSource[]): InventoryPage[] {
+  const pages: InventoryPage[] = [];
+  const seen = new Set<string>();
+  sources.forEach((source, index) => {
+    if (!("text" in source)) return;
+    const label = `${sourceLabel(source.ref)} ${index + 1}`;
+    for (const [at, page] of source.pages.entries()) {
+      const url = page.url || source.link || `source:${index + 1}${source.pages.length > 1 ? `/${at + 1}` : ""}`;
+      if (seen.has(url)) continue;
+      seen.add(url);
+      pages.push({ url, title: page.title || label, text: page.text, kind: "page" });
+    }
+  });
+  return pages;
+}
+
+export function discoveryUrls(emptyPages: McpInventory["emptyPages"], everything: boolean): string[] {
+  return emptyPages.filter((entry) => !entry.examined && (everything || entry.signal)).map((entry) => entry.url);
+}
+
+export function markExamined(emptyPages: McpInventory["emptyPages"], urls: string[]): void {
+  const done = new Set(urls);
+  for (const entry of emptyPages) if (done.has(entry.url)) entry.examined = true;
 }
 
 export async function draftMcpServer(raw: unknown, uploads: McpBuilderUpload[] = []): Promise<McpDraft> {
@@ -358,6 +472,7 @@ export async function draftMcpServer(raw: unknown, uploads: McpBuilderUpload[] =
   const address = builderAddress(input.address, input.instruction);
   const pasted = docsLink(input.docs);
   const started = Date.now();
+  const deadline = started + DRAFT_TIME_MS;
   const budget = crawlBudget(started);
   const reads = await Promise.all(input.links.map((link, index) => readLink(link, index, `#/links/${index}`, budget)));
   if (pasted) {
@@ -365,8 +480,7 @@ export async function draftMcpServer(raw: unknown, uploads: McpBuilderUpload[] =
       await readLink({ url: pasted, internal: false, crawl: true, auth: "none", name: "", secret: "" }, input.links.length, "#/docs", budget),
     );
   }
-  const typed: McpDocsSource[] =
-    input.docs && !pasted ? [textSource({ kind: "text", name: "" }, input.docs, "")] : [];
+  const typed: McpDocsSource[] = input.docs && !pasted ? [textSource({ kind: "text", name: "" }, input.docs, "")] : [];
   const sources = [...reads.flatMap((read) => read.sources), ...typed, ...files];
   const crawls = crawlSummaries(reads);
   for (const crawl of crawls) {
@@ -378,22 +492,73 @@ export async function draftMcpServer(raw: unknown, uploads: McpBuilderUpload[] =
       truncated: crawl.truncated ?? "",
     });
   }
-  for (const source of sources) {
-    if (!("text" in source)) continue;
+  const specSources = sources.flatMap((source) => {
+    if (!("text" in source)) return [];
     const document = readApiDocument(source.text);
-    if (document) {
-      const draft = await draftFromSpec(
-        input.template,
-        input.instruction,
-        document,
-        source,
-        sources.filter((other) => other !== source),
-        address,
-      );
-      return { ...draft, crawls };
-    }
-  }
+    return document ? [{ source, document }] : [];
+  });
+  const specs = specSources.map(({ source, document }, index) => ({ url: source.link || `spec:${index + 1}`, document }));
+  const textSources = sources.filter((source) => !specSources.some((spec) => spec.source === source));
+  const attachments = textSources.flatMap((source, index) =>
+    "part" in source ? [{ type: "text", text: `Source ${index + 1}: ${sourceLabel(source.ref)} (attached file)` }, source.part] : [],
+  );
+  const pages = libraryPages(textSources);
   const sites = reads.flatMap((read) => (read.site && read.crawl ? [read.site] : []));
-  const draft = await draftFromModel(input.instruction, sources, sites, started + DRAFT_TIME_MS, address);
-  return { ...draft, crawls: crawlSummaries(reads) };
+  const library = memoryDocsLibrary(pages.map(({ url, title, text }) => ({ url, title, text })), sitePageFetcher(sites));
+  const imported = specs.length ? await importSpecs(specs, input.template, input.instruction, address, MAX_HOSTED_TOOLS) : null;
+  if (specs.length && !imported && !pages.length && !attachments.length) throw new Error("MCP_BUILDER_EMPTY");
+  const collector = inventoryCollector();
+  for (const spec of specs) if (imported?.used.includes(spec.url)) collector.addSpec(spec);
+  for (const page of pages) collector.addPage(page, endpointHints(page.text, page.url));
+  const inventory = collector.finish(addressText(address));
+  const state: McpCoverageState = { server: null, tools: [], operations: inventory.operations, extraTools: [], passes: 0 };
+  if (imported) applySpecImport(state, imported, input.template, inventory.basePath);
+  const needsModel = state.operations.some((operation) => operation.status === "pending") || !imported;
+  if (needsModel) {
+    const alias = await requireBuilderAlias();
+    const ask = builderComplete(alias);
+    try {
+      const urls = discoveryUrls(inventory.emptyPages, !state.operations.length);
+      if (urls.length || attachments.length) {
+        await discoverOperations({
+          library,
+          urls,
+          attachments,
+          instruction: input.instruction,
+          complete: ask,
+          deadline,
+          onBatch: async (done, found) => {
+            markExamined(inventory.emptyPages, done);
+            state.operations.push(...addDiscovered(state.operations, found, inventory.basePath));
+            return true;
+          },
+        });
+      }
+      await draftCoverage(
+        {
+          instruction: input.instruction,
+          template: input.template,
+          library,
+          state,
+          limit: MAX_HOSTED_TOOLS,
+          address: addressText(address),
+          basePath: inventory.basePath,
+          attachments,
+          deadline,
+          contextOf: operationContextReader(library, state.operations),
+          checkpoint: async () => true,
+        },
+        ask,
+      );
+    } catch (err) {
+      throw draftFailure(err, attachments.length > 0);
+    }
+    finishPending(state.operations, "budget");
+  }
+  const coverage = coverageOf(state, inventory);
+  logger.info("mcp.builder_drafted", { passes: state.passes, tools: state.tools.length, ...coverageCounts(state.operations) });
+  const refOf = (url: string) => specSources[specs.findIndex((spec) => spec.url === url)]?.source.ref ?? null;
+  const importedFrom = imported?.used[0] ? refOf(imported.used[0]) : null;
+  const unused = (imported?.unused ?? []).flatMap((url) => refOf(url) ?? []);
+  return { ...draftFromState(state, coverage, { address, importedFrom, crawls: crawlSummaries(reads) }), unused };
 }

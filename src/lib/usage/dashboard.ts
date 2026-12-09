@@ -3,6 +3,7 @@ import "server-only";
 import { requireActor, requirePermission } from "@/lib/auth/guards";
 import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
 import { companyOf, spendScope } from "@/lib/auth/scope";
+import { utcDay } from "@/lib/usage/bounds";
 import { labelKey, labelValue, storedLabel } from "@/lib/usage/labels";
 import {
   chargebackRows,
@@ -28,7 +29,7 @@ import type { UsageSlice, UsageTab } from "@/types/usage";
 export async function loadUsageTabs(): Promise<UsageTab[]> {
   const session = await requireActor();
   const tabs: UsageTab[] = [];
-  if (hasPerm(session.permissions, PERMISSIONS.SPEND_READ)) tabs.push("overview");
+  if (hasPerm(session.permissions, PERMISSIONS.SPEND_READ)) tabs.push("overview", "explorer");
   if (hasPerm(session.permissions, PERMISSIONS.PRICING_READ) && !companyOf(session)) tabs.push("markups");
   return tabs;
 }
@@ -78,24 +79,24 @@ export async function loadUsageFor(
     ...(keyId ? { keyId } : {}),
     ...(userId ? { userId } : {}),
   };
-  const filters = { AND: [requested, spendScope(session)] };
+  const match = [requested, spendScope(session)];
   const priced = hasPerm(session.permissions, PERMISSIONS.PRICING_READ);
-  const day = { gte: since };
+  const day = { gte: utcDay(since) };
   const [daily, labeled, p95, labelKeys, labelValues] = await Promise.all([
-    filterLabel ? [] : usageSlices({ ...filters, day }, { purchase: priced }),
+    filterLabel ? [] : usageSlices({ match, day }, { purchase: priced }),
     groupLabel
       ? usageLabelSlices(
-          { ...filters, day, label: groupLabel, ...(filterLabel ? { value: filterLabel } : {}) },
+          { match, day, label: groupLabel, ...(filterLabel ? { value: filterLabel } : {}) },
           { purchase: priced },
         )
       : [],
     p95Latency({
-      ...filters,
+      match,
       createdAt: { gte: since },
-      ...(filterLabel ? { labels: { has: storedLabel({ key: groupLabel, value: filterLabel }) } } : {}),
+      ...(filterLabel ? { label: storedLabel({ key: groupLabel, value: filterLabel }) } : {}),
     }),
-    usageLabelKeys({ ...filters, day }),
-    groupLabel ? usageLabelValues({ ...filters, day, label: groupLabel }) : [],
+    usageLabelKeys({ match, day }),
+    groupLabel ? usageLabelValues({ match, day, label: groupLabel }) : [],
   ]);
   const rows = filterLabel ? labeled : daily;
   const labelRows = filterLabel ? labeled : groupLabel ? labelBreakdown(daily, labeled) : [];

@@ -52,8 +52,9 @@ function runNode(args, env) {
 export async function seedDevelopment({ env = process.env, args = process.argv.slice(2), run = runNode } = {}) {
   validateSeedTarget(env, args);
   const childEnv = { ...env };
-  await run(["node_modules/prisma/build/index.js", "migrate", "reset", "--force"], childEnv);
-  await run(["node_modules/prisma/build/index.js", "migrate", "status"], childEnv);
+  await run(["scripts/seed-dev-reset.mjs", ...args], childEnv);
+  await run(["scripts/migrate-deploy.mjs"], childEnv);
+  await run(["node_modules/prisma/dist/prisma.js", "db", "verify", "--strict"], childEnv);
   await run(["--conditions=react-server", "--import", "tsx", "scripts/seed-dev-data.mjs", ...args], childEnv);
 }
 

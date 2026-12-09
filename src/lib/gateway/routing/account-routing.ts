@@ -1,5 +1,5 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { DEFAULT_ACCOUNT_STRATEGY, isAccountStrategy } from "@/lib/gateway/routing/account-access";
 import { autoResetPoliciesOf } from "@/lib/gateway/routing/auto-reset-policy";
 import type { AccountStrategy } from "@/types/providers";
@@ -17,7 +17,7 @@ let cached: {
 
 async function routingState(now: number) {
   if (cached && now - cached.at < TTL_MS) return cached;
-  const rows = await prisma.accountRouting.findMany();
+  const rows = await db.orm.public.AccountRouting.all();
   cached = {
     at: now,
     policies: new Map<string, AccountStrategy>(

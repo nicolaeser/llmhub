@@ -19,7 +19,18 @@ export type AlertPayload = {
   ts: string;
 };
 
-export type AlertStateKind = "budget" | "spend_anomaly" | "key_expiry" | "error_rate" | "latency";
+export type AlertStateKind =
+  | "budget"
+  | "spend_anomaly"
+  | "key_expiry"
+  | "error_rate"
+  | "latency"
+  | "notify_limits"
+  | "notify_health"
+  | "notify_updates"
+  | "notify_connect"
+  | "notify_security"
+  | "notify_push";
 
 export type SpendAnomalyRule = {
   factor: number;

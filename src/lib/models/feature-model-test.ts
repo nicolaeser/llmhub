@@ -42,40 +42,56 @@ type Probe = { path: string; body: JsonMap; usage: (json: unknown) => Partial<To
 
 const tokenUsage = (json: unknown) => usageFromUnknown(asRecord(json)?.usage, json);
 
-const PROBES: Record<FeatureModelRole, (model: string) => Probe> = {
-  chat: (model) => ({
-    path: "/chat/completions",
-    body: { model, messages: [{ role: "user", content: PROBE_TEXT }] },
-    usage: tokenUsage,
-  }),
-  jev: (model) => ({ path: "/systemone", body: jevRequest(PROBE_TASK, model), usage: tokenUsage }),
-  embedding: (model) => ({
-    path: "/embeddings",
-    body: { model, input: PROBE_TEXT },
-    usage: (json) => embeddingTokenUsage(json, PROBE_TEXT),
-  }),
-  ocr: (model) => ({
-    path: "/ocr",
-    body: { model, document: { type: "image_url", image_url: PROBE_IMAGE } },
-    usage: tokenUsage,
-  }),
-  rerank: (model) => ({
-    path: RERANK_PATH,
-    body: { model, query: PROBE_TEXT, documents: [PROBE_TEXT, "pong"], top_n: 2 },
-    usage: rerankUsage,
-  }),
-  redaction: (model) => ({ path: PII_DETECT_PATH, body: { model, inputs: [PROBE_TEXT] }, usage: () => ({}) }),
-};
+type ProbeBuilder = (model: string) => Probe;
+
+const PROBES: ReadonlyMap<FeatureModelRole, ProbeBuilder> = new Map<FeatureModelRole, ProbeBuilder>([
+  [
+    "chat",
+    (model) => ({
+      path: "/chat/completions",
+      body: { model, messages: [{ role: "user", content: PROBE_TEXT }] },
+      usage: tokenUsage,
+    }),
+  ],
+  ["jev", (model) => ({ path: "/systemone", body: jevRequest(PROBE_TASK, model), usage: tokenUsage })],
+  [
+    "embedding",
+    (model) => ({
+      path: "/embeddings",
+      body: { model, input: PROBE_TEXT },
+      usage: (json) => embeddingTokenUsage(json, PROBE_TEXT),
+    }),
+  ],
+  [
+    "ocr",
+    (model) => ({
+      path: "/ocr",
+      body: { model, document: { type: "image_url", image_url: PROBE_IMAGE } },
+      usage: tokenUsage,
+    }),
+  ],
+  [
+    "rerank",
+    (model) => ({
+      path: RERANK_PATH,
+      body: { model, query: PROBE_TEXT, documents: [PROBE_TEXT, "pong"], top_n: 2 },
+      usage: rerankUsage,
+    }),
+  ],
+  ["redaction", (model) => ({ path: PII_DETECT_PATH, body: { model, inputs: [PROBE_TEXT] }, usage: () => ({}) })],
+]);
 
 export async function testFeatureModel(raw: unknown): Promise<FeatureModelTest> {
   await requirePlatformPermission(PERMISSIONS.SETTINGS_MANAGE);
   const parsed = featureModelTestSchema.safeParse(raw);
   if (!parsed.success || !featureRoles(parsed.data.feature).includes(parsed.data.role)) throw new Error("VALIDATION");
   const { feature, role } = parsed.data;
+  const buildProbe = PROBES.get(role);
+  if (typeof buildProbe !== "function") throw new Error("VALIDATION");
   const model = parsed.data.model || (await featureModel(feature, role));
   if (!model) throw new Error("MODEL_REQUIRED");
   await assertModelRoles([{ alias: model, role: ROLE_KIND[role] }]);
-  const probe = PROBES[role](model);
+  const probe = buildProbe(model);
   const principal = systemPrincipal("model_test");
   const usage = meter(principal, model, probe.body);
   const started = Date.now();

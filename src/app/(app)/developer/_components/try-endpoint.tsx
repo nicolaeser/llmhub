@@ -214,11 +214,13 @@ export default function TryEndpoint({
                     className="w-fit"
                   >
                     <Tabs.List className="w-fit min-w-0" aria-label={t("formatLabel")}>
-                      <Tabs.Tab id="openai" className="w-auto">
+                      <Tabs.Tab id="openai" className="w-auto whitespace-nowrap">
                         {t("format", { format: "openai" })}
+                        <Tabs.Indicator />
                       </Tabs.Tab>
-                      <Tabs.Tab id="anthropic" className="w-auto">
+                      <Tabs.Tab id="anthropic" className="w-auto whitespace-nowrap">
                         {t("format", { format: "anthropic" })}
+                        <Tabs.Indicator />
                       </Tabs.Tab>
                     </Tabs.List>
                   </Tabs>

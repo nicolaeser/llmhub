@@ -1,5 +1,5 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { GateError } from "@/lib/gateway/errors";
 import { executeBoundTool } from "@/lib/integrations/execution";
 import { toolCard, visibleTools, type CallableTool } from "@/lib/integrations/mcp-protocol";
@@ -42,7 +42,7 @@ export function integrationMcpTools(principal: Principal, agentSlug: string): Mc
   const agentOf = async () => {
     if (!principal.orgId) throw new GateError(403, "permission_denied", "company context required");
     const agent = agentSlug
-      ? await prisma.hubAgent.findUnique({ where: { orgId_slug: { orgId: principal.orgId, slug: agentSlug } } })
+      ? await db.orm.public.HubAgent.where({ orgId: principal.orgId, slug: agentSlug }).first()
       : null;
     if (!agent) throw integrationError("AGENT_REQUIRED");
     return { agent, orgId: principal.orgId };
@@ -82,30 +82,39 @@ export function integrationMcpTools(principal: Principal, agentSlug: string): Mc
 }
 
 async function callableFor(agentId: string, orgId: string): Promise<CallableTool[]> {
-  const bindings = await prisma.agentBinding.findMany({
-    where: { agentId, orgId, status: "active", tool: { status: "published" } },
-    include: { tool: { include: { versions: true } }, policy: true, connection: true },
-  });
-  const rows = await prisma.permissionPolicy.findMany({
-    where: { OR: [{ agentId }, { orgId, scope: "company" }, { scope: "platform" }, { toolId: { in: bindings.map((row) => row.toolId) } }] },
-  });
-  const approved = await prisma.approvalRequest.findMany({
-    where: { subjectType: "tool", subjectId: { in: bindings.map((row) => row.toolId) }, status: "approved" },
-    select: { subjectId: true },
-  });
+  const bindings = (
+    await db.orm.public.AgentBinding.where({ agentId, orgId, status: "active" })
+      .where((row) => row.tool.some({ status: "published" }))
+      .include("tool", (tool) => tool.include("versions"))
+      .include("policy")
+      .include("connection")
+      .all()
+  ).flatMap((row) => (row.tool ? [{ ...row, tool: row.tool }] : []));
+  const toolIds = bindings.map((row) => row.toolId);
+  const rows = await db.orm.public.PermissionPolicy.where((policy, { fns }) =>
+    fns.or(
+      policy.agentId.eq(agentId),
+      fns.and(policy.orgId.eq(orgId), policy.scope.eq("company")),
+      policy.scope.eq("platform"),
+      policy.toolId.in(toolIds),
+    ),
+  ).all();
+  const approved = await db.orm.public.ApprovalRequest.where({ subjectType: "tool", status: "approved" })
+    .where((request) => request.subjectId.in(toolIds))
+    .select("subjectId")
+    .all();
   const approvedIds = new Set(approved.map((row) => row.subjectId));
   const companyIds = bindings.map((row) => row.tool.companyIntegrationId).filter((id): id is string => Boolean(id));
   const blueprintIds = bindings.map((row) => row.tool.blueprintId).filter((id): id is string => Boolean(id));
   const endpoints = companyIds.length || blueprintIds.length
-    ? await prisma.endpointDefinition.findMany({
-        where: {
-          OR: [
-            ...(companyIds.length ? [{ companyIntegrationId: { in: companyIds } }] : []),
-            ...(blueprintIds.length ? [{ blueprintId: { in: blueprintIds } }] : []),
-          ],
-        },
-        select: { operationId: true, sideEffect: true, companyIntegrationId: true, blueprintId: true },
-      })
+    ? await db.orm.public.EndpointDefinition.where((endpoint, { fns }) =>
+        fns.or(
+          ...(companyIds.length ? [endpoint.companyIntegrationId.in(companyIds)] : []),
+          ...(blueprintIds.length ? [endpoint.blueprintId.in(blueprintIds)] : []),
+        ),
+      )
+        .select("operationId", "sideEffect", "companyIntegrationId", "blueprintId")
+        .all()
     : [];
   return bindings.flatMap((binding) => {
     const version = binding.tool.versions.find((item) => item.version === binding.tool.publishedVersion);

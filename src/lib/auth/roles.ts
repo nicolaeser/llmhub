@@ -1,6 +1,8 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
-import { AuthError, isPrismaCode, parseAuthInput } from "@/lib/auth/errors";
+import db from "@/lib/db/prisma";
+import { isForeignKeyViolation, isUniqueViolation } from "@/lib/db/errors";
+import { atomic } from "@/lib/db/sql";
+import { AuthError, parseAuthInput } from "@/lib/auth/errors";
 import {
   assertCanGrant,
   assertCanManage,
@@ -12,6 +14,7 @@ import { requirePlatformPermission } from "@/lib/auth/guards";
 import {
   isRoleTemplateKey,
   permissionList,
+  platformOnlyPermissions,
   permissions,
   PERMISSIONS,
   roleTemplateKeys,
@@ -42,16 +45,15 @@ const templateOrder = (key: string | null) => {
 
 async function findRole(roleId: unknown) {
   const id = parseAuthInput(idSchema, roleId);
-  const role = await prisma.role.findUnique({ where: { id } });
+  const role = await db.orm.public.Role.where({ id }).first();
   if (!role) throw new AuthError("ROLE_NOT_FOUND");
   return role;
 }
 
 export async function listRoles(actor: GrantActor): Promise<RoleSummary[]> {
-  const rows = await prisma.role.findMany({
-    orderBy: { createdAt: "asc" },
-    include: { _count: { select: { users: true } } },
-  });
+  const rows = await db.orm.public.Role.orderBy((role) => role.createdAt.asc())
+    .include("users", (users) => users.count())
+    .all();
   return rows
     .sort((a, b) => templateOrder(a.templateKey) - templateOrder(b.templateKey))
     .map((role) => {
@@ -64,7 +66,7 @@ export async function listRoles(actor: GrantActor): Promise<RoleSummary[]> {
         name: role.name,
         description: role.description,
         permissions: granted,
-        memberCount: role._count.users,
+        memberCount: role.users,
         revision: role.revision,
         editable,
         resettable: editable && templateKey !== null && canGrant(actor, roleTemplates[templateKey]),
@@ -73,7 +75,7 @@ export async function listRoles(actor: GrantActor): Promise<RoleSummary[]> {
 }
 
 export async function roleOptions(actor: GrantActor): Promise<RoleOption[]> {
-  const rows = await prisma.role.findMany({ orderBy: { createdAt: "asc" } });
+  const rows = await db.orm.public.Role.orderBy((role) => role.createdAt.asc()).all();
   return rows
     .sort((a, b) => templateOrder(a.templateKey) - templateOrder(b.templateKey))
     .map((role) => ({
@@ -90,13 +92,10 @@ export async function createRole(actor: GrantActor, actorUserId: string, raw: un
   const granted = sortPermissions(input.permissions);
   assertCanGrant(actor, granted);
   try {
-    const role = await prisma.role.create({
-      data: {
-        name: input.name,
-        description: input.description || null,
-        permissions: granted,
-      },
-      select: { id: true },
+    const role = await db.orm.public.Role.select("id").create({
+      name: input.name,
+      description: input.description || null,
+      permissions: granted,
     });
     await writeAudit({
       actor: actorUserId,
@@ -107,7 +106,7 @@ export async function createRole(actor: GrantActor, actorUserId: string, raw: un
     });
     return role;
   } catch (error) {
-    if (isPrismaCode(error, "P2002")) throw new AuthError("ROLE_EXISTS");
+    if (isUniqueViolation(error)) throw new AuthError("ROLE_EXISTS");
     throw error;
   }
 }
@@ -126,17 +125,15 @@ export async function updateRole(
   assertCanGrant(actor, granted);
   let count: number;
   try {
-    ({ count } = await prisma.role.updateMany({
-      where: { id: role.id, revision: input.revision },
-      data: {
-        name: input.name,
-        description: input.description || null,
-        permissions: granted,
-        revision: { increment: 1 },
-      },
-    }));
+    count = await atomic.increment(
+      db,
+      "Role",
+      { id: role.id, revision: input.revision },
+      { revision: 1 },
+      { name: input.name, description: input.description || null, permissions: granted },
+    );
   } catch (error) {
-    if (isPrismaCode(error, "P2002")) throw new AuthError("ROLE_EXISTS");
+    if (isUniqueViolation(error)) throw new AuthError("ROLE_EXISTS");
     throw error;
   }
   if (!count) throw new AuthError("ROLE_CHANGED");
@@ -156,15 +153,15 @@ export async function deleteRole(actor: GrantActor, actorUserId: string, roleId:
   assertCanManage(actor, permissionList(role.permissions), "ROLE_PROTECTED");
   let count: number;
   try {
-    ({ count } = await prisma.role.deleteMany({
-      where: { id: role.id, users: { none: {} } },
-    }));
+    count = await db.orm.public.Role.where({ id: role.id })
+      .where((row) => row.users.none())
+      .deleteAndCount();
   } catch (error) {
-    if (isPrismaCode(error, "P2003")) throw new AuthError("ROLE_IN_USE");
+    if (isForeignKeyViolation(error)) throw new AuthError("ROLE_IN_USE");
     throw error;
   }
   if (!count) {
-    const still = await prisma.role.findUnique({ where: { id: role.id }, select: { id: true } });
+    const still = await db.orm.public.Role.where({ id: role.id }).select("id").first();
     throw new AuthError(still ? "ROLE_IN_USE" : "ROLE_NOT_FOUND");
   }
   await writeAudit({
@@ -189,15 +186,13 @@ export async function resetRoleToTemplate(
   const granted = [...roleTemplates[role.templateKey]];
   assertCanManage(actor, permissionList(role.permissions), "ROLE_PROTECTED");
   assertCanGrant(actor, granted);
-  const { count } = await prisma.role.updateMany({
-    where: { id: role.id, revision: expected },
-    data: {
-      name: null,
-      description: null,
-      permissions: granted,
-      revision: { increment: 1 },
-    },
-  });
+  const count = await atomic.increment(
+    db,
+    "Role",
+    { id: role.id, revision: expected },
+    { revision: 1 },
+    { name: null, description: null, permissions: granted },
+  );
   if (!count) throw new AuthError("ROLE_CHANGED");
   await writeAudit({
     actor: actorUserId,
@@ -214,10 +209,7 @@ export async function restoreRoleTemplate(actor: GrantActor, actorUserId: string
   const granted = [...roleTemplates[templateKey]];
   assertCanGrant(actor, granted);
   try {
-    const role = await prisma.role.create({
-      data: { templateKey, permissions: granted },
-      select: { id: true },
-    });
+    const role = await db.orm.public.Role.select("id").create({ templateKey, permissions: granted });
     await writeAudit({
       actor: actorUserId,
       action: "role.create",
@@ -227,13 +219,13 @@ export async function restoreRoleTemplate(actor: GrantActor, actorUserId: string
     });
     return role;
   } catch (error) {
-    if (isPrismaCode(error, "P2002")) throw new AuthError("ROLE_EXISTS");
+    if (isUniqueViolation(error)) throw new AuthError("ROLE_EXISTS");
     throw error;
   }
 }
 
 export async function templateRoleId(key: RoleTemplateKey): Promise<string | null> {
-  const role = await prisma.role.findUnique({ where: { templateKey: key }, select: { id: true } });
+  const role = await db.orm.public.Role.where({ templateKey: key }).select("id").first();
   return role?.id ?? null;
 }
 
@@ -241,11 +233,12 @@ export async function loadRolesConsole(): Promise<RolesConsolePayload> {
   const actor = grantActor(await requirePlatformPermission(PERMISSIONS.ROLES_MANAGE));
   const [roles, templates] = await Promise.all([
     listRoles(actor),
-    prisma.role.findMany({ where: { templateKey: { not: null } }, select: { templateKey: true } }),
+    db.orm.public.Role.where((role) => role.templateKey.isNotNull()).select("templateKey").all(),
   ]);
   const present = new Set(templates.map((row) => row.templateKey));
   return {
     roles,
+    platformOnly: platformOnlyPermissions(),
     grantable: actor.isOwner ? [...permissions] : [...actor.permissions],
     missingTemplates: roleTemplateKeys.filter((key) => !present.has(key) && canGrant(actor, roleTemplates[key])),
   };

@@ -1,7 +1,8 @@
 import { readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { recordedPrisma } from "./recorded-prisma";
+import { recordedDb, type DbCall } from "./recorded-db";
+import { matchesWhere, type TableRow } from "./db-match";
 import { parseJsonOrNull } from "@/lib/utils/json";
 import type { JsonMap } from "@/types/gateway";
 import type { GuardrailPolicy, PiiPolicy } from "@/types/guardrails";
@@ -40,6 +41,9 @@ export function virtualKeyRow(change: Record<string, unknown> = {}) {
     id: "key-1",
     prefix: API_KEY,
     keyAlias: "test",
+    kind: "api",
+    mcpServerIds: [] as string[],
+    knowledgeStoreIds: [] as string[],
     userId: "user-1",
     teamId: null,
     orgId: null,
@@ -129,7 +133,7 @@ export const gateway = {
 };
 
 export function resetGateway(): void {
-  recordedPrisma.reset();
+  recordedDb.reset();
   gateway.upstream.length = 0;
   gateway.enterprise = {};
   gateway.key = virtualKeyRow();
@@ -168,48 +172,66 @@ export function clearOverride(target: OverrideTarget): void {
   gateway.overrides = gateway.overrides.filter((other) => !sameOverrideTarget(other, row));
 }
 
-function matchesWhere(row: OverrideRow, where: Record<string, unknown>): boolean {
-  return Object.entries(where).every(([field, value]) => row[field as keyof OverrideRow] === value);
+function rowsWhere<T>(rows: T[], call: DbCall): T[] {
+  return rows.filter((row) => matchesWhere(row as TableRow, call.where));
 }
 
-recordedPrisma.base = {
-  virtualKey: { findFirst: () => gateway.key },
-  policyOverride: {
-    findMany: ({ where }: { where?: { OR?: Record<string, unknown>[] } } = {}) =>
-      gateway.overrides.filter((row) => !where?.OR || where.OR.some((condition) => matchesWhere(row, condition))),
+function firstWhere<T>(rows: T[], call: DbCall): T | null {
+  return rowsWhere(rows, call)[0] ?? null;
+}
+
+function gatewayUser() {
+  return {
+    id: gateway.key.userId,
+    blocked: false,
+    orgId: null,
+    spend: "0",
+    maxBudget: "0",
+    budgetDuration: "",
+    spendResetAt: null,
+    createdAt: new Date(0),
+  };
+}
+
+function enterpriseSetting() {
+  return { key: "enterprise", value: JSON.stringify(gateway.enterprise) };
+}
+
+function storedVideo() {
+  return {
+    id: VIDEO_ID,
+    kind: "video",
+    owner: gateway.key.id,
+    filename: "",
+    purpose: "",
+    contentType: "application/json",
+    bytes: 2,
+    payload: Buffer.from("{}"),
+    meta: { model: MODEL, upstream_id: "upstream-video" },
+    createdAt: new Date(0),
+  };
+}
+
+function groupRows(): TableRow[] {
+  return [...gateway.groups.values()] as TableRow[];
+}
+
+recordedDb.base = {
+  VirtualKey: { first: () => gateway.key, all: () => [gateway.key] },
+  PolicyOverride: {
+    all: (call) => rowsWhere(gateway.overrides, call),
+    first: (call) => firstWhere(gateway.overrides, call),
   },
-  user: {
-    findUnique: ({ where }: { where: { id: string } }) =>
-      where.id === gateway.key.userId
-        ? { id: where.id, blocked: false, orgId: null, spend: 0, maxBudget: 0, budgetDuration: "", spendResetAt: null, createdAt: new Date(0) }
-        : null,
+  User: { first: (call) => firstWhere([gatewayUser()], call) },
+  Setting: {
+    first: (call) => firstWhere([enterpriseSetting()], call),
+    all: (call) => rowsWhere([enterpriseSetting()], call),
   },
-  setting: {
-    findUnique: ({ where }: { where: { key: string } }) =>
-      where.key === "enterprise" ? { key: where.key, value: JSON.stringify(gateway.enterprise) } : null,
+  ModelGroup: {
+    first: (call) => firstWhere(groupRows(), call),
+    all: (call) => rowsWhere(groupRows(), call),
   },
-  modelGroup: {
-    findUnique: ({ where }: { where: { alias: string } }) => gateway.groups.get(where.alias) ?? null,
-    findMany: ({ where }: { where?: { alias?: { in: string[] } } } = {}) =>
-      [...gateway.groups.entries()].filter(([alias]) => !where?.alias || where.alias.in.includes(alias)).map(([, row]) => row),
-  },
-  storedObject: {
-    findUnique: ({ where }: { where: { id: string } }) =>
-      where.id === VIDEO_ID
-        ? {
-            id: VIDEO_ID,
-            kind: "video",
-            owner: gateway.key.id,
-            filename: "",
-            purpose: "",
-            contentType: "application/json",
-            bytes: 2,
-            payload: Buffer.from("{}"),
-            meta: { model: MODEL, upstream_id: "upstream-video" },
-            createdAt: new Date(0),
-          }
-        : null,
-  },
+  StoredObject: { first: (call) => firstWhere([storedVideo()], call) },
 };
 
 delete process.env.REDIS_URL;
@@ -289,7 +311,14 @@ export const MODEL_ROUTES: ModelRoute[] = [
 export const OTHER_POST_ROUTES = [
   "/api/v1/integrations/mcp",
   "/api/v1/mcp",
-  "/api/v1/mcp/messages",
+  "/api/v1/mcp/[serverId]",
+  "/api/v1/mcp/[serverId]/messages",
+  "/api/v1/mcpkb",
+  "/api/v1/mcpkb/[storeId]",
+  "/api/v1/mcpkb/[storeId]/messages",
+  "/api/v1/mcpkb/messages",
+  "/api/v1/mcpsys",
+  "/api/v1/mcpsys/messages",
   "/api/v1/audio/transcriptions",
   "/api/v1/audio/translations",
   "/api/v1/batches",

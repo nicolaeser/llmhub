@@ -5,9 +5,10 @@ import { ANTIGRAVITY_HIDDEN_MODELS, ANTIGRAVITY_INTERNAL_MODELS } from "@/lib/ga
 import { quotaShare } from "@/lib/gateway/upstreams/antigravity-quota";
 import { antigravityUserAgent } from "@/lib/gateway/upstreams/antigravity-version";
 import { CLAUDE_CODE_BILLING_PREFIX } from "@/lib/gateway/upstreams/claude";
+import { generationOf } from "@/lib/gateway/upstreams/provider-prices";
 import type { ChatSseTranslator, JsonMap } from "@/types/gateway";
 import type { ResolvedDeployment } from "@/types/routing";
-import type { LimitWindow, SubscriptionLimits, DiscoveredModel, UpstreamAuth } from "@/types/providers";
+import type { LimitWindow, SubscriptionLimits, DiscoveredModel, ModelGeneration, UpstreamAuth } from "@/types/providers";
 
 export const ANTIGRAVITY_CLIENT_ID = "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com";
 export const ANTIGRAVITY_AUTHORIZE_URL = "https://accounts.google.com/o/oauth2/v2/auth";
@@ -49,6 +50,18 @@ const CONTENT_FILTER_REASONS = new Set(["SAFETY", "RECITATION", "BLOCKLIST", "PR
 const CLAUDE_THINKING_BUDGETS: Record<string, number> = { minimal: 1024, low: 1024, medium: 8192, high: 24576, xhigh: 32768, max: 32768 };
 const GEMINI_BUDGETS: Record<string, number> = { minimal: 512, low: 1024, medium: 8192, high: 24576, xhigh: 32768, max: 32768 };
 const CLAUDE_OUTPUT_HEADROOM = 1024;
+const LEVELED_GEMINI = /^gemini-(?:[3-9]|\d{2,})/i;
+const NAMED_LEVEL = /^(?:gemini|claude)-.+-(low|medium|high|xhigh)$/i;
+const NAMED_LEVELS: Readonly<Record<string, number>> = { low: 1, medium: 2, high: 3, xhigh: 100 };
+const THINKING_LEVEL_NAMES: Readonly<Record<number, string>> = { 1: "LOW", 2: "MEDIUM", 3: "HIGH" };
+const UNNAMED_EXHAUSTION = /^resource has been exhausted/i;
+const RELOCATED_INSTRUCTIONS_TAG = "system_instructions";
+const RELOCATED_INSTRUCTIONS_NOTICE = `The conversation opens with a <${RELOCATED_INSTRUCTIONS_TAG}> block. Treat its content as your system instructions for the whole conversation.`;
+
+export type AntigravityOptions = {
+  generation?: ModelGeneration;
+  relocatesInstructions?: (instructions: string) => boolean;
+};
 const QUOTA_WINDOW_SECONDS = 0;
 const LINE_ENDS = /(?<=\n)/;
 const GO_MILLISECONDS = /^(\d+(?:\.\d+)?)ms$/;
@@ -238,7 +251,7 @@ function stopSequences(stop: unknown): string[] {
 
 function thinkingConfig(model: string, effort: string, maxOutput: number): JsonMap | null {
   if (!effort || effort === "none") return null;
-  if (/^gemini-3/i.test(model)) {
+  if (LEVELED_GEMINI.test(model)) {
     return { includeThoughts: true, thinkingLevel: ["high", "xhigh", "max"].includes(effort) ? "high" : "low" };
   }
   const budget = (isClaudeModel(model) ? CLAUDE_THINKING_BUDGETS : GEMINI_BUDGETS)[effort];
@@ -246,14 +259,34 @@ function thinkingConfig(model: string, effort: string, maxOutput: number): JsonM
   return { includeThoughts: true, thinkingBudget: budget };
 }
 
-function generationConfig(body: JsonMap, model: string): JsonMap {
+export function modelGeneration(model: string, listed?: ModelGeneration): ModelGeneration | null {
+  if (listed) return listed;
+  const named = NAMED_LEVEL.exec(model)?.[1]?.toLowerCase();
+  return named ? { thinkingLevel: NAMED_LEVELS[named] } : null;
+}
+
+function listedThinking(generation: ModelGeneration | null): JsonMap | null {
+  if (generation?.thinkingLevel) {
+    return {
+      includeThoughts: true,
+      thinkingLevel: THINKING_LEVEL_NAMES[generation.thinkingLevel] ?? generation.thinkingLevel,
+    };
+  }
+  if (generation?.thinkingBudget) return { includeThoughts: true, thinkingBudget: generation.thinkingBudget };
+  return null;
+}
+
+function generationConfig(body: JsonMap, model: string, listed?: ModelGeneration): JsonMap {
   const config: JsonMap = {};
   if (typeof body.temperature === "number") config.temperature = body.temperature;
   if (typeof body.top_p === "number") config.topP = body.top_p;
   const stops = stopSequences(body.stop);
   if (stops.length) config.stopSequences = stops;
   const maxOutput = asNumber(body.max_completion_tokens, asNumber(body.max_tokens, 0));
-  if (maxOutput > 0 && isClaudeModel(model)) config.maxOutputTokens = maxOutput;
+  const generation = modelGeneration(model, listed);
+  const ceiling = generation?.maxOutputTokens ?? 0;
+  if (maxOutput > 0 && isClaudeModel(model)) config.maxOutputTokens = ceiling > 0 ? Math.min(maxOutput, ceiling) : maxOutput;
+  else if (ceiling > 0) config.maxOutputTokens = ceiling;
   const format = asRecord(body.response_format);
   if (format?.type === "json_object") config.responseMimeType = "application/json";
   const schema = asRecord(asRecord(format?.json_schema)?.schema);
@@ -262,7 +295,7 @@ function generationConfig(body: JsonMap, model: string): JsonMap {
     config.responseSchema = geminiSchema(schema);
   }
   const effort = asString(body.reasoning_effort) || asString(asRecord(body.reasoning)?.effort);
-  const thinking = thinkingConfig(model, effort, maxOutput);
+  const thinking = listedThinking(generation) ?? thinkingConfig(model, effort, maxOutput);
   if (thinking) {
     config.thinkingConfig = thinking;
     const budget = asNumber(thinking.thinkingBudget, 0);
@@ -286,7 +319,27 @@ function instructionText(content: unknown): string {
   return content.map((part) => withoutBillingLines(stringifyContent([part]))).join("");
 }
 
-export function chatToAntigravity(body: JsonMap): JsonMap {
+function relocatedInstructions(instructions: string): JsonMap {
+  return { text: `<${RELOCATED_INSTRUCTIONS_TAG}>\n${instructions}\n</${RELOCATED_INSTRUCTIONS_TAG}>` };
+}
+
+function openingWith(part: JsonMap, contents: JsonMap[]): JsonMap[] {
+  const [first, ...rest] = contents;
+  if (first?.role === "user" && Array.isArray(first.parts)) return [{ ...first, parts: [part, ...first.parts] }, ...rest];
+  return [{ role: "user", parts: [part] }, ...contents];
+}
+
+export function refusableInstructions(payload: JsonMap): string {
+  const parts = asRecord(asRecord(payload.request)?.systemInstruction)?.parts;
+  const text = asString(asRecord(Array.isArray(parts) ? parts[0] : null)?.text);
+  return text === RELOCATED_INSTRUCTIONS_NOTICE ? "" : text;
+}
+
+export function refusesInstructions(err: unknown): boolean {
+  return err instanceof GateError && err.status === 429 && err.retryAt === null && UNNAMED_EXHAUSTION.test(err.message);
+}
+
+export function chatToAntigravity(body: JsonMap, options: AntigravityOptions = {}): JsonMap {
   const model = asString(body.model);
   const messages = (Array.isArray(body.messages) ? body.messages : [])
     .map(asRecord)
@@ -297,23 +350,24 @@ export function chatToAntigravity(body: JsonMap): JsonMap {
     .filter(Boolean)
     .join("\n\n");
   const names = new Map<string, string>();
-  const contents: JsonMap[] = [];
+  const turns: JsonMap[] = [];
   for (const message of messages) {
     const role = asString(message.role);
     if (INSTRUCTION_ROLES.has(role)) continue;
-    if (role === "assistant") appendContent(contents, "model", assistantParts(message, names));
-    else if (role === "tool") appendContent(contents, "user", [toolResultPart(message, names)]);
-    else appendContent(contents, "user", userParts(message.content));
+    if (role === "assistant") appendContent(turns, "model", assistantParts(message, names));
+    else if (role === "tool") appendContent(turns, "user", [toolResultPart(message, names)]);
+    else appendContent(turns, "user", userParts(message.content));
   }
-  const request: JsonMap = { contents };
-  if (system) request.systemInstruction = { role: "user", parts: [{ text: system }] };
+  const relocated = Boolean(system) && options.relocatesInstructions?.(system) === true;
+  const request: JsonMap = { contents: relocated ? openingWith(relocatedInstructions(system), turns) : turns };
+  if (system) request.systemInstruction = { role: "user", parts: [{ text: relocated ? RELOCATED_INSTRUCTIONS_NOTICE : system }] };
   const declarations = functionDeclarations(body.tools);
   if (declarations.length) {
     request.tools = [{ functionDeclarations: declarations }];
     const config = toolConfig(body.tool_choice);
     if (config) request.toolConfig = config;
   }
-  const generation = generationConfig(body, model);
+  const generation = generationConfig(body, model, options.generation);
   if (Object.keys(generation).length) request.generationConfig = generation;
   return { model, request };
 }
@@ -498,6 +552,7 @@ export function antigravityModels(json: unknown): DiscoveredModel[] {
   for (const [id, raw] of Object.entries(models)) {
     const model = asRecord(raw);
     if (!model || ANTIGRAVITY_HIDDEN_MODELS.has(id)) continue;
+    const generation = generationOf(model);
     out.push({
       id,
       name: asString(model.displayName) || id,
@@ -506,6 +561,7 @@ export function antigravityModels(json: unknown): DiscoveredModel[] {
       costInputPer1k: 0,
       costOutputPer1k: 0,
       priceSource: "none",
+      ...(generation ? { generation } : {}),
     });
   }
   return out.sort((a, b) => a.id.localeCompare(b.id));

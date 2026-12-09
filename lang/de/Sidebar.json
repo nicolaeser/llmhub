@@ -46,5 +46,6 @@
     "open": "Kontomenü für {name}",
     "language": "Sprache",
     "checkStatus": "Verbindung prüfen"
-  }
+  },
+  "mobileApp": "Mobile App"
 }

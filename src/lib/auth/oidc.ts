@@ -37,14 +37,17 @@ import type {
 
 export const OIDC_STATE_COOKIE =
   process.env.NODE_ENV === "production" ? "__Host-llmhub-oidc" : "llmhub_oidc";
-const STATE_PURPOSES: readonly OidcStatePurpose[] = ["sign_in", "role_check", "silent"];
+const STATE_PURPOSES: readonly OidcStatePurpose[] = ["sign_in", "role_check", "silent", "app"];
 const OIDC_STATE_TTL_SECONDS = 600;
 const STATE_PART = /^[A-Za-z0-9_-]{16,128}$/;
+const PROVIDER_PART = /^[A-Za-z0-9_-]{0,64}$/;
+const DISCOVERY_TTL_MS = 300_000;
+const DISCOVERY_CACHE_LIMIT = 64;
 const BACKCHANNEL_LOGOUT_EVENT = "http://schemas.openid.net/event/backchannel-logout";
 const LOGOUT_TOKEN_MAX_AGE_SECONDS = 600;
 const ENTRA_V2_ISSUER = /^https:\/\/login\.microsoftonline\.com\/([^/?#]+)\/v2\.0$/i;
 const ENTRA_SHARED_TENANTS = new Set(["common", "organizations", "consumers"]);
-let discCache: OidcDiscoveryCache | null = null;
+const discCache = new Map<string, OidcDiscoveryCache>();
 
 export class OidcDiscoveryError extends Error {
   readonly status?: number;
@@ -147,7 +150,25 @@ export function ssoOnlyActive(
 }
 
 export function resetOidcCache(): void {
-  discCache = null;
+  discCache.clear();
+}
+
+function cachedDiscovery(issuer: string): OidcDiscovery | null {
+  const entry = discCache.get(issuer);
+  if (!entry) return null;
+  if (Date.now() - entry.fetched < DISCOVERY_TTL_MS) return entry.disc;
+  discCache.delete(issuer);
+  return null;
+}
+
+function rememberDiscovery(entry: OidcDiscoveryCache): void {
+  discCache.delete(entry.issuer);
+  discCache.set(entry.issuer, entry);
+  while (discCache.size > DISCOVERY_CACHE_LIMIT) {
+    const oldest = discCache.keys().next().value;
+    if (oldest === undefined) break;
+    discCache.delete(oldest);
+  }
 }
 
 export async function fetchOidcDiscovery(
@@ -156,13 +177,8 @@ export async function fetchOidcDiscovery(
 ): Promise<OidcDiscovery> {
   const trimmed = trimIssuer(issuer);
   if (!trimmed) throw new Error("oidc issuer missing");
-  if (
-    discCache &&
-    discCache.issuer === trimmed &&
-    Date.now() - discCache.fetched < 300_000
-  ) {
-    return discCache.disc;
-  }
+  const cached = cachedDiscovery(trimmed);
+  if (cached) return cached;
   const rec = await discoveryDocument(`${trimmed}/.well-known/openid-configuration`, fetchFn);
   const disc: OidcDiscovery = {
     issuer: asString(rec.issuer, trimmed),
@@ -179,7 +195,7 @@ export async function fetchOidcDiscovery(
   if (!disc.authorization_endpoint || !disc.token_endpoint || !disc.jwks_uri) {
     throw new OidcDiscoveryError("incomplete");
   }
-  discCache = { issuer: trimmed, disc, fetched: Date.now() };
+  rememberDiscovery({ issuer: trimmed, disc, fetched: Date.now() });
   return disc;
 }
 
@@ -187,9 +203,13 @@ export function appRolesOffered(disc: Pick<OidcDiscovery, "scopes_supported">): 
   return disc.scopes_supported.includes(APP_ROLES_SCOPE);
 }
 
-function authorizationScopes(disc: Pick<OidcDiscovery, "scopes_supported">, resolved: ResolvedOidc): string {
+function authorizationScopes(
+  disc: Pick<OidcDiscovery, "scopes_supported">,
+  resolved: ResolvedOidc,
+  offlineAccess = resolved.rolesFromProvider,
+): string {
   const configured = resolved.scopes.split(" ").filter((scope) => scope !== APP_ROLES_SCOPE);
-  const revalidates = resolved.rolesFromProvider && disc.scopes_supported.includes(OFFLINE_ACCESS_SCOPE);
+  const revalidates = offlineAccess && disc.scopes_supported.includes(OFFLINE_ACCESS_SCOPE);
   const extra = [...(appRolesOffered(disc) ? [APP_ROLES_SCOPE] : []), ...(revalidates ? [OFFLINE_ACCESS_SCOPE] : [])];
   return oidcScopes([...configured, ...extra].join(" "));
 }
@@ -208,12 +228,13 @@ export function buildAuthorizationUrl(
   resolved: ResolvedOidc,
   state: Pick<OidcState, "state" | "nonce" | "codeChallenge">,
   prompt?: "none",
+  options: { offlineAccess?: boolean } = {},
 ): string {
   const q = new URLSearchParams({
     response_type: "code",
     client_id: resolved.clientId,
     redirect_uri: resolved.redirectUrl,
-    scope: authorizationScopes(disc, resolved),
+    scope: authorizationScopes(disc, resolved, options.offlineAccess ?? resolved.rolesFromProvider),
     state: state.state,
     nonce: state.nonce,
     code_challenge: state.codeChallenge,
@@ -296,15 +317,29 @@ export function signOidcState(input: {
   nowSeconds?: number;
   secret?: string;
   purpose?: OidcStatePurpose;
+  providerId?: string;
 }): OidcState {
   const state = input.state ?? randomPart();
   const nonce = input.nonce ?? randomPart();
   const verifier = input.verifier ?? randomPart();
   const iat = input.nowSeconds ?? Math.floor(Date.now() / 1000);
   const returnPath = input.returnPath ?? "";
-  const payload = `${state}.${nonce}.${verifier}.${iat}.${b64url(returnPath)}.${input.purpose ?? "sign_in"}`;
+  const providerId = input.providerId ?? "";
+  if (!PROVIDER_PART.test(providerId)) throw new Error("oidc provider id");
+  const payload = `${state}.${nonce}.${verifier}.${iat}.${b64url(returnPath)}.${input.purpose ?? "sign_in"}.${providerId}`;
   const cookie = `${payload}.${hmacHex(input.secret ?? signingSecret(), `oidc:${payload}`)}`;
-  return { state, nonce, verifier, codeChallenge: pkceChallenge(verifier), returnPath, cookie };
+  return { state, nonce, verifier, codeChallenge: pkceChallenge(verifier), returnPath, providerId, cookie };
+}
+
+function stateParts(cookie: string) {
+  const parts = cookie.split(".");
+  if (parts.length === 7) {
+    const [state, nonce, verifier, iatRaw, returnB64, purposeRaw, sig] = parts;
+    return { state, nonce, verifier, iatRaw, returnB64, purposeRaw, providerId: "", sig, legacy: true };
+  }
+  if (parts.length !== 8) return null;
+  const [state, nonce, verifier, iatRaw, returnB64, purposeRaw, providerId, sig] = parts;
+  return { state, nonce, verifier, iatRaw, returnB64, purposeRaw, providerId, sig, legacy: false };
 }
 
 export function verifyOidcState(input: {
@@ -313,12 +348,14 @@ export function verifyOidcState(input: {
   nowSeconds?: number;
   secret?: string;
 }): VerifiedOidcState | null {
-  const parts = input.cookie.split(".");
-  if (parts.length !== 7) return null;
-  const [state, nonce, verifier, iatRaw, returnB64, purposeRaw, sig] = parts;
-  if (![state, nonce, verifier].every((part) => STATE_PART.test(part))) return null;
-  if (!iatRaw || returnB64 == null || !sig) return null;
-  const payload = `${state}.${nonce}.${verifier}.${iatRaw}.${returnB64}.${purposeRaw}`;
+  const parts = stateParts(input.cookie);
+  if (!parts) return null;
+  const { state, nonce, verifier, iatRaw, returnB64, purposeRaw, providerId, sig, legacy } = parts;
+  if (![state, nonce, verifier].every((part) => part !== undefined && STATE_PART.test(part))) return null;
+  if (!state || !nonce || !verifier || !iatRaw || returnB64 == null || !sig || providerId === undefined) return null;
+  if (!PROVIDER_PART.test(providerId)) return null;
+  const base = `${state}.${nonce}.${verifier}.${iatRaw}.${returnB64}.${purposeRaw}`;
+  const payload = legacy ? base : `${base}.${providerId}`;
   const expected = hmacHex(input.secret ?? signingSecret(), `oidc:${payload}`);
   const a = Buffer.from(sig, "utf8");
   const b = Buffer.from(expected, "utf8");
@@ -334,7 +371,7 @@ export function verifyOidcState(input: {
   const returnPath = b64urlDecode(returnB64);
   const purpose = STATE_PURPOSES.find((value) => value === purposeRaw);
   if (returnPath == null || !purpose) return null;
-  return { nonce, verifier, returnPath, purpose };
+  return { nonce, verifier, returnPath, purpose, providerId };
 }
 
 const MAX_CLAIM_VALUES = 500;
@@ -506,6 +543,13 @@ export function logoutTokenClaims(
   const sid = asString(claims.sid).trim();
   if (!subject && !sid) throw new Error("logout token subject");
   return { subject, sid };
+}
+
+export function unverifiedIssuer(token: string): string {
+  const payload = token.split(".")[1] ?? "";
+  if (!payload || payload.length > 65_536) return "";
+  const claims = asRecord(parseJsonOrNull(b64urlDecode(payload) ?? ""));
+  return trimIssuer(asString(claims?.iss));
 }
 
 export async function verifyLogoutToken(

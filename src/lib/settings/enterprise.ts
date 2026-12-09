@@ -1,5 +1,5 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { open, seal } from "@/lib/crypto";
 import {
   asBool,
@@ -25,6 +25,7 @@ import { chainLayers, effectivePolicies, policyChain, sameRef } from "@/lib/gate
 import { labelKeyList, MAX_LABEL_KEYS } from "@/lib/usage/labels";
 import { PII_DETECTORS, PII_FAILURES } from "@/lib/gateway/safety/pii";
 import {
+  PII_MODES,
   PII_TIMEOUT_DEFAULT_SECONDS,
   PII_TIMEOUT_MAX_SECONDS,
   PII_TIMEOUT_MIN_SECONDS,
@@ -61,10 +62,12 @@ import {
 } from "@/lib/auth/oidc-presets";
 import { S3_ADDRESSING, S3_PRESET_IDS } from "@/lib/s3/presets";
 import { DEFAULT_COMPLIANCE_ARCHIVE, normalizeComplianceArchive } from "@/lib/compliance-archive/settings";
+import { DEFAULT_OUTBOUND_PROTOCOL, outboundProtocol } from "@/lib/http/outbound-protocol";
 import type { OidcSettings, RoleMapping } from "@/types/auth";
 import type { S3AddressingSetting, S3Settings } from "@/types/s3";
 import type { Enterprise } from "@/types/settings";
 import type { AntigravitySettings } from "@/types/providers";
+import type { MobileAppSettings } from "@/types/app-api";
 import type {
   GuardrailPolicy,
   GuardrailRule,
@@ -79,6 +82,7 @@ import type {
 } from "@/types/guardrails";
 import type { SemanticCacheSettings } from "@/types/cache";
 import type { VectorStoreDefaults } from "@/types/rag";
+import type { KnowledgeSettings } from "@/types/knowledge";
 import {
   DEFAULT_CONTENT_MAX_GB,
   DEFAULT_CONTENT_RETENTION_DAYS,
@@ -95,6 +99,12 @@ const ALERT_STATE_SETTINGS: Record<AlertStateKind, string> = {
   key_expiry: "key_expiry_alert_state",
   error_rate: "error_rate_alert_state",
   latency: "latency_alert_state",
+  notify_limits: "notification_limit_state",
+  notify_health: "notification_health_state",
+  notify_updates: "notification_update_state",
+  notify_connect: "notification_connect_state",
+  notify_security: "notification_security_cursor",
+  notify_push: "notification_push_state",
 };
 const LEGACY_WEBHOOK_ID = "legacy";
 
@@ -109,13 +119,34 @@ const DEFAULT_PII: PiiPolicy = {
 
 const DEFAULT_PII_DETECTOR: PiiDetectorSettings = { model: "", timeout_seconds: PII_TIMEOUT_DEFAULT_SECONDS };
 
-const DEFAULT_JEV: JevSettings = { enabled: false, model: DEFAULT_JEV_MODEL, api_key: "" };
+const DEFAULT_JEV: JevSettings = { enabled: false, model: DEFAULT_JEV_MODEL, api_key: "", base_url: "" };
 const DEFAULT_ANTIGRAVITY: AntigravitySettings = { client_secret: "" };
+const DEFAULT_MOBILE_APP: MobileAppSettings = {
+  enabled: true,
+  push: false,
+  background_verification: false,
+  expo_access_token: "",
+  allowed_role_ids: null,
+  push_detail: "full",
+  require_app_lock: false,
+  lock_after_seconds: 300,
+};
+
+const APP_LOCK_SECONDS = { min: 60, max: 3600 } as const;
 
 const DEFAULT_SEMANTIC_CACHE: SemanticCacheSettings = {
   enabled: false,
   model: "",
   threshold: SEMANTIC_THRESHOLD_DEFAULT,
+};
+
+export const MAX_KNOWLEDGE_LIMIT_MB = 10_000_000;
+
+const DEFAULT_KNOWLEDGE: KnowledgeSettings = {
+  access: "all",
+  storage_limit_mb: null,
+  company_limit_mb: null,
+  store_limit_mb: null,
 };
 
 const DEFAULT_VECTOR_STORES: VectorStoreDefaults = {
@@ -148,7 +179,9 @@ const DEFAULT_ENTERPRISE: Enterprise = {
   catalog_min_confidence: DEFAULT_AUTO_CONFIDENCE,
   update_check: true,
   auto_update: false,
+  outbound_protocol: DEFAULT_OUTBOUND_PROTOCOL,
   vector_stores: DEFAULT_VECTOR_STORES,
+  knowledge: DEFAULT_KNOWLEDGE,
   pii: DEFAULT_PII,
   pii_detector: DEFAULT_PII_DETECTOR,
   guardrails: defaultGuardrails(),
@@ -166,14 +199,14 @@ const DEFAULT_ENTERPRISE: Enterprise = {
   oidc: normalizeOidc({}),
   s3: normalizeS3({}),
   compliance_archive: DEFAULT_COMPLIANCE_ARCHIVE,
+  mobile_app: DEFAULT_MOBILE_APP,
 };
 
 function normalizePii(raw: unknown): PiiPolicy {
   const rec = asRecord(raw) ?? {};
-  const mode = asString(rec.mode, "mask");
   return {
     enabled: rec.enabled == null ? true : asBool(rec.enabled, true),
-    mode: mode === "block" ? "block" : mode === "restore" ? "restore" : "mask",
+    mode: pick(rec.mode, PII_MODES, "mask"),
     output: rec.output == null ? true : asBool(rec.output, true),
     entities: asStringArray(rec.entities),
     detector: pick(rec.detector, PII_DETECTORS, "patterns"),
@@ -305,7 +338,27 @@ export function normalizeJev(raw: unknown): JevSettings {
     enabled: asBool(rec.enabled, false),
     model: asString(rec.model).trim() || DEFAULT_JEV_MODEL,
     api_key: asString(rec.api_key),
+    base_url: asString(rec.base_url).trim(),
   };
+}
+
+export function normalizeMobileApp(raw: unknown): MobileAppSettings {
+  const rec = asRecord(raw) ?? {};
+  return {
+    enabled: asBool(rec.enabled, DEFAULT_MOBILE_APP.enabled),
+    push: asBool(rec.push, DEFAULT_MOBILE_APP.push),
+    background_verification: asBool(rec.background_verification, DEFAULT_MOBILE_APP.background_verification),
+    expo_access_token: asString(rec.expo_access_token),
+    allowed_role_ids: Array.isArray(rec.allowed_role_ids) ? [...new Set(asStringArray(rec.allowed_role_ids))] : null,
+    push_detail: rec.push_detail === "minimal" ? "minimal" : "full",
+    require_app_lock: asBool(rec.require_app_lock, DEFAULT_MOBILE_APP.require_app_lock),
+    lock_after_seconds: lockAfterSeconds(rec.lock_after_seconds),
+  };
+}
+
+function lockAfterSeconds(value: unknown): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return DEFAULT_MOBILE_APP.lock_after_seconds;
+  return Math.min(APP_LOCK_SECONDS.max, Math.max(APP_LOCK_SECONDS.min, Math.trunc(value)));
 }
 
 export function normalizeAntigravity(raw: unknown): AntigravitySettings {
@@ -331,6 +384,21 @@ export function normalizeVectorDefaults(raw: unknown): VectorStoreDefaults {
     embedding_dimensions: dimensions > 0 ? dimensions : 0,
     ocr_model: modelAlias(asString(rec.ocr_model)),
     rerank_model: modelAlias(asString(rec.rerank_model)),
+  };
+}
+
+function limitMb(value: unknown): number | null {
+  const number = Math.trunc(asNumber(value, 0));
+  return number > 0 ? Math.min(number, MAX_KNOWLEDGE_LIMIT_MB) : null;
+}
+
+export function normalizeKnowledgeSettings(raw: unknown): KnowledgeSettings {
+  const rec = asRecord(raw) ?? {};
+  return {
+    access: rec.access === "selected" ? "selected" : "all",
+    storage_limit_mb: limitMb(rec.storage_limit_mb),
+    company_limit_mb: limitMb(rec.company_limit_mb),
+    store_limit_mb: limitMb(rec.store_limit_mb),
   };
 }
 
@@ -371,7 +439,9 @@ export function normalizeEnterprise(raw: unknown): Enterprise {
     catalog_min_confidence: catalogConfidence(rec.catalog_min_confidence),
     update_check: asBool(rec.update_check, true),
     auto_update: asBool(rec.auto_update, false),
+    outbound_protocol: outboundProtocol(rec.outbound_protocol),
     vector_stores: normalizeVectorDefaults(rec.vector_stores),
+    knowledge: normalizeKnowledgeSettings(rec.knowledge),
     oidc: normalizeOidc(rec.oidc),
     pii: normalizePii(rec.pii ?? DEFAULT_PII),
     pii_detector: normalizePiiDetector(rec.pii_detector),
@@ -395,6 +465,7 @@ export function normalizeEnterprise(raw: unknown): Enterprise {
     latency_p95_ms: latencyThresholdMs(asNumber(rec.latency_p95_ms, DEFAULT_LATENCY_P95_MS)),
     latency_factor: anomalyFactor(asNumber(rec.latency_factor, DEFAULT_LATENCY_FACTOR)),
     alert_emails: normalizeAlertEmails(rec.alert_emails),
+    mobile_app: normalizeMobileApp(rec.mobile_app),
   };
 }
 
@@ -450,7 +521,7 @@ export function normalizeS3(raw: unknown): S3Settings {
 }
 
 async function readJson(key: string): Promise<unknown | null> {
-  const row = await prisma.setting.findUnique({ where: { key } });
+  const row = await db.orm.public.Setting.where({ key }).first();
   if (!row) return null;
   try {
     return JSON.parse(row.value) as unknown;
@@ -461,11 +532,7 @@ async function readJson(key: string): Promise<unknown | null> {
 
 async function writeJson(key: string, value: unknown): Promise<void> {
   const serialized = JSON.stringify(value);
-  await prisma.setting.upsert({
-    where: { key },
-    update: { value: serialized },
-    create: { key, value: serialized },
-  });
+  await db.orm.public.Setting.upsert({ create: { key, value: serialized }, update: { value: serialized } });
 }
 
 export async function getEnterprise(): Promise<Enterprise> {
@@ -474,12 +541,14 @@ export async function getEnterprise(): Promise<Enterprise> {
   const jev = enterprise.catalog_jev ?? DEFAULT_JEV;
   const antigravity = enterprise.antigravity ?? DEFAULT_ANTIGRAVITY;
   const archive = enterprise.compliance_archive ?? DEFAULT_COMPLIANCE_ARCHIVE;
+  const mobileApp = enterprise.mobile_app ?? DEFAULT_MOBILE_APP;
   return {
     ...enterprise,
     alert_webhooks: (enterprise.alert_webhooks ?? []).map((hook) => ({ ...hook, secret: open(hook.secret) })),
     catalog_jev: { ...jev, api_key: open(jev.api_key) },
     antigravity: { client_secret: open(antigravity.client_secret) },
     compliance_archive: { ...archive, password: open(archive.password) },
+    mobile_app: { ...mobileApp, expo_access_token: open(mobileApp.expo_access_token) },
   };
 }
 
@@ -503,16 +572,7 @@ export async function getPlatformPolicies(): Promise<PlatformPolicies> {
   return platformPoliciesOf(await getEnterprise());
 }
 
-export const POLICY_OVERRIDE_SELECT = {
-  orgId: true,
-  teamId: true,
-  projectId: true,
-  keyId: true,
-  pii: true,
-  injection: true,
-  secrets: true,
-  rules: true,
-} as const;
+export const POLICY_OVERRIDE_FIELDS = ["orgId", "teamId", "projectId", "keyId", "pii", "injection", "secrets", "rules"] as const;
 
 export type PolicyOverrideRow = {
   orgId: string | null;
@@ -542,6 +602,13 @@ export function policyRefOf(row: PolicyOverrideRow): PolicyRef | null {
   return null;
 }
 
+export function policyColumn(ref: PolicyRef): "orgId" | "teamId" | "projectId" | "keyId" {
+  if (ref.scope === "org") return "orgId";
+  if (ref.scope === "team") return "teamId";
+  if (ref.scope === "project") return "projectId";
+  return "keyId";
+}
+
 export function policyWhere(
   ref: PolicyRef,
 ): { orgId: string } | { teamId: string } | { projectId: string } | { keyId: string } {
@@ -566,10 +633,9 @@ function principalChain(principal: Principal): PolicyRef[] {
 
 export async function chainOverrides(chain: readonly PolicyRef[]) {
   if (!chain.length) return [];
-  const rows = await prisma.policyOverride.findMany({
-    where: { OR: chain.map(policyWhere) },
-    select: POLICY_OVERRIDE_SELECT,
-  });
+  const rows = await db.orm.public.PolicyOverride.where((row, { fns }) => fns.or(...chain.map((ref) => row[policyColumn(ref)].eq(ref.id))))
+    .select(...POLICY_OVERRIDE_FIELDS)
+    .all();
   return chainLayers(chain, (ref) => {
     const row = rows.find((candidate) => {
       const owner = policyRefOf(candidate);
@@ -637,16 +703,19 @@ export async function patchEnterprise(patch: Partial<Enterprise>): Promise<Enter
     compliance_archive: patch.compliance_archive
       ? normalizeComplianceArchive({ ...current.compliance_archive, ...patch.compliance_archive })
       : current.compliance_archive,
+    mobile_app: patch.mobile_app ? normalizeMobileApp({ ...current.mobile_app, ...patch.mobile_app }) : current.mobile_app,
   };
   const jev = next.catalog_jev ?? DEFAULT_JEV;
   const antigravity = next.antigravity ?? DEFAULT_ANTIGRAVITY;
   const archive = next.compliance_archive ?? DEFAULT_COMPLIANCE_ARCHIVE;
+  const mobileApp = next.mobile_app ?? DEFAULT_MOBILE_APP;
   await writeJson(SETTING_ENTERPRISE, {
     ...next,
     alert_webhooks: (next.alert_webhooks ?? []).map((hook) => ({ ...hook, secret: seal(hook.secret) })),
     catalog_jev: { ...jev, api_key: seal(jev.api_key) },
     antigravity: { client_secret: seal(antigravity.client_secret) },
     compliance_archive: { ...archive, password: seal(archive.password) },
+    mobile_app: { ...mobileApp, expo_access_token: seal(mobileApp.expo_access_token) },
   });
   return next;
 }

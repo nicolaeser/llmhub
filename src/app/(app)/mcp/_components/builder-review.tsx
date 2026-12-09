@@ -1,6 +1,6 @@
 "use client";
 
-import type { Dispatch, SetStateAction } from "react";
+import { useState, type Dispatch, type SetStateAction } from "react";
 import {
   Alert,
   Button,
@@ -19,14 +19,16 @@ import {
   ToggleButton,
   ToggleButtonGroup,
 } from "@heroui/react";
-import { SearchX, Sparkles } from "lucide-react";
+import { RotateCcw, SearchX } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import EmptyState from "@/components/console/empty-state";
 import { toolUrl } from "@/lib/mcp/base-url";
 import { MAX_HOSTED_TOOLS, MCP_ACTIONS, MCP_STATIC_AUTH_TYPES, authNameValid, authUsesName } from "@/schemas/mcp";
 import type { HostedTool, McpDocsSourceRef, McpDraft, McpDraftServer, McpToolAction } from "@/types/mcp";
+import BuilderCoverage from "./builder-coverage";
 
 const SEARCH_FROM = 8;
+const TOOLS_PAGE = 50;
 
 export type BuilderServer = {
   name: string;
@@ -56,12 +58,12 @@ export default function BuilderReview({
   tooMany,
   search,
   pending,
-  canDraft,
+  extending,
   onServer,
   onTools,
   onEnabled,
   onSearch,
-  onRedraft,
+  onRestart,
 }: {
   draft: McpDraft;
   server: BuilderServer;
@@ -72,12 +74,12 @@ export default function BuilderReview({
   tooMany: boolean;
   search: string;
   pending: boolean;
-  canDraft: boolean;
+  extending: boolean;
   onServer: (patch: Partial<BuilderServer>) => void;
   onTools: Dispatch<SetStateAction<HostedTool[]>>;
   onEnabled: Dispatch<SetStateAction<string[]>>;
   onSearch: (search: string) => void;
-  onRedraft: () => void;
+  onRestart: () => void;
 }) {
   const t = useTranslations("Mcp");
   const tCommon = useTranslations("Common");
@@ -87,6 +89,7 @@ export default function BuilderReview({
     ? tools.filter((tool) => [tool.name, tool.title, tool.path].some((value) => value.toLowerCase().includes(needle)))
     : tools;
   const sourceName = (ref: McpDocsSourceRef) => t("builder.sourceName", { kind: ref.kind, name: ref.name });
+  const [limit, setLimit] = useState(TOOLS_PAGE);
 
   function patchTool(toolName: string, action: McpToolAction) {
     onTools((current) => current.map((tool) => (tool.name === toolName ? { ...tool, action } : tool)));
@@ -94,19 +97,9 @@ export default function BuilderReview({
 
   return (
     <>
-      <p className="text-sm text-muted">{t("builder.endpoint")}</p>
-      {draft.source === "openapi" ? (
-        <Alert status="accent">
-          <Alert.Indicator />
-          <Alert.Content>
-            <Alert.Title>{t("builder.imported")}</Alert.Title>
-            <Alert.Description>
-              {draft.importedFrom ? `${t("builder.importedSource", { source: sourceName(draft.importedFrom) })} ` : ""}
-              {t("builder.importedCount", { count: draft.tools.length, total: draft.operations })}
-              {draft.tools.length < draft.operations ? ` ${t("builder.importedLeft", { max: MAX_HOSTED_TOOLS })}` : ""}
-            </Alert.Description>
-          </Alert.Content>
-        </Alert>
+      {!extending ? <p className="text-sm text-muted">{t("builder.endpoint")}</p> : null}
+      {draft.source === "openapi" && draft.importedFrom ? (
+        <p className="text-sm text-muted">{t("builder.importedSource", { source: sourceName(draft.importedFrom) })}</p>
       ) : null}
       {draft.unused.length ? (
         <Alert status="warning">
@@ -120,25 +113,7 @@ export default function BuilderReview({
           </Alert.Content>
         </Alert>
       ) : null}
-      {draft.crawls.length || draft.parts > 1 ? (
-        <Alert status="default">
-          <Alert.Indicator />
-          <Alert.Content>
-            <Alert.Title>{t("builder.crawlTitle")}</Alert.Title>
-            {draft.crawls.map((crawl) => (
-              <Alert.Description key={`${crawl.link}-${crawl.url}`} className="block break-words">
-                {t("builder.crawlLine", { url: crawl.url, pages: crawl.pages, skipped: crawl.skipped, failed: crawl.failed })}
-                {crawl.truncated ? ` ${t("builder.crawlLimit", { limit: crawl.truncated })}` : ""}
-              </Alert.Description>
-            ))}
-            {draft.parts > 1 ? (
-              <Alert.Description className="block">
-                {t("builder.passes", { read: draft.passes >= draft.parts ? "all" : "some", passes: draft.passes, parts: draft.parts })}
-              </Alert.Description>
-            ) : null}
-          </Alert.Content>
-        </Alert>
-      ) : null}
+      {draft.coverage ? <BuilderCoverage coverage={draft.coverage} /> : null}
       {draft.notes ? (
         <Alert status="accent">
           <Alert.Indicator />
@@ -148,6 +123,8 @@ export default function BuilderReview({
           </Alert.Content>
         </Alert>
       ) : null}
+      {extending ? null : (
+        <>
       <TextField fullWidth isRequired value={server.name} onChange={(name) => onServer({ name })} isDisabled={pending}>
         <Label>{t("form.name")}</Label>
         <Input />
@@ -242,6 +219,8 @@ export default function BuilderReview({
           <Description>{t("form.secretHint", { type: server.authType })}</Description>
         </TextField>
       ) : null}
+        </>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="space-y-1">
           <p className="text-sm font-medium text-foreground">{t("builder.tools")}</p>
@@ -259,8 +238,8 @@ export default function BuilderReview({
           <Button size="sm" variant="tertiary" isDisabled={pending} onPress={() => onEnabled(tools.map((tool) => tool.name))}>
             {t("builder.includeAll")}
           </Button>
-          <Button size="sm" variant="secondary" isDisabled={pending || !canDraft} onPress={onRedraft}>
-            <Sparkles size={14} aria-hidden />
+          <Button size="sm" variant="secondary" isDisabled={pending} onPress={onRestart}>
+            <RotateCcw size={14} aria-hidden />
             {t("builder.redraft")}
           </Button>
         </div>
@@ -284,7 +263,7 @@ export default function BuilderReview({
         </SearchField>
       ) : null}
       {shown.length === 0 ? <EmptyState icon={SearchX} title={t("builder.noMatch")} /> : null}
-      {shown.map((tool) => {
+      {shown.slice(0, limit).map((tool) => {
         const on = enabled.includes(tool.name);
         return (
           <Card key={tool.name} variant="secondary">
@@ -343,6 +322,11 @@ export default function BuilderReview({
           </Card>
         );
       })}
+      {shown.length > limit ? (
+        <Button size="sm" variant="tertiary" onPress={() => setLimit((current) => current + TOOLS_PAGE)}>
+          {t("coverage.more", { count: Math.min(TOOLS_PAGE, shown.length - limit) })}
+        </Button>
+      ) : null}
     </>
   );
 }

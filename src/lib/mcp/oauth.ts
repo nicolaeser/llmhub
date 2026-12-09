@@ -30,6 +30,7 @@ export const MCP_OAUTH_FATAL_ERRORS = new Set(["invalid_grant", "invalid_client"
 
 const CLIENT_NAME = "LLM Hub";
 const OAUTH_TIMEOUT_MS = 15_000;
+export const REVOKE_TIMEOUT_MS = 5_000;
 const MAX_DOCUMENT_BYTES = 256 * 1024;
 const PENDING_TTL_S = 600;
 const OFFLINE_SCOPE = "offline_access";
@@ -151,11 +152,13 @@ export function parseAuthServer(json: JsonMap | null, issuer: string): McpAuthSe
   if (!declared || trimSlash(declared) !== trimSlash(issuer) || !tokenEndpoint || !URL.canParse(tokenEndpoint)) return null;
   const authorizationEndpoint = text(json?.authorization_endpoint);
   const registrationEndpoint = text(json?.registration_endpoint);
+  const revocationEndpoint = text(json?.revocation_endpoint);
   return {
     issuer: declared,
     authorizationEndpoint: URL.canParse(authorizationEndpoint) ? authorizationEndpoint : "",
     tokenEndpoint,
     registrationEndpoint: URL.canParse(registrationEndpoint) ? registrationEndpoint : "",
+    revocationEndpoint: URL.canParse(revocationEndpoint) ? revocationEndpoint : "",
     scopesSupported: strings(json?.scopes_supported),
     codeChallengeMethods: strings(json?.code_challenge_methods_supported),
     tokenAuthMethods: strings(json?.token_endpoint_auth_methods_supported),
@@ -319,10 +322,11 @@ export function manualClient(
   server: Pick<McpAuthServer, "tokenAuthMethods">,
 ): McpOAuthClient {
   const clientSecret = input.sealedSecret ? open(input.sealedSecret) : "";
+  const secretMethod = tokenAuthMethod(server.tokenAuthMethods);
   return {
     clientId: input.clientId,
     clientSecret,
-    authMethod: clientSecret ? tokenAuthMethod(server.tokenAuthMethods) : "none",
+    authMethod: clientSecret ? secretMethod : "none",
     registration: "manual",
     redirectUri: input.redirectUri,
   };
@@ -350,6 +354,42 @@ function formEncode(value: string): string {
   return new URLSearchParams({ v: value }).toString().slice(2);
 }
 
+function clientAuthentication(
+  client: Pick<McpOAuthClient, "clientId" | "clientSecret" | "authMethod">,
+  body: URLSearchParams,
+): Record<string, string> {
+  if (client.authMethod === "client_secret_basic" && client.clientSecret) {
+    const credentials = `${formEncode(client.clientId)}:${formEncode(client.clientSecret)}`;
+    return { Authorization: `Basic ${Buffer.from(credentials, "utf8").toString("base64")}` };
+  }
+  body.set("client_id", client.clientId);
+  if (client.authMethod === "client_secret_post" && client.clientSecret) body.set("client_secret", client.clientSecret);
+  return {};
+}
+
+export async function revokeUpstreamToken(
+  fetch: McpFetch,
+  endpoint: string,
+  client: Pick<McpOAuthClient, "clientId" | "clientSecret" | "authMethod">,
+  token: { value: string; hint: "refresh_token" | "access_token" },
+  timeoutMs = REVOKE_TIMEOUT_MS,
+): Promise<boolean> {
+  const body = new URLSearchParams({ token: token.value, token_type_hint: token.hint });
+  const headers = { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json", ...clientAuthentication(client, body) };
+  const res = await fetch(endpoint, { method: "POST", headers, body: body.toString(), signal: AbortSignal.timeout(timeoutMs) });
+  await cancelQuietly(res.body);
+  return res.ok;
+}
+
+export async function discoverRevocationEndpoint(fetch: McpFetch, issuer: string): Promise<string> {
+  const server = await firstDocument(fetch, authServerMetadataUrls(issuer), (json) => parseAuthServer(json, issuer));
+  return server?.revocationEndpoint ?? "";
+}
+
+export function mergeScopes(...values: string[]): string {
+  return [...new Set(values.flatMap(scopeSet))].join(" ");
+}
+
 export async function tokenRequest(
   fetch: McpFetch,
   endpoint: string,
@@ -361,14 +401,8 @@ export async function tokenRequest(
   const headers: Record<string, string> = {
     "Content-Type": "application/x-www-form-urlencoded",
     Accept: "application/json",
+    ...clientAuthentication(client, body),
   };
-  if (client.authMethod === "client_secret_basic" && client.clientSecret) {
-    const credentials = `${formEncode(client.clientId)}:${formEncode(client.clientSecret)}`;
-    headers.Authorization = `Basic ${Buffer.from(credentials, "utf8").toString("base64")}`;
-  } else {
-    body.set("client_id", client.clientId);
-    if (client.authMethod === "client_secret_post" && client.clientSecret) body.set("client_secret", client.clientSecret);
-  }
   const res = await fetch(endpoint, {
     method: "POST",
     headers,
@@ -414,8 +448,11 @@ export function openPending(value: string, now = Date.now()): McpOAuthPending | 
   if (!rec || !client) return null;
   const issuedAt = typeof rec.issuedAt === "number" ? rec.issuedAt : 0;
   if (now - issuedAt > PENDING_TTL_S * 1000 || issuedAt > now + 60_000) return null;
+  const credentialId = text(rec.credentialId);
   const pending: McpOAuthPending = {
     serverId: text(rec.serverId),
+    installationId: text(rec.installationId),
+    ...(credentialId ? { credentialId } : {}),
     userId: text(rec.userId),
     url: text(rec.url),
     state: text(rec.state),
@@ -423,6 +460,7 @@ export function openPending(value: string, now = Date.now()): McpOAuthPending | 
     issuer: typeof rec.issuer === "string" ? rec.issuer : "",
     issParameter: rec.issParameter === true,
     tokenEndpoint: text(rec.tokenEndpoint),
+    revocationEndpoint: text(rec.revocationEndpoint),
     resource: text(rec.resource),
     scope: text(rec.scope),
     client: {

@@ -78,6 +78,9 @@ function keyPrincipal(models: string[], templates: string[]): Principal {
     paused_until: "",
     log_content: true,
     account_ids: [],
+    mcp_server_ids: [],
+    knowledge_store_ids: [],
+    kind: "api",
     created_at: "",
   };
   return { actor: "sk-hub-abc", key, teamId: "", orgId: "", userId: "", memberId: "", models, routeLimits: {} };
@@ -249,7 +252,7 @@ test("every gateway model route checks request fallbacks against the key before 
     gateway.key = { ...gateway.key, models: [MODEL] };
     const denied = await errorOf(await callRoute(route, { ...route.body("hello"), fallbacks: ["denied-model"] }));
     assert.equal(denied.status, 403, route.path);
-    assert.match(denied.message, /fallback model denied-model not allowed/, route.path);
+    assert.match(denied.message, /fallback model denied-model is not allowed/, route.path);
     assert.deepEqual(gateway.upstream, [], route.path);
     const allowed = await callRoute(route, { ...route.body("hello"), fallbacks: [MODEL] });
     assert.notEqual(allowed.status, 403, route.path);

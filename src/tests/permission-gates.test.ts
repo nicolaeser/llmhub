@@ -1,4 +1,4 @@
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb } from "./support/recorded-db";
 import { setRequest } from "./support/next-headers-stub";
 import { redirectOf, sessionRow, signedIn } from "./support/console-session";
 import assert from "node:assert/strict";
@@ -33,14 +33,36 @@ const PUBLIC_ROUTES: Record<string, string> = {
   "internal-api/mcp/oauth/client": "public OAuth client metadata document",
   "internal-api/mcp/oauth/callback": "OAuth callback; the MCP manager check runs before the code is used",
   "internal-api/updater": "accepts only requests signed with the updater key",
+  "api/app/v1/instance": "public instance metadata the app reads before sign-in",
+  "api/app/v1/auth/password": "app sign-in password step; issues only a challenge token",
+  "api/app/v1/auth/second-factor": "app sign-in second factor, bound to its challenge token",
+  "api/app/v1/auth/enrollment/start": "app sign-in authenticator enrollment, bound to its challenge token",
+  "api/app/v1/auth/enrollment/confirm": "app sign-in enrollment confirmation, bound to its challenge token",
+  "api/app/v1/auth/password-change": "app sign-in required password change, bound to its challenge token",
+  "api/app/v1/auth/cancel": "ends the caller's own pending app sign-in challenge",
+  "api/app/v1/auth/token": "exchanges a one-time code bound to its PKCE verifier; every failure is the same answer",
+  "api/app/v1/auth/forgot-password": "password reset request with the same quota as the console",
+  "api/app/v1/auth/register": "self-registration behind its setting and rate limit",
+  "api/app/v1/auth/sso/discover": "matches an email domain to a ready identity provider behind the console rate limit",
+  "account/app/authorize": "starts or resumes an app authorization request; no account data before sign-in",
   "sso/login": "starts OpenID Connect sign-in",
   "sso/callback": "OpenID Connect callback bound to the signed state",
   "sso/backchannel-logout": "accepts only a logout token verified against the identity provider's keys",
+  ".well-known/oauth-authorization-server": "OAuth authorization server metadata",
+  ".well-known/openid-configuration": "OAuth authorization server metadata for OpenID discovery clients",
+  ".well-known/oauth-protected-resource/[[...path]]": "protected resource metadata of the MCP endpoints",
+  "oauth/authorize": "stores an OAuth request; consent needs a console session with two-factor",
+  "oauth/token": "authenticates the OAuth client and its PKCE code or refresh token",
+  "oauth/register": "dynamic client registration behind a rate limit",
+  "oauth/revoke": "revokes only tokens of the authenticated client",
+  "embed/[token]": "embed widget checked by its token hash; numbers use the creator's current permissions",
+  "embed/[token]/data": "embed widget refresh checked by its token hash; numbers use the creator's current permissions",
 };
 
 const PUBLIC_ACTION_FILES: Record<string, string> = {
   "account/login/_action.ts": "the sign-in flow before a session exists",
   "account/forgot-password/_action.ts": "reports whether password reset is available",
+  "account/app/confirm/_action.ts": "app hand-off bound to its request cookie; the browser method needs a web session",
   "account/register/_action.ts": "reports whether registration is available",
   "internal-api/setup/_action.ts": "first-run setup, refused once a user exists",
   "providers/sub-add/[token]/_action.ts": "add-account link, checked by its token",
@@ -58,6 +80,12 @@ const SELF_ACTIONS: Record<string, Record<string, string>> = {
   "(app)/developer/_action.ts": { loadDeveloperTabsAction: "the tabs the caller may open" },
   "(app)/users/_action.ts": { loadUserTabsAction: "the tabs the caller may open" },
   "(app)/usage/_action.ts": { loadUsageTabsAction: "the tabs the caller may open" },
+  "(app)/mcp/_action.ts": {
+    loadMcpTabsAction: "the tabs the caller may open",
+    loadConnectedAppsAction: "the caller's own OAuth apps; others' only with keys:manage in the key scope",
+    revokeConnectedAppAction: "the caller's own OAuth apps; others' only with keys:manage in the key scope",
+  },
+  "account/authorize/_action.ts": { "*": "the signed-in person's own OAuth consent; issuing access needs keys:manage" },
 };
 
 const SESSION_ROUTES: Record<string, string> = {
@@ -109,7 +137,7 @@ async function routeHandlers() {
 }
 
 function touchedData(allowed: readonly string[]) {
-  return recordedPrisma.calls.filter((call) => !allowed.includes(call.model)).map((call) => `${call.model}.${call.method}`);
+  return recordedDb.calls.filter((call) => !allowed.includes(call.model)).map((call) => `${call.model}.${call.method}`);
 }
 
 test("every console section checks its navigation permission on the server", async () => {
@@ -135,7 +163,7 @@ test("every console section checks its navigation permission on the server", asy
       [[needed[0]], item.scope !== "company"],
     ] as const) {
       await signedIn();
-      recordedPrisma.reset({ session: { findUnique: () => sessionRow(granted) } });
+      recordedDb.reset({ Session: { first: () => sessionRow(granted) } });
       const render = () => Layout({ children: "page" });
       if (opens) assert.equal(await render(), "page", `${section} ${granted.join(",")}`);
       else assert.equal(await redirectOf(render), "/", `${section} without permissions`);
@@ -155,10 +183,10 @@ test("every route handler refuses callers without credentials before touching da
     assert.ok(route.methods.length, `${route.key} exports no handler`);
     for (const method of route.methods) {
       setRequest();
-      recordedPrisma.reset({});
+      recordedDb.reset({});
       const res = await (route.mod[method] as Handler)(request(route.key, method), routeParams(route.key));
       assert.ok([401, 403].includes(res.status), `${method} /${route.key} answered ${res.status}`);
-      assert.deepEqual(touchedData(["setting"]), [], `${method} /${route.key}`);
+      assert.deepEqual(touchedData(["Setting"]), [], `${method} /${route.key}`);
     }
   }
 });
@@ -171,10 +199,10 @@ test("console routes refuse a signed-in person without permissions", async () =>
   for (const route of routes) {
     for (const method of route.methods) {
       await signedIn();
-      recordedPrisma.reset({ session: { findUnique: () => sessionRow([]) } });
+      recordedDb.reset({ Session: { first: () => sessionRow([]) } });
       const res = await (route.mod[method] as Handler)(request(route.key, method), routeParams(route.key));
       assert.ok([401, 403].includes(res.status), `${method} /${route.key} answered ${res.status}`);
-      assert.deepEqual(touchedData(["session"]), [], `${method} /${route.key}`);
+      assert.deepEqual(touchedData(["Session"]), [], `${method} /${route.key}`);
     }
   }
 });
@@ -195,9 +223,9 @@ async function serverActions() {
 
 async function refusalOf(action: (...args: unknown[]) => Promise<unknown>, granted: readonly Permission[]) {
   await signedIn();
-  recordedPrisma.reset({ session: { findUnique: () => sessionRow(granted) } });
+  recordedDb.reset({ Session: { first: () => sessionRow(granted) } });
   const result = await action();
-  return { result, touched: touchedData(["session"]) };
+  return { result, touched: touchedData(["Session"]) };
 }
 
 test("every server action refuses a signed-in person without permissions before touching data", async () => {
@@ -229,7 +257,9 @@ test("the viewer template is refused every console change it does not hold a per
   const files = await serverActions();
   const viewer = roleTemplates.viewer;
   const changes = [
-    ["(app)/settings/_action.ts", "saveSignInSettingsAction"],
+    ["(app)/settings/_action.ts", "createIdentityProviderAction"],
+    ["(app)/settings/_action.ts", "updateIdentityProviderAction"],
+    ["(app)/settings/_action.ts", "deleteIdentityProviderAction"],
     ["(app)/settings/_action.ts", "setAppRolesModeAction"],
     ["(app)/settings/_action.ts", "saveGeneralSettingsAction"],
     ["(app)/users/_action.ts", "createUserAction"],

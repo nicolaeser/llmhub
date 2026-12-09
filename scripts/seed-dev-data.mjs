@@ -3,12 +3,12 @@ import { insertDevelopmentFixtures } from "./seed-dev-fixtures.mjs";
 
 validateSeedTarget(process.env, process.argv.slice(2));
 
-const { default: prisma } = await import("../src/lib/db/prisma.ts");
+const { default: db } = await import("../src/lib/db/prisma.ts");
 try {
-  await insertDevelopmentFixtures(prisma);
+  await insertDevelopmentFixtures(db);
 } finally {
   try {
-    await prisma.$disconnect();
+    await db.close();
   } finally {
     await globalThis.pool?.end();
   }

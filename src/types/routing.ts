@@ -1,13 +1,20 @@
-import type { Prisma } from "@/generated/prisma/client";
 import type { PriceWindowRates } from "@/types/billing";
+import type { ConnectAccountRef } from "@/types/connect";
 import type { JsonMap } from "@/types/gateway";
-import type { AssignmentRow } from "@/types/providers";
+import type { AssignmentRow, ModelGeneration } from "@/types/providers";
 
 export type RoutePool = "api" | "subscription" | "internal";
 
 export type PublicPool = Exclude<RoutePool, "internal">;
 
 export type PooledRoute = { kind: string; provider?: { kind: string; internal: boolean } | null };
+
+export type PoolMismatchHint = {
+  requested?: string;
+  alias?: string;
+  hasApiRoute?: boolean;
+  hasSubscriptionRoute?: boolean;
+};
 
 export type Deployment = {
   id: string;
@@ -34,7 +41,11 @@ export type ModelGroup = {
   deployments: Deployment[];
 };
 
-export type ResolvedModelGroup = ModelGroup & { mapped: ResolvedDeployment[]; session_affinity: boolean };
+export type ResolvedModelGroup = ModelGroup & {
+  mapped: ResolvedDeployment[];
+  session_affinity: boolean;
+  subscription_direct?: boolean;
+};
 
 export type DeploymentRow = {
   id: string;
@@ -42,8 +53,8 @@ export type DeploymentRow = {
   baseUrl: string;
   model: string;
   weight: number;
-  costInput: Prisma.Decimal;
-  costOutput: Prisma.Decimal;
+  costInput: string;
+  costOutput: string;
   providerId: string | null;
   provider: {
     id: string;
@@ -59,8 +70,10 @@ export type DeploymentRow = {
     internal: boolean;
     maxConcurrency?: number | null;
     adaptiveConcurrency?: boolean;
+    usageCeiling?: number;
     assignments: AssignmentRow[];
     login: { status: string } | null;
+    connect?: ConnectAccountRef | null;
   } | null;
 };
 
@@ -72,6 +85,7 @@ export type ModelFacts = {
   serviceTiers?: string[];
   accessPrograms?: string[];
   variants?: string[];
+  generation?: ModelGeneration;
   contextLength?: number;
   contextSource?: ContextSource;
 };
@@ -127,7 +141,14 @@ export type PermitOptions = { waitMs?: number; signal?: AbortSignal; limited?: (
 
 export type ConcurrencyTarget = { key: string; limit: number; adaptive: boolean };
 
-export type RouteEntry = { alias: string; root: string; pool: RoutePool; relaxed: boolean; estimated: boolean };
+export type RouteEntry = {
+  alias: string;
+  root: string;
+  pool: RoutePool;
+  relaxed: boolean;
+  estimated: boolean;
+  requested?: string;
+};
 
 export type ContextDemand = { input: number; output: number };
 

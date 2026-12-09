@@ -1,12 +1,11 @@
-import type { Prisma } from "@/generated/prisma/client";
 import type { JsonMap, Principal } from "@/types/gateway";
 import type { ResolvedDeployment, ResolvedModelGroup } from "@/types/routing";
 import type { BudgetKind } from "@/types/structure";
 
 export type SpendHolder = {
   id: string;
-  spend: Prisma.Decimal;
-  maxBudget: Prisma.Decimal;
+  spend: string;
+  maxBudget: string;
   budgetDuration: string;
   budgetMode: string;
   budgetOverrunPct: number | null;
@@ -71,6 +70,7 @@ export type TokenUsage = {
   service_tier?: string;
   speed?: string;
   inference_geo?: string;
+  web_search_requests?: number;
   cost?: number;
 };
 

@@ -1,3 +1,5 @@
+import { recordedDb, type DbCall } from "./support/recorded-db";
+import { matchesWhere } from "./support/db-match";
 import assert from "node:assert/strict";
 import net from "node:net";
 import { fileURLToPath } from "node:url";
@@ -6,42 +8,27 @@ import { retentionCutoff } from "@/worker/retention";
 import type { GlobalWithWorkerBoot } from "@/types/jobs";
 
 type SettingRow = { key?: string };
-type Call = { model: string; method: string; args: { where?: { key?: string }; data?: SettingRow | SettingRow[] } };
 
 delete process.env.REDIS_URL;
 
-const calls: Call[] = [];
+const calls = recordedDb.calls;
 let releaseCatalog = () => {};
 const catalogGate = new Promise<void>((resolve) => {
   releaseCatalog = resolve;
 });
 
-function fakeModel(model: string) {
-  return new Proxy(
-    {},
-    {
-      get: (_target, method: string) => async (args: Call["args"]) => {
-        calls.push({ model, method, args });
-        if (model === "setting" && method === "findUnique" && args.where?.key === "role_templates_seeded") {
-          await catalogGate;
-        }
-        if (method === "createMany") return { count: (args.data as SettingRow[]).length };
-        if (method === "deleteMany" || method === "updateMany") return { count: 0 };
-        if (method === "findMany" || method === "groupBy") return [];
-        if (method === "count") return 0;
-        if (method === "create" || method === "upsert") return { id: `${model}-1`, ...args.data };
-        return null;
-      },
-    },
-  );
-}
+const insertedRows = (call: DbCall) => (call.data as SettingRow[]).length;
 
-(globalThis as { prisma?: unknown }).prisma = new Proxy(
-  {},
-  {
-    get: (_target, model: string) => (model === "$transaction" ? async () => [] : fakeModel(model)),
+recordedDb.base = {
+  Setting: {
+    first: async (call) => {
+      if (matchesWhere({ key: "role_templates_seeded" }, call.where)) await catalogGate;
+      return null;
+    },
+    createAndCount: insertedRows,
   },
-);
+  Role: { createAndCount: insertedRows },
+};
 
 const upstream: string[] = [];
 globalThis.fetch = (async (input: string | URL | Request) => {
@@ -56,11 +43,13 @@ const socketConnects = mock.method(net.Socket.prototype, "connect");
 
 const g = globalThis as GlobalWithWorkerBoot;
 const sourcePath = (relativePath: string) => fileURLToPath(new URL(relativePath, import.meta.url));
-const isLeaseClaim = (call: Call) =>
-  call.model === "setting" &&
-  call.method === "createMany" &&
-  (call.args.data as SettingRow[]).some((row) => row.key === "maintenance_sweep_lock");
-const isCatalogWrite = (call: Call) => call.model === "role" || (call.model === "setting" && call.method === "upsert");
+const isLeaseClaim = (call: DbCall) =>
+  call.model === "Setting" &&
+  call.method === "createAndCount" &&
+  (call.data as SettingRow[]).some((row) => row.key === "maintenance_sweep_lock");
+const isCatalogWrite = (call: DbCall) =>
+  call.model === "Role" ||
+  (call.model === "Setting" && (call.method === "upsert" || (call.method === "createAndCount" && !isLeaseClaim(call))));
 
 async function until(condition: () => boolean) {
   const deadline = performance.now() + 10_000;

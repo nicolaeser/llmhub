@@ -3,57 +3,41 @@ import { existsSync } from "node:fs";
 import test from "node:test";
 import { NextResponse } from "next/server";
 import type { WorkerMode } from "@/types/jobs";
+import { recordedDb } from "./support/recorded-db";
 
 process.env.BUILD_ID = "v2026.10.06.a449f56";
 
-const queries: string[] = [];
 let databaseDown = false;
 
-function recordingModel(model: string) {
-  return new Proxy(
-    {},
-    {
-      get: (_target, method: string) => async () => {
-        queries.push(`${model}.${method}`);
-        if (databaseDown) throw new Error("database unavailable");
-        return 1;
-      },
+recordedDb.base = {
+  User: {
+    aggregate: () => {
+      if (databaseDown) throw new Error("database unavailable");
+      return { users: 1 };
     },
-  );
-}
-
-(globalThis as { prisma?: unknown }).prisma = new Proxy(
-  {},
-  {
-    get: (_target, name: string) =>
-      name.startsWith("$")
-        ? async () => {
-            queries.push(name);
-            return [];
-          }
-        : recordingModel(name),
   },
-);
+};
+const queries = () => recordedDb.calls.map((call) => `${call.model}.${call.method}`);
 
 const workerModes = { bullmq: true, local: true, unavailable: true } satisfies Record<WorkerMode, true>;
 
 test("the ready probe answers after a single user count and reports not_ready when the database fails", async () => {
   const { GET } = await import("@/app/internal-api/ready/route");
-  queries.length = 0;
+  recordedDb.reset();
   databaseDown = false;
   const ready = await GET();
   assert.ok(ready instanceof NextResponse);
   assert.equal(ready.status, 200);
   assert.match(ready.headers.get("content-type") ?? "", /^application\/json/);
   assert.deepEqual(await ready.json(), { status: "ready" });
-  assert.deepEqual(queries, ["user.count"]);
+  assert.deepEqual(queries(), ["User.aggregate"]);
 
-  queries.length = 0;
+  recordedDb.reset();
   databaseDown = true;
   const down = await GET();
   assert.equal(down.status, 503);
   assert.deepEqual(await down.json(), { status: "not_ready" });
-  assert.deepEqual(queries, ["user.count"]);
+  assert.deepEqual(queries(), ["User.aggregate"]);
   databaseDown = false;
 });
 
@@ -61,7 +45,7 @@ test("the health probe reports the version and the current worker mode", async (
   const { GET } = await import("@/app/internal-api/health/route");
   const { VERSION } = await import("@/lib/gateway/core");
   const { setWorkerMode } = await import("@/worker/health");
-  queries.length = 0;
+  recordedDb.reset();
   const booting = await GET();
   assert.ok(booting instanceof NextResponse);
   assert.match(booting.headers.get("content-type") ?? "", /^application\/json/);
@@ -72,7 +56,7 @@ test("the health probe reports the version and the current worker mode", async (
     assert.equal(res.status, 200);
     assert.deepEqual((await res.json()).worker, { mode }, mode);
   }
-  assert.deepEqual(queries, []);
+  assert.deepEqual(queries(), []);
 });
 
 test("HTTP helpers export no writeJSON and problems are NextResponse problem+json", async () => {

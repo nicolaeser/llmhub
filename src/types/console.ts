@@ -6,12 +6,15 @@ export type ScopeKind = "platform" | "company";
 
 export type NavScope = ScopeKind | "both";
 
-export type NavItem = {
+export type ConsoleSectionAccess = {
   href: string;
-  labelKey: string;
   scope: NavScope;
-  icon: LucideIcon;
   permission: Permission | readonly Permission[];
+};
+
+export type NavItem = ConsoleSectionAccess & {
+  labelKey: string;
+  icon: LucideIcon;
 };
 
 export type NavSection = {

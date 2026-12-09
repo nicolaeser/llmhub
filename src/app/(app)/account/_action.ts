@@ -1,5 +1,6 @@
 "use server";
 
+import { loadMobileAppEntry } from "@/lib/console/mobile-app-entry";
 import {
   beginPasskeyRegistration,
   beginTotpReplacement,
@@ -82,4 +83,8 @@ export async function createManagementKeyAction(...args: Parameters<typeof creat
 
 export async function revokeManagementKeyAction(...args: Parameters<typeof revokeOwnManagementKey>) {
   return runAction(() => revokeOwnManagementKey(...args));
+}
+
+export async function loadMobileAppEntryAction() {
+  return runAction(() => loadMobileAppEntry());
 }

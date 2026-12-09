@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { countNewLogs, loadLogs } from "@/lib/gateway/request-logs/explorer";
 import { loadUsage } from "@/lib/usage/dashboard";
@@ -9,9 +9,8 @@ import { sessionOf, TestData } from "./support/fixtures";
 
 after(closeDatabase);
 
-function today(): Date {
-  const now = new Date();
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+function today(): string {
+  return new Date().toISOString().slice(0, 10);
 }
 
 test("usage and log filters outside the caller's spend scope return nothing instead of the caller's own rows", async () => {
@@ -31,14 +30,12 @@ test("usage and log filters outside the caller's spend scope return nothing inst
       { orgId: "", teamId: "", keyId: uniqueName("key"), userId: platformUser.id, requests: 7 },
     ];
     const [homeSlice, awaySlice, platformSlice] = slices;
-    await prisma.usageDaily.createMany({
-      data: slices.map((slice) => ({ ...slice, day: today(), model, cost: slice.requests })),
-    });
+    await db.orm.public.UsageDaily.createAndCount(
+      slices.map((slice) => ({ ...slice, day: today(), model, cost: String(slice.requests) })),
+    );
     for (const { requests, ...tenant } of slices) {
-      await prisma.requestLog.createMany({
-        data: Array.from({ length: requests }, () => ({ ...tenant, model, status: 200 })),
-      });
-      await prisma.spendEvent.create({ data: { ...tenant, model, cost: 1 } });
+      await db.orm.public.RequestLog.createAndCount(Array.from({ length: requests }, () => ({ ...tenant, model, status: 200 })));
+      await db.orm.public.SpendEvent.create({ ...tenant, model, cost: "1" });
     }
 
     const company = sessionOf(companyUser, { permissions: ["spend:read", "spend:read-all"] });
@@ -82,9 +79,9 @@ test("usage and log filters outside the caller's spend scope return nothing inst
     assert.equal(otherLogs.requestTotal, awaySlice.requests);
     assert.equal(otherLogs.spendTotal, 1);
   } finally {
-    await prisma.usageDaily.deleteMany({ where: { model } });
-    await prisma.requestLog.deleteMany({ where: { model } });
-    await prisma.spendEvent.deleteMany({ where: { model } });
+    await db.orm.public.UsageDaily.where({ model }).deleteAndCount();
+    await db.orm.public.RequestLog.where({ model }).deleteAndCount();
+    await db.orm.public.SpendEvent.where({ model }).deleteAndCount();
     await data.cleanup();
   }
 });

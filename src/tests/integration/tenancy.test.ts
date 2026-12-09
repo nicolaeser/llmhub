@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { AuthError } from "@/lib/auth/errors";
 import { deleteNode, loadStructure, saveMember, saveOrg, saveProject, saveTeam } from "@/lib/tenancy/structure";
@@ -62,9 +62,9 @@ test("company users manage departments, projects, and people only inside their c
     ] as const) {
       await assert.rejects(as(() => deleteNode({ kind, id })), failsWith("NOT_FOUND"), kind);
     }
-    assert.equal(await prisma.team.count({ where: { id: awayTeam.id } }), 1);
-    assert.equal(await prisma.project.count({ where: { id: awayProject.id } }), 1);
-    assert.equal(await prisma.member.count({ where: { id: awayMember.id } }), 1);
+    assert.equal((await db.orm.public.Team.where({ id: awayTeam.id }).all()).length, 1);
+    assert.equal((await db.orm.public.Project.where({ id: awayProject.id }).all()).length, 1);
+    assert.equal((await db.orm.public.Member.where({ id: awayMember.id }).all()).length, 1);
 
     const payload = await as(() => saveTeam(teamInput(home.id, { alias: "Platform" })));
     assert.deepEqual(payload.orgs.map((org) => org.id), [home.id]);
@@ -110,9 +110,9 @@ test("departments, projects, and people cannot move to another company", async (
     await assert.rejects(as(() => saveTeam(teamInput(away.id, { id: team.id }))), failsWith("ORG_LOCKED"));
     await assert.rejects(as(() => saveProject(projectInput(away.id, { id: project.id }))), failsWith("ORG_LOCKED"));
     await assert.rejects(as(() => saveMember(memberInput(away.id, { id: member.id }))), failsWith("ORG_LOCKED"));
-    assert.equal((await prisma.team.findUniqueOrThrow({ where: { id: team.id } })).orgId, home.id);
-    assert.equal((await prisma.project.findUniqueOrThrow({ where: { id: project.id } })).orgId, home.id);
-    assert.equal((await prisma.member.findUniqueOrThrow({ where: { id: member.id } })).orgId, home.id);
+    assert.equal((await db.orm.public.Team.where({ id: team.id }).firstOrThrow()).orgId, home.id);
+    assert.equal((await db.orm.public.Project.where({ id: project.id }).firstOrThrow()).orgId, home.id);
+    assert.equal((await db.orm.public.Member.where({ id: member.id }).firstOrThrow()).orgId, home.id);
   } finally {
     await data.cleanup();
   }
@@ -125,7 +125,7 @@ test("companies are created, renamed, and deleted only by platform users", async
     const home = await data.org();
     const scoped = sessionOf(await data.user({ orgId: home.id }), { permissions: TENANCY_ADMIN });
     await assert.rejects(runAsPrincipal(scoped, () => saveOrg({ alias })), failsWith("PLATFORM_ONLY"));
-    assert.equal(await prisma.organization.count({ where: { alias } }), 0);
+    assert.equal((await db.orm.public.Organization.where({ alias }).all()).length, 0);
     await assert.rejects(runAsPrincipal(scoped, () => saveOrg({ id: home.id, alias: "Renamed" })), failsWith("PLATFORM_ONLY"));
     await assert.rejects(runAsPrincipal(scoped, () => deleteNode({ kind: "org", id: home.id })), failsWith("PLATFORM_ONLY"));
 
@@ -133,10 +133,10 @@ test("companies are created, renamed, and deleted only by platform users", async
     await assert.rejects(runAsPrincipal(admin, () => deleteNode({ kind: "org", id: home.id })), failsWith("HAS_CHILDREN"));
     const empty = await data.org();
     await runAsPrincipal(admin, () => deleteNode({ kind: "org", id: empty.id }));
-    assert.equal(await prisma.organization.count({ where: { id: empty.id } }), 0);
+    assert.equal((await db.orm.public.Organization.where({ id: empty.id }).all()).length, 0);
   } finally {
     await data.cleanup();
-    await prisma.organization.deleteMany({ where: { alias } });
+    await db.orm.public.Organization.where({ alias }).deleteAndCount();
   }
 });
 
@@ -155,7 +155,7 @@ test("structure changes need tenancy:manage", async () => {
     ]) {
       await assert.rejects(runAsPrincipal(reader, call), forbidden);
     }
-    assert.equal(await prisma.team.count({ where: { orgId: home.id } }), 1);
+    assert.equal((await db.orm.public.Team.where({ orgId: home.id }).all()).length, 1);
     const payload = await runAsPrincipal(reader, () => loadStructure());
     assert.equal(payload.canManage, false);
     await assert.rejects(runAsPrincipal(sessionOf(await data.user(), { permissions: [] }), () => loadStructure()), forbidden);

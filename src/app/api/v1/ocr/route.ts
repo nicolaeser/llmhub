@@ -1,7 +1,16 @@
 import { NextResponse } from "next/server";
 import { usageFromUnknown } from "@/lib/gateway/billing/billing";
 import { asRecord } from "@/lib/gateway/core";
-import { allowModel, gateRequest, gateResponse, modelOf, readBody, modelChain } from "@/lib/gateway/access/gate";
+import {
+  allowModel,
+  gateRequest,
+  gateResponse,
+  modelOf,
+  noteRequestedFallbacks,
+  noteRequestedModel,
+  readBody,
+  modelChain,
+} from "@/lib/gateway/access/gate";
 import { meter } from "@/lib/gateway/billing/meter";
 import { forwardToModel } from "@/lib/gateway/dispatch/upstream";
 import { canonicalBody } from "@/lib/gateway/routing/name-route";
@@ -9,7 +18,10 @@ import { canonicalBody } from "@/lib/gateway/routing/name-route";
 export async function POST(req: Request) {
   try {
     const principal = await gateRequest(req);
-    const body = await canonicalBody(await readBody(req));
+    const raw = await readBody(req);
+    noteRequestedModel(principal, raw);
+    const body = await canonicalBody(raw);
+    noteRequestedFallbacks(principal, raw, body);
     const model = modelOf(body);
     allowModel(principal, model);
     const aliases = modelChain(principal, model, body);

@@ -1,5 +1,5 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { requirePlatformPermission } from "@/lib/auth/guards";
 import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
 import { readLimitSnapshots } from "@/lib/gateway/upstreams/limit-store";
@@ -16,18 +16,21 @@ function queryKey(providerId: string, since: number): string {
 }
 
 async function usageRows(query: UsageQuery): Promise<KeyUsageRow[]> {
-  const groups = await prisma.requestLog.groupBy({
-    by: ["keyId", "upstreamModel"],
-    where: { providerId: query.providerId, createdAt: { gte: new Date(query.since) } },
-    _count: { _all: true },
-    _sum: { cost: true, promptTokens: true, completionTokens: true },
-  });
+  const groups = await db.orm.public.RequestLog.where({ providerId: query.providerId })
+    .where((log) => log.createdAt.gte(new Date(query.since)))
+    .groupBy("keyId", "upstreamModel")
+    .aggregate((aggregate) => ({
+      requests: aggregate.count(),
+      cost: aggregate.sum("cost"),
+      promptTokens: aggregate.sum("promptTokens"),
+      completionTokens: aggregate.sum("completionTokens"),
+    }));
   return groups.map((group) => ({
     keyId: group.keyId,
     upstreamModel: group.upstreamModel,
-    requests: group._count._all,
-    tokens: (group._sum.promptTokens ?? 0) + (group._sum.completionTokens ?? 0),
-    cost: money(group._sum.cost),
+    requests: group.requests,
+    tokens: (group.promptTokens ?? 0) + (group.completionTokens ?? 0),
+    cost: money(group.cost),
   }));
 }
 
@@ -43,18 +46,13 @@ async function rowsByQuery(queries: UsageQuery[]): Promise<Map<string, KeyUsageR
 
 async function keyLabels(ids: string[]): Promise<Record<string, UsageKeyLabel>> {
   if (!ids.length) return {};
-  const keys = await prisma.virtualKey.findMany({
-    where: { id: { in: ids } },
-    select: {
-      id: true,
-      keyAlias: true,
-      prefix: true,
-      org: { select: { alias: true } },
-      project: { select: { alias: true } },
-      member: { select: { name: true } },
-      user: { select: { email: true } },
-    },
-  });
+  const keys = await db.orm.public.VirtualKey.where((key) => key.id.in(ids))
+    .select("id", "keyAlias", "prefix")
+    .include("org", (org) => org.select("alias"))
+    .include("project", (project) => project.select("alias"))
+    .include("member", (member) => member.select("name"))
+    .include("user", (user) => user.select("email"))
+    .all();
   return Object.fromEntries(
     keys.map((key) => [
       key.id,
@@ -72,10 +70,11 @@ export async function loadSubscriptionKeyUsage(): Promise<SubscriptionKeyUsage> 
   if (!hasPerm(session.permissions, PERMISSIONS.SPEND_READ_ALL)) throw new Error("FORBIDDEN");
   const at = Date.now();
   const snapshots = (await readLimitSnapshots(undefined, at)).filter((snapshot) => snapshot.limits);
-  const connections = await prisma.providerConnection.findMany({
-    where: { id: { in: snapshots.map((snapshot) => snapshot.id) } },
-    select: { id: true, kind: true },
-  });
+  const ids = snapshots.map((snapshot) => snapshot.id);
+  const connections = ids.length
+    ? await db.orm.public.ProviderConnection.where((provider) => provider.id.in(ids)).select("id", "kind").all()
+    : [];
+
   const kinds = new Map(connections.map((connection) => [connection.id, connection.kind]));
   const plans = snapshots.flatMap((snapshot) => {
     const kind = kinds.get(snapshot.id);

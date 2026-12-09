@@ -23,6 +23,9 @@ const IMAGE_TYPES: Record<string, string> = {
   avif: "image/avif",
 };
 const MAX_INVALID_RATIO = 0.01;
+const MAX_EPUB_CHAPTERS = 2000;
+const MAX_EPUB_TEXT_BYTES = 64 * 1024 * 1024;
+const EPUB_META_BYTES = 4 * 1024 * 1024;
 const SNIFF_BYTES = 8192;
 
 function failure(code: VectorFileError["code"], message: string): Extraction {
@@ -140,6 +143,60 @@ function xlsxText(bytes: Uint8Array, entries: ZipEntry[]): string | null {
     .join("\n\n");
 }
 
+function attributeOf(tag: string, name: string): string {
+  const match = new RegExp(`\\b${name}\\s*=\\s*("([^"]*)"|'([^']*)')`, "i").exec(tag);
+  return decodeEntities(match?.[2] ?? match?.[3] ?? "");
+}
+
+function joinPath(base: string, href: string): string {
+  const parts = base.split("/").slice(0, -1);
+  for (const segment of decodeURIComponent(href.split("#")[0] ?? "").split("/")) {
+    if (!segment || segment === ".") continue;
+    if (segment === "..") parts.pop();
+    else parts.push(segment);
+  }
+  return parts.join("/");
+}
+
+export function epubSpine(packageXml: string, packagePath: string): string[] {
+  const manifest = new Map<string, { href: string; media: string }>();
+  for (const match of packageXml.matchAll(/<(?:opf:)?item\b[^>]*>/gi)) {
+    const id = attributeOf(match[0], "id");
+    const href = attributeOf(match[0], "href");
+    if (id && href) manifest.set(id, { href, media: attributeOf(match[0], "media-type").toLowerCase() });
+  }
+  const spine: string[] = [];
+  for (const match of packageXml.matchAll(/<(?:opf:)?itemref\b[^>]*>/gi)) {
+    if (spine.length >= MAX_EPUB_CHAPTERS) break;
+    const item = manifest.get(attributeOf(match[0], "idref"));
+    if (!item || (item.media && !item.media.includes("html"))) continue;
+    spine.push(joinPath(packagePath, item.href));
+  }
+  return spine;
+}
+
+function epubText(bytes: Uint8Array): Extraction {
+  if (!isZip(bytes)) return failure("invalid_file", "the .epub file is not a valid EPUB archive");
+  const entries = zipEntries(bytes);
+  const container = readZipText(bytes, entries, "META-INF/container.xml", EPUB_META_BYTES);
+  const rootfile = container ? /<rootfile\b[^>]*>/i.exec(container)?.[0] : undefined;
+  const packagePath = rootfile ? attributeOf(rootfile, "full-path") : "";
+  const packageXml = packagePath ? readZipText(bytes, entries, packagePath, EPUB_META_BYTES) : null;
+  if (!container || !packageXml) return failure("invalid_file", "the .epub file has no readable package document");
+  const chapters: string[] = [];
+  let budget = MAX_EPUB_TEXT_BYTES;
+  for (const name of epubSpine(packageXml, packagePath)) {
+    if (budget <= 0) break;
+    const xhtml = readZipText(bytes, entries, name, budget);
+    if (xhtml === null) continue;
+    budget -= Buffer.byteLength(xhtml);
+    const text = htmlText(xhtml).trim();
+    if (text) chapters.push(text);
+  }
+  if (!chapters.length) return failure("invalid_file", "the .epub file has no readable chapters");
+  return { kind: "text", text: chapters.join("\n\n") };
+}
+
 function officeText(bytes: Uint8Array, extension: string): Extraction {
   if (!isZip(bytes)) return failure("invalid_file", `the .${extension} file is not a valid Office document`);
   const entries = zipEntries(bytes);
@@ -180,7 +237,8 @@ export function extractDocument(input: { filename: string; contentType: string; 
   const image = IMAGE_TYPES[extension] ?? (media.startsWith("image/") && media !== "image/svg+xml" ? media : "");
   if (image) return { kind: "ocr", document: { type: "image_url", image_url: dataUrl(image, bytes) } };
   if (extension === "docx" || extension === "pptx" || extension === "xlsx") return officeText(bytes, extension);
-  if (["doc", "ppt", "xls", "odt", "odp", "ods", "pages", "key", "numbers", "zip", "epub"].includes(extension)) {
+  if (extension === "epub" || media === "application/epub+zip") return epubText(bytes);
+  if (["doc", "ppt", "xls", "odt", "odp", "ods", "pages", "key", "numbers", "zip"].includes(extension)) {
     return failure("unsupported_file", `.${extension} files are not supported; convert them to PDF, DOCX, or text`);
   }
   const text = decodeText(bytes);

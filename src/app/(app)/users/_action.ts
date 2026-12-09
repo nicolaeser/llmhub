@@ -1,33 +1,30 @@
 "use server";
 
-import { grantedPermissions, requirePlatformPermission } from "@/lib/auth/guards";
-import { grantActor } from "@/lib/auth/grants";
+import { grantedPermissions } from "@/lib/auth/guards";
 import { PERMISSIONS } from "@/lib/auth/permissions";
+import { loadRolesConsole } from "@/lib/auth/roles";
 import {
-  changeRole,
-  createRole,
-  deleteRole,
-  loadRolesConsole,
-  resetRoleToTemplate,
-  restoreRoleTemplate,
-  updateRole,
-} from "@/lib/auth/roles";
+  createConsoleRole,
+  deleteConsoleRole,
+  resetConsoleRole,
+  restoreConsoleRoleTemplate,
+  updateConsoleRole,
+} from "@/lib/auth/roles-console";
 import { runAction } from "@/lib/http/action-result";
 import { addBoost, loadBudget, removeBoost, setBudget } from "@/lib/tenancy/budgets";
+import { loadUsersConsole } from "@/lib/auth/users";
 import {
-  assignUserAccess,
-  changeUsers,
-  createUser,
-  deleteUser,
-  loadUsersConsole,
-  resetUserTwoFactor,
-  restoreUserCredentials,
-  setEmergencyAccess,
-  revokeUserSessions,
-  setUserBlocked,
-  setUserContentLogging,
-  setUserPassword,
-} from "@/lib/auth/users";
+  assignConsoleUserAccess,
+  createConsoleUser,
+  deleteConsoleUser,
+  resetConsoleUserTwoFactor,
+  restoreConsoleUserCredentials,
+  revokeConsoleUserSessions,
+  setConsoleEmergencyAccess,
+  setConsoleUserBlocked,
+  setConsoleUserContentLogging,
+  setConsoleUserPassword,
+} from "@/lib/auth/users-console";
 import type { BoostInput, BudgetInput, BudgetRef } from "@/types/structure";
 
 export async function loadUserTabsAction() {
@@ -40,64 +37,59 @@ export async function loadConsoleUsersAction() {
 
 export async function createUserAction(input: unknown) {
   return runAction(() =>
-    changeUsers(PERMISSIONS.USERS_MANAGE, (session) => createUser(session, input)),
+    createConsoleUser(input),
   );
 }
 
 export async function setUserBlockedAction(id: string, blocked: boolean) {
   return runAction(() =>
-    changeUsers(PERMISSIONS.USERS_MANAGE, (session) => setUserBlocked(session, id, blocked)),
+    setConsoleUserBlocked(id, blocked),
   );
 }
 
 export async function restoreUserCredentialsAction(id: string) {
   return runAction(() =>
-    changeUsers(PERMISSIONS.USERS_MANAGE, (session) => restoreUserCredentials(session, id)),
+    restoreConsoleUserCredentials(id),
   );
 }
 
 export async function setEmergencyAccessAction(input: unknown) {
   return runAction(() =>
-    changeUsers(PERMISSIONS.USERS_SECURITY, (session) => setEmergencyAccess(session, input)),
+    setConsoleEmergencyAccess(input),
   );
 }
 
 export async function setUserContentLoggingAction(id: string, enabled: boolean) {
   return runAction(() =>
-    changeUsers(PERMISSIONS.USERS_MANAGE, (session) =>
-      setUserContentLogging(session, id, enabled === true),
-    ),
+    setConsoleUserContentLogging(id, enabled),
   );
 }
 
 export async function deleteUserAction(id: string) {
-  return runAction(async () => {
-    await deleteUser(await requirePlatformPermission(PERMISSIONS.USERS_MANAGE), id);
-    return { id };
-  });
+  return runAction(() => deleteConsoleUser(id));
 }
 
 export async function setUserPasswordAction(input: unknown) {
   return runAction(() =>
-    changeUsers(PERMISSIONS.USERS_MANAGE, (session) => setUserPassword(session, input)),
+    setConsoleUserPassword(input),
   );
 }
 
 export async function assignUserAccessAction(input: unknown) {
   return runAction(() =>
-    changeUsers(PERMISSIONS.USERS_MANAGE, (session) => assignUserAccess(session, input)),
+    assignConsoleUserAccess(input),
   );
 }
 
 export async function resetUserTwoFactorAction(input: unknown) {
   return runAction(() =>
-    changeUsers(PERMISSIONS.USERS_SECURITY, (session) => resetUserTwoFactor(session, input)),
+    resetConsoleUserTwoFactor(input),
   );
 }
 
 export async function revokeUserSessionsAction(id: string) {
   return runAction(() =>
-    changeUsers(PERMISSIONS.USERS_SECURITY, (session) => revokeUserSessions(session, id)),
+    revokeConsoleUserSessions(id),
   );
 }
 
@@ -122,31 +114,27 @@ export async function loadRolesAction() {
 }
 
 export async function createRoleAction(input: unknown) {
-  return runAction(() => changeRole((session) => createRole(grantActor(session), session.user.id, input)));
+  return runAction(() => createConsoleRole(input));
 }
 
 export async function updateRoleAction(roleId: string, input: unknown) {
   return runAction(() =>
-    changeRole((session) => updateRole(grantActor(session), session.user.id, roleId, input)),
+    updateConsoleRole(roleId, input),
   );
 }
 
 export async function deleteRoleAction(roleId: string) {
-  return runAction(async () => {
-    const session = await requirePlatformPermission(PERMISSIONS.ROLES_MANAGE);
-    await deleteRole(grantActor(session), session.user.id, roleId);
-    return { id: roleId };
-  });
+  return runAction(() => deleteConsoleRole(roleId));
 }
 
 export async function resetRoleAction(roleId: string, revision: number) {
   return runAction(() =>
-    changeRole((session) => resetRoleToTemplate(grantActor(session), session.user.id, roleId, revision)),
+    resetConsoleRole(roleId, revision),
   );
 }
 
 export async function restoreTemplateAction(key: string) {
   return runAction(() =>
-    changeRole((session) => restoreRoleTemplate(grantActor(session), session.user.id, key)),
+    restoreConsoleRoleTemplate(key),
   );
 }

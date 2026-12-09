@@ -72,6 +72,7 @@ const ROW: RequestLogRow = {
   id: "req_1",
   createdAt: "2026-07-01T12:00:00.000Z",
   model: "gpt-test",
+  requestedModel: "gpt-test",
   endpoint: "/v1/chat/completions",
   stream: false,
   status: 200,

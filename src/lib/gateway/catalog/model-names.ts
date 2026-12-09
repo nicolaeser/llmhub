@@ -11,6 +11,12 @@ export function extraNamesOf(value: unknown): string[] {
   return [...new Set(names.filter(Boolean))];
 }
 
+export function hiddenExtraNamesOf(value: unknown, extraNames: readonly string[]): string[] {
+  const allowed = new Set(extraNamesOf(extraNames));
+  if (!allowed.size) return [];
+  return extraNamesOf(value).filter((name) => allowed.has(name));
+}
+
 export function extraNameProblem(name: string): "reserved" | "too_long" | null {
   if (isReservedAlias(name)) return "reserved";
   if (name.length > EXTRA_NAME_MAX) return "too_long";

@@ -1,13 +1,17 @@
 import { withChatInstruction, withMessagesInstruction } from "@/lib/gateway/protocols/leading-system";
-import { HUB_TOOL_PREFIX } from "@/lib/mcp/tool-names";
+import { HUB_TOOL_PREFIX, isMcpToolName } from "@/lib/mcp/tool-names";
 import type { JsonMap } from "@/types/gateway";
 import type { McpToolset } from "@/types/mcp";
 
 const MAX_LISTED_SERVERS = 12;
 
+function hubTools(toolset: McpToolset) {
+  return toolset.tools.filter((bound) => isMcpToolName(bound.name));
+}
+
 function serverList(toolset: McpToolset): string {
   const counts = new Map<string, number>();
-  for (const bound of toolset.tools) counts.set(bound.serverName, (counts.get(bound.serverName) ?? 0) + 1);
+  for (const bound of hubTools(toolset)) counts.set(bound.serverName, (counts.get(bound.serverName) ?? 0) + 1);
   const listed = [...counts.entries()].slice(0, MAX_LISTED_SERVERS).map(([name, count]) => `${name} (${count})`);
   const more = counts.size - listed.length;
   return more > 0 ? `${listed.join(", ")}, and ${more} more` : listed.join(", ");
@@ -25,9 +29,9 @@ export function hubToolsInstruction(toolset: McpToolset): string {
 }
 
 export function withChatHubInstruction(body: JsonMap, toolset: McpToolset): JsonMap {
-  return withChatInstruction(body, hubToolsInstruction(toolset));
+  return hubTools(toolset).length ? withChatInstruction(body, hubToolsInstruction(toolset)) : body;
 }
 
 export function withMessagesHubInstruction(body: JsonMap, toolset: McpToolset): JsonMap {
-  return withMessagesInstruction(body, hubToolsInstruction(toolset));
+  return hubTools(toolset).length ? withMessagesInstruction(body, hubToolsInstruction(toolset)) : body;
 }

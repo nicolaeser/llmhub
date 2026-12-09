@@ -1,12 +1,22 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { liveKeyUsageOf, liveRowsOf, liveRunningOf, logLiveUrl } from "@/lib/gateway/request-logs/log-live";
+import {
+  liveKeyUsageOf,
+  liveOutputOf,
+  liveRowsOf,
+  liveRunningOf,
+  logLiveUrl,
+  projectLiveOutput,
+  retainLiveBuffer,
+  sameLiveOutput,
+} from "@/lib/gateway/request-logs/log-live";
 import { LIVE_STALE_MS, LIVE_WATCHDOG_MS } from "@/lib/updates/build-change";
 import { parseJsonOrNull } from "@/lib/utils/json";
-import type { LiveKeyUsage, LiveLogRows, LogFilterValues, RunningRequest } from "@/types/logs";
+import type { LiveKeyUsage, LiveLogRows, LiveOutput, LogFilterValues, RunningRequest } from "@/types/logs";
 
 export type LogStream = {
   connected: boolean;
   running: RunningRequest[];
+  output: Record<string, LiveOutput>;
   key: LiveKeyUsage | null;
   version: number;
 };
@@ -14,9 +24,10 @@ export type LogStream = {
 type StreamState = LogStream & { base: string | null };
 
 const NO_RUNNING: RunningRequest[] = [];
+const NO_OUTPUT: Record<string, LiveOutput> = {};
 
 function idle(base: string | null): StreamState {
-  return { base, connected: false, running: NO_RUNNING, key: null, version: 0 };
+  return { base, connected: false, running: NO_RUNNING, output: NO_OUTPUT, key: null, version: 0 };
 }
 
 function laterOf(current: string | null, next: string | null): string | null {
@@ -51,6 +62,14 @@ export function useLogStream(
     let source: EventSource | null = null;
     let lastEventAt = 0;
     let retryAt = 0;
+    const runningRef = { current: NO_RUNNING as RunningRequest[] };
+    const bufferRef = { current: NO_OUTPUT };
+
+    const publish = (running: RunningRequest[]) => {
+      runningRef.current = running;
+      const projected = projectLiveOutput(bufferRef.current, running);
+      return Object.keys(projected).length ? projected : NO_OUTPUT;
+    };
 
     const update = (patch: (current: StreamState) => Partial<StreamState> | null) =>
       setState((previous) => {
@@ -66,8 +85,12 @@ export function useLogStream(
 
     const markLost = () => {
       retryAt = Date.now() + LIVE_WATCHDOG_MS;
+      bufferRef.current = NO_OUTPUT;
+      const output = publish(NO_RUNNING);
       update((current) =>
-        current.connected || current.running.length ? { connected: false, running: NO_RUNNING } : null,
+        current.connected || current.running.length || Object.keys(current.output).length
+          ? { connected: false, running: NO_RUNNING, output }
+          : null,
       );
     };
 
@@ -92,7 +115,26 @@ export function useLogStream(
       next.addEventListener("running", (event) => {
         markOpen();
         const running = liveRunningOf(parseJsonOrNull(event.data));
-        if (running) update(() => ({ running: running.items.length ? running.items : NO_RUNNING }));
+        if (!running) return;
+        const items = running.items.length ? running.items : NO_RUNNING;
+        bufferRef.current = retainLiveBuffer(bufferRef.current, items);
+        const output = publish(items);
+        update((current) =>
+          current.running === items && sameLiveOutput(current.output, output) ? null : { running: items, output },
+        );
+      });
+      next.addEventListener("output", (event) => {
+        markOpen();
+        const parsed = liveOutputOf(parseJsonOrNull(event.data));
+        if (!parsed) return;
+        const known = runningRef.current.find((item) => item.id === parsed.id);
+        if (known && known.output !== "live") return;
+        bufferRef.current = {
+          ...bufferRef.current,
+          [parsed.id]: { entries: parsed.entries, clipped: parsed.clipped },
+        };
+        const output = publish(runningRef.current);
+        update((current) => (sameLiveOutput(current.output, output) ? null : { output }));
       });
       next.addEventListener("key", (event) => {
         markOpen();

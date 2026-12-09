@@ -47,7 +47,12 @@ export default function GroupsTab() {
   const query = typed ?? groupParam ?? "";
   const formState = useOverlayState();
   const removeState = useOverlayState();
-  const page = useActionData<{ groups: ModelGroupView[]; providers: ProviderOpt[]; canManage: boolean }>(loadModelsAction);
+  const page = useActionData<{
+    groups: ModelGroupView[];
+    providers: ProviderOpt[];
+    canManage: boolean;
+    canManageProviders: boolean;
+  }>(loadModelsAction);
   const { data, setData } = page;
   const summarize = useGroupSummary(data?.providers ?? []);
 
@@ -59,7 +64,7 @@ export default function GroupsTab() {
     return <PageStatus state={page} />;
   }
 
-  const { groups, providers, canManage } = data;
+  const { groups, providers, canManage, canManageProviders } = data;
   const rows = groups.map((group) => ({
     group,
     text: summarize({
@@ -105,10 +110,17 @@ export default function GroupsTab() {
     const routes = pooledRoutes(group);
     const internal = hiddenFrom("api", routes);
     const subscription = routes.some((route) => routePool(route) === "subscription");
-    if (!tag && !internal && !subscription) return null;
+    const subscriptionDirect =
+      group.subscriptionDirect && !subscription && !internal && routes.some((route) => routePool(route) === "api");
+    if (!tag && !internal && !subscription && !subscriptionDirect) return null;
     return (
       <>
         {subscription ? <SubscriptionBadge /> : null}
+        {subscriptionDirect ? (
+          <Chip size="sm" variant="soft" className="whitespace-nowrap" title={t("subscriptionDirectBadgeHint")}>
+            {t("subscriptionDirectBadge")}
+          </Chip>
+        ) : null}
         {internal ? <InternalBadge /> : null}
         {tag ? (
           <Chip size="sm" variant="soft" color="warning" className="whitespace-nowrap">
@@ -125,12 +137,28 @@ export default function GroupsTab() {
     formState.open();
   }
 
-  function saved(group: ModelGroupView) {
-    setGroups((cur) =>
-      cur.some((g) => g.alias === group.alias)
-        ? cur.map((g) => (g.alias === group.alias ? group : g))
-        : [...cur, group].sort((a, b) => a.alias.localeCompare(b.alias)),
-    );
+  function saved(group: ModelGroupView, previousAlias?: string) {
+    const renamedFrom = previousAlias && previousAlias !== group.alias ? previousAlias : null;
+    setGroups((cur) => {
+      const others = renamedFrom
+        ? cur
+            .filter((g) => g.alias !== renamedFrom && g.alias !== group.alias)
+            .map((g) => ({
+              ...g,
+              overflowGroup: g.overflowGroup === renamedFrom ? group.alias : g.overflowGroup,
+              fallbackGroups: g.fallbackGroups.includes(renamedFrom)
+                ? [
+                    ...new Set(
+                      g.fallbackGroups
+                        .map((item) => (item === renamedFrom ? group.alias : item))
+                        .filter((item) => item !== g.alias),
+                    ),
+                  ]
+                : g.fallbackGroups,
+            }))
+        : cur.filter((g) => g.alias !== group.alias);
+      return [...others, group].sort((a, b) => a.alias.localeCompare(b.alias));
+    });
   }
 
   function toggle(group: ModelGroupView) {
@@ -168,7 +196,11 @@ export default function GroupsTab() {
   }
 
   function extraNamesList(group: ModelGroupView) {
-    return format.list(group.extraNames, { type: "conjunction" });
+    const hidden = new Set(group.hiddenExtraNames);
+    return format.list(
+      group.extraNames.map((name) => t("extraNameDisplay", { name, hidden: String(hidden.has(name)) })),
+      { type: "conjunction" },
+    );
   }
 
   function extraNamesLine(group: ModelGroupView) {
@@ -398,6 +430,7 @@ export default function GroupsTab() {
             state={formState}
             editing={editing}
             providers={providers}
+            canManageProviders={canManageProviders}
             models={groups.map((group) => ({
               alias: group.alias,
               label: group.displayName || group.alias,

@@ -1,4 +1,5 @@
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb, type DbCall } from "./support/recorded-db";
+import { matchesWhere } from "./support/db-match";
 import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
@@ -12,18 +13,19 @@ import { roleTemplateKeys, roleTemplates } from "@/lib/auth/permissions";
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const file = (relative: string) => readFile(path.join(root, relative), "utf8");
 
-const emptyUserTable = { user: { count: () => 0 } };
+const counted = (rows: number) => (call: DbCall) => Object.fromEntries(Object.keys(call.data as object).map((key) => [key, rows]));
+const emptyUserTable = { User: { aggregate: counted(0) } };
 
 test("the setup page redirects home once any user exists", async () => {
   const { default: SetupLayout } = await import("@/app/internal-api/setup/layout");
-  recordedPrisma.reset({ user: { count: () => 1 } });
+  recordedDb.reset({ User: { aggregate: counted(1) } });
   await assert.rejects(SetupLayout({ children: "form" }), (err: unknown) => {
     const digestValue = (err as { digest?: string }).digest ?? "";
     assert.match(digestValue, /^NEXT_REDIRECT;/);
     assert.equal(digestValue.split(";")[2], "/");
     return true;
   });
-  recordedPrisma.reset(emptyUserTable);
+  recordedDb.reset(emptyUserTable);
   assert.equal(await SetupLayout({ children: "form" }), "form");
 });
 
@@ -34,10 +36,10 @@ test("the setup page is never indexed", async () => {
 
 test("public registration cannot create the first user", async () => {
   const { POST } = await import("@/app/internal-api/account/register/route");
-  recordedPrisma.reset({
+  recordedDb.reset({
     ...emptyUserTable,
-    setting: { findUnique: () => ({ key: "enterprise", value: '{"registration_enabled":true}' }) },
-    loginAttempt: { create: () => ({ id: "attempt-1" }), count: () => 1 },
+    Setting: { first: () => ({ key: "enterprise", value: '{"registration_enabled":true}' }) },
+    LoginAttempt: { create: () => ({ id: "attempt-1" }), aggregate: counted(1) },
   });
   const res = await POST(
     new NextRequest(`${new URL(env.NEXT_PUBLIC_APP_URL).origin}/internal-api/account/register`, {
@@ -48,14 +50,16 @@ test("public registration cannot create the first user", async () => {
   );
   assert.equal(res.status, 403);
   assert.equal((await res.json()).code, "SETUP_REQUIRED");
-  assert.deepEqual(recordedPrisma.called("user", "create"), []);
-  assert.deepEqual(recordedPrisma.called("loginAttempt", "deleteMany")[0].args, { where: { id: { in: ["attempt-1"] } } });
+  assert.deepEqual(recordedDb.called("User", "create"), []);
+  assert.deepEqual(JSON.parse(JSON.stringify(recordedDb.called("LoginAttempt", "deleteAndCount")[0].where)), [
+    { field: "id", op: "in", args: [["attempt-1"]] },
+  ]);
 });
 
 test("SSO and SCIM provisioning cannot create the first user", async () => {
   const { signInWithSso } = await import("@/lib/auth/sso-user");
   const { normalizeOidc } = await import("@/lib/settings/enterprise");
-  recordedPrisma.reset(emptyUserTable);
+  recordedDb.reset(emptyUserTable);
   await assert.rejects(
     signInWithSso(
       {
@@ -66,17 +70,27 @@ test("SSO and SCIM provisioning cannot create the first user", async () => {
         appRoles: null,
         externalIds: ["s1"],
       },
-      normalizeOidc({}),
+      {
+        ...normalizeOidc({}),
+        id: "idp-1",
+        slug: "hub",
+        orgId: null,
+        clientSecret: "",
+        secretSource: "missing",
+        showOnLogin: true,
+      },
       null,
     ),
     /SETUP_REQUIRED/,
   );
-  assert.deepEqual(recordedPrisma.called("user", "create"), []);
+  assert.deepEqual(recordedDb.called("User", "create"), []);
 
   const { POST } = await import("@/app/scim/v2/Users/route");
-  recordedPrisma.reset({
+  recordedDb.reset({
     ...emptyUserTable,
-    setting: { findUnique: () => ({ key: "scim_token_hash", value: digest("scim_token") }) },
+    Setting: {
+      first: (call) => [{ key: "scim_token_hash", value: digest("scim_token") }].find((row) => matchesWhere(row, call.where)) ?? null,
+    },
   });
   const res = await POST(
     new Request("http://localhost:3000/scim/v2/Users", {
@@ -87,38 +101,43 @@ test("SSO and SCIM provisioning cannot create the first user", async () => {
   );
   assert.equal(res.status, 403);
   assert.equal((await res.json()).detail, "SETUP_REQUIRED");
-  assert.deepEqual(recordedPrisma.called("user", "create"), []);
+  assert.deepEqual(recordedDb.called("User", "create"), []);
 });
 
 test("boot seeds the role templates and settings defaults without creating users", async () => {
   const { ensureSystemCatalog } = await import("@/lib/bootstrap/system-catalog");
-  recordedPrisma.reset();
+  recordedDb.reset();
   await ensureSystemCatalog();
-  const upserts = recordedPrisma.called("role", "upsert").map((call) => call.args as { where: { templateKey: string }; create: { permissions: string[] } });
-  assert.deepEqual(upserts.map((call) => call.where.templateKey), [...roleTemplateKeys]);
-  for (const call of upserts) {
-    assert.deepEqual(call.create.permissions, [...roleTemplates[call.where.templateKey as keyof typeof roleTemplates]]);
-  }
+  const roles = recordedDb
+    .called("Role", "createAndCount")
+    .flatMap((call) => call.data as { templateKey: keyof typeof roleTemplates; permissions: string[] }[]);
   assert.deepEqual(
-    recordedPrisma.called("setting", "upsert").map((call) => (call.args as { where: { key: string } }).where.key),
-    ["role_templates_seeded", "enterprise", "retention_defaults_7d_5gb"],
+    roles.map((role) => role.templateKey),
+    [...roleTemplateKeys],
   );
-  assert.deepEqual(recordedPrisma.called("user"), []);
+  for (const role of roles) assert.deepEqual(role.permissions, [...roleTemplates[role.templateKey]]);
+  assert.deepEqual(
+    recordedDb.called("Setting", "createAndCount").flatMap((call) => (call.data as { key: string }[]).map((row) => row.key)),
+    ["role_templates_seeded", "enterprise", "retention_defaults_7d_5gb", "knowledge_permissions_adopted", "mcp_access_rework_adopted", "mcp_instances_adopted"],
+  );
+  assert.deepEqual(recordedDb.called("User"), []);
 });
 
 test("boot only ensures the catalog and the image migrates without seeding", async () => {
-  const [instrumentation, dockerfile, config, pkg] = await Promise.all([
+  const [instrumentation, dockerfile, config, legacyConfig, pkg] = await Promise.all([
     file("src/instrumentation.ts"),
     file("Dockerfile"),
     file("prisma.config.ts"),
+    file("prisma7.config.ts"),
     file("package.json"),
   ]);
   assert.match(instrumentation, /ensureSystemCatalog\(\)/);
   assert.doesNotMatch(instrumentation, /migrate/);
   assert.match(dockerfile, /^CMD \["node", "start\.mjs"\]$/m);
   assert.match(await file("scripts/start.mjs"), /\["migrate-deploy\.mjs"\]/);
-  assert.match(config, /path: "prisma\/migrations"/);
-  for (const source of [dockerfile, config]) assert.doesNotMatch(source, /seed/);
+  assert.match(config, /dir: "prisma\/contract-migrations"/);
+  assert.match(legacyConfig, /path: "prisma\/migrations"/);
+  for (const source of [dockerfile, config, legacyConfig]) assert.doesNotMatch(source, /seed/);
   const scripts = JSON.parse(pkg).scripts;
   assert.equal(scripts["seed-dev"], "node scripts/seed-dev.mjs");
   for (const name of ["dev", "build", "start", "postinstall", "db:migrate"]) {

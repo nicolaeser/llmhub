@@ -1,21 +1,41 @@
+import "./support/recorded-db";
+import { recordedFilter, rowMatches } from "./support/recorded-where";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  auditLogWhere,
   createdAtRange,
   logFilterParams,
   logFiltersFromSearch,
   logsHref,
   parseLogFilters,
-  requestLogWhere,
-  spendEventWhere,
   zonedLogFilters,
 } from "@/lib/gateway/request-logs/request-log-query";
+import { auditLogWhere, requestLogWhere, spendEventWhere } from "@/lib/gateway/request-logs/request-log-where";
+
+const LOG = {
+  userId: "someone",
+  keyId: "k1",
+  orgId: "org_a",
+  model: "m",
+  requestedModel: "m-alias",
+  status: 429,
+  endpoint: "/v1/chat/completions",
+  labels: [] as string[],
+  sessionId: "",
+  piiInput: [] as string[],
+  piiOutput: [] as string[],
+  createdAt: new Date("2026-10-03T00:00:00.000Z"),
+};
+
+async function logMatches(where: ReturnType<typeof requestLogWhere>, change: Partial<typeof LOG> = {}): Promise<boolean> {
+  return rowMatches({ ...LOG, ...change }, await recordedFilter("RequestLog", where));
+}
 
 test("parseLogFilters trims strings, caps lengths, and reads the PII flag from query strings", () => {
   const filters = parseLogFilters({ model: "  gpt  ", status: "4001", pii: "1", keyId: 7, extra: "x" });
   assert.deepEqual(filters, {
     model: "gpt",
+    requestedModel: "",
     status: "400",
     endpoint: "",
     keyId: "",
@@ -23,6 +43,8 @@ test("parseLogFilters trims strings, caps lengths, and reads the PII flag from q
     label: "",
     session: "",
     pii: true,
+    guardrail: "",
+    guardrailHit: "",
     from: "",
     to: "",
   });
@@ -83,48 +105,59 @@ test("zonedLogFilters follows daylight saving changes and leaves unambiguous or 
   assert.deepEqual(zonedLogFilters(invalid, "Europe/Berlin"), invalid);
 });
 
-test("zoned date filters select the same rows on the server as the console shows for those days", () => {
+test("zoned date filters select the same rows on the server as the console shows for those days", async () => {
   const zoned = zonedLogFilters(parseLogFilters({ from: "2026-10-01", to: "2026-10-06" }), "Europe/Berlin");
-  assert.deepEqual(requestLogWhere(zoned, {}).createdAt, {
-    gte: new Date("2026-09-30T22:00:00.000Z"),
-    lte: new Date("2026-10-06T21:59:59.999Z"),
-  });
+  const where = requestLogWhere(zoned, {});
+  assert.equal(await logMatches(where, { createdAt: new Date("2026-09-30T22:00:00.000Z") }), true);
+  assert.equal(await logMatches(where, { createdAt: new Date("2026-10-06T21:59:59.999Z") }), true);
+  assert.equal(await logMatches(where, { createdAt: new Date("2026-09-30T21:59:59.999Z") }), false);
+  assert.equal(await logMatches(where, { createdAt: new Date("2026-10-06T22:00:00.000Z") }), false);
 });
 
-test("requestLogWhere intersects another user filter with the owner scope instead of replacing it", () => {
+test("requestLogWhere intersects another user filter with the owner scope instead of replacing it", async () => {
   const filters = parseLogFilters({ userId: "someone", keyId: "k1", status: "429", endpoint: "/v1/chat" });
-  assert.deepEqual(requestLogWhere(filters, { userId: "me" }), {
-    AND: [{ userId: "someone", keyId: "k1" }, { userId: "me" }],
-    status: 429,
-    endpoint: { contains: "/v1/chat" },
-  });
-  assert.deepEqual(requestLogWhere(filters, {}).AND, [{ userId: "someone", keyId: "k1" }, {}]);
+  assert.equal(await logMatches(requestLogWhere(filters, { userId: "me" })), false);
+  assert.equal(await logMatches(requestLogWhere(filters, { userId: "me" }), { userId: "me" }), false);
+  assert.equal(await logMatches(requestLogWhere(filters, { userId: "someone" })), true);
+  assert.equal(await logMatches(requestLogWhere(filters, {})), true);
+  assert.equal(await logMatches(requestLogWhere(filters, {}), { status: 200 }), false);
+  assert.equal(await logMatches(requestLogWhere(filters, {}), { endpoint: "/v2/chat" }), false);
+  assert.equal(await logMatches(requestLogWhere(parseLogFilters({ endpoint: "1_0%" }), {}), { endpoint: "/v1/x" }), false);
+  assert.equal(await logMatches(requestLogWhere(parseLogFilters({ endpoint: "1_0%" }), {}), { endpoint: "/v1_0%/x" }), true);
 });
 
-test("requestLogWhere keeps company users inside their company", () => {
+test("requestLogWhere keeps company users inside their company", async () => {
   const filters = parseLogFilters({ keyId: "k1" });
-  assert.deepEqual(requestLogWhere(filters, { orgId: "org_a" }), { AND: [{ keyId: "k1" }, { orgId: "org_a" }] });
-  assert.deepEqual(requestLogWhere(filters, { orgId: "org_a", userId: "me" }), {
-    AND: [{ keyId: "k1" }, { orgId: "org_a", userId: "me" }],
-  });
+  assert.equal(await logMatches(requestLogWhere(filters, { orgId: "org_a" })), true);
+  assert.equal(await logMatches(requestLogWhere(filters, { orgId: "org_b" })), false);
+  assert.equal(await logMatches(requestLogWhere(filters, { orgId: "org_a", userId: "me" })), false);
+  assert.equal(await logMatches(requestLogWhere(filters, { orgId: "org_a", userId: "me" }), { userId: "me" }), true);
+  assert.equal(await logMatches(requestLogWhere(filters, { orgId: "org_a" }), { keyId: "k2" }), false);
 });
 
-test("requestLogWhere filters PII rows across prompt and response markers", () => {
+test("requestLogWhere filters PII rows across prompt and response markers", async () => {
   const where = requestLogWhere(parseLogFilters({ pii: true, status: "abc" }), {});
-  assert.deepEqual(where, {
-    AND: [{}, {}],
-    OR: [{ piiInput: { isEmpty: false } }, { piiOutput: { isEmpty: false } }],
-  });
+  assert.equal(await logMatches(where), false);
+  assert.equal(await logMatches(where, { piiInput: ["EMAIL_ADDRESS"] }), true);
+  assert.equal(await logMatches(where, { piiOutput: ["PERSON"], status: 200 }), true);
 });
 
-test("spend and audit filters reuse the scope and date range", () => {
+test("spend and audit filters reuse the scope and date range", async () => {
   const filters = parseLogFilters({ model: "m", keyId: "k", from: "2026-10-01", pii: true, endpoint: "/v1" });
-  assert.deepEqual(spendEventWhere(filters, { userId: "me" }), {
-    AND: [{ keyId: "k", model: "m" }, { userId: "me" }],
-    createdAt: { gte: new Date("2026-10-01T00:00:00.000Z") },
-  });
-  assert.deepEqual(auditLogWhere(filters), { createdAt: { gte: new Date("2026-10-01T00:00:00.000Z") } });
-  assert.deepEqual(auditLogWhere(parseLogFilters({})), {});
+  const event = { keyId: "k", model: "m", userId: "me", orgId: "", createdAt: new Date("2026-10-01T00:00:00.000Z") };
+  const spend = await recordedFilter("SpendEvent", spendEventWhere(filters, { userId: "me" }));
+  assert.equal(rowMatches(event, spend), true);
+  assert.equal(rowMatches({ ...event, userId: "other" }, spend), false);
+  assert.equal(rowMatches({ ...event, createdAt: new Date("2026-09-30T23:59:59.999Z") }, spend), false);
+  const audit = { objectType: "provider", createdAt: new Date("2026-10-02T00:00:00.000Z") };
+  assert.equal(rowMatches(audit, await recordedFilter("GatewayAuditLog", auditLogWhere(filters, true))), true);
+  assert.equal(rowMatches({ ...audit, createdAt: new Date(0) }, await recordedFilter("GatewayAuditLog", auditLogWhere(filters, true))), false);
+  assert.equal(rowMatches({ ...audit, createdAt: new Date(0) }, await recordedFilter("GatewayAuditLog", auditLogWhere(parseLogFilters({}), true))), true);
+  const hidden = await recordedFilter("GatewayAuditLog", auditLogWhere(parseLogFilters({}), false));
+  for (const objectType of ["provider", "account_routing", "provider_sub_add", "connect_share", "connect_link"]) {
+    assert.equal(rowMatches({ ...audit, objectType }, hidden), false, objectType);
+  }
+  assert.equal(rowMatches({ ...audit, objectType: "key" }, hidden), true);
 });
 
 test("log filters round-trip through URL params and drop empty values", () => {
@@ -132,6 +165,7 @@ test("log filters round-trip through URL params and drop empty values", () => {
   const params = logFilterParams(filters);
   assert.deepEqual(params, {
     model: null,
+    requestedModel: null,
     status: null,
     endpoint: null,
     keyId: "k1",
@@ -139,6 +173,8 @@ test("log filters round-trip through URL params and drop empty values", () => {
     label: null,
     session: "run-1",
     pii: "1",
+    guardrail: null,
+    guardrailHit: null,
     from: "2026-10-01",
     to: null,
   });

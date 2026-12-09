@@ -1,0 +1,198 @@
+{
+  "fallback": {
+    "title": "Notification",
+    "allTraffic": "All traffic"
+  },
+  "categories": {
+    "budgets": "Budgets",
+    "limits": "Usage limits",
+    "keys": "Keys",
+    "providers": "Providers",
+    "spend": "Spend",
+    "traffic": "Traffic",
+    "models": "Models",
+    "security": "Security",
+    "safety": "Safety",
+    "updates": "Updates",
+    "system": "System",
+    "digest": "Summary"
+  },
+  "types": {
+    "budget_threshold": {
+      "title": "Budget threshold reached",
+      "body": "{alias} reached {threshold}% of its budget ({spend} of {cap})"
+    },
+    "limit_near": {
+      "title": "Usage limit almost reached",
+      "body": "{provider} {account}: {window} at {usedPct}%"
+    },
+    "limit_exhausted": {
+      "title": "Usage limit reached",
+      "body": "{provider} {account}: {window} is used up"
+    },
+    "limit_reset": {
+      "title": "Usage limit reset",
+      "body": "{provider} {account}: {window} is available again"
+    },
+    "key_expiring": {
+      "title": "Key expires soon",
+      "body": "{alias} expires in {days, plural, one {# day} other {# days}}"
+    },
+    "key_blocked": {
+      "title": "Key blocked",
+      "body": "{alias} was blocked by {actor}"
+    },
+    "provider_unhealthy": {
+      "title": "Provider failing",
+      "body": "{provider} is failing requests"
+    },
+    "provider_recovered": {
+      "title": "Provider recovered",
+      "body": "{provider} answers requests again"
+    },
+    "deployment_unhealthy": {
+      "title": "Deployment paused",
+      "body": "{provider} {model} is paused after failures"
+    },
+    "deployment_recovered": {
+      "title": "Deployment recovered",
+      "body": "{provider} {model} answers requests again"
+    },
+    "account_signed_out": {
+      "title": "Subscription account signed out",
+      "body": "{provider} {account} needs a new sign-in"
+    },
+    "upstream_exhaustion": {
+      "title": "No upstream available",
+      "body": "{model}: no provider could answer ({reason})"
+    },
+    "connect_link_revoked": {
+      "title": "Connected hub revoked access",
+      "body": "{label} revoked access. LLM Hub retries every 15 minutes."
+    },
+    "connect_link_error": {
+      "title": "Connected hub unreachable",
+      "body": "{label} cannot be reached. LLM Hub retries every minute."
+    },
+    "connect_share_first_use": {
+      "title": "Share used for the first time",
+      "body": "{label} was used by another hub for the first time"
+    },
+    "connect_invite_refused": {
+      "title": "Used invite tried again",
+      "body": "{peer} tried to use the invite of {label}, which another hub already used"
+    },
+    "connect_account_withheld": {
+      "title": "Shared account withheld",
+      "body": "{label} no longer shares an account"
+    },
+    "spend_anomaly": {
+      "title": "Unusual spend",
+      "body": "{alias} spent {spend} in the last hour (usually {usual})"
+    },
+    "error_rate_spike": {
+      "title": "Error rate spike",
+      "body": "{scope}: {ratePct}% errors over {requests} requests"
+    },
+    "latency_spike": {
+      "title": "Latency spike",
+      "body": "{scope}: p95 {p95Ms} ms (usually {baselineMs} ms)"
+    },
+    "models_changed": {
+      "title": "Models changed",
+      "body": "{provider}: {added} added, {removed} removed"
+    },
+    "sign_in_new": {
+      "title": "New sign-in",
+      "body": "Your account signed in {deviceName, select, none {in a browser} other {on {deviceName}}}"
+    },
+    "app_device_added": {
+      "title": "New app device",
+      "body": "{deviceName} was connected to your account"
+    },
+    "password_changed": {
+      "title": "Password changed",
+      "body": "The password of your account was changed"
+    },
+    "two_factor_changed": {
+      "title": "Two-factor changed",
+      "body": "The two-factor setup of your account was changed"
+    },
+    "recovery_code_used": {
+      "title": "Recovery code used",
+      "body": "A recovery code of your account was used"
+    },
+    "passkey_added": {
+      "title": "Passkey added",
+      "body": "A passkey was added to your account"
+    },
+    "passkey_removed": {
+      "title": "Passkey removed",
+      "body": "A passkey was removed from your account"
+    },
+    "management_key_created": {
+      "title": "Management key created",
+      "body": "A management key was created for your account"
+    },
+    "management_key_revoked": {
+      "title": "Management key revoked",
+      "body": "A management key of your account was revoked"
+    },
+    "sessions_revoked": {
+      "title": "Sessions ended",
+      "body": "Sessions of your account were ended"
+    },
+    "credentials_suspended": {
+      "title": "Credentials suspended",
+      "body": "The local credentials of your account were suspended"
+    },
+    "credentials_restored": {
+      "title": "Credentials restored",
+      "body": "The local credentials of your account were restored"
+    },
+    "role_changed": {
+      "title": "Role changed",
+      "body": "The role of your account was changed"
+    },
+    "emergency_sign_in": {
+      "title": "Emergency sign-in",
+      "body": "{username} signed in with emergency access"
+    },
+    "session_recheck_required": {
+      "title": "Confirm your sign-in",
+      "body": "Open the app to confirm your sign-in"
+    },
+    "sign_in_settings_changed": {
+      "title": "Sign-in settings changed",
+      "body": "The sign-in settings of this instance were changed"
+    },
+    "pii_blocked": {
+      "title": "Request blocked",
+      "body": "{alias}: blocked by the PII policy ({entities})"
+    },
+    "update_available": {
+      "title": "Update available",
+      "body": "Version {version} is available"
+    },
+    "update_finished": {
+      "title": "Update finished",
+      "body": "LLM Hub runs version {version}"
+    },
+    "update_failed": {
+      "title": "Update failed",
+      "body": "The update did not finish; the previous version keeps running"
+    },
+    "archive_failed": {
+      "title": "Compliance archive failed",
+      "body": "The {dataset} export for {day} failed"
+    },
+    "digest_daily": {
+      "title": "Daily summary",
+      "body": "{spend} spent over {requests} requests"
+    },
+    "digest_weekly": {
+      "title": "Weekly summary",
+      "body": "{spend} spent over {requests} requests"
+    }
+  }
+}

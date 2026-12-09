@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test, { beforeEach } from "node:test";
 import type { AccountAccess } from "@/types/providers";
 import type { ResolvedDeployment } from "@/types/routing";
+import { recordedDb } from "./support/recorded-db";
+import { matchesWhere } from "./support/db-match";
 
 type FakeAccount = { id: string; kind: string; limit: number | null };
 
@@ -54,22 +56,16 @@ function groupRow(alias: string, accounts: FakeAccount[]) {
   };
 }
 
-(globalThis as { prisma?: unknown }).prisma = {
-  modelGroup: { findUnique: async ({ where }: { where: { alias: string } }) => groups.get(where.alias) ?? null },
-  providerConnection: { findMany: async () => [], findUnique: async () => null },
-  providerLimitSnapshot: { findMany: async () => [] },
-  deployment: { findMany: async () => [] },
-  providerLogin: { findUnique: async () => null },
-  accountRouting: {
-    findMany: async () => {
+recordedDb.base = {
+  ModelGroup: {
+    first: (call) => [...groups.values()].find((group) => matchesWhere(group, call.where)) ?? null,
+  },
+  AccountRouting: {
+    all: () => {
       routing.queries += 1;
-      return routing.keyConcurrency > 0
-        ? [{ kind: "claude", strategy: "smart", keyConcurrency: routing.keyConcurrency }]
-        : [];
+      return routing.keyConcurrency > 0 ? [{ kind: "claude", strategy: "smart", keyConcurrency: routing.keyConcurrency }] : [];
     },
   },
-  setting: { findUnique: async () => null },
-  gatewayAuditLog: { create: async () => ({}) },
 };
 
 function access(keyId: string): AccountAccess {

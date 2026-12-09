@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Card, Table, ToggleButton, ToggleButtonGroup } from "@heroui/react";
 import { useFormatter, useTranslations } from "next-intl";
+import AnimatedNumber from "@/components/console/animated-number";
 import RowCard, { RowCards, TABLE_FROM_LG } from "@/components/console/row-cards";
 import { columnSort, descriptorOf, sortByColumn, type ColumnSort } from "@/components/console/table-sort";
 import { marginShare } from "@/lib/gateway/billing/markup-policy";
@@ -101,12 +102,12 @@ export default function MarginCard({
         <dl className="grid gap-3 sm:grid-cols-3">
           {(
             [
-              ["purchase", format.number(purchase, "money"), "text-xl font-semibold tracking-tight tabular-nums"],
-              ["sale", format.number(sale, "money"), "text-xl font-semibold tracking-tight tabular-nums"],
+              ["purchase", <AnimatedNumber value={purchase} format="money" fromZero />, "text-xl font-semibold tracking-tight tabular-nums"],
+              ["sale", <AnimatedNumber value={sale} format="money" fromZero />, "text-xl font-semibold tracking-tight tabular-nums"],
               [
                 "margin",
                 share === null
-                  ? format.number(sale - purchase, "money")
+                  ? <AnimatedNumber value={sale - purchase} format="money" fromZero />
                   : t("margin.value", { amount: sale - purchase, share }),
                 sale - purchase < 0
                   ? "text-xl font-semibold tracking-tight text-danger tabular-nums"

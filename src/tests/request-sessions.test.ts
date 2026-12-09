@@ -1,5 +1,6 @@
 import { gatewayRequest, MODEL, resetGateway, setKeyOverride } from "./support/gateway-harness";
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb } from "./support/recorded-db";
+import { recordedFilter, rowMatches } from "./support/recorded-where";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test, { beforeEach } from "node:test";
@@ -15,7 +16,8 @@ import {
   switchesPossible,
 } from "@/lib/gateway/request-logs/session-stats";
 import { parseSessionRef, parseSessionSort } from "@/lib/gateway/request-logs/sessions";
-import { logFilterParams, parseLogFilters, requestLogWhere } from "@/lib/gateway/request-logs/request-log-query";
+import { logFilterParams, parseLogFilters } from "@/lib/gateway/request-logs/request-log-query";
+import { requestLogWhere } from "@/lib/gateway/request-logs/request-log-where";
 import { logsQuerySchema, sessionsQuerySchema } from "@/schemas/management";
 import { readQuery } from "@/lib/management/http";
 import { serializeRequestSession } from "@/lib/management/serialize";
@@ -159,20 +161,25 @@ test("session sorting accepts recent, cost, and requests and falls back to the m
   assert.equal(readQuery(new Request("http://hub.local/api/mgmt/logs/sessions"), sessionsQuerySchema).sort, "recent");
 });
 
-test("the session filter narrows request logs inside the viewer's scope", () => {
+test("the session filter narrows request logs inside the viewer's scope", async () => {
   const filters = parseLogFilters({ session: ` ${CLAUDE_RUN} `, keyId: "key-1" });
   assert.equal(filters.session, CLAUDE_RUN);
   assert.equal(logFilterParams(filters).session, CLAUDE_RUN);
-  const where = requestLogWhere(filters, { orgId: "org-1" });
-  assert.equal(where.sessionId, CLAUDE_RUN);
-  assert.deepEqual(where.AND, [{ keyId: "key-1" }, { orgId: "org-1" }]);
-  assert.equal(requestLogWhere(parseLogFilters({}), {}).sessionId, undefined);
+  const where = await recordedFilter("RequestLog", requestLogWhere(filters, { orgId: "org-1" }));
+  const log = { sessionId: CLAUDE_RUN, keyId: "key-1", orgId: "org-1", userId: "", labels: [] };
+  assert.equal(rowMatches(log, where), true);
+  assert.equal(rowMatches({ ...log, sessionId: CODEX_RUN }, where), false);
+  assert.equal(rowMatches({ ...log, orgId: "org-2" }, where), false);
+  assert.equal(rowMatches({ ...log, keyId: "key-2" }, where), false);
+  assert.equal(rowMatches({ ...log, sessionId: CODEX_RUN }, await recordedFilter("RequestLog", requestLogWhere(parseLogFilters({}), {}))), true);
 });
 
-test("label and session filters narrow request logs and sessions together", () => {
-  const where = requestLogWhere(parseLogFilters({ label: "cost_center:4711", session: CODEX_RUN }), {});
-  assert.equal(where.sessionId, CODEX_RUN);
-  assert.deepEqual(where.labels, { has: "cost_center:4711" });
+test("label and session filters narrow request logs and sessions together", async () => {
+  const where = await recordedFilter("RequestLog", requestLogWhere(parseLogFilters({ label: "cost_center:4711", session: CODEX_RUN }), {}));
+  const log = { sessionId: CODEX_RUN, labels: ["cost_center:4711"] };
+  assert.equal(rowMatches(log, where), true);
+  assert.equal(rowMatches({ ...log, labels: ["cost_center:4712"] }, where), false);
+  assert.equal(rowMatches({ ...log, sessionId: CLAUDE_RUN }, where), false);
   const query = readQuery(
     new Request(`http://hub.local/api/mgmt/logs/sessions?label=cost_center:4711&session=${CODEX_RUN}&sort=cost`),
     sessionsQuerySchema,
@@ -217,10 +224,10 @@ test("the management API accepts a session filter and serializes session totals"
 });
 
 async function loggedRows(): Promise<JsonMap[]> {
-  for (let wait = 0; wait < 400 && !recordedPrisma.called("requestLog", "create").length; wait++) {
+  for (let wait = 0; wait < 400 && !recordedDb.called("RequestLog", "create").length; wait++) {
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
-  return recordedPrisma.called("requestLog", "create").map((call) => (call.args as { data: JsonMap }).data);
+  return recordedDb.called("RequestLog", "create").map((call) => (call.data as JsonMap));
 }
 
 test("gateway routes log the session and agent of each request", async () => {
@@ -243,7 +250,7 @@ test("gateway routes log the session and agent of each request", async () => {
   assert.equal(claude?.agent, "claude_code");
   assert.equal(claude?.providerId, "");
 
-  recordedPrisma.reset();
+  recordedDb.reset();
   const responses = await import("@/app/api/v1/responses/route");
   const codex = await responses.POST(
     gatewayRequest(
@@ -257,7 +264,7 @@ test("gateway routes log the session and agent of each request", async () => {
   assert.equal(codexRow?.sessionId, CODEX_RUN);
   assert.equal(codexRow?.agent, "codex");
 
-  recordedPrisma.reset();
+  recordedDb.reset();
   const chat = await import("@/app/api/v1/chat/completions/route");
   const plain = await chat.POST(gatewayRequest("/api/v1/chat/completions", { model: MODEL, messages: [{ role: "user", content: "hi" }] }));
   assert.equal(plain.status, 200, await plain.clone().text());
@@ -283,7 +290,7 @@ test("logged session ids are masked with the effective PII policy like tags", as
   const [masked] = await loggedRows();
   assert.equal(masked?.sessionId, "run for [EMAIL_ADDRESS]");
 
-  recordedPrisma.reset();
+  recordedDb.reset();
   assert.equal((await send(`claude-code-${CLAUDE_RUN}`)).status, 200);
   const [kept] = await loggedRows();
   assert.equal(kept?.sessionId, `claude-code-${CLAUDE_RUN}`);

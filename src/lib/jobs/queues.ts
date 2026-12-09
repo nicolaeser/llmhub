@@ -4,19 +4,14 @@ import { Queue, type DefaultJobOptions } from "bullmq";
 import { getQueueConnectionOptions } from "./connection";
 import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
-import type {
-  ArchiveJobData,
-  QueueName,
-  MaintenanceJobData,
-  ModelSyncJobData,
-  WebhookJobData,
-} from "@/types/jobs";
+import type { ArchiveJobData, MaintenanceJobData, ModelSyncJobData, PushJobData, QueueName, WebhookJobData } from "@/types/jobs";
 
 export const QUEUE_NAMES = {
   maintenance: "llmhub-maintenance",
   models: "llmhub-models",
   webhooks: "llmhub-webhooks",
   archive: "llmhub-archive",
+  push: "llmhub-push",
 } as const;
 
 const ARCHIVE_REQUEST_DEDUP_MS = 60_000;
@@ -60,6 +55,13 @@ export function getArchiveQueue(): Queue<ArchiveJobData> {
 
 export function enqueueArchiveRun() {
   return getArchiveQueue().add(QUEUE_NAMES.archive, {}, { deduplication: { id: "archive-request", ttl: ARCHIVE_REQUEST_DEDUP_MS } });
+}
+
+export function enqueuePush(data: PushJobData) {
+  return getQueue<PushJobData>(QUEUE_NAMES.push).add(QUEUE_NAMES.push, data, {
+    attempts: 4,
+    backoff: { type: "exponential", delay: 15_000 },
+  });
 }
 
 function getWebhooksQueue(): Queue<WebhookJobData> {

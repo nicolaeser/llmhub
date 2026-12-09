@@ -15,7 +15,9 @@ LLM Hub runs as one Docker image with PostgreSQL. Redis and S3-compatible storag
 - [Features](#features)
 - [Configuration](#configuration)
 - [Subscription sign-ins](#subscription-sign-ins)
+- [LLM Hub Connect](#llm-hub-connect)
 - [Session affinity](#session-affinity)
+- [Vector database](#vector-database)
 - [Backup and restore](#backup-and-restore)
 - [Upgrading](#upgrading)
 - [Automatic updates](#automatic-updates)
@@ -79,9 +81,9 @@ More options:
 docker compose up -d
 ```
 
-This starts four containers: the app, PostgreSQL, Redis, and the keeper (it keeps subscription sign-ins alive, see [Subscription sign-ins](#subscription-sign-ins)). The app sets up the database on every start, so the first start can take a moment. `docker compose ps` shows `healthy` for each container when it is ready.
+This starts five containers: the app, PostgreSQL, Redis, the vector database (see [Vector database](#vector-database)), and the keeper (it keeps subscription sign-ins alive, see [Subscription sign-ins](#subscription-sign-ins)). The app sets up the database on every start, so the first start can take a moment. `docker compose ps` shows `healthy` for each container when it is ready.
 
-The app listens only on `127.0.0.1:3000`, so it can't be reached from the internet directly. PostgreSQL and Redis are not published on any host port. Their data is stored in `./postgres-data` and `./redis-data` next to `docker-compose.yml`.
+The app listens only on `127.0.0.1:3000`, so it can't be reached from the internet directly. PostgreSQL, the vector database, and Redis are not published on any host port. Their data is stored in `./postgres-data`, `./vector-data`, and `./redis-data` next to `docker-compose.yml`.
 
 ### 4. Set up the reverse proxy
 
@@ -148,17 +150,18 @@ The **Developer** page in the console has step-by-step guides for Claude Code, C
 - **Providers.** OpenAI, Anthropic, OpenRouter (global and EU), xAI, the Kimi API Platform (global and China), the Meta Model API, the Google Gemini API, Google Vertex AI, and any OpenAI-compatible endpoint. Vertex AI works with a service account key (with project and location) or an express mode API key, and serves Gemini, Claude, Imagen, and partner models.
 - **Routing.** A model group maps one name (alias) to several deployments. It picks one by least in-flight requests, weighted random, lowest cost, priority, round robin, or remaining quota. Fallbacks and cooldowns handle failing providers, and a health view shows their state. Optional [session affinity](#session-affinity) keeps each conversation on one replica of a self-hosted model, so its prompt cache is reused. A model catalog finds new provider models every two hours and keeps aliases up to date.
 - **Subscription accounts.** You can also connect ChatGPT, Claude, SuperGrok, Google Antigravity, Kimi Code (kimi.com or kimi.ai), Meta Muse Code, and Devin plans. See [Subscription sign-ins](#subscription-sign-ins).
+- **LLM Hub Connect.** Share subscription accounts with another LLM Hub, for example a friend's, without handing over the sign-in. Each side keeps its own limits view and statistics. See [LLM Hub Connect](#llm-hub-connect).
 - **Companies and budgets.** Companies, departments, projects, and people form the structure. An API key belongs to a project, a person, or a console user. Every level can have a spending limit with a reset period and temporary boosts. A lower level can never have a higher limit than the level above it.
 - **Key limits.** Keys support requests and tokens per minute (RPM, TPM), a cost limit per request, model allowlists, reusable model templates (providers, regions, zero data retention, no training, maximum retention), client IP allowlists, endpoint restrictions, access time windows, expiry, and rotation.
 - **Safety and privacy.** PII detection (personal data) can mask, block, or restore values. It finds them with fixed patterns, with a [redaction model](#pii-redaction-model), or with both. Guardrail rules check input and output, and policies can differ per company, project, or key.
 - **Stored content.** Request and response bodies are stored apart from the log data. You can turn storing off per key, user, or person. They are deleted after 7 days by default, like request logs, and trimmed from the oldest once they pass 5 GB.
 - **Usage and cost.** Daily usage numbers, dashboards, chargeback by company, department, and project, price markups, exports as CSV, JSONL, PDF, and Markdown, and usage reports by email. Prompt cache tokens are billed at provider prices. An optional response cache with semantic matching answers repeated requests.
-- **Operations.** Request, spend, and audit logs with filters and their own retention rules. Signed alert webhooks in JSON, Slack, or Teams format, for example when providers run out, budgets reach a threshold, spending looks unusual, keys expire or get blocked, PII is blocked, provider models change, or an archive day fails. A daily [compliance archive](#compliance-archive) to S3.
+- **Operations.** Request, spend, and audit logs with filters and their own retention rules. A live view shows the sessions that are generating right now with their answers as they stream, plus finished requests per minute. Signed alert webhooks in JSON, Slack, or Teams format, for example when providers run out, budgets reach a threshold, spending looks unusual, keys expire or get blocked, PII is blocked, provider models change, or an archive day fails. A daily [compliance archive](#compliance-archive) to S3.
 - **Access control.** Console accounts with required two-factor authentication (authenticator app, passkeys, recovery codes), editable roles and permissions, console users limited to one company, OIDC single sign-on, SCIM provisioning, and personal management keys for the `/api/mgmt` automation API.
 
 ## Configuration
 
-Most settings live in the console under **Settings** and are stored in the database. This includes the S3 bucket, the OIDC issuer and client ID, registration, retention, PII and guardrail policies, and alert webhooks. Only a few values come from `.env`. For local development, `.env.example` is the template.
+Most settings live in the console under **Settings** and are stored in the database. This includes the S3 bucket, the OIDC issuer and client ID, registration, the protocol for outgoing connections, retention, PII and guardrail policies, and alert webhooks. Only a few values come from `.env`. For local development, `.env.example` is the template.
 
 Default retention: request logs and stored prompts and responses are deleted after 7 days, stored prompts and responses are capped at 5 GB, and account security activity is deleted after 90 days. These limits keep the database from filling the disk. Change them in **Settings → Logging & alerts** (0 keeps data forever or removes the size cap). Installations that never saved these settings get these defaults when they upgrade, so the first cleanup after the update can delete a lot of older logs.
 
@@ -171,6 +174,7 @@ Default retention: request logs and stored prompts and responses are deleted aft
 | `APP_SECRET` | yes | none | At least 32 characters. Encrypts provider keys, secret settings, and two-factor secrets, and signs sessions and sign-in state. Changing it makes all of them unreadable. |
 | `NEXT_PUBLIC_APP_URL` | no | `http://localhost:3000` | Public address of the console. Used for same-origin checks, redirects, password reset links, the OIDC callback, and passkeys. Passkeys need HTTPS with a domain, or `localhost`. |
 | `REDIS_URL` | no | unset | Redis connection URL. With Redis, background jobs run on BullMQ queues, and replicas share rate limits, the response cache, and provider cooldowns. Without it, each process runs the jobs on timers and keeps limits and cache in memory. The compose files set it from `REDIS_PASSWORD`. |
+| `VECTOR_DATABASE_URL` | no | unset | PostgreSQL connection string of the separate pgvector database that serves knowledge base search. Without it, or while it can't be reached, search runs in the app's memory. The compose files set it from the `POSTGRES_*` values to the `vector` service. See [Vector database](#vector-database). |
 | `IP_MODE` | no | `proxy` | Where the client address comes from. `proxy`: the last `X-Forwarded-For` entry, added by a reverse proxy that is the only way to reach the app. `cloudflare`: the `CF-Connecting-IP` header; the server must accept traffic only from Cloudflare (its IP ranges or a Cloudflare Tunnel). `direct`: the address of the TCP connection, for an app port that clients reach without a proxy; all forwarding headers are ignored. No other header ever counts. An address that can't be read counts as unknown. Any other value stops the start. |
 | `S3_ACCESS_KEY_ID` | no | unset | Access key for S3-compatible storage. Provider, bucket, region, endpoint, and addressing are set in **Settings → Storage**, which can also test the connection. |
 | `S3_SECRET_ACCESS_KEY` | no | unset | Secret key for S3-compatible storage. |
@@ -212,10 +216,11 @@ The compose files limit the memory of each container. `generate-env.sh` doesn't 
 | `LLMHUB_MEMORY_LIMIT` | `4g` | Memory limit of the app. Node uses about half of it for its heap, so a lower limit also means a smaller heap. |
 | `POSTGRES_MEMORY_LIMIT` | `2g` | Memory limit of PostgreSQL. |
 | `REDIS_MEMORY_LIMIT` | `1g` | Memory limit of Redis. |
+| `VECTOR_MEMORY_LIMIT` | `384m` | Memory limit of the vector database. |
 
 The keeper and the updater are limited to 256 MB each. The limits are maximums, not reserved memory. Keep their sum below the memory of the server. When the server itself runs out of memory, the kernel stops a process of its choice, and that can interrupt a database migration or a Redis write.
 
-Example for a server with 2 GB: set `LLMHUB_MEMORY_LIMIT=1g`, `POSTGRES_MEMORY_LIMIT=512m`, and `REDIS_MEMORY_LIMIT=256m`, and add swap. `free -h` shows the memory, and `journalctl -k | grep -i oom` shows whether the kernel stopped a process.
+Example for a server with 2 GB: set `LLMHUB_MEMORY_LIMIT=1g`, `POSTGRES_MEMORY_LIMIT=512m`, `REDIS_MEMORY_LIMIT=256m`, and `VECTOR_MEMORY_LIMIT=256m`, and add swap. `free -h` shows the memory, and `journalctl -k | grep -i oom` shows whether the kernel stopped a process.
 
 Container logs rotate automatically: five files of 10 MB per container (`json-file`).
 
@@ -277,7 +282,7 @@ The updater needs 2 GB of free disk space before each update, and the console sh
 ```bash
 df -h /
 docker system df
-sudo du -sh postgres-data redis-data /var/lib/docker /var/lib/containerd 2>/dev/null
+sudo du -sh postgres-data vector-data redis-data /var/lib/docker /var/lib/containerd 2>/dev/null
 docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT relname, pg_size_pretty(pg_total_relation_size(relid)) AS size FROM pg_statio_user_tables ORDER BY pg_total_relation_size(relid) DESC LIMIT 15"'
 ```
 
@@ -303,6 +308,7 @@ Subscription accounts (Claude, ChatGPT/Codex, Kimi, SuperGrok, Antigravity, and 
 - A session stays on one account. When that account reaches its limit or loses its sign-in, the session moves to the next account with its full conversation.
 - When every account is at its limit, the error says when the first account is free again for that model (weekly limits included). Codex and Claude Code in gateway mode then continue on their own.
 - An optional window kickoff sends a one-line message with a chosen model as soon as an account's usage window resets, so the next window starts right away.
+- When an account's plan changes, the limits are read again from scratch without a new sign-in: limits the new plan no longer has disappear, and the account's model list is checked again.
 - The server reads each account's plan limits about every five minutes (once across all replicas, sooner right after a limit resets, and less often when a provider limits these checks). It pushes changes live to open consoles. Open tabs never cause provider calls, and a manual refresh adds at most one call per account per minute.
 
 **Keeping sign-ins alive.** The provider replaces the token at every refresh. A refresh token works only once, so if the newest one gets lost, you have to sign in again. The keeper protects these tokens:
@@ -323,6 +329,33 @@ Subscription accounts (Claude, ChatGPT/Codex, Kimi, SuperGrok, Antigravity, and 
 
 > [!WARNING]
 > `docker compose down -v` deletes the journal together with the volume. Leave out `-v`.
+
+## LLM Hub Connect
+
+LLM Hub Connect links two LLM Hub instances so that one can use subscription accounts of the other. You can let a friend's hub use your Claude or ChatGPT plan without giving them the sign-in. Their requests run through your hub, and only your hub talks to the provider.
+
+**Share accounts.** Open Providers, then the Connect tab, choose Share accounts, pick the accounts, and send the invite to the other person. Creating an invite asks for a code from your authenticator app. The invite is shown once and works once. It holds the address of your hub (`NEXT_PUBLIC_APP_URL`) and a token, and LLM Hub keeps only a fingerprint of the token. The first hub that uses it receives its own secret in exchange, and from then on the invite itself opens nothing. If another hub tries the same invite later, it is turned away, and the share shows which hub tried and when.
+
+**Use an invite.** The other person opens the Connect tab in their own hub, chooses Use an invite, and pastes it. The shared accounts then appear among their subscription accounts, and the models are routed right away. Their hub reaches yours at `/api/connect/v1`, over HTTPS. For a hub in a VPN or home network, turn on the private network switch when pasting the invite.
+
+**What each side sees.**
+
+- The connected hub sees every shared account on its own: plan, usage limits with their reset times, status, and its own requests, tokens, and cost. The account name is masked. Routing treats shared accounts like its own, so a session stays on one account and a request moves to the next account at a limit.
+- The sharing hub counts each connected hub separately: requests, tokens, and cost per account, in the Connect tab, in Usage, and in the logs. Each share has its own API key entry named `LLM Hub Connect: <name>`, where you set a budget, rate limits, allowed models, or an expiry. Prompts and answers of a connected hub are not stored there unless you turn content logging on for that key.
+
+**Limits you set.**
+
+- A reserve keeps part of every usage limit for yourself. With 30 % reserved, the other hub is refused once an account reaches 70 % of a limit, until that limit resets.
+- A connected hub reaches only the accounts you shared and the models they already serve on your hub. It never reaches your API keys or other accounts.
+- You can pause or end a share at any time. A new invite replaces the old one at once and cuts off the hub that used the old one until it uses the new invite.
+
+**Timing.** The connected hub checks the sharing hub about once a minute. A pause, a changed limit, or an account that was added or removed arrives within that minute. A changed model list is applied at most every ten minutes per account. While the sharing hub cannot be reached, its accounts are skipped and requests move to your other accounts; when all accounts of a model are paused or no longer shared, the request fails with a message that says so.
+
+**Logging and PII inspection.** Each side shows separately whether the sharing hub stores prompts and answers and whether it runs PII inspection on shared requests: the connected hub on the link and on every shared account, the sharing hub on the share. A connected hub can require either or both to be off — independently — when pasting the invite or later from the link's menu. Its hub then sends those requirements on every request, and the sharing hub refuses matching requests before they reach the provider as soon as content logging or PII inspection would apply. At the next check, about once a minute, the connected hub holds the link's accounts back until the required flags are off again, and requests move to your other accounts. Hubs on an older version do not report these flags and are not used while a flag is required. Usage figures such as tokens and cost are always recorded.
+
+**Trust.** Use invites only from hubs you trust, as you would choose a provider. The sharing hub handles your prompts and answers and reports the limits and the model list of its accounts. The connected hub never receives the sign-in, and the sharing hub does not store prompts and answers of a connected hub unless its owner turns content logging on for that share's key.
+
+On the connected hub a shared account can be renamed, paused, and limited to companies, departments, or keys like any other account. It cannot be signed in, relinked, or deleted there; remove the link in the Connect tab instead.
 
 ## Session affinity
 
@@ -404,12 +437,37 @@ The result: each agent conversation stays on its replica, new conversations go t
 - Load is spread per conversation, not per request. A few very large conversations can make one replica busier than the other until they spill.
 - Without Redis, each LLM Hub process has its own assignments. With more than one LLM Hub replica, use Redis so they share them.
 
+## Vector database
+
+Knowledge base search compares the embedding of a question with the embeddings of every stored chunk. LLM Hub keeps those embeddings in PostgreSQL. A separate PostgreSQL database with the [pgvector](https://github.com/pgvector/pgvector) extension (`pgvector/pgvector:pg18`, the `vector` service of the compose files) also indexes them, so a search reads only the nearest chunks instead of loading whole knowledge bases into the app's memory.
+
+The vector database is optional. Without `VECTOR_DATABASE_URL`, while it can't be reached, or before a knowledge base is fully indexed there, search runs in the app's memory with the same results. After a failed connection (or three failed queries in a row) the app stops trying for 30 seconds, so a stopped vector database doesn't slow down searches. **Knowledge bases** shows a notice and the sidebar shows a red dot while the vector database is missing or unreachable.
+
+The app creates the extension, its tables, and its indexes on first use. A worker job copies existing knowledge bases in small batches every minute and removes entries of deleted files; the page shows the progress. The data in `./vector-data` is only a copy: to rebuild it, stop the service, delete the folder, and start it again.
+
+### Add it to an existing installation
+
+Installations from before the vector database get the service with the current compose files. `generate-env.sh` keeps your `.env` values and needs no new ones:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/nicolaeser/llmhub/main/generate-env.sh
+./generate-env.sh --force
+docker compose up -d
+```
+
+If you maintain your own `docker-compose.yml`, add the `vector` service from the current file, add `VECTOR_DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@vector:5432/${POSTGRES_DB}` to the `environment` of `app`, and run `docker compose up -d`. Docker creates `./vector-data` on the first start. The updater only replaces containers that already exist, so it never adds this service by itself.
+
+### Memory
+
+The service runs with `shared_buffers=64MB`, `work_mem=8MB`, and `maintenance_work_mem=128MB` and is limited to `VECTOR_MEMORY_LIMIT` (384 MB by default). That fits a few hundred thousand chunks. Each chunk takes about twice its dimensions in bytes (for example 3 KB for 1536 dimensions) plus its search terms. Embeddings up to 4000 dimensions get an HNSW index; larger ones are compared exactly within their knowledge base.
+
 ## Backup and restore
 
 Everything that matters is stored in PostgreSQL, in S3 (if you use it), and in `.env`.
 
 - Back up `.env` together with the database. Without the same `APP_SECRET`, encrypted provider keys and two-factor secrets can't be read.
 - The login journal is not a backup. It only holds the newest sign-in tokens.
+- The vector database needs no backup. It only holds a copy of the knowledge base embeddings, which the app rebuilds from PostgreSQL (see [Vector database](#vector-database)).
 - Redis needs no backup. It only holds queues, counters, and caches. It saves a snapshot at most once a minute instead of an append-only file. A crash loses at most a minute of queue and counter changes, but never leaves a broken file that stops Redis from starting. A failed snapshot (for example on a full disk) doesn't stop Redis from accepting writes.
 
 Create a backup in the folder with `docker-compose.yml`:
@@ -457,7 +515,17 @@ All 63 original migration files remain unchanged. Existing instances apply two f
 
 The compatibility conversion is one transaction: a failed copy leaves the old table and data intact. It locks request-log writes and needs temporary disk space for a second content table plus indexes and PostgreSQL WAL. Take a backup and measure the upgrade on a restored copy. For large installations, schedule a maintenance window and stop older updaters before replacing the app; those versions may interrupt a long migration at their readiness deadline. The new updater allows a separate 30-minute migration window, then requests recovery while leaving the migration running. Deploy the same new image across replicas and allow migrations to complete before resuming traffic.
 
-The historical custom SQL and this one conversion are preserved for compatibility. Subsequent regular migrations are generated by Prisma without edits. Schema changes at startup use only `prisma migrate deploy`; application queries use the Prisma Client API. No production reset or seed is part of an upgrade.
+The historical custom SQL and this one conversion are preserved for compatibility. No production reset or seed is part of an upgrade.
+
+**Move to Prisma 8.** The 82 Prisma 7 migrations in `prisma/migrations` are frozen; every later schema change is a Prisma 8 migration package in `prisma/contract-migrations`. On each start the container takes its own PostgreSQL advisory lock and then:
+
+1. If the database has a Prisma 7 history but no Prisma 8 signature, the bundled Prisma 7 CLI applies any missing Prisma 7 migrations exactly as before (`migrate deploy` with `prisma7.config.ts`). Before that, a read-only check refuses the start without changes if MCP access rules from before v2026.11.24 were never converted; the message names the release to start once.
+2. `prisma db sign --contract 20261202T1504_baseline` checks that the tables match the schema of the last Prisma 7 migration and records that in the `prisma` schema. It changes no table. If the database differs, startup stops and changes nothing.
+3. `prisma db migrate` applies every later Prisma 8 migration in one transaction.
+
+A new, empty database skips steps 1 and 2 and is created from the baseline. A nonempty database without any history is refused. The `_prisma_migrations` table stays as a record and may be kept. Rolling back to an older image after step 2 is safe as long as no later Prisma 8 migration was applied; the updater only rolls back automatically when startup reported no schema change. LLM Hub keeps its tables in the `public` schema; a `DATABASE_URL` with another `schema` parameter is refused.
+
+The first start of a release on Prisma `8.0.0-rc.28` signs a database that an earlier release on Prisma 8 had already signed again and moves Prisma's own records from the `prisma_contract` schema to `prisma`. No LLM Hub table changes, but an older image no longer finds those records, so going back to it needs the backup taken before the update.
 
 ### A migration failed
 
@@ -470,7 +538,7 @@ The startup wrapper retries connection failures (`P1001`, `P1002`, `P1017`). For
 ```bash
 docker compose stop app
 docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT migration_name, logs FROM _prisma_migrations WHERE finished_at IS NULL AND rolled_back_at IS NULL"'
-docker compose run --rm --no-deps --entrypoint node app ./node_modules/prisma/build/index.js migrate resolve --rolled-back <name>
+docker compose run --rm --no-deps --entrypoint node app ./node_modules/@prisma/prisma7/build/prisma7.js migrate resolve --rolled-back <name> --config prisma7.config.ts
 docker compose up -d
 ```
 
@@ -493,6 +561,8 @@ docker compose start updater
 ```
 
 Use your configured host port if it differs from 3000. If verification refuses recovery, inspect the database using the general procedure above instead of bypassing its checks.
+
+A failed Prisma 8 migration (`prisma db migrate`) is rolled back as a whole, and the database keeps its previous signature. Back up, read the startup log, fix the cause, and start again; there is nothing to resolve by hand. If startup reports that the database does not match the schema of the published Prisma 7 migrations, the database was changed outside LLM Hub or restored from a mismatched backup: nothing was signed or changed, so compare it with the schema at its release before you start again.
 
 `P3005` means the database is nonempty but has no Prisma migration history. Startup refuses it and never creates an automatic baseline. After a backup, compare the database with the schema at its original release and manually resolve only the migrations it actually contains. This repository keeps a historical migration chain; do not blindly resolve all folders or invent an applied `0_init`. A normal existing LLM Hub database already has its history and needs no adoption step.
 
@@ -666,9 +736,9 @@ git switch -c dev/my-change origin/development
 Run `npm run lint`, `npm run typecheck`, `npm test`, `npm run i18n:check`, `npm run styles:check`, and `npm run heroui:check` before integration. Database integration tests use `npm run test:integration` against a disposable migrated database.
 
 
-For future schema changes, use `npx prisma migrate dev --name <change>` against a disposable development database and commit its generated SQL unchanged. `SHADOW_DATABASE_URL` may point to a separate disposable shadow database. Never edit or squash already shipped migrations. See [.ai/playbooks/database-migration.md](.ai/playbooks/database-migration.md).
+For future schema changes, edit `prisma/schema/*.prisma`, run `npx prisma contract emit`, bring a disposable development database to the current state with `npm run db:migrate`, then run `npx prisma migration plan --name <change>` and `npx prisma db migrate`, and commit the generated package in `prisma/contract-migrations` unchanged. Never edit or remove shipped packages, and never add Prisma 7 migrations. See [.ai/playbooks/database-migration.md](.ai/playbooks/database-migration.md).
 
-`DATABASE_URL=<local PostgreSQL URL> npm run test:migrations` tests every historical migration prefix, fresh installations, concurrent boot, custom schemas, and failure recovery. The test role needs permission to create databases and roles; the suite creates and removes its own uniquely named test databases and never resets the database named in the URL.
+`DATABASE_URL=<local PostgreSQL URL> npm run test:migrations` tests every historical migration prefix through the Prisma 8 handover, fresh installations from the baseline, schema equality of upgraded and fresh databases, concurrent boot, refusal of non-public schemas, and failure recovery. The test role needs permission to create databases and roles; the suite creates and removes its own uniquely named test databases and never resets the database named in the URL.
 
 `npm run test:updater:docker` checks real Docker replacements, group rollback, process crashes, lost daemon responses, low-disk refusal, and volume preservation with disposable labeled fixtures. `node scripts/test-compose-upgrade.mjs <local-image> <expected-build-id>` checks an older Compose layout through a local test registry: `pull` followed by `up -d`, automatic recovery from an interrupted compatibility migration, retained request content and anonymous volumes, and the embedded keeper. Both commands require a local Docker daemon and remove their own test resources afterward.
 

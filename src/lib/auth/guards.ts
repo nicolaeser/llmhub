@@ -27,9 +27,23 @@ export async function requireSession(): Promise<AuthenticatedSession> {
   return session;
 }
 
-/** Console cookie session, or the principal already bound by runAsPrincipal. */
 export async function requireActor(): Promise<AuthenticatedSession> {
   return delegatedPrincipal() ?? requireSession();
+}
+
+export async function requireInteractiveSession(): Promise<AuthenticatedSession> {
+  const delegated = delegatedPrincipal();
+  if (delegated) {
+    if (delegated.sessionKind !== "app") throw new Error("Unauthorized");
+    return delegated;
+  }
+  return requireSession();
+}
+
+export async function requireAppSession(): Promise<AuthenticatedSession> {
+  const delegated = delegatedPrincipal();
+  if (delegated?.sessionKind !== "app") throw new Error("Unauthorized");
+  return delegated;
 }
 
 export async function requirePermission(
@@ -49,6 +63,6 @@ export async function requirePlatformPermission(permission: Permission): Promise
 }
 
 export async function grantedPermissions(wanted: readonly Permission[]): Promise<Permission[]> {
-  const session = await requireSession();
+  const session = await requireInteractiveSession();
   return wanted.filter((permission) => hasPerm(session.permissions, permission));
 }

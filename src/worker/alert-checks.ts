@@ -1,6 +1,6 @@
 import "server-only";
 
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { fireAlert } from "@/lib/alerts/notify";
 import {
   answeredRequests,
@@ -29,53 +29,48 @@ import {
   usd,
 } from "@/lib/alerts/rules";
 import { getAlertState, getEnterprise, saveAlertState } from "@/lib/settings/enterprise";
-import { p95Latency } from "@/lib/usage/usage-totals";
+import { PERMISSIONS } from "@/lib/auth/permissions";
+import { within } from "@/lib/usage/bounds";
+import { p95Latency, requestLogCount, type RequestLogFilter } from "@/lib/usage/usage-totals";
 import { CLIENT_CLOSED_STATUS } from "@/lib/gateway/errors";
 import { money } from "@/lib/utils/money";
-import type { Prisma } from "@/generated/prisma/client";
 import type { AlertStateKind, TrafficAlertRule, TrafficScope, WebhookEvent } from "@/types/alerts";
+import type { NotificationParams } from "@/types/notifications";
 
-function spendBy<K extends "keyId" | "projectId">(
-  rows: ({ _sum: { cost: Prisma.Decimal | null } } & Record<K, string>)[],
-  field: K,
-) {
-  return new Map(rows.map((row) => [row[field], money(row._sum.cost ?? 0)]));
+function spendBy<K extends "keyId" | "projectId">(rows: ({ cost: string | null } & Record<K, string>)[], field: K) {
+  return new Map(rows.map((row) => [row[field], money(row.cost ?? 0)]));
 }
 
 async function recentSpend(now: Date, minCost: number) {
   const createdAt = recentHour(now);
   const [keys, projects] = await Promise.all([
-    prisma.spendEvent.groupBy({
-      by: ["keyId"],
-      where: { keyId: { not: "" }, createdAt },
-      _sum: { cost: true },
-    }),
-    prisma.spendEvent.groupBy({
-      by: ["projectId"],
-      where: { projectId: { not: "" }, createdAt },
-      _sum: { cost: true },
-    }),
+    db.orm.public.SpendEvent.where((event, { fns }) => fns.and(event.keyId.neq(""), ...within(event.createdAt, createdAt)))
+      .groupBy("keyId")
+      .aggregate((aggregate) => ({ cost: aggregate.sum("cost") })),
+    db.orm.public.SpendEvent.where((event, { fns }) => fns.and(event.projectId.neq(""), ...within(event.createdAt, createdAt)))
+      .groupBy("projectId")
+      .aggregate((aggregate) => ({ cost: aggregate.sum("cost") })),
   ]);
   const above = (spend: Map<string, number>) => new Map([...spend].filter(([, cost]) => cost >= minCost));
   return { keys: above(spendBy(keys, "keyId")), projects: above(spendBy(projects, "projectId")) };
 }
 
 async function usualSpend(now: Date, days: number, keyIds: string[], projectIds: string[]) {
-  const windows = sameHourWindows(now, days).map((createdAt) => ({ createdAt }));
+  const windows = sameHourWindows(now, days);
   const [keys, projects] = await Promise.all([
     keyIds.length
-      ? prisma.spendEvent.groupBy({
-          by: ["keyId"],
-          where: { keyId: { in: keyIds }, OR: windows },
-          _sum: { cost: true },
-        })
+      ? db.orm.public.SpendEvent.where((event, { fns }) =>
+          fns.and(event.keyId.in(keyIds), fns.or(...windows.map((window) => fns.and(...within(event.createdAt, window))))),
+        )
+          .groupBy("keyId")
+          .aggregate((aggregate) => ({ cost: aggregate.sum("cost") }))
       : [],
     projectIds.length
-      ? prisma.spendEvent.groupBy({
-          by: ["projectId"],
-          where: { projectId: { in: projectIds }, OR: windows },
-          _sum: { cost: true },
-        })
+      ? db.orm.public.SpendEvent.where((event, { fns }) =>
+          fns.and(event.projectId.in(projectIds), fns.or(...windows.map((window) => fns.and(...within(event.createdAt, window))))),
+        )
+          .groupBy("projectId")
+          .aggregate((aggregate) => ({ cost: aggregate.sum("cost") }))
       : [],
   ]);
   return { keys: spendBy(keys, "keyId"), projects: spendBy(projects, "projectId") };
@@ -95,16 +90,14 @@ export async function runSpendAnomalyAlerts(now = new Date()): Promise<number> {
   const projectIds = [...recent.projects.keys()];
   const [keys, projects, usual] = await Promise.all([
     keyIds.length
-      ? prisma.virtualKey.findMany({
-          where: { id: { in: keyIds } },
-          select: { id: true, keyAlias: true, prefix: true, createdAt: true },
-        })
+      ? db.orm.public.VirtualKey.where((key) => key.id.in(keyIds))
+          .select("id", "keyAlias", "prefix", "createdAt", "userId", "orgId")
+          .all()
       : [],
     projectIds.length
-      ? prisma.project.findMany({
-          where: { id: { in: projectIds } },
-          select: { id: true, alias: true, createdAt: true },
-        })
+      ? db.orm.public.Project.where((project) => project.id.in(projectIds))
+          .select("id", "alias", "createdAt", "orgId")
+          .all()
       : [],
     usualSpend(now, lookback, keyIds, projectIds),
   ]);
@@ -114,6 +107,8 @@ export async function runSpendAnomalyAlerts(now = new Date()): Promise<number> {
       id: k.id,
       alias: k.keyAlias || k.prefix,
       createdAt: k.createdAt,
+      ownerId: k.userId,
+      orgId: k.orgId,
       spend: recent.keys.get(k.id) ?? 0,
       total: usual.keys.get(k.id) ?? 0,
     })),
@@ -122,6 +117,8 @@ export async function runSpendAnomalyAlerts(now = new Date()): Promise<number> {
       id: p.id,
       alias: p.alias,
       createdAt: p.createdAt,
+      ownerId: null,
+      orgId: p.orgId,
       spend: recent.projects.get(p.id) ?? 0,
       total: usual.projects.get(p.id) ?? 0,
     })),
@@ -143,20 +140,30 @@ export async function runSpendAnomalyAlerts(now = new Date()): Promise<number> {
     await fireAlert(
       "spend_anomaly",
       `${entity.kind} ${entity.alias} spent ${usd(entity.spend)} in the last hour; the same hour averaged ${usd(entity.usual)} over the previous ${entity.days} ${entity.days === 1 ? "day" : "days"}`,
-    );
-    await prisma.gatewayAuditLog.create({
-      data: {
-        actor: "worker",
-        action: "spend_anomaly",
-        objectType: entity.kind,
-        objectId: entity.id,
-        afterJson: JSON.stringify({
-          spend: entity.spend,
-          usual: entity.usual,
-          days: entity.days,
-          factor: rule.factor,
-        }),
+      {
+        type: "spend_anomaly",
+        params: { entityKind: entity.kind, alias: entity.alias, spend: entity.spend, usual: entity.usual },
+        target: { kind: entity.kind === "key" ? "key" : "project", id: entity.id },
+        audience: {
+          kind: "permission",
+          permission: PERMISSIONS.SPEND_READ_ALL,
+          orgId: entity.orgId,
+          owners: entity.ownerId ? [entity.ownerId] : [],
+        },
+        dedupeKey: `spend_anomaly:${entity.stateKey}:${now.toISOString().slice(0, 13)}`,
       },
+    );
+    await db.orm.public.GatewayAuditLog.create({
+      actor: "worker",
+      action: "spend_anomaly",
+      objectType: entity.kind,
+      objectId: entity.id,
+      afterJson: JSON.stringify({
+        spend: entity.spend,
+        usual: entity.usual,
+        days: entity.days,
+        factor: rule.factor,
+      }),
     });
     fired += 1;
   }
@@ -169,10 +176,9 @@ export async function runKeyExpiryAlerts(now = new Date()): Promise<number> {
   const days = enterprise.key_expiry_warning_days ?? DEFAULT_KEY_EXPIRY_WARNING_DAYS;
   const previous = await getAlertState("key_expiry");
   const keys = days
-    ? await prisma.virtualKey.findMany({
-        where: { blocked: false, expiresAt: expiryWindow(now, days) },
-        select: { id: true, keyAlias: true, prefix: true, expiresAt: true },
-      })
+    ? await db.orm.public.VirtualKey.where((key, { fns }) => fns.and(key.blocked.eq(false), ...within(key.expiresAt, expiryWindow(now, days))))
+        .select("id", "keyAlias", "prefix", "expiresAt", "userId", "orgId")
+        .all()
     : [];
   const state: Record<string, string> = {};
   let fired = 0;
@@ -185,15 +191,25 @@ export async function runKeyExpiryAlerts(now = new Date()): Promise<number> {
     await fireAlert(
       "key_expiring",
       `key ${key.keyAlias || key.prefix} expires at ${stamp} (in ${left} ${left === 1 ? "day" : "days"})`,
-    );
-    await prisma.gatewayAuditLog.create({
-      data: {
-        actor: "worker",
-        action: "key_expiry_alert",
-        objectType: "key",
-        objectId: key.id,
-        afterJson: JSON.stringify({ expiresAt: stamp, days: left }),
+      {
+        type: "key_expiring",
+        params: { alias: key.keyAlias || key.prefix, expiresAt: stamp, days: left },
+        target: { kind: "key", id: key.id },
+        audience: {
+          kind: "permission",
+          permission: PERMISSIONS.KEYS_READ_ALL,
+          orgId: key.orgId,
+          owners: key.userId ? [key.userId] : [],
+        },
+        dedupeKey: `key_expiring:${key.id}:${stamp}`,
       },
+    );
+    await db.orm.public.GatewayAuditLog.create({
+      actor: "worker",
+      action: "key_expiry_alert",
+      objectType: "key",
+      objectId: key.id,
+      afterJson: JSON.stringify({ expiresAt: stamp, days: left }),
     });
     fired += 1;
   }
@@ -202,12 +218,10 @@ export async function runKeyExpiryAlerts(now = new Date()): Promise<number> {
 }
 
 async function windowTraffic(now: Date, rule: TrafficAlertRule): Promise<TrafficScope[]> {
-  const rows = await prisma.requestLog.groupBy({
-    by: ["model", "status"],
-    where: { createdAt: trafficWindow(now, rule.windowMinutes) },
-    _count: { _all: true },
-  });
-  return trafficScopes(rows.map((row) => ({ model: row.model, status: row.status, count: row._count._all })));
+  const rows = await db.orm.public.RequestLog.where((log, { fns }) => fns.and(...within(log.createdAt, trafficWindow(now, rule.windowMinutes))))
+    .groupBy("model", "status")
+    .aggregate((aggregate) => ({ count: aggregate.count() }));
+  return trafficScopes(rows.map((row) => ({ model: row.model, status: row.status, count: row.count })));
 }
 
 async function settleIncidents<T extends { scope: TrafficScope }>(
@@ -215,7 +229,7 @@ async function settleIncidents<T extends { scope: TrafficScope }>(
   event: WebhookEvent,
   now: Date,
   incidents: T[],
-  notify: (incident: T) => { message: string; details: Record<string, unknown> },
+  notify: (incident: T) => { message: string; details: Record<string, unknown>; params: NotificationParams },
 ): Promise<number> {
   const previous = await getAlertState(kind);
   const { state, fire } = nextIncidentState(
@@ -226,16 +240,21 @@ async function settleIncidents<T extends { scope: TrafficScope }>(
   let fired = 0;
   for (const incident of incidents) {
     if (!fire.includes(incident.scope.id)) continue;
-    const { message, details } = notify(incident);
-    await fireAlert(event, message);
-    await prisma.gatewayAuditLog.create({
-      data: {
-        actor: "worker",
-        action: event,
-        objectType: incident.scope.model ? "model" : "gateway",
-        objectId: incident.scope.model || incident.scope.id,
-        afterJson: JSON.stringify(details),
-      },
+    const { message, details, params } = notify(incident);
+    const model = incident.scope.model;
+    await fireAlert(event, message, {
+      type: event,
+      params: { scope: model || "all", ...params },
+      target: { kind: "logs", id: "", ...(model ? { params: { model } } : {}) },
+      audience: { kind: "permission", permission: PERMISSIONS.SPEND_READ_ALL, orgId: null, platformOnly: true },
+      dedupeKey: `${event}:${incident.scope.id}:${now.toISOString().slice(0, 16)}`,
+    });
+    await db.orm.public.GatewayAuditLog.create({
+      actor: "worker",
+      action: event,
+      objectType: incident.scope.model ? "model" : "gateway",
+      objectId: incident.scope.model || incident.scope.id,
+      afterJson: JSON.stringify(details),
     });
     fired += 1;
   }
@@ -252,6 +271,7 @@ export async function runErrorRateAlerts(now = new Date()): Promise<number> {
   });
   return settleIncidents("error_rate", "error_rate_spike", now, incidents, ({ scope, rate }) => ({
     message: errorRateMessage(scope.model, rate, rule),
+    params: { ratePct: Math.round(rate.percent * 10) / 10, requests: rate.requests },
     details: {
       requests: rate.requests,
       errors: rate.errors,
@@ -264,8 +284,8 @@ export async function runErrorRateAlerts(now = new Date()): Promise<number> {
 
 const latencyBaselines = new Map<string, { at: number; p95: number }>();
 
-function latencyWhere(scope: TrafficScope, createdAt: Prisma.DateTimeFilter): Prisma.RequestLogWhereInput {
-  return { createdAt, status: { not: CLIENT_CLOSED_STATUS }, ...(scope.model ? { model: scope.model } : {}) };
+function latencyWhere(scope: TrafficScope, createdAt: RequestLogFilter["createdAt"]): RequestLogFilter {
+  return { createdAt, excludeStatus: CLIENT_CLOSED_STATUS, match: scope.model ? [{ model: scope.model }] : [] };
 }
 
 async function latencyBaseline(scope: TrafficScope, now: Date, rule: TrafficAlertRule): Promise<number> {
@@ -273,7 +293,7 @@ async function latencyBaseline(scope: TrafficScope, now: Date, rule: TrafficAler
   const cached = latencyBaselines.get(key);
   if (cached && now.getTime() - cached.at < LATENCY_BASELINE_TTL_MS) return cached.p95;
   const where = latencyWhere(scope, latencyBaselineWindow(now, rule.windowMinutes));
-  const requests = await prisma.requestLog.count({ where });
+  const requests = await requestLogCount(where);
   const p95 = requests >= rule.minRequests ? await p95Latency(where) : 0;
   for (const [id, entry] of latencyBaselines) {
     if (now.getTime() - entry.at >= LATENCY_BASELINE_TTL_MS) latencyBaselines.delete(id);
@@ -297,6 +317,7 @@ export async function runLatencyAlerts(now = new Date()): Promise<number> {
   }
   return settleIncidents("latency", "latency_spike", now, incidents, ({ scope, latency, spike }) => ({
     message: latencyMessage(scope.model, latency, spike, rule),
+    params: { p95Ms: Math.round(latency.p95), baselineMs: Math.round(latency.baseline) },
     details: {
       ...latency,
       threshold: rule.latencyP95Ms,

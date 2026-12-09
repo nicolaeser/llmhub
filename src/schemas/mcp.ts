@@ -1,18 +1,22 @@
 import { z } from "zod";
 import { normalizeBaseUrl } from "@/lib/mcp/base-url";
+import { attributeFilterSchema } from "@/schemas/rag";
+import type { McpRuleScope } from "@/types/mcp";
 
 export const BUILDER_MODEL_KEY = "mcp_builder_model";
-export const MCP_SCOPES = ["org", "team", "project", "member", "key"] as const;
+export const MCP_SCOPES = ["org", "team", "project", "member", "user", "key"] as const satisfies readonly McpRuleScope[];
 export const MCP_ACTIONS = ["read", "write", "delete"] as const;
 export const MCP_HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 export const MCP_STATIC_AUTH_TYPES = ["none", "bearer", "basic", "header", "query"] as const;
 export const MCP_AUTH_TYPES = [...MCP_STATIC_AUTH_TYPES, "oauth"] as const;
 export const MCP_OAUTH_GRANTS = ["authorization_code", "client_credentials"] as const;
+export const MCP_CREDENTIAL_MODES = ["shared", "company", "person"] as const;
+export const MCP_CREDENTIAL_FALLBACKS = ["none", "company", "shared"] as const;
 export const MCP_ACCESS_LEVELS = ["none", "read", "write", "all"] as const;
 export const MCP_RULE_ACCESS = ["inherit", ...MCP_ACCESS_LEVELS] as const;
 export const MCP_BUILDER_TEMPLATES = ["readonly", "writes", "full", "custom"] as const;
 export const MAX_MCP_ASSIGNMENTS = 500;
-export const MAX_HOSTED_TOOLS = 200;
+export const MAX_HOSTED_TOOLS = 1_000;
 export const MAX_BUILDER_DOCS = 600_000;
 
 const RESERVED_HEADERS = new Set([
@@ -231,6 +235,54 @@ export const mediaServerSchema = z
   .strict()
   .refine((input) => Boolean(input.imageModel || input.speechModel || input.videoModel || input.transcriptionModel));
 
+export const MAX_KNOWLEDGE_SERVER_STORES = 50;
+export const MAX_KNOWLEDGE_RESULTS = 20;
+export const DEFAULT_KNOWLEDGE_RESULTS = 8;
+export const MAX_KNOWLEDGE_QUERIES = 5;
+export const MAX_KNOWLEDGE_READ_CHUNKS = 50;
+export const MAX_KNOWLEDGE_LIST_DOCUMENTS = 100;
+
+export const knowledgeServerSchema = z
+  .object({
+    name: z.string().trim().min(1).max(48),
+    description: z.string().trim().max(500).default(""),
+    allStores: z.boolean(),
+    storeIds: z.array(z.string().trim().min(1).max(64)).max(MAX_KNOWLEDGE_SERVER_STORES).default([]),
+    maxResults: z.number().int().min(1).max(MAX_KNOWLEDGE_RESULTS).default(DEFAULT_KNOWLEDGE_RESULTS),
+    allowRead: z.boolean().default(true),
+    enabled: z.boolean().default(true),
+    defaultAccess: z.enum(MCP_ACCESS_LEVELS).default("none"),
+  })
+  .strict()
+  .refine((input) => input.allStores || input.storeIds.length > 0, { path: ["storeIds"] });
+
+const knowledgeQuery = z.string().trim().min(1).max(4096);
+const knowledgeBaseIds = z.array(z.string().trim().min(1).max(64)).max(MAX_KNOWLEDGE_SERVER_STORES);
+const chunkOffset = z.number().int().min(0).max(1_000_000);
+
+export const searchKnowledgeArgsSchema = z
+  .looseObject({
+    query: knowledgeQuery.optional(),
+    queries: z.array(knowledgeQuery).min(1).max(MAX_KNOWLEDGE_QUERIES).optional(),
+    knowledge_base_ids: knowledgeBaseIds.optional(),
+    max_results: z.number().int().min(1).max(MAX_KNOWLEDGE_RESULTS).optional(),
+    filters: attributeFilterSchema.nullish(),
+  })
+  .refine((args) => Boolean(args.query || args.queries?.length), { message: "pass query or queries", path: ["query"] });
+
+export const readDocumentArgsSchema = z.looseObject({
+  knowledge_base_id: z.string().trim().min(1).max(64),
+  document_id: z.string().trim().min(1).max(128),
+  offset: chunkOffset.optional(),
+  limit: z.number().int().min(1).max(MAX_KNOWLEDGE_READ_CHUNKS).optional(),
+});
+
+export const listDocumentsArgsSchema = z.looseObject({
+  knowledge_base_id: z.string().trim().min(1).max(64),
+  offset: chunkOffset.optional(),
+  limit: z.number().int().min(1).max(MAX_KNOWLEDGE_LIST_DOCUMENTS).optional(),
+});
+
 export const hostedServerSchema = z
   .object({
     name: z.string().trim().min(1).max(48),
@@ -248,6 +300,8 @@ export const hostedServerSchema = z
       }),
     tools: z.array(hostedToolSchema).min(1).max(MAX_HOSTED_TOOLS),
     template: z.boolean().default(false),
+    credentialMode: z.enum(MCP_CREDENTIAL_MODES).default("shared"),
+    credentialFallback: z.enum(MCP_CREDENTIAL_FALLBACKS).default("none"),
     defaultAccess: z.enum(MCP_ACCESS_LEVELS).default("none"),
     assignments: z
       .array(z.object({ scope: z.enum(MCP_SCOPES), id: z.string().min(1).max(64), ...accessRule }))
@@ -255,10 +309,13 @@ export const hostedServerSchema = z
       .default([]),
   })
   .superRefine((value, ctx) => {
-    if (!authNameValid(value.authType, value.authHeader)) {
+    const mode = value.credentialMode !== "shared" ? value.credentialMode : value.template ? "company" : "shared";
+    const needsSharedSecret = mode === "shared" || (mode === "person" && value.credentialFallback === "shared");
+    const allowEmptyBasic = value.authType === "basic" && !needsSharedSecret && !value.authHeader;
+    if (!allowEmptyBasic && !authNameValid(value.authType, value.authHeader)) {
       ctx.addIssue({ code: "custom", path: ["authHeader"], message: "invalid name" });
     }
-    if (value.authType !== "none" && !value.template && !value.secret.trim()) {
+    if (value.authType !== "none" && needsSharedSecret && !value.secret.trim()) {
       ctx.addIssue({ code: "custom", path: ["secret"], message: "secret required" });
     }
   });
@@ -290,18 +347,32 @@ const connectionShape = {
 };
 
 function checkConnection(
-  value: { authType: string; authHeader: string; oauthGrant: string; oauthClientId: string },
+  value: {
+    authType: string;
+    authHeader: string;
+    oauthGrant: string;
+    oauthClientId: string;
+    credentialMode?: string;
+    credentialFallback?: string;
+  },
   ctx: z.RefinementCtx,
 ) {
+  const mode = value.credentialMode ?? "shared";
+  const fallback = value.credentialFallback ?? "none";
+  const sharedBasic = mode === "shared" || (mode === "person" && fallback === "shared");
+  const allowEmptyBasic = value.authType === "basic" && !sharedBasic && !value.authHeader;
   if (value.authType === "header") {
     if (!AUTH_HEADER_NAME.test(value.authHeader) || RESERVED_HEADERS.has(value.authHeader.toLowerCase())) {
       ctx.addIssue({ code: "custom", path: ["authHeader"], message: "invalid header name" });
     }
-  } else if (!authNameValid(value.authType, value.authHeader)) {
+  } else if (!allowEmptyBasic && !authNameValid(value.authType, value.authHeader)) {
     ctx.addIssue({ code: "custom", path: ["authHeader"], message: "invalid name" });
   }
   if (value.authType === "oauth" && value.oauthGrant === "client_credentials" && !value.oauthClientId) {
     ctx.addIssue({ code: "custom", path: ["oauthClientId"], message: "client id required" });
+  }
+  if (mode === "person" && value.authType === "oauth" && value.oauthGrant === "client_credentials") {
+    ctx.addIssue({ code: "custom", path: ["oauthGrant"], message: "client credentials not allowed for person mode" });
   }
 }
 
@@ -312,6 +383,8 @@ export const mcpServerInputSchema = z
     ...connectionShape,
     clearSecret: z.boolean(),
     enabled: z.boolean(),
+    credentialMode: z.enum(MCP_CREDENTIAL_MODES).default("shared"),
+    credentialFallback: z.enum(MCP_CREDENTIAL_FALLBACKS).default("none"),
     toolsRestricted: z.boolean(),
     allowedTools: toolNames,
   })
@@ -326,11 +399,14 @@ export const mcpProbeSchema = z
 
 export const mcpAssignmentsSchema = z.object({
   serverId: z.string().min(1).max(64),
+  orgId: z.string().min(1).max(64).optional(),
   defaultAccess: z.enum(MCP_ACCESS_LEVELS),
   assignments: z
     .array(z.object({ scope: z.enum(MCP_SCOPES), id: z.string().min(1).max(64), ...accessRule }))
     .max(MAX_MCP_ASSIGNMENTS),
 });
+
+export const mcpTargetsQuerySchema = z.object({ orgId: z.string().min(1).max(64).optional() });
 
 export const mcpPermissionsSchema = z.object({
   serverId: z.string().min(1).max(64),
@@ -345,7 +421,7 @@ export const mcpInstallationSchema = z
     orgId: z.string().min(1).max(64),
     enabled: z.boolean(),
     baseUrl: z.string().trim().max(2048).default("").transform(normalizeBaseUrl),
-    authType: z.enum(MCP_STATIC_AUTH_TYPES),
+    authType: z.enum(MCP_AUTH_TYPES),
     authHeader: z.string().trim().max(64).default(""),
     secret: z
       .string()
@@ -369,7 +445,98 @@ export const mcpTemplateSchema = z.object({
   template: z.boolean(),
 });
 
+export const mcpCredentialModeSchema = z.object({
+  id: z.string().min(1).max(64),
+  credentialMode: z.enum(MCP_CREDENTIAL_MODES),
+  credentialFallback: z.enum(MCP_CREDENTIAL_FALLBACKS).default("none"),
+});
+
+const credentialDraftSchema = z
+  .object({
+    authType: z.enum(MCP_STATIC_AUTH_TYPES),
+    authHeader: z.string().trim().max(64).default(""),
+    secret: z
+      .string()
+      .max(4096)
+      .default("")
+      .refine((value) => !hasControl(value), { message: "invalid characters" }),
+    baseUrl: z.string().trim().max(2048).default("").transform(normalizeBaseUrl),
+  })
+  .superRefine((value, ctx) => {
+    if (value.baseUrl && !/^https?:\/\//.test(value.baseUrl)) {
+      ctx.addIssue({ code: "custom", path: ["baseUrl"], message: "invalid url" });
+    }
+    if (value.authHeader && !authNameValid(value.authType, value.authHeader)) {
+      ctx.addIssue({ code: "custom", path: ["authHeader"], message: "invalid name" });
+    }
+  });
+
+export const mcpCredentialTestSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("server"), serverId: z.string().min(1).max(64) }),
+  z.object({
+    kind: z.literal("installation"),
+    serverId: z.string().min(1).max(64),
+    orgId: z.string().min(1).max(64),
+    draft: credentialDraftSchema.optional(),
+  }),
+  z.object({ kind: z.literal("personal"), serverId: z.string().min(1).max(64), draft: credentialDraftSchema.optional() }),
+]);
+
 export const mcpServerIdSchema = z.string().min(1).max(64);
+
+export const mcpInstallationTargetSchema = z.object({
+  serverId: z.string().min(1).max(64),
+  orgId: z.string().min(1).max(64),
+});
+
+const personalCredentialShape = {
+  serverId: z.string().min(1).max(64),
+  instanceId: z.string().min(1).max(64).optional(),
+  enabled: z.boolean().default(true),
+  authType: z.enum(MCP_STATIC_AUTH_TYPES),
+  authHeader: z.string().trim().max(64).default(""),
+  secret: z
+    .string()
+    .max(4096)
+    .default("")
+    .refine((value) => !hasControl(value), { message: "invalid characters" }),
+  clearSecret: z.boolean().default(false),
+};
+
+function checkPersonalCredential(value: { authType: string; authHeader: string }, ctx: z.RefinementCtx) {
+  if (!value.authHeader) return;
+  if (value.authType === "header") {
+    if (!AUTH_HEADER_NAME.test(value.authHeader) || RESERVED_HEADERS.has(value.authHeader.toLowerCase())) {
+      ctx.addIssue({ code: "custom", path: ["authHeader"], message: "invalid header name" });
+    }
+  } else if (!authNameValid(value.authType, value.authHeader)) {
+    ctx.addIssue({ code: "custom", path: ["authHeader"], message: "invalid name" });
+  }
+}
+
+export const mcpPersonalCredentialSchema = z.object(personalCredentialShape).superRefine(checkPersonalCredential);
+
+export const mcpMemberCredentialSchema = z
+  .object({
+    ...personalCredentialShape,
+    memberId: z.string().min(1).max(64),
+  })
+  .superRefine(checkPersonalCredential);
+
+export const mcpMemberCredentialTargetSchema = z.object({
+  serverId: z.string().min(1).max(64),
+  instanceId: z.string().min(1).max(64).optional(),
+  memberId: z.string().min(1).max(64),
+});
+
+export const mcpPersonalTargetSchema = z.union([
+  z
+    .string()
+    .min(1)
+    .max(64)
+    .transform((serverId) => ({ serverId, instanceId: undefined })),
+  z.object({ serverId: z.string().min(1).max(64), instanceId: z.string().min(1).max(64).optional() }),
+]);
 
 export const mcpOAuthCallbackSchema = z.object({
   code: z.string().max(4096).default(""),
@@ -378,8 +545,36 @@ export const mcpOAuthCallbackSchema = z.object({
   error: z.string().max(256).default(""),
 });
 
+const MAX_KEY_MCP_SERVERS = 200;
+
+export const keyMcpServerIdsSchema = z
+  .array(z.string().trim().min(1).max(64))
+  .max(MAX_KEY_MCP_SERVERS)
+  .transform((ids) => [...new Set(ids)]);
+
+export const mcpTokenTargetSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("self") }),
+  z.object({ kind: z.literal("member"), id: z.string().min(1).max(64) }),
+  z.object({ kind: z.literal("project"), id: z.string().min(1).max(64) }),
+]);
+
+const MAX_TOKEN_DAYS = 3650;
+
+export const mcpTokenCreateSchema = z.object({
+  name: z.string().trim().min(1).max(80),
+  target: mcpTokenTargetSchema,
+  servers: z
+    .array(z.object({ serverId: z.string().min(1).max(64), access: z.enum(MCP_RULE_ACCESS).exclude(["none"]) }))
+    .max(MAX_KEY_MCP_SERVERS),
+  knowledgeStoreIds: z.array(z.string().trim().min(1).max(64)).max(MAX_KNOWLEDGE_SERVER_STORES).default([]),
+  systemPermissions: z.array(z.string().trim().min(1).max(40)).max(40).default([]),
+  days: z.number().int().min(0).max(MAX_TOKEN_DAYS).default(0),
+  allowedIps: z.array(z.string().trim().min(1).max(64)).max(100).default([]),
+});
+
 export const keyMcpAccessSchema = z.object({
   keyId: z.string().min(1).max(64),
+  serverIds: keyMcpServerIdsSchema.optional(),
   servers: z
     .array(z.object({ serverId: z.string().min(1).max(64), ...accessRule }))
     .max(500),

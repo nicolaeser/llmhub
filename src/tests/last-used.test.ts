@@ -1,4 +1,4 @@
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import test, { beforeEach } from "node:test";
 import { LAST_USED_WRITE_MS, markUsed } from "@/lib/gateway/billing/last-used";
@@ -40,18 +40,26 @@ function uniqueId(prefix: string): string {
   return `${prefix}-${sequence}`;
 }
 
-beforeEach(() => recordedPrisma.reset());
+beforeEach(() => recordedDb.reset());
 
 test("marks the key and the subscription login with a stale-only condition", async () => {
   const keyId = uniqueId("key");
   const providerId = uniqueId("provider");
   const now = Date.UTC(2026, 10, 3, 12, 0, 0);
   await markUsed(keyPrincipal(keyId), deployment("claude", providerId), now);
-  const [keyWrite] = recordedPrisma.called("virtualKey", "updateMany");
-  const [loginWrite] = recordedPrisma.called("providerLogin", "updateMany");
-  const stale = { OR: [{ lastUsedAt: null }, { lastUsedAt: { lt: new Date(now - LAST_USED_WRITE_MS) } }] };
-  assert.deepEqual(keyWrite?.args, { where: { id: keyId, ...stale }, data: { lastUsedAt: new Date(now) } });
-  assert.deepEqual(loginWrite?.args, { where: { providerId, ...stale }, data: { lastUsedAt: new Date(now) } });
+  const [keyWrite] = recordedDb.called("VirtualKey", "updateAndCount");
+  const [loginWrite] = recordedDb.called("ProviderLogin", "updateAndCount");
+  const stale = {
+    fn: "or",
+    args: [
+      { field: "lastUsedAt", op: "isNull", args: [] },
+      { field: "lastUsedAt", op: "lt", args: [new Date(now - LAST_USED_WRITE_MS)] },
+    ],
+  };
+  assert.deepEqual(JSON.parse(JSON.stringify(keyWrite?.where)), JSON.parse(JSON.stringify([{ id: keyId }, stale])));
+  assert.deepEqual(keyWrite?.data, { lastUsedAt: new Date(now) });
+  assert.deepEqual(JSON.parse(JSON.stringify(loginWrite?.where)), JSON.parse(JSON.stringify([{ providerId }, stale])));
+  assert.deepEqual(loginWrite?.data, { lastUsedAt: new Date(now) });
 });
 
 test("writes each id at most once per window in a process", async () => {
@@ -60,33 +68,33 @@ test("writes each id at most once per window in a process", async () => {
   const now = Date.UTC(2026, 10, 3, 12, 0, 0);
   await markUsed(keyPrincipal(keyId), deployment("codex", providerId), now);
   await markUsed(keyPrincipal(keyId), deployment("codex", providerId), now + LAST_USED_WRITE_MS - 1);
-  assert.equal(recordedPrisma.called("virtualKey", "updateMany").length, 1);
-  assert.equal(recordedPrisma.called("providerLogin", "updateMany").length, 1);
+  assert.equal(recordedDb.called("VirtualKey", "updateAndCount").length, 1);
+  assert.equal(recordedDb.called("ProviderLogin", "updateAndCount").length, 1);
   await markUsed(keyPrincipal(keyId), deployment("codex", providerId), now + LAST_USED_WRITE_MS);
-  assert.equal(recordedPrisma.called("virtualKey", "updateMany").length, 2);
-  assert.equal(recordedPrisma.called("providerLogin", "updateMany").length, 2);
+  assert.equal(recordedDb.called("VirtualKey", "updateAndCount").length, 2);
+  assert.equal(recordedDb.called("ProviderLogin", "updateAndCount").length, 2);
 });
 
 test("skips API providers, keyless callers, and system callers", async () => {
   const now = Date.UTC(2026, 10, 3, 12, 0, 0);
   await markUsed(keyPrincipal(uniqueId("key")), deployment("anthropic", uniqueId("provider")), now);
-  assert.equal(recordedPrisma.called("providerLogin").length, 0);
-  assert.equal(recordedPrisma.called("virtualKey").length, 1);
+  assert.equal(recordedDb.called("ProviderLogin").length, 0);
+  assert.equal(recordedDb.called("VirtualKey").length, 1);
 
-  recordedPrisma.reset();
+  recordedDb.reset();
   await markUsed(keyPrincipal("", { key: undefined }), deployment("claude", uniqueId("provider")), now);
-  assert.equal(recordedPrisma.called("virtualKey").length, 0);
-  assert.equal(recordedPrisma.called("providerLogin").length, 1);
+  assert.equal(recordedDb.called("VirtualKey").length, 0);
+  assert.equal(recordedDb.called("ProviderLogin").length, 1);
 
-  recordedPrisma.reset();
+  recordedDb.reset();
   await markUsed(keyPrincipal("", { key: undefined, system: "kickoff" }), deployment("claude", uniqueId("provider")), now);
-  assert.equal(recordedPrisma.calls.length, 0);
+  assert.equal(recordedDb.calls.length, 0);
 });
 
 test("a failed write never fails metering", async () => {
-  recordedPrisma.reset({
-    virtualKey: {
-      updateMany: () => {
+  recordedDb.reset({
+    VirtualKey: {
+      updateAndCount: () => {
         throw new Error("connection lost");
       },
     },

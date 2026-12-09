@@ -1,0 +1,232 @@
+{
+  "scope": "{scope, select, org {Unternehmen} team {Abteilung} project {Projekt} member {Person} user {Konsolen-Benutzer} key {API-Key} token {Zugriffstoken} default {Standard} other {Ziel}}",
+  "scopes": "{scope, select, org {Unternehmen} team {Abteilungen} project {Projekte} member {Personen} user {Konsolen-Benutzer} key {API-Keys} token {Zugriffstokens} other {Ziele}}",
+  "level": "{level, select, none {Kein Zugriff} read {Lesen} write {Lesen und Schreiben} all {Alles} other {Zugriff}}",
+  "source": "{sourceKind, select, default {den Standard} rule {{scope, select, org {Unternehmen} team {Abteilung} project {Projekt} member {Person} user {Konsolen-Benutzer} key {API-Key} other {Regel}} {label}} other {nichts}}",
+  "summary": {
+    "blocked": "Gesperrt, hier und darunter",
+    "only": "{count, plural, one {Nur # ausgewähltes Tool} other {Nur # ausgewählte Tools}}",
+    "inherit": "{hidden, plural, =0 {Übernimmt die Stufe von oben} one {Übernimmt die Stufe von oben, blendet # Tool aus} other {Übernimmt die Stufe von oben, blendet # Tools aus}}",
+    "level": "{level, select, read {Darf lesen} write {Darf lesen und schreiben} all {Darf jedes Tool nutzen} other {Zugriff}}{extra, plural, =0 {} one {, plus # Tool} other {, plus # Tools}}{hidden, plural, =0 {} one {, blendet # Tool aus} other {, blendet # Tools aus}}"
+  },
+  "result": {
+    "granted": "{level, select, read {Lesen} write {Lesen und Schreiben} all {Alles} other {Zugriff}} · {tools, number} von {total, number} Tools",
+    "blocked": "Gesperrt",
+    "none": "Kein Zugriff",
+    "unknown": "Nicht geprüft"
+  },
+  "origin": {
+    "here": "Hier gesetzt",
+    "inherited": "Geerbt von {source}",
+    "inheritedNone": "Darüber ist nichts gesetzt",
+    "capped": "Begrenzt durch {source}: {wanted} auf {level}"
+  },
+  "panel": {
+    "who": "Wer hat Zugriff",
+    "whoHint": "Jede Zeile zeigt, was ihr Ziel wirklich bekommt. Eine Regel für ein Unternehmen gilt auch für seine Abteilungen, Projekte, Personen und Keys, und eine Regel darunter kann sie nur einschränken.",
+    "grant": "Freigeben für…",
+    "columns": {
+      "target": "Wer",
+      "rule": "Regel",
+      "result": "Ergebnis",
+      "origin": "Woher",
+      "actions": "Aktionen"
+    },
+    "default": "Alle ohne eigene Stufe",
+    "defaultSummary": "{level, select, none {Niemand, außer eine Regel gibt den Server frei} read {Darf lesen} write {Darf lesen und schreiben} all {Darf jedes Tool nutzen} other {Zugriff}}",
+    "defaultHint": "Ein Rückfallwert, keine Obergrenze: Sobald eine Regel eine Stufe setzt, zählt diese Stufe.",
+    "defaultOrigin": "{own, select, yes {Hier gesetzt} other {Für die ganze Plattform gesetzt}}",
+    "edit": "Bearbeiten",
+    "editLabel": "Zugriff für {label} bearbeiten",
+    "editDefault": "Standard bearbeiten",
+    "removeLabel": "Zugriff für {label} entfernen",
+    "removeTitle": "Zugriff für {label} entfernen?",
+    "removeBody": "Die Regel wird gelöscht. Danach bekommt dieses Ziel, was die Regeln darüber oder der Standard erlauben.",
+    "remove": "Entfernen",
+    "removed": "Zugriff entfernt",
+    "saved": "Zugriff gespeichert",
+    "empty": "Noch keine Regeln. Es gilt nur der Standard.",
+    "readOnly": "Du siehst, wer Zugriff hat. Zum Ändern brauchst du die Berechtigung, MCP im Unternehmen einzurichten oder die MCP-Plattform zu verwalten.",
+    "company": "Unternehmen",
+    "companyHint": "Regeln, die du hier setzt, gelten nur in diesem Unternehmen.",
+    "companyPick": "Wähle ein Unternehmen, um zu sehen und zu ändern, wer dort diesen Server nutzen darf.",
+    "companyPickTitle": "Zuerst ein Unternehmen wählen",
+    "inCompany": "in {company}"
+  },
+  "grant": {
+    "title": "{edit, select, yes {Zugriff für {label}} other {{name} freigeben}}",
+    "description": "Wähle, wer den Server bekommt und was damit erlaubt ist.",
+    "target": "Wer",
+    "targetPlaceholder": "Unternehmen, Personen, Konsolen-Benutzer, Keys suchen",
+    "targetHint": "{company, select, yes {Ein Unternehmen umfasst auch seine Abteilungen, Projekte, Personen und Keys. Konsolen-Benutzer bekommen den Server für ihre eigenen Anmeldungen und Tokens. Konsolen-Benutzer ohne Unternehmen, etwa Owner, bekommen Zugriff in der Plattformansicht.} other {Ein Unternehmen umfasst auch seine Abteilungen, Projekte, Personen und Keys. Konsolen-Benutzer bekommen den Server für ihre eigenen Anmeldungen und Tokens.}}",
+    "targetFixed": "Gilt für",
+    "taken": "Für dieses Ziel gibt es schon eine Regel. Speichern ersetzt sie.",
+    "level": "Was erlaubt ist",
+    "levelHint": "{level, select, read {Nur Tools, die Daten abrufen} write {Daten abrufen, anlegen und ändern, nie löschen} all {Jedes Tool, auch Löschen und nicht eingestufte Tools} none {Hier und darunter gesperrt, auch wenn eine Stufe darüber es erlaubt} other {}}",
+    "levelCount": "{count, plural, =0 {keine Tools} one {# Tool} other {# Tools}}",
+    "levelOption": "{hint} · {count}",
+    "capped": "Begrenzt auf {level} durch {source}. Eine Regel kann nur einschränken, was darüber gesetzt ist.",
+    "advanced": "Erweitert",
+    "advancedHint": "Einzelne Tools als Ausnahmen",
+    "mode": "Wie die Tools bestimmt werden",
+    "modeOption": "{mode, select, level {Stufe mit Ausnahmen} only {Nur ausgewählte Tools} inherit {Stufe von oben} other {}}",
+    "modeHint": "{mode, select, level {Die Stufe bestimmt die Tools. Schalte unten einzelne Tools an oder aus.} only {Nichts außer den Tools, die du unten anschaltest.} inherit {Keine eigene Stufe. Einzelne Tools kannst du unten trotzdem ausblenden.} other {}}",
+    "modeSet": "{mode, select, only {Nur die unter Erweitert gewählten Tools} inherit {Übernimmt die Stufe von oben, siehe Erweitert} other {}}",
+    "onlyEmpty": "Schalte mindestens ein Tool an.",
+    "preview": "Ergebnis: {result}",
+    "previewNone": "Ergebnis: kein Zugriff",
+    "previewBlocked": "Ergebnis: gesperrt",
+    "submit": "{edit, select, yes {Zugriff speichern} other {Freigeben}}"
+  },
+  "defaultDialog": {
+    "title": "Standard für {name}",
+    "description": "Gilt für alle in allen Unternehmen, deren Regeln keine eigene Stufe setzen. Er ist ein Rückfallwert, keine Obergrenze.",
+    "label": "Standardstufe",
+    "submit": "Standard speichern"
+  },
+  "why": {
+    "title": "Warum nicht?",
+    "hint": "Wähle einen Konsolen-Benutzer, eine Person, ein Projekt, einen API-Key oder ein Token und sieh Schritt für Schritt, ob es diesen Server nutzen kann.",
+    "subject": "Zugriff prüfen für",
+    "placeholder": "Personen, Keys, Tokens suchen",
+    "inactive": "{label} ist gerade pausiert oder gesperrt. Anfragen scheitern deshalb, bevor der MCP-Zugriff geprüft wird.",
+    "ready": "{label} kann {name} nutzen: {count, plural, one {# Tool} other {# Tools}} mit {level, select, read {Lesen} write {Lesen und Schreiben} all {Alles} other {seiner Stufe}}.",
+    "notReady": "{label} kann {name} noch nicht nutzen.",
+    "steps": "Prüfungen",
+    "stepState": "{ok, select, yes {Erfüllt} other {Nicht erfüllt}}",
+    "fix": "{kind, select, grant {Für {label} freigeben} edit {Regel bearbeiten} connection {Zugangsdaten hinterlegen} keyServers {Server des Keys bearbeiten} other {}}",
+    "fixHint": "{kind, select, owner {Tokens und verbundene Apps bekommen nie mehr als ihr Besitzer. Gib stattdessen dem Besitzer Zugriff.} personal {{label} muss sich unter MCP-Server, Zugänge selbst bei diesem Server anmelden.} person_only {Hier funktionieren nur persönliche Anmeldungen, die ein Projekt oder der Key einer Person nicht haben kann. Erlaube stattdessen Zugangsdaten des Unternehmens.} other {}}",
+    "failed": "Zugriff ließ sich nicht prüfen",
+    "step": {
+      "enabled": {
+        "ok": "Der Server ist eingeschaltet",
+        "failed": "Der Server ist ausgeschaltet, deshalb bekommt niemand seine Tools."
+      },
+      "whitelist": {
+        "ok": "{kind, select, token {Das Token ist für diesen Server ausgestellt} other {Die Serverliste des Keys enthält diesen Server}}",
+        "failed": "{kind, select, token {Das Token ist nicht für diesen Server ausgestellt. Erstelle dafür ein eigenes Token.} other {Die Serverliste des Keys schließt diesen Server aus.}}"
+      },
+      "default": {
+        "ok": "{uses, select, yes {Keine Regel setzt eine Stufe, deshalb gilt der Standard: {level, select, read {Lesen} write {Lesen und Schreiben} all {Alles} other {Kein Zugriff}}} other {Eine Regel gibt den Server frei}}",
+        "failed": "Keine Regel gibt den Server frei, und der Standard gibt niemandem Zugriff."
+      },
+      "blocked": {
+        "ok": "Keine Regel sperrt den Server",
+        "failed": "Gesperrt durch die Regel für {scope, select, org {Unternehmen} team {Abteilung} project {Projekt} member {Person} user {Konsolen-Benutzer} key {Key} other {Ziel}} {label}"
+      },
+      "level": {
+        "ok": "{level, select, read {Lesen} write {Lesen und Schreiben} all {Alles} other {Die Stufe}} erreicht {reachable, number} von {total, number} Tools",
+        "failed": "{level, select, read {Lesen} write {Lesen und Schreiben} all {Alles} other {Die Stufe}} erreicht keins der {total, number} Tools{sourceKind, select, rule {, gesetzt durch die Regel für {scope, select, org {Unternehmen} team {Abteilung} project {Projekt} member {Person} user {Konsolen-Benutzer} key {Key} other {Ziel}} {label}} default {, gesetzt durch den Standard} other {}}."
+      },
+      "allowlist": {
+        "ok": "{restricted, select, yes {{allowed, plural, one {# Tool ist} other {# Tools sind}} für diesen Server angeschaltet} other {Alle Tools des Servers sind angeschaltet}}",
+        "failed": "Die Tool-Auswahl des Servers schaltet jedes Tool ab, das diese Stufe erreicht."
+      },
+      "credentials": {
+        "ok": "Zugangsdaten sind vorhanden",
+        "failed": "{missing, select, personal {Die eigene Anmeldung bei diesem Server fehlt.} person_only {Der Server funktioniert nur mit persönlichen Anmeldungen, die ein Projekt oder der Key einer Person nicht haben kann.} company {Das Unternehmen hat noch keine Zugangsdaten für diesen Server hinterlegt.} shared {Der Server ist noch nicht angemeldet.} other {Zugangsdaten fehlen.}}"
+      },
+      "company": {
+        "ok": "Das Unternehmen hat den Server verbunden",
+        "failed": "Das Unternehmen hat den Server noch nicht verbunden."
+      },
+      "ready": {
+        "ok": "Bereit: {count, plural, one {# Tool} other {# Tools}} mit {level, select, read {Lesen} write {Lesen und Schreiben} all {Alles} other {seiner Stufe}}",
+        "failed": "Der Server bietet diesem Aufrufer keine Tools an."
+      }
+    }
+  },
+  "narrow": {
+    "title": "Zugänge, die nur einschränken",
+    "hint": "Tokens und verbundene Apps, die diesen Server erreichen. Sie bekommen nie mehr als ihr Besitzer, egal welche Stufe sie nennen.",
+    "columns": {
+      "name": "Name",
+      "kind": "Art",
+      "owner": "Besitzer",
+      "level": "Stufe",
+      "actions": "Aktionen"
+    },
+    "check": "Prüfen",
+    "checkLabel": "Prüfen, warum {name} diesen Server nutzen kann oder nicht"
+  },
+  "kind": "{kind, select, oauth {Browser-Anmeldung} other {Token}}",
+  "tokenLevel": "{access, select, inherit {Wie der Besitzer} none {Kein Zugriff} read {Höchstens Lesen} write {Höchstens Lesen und Schreiben} all {Wie der Besitzer} other {Zugriff}}",
+  "clients": {
+    "title": "Verbundene Clients",
+    "hint": "Jeder Client, der über LLM Hub MCP erreicht, egal ob er sich im Browser angemeldet hat oder ein Token nutzt. Keiner bekommt mehr als sein Besitzer.",
+    "filter": "Art",
+    "filterOption": "{kind, select, oauth {Browser-Anmeldungen} token {Tokens} other {Alle Arten}}",
+    "search": "Clients suchen",
+    "columns": {
+      "name": "Name oder App",
+      "kind": "Art",
+      "endpoint": "Endpunkt oder Server",
+      "level": "Stufe",
+      "lastUsed": "Zuletzt genutzt",
+      "expires": "Läuft ab",
+      "for": "Für",
+      "actions": "Aktionen"
+    },
+    "emptyTitle": "Noch keine verbundenen Clients",
+    "empty": "{create, select, yes {Verbinde einen Client im Browser über den Verbinden-Knopf eines Servers, oder erstelle ein Token für Clients, die sich nicht anmelden können.} other {Clients erscheinen hier, sobald du einen über den Verbinden-Knopf eines Servers verbindest.}}",
+    "noMatches": "Kein Client gefunden",
+    "noMatchesHint": "Versuch eine andere Suche oder Art.",
+    "never": "Nie genutzt",
+    "noExpiry": "Nie",
+    "for": "{kind, select, self {{name}} user {{name}, Konsolen-Benutzer} member {{name}, Person} project {{name}, Projekt} other {{name}}}",
+    "approvedBy": "Freigegeben von {user}",
+    "endpoint": "{kind, select, kb {Wissensbasis {name}} kbAll {Alle Wissensbasen} system {LLM-Hub-System} removed {Entfernte Adresse} other {{name}}}",
+    "more": "+{count, number} weitere",
+    "unverified": "Nicht verifizierte App",
+    "menu": "Aktionen für {name}",
+    "action": "{action, select, access {Zugriff einschränken} rotate {Secret rotieren} revoke {Widerrufen} disconnect {Trennen} other {Aktion}}",
+    "revokeTitle": "{name} widerrufen?",
+    "revokeBody": "Clients mit diesem Token verlieren sofort den Zugriff. Die Nutzung bleibt in Logs und Berichten erhalten.",
+    "disconnectTitle": "{name} trennen?",
+    "disconnectBody": "Die App verliert sofort den Zugriff und muss sich neu anmelden, um wiederzukommen.",
+    "revoked": "{name} widerrufen",
+    "disconnected": "{name} getrennt",
+    "unnamed": "Unbenannte App",
+    "create": "Token erstellen",
+    "mixed": "Je Server verschieden"
+  },
+  "personal": {
+    "title": "Deine Server-Anmeldungen",
+    "hint": "Server, die für dich freigegeben sind und dein eigenes Konto oder deinen eigenen Key brauchen.",
+    "state": "{state, select, ready {Bereit} needs_my_credential {Anmeldung nötig} needs_scope {Mehr Zugriff nötig} needs_company_credential {Verbindung des Unternehmens fehlt} needs_shared_signin {Noch nicht angemeldet} no_tools {Keine Tools mit deiner Stufe} person_only {Persönliche Anmeldung nicht möglich} other {Nicht verfügbar}}"
+  },
+  "quick": {
+    "title": "Zugriffstoken erstellen",
+    "description": "Für einen MCP-Client und einen Server. Das Token bekommt nie mehr, als du darfst.",
+    "server": "Server",
+    "serverHint": "Das Token gilt nur an der Adresse dieses Servers.",
+    "serverPlaceholder": "Server wählen",
+    "level": "Was der Client darf",
+    "levelHint": "{level, select, read {Nur Tools, die Daten abrufen} write {Daten abrufen, anlegen und ändern, nie löschen} all {Jedes Tool, das du nutzen darfst, auch Löschen} other {}}",
+    "levelCount": "{count, plural, =0 {keine Tools} one {# Tool} other {# Tools}}",
+    "levelOption": "{hint} · {count}",
+    "noServersTitle": "Kein Server für dich freigegeben",
+    "noServers": "Bitte zuerst einen Admin, einen MCP-Server für dich freizugeben.",
+    "advanced": "Mehrere Server, Wissensbasen, Zugriff auf das LLM-Hub-System oder ein Token für jemand anderen?",
+    "advancedOpen": "Erweitertes Token",
+    "submit": "Token erstellen"
+  },
+  "connectLevel": "Stufe für dieses Token",
+  "connectSystem": "Was das Token in LLM Hub darf",
+  "capabilities": {
+    "title": "Was du hier tun kannst",
+    "hint": "{count, plural, =0 {Du kannst alles auf dieser Seite nutzen.} one {Für # Sache brauchst du eine weitere Berechtigung.} other {Für # Sachen brauchst du weitere Berechtigungen.}}",
+    "item": "{key, select, view {MCP-Server und ihren Zugriff sehen} useSelf {MCP-Server selbst nutzen und eigene Apps verbinden} setupCompany {Server für ein Unternehmen einrichten und festlegen, wer dort sie nutzen darf} managePlatform {Server hinzufügen und den Zugriff für die ganze Plattform festlegen} issueForOthers {Tokens für Personen und Projekte erstellen} other {}}",
+    "reason": "{reason, select, needsMcpRead {Braucht MCP-Server ansehen.} needsMcpConnect {Braucht MCP für mich nutzen.} needsMcpInstall {Braucht MCP im Unternehmen einrichten.} needsMcpManage {Braucht MCP-Plattform verwalten.} needsKeysAndTenancyManage {Braucht API-Keys verwalten und Unternehmen verwalten.} leaveCompanyWorkspace {Wechsle dafür in die Plattformansicht.} other {}}",
+    "allowed": "Erlaubt",
+    "missing": "Nicht erlaubt"
+  },
+  "knowledge": {
+    "hint": "Jede Wissensbasis hat ihre eigene Adresse. Verbinde die, die dein Tool durchsuchen soll.",
+    "list": "Adressen der Wissensbasen",
+    "empty": "Es gibt noch keine Wissensbasis, die du lesen darfst.",
+    "advanced": "Erweitert",
+    "shared": "Eine Adresse für alle Wissensbasen, die du lesen darfst",
+    "sharedHint": "Für Clients, die nur einen Eintrag brauchen. Die meisten Tools arbeiten besser mit der Adresse jeder einzelnen Wissensbasis oben."
+  }
+}

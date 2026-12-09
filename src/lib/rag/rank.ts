@@ -23,13 +23,23 @@ export function rankingOptions(
   };
 }
 
+export function lexicalEnabled(ranking: RankingOptions, terms: number[]): boolean {
+  return ranking.ranker !== "none" && ranking.textWeight > 0 && terms.length > 0;
+}
+
+export function blendScore(cosine: number, text: number, useText: boolean, ranking: RankingOptions): number {
+  const weight = ranking.embeddingWeight + (useText ? ranking.textWeight : 0);
+  const score = useText && weight > 0 ? (ranking.embeddingWeight * cosine + ranking.textWeight * text) / weight : cosine;
+  return Math.min(1, score);
+}
+
 export function scoreFiles(
   files: IndexedFile[],
   query: Float32Array,
   terms: number[],
   ranking: RankingOptions,
 ): { file: IndexedFile; slot: number; score: number }[] {
-  const lexical = ranking.ranker !== "none" && ranking.textWeight > 0 && terms.length > 0;
+  const lexical = lexicalEnabled(ranking, terms);
   const width = terms.length;
   const df = new Uint32Array(width);
   const frequencies: Uint16Array[] = [];
@@ -73,7 +83,6 @@ export function scoreFiles(
     return scores;
   });
   const useText = lexical && maxText > 0;
-  const weight = ranking.embeddingWeight + (useText ? ranking.textWeight : 0);
   const out: { file: IndexedFile; slot: number; score: number }[] = [];
   files.forEach((file, f) => {
     const { index } = file;
@@ -83,8 +92,8 @@ export function scoreFiles(
       const cosine =
         comparable && scale ? Math.max(0, quantizedDot(query, index.vectors, i * index.dims, index.dims, scale)) : 0;
       const text = useText ? textScores[f]![i]! / maxText : 0;
-      const score = useText && weight > 0 ? (ranking.embeddingWeight * cosine + ranking.textWeight * text) / weight : cosine;
-      if (score > 0) out.push({ file, slot: i, score: Math.min(1, score) });
+      const score = blendScore(cosine, text, useText, ranking);
+      if (score > 0) out.push({ file, slot: i, score });
     }
   });
   return out;

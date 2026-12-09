@@ -15,6 +15,7 @@ export const GET = managementRoute(PERMISSIONS.SPEND_READ, async ({ req }) => {
     sort: { by: query.sort, direction: query.order },
     filters: {
       model: query.model,
+      requestedModel: query.requested_model,
       endpoint: query.endpoint,
       keyId: query.key_id,
       userId: query.user_id,

@@ -1,5 +1,5 @@
 import { chatReply, gateway, gatewayRequest, MODEL, resetGateway, type UpstreamCall } from "./support/gateway-harness";
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb, type DbHandler } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -85,12 +85,16 @@ function serverRow() {
   };
 }
 
+function servers(rows: JsonMap[]): Record<string, Record<string, DbHandler>> {
+  return { McpServer: { first: () => rows[0] ?? null, all: () => rows } };
+}
+
 function reset(): JsonMap[] {
   resetGateway();
   mcpCalls.length = 0;
   stateless = false;
   toolText = (city) => `Sunny in ${city}`;
-  recordedPrisma.handlers = { mcpServer: { findMany: () => [serverRow()] } };
+  recordedDb.handlers = servers([serverRow()]);
   const bodies: JsonMap[] = [];
   return bodies;
 }
@@ -169,9 +173,9 @@ test("chat completions run MCP tool calls inside the gateway and return the fina
     mcpCalls.map((item) => item.method),
     ["tools/call", "initialize", "notifications/initialized", "tools/call"],
   );
-  const remembered = recordedPrisma.called("mcpServer", "updateMany").map((item) => item.args);
-  assert.deepEqual(remembered, [{ where: { id: "srv1" }, data: { transport: "streamable_http", protocolVersion: "2025-06-18" } }]);
-  const logged = recordedPrisma.called("requestLog", "create").length + recordedPrisma.called("usageDaily", "upsert").length;
+  const remembered = recordedDb.called("McpServer", "updateAndCount").map((item) => ({ where: item.where, data: item.data }));
+  assert.deepEqual(remembered, [{ where: [{ id: "srv1" }], data: { transport: "streamable_http", protocolVersion: "2025-06-18" } }]);
+  const logged = recordedDb.called("RequestLog", "create").length + recordedDb.called("UsageDaily", "add").length;
   assert.ok(logged >= 2);
   assert.ok(!JSON.stringify(json).includes("mcp-secret"));
 });
@@ -179,7 +183,7 @@ test("chat completions run MCP tool calls inside the gateway and return the fina
 test("a stateless MCP server gets one request per tool call without a handshake", async () => {
   const bodies = reset();
   stateless = true;
-  recordedPrisma.handlers = { mcpServer: { findMany: () => [serverRow()] } };
+  recordedDb.handlers = servers([serverRow()]);
   scripted(bodies, [() => toolCallReply([forecast]), () => chatReply("It is sunny in Bern.")]);
   const res = await post("/api/v1/chat/completions", question);
   assert.equal(res.status, 200);
@@ -189,7 +193,7 @@ test("a stateless MCP server gets one request per tool call without a handshake"
   assert.equal(call.version, "2026-07-28");
   assert.equal(call.name, "forecast");
   assert.equal(((call.params._meta as JsonMap)["io.modelcontextprotocol/protocolVersion"]), "2026-07-28");
-  assert.equal(recordedPrisma.called("mcpServer", "updateMany").length, 0);
+  assert.equal(recordedDb.called("McpServer", "updateAndCount").length, 0);
 });
 
 test("the opt-out header and keys without assignments leave the request untouched", async () => {
@@ -199,18 +203,18 @@ test("the opt-out header and keys without assignments leave the request untouche
   assert.equal(bodies[0]!.tools, undefined);
 
   const others = reset();
-  recordedPrisma.handlers = { mcpServer: { findMany: () => [{ ...serverRow(), assignments: [] }] } };
+  recordedDb.handlers = servers([{ ...serverRow(), assignments: [] }]);
   scripted(others, [() => chatReply("plain")]);
   await post("/api/v1/chat/completions", question);
   assert.equal(others[0]!.tools, undefined);
   assert.equal(mcpCalls.length, 0);
 
   const none = reset();
-  recordedPrisma.handlers = {};
+  recordedDb.handlers = {};
   scripted(none, [() => chatReply("plain")]);
   await post("/api/v1/chat/completions", question);
   assert.equal(none[0]!.tools, undefined);
-  assert.equal(recordedPrisma.called("mcpServer", "findMany").length, 1);
+  assert.equal(recordedDb.called("McpServer").length, 1);
 });
 
 test("mixed tool calls go back to the caller without running MCP tools", async () => {
@@ -383,10 +387,10 @@ test("restore mode instructs every MCP step once and keeps the instruction out o
   const bodies = reset();
   gateway.enterprise = { pii: { enabled: true, mode: "restore", output: false, entities: ["EMAIL_ADDRESS"] } };
   gateway.key = { ...gateway.key, logContent: true };
-  recordedPrisma.handlers = {
-    ...recordedPrisma.handlers,
-    user: {
-      findUnique: () => ({
+  recordedDb.handlers = {
+    ...recordedDb.handlers,
+    User: {
+      first: () => ({
         id: "user-1",
         blocked: false,
         orgId: null,
@@ -417,9 +421,7 @@ test("restore mode instructs every MCP step once and keeps the instruction out o
     assert.equal(content.split(PII_RESTORE_INSTRUCTION).length, 2);
     assert.equal(messages.filter((message) => message.role === "system").length, 1);
   }
-  const logged = recordedPrisma
-    .called("requestLog", "create")
-    .map((call) => (call.args as { data: { contents?: { create: { request?: unknown } } } }).data.contents?.create.request);
+  const logged = recordedDb.called("RequestLog", "create").map((call) => call.data);
   assert.equal(logged.length, 2);
   for (const request of logged) assert.equal(JSON.stringify(request).includes(PII_RESTORE_INSTRUCTION), false);
 });
@@ -447,9 +449,9 @@ test("restore mode hands MCP tools the real values and numbers their results lik
     content: "Forecast for [EMAIL_ADDRESS_1] sent to [EMAIL_ADDRESS_1] from [IP_ADDRESS_1]",
   });
   assert.equal(JSON.stringify(bodies).includes("ada@acme.com"), false);
-  const restored = recordedPrisma
-    .called("requestLog", "create")
-    .map((call) => (call.args as { data: { piiRestore?: { tools: string[]; text: string[] } } }).data.piiRestore);
+  const restored = recordedDb
+    .called("RequestLog", "create")
+    .map((call) => (call.data as { piiRestore?: { tools: string[]; text: string[] } }).piiRestore);
   assert.deepEqual(restored[0]?.tools, ["[EMAIL_ADDRESS_1]"]);
   assert.deepEqual(restored[1]?.text, ["[EMAIL_ADDRESS_1]", "[IP_ADDRESS_1]"]);
 });

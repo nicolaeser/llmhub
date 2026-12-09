@@ -2,6 +2,7 @@
 
 import { Button, Chip, Modal, Separator, Skeleton, Spinner, type useOverlayState } from "@heroui/react";
 import {
+  Cable,
   CircleCheck,
   CirclePause,
   CloudOff,
@@ -25,6 +26,8 @@ import AccountKeyUsage from "./account-key-usage";
 import { accountRow } from "./account-rows";
 import { ACCOUNT_STATE_COLOR } from "./account-status";
 import BankedResets from "./banked-resets";
+import ConnectLoggingChip, { ConnectPiiChip } from "./connect-logging-chip";
+import { CeilingChip } from "./ceiling-mark";
 import LimitMeter from "./limit-meter";
 import PolicyChips from "./policy-chips";
 import type { KeyUsageFeed } from "./use-key-usage";
@@ -35,6 +38,7 @@ const STATE_ICON: Record<AccountState, LucideIcon> = {
   connected: CircleCheck,
   limited: Gauge,
   expired: KeyRound,
+  withheld: CloudOff,
   unavailable: CloudOff,
   checking: LoaderCircle,
   paused: CirclePause,
@@ -45,6 +49,7 @@ const STATE_TONE: Record<AccountState, Tone> = {
   connected: "success",
   limited: "warning",
   expired: "danger",
+  withheld: "warning",
   unavailable: "warning",
   checking: "neutral",
   paused: "neutral",
@@ -114,10 +119,21 @@ export default function AccountDetailsDialog({
                           {t("sharedVia", { named: String(account.sharedVia !== ""), label: account.sharedVia })}
                         </Chip>
                       ) : null}
+                      <CeilingChip ceiling={account.ceiling} />
                       {account.manageOff ? (
                         <Chip size="sm" variant="soft" className="whitespace-nowrap">
                           {t("manageOff")}
                         </Chip>
+                      ) : null}
+                      {account.connect ? (
+                        <>
+                          <Chip size="sm" variant="soft" color="accent" className="whitespace-nowrap">
+                            <Cable size={12} aria-hidden />
+                            {t("connectVia", { label: account.connect.label })}
+                          </Chip>
+                          <ConnectLoggingChip logging={account.connect.logging} />
+                          <ConnectPiiChip pii={account.connect.pii} />
+                        </>
                       ) : null}
                     </div>
                   </div>
@@ -134,6 +150,17 @@ export default function AccountDetailsDialog({
                     </p>
                   ) : null}
                   {account.needsSignIn ? <p className="text-sm text-danger">{t("expiredHint")}</p> : null}
+                  {account.connect ? (
+                    <p className={account.state === "withheld" ? "text-sm text-warning" : "text-sm text-muted"}>
+                      {account.connect.held && account.connect.status === "active"
+                        ? t("connectLoggingHint", {
+                            reason: account.connect.holdReason,
+                            logging: account.connect.logging,
+                            pii: account.connect.pii,
+                          })
+                        : t("connectHint", { status: account.connect.status })}
+                    </p>
+                  ) : null}
                   {account.state === "paused" ? <p className="text-sm text-muted">{t("pausedHint")}</p> : null}
                   {account.failure ? (
                     <div className="space-y-1">
@@ -198,7 +225,7 @@ export default function AccountDetailsDialog({
                     {account.groups.length > 0 ? (
                       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                         {account.groups.map((group) => (
-                          <LimitMeter key={group.id} group={group} />
+                          <LimitMeter key={group.id} group={group} ceiling={account.ceiling} />
                         ))}
                       </div>
                     ) : null}

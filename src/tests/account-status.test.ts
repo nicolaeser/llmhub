@@ -19,8 +19,10 @@ function provider(kind: string): ProviderView {
     internal: false,
     newModels: "auto",
     concurrency: { limit: null, adaptive: false, defaultLimit: 8 },
+    usageCeiling: 100,
     assignments: [],
     signIn: { account: "user@example.test", plan: "pro", status: "active" },
+    connect: null,
     sharedVia: null,
     manageActive: false,
     lastUsedAt: null,
@@ -173,4 +175,16 @@ test("a refresh notice counts only the accounts that were not read", async () =>
     refreshNotice({ a: "recent", b: "recent", c: "blocked", d: "failed", e: "refreshed", f: "capped", g: "capped" }),
     { recent: 2, blocked: 1, capped: 2, failed: 1 },
   );
+});
+
+test("an account over its usage ceiling reads as limited until the held window resets", () => {
+  const capped = { ...claude, usageCeiling: 80 };
+  const week = entry([plan(85, 18_000, 2), plan(40, 604_800, 72)]);
+  assert.equal(accountState(claude, week, true, NOW), "available");
+  assert.equal(accountState(capped, week, true, NOW), "limited");
+  assert.equal(recoveryAt(capped, week, NOW), NOW + 2 * HOUR);
+  assert.equal(accountState(capped, week, true, NOW + 3 * HOUR), "available");
+  const scoped = entry([plan(20, 18_000, 2), { ...model("Opus", 82, 24), windowSeconds: 604_800 }]);
+  assert.equal(accountState(capped, scoped, true, NOW), "available");
+  assert.deepEqual(partialLimits(capped, scoped, NOW), { reached: 1, total: 2 });
 });

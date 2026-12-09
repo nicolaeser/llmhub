@@ -1,0 +1,155 @@
+{
+  "unavailable": "Dieser Wert ist gerade nicht verfügbar.",
+  "metrics": {
+    "spend": {
+      "label": "Ausgaben",
+      "hint": "Kosten aller Anfragen im Zeitraum."
+    },
+    "requests": {
+      "label": "Anfragen",
+      "hint": "Anzahl der Anfragen im Zeitraum."
+    },
+    "tokens": {
+      "label": "Token",
+      "hint": "Eingabe- und Ausgabe-Token im Zeitraum."
+    },
+    "error_rate": {
+      "label": "Fehlerquote",
+      "hint": "Anteil der fehlgeschlagenen Anfragen im Zeitraum."
+    },
+    "active_keys": {
+      "label": "Aktive API-Keys",
+      "hint": "Keys, die gerade Anfragen senden können."
+    },
+    "company_budget": {
+      "label": "Restbudget",
+      "hint": "Was vom Budget eines Unternehmens im aktuellen Zeitraum übrig ist."
+    },
+    "subscription_usage": {
+      "label": "Abo-Auslastung",
+      "hint": "Wie voll das vollste Limit eines Abo-Kontos ist."
+    },
+    "providers_online": {
+      "label": "Anbieter online",
+      "hint": "Anbieter ohne aktuelle Fehler."
+    }
+  },
+  "periods": {
+    "today": "Heute (UTC)",
+    "7d": "Letzte 7 Tage",
+    "30d": "Letzte 30 Tage",
+    "month": "Dieser Monat"
+  },
+  "hints": {
+    "keys": "von {total, plural, one {# Key} other {# Keys}}",
+    "providers": "von {total, number, integer} verbundenen",
+    "budget": "übrig von {cap, number, money}",
+    "budgetResets": "übrig von {cap, number, money} · setzt sich {resets} zurück",
+    "budgetNone": "ausgegeben · kein Budget festgelegt",
+    "subscription": "genutzt",
+    "subscriptionResets": "genutzt · setzt sich {resets} zurück"
+  },
+  "page": {
+    "title": "Widgets einbetten",
+    "subtitle": "Zeige eine Kennzahl der Übersicht auf einer anderen Seite, etwa im Intranet, in Notion, in einem Grafana-Textpanel oder auf einem Wanddisplay.",
+    "back": "Übersicht",
+    "open": "Widgets einbetten",
+    "create": "Neues Widget",
+    "intro": "Jedes Widget hat eine eigene geheime URL. Wer sie hat, sieht genau diese eine Zahl, nie Namen oder Details. Sie wird mit deinen aktuellen Berechtigungen berechnet und zeigt keine Daten mehr, sobald du sie verlierst.",
+    "emptyTitle": "Noch keine Widgets",
+    "emptyDescription": "Hier erscheinen deine Widgets mit ihrem Status und den Seiten, auf denen sie eingebettet werden dürfen.",
+    "noMetrics": "Deine Rolle darf keine Zahl lesen, die sich hier einbetten lässt.",
+    "search": "Widgets suchen",
+    "noMatchesTitle": "Keine passenden Widgets",
+    "noMatches": "Versuche eine andere Suche.",
+    "columns": "{column, select, widget {Widget} embedding {Einbettung} status {Status} viewed {Zuletzt angesehen} other {Spalte}}",
+    "summary": "{metric}{period, select, none {} other { · {period}}}",
+    "origins": "{count, plural, =0 {Nur direkter Link} one {# Origin} other {# Origins}}",
+    "originsList": "Darf eingebettet werden auf {origins}",
+    "status": "{status, select, active {Aktiv} disabled {Deaktiviert} expired {Abgelaufen} other {Unbekannt}}",
+    "expires": "Läuft ab am {date}",
+    "neverViewed": "Noch nicht angesehen",
+    "viewed": "{when}",
+    "createdBy": "Erstellt von {name}",
+    "createdByRemoved": "Ersteller entfernt",
+    "owner": "Erstellt von",
+    "menu": "Aktionen für {name}",
+    "menuItem": "{action, select, edit {Bearbeiten} rotate {Neue URL} disable {Deaktivieren} enable {Aktivieren} delete {Löschen} other {Aktion}}",
+    "rotateTitle": "Neue URL für {name} erstellen?",
+    "rotateDescription": "Die aktuelle URL funktioniert sofort nicht mehr. Jede Seite, die dieses Widget einbettet, braucht die neue URL.",
+    "rotate": "Neue URL erstellen",
+    "deleteTitle": "{name} löschen?",
+    "deleteDescription": "Seiten, die dieses Widget einbetten, zeigen ab sofort nichts mehr an. Das lässt sich nicht rückgängig machen.",
+    "toggled": "{enabled, select, true {Widget aktiviert} other {Widget deaktiviert}}",
+    "deleted": "Widget gelöscht",
+    "saved": "Widget gespeichert",
+    "created": "Widget erstellt"
+  },
+  "form": {
+    "createTitle": "Neues Widget",
+    "editTitle": "Widget bearbeiten",
+    "description": "Wähle eine Zahl, wie sie aussieht und welche Seiten sie zeigen dürfen.",
+    "submitCreate": "Widget erstellen",
+    "submitSave": "Speichern",
+    "steps": {
+      "number": "Zahl",
+      "numberHint": "Der Wert, den das Widget zeigt. Er wird alle 30 Sekunden aktualisiert.",
+      "look": "Aussehen",
+      "lookHint": "Größe, Diagramm, Farben und Sprache des Widgets.",
+      "access": "Einbettung",
+      "accessHint": "Seiten, die das Widget in einem Frame zeigen dürfen, und wann es aufhört zu funktionieren."
+    },
+    "metric": "Zahl",
+    "period": "Zeitraum",
+    "company": "Unternehmen",
+    "companyHint": "Das Unternehmen, dessen Budget das Widget zeigt.",
+    "account": "Abo-Konto",
+    "accountHint": "Das Konto, dessen Limits das Widget zeigt. Sein Name erscheint nur, wenn du ihn in den Titel schreibst.",
+    "choose": "Auswählen…",
+    "title": "Titel",
+    "titleHint": "Steht über der Zahl. Leer lassen, um den Namen der Zahl zu verwenden.",
+    "size": "Größe",
+    "sizes": {
+      "compact": {
+        "label": "Kompakt",
+        "hint": "Für eine Seitenleiste oder ein kleines Panel."
+      },
+      "large": {
+        "label": "Groß",
+        "hint": "Für ein Wanddisplay oder ein breites Panel."
+      }
+    },
+    "visual": "Diagramm",
+    "visuals": "{visual, select, none {Keins} sparkline {Verlaufslinie} meter {Balken} other {Keins}}",
+    "theme": "Farben",
+    "themes": "{theme, select, auto {System des Betrachters folgen} light {Hell} dark {Dunkel} other {System des Betrachters folgen}}",
+    "transparent": "Transparenter Hintergrund",
+    "transparentHint": "Lässt die Seite hinter dem Frame durchscheinen.",
+    "locale": "Sprache",
+    "locales": "{locale, select, auto {Browsersprache des Betrachters} en {Englisch} de {Deutsch} other {Browsersprache des Betrachters}}",
+    "origins": "Erlaubte Origins",
+    "originsHint": "Nur Seiten auf diesen Origins dürfen das Widget in einem Frame zeigen, zum Beispiel https://intranet.example.com oder https://*.example.com. Ohne Origin öffnet sich die URL nur direkt, etwa im Browser eines Wanddisplays.",
+    "originPlaceholder": "https://intranet.example.com",
+    "addOrigin": "Hinzufügen",
+    "removeOrigin": "{origin} entfernen",
+    "originInvalid": "Gib eine Origin wie https://intranet.example.com ohne Pfad ein.",
+    "originsFull": "Du kannst höchstens {count, number, integer} Origins hinzufügen.",
+    "expiry": "Läuft ab",
+    "expiries": "{days, select, 0 {Nie} 30 {In 30 Tagen} 90 {In 90 Tagen} 365 {In einem Jahr} keep {Aktuelles Datum behalten} other {In {days} Tagen}}",
+    "preview": "Vorschau",
+    "previewHint": "Zeigt deine Daten von jetzt. Das eingebettete Widget zeigt allen, die die URL haben, dieselbe Zahl."
+  },
+  "issued": {
+    "title": "Widget-URL kopieren",
+    "warningTitle": "Die URL wird nur einmal angezeigt",
+    "warning": "Wer sie hat, sieht diese Zahl. Falls sie in falsche Hände gerät, erstelle im Widget-Menü eine neue URL.",
+    "url": "Widget-URL",
+    "copyUrl": "URL kopieren",
+    "snippet": "Einbettungscode",
+    "snippetHint": "Füge ihn in eine Seite ein, die HTML oder iframes erlaubt. Die Größe passt zum gewählten Layout.",
+    "copySnippet": "Einbettungscode kopieren",
+    "frameTitle": "LLM-Hub-Widget",
+    "openDirect": "In neuem Tab öffnen",
+    "noOrigins": "Es sind noch keine Origins erlaubt, daher können andere Seiten dieses Widget nicht in einem Frame zeigen. Füge beim Bearbeiten Origins hinzu oder öffne die URL direkt."
+  }
+}

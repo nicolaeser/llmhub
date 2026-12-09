@@ -1,6 +1,6 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
-import { isPrismaCode } from "@/lib/auth/errors";
+import { PERMISSIONS } from "@/lib/auth/permissions";
+import db from "@/lib/db/prisma";
 import { env } from "@/lib/env";
 import { fireAlert } from "@/lib/alerts/notify";
 import { antigravityModels } from "@/lib/gateway/upstreams/antigravity";
@@ -18,10 +18,11 @@ import { GateError } from "@/lib/gateway/errors";
 import { readJsonOr } from "@/lib/utils/json";
 import { discoveredOf, parsePricing, reportedContext } from "@/lib/gateway/upstreams/provider-prices";
 import { errorFields } from "@/lib/logging/format";
+import { outboundBlocked } from "@/lib/http/outbound-guard";
 import { logger } from "@/lib/logging/logger";
 import { modelRole } from "@/lib/models/model-role";
 import { money } from "@/lib/utils/money";
-import type { Prisma } from "@/generated/prisma/client";
+import type { JsonValue } from "@/lib/db/types";
 import type {
   ProviderSyncRecord,
   DiscoveredDiff,
@@ -135,8 +136,8 @@ export async function fetchProviderModels(
   const resp = await fetch(url, {
     headers,
     signal: AbortSignal.timeout(30_000),
-  }).catch(() => {
-    throw new Error("UPSTREAM_FAILED");
+  }).catch((error: unknown) => {
+    throw new Error(outboundBlocked(error) ? "UPSTREAM_URL_BLOCKED" : "UPSTREAM_FAILED");
   });
   const json = await readJsonOr(resp, {});
   if (!resp.ok) {
@@ -201,7 +202,7 @@ export function diffDiscovered(
   };
 }
 
-function samePrice(route: { costInput: Prisma.Decimal | number; costOutput: Prisma.Decimal | number }, price: ModelPrice) {
+function samePrice(route: { costInput: string | number; costOutput: string | number }, price: ModelPrice) {
   return (
     Math.abs(money(route.costInput) - price.in) < PRICE_EPSILON &&
     Math.abs(money(route.costOutput) - price.out) < PRICE_EPSILON
@@ -209,7 +210,7 @@ function samePrice(route: { costInput: Prisma.Decimal | number; costOutput: Pris
 }
 
 export function followingRoutes<
-  T extends { id: string; model: string; costInput: Prisma.Decimal | number; costOutput: Prisma.Decimal | number },
+  T extends { id: string; model: string; costInput: string | number; costOutput: string | number },
 >(routes: T[], repriced: RepricedModel[]): { id: string; model: string; to: ModelPrice }[] {
   const byModel = new Map(repriced.map((row) => [row.id, row]));
   return routes.flatMap((route) => {
@@ -233,18 +234,32 @@ function alertMessage(name: string, diff: DiscoveredDiff, groups: string[]): str
   return parts.join("; ");
 }
 
+async function sharedThroughConnect(row: ProviderSyncRecord): Promise<boolean> {
+  if (!isSignInKind(row.kind) && row.apiKey) return false;
+  return (await db.orm.public.ConnectAccount.where({ providerId: row.id }).select("providerId").first()) !== null;
+}
+
 export async function refreshProviderModels(
   row: ProviderSyncRecord,
   actor: string,
 ): Promise<{ provider: ProviderSyncRecord; diff: DiscoveredDiff }> {
+  if (await sharedThroughConnect(row)) return { provider: row, diff: UNCHANGED };
   const auth = await providerAuth(row).catch((error: unknown) => {
     if (!(error instanceof GateError)) throw error;
     if (isSignInKind(row.kind)) throw new Error("SIGN_IN_EXPIRED", { cause: error });
     throw new Error(error.code === "no_provider_key" ? "UPSTREAM_AUTH" : "UPSTREAM_FAILED", { cause: error });
   });
-  const models = await fetchConnectionModels(row, auth);
+  return storeProviderModels(row, await fetchConnectionModels(row, auth), actor);
+}
+
+export async function storeProviderModels(
+  row: ProviderSyncRecord,
+  models: DiscoveredModel[],
+  actor: string,
+  options: { allowEmpty?: boolean } = {},
+): Promise<{ provider: ProviderSyncRecord; diff: DiscoveredDiff }> {
   const before = discoveredOf(row.discovered);
-  if (models.length === 0 && before.length > 0) throw new Error("UPSTREAM_EMPTY");
+  if (models.length === 0 && before.length > 0 && !options.allowEmpty) throw new Error("UPSTREAM_EMPTY");
   const diff = diffDiscovered(before, models);
   if (!diff.changed) return { provider: row, diff };
 
@@ -252,76 +267,71 @@ export async function refreshProviderModels(
   const notable = diff.added.length + diff.removed.length + diff.repriced.length > 0;
   let groups: string[] = [];
   let repricedRoutes = 0;
-  let provider: ProviderSyncRecord;
-  try {
-    provider = await prisma.$transaction(async (tx) => {
-      const updated = await tx.providerConnection.update({
-        where: { id: row.id, updatedAt: row.updatedAt },
-        data: { discovered: models },
-      });
-      if (baseline) {
-        await tx.gatewayAuditLog.create({
-          data: {
-            actor,
-            action: "provider.models_discovered",
-            objectType: "provider",
-            objectId: row.id,
-            afterJson: JSON.stringify({ name: row.name, kind: row.kind, count: models.length }),
-          },
-        });
-        return updated;
-      }
-      if (!notable) return updated;
-      const affected = diff.removed.length
-        ? await tx.deployment.findMany({
-            where: { providerId: row.id, model: { in: diff.removed } },
-            select: { id: true, groupAlias: true, model: true },
-          })
-        : [];
-      groups = [...new Set(affected.map((d) => d.groupAlias))].sort();
-      const priced = diff.repriced.length
-        ? await tx.deployment.findMany({
-            where: { providerId: row.id, model: { in: diff.repriced.map((item) => item.id) } },
-            select: { id: true, groupAlias: true, model: true, costInput: true, costOutput: true },
-          })
-        : [];
-      const following = followingRoutes(priced, diff.repriced);
-      for (const route of following) {
-        await tx.deployment.update({
-          where: { id: route.id },
-          data: { costInput: route.to.in, costOutput: route.to.out },
-        });
-      }
-      repricedRoutes = following.length;
-      await tx.gatewayAuditLog.create({
-        data: {
-          actor,
-          action: "provider.models_changed",
-          objectType: "provider",
-          objectId: row.id,
-          afterJson: JSON.stringify({
-            name: row.name,
-            kind: row.kind,
-            added: diff.added,
-            removed: diff.removed,
-            repriced: diff.repriced,
-            repricedRoutes: following.map((route) => route.id),
-            affected: affected.map((d) => ({
-              deployment: d.id,
-              group: d.groupAlias,
-              model: d.model,
-            })),
-          }),
-        },
+  const stored = await db.transaction(async (tx) => {
+    const updated = await tx.orm.public.ProviderConnection.where({ id: row.id, updatedAt: row.updatedAt }).update({
+      discovered: models as JsonValue,
+    });
+    if (!updated) return null;
+    if (baseline) {
+      await tx.orm.public.GatewayAuditLog.create({
+        actor,
+        action: "provider.models_discovered",
+        objectType: "provider",
+        objectId: row.id,
+        afterJson: JSON.stringify({ name: row.name, kind: row.kind, count: models.length }),
       });
       return updated;
+    }
+    if (!notable) return updated;
+    const affected = diff.removed.length
+      ? await tx.orm.public.Deployment.where({ providerId: row.id })
+          .where((route) => route.model.in(diff.removed))
+          .select("id", "groupAlias", "model")
+          .all()
+      : [];
+    groups = [...new Set(affected.map((d) => d.groupAlias))].sort();
+    const priced = diff.repriced.length
+      ? await tx.orm.public.Deployment.where({ providerId: row.id })
+          .where((route) => route.model.in(diff.repriced.map((item) => item.id)))
+          .select("id", "groupAlias", "model", "costInput", "costOutput")
+          .all()
+      : [];
+    const following = followingRoutes(priced, diff.repriced);
+    for (const route of following) {
+      await tx.orm.public.Deployment.where({ id: route.id }).update({
+        costInput: String(route.to.in),
+        costOutput: String(route.to.out),
+      });
+    }
+    repricedRoutes = following.length;
+    await tx.orm.public.GatewayAuditLog.create({
+      actor,
+      action: "provider.models_changed",
+      objectType: "provider",
+      objectId: row.id,
+      afterJson: JSON.stringify({
+        name: row.name,
+        kind: row.kind,
+        added: diff.added,
+        removed: diff.removed,
+        repriced: diff.repriced,
+        repricedRoutes: following.map((route) => route.id),
+        affected: affected.map((d) => ({
+          deployment: d.id,
+          group: d.groupAlias,
+          model: d.model,
+        })),
+      }),
     });
-  } catch (error) {
-    if (!isPrismaCode(error, "P2025")) throw error;
-    const current = await prisma.providerConnection.findUnique({ where: { id: row.id } });
-    if (!current) throw new Error("NOT_FOUND", { cause: error });
+    return updated;
+  });
+  if (!stored) {
+    const current = await db.orm.public.ProviderConnection.where({ id: row.id }).first();
+    if (!current) throw new Error("NOT_FOUND");
     return { provider: current, diff: UNCHANGED };
   }
+  const provider: ProviderSyncRecord = stored;
+
 
   if (!baseline && notable) {
     logger.info("model_sync.changed", {
@@ -335,7 +345,13 @@ export async function refreshProviderModels(
     });
   }
   if (!baseline && (diff.added.length || diff.removed.length)) {
-    await fireAlert("provider_models_changed", alertMessage(row.name, diff, groups));
+    await fireAlert("provider_models_changed", alertMessage(row.name, diff, groups), {
+      type: "models_changed",
+      params: { provider: row.name, added: diff.added.length, removed: diff.removed.length },
+      target: { kind: "models", id: "" },
+      audience: { kind: "permission", permission: PERMISSIONS.MODELS_READ, orgId: null, platformOnly: true },
+      dedupeKey: `models_changed:${row.id}:${Date.now()}`,
+    });
   }
   return { provider, diff };
 }

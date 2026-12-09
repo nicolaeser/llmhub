@@ -13,7 +13,7 @@ export default function UsageLoading() {
       icon={BarChart3}
       title={t("title")}
       subtitle={t("subtitle", { scope: kind })}
-      tabs={kind === "platform"}
+      tabs
       layout="charts"
     />
   );

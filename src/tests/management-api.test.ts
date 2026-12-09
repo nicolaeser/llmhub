@@ -1,4 +1,4 @@
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb } from "./support/recorded-db";
 import { setRequest } from "./support/next-headers-stub";
 import "next/dist/server/node-environment-baseline";
 import assert from "node:assert/strict";
@@ -135,8 +135,8 @@ test("delegated principals satisfy requirePermission only within their scope", a
 test("every /api/mgmt handler refuses a console session with a bearer challenge before touching the database", async () => {
   const cookie = await signSessionToken("a".repeat(64));
   setRequest({ cookies: { [SESSION_COOKIE]: cookie } });
-  recordedPrisma.reset();
-  recordedPrisma.handlers = { session: { findUnique: () => consoleSession() } };
+  recordedDb.reset();
+  recordedDb.handlers = { Session: { first: () => consoleSession() } };
   const files = routeFiles(mgmtRoot);
   assert.ok(files.length >= 20);
   let handlers = 0;
@@ -147,7 +147,7 @@ test("every /api/mgmt handler refuses a console session with a bearer challenge 
       const handler = mod[method] as RouteHandler | undefined;
       if (!handler) continue;
       const label = `${method} ${url}`;
-      recordedPrisma.calls.length = 0;
+      recordedDb.calls.length = 0;
       const res = await handler(new Request(url, { method, headers: { cookie: `${SESSION_COOKIE}=${cookie}` } }), {
         params: Promise.resolve({}),
       });
@@ -155,7 +155,7 @@ test("every /api/mgmt handler refuses a console session with a bearer challenge 
       assert.equal(res.headers.get("content-type"), "application/problem+json", label);
       assert.match(res.headers.get("www-authenticate") ?? "", /^Bearer /, label);
       assert.equal((await res.json()).code, "UNAUTHORIZED", label);
-      assert.deepEqual(recordedPrisma.calls, [], label);
+      assert.deepEqual(recordedDb.calls, [], label);
       handlers += 1;
     }
   }
@@ -220,6 +220,17 @@ test("request bodies are strict, typed, and reported with JSON pointers", async 
   assert.equal(modelAliasCreateSchema.parse({ alias: "a", session_affinity: true }).session_affinity, true);
   assert.deepEqual(modelAliasUpdateSchema.parse({ session_affinity: true }), { session_affinity: true });
   assert.equal(modelAliasUpdateSchema.safeParse({ session_affinity: "yes" }).success, false);
+  assert.equal(priced.subscription_direct, false);
+  assert.equal(modelAliasCreateSchema.parse({ alias: "a", subscription_direct: true }).subscription_direct, true);
+  assert.deepEqual(modelAliasUpdateSchema.parse({ subscription_direct: true }), { subscription_direct: true });
+  assert.equal(modelAliasUpdateSchema.safeParse({ subscription_direct: "yes" }).success, false);
+  assert.deepEqual(priced.hidden_extra_names, []);
+  assert.deepEqual(
+    modelAliasCreateSchema.parse({ alias: "a", extra_names: ["legacy"], hidden_extra_names: ["legacy"] }).hidden_extra_names,
+    ["legacy"],
+  );
+  assert.deepEqual(modelAliasUpdateSchema.parse({ hidden_extra_names: ["legacy"] }), { hidden_extra_names: ["legacy"] });
+  assert.equal(modelAliasUpdateSchema.safeParse({ hidden_extra_names: "legacy" }).success, false);
   assert.equal(teamUpdateSchema.safeParse({}).success, true);
   assert.equal(budgetUpdateSchema.safeParse({ max_budget: 10, budget_duration: "30d" }).success, true);
   assert.equal(budgetUpdateSchema.safeParse({ max_budget: 10, budget_duration: "fortnight" }).success, false);
@@ -265,6 +276,9 @@ test("serializers expose snake_case resources with nulls for unset references", 
     paused_until: "",
     log_content: true,
     account_ids: [],
+    mcp_server_ids: [],
+    knowledge_store_ids: [],
+    kind: "api",
     created_at: "2026-10-06T00:00:00.000Z",
   });
   assert.equal(key.object, "api_key");
@@ -279,7 +293,9 @@ test("serializers expose snake_case resources with nulls for unset references", 
     displayName: "",
     autoRoutes: null,
     variants: [],
-    extraNames: [],
+    extraNames: ["qwen-visible", "qwen-hidden"],
+    hiddenExtraNames: ["qwen-hidden"],
+    subscriptionDirect: true,
     mergeSystemMessages: true,
     sessionAffinity: true,
     strategy: "least_inflight",
@@ -295,6 +311,9 @@ test("serializers expose snake_case resources with nulls for unset references", 
     deployments: [],
   });
   assert.equal(modelAlias.object, "model_alias");
+  assert.deepEqual(modelAlias.extra_names, ["qwen-visible", "qwen-hidden"]);
+  assert.deepEqual(modelAlias.hidden_extra_names, ["qwen-hidden"]);
+  assert.equal(modelAlias.subscription_direct, true);
   assert.equal(modelAlias.merge_system_messages, true);
   assert.equal(modelAlias.session_affinity, true);
   const usage = serializeUsage({

@@ -71,6 +71,7 @@
     "refresh": "Refresh limits",
     "signIn": "Sign in again",
     "signInFor": "Sign in to {name} again",
+    "relink": "Relink…",
     "access": "Access…"
   },
   "group": {
@@ -87,9 +88,13 @@
     "keyUsageHint": "Which API keys used this account's limits in the current windows. Use outside LLM Hub cannot be told apart and counts toward the keys that used it here."
   },
   "stateCount": "{state, select, available {{count, plural, other {# available}}} limited {{count, plural, other {# at a limit}}} expired {{count, plural, one {# sign-in expired} other {# sign-ins expired}}} paused {{count, plural, other {# paused}}} other {{count, plural, other {#}}}}",
-  "status": "{status, select, paused {Paused} available {Available} limited {Limit reached} expired {Sign-in expired} unavailable {Limits unavailable} checking {Checking} other {Connected}}",
+  "status": "{status, select, paused {Paused} available {Available} limited {Limit reached} expired {Sign-in expired} withheld {Not available} unavailable {Limits unavailable} checking {Checking} other {Connected}}",
   "sharedVia": "{named, select, true {Via link: {label}} other {Via link}}",
+  "connectVia": "Via {label}",
+  "connectHint": "{status, select, paused {The hub that shares this account has paused it.} expired {The hub that shares this account must sign in again or no longer shares it.} other {This account belongs to another hub. Requests run through it, and its owner manages the sign-in.}}",
+  "connectLoggingHint": "{reason, select, pii {{pii, select, on {The hub that shares this account runs PII inspection. This connection is set to be used only without PII inspection, so requests skip this account.} other {The hub that shares this account does not report whether it runs PII inspection. This connection is set to be used only without PII inspection, so requests skip this account.}}} both {The hub that shares this account logs content and runs PII inspection (or does not report them). This connection requires both to be off, so requests skip this account.} other {{logging, select, on {The hub that shares this account stores prompts and answers. This connection is set to be used only without logging, so requests skip this account.} other {The hub that shares this account does not report whether it stores prompts and answers. This connection is set to be used only without logging, so requests skip this account.}}}}",
   "manageOff": "No manage link",
+  "ceilingChip": "Max. {ceiling, number, percent}",
   "noAccount": "No account name",
   "neverUsed": "Never",
   "noneTitle": "No subscription accounts yet",
@@ -103,9 +108,10 @@
     "nextCheck": "Next check {when}.",
     "window": "{unit, select, hour {{count, plural, one {Hourly limit} other {#-hour limit}}} day {{count, plural, one {Daily limit} =7 {Weekly limit} other {#-day limit}}} month {Monthly limit} other {Usage limit}}",
     "scoped": "{scope}: {window}",
-    "used": "{state, select, full {Full, } near {Almost full, } other {}}{uniform, select, true {{used, number, percent} used} other {up to {used, number, percent} used}}",
+    "used": "{state, select, capped {Hub ceiling reached, } full {Full, } near {Almost full, } other {}}{uniform, select, true {{used, number, percent} used} other {up to {used, number, percent} used}}",
     "reset": "{reached, select, true {Free again {countdown}} other {Resets {countdown}}}<separator> ·</separator> <time>{date}</time>",
     "resetUnknown": "{reached, select, true {Limit reached, reset time not reported} other {Reset time not reported}}",
+    "ceiling": "{reached, select, true {Hub ceiling of {ceiling, number, percent} reached, other accounts serve until the reset} other {The hub stops at {ceiling, number, percent}}}",
     "countdown": "{unit, select, days {in {days, plural, one {# day} other {# days}}{hours, plural, =0 {} other { # h}}} hours {in {hours, number} h{minutes, plural, =0 {} other { # min}}} other {in {minutes, number} min}}",
     "pace": "At this pace, used up {when}, before the reset",
     "notStarted": "Starts with the next request",
@@ -264,6 +270,13 @@
     "saved": "Account distribution for {provider} saved"
   },
   "pausedHint": "This account is paused and receives no requests. Its limits stay visible.",
+  "relink": {
+    "title": "Relink {name}",
+    "description": "Signs in to this account from scratch. Request logs, usage statistics, access, and routes stay. Stored limits, reset details, and cooldowns start over and are read live right after.",
+    "hint": "Sign in with the same account. Do this after a plan change, such as an upgrade, when limits or the plan still show the old state.",
+    "submit": "Relink",
+    "done": "{name} is relinked. Limits are being read live."
+  },
   "access": {
     "summary": "{restricted, select, true {{count, plural, =0 {No key can use it} one {Limited to # assignment} other {Limited to # assignments}}} other {Open to every key}}",
     "title": "Who can use {name}",

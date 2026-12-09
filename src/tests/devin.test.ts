@@ -1,3 +1,4 @@
+import { recordedDb, type DbCall } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import { gzipSync } from "node:zlib";
 import test, { afterEach, beforeEach } from "node:test";
@@ -54,10 +55,10 @@ import type { ResolvedDeployment, ResolvedModelGroup } from "@/types/routing";
 
 const logins = new Map<string, JsonMap>();
 
-(globalThis as { prisma?: unknown }).prisma = {
-  providerLogin: {
-    findUnique: async ({ where }: { where: { providerId: string } }) => {
-      const row = logins.get(where.providerId);
+recordedDb.base = {
+  ProviderLogin: {
+    first: (call: DbCall) => {
+      const row = logins.get(String((call.where[0] as { providerId: string }).providerId));
       return row ? { ...row } : null;
     },
   },

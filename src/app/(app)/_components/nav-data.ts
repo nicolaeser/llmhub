@@ -13,20 +13,9 @@ import {
   Shield,
   User,
 } from "lucide-react";
-import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
+import { canOpenSection, sectionAccess, sectionVisible } from "@/lib/console/nav-access";
 import type { Permission } from "@/types/auth";
 import type { NavItem, NavSection, ScopeKind } from "@/types/console";
-
-const OVERVIEW_PERMISSIONS = {
-  platform: [
-    PERMISSIONS.TENANCY_READ,
-    PERMISSIONS.KEYS_READ,
-    PERMISSIONS.PROVIDERS_READ,
-    PERMISSIONS.MODELS_READ,
-    PERMISSIONS.SPEND_READ,
-  ],
-  company: [PERMISSIONS.TENANCY_READ, PERMISSIONS.KEYS_READ, PERMISSIONS.SPEND_READ],
-} as const satisfies Record<ScopeKind, readonly Permission[]>;
 
 export const NAV: NavSection[] = [
   {
@@ -34,73 +23,43 @@ export const NAV: NavSection[] = [
     labelKey: "sections.home",
     untitled: true,
     items: [
-      {
-        href: "/overview",
-        labelKey: "items.overview",
-        scope: "platform",
-        icon: LayoutDashboard,
-        permission: OVERVIEW_PERMISSIONS.platform,
-      },
-      {
-        href: "/overview",
-        labelKey: "items.overview",
-        scope: "company",
-        icon: LayoutDashboard,
-        permission: OVERVIEW_PERMISSIONS.company,
-      },
+      { ...sectionAccess("/overview", "platform"), labelKey: "items.overview", icon: LayoutDashboard },
+      { ...sectionAccess("/overview", "company"), labelKey: "items.overview", icon: LayoutDashboard },
     ],
   },
   {
     id: "organization",
     labelKey: "sections.organization",
     items: [
-      { href: "/companies", labelKey: "items.companies", scope: "platform", icon: Building2, permission: PERMISSIONS.TENANCY_READ },
-      { href: "/companies", labelKey: "items.company", scope: "company", icon: Building2, permission: PERMISSIONS.TENANCY_READ },
-      { href: "/keys", labelKey: "items.keys", scope: "both", icon: KeyRound, permission: PERMISSIONS.KEYS_READ },
-      {
-        href: "/users",
-        labelKey: "items.users",
-        scope: "platform",
-        icon: User,
-        permission: [PERMISSIONS.USERS_READ, PERMISSIONS.ROLES_MANAGE],
-      },
+      { ...sectionAccess("/companies", "platform"), labelKey: "items.companies", icon: Building2 },
+      { ...sectionAccess("/companies", "company"), labelKey: "items.company", icon: Building2 },
+      { ...sectionAccess("/keys", "both"), labelKey: "items.keys", icon: KeyRound },
+      { ...sectionAccess("/users", "platform"), labelKey: "items.users", icon: User },
     ],
   },
   {
     id: "gateway",
     labelKey: "sections.gateway",
     items: [
-      { href: "/providers", labelKey: "items.providers", scope: "platform", icon: Plug, permission: PERMISSIONS.PROVIDERS_READ },
-      { href: "/models", labelKey: "items.models", scope: "platform", icon: Network, permission: PERMISSIONS.MODELS_READ },
+      { ...sectionAccess("/providers", "platform"), labelKey: "items.providers", icon: Plug },
+      { ...sectionAccess("/models", "platform"), labelKey: "items.models", icon: Network },
     ],
   },
   {
     id: "policies",
     labelKey: "sections.policies",
     items: [
-      { href: "/guardrails", labelKey: "items.guardrails", scope: "both", icon: Shield, permission: PERMISSIONS.SETTINGS_READ },
-      { href: "/knowledge", labelKey: "items.knowledge", scope: "both", icon: Library, permission: PERMISSIONS.TENANCY_READ },
-      {
-        href: "/mcp",
-        labelKey: "items.mcp",
-        scope: "both",
-        icon: Blocks,
-        permission: [PERMISSIONS.SETTINGS_READ, PERMISSIONS.MCP_READ],
-      },
+      { ...sectionAccess("/guardrails", "both"), labelKey: "items.guardrails", icon: Shield },
+      { ...sectionAccess("/knowledge", "both"), labelKey: "items.knowledge", icon: Library },
+      { ...sectionAccess("/mcp", "both"), labelKey: "items.mcp", icon: Blocks },
     ],
   },
   {
     id: "insights",
     labelKey: "sections.insights",
     items: [
-      {
-        href: "/usage",
-        labelKey: "items.usage",
-        scope: "both",
-        icon: BarChart3,
-        permission: [PERMISSIONS.SPEND_READ, PERMISSIONS.PRICING_READ],
-      },
-      { href: "/logs", labelKey: "items.logs", scope: "both", icon: Activity, permission: PERMISSIONS.SPEND_READ },
+      { ...sectionAccess("/usage", "both"), labelKey: "items.usage", icon: BarChart3 },
+      { ...sectionAccess("/logs", "both"), labelKey: "items.logs", icon: Activity },
     ],
   },
   {
@@ -108,14 +67,8 @@ export const NAV: NavSection[] = [
     labelKey: "sections.system",
     pinned: true,
     items: [
-      { href: "/settings", labelKey: "items.settings", scope: "platform", icon: Settings, permission: PERMISSIONS.SETTINGS_READ },
-      {
-        href: "/developer",
-        labelKey: "items.developer",
-        scope: "both",
-        icon: Code2,
-        permission: [PERMISSIONS.PLAYGROUND_USE, PERMISSIONS.KEYS_READ],
-      },
+      { ...sectionAccess("/settings", "platform"), labelKey: "items.settings", icon: Settings },
+      { ...sectionAccess("/developer", "both"), labelKey: "items.developer", icon: Code2 },
     ],
   },
 ];
@@ -135,9 +88,7 @@ export function canSee(
   item: Pick<NavItem, "permission" | "scope">,
   scope: ScopeKind = "platform",
 ) {
-  if (!inScope(item, scope)) return false;
-  const needed: readonly Permission[] = Array.isArray(item.permission) ? item.permission : [item.permission];
-  return needed.some((permission) => hasPerm(permissions, permission));
+  return sectionVisible(permissions, item, scope);
 }
 
 export function visibleNav(permissions: readonly Permission[], scope: ScopeKind): NavSection[] {
@@ -148,9 +99,7 @@ export function visibleNav(permissions: readonly Permission[], scope: ScopeKind)
 }
 
 export function canOpen(permissions: readonly Permission[], pathname: string, scope: ScopeKind): boolean {
-  return NAV.some((section) =>
-    section.items.some((item) => matchesPath(item, pathname) && canSee(permissions, item, scope)),
-  );
+  return canOpenSection(permissions, pathname, scope);
 }
 
 export function homePath(permissions: readonly Permission[], scope: ScopeKind = "platform"): string {
@@ -160,6 +109,11 @@ export function homePath(permissions: readonly Permission[], scope: ScopeKind = 
 
 export function navItemFor(pathname: string, scope: ScopeKind): NavItem | undefined {
   return NAV.flatMap((section) => section.items).find((item) => inScope(item, scope) && matchesPath(item, pathname));
+}
+
+export function isConsolePath(href: string): boolean {
+  const pathname = href.split(/[?#]/, 1)[0] ?? "";
+  return NAV.some((section) => section.items.some((item) => matchesPath(item, pathname)));
 }
 
 export function platformOnlyPath(pathname: string): boolean {

@@ -28,6 +28,9 @@ export const PERMISSION_KEYS = {
   "integrations:publish": "integrationsPublish",
   "integrations:credentials": "integrationsCredentials",
   "mcp:read": "mcpRead",
+  "mcp:connect": "mcpConnect",
   "mcp:install": "mcpInstall",
   "mcp:manage": "mcpManage",
+  "knowledge:read": "knowledgeRead",
+  "knowledge:manage": "knowledgeManage",
 } as const satisfies Record<Permission, string>;

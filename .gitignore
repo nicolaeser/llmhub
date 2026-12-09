@@ -1,9 +1,14 @@
 /node_modules
 /.next/
 /src/generated/
+/.agents/
+/.claude/skills/
+/.cursor/
+/.devin/
 /rustfs-data/
 /postgres-data/
 /redis-data/
+/vector-data/
 
 .env*
 !.env.example

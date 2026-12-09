@@ -17,7 +17,7 @@ export type TrySnapshot = {
 
 export type OpenApiMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
-export type OpenApiStyle = "openai" | "anthropic" | "dual" | "management";
+export type OpenApiStyle = "openai" | "anthropic" | "dual" | "management" | "app";
 
 export type OpenApiHeader = {
   name: string;
@@ -38,9 +38,12 @@ export type TryTarget =
 
 export type ConnectRoute = "api" | "subscription";
 
+export type ConnectKnowledgeBase = { id: string; name: string };
+
 export type ConnectGuideData = {
   keyCount: number;
   models: Record<ConnectRoute, string[]>;
   canCreateKey: boolean;
   canSeeLogs: boolean;
+  knowledgeBases: ConnectKnowledgeBase[];
 };

@@ -1,5 +1,14 @@
 import "server-only";
-import { allowModel, applyGuardrails, gateRequest, gateResponse, modelOf, readBody } from "@/lib/gateway/access/gate";
+import {
+  allowModel,
+  applyGuardrails,
+  gateRequest,
+  gateResponse,
+  modelOf,
+  noteRequestedFallbacks,
+  noteRequestedModel,
+  readBody,
+} from "@/lib/gateway/access/gate";
 import { GateError } from "@/lib/gateway/errors";
 import { variantBody } from "@/lib/gateway/catalog/model-variants";
 import { canonicalBody } from "@/lib/gateway/routing/name-route";
@@ -31,9 +40,12 @@ function isEventStream(res: Response): boolean {
 }
 
 export async function gateModelRequest(req: Request, options: ScreenOptions = {}): Promise<GatedRequest> {
-  const gated = await gateRequest(options.auth ?? req, options.pool);
-  const raw = await readBody(req);
+  const authenticated = options.gate ? await options.gate(req) : await gateRequest(options.auth ?? req, options.pool);
+  const read = { principal: authenticated, raw: await readBody(req) };
+  const requestedModel = noteRequestedModel(authenticated, read.raw);
+  const { principal: gated, raw } = options.prepare ? await options.prepare(read) : read;
   if (gated.trace) {
+    if (requestedModel && !gated.trace.requestedModel) gated.trace.requestedModel = requestedModel;
     gated.trace.sessionHeaders = sessionHeaders(req.headers);
     requestTraces.set(req, gated.trace);
   }
@@ -47,7 +59,9 @@ export async function screenModelRequest(req: Request, options: ScreenOptions = 
 }
 
 export async function screenGatedRequest({ principal, raw }: GatedRequest): Promise<ScreenedRequest> {
+  noteRequestedModel(principal, raw);
   const named = await canonicalBody(raw);
+  noteRequestedFallbacks(principal, raw, named);
   const variant = await variantRoute(modelOf(named), principal.pool ?? "api");
   const body = variant ? variantBody(named, variant.model, variant.variant) : named;
   const model = modelOf(body);

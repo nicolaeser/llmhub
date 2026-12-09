@@ -32,6 +32,7 @@ import {
 import { useSessionFormat } from "./session-format";
 import { useLiveReload } from "./use-live-reload";
 import type { LogStream } from "./use-log-stream";
+import { WindowedList } from "./windowed-list";
 
 const PAGE_SIZE = 25;
 const NOW_INTERVAL_MS = 30_000;
@@ -133,14 +134,14 @@ export default function SessionList({
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
           label={tSessions("totals.sessions")}
-          value={pending ? null : format.number(data.total, "integer")}
+          value={pending ? null : data.total}
           icon={Bot}
           hint={tSessions("totals.active", { count: totals.active })}
           tone={totals.active ? "success" : "accent"}
         />
         <StatCard
           label={tSessions("totals.cost")}
-          value={pending ? null : format.number(totals.cost, "money")}
+          value={pending ? null : totals.cost} format="money"
           icon={Coins}
           hint={tSessions("totals.perSession", {
             value: format.number(totals.cost / Math.max(1, data.total), "money"),
@@ -148,7 +149,7 @@ export default function SessionList({
         />
         <StatCard
           label={tSessions("totals.requests")}
-          value={pending ? null : format.number(totals.requests, "integer")}
+          value={pending ? null : totals.requests}
           icon={Activity}
           tone={totals.errors ? "warning" : "accent"}
           hint={tSessions("totals.errorRate", {
@@ -173,9 +174,13 @@ export default function SessionList({
       ) : (
         <>
           <RowCards label={t("tabs.sessions")}>
-            {data.sessions.map((row) => (
+            <WindowedList
+              className="contents"
+              items={data.sessions}
+              itemKey={(row) => rowKey(row)}
+              estimatePx={240}
+              render={(row) => (
               <RowCard
-                key={rowKey(row)}
                 title={session.title(row.agent)}
                 description={
                   <>
@@ -219,7 +224,8 @@ export default function SessionList({
                   },
                 ]}
               />
-            ))}
+              )}
+            />
           </RowCards>
           <Table aria-label={t("tabs.sessions")} className={TABLE_FROM_LG}>
             <Table.ScrollContainer>
@@ -260,8 +266,13 @@ export default function SessionList({
                   <Table.Column>{tSessions("columns.switches")}</Table.Column>
                 </Table.Header>
                 <Table.Body>
-                  {data.sessions.map((row) => (
-                    <Table.Row key={rowKey(row)} id={rowKey(row)}>
+                  <WindowedList
+                    items={data.sessions}
+                    itemKey={(row) => rowKey(row)}
+                    estimatePx={88}
+                    tableColumns={6}
+                    render={(row) => (
+                    <Table.Row id={rowKey(row)}>
                       <Table.Cell>
                         <div className="w-64">
                           <SessionIdentity row={row} action={openButton(row)} />
@@ -289,7 +300,8 @@ export default function SessionList({
                         <SwitchesCell row={row} />
                       </Table.Cell>
                     </Table.Row>
-                  ))}
+                    )}
+                  />
                 </Table.Body>
               </Table.Content>
             </Table.ScrollContainer>

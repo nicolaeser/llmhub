@@ -1,27 +1,31 @@
 import "server-only";
 
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { requirePermission } from "@/lib/auth/guards";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { setupLinks } from "@/lib/auth/scope";
-import { listedIn, routable, routePool } from "@/lib/gateway/routing/route-pool";
+import { effectivePool, listedIn, routable, routePool } from "@/lib/gateway/routing/route-pool";
 import { chatChoices, modelRole, type ModelRole } from "@/lib/models/model-role";
 import type { FeatureModelChoice, PooledModelChoice } from "@/types/models";
 import type { RoutePool } from "@/types/routing";
 
-const routeSelect = { kind: true, model: true, provider: { select: { kind: true, internal: true } } } as const;
+function routedGroups() {
+  return db.orm.public.ModelGroup.select("alias", "enabled", "displayName", "subscriptionDirect").include("deployments", (deployments) =>
+    deployments.select("kind", "model").include("provider", (provider) => provider.select("kind", "internal")),
+  );
+}
 
 export async function enabledModelChoices(): Promise<PooledModelChoice[]> {
-  const groups = await prisma.modelGroup.findMany({
-    where: { enabled: true },
-    select: { alias: true, displayName: true, deployments: { select: routeSelect } },
-    orderBy: { alias: "asc" },
-  });
+  const groups = await routedGroups()
+    .where({ enabled: true })
+    .orderBy((group) => group.alias.asc())
+    .all();
   return groups.map((group) => ({
     alias: group.alias,
     label: group.displayName || group.alias,
     role: modelRole([...group.deployments.map((deployment) => deployment.model), group.alias, group.displayName]),
     pools: [...new Set(group.deployments.map(routePool))],
+    subscriptionDirect: Boolean(group.subscriptionDirect),
   }));
 }
 
@@ -43,20 +47,23 @@ export async function featureModelChoices(): Promise<FeatureModelChoice[]> {
 export async function routableAliases(surface: RoutePool, aliases: readonly string[]): Promise<Set<string>> {
   const wanted = [...new Set(aliases.filter(Boolean))];
   if (!wanted.length) return new Set();
-  const groups = await prisma.modelGroup.findMany({
-    where: { alias: { in: wanted }, enabled: true },
-    select: { alias: true, deployments: { select: routeSelect } },
-  });
-  return new Set(groups.filter((group) => group.deployments.some(routable(surface))).map((group) => group.alias));
+  const groups = await routedGroups()
+    .where({ enabled: true })
+    .where((group) => group.alias.in(wanted))
+    .all();
+  return new Set(
+    groups
+      .filter((group) => group.deployments.some(routable(effectivePool(surface, group.deployments, Boolean(group.subscriptionDirect)))))
+      .map((group) => group.alias),
+  );
 }
 
 export async function assertModelRoles(checks: { alias: string; role: ModelRole }[]): Promise<void> {
   const wanted = checks.filter((check) => check.alias);
   if (!wanted.length) return;
-  const groups = await prisma.modelGroup.findMany({
-    where: { alias: { in: [...new Set(wanted.map((check) => check.alias))] } },
-    select: { alias: true, enabled: true, displayName: true, deployments: { select: routeSelect } },
-  });
+  const groups = await routedGroups()
+    .where((group) => group.alias.in([...new Set(wanted.map((check) => check.alias))]))
+    .all();
   const byAlias = new Map(groups.map((group) => [group.alias, group]));
   for (const check of wanted) {
     const group = byAlias.get(check.alias);
@@ -67,7 +74,7 @@ export async function assertModelRoles(checks: { alias: string; role: ModelRole 
       group.alias,
       group.displayName,
     ]);
-    if (actual !== "chat" && actual !== check.role) throw new Error("MODEL_ROLE");
+    if (actual !== check.role) throw new Error("MODEL_ROLE");
   }
 }
 
@@ -75,7 +82,8 @@ export async function loadAliases() {
   const session = await requirePermission(PERMISSIONS.PLAYGROUND_USE);
   const [choices, providers] = await Promise.all([
     apiModelChoices(),
-    prisma.providerConnection.count(),
+    db.orm.public.ProviderConnection.aggregate((aggregate) => ({ total: aggregate.count() })).then((result) => result.total),
+
   ]);
   return { models: chatChoices(choices).map((choice) => choice.alias), providers, setupLinks: setupLinks(session) };
 }

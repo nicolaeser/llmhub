@@ -15,7 +15,7 @@ import { plainModel } from "@/lib/gateway/catalog/model-alias";
 import { accessOf } from "@/lib/gateway/routing/account-access";
 import { noteServed, runAffinity } from "@/lib/gateway/routing/deployment-affinity";
 import { SESSION_AFFINITY_HEADER } from "@/lib/gateway/routing/session-fingerprint";
-import { hiddenFrom, outsidePool, routable } from "@/lib/gateway/routing/route-pool";
+import { cleanModelName, effectivePool, hiddenFrom, outsidePool, routable } from "@/lib/gateway/routing/route-pool";
 import { servesMessages, speaksAnthropic, speaksGoogle, speaksKimi, speaksMuse } from "@/lib/gateway/upstreams/provider-kinds";
 import { entitlementRefusal, withClaudeBetas, withClaudeIdentity } from "@/lib/gateway/upstreams/claude";
 import {
@@ -25,6 +25,7 @@ import {
   googleRetryAt,
   withProject,
 } from "@/lib/gateway/upstreams/antigravity";
+import { instructionsRefused } from "@/lib/gateway/upstreams/antigravity-instructions";
 import { chatToCodex, codexCompletion } from "@/lib/gateway/upstreams/codex";
 import {
   googlePath,
@@ -37,6 +38,7 @@ import {
 } from "@/lib/gateway/upstreams/google";
 import { forgetVertexToken } from "@/lib/gateway/upstreams/vertex-credentials";
 import { deploymentAuth } from "@/lib/gateway/upstreams/credentials";
+import { connectHeaders, connectUrl, viaConnect } from "@/lib/gateway/upstreams/connect";
 import { DEVIN_CHAT_PATH, windowReset } from "@/lib/gateway/upstreams/devin-account";
 import { chatToDevin, devinCompletion, encodeDevinRequest } from "@/lib/gateway/upstreams/devin";
 import { kimiChatBody } from "@/lib/gateway/upstreams/kimi";
@@ -62,7 +64,12 @@ import {
   openaiRoot,
 } from "@/lib/gateway/routing/runtime";
 import { isConcurrencyLimited } from "@/lib/gateway/routing/concurrency";
-import { applyProviderServiceMode, requestRoutingOverride, serviceModeHeaders } from "@/lib/gateway/dispatch/service-mode";
+import {
+  applyProviderServiceMode,
+  requestRoutingOverride,
+  serviceModeHeaders,
+  withHubServiceMode,
+} from "@/lib/gateway/dispatch/service-mode";
 import { asRecord, asString, isUnavailableError, RouterError, routerGateError } from "@/lib/gateway/core";
 import { parseJsonOrNull } from "@/lib/utils/json";
 import { costFilter, costRejected } from "@/lib/gateway/billing/cost-cap";
@@ -101,6 +108,7 @@ export function upstreamHeaders(
   auth: UpstreamAuth,
   extra?: HeadersInit,
 ): Record<string, string> {
+  if (viaConnect(dep)) return connectHeaders(auth, extra);
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (dep.kind === "anthropic") {
     headers["x-api-key"] = auth.key;
@@ -140,6 +148,22 @@ export function upstreamHeaders(
   return merged;
 }
 
+export function requestHeaders(
+  dep: ResolvedDeployment,
+  auth: UpstreamAuth,
+  body: JsonMap,
+  groupStrategy = "",
+  extra?: HeadersInit,
+): Record<string, string> {
+  const own = upstreamHeaders(dep, auth, extra);
+  if (viaConnect(dep)) return own;
+  return mergeUpstreamHeaders(
+    own,
+    serviceModeHeaders(dep.kind, body, groupStrategy, dep.model, dep.facts),
+    promptCacheHeaders(dep.kind, body),
+  );
+}
+
 export function mergeUpstreamHeaders(
   ...sets: Record<string, string>[]
 ): Record<string, string> {
@@ -167,6 +191,7 @@ export function observeUpstreamLimits(dep: ResolvedDeployment, headers: Headers)
   const provider = dep.provider;
   if (!provider) return;
   recordStreamTraffic(provider.id);
+  if (provider.connect) return;
   if (provider.kind === "claude") void observeClaudeLimits(provider.id, headers);
   else if (provider.kind === "codex") void observeCodexLimits(provider.id, headers);
 }
@@ -180,13 +205,14 @@ export function upstreamModel(dep: ResolvedDeployment, body: JsonMap | null | un
 }
 
 export function wireBody(dep: ResolvedDeployment, auth: UpstreamAuth, path: string, payload: JsonMap): JsonMap {
+  if (viaConnect(dep)) return payload;
   if (speaksGoogle(dep.kind)) return googleWire(dep.kind, path, payload, dep.model || asString(payload.model));
   return withProject(dep, auth, payload);
 }
 
 export function museUsageObserver(dep: ResolvedDeployment): ((windows: LimitWindow[]) => void) | undefined {
   const provider = dep.provider;
-  if (provider?.kind !== "muse_code") return undefined;
+  if (provider?.kind !== "muse_code" || provider.connect) return undefined;
   return (windows) => {
     recordStreamTraffic(provider.id);
     void observeLimitWindows(provider.id, windows);
@@ -202,13 +228,21 @@ export function devinResetLookup(dep: ResolvedDeployment): DevinResetLookup {
   return (windowSeconds) => (providerId ? windowReset(limitsSnapshot(providerId), windowSeconds) : null);
 }
 
+export function wireKind(dep: ResolvedDeployment): string {
+  return viaConnect(dep) ? "connect" : dep.kind;
+}
+
+export function redirectPolicy(dep: ResolvedDeployment): Pick<RequestInit, "redirect"> {
+  return viaConnect(dep) ? { redirect: "error" } : {};
+}
+
 export function upstreamBody(dep: ResolvedDeployment, auth: UpstreamAuth, path: string, payload: JsonMap): BodyInit {
-  if (dep.kind === "devin") return encodeDevinRequest(payload, auth.key);
+  if (wireKind(dep) === "devin") return encodeDevinRequest(payload, auth.key);
   return JSON.stringify(wireBody(dep, auth, path, payload));
 }
 
-export function streamAccept(kind: string): string {
-  return kind === "devin" ? "*/*" : "text/event-stream";
+export function streamAccept(dep: ResolvedDeployment): string {
+  return wireKind(dep) === "devin" ? "*/*" : "text/event-stream";
 }
 
 const XAI_EFFORT_MIN_VERSION = 4.5;
@@ -227,6 +261,7 @@ function withoutThinkingBlocks(messages: unknown): unknown {
 }
 
 export function joinPath(dep: ResolvedDeployment, rel: string, model = dep.model): string {
+  if (viaConnect(dep)) return connectUrl(dep, rel);
   const path = rel.startsWith("/") ? rel : `/${rel}`;
   if (dep.kind === "codex") return `${defaultBase(dep)}${nativeChatPath(path) ? "/responses" : path}`;
   if (speaksMuse(dep.kind) && nativeChatPath(path)) return `${openaiRoot(defaultBase(dep))}/responses`;
@@ -275,6 +310,7 @@ export function prepareBody(
 ): JsonMap {
   let payload: JsonMap = { ...body, model: dep.model || (typeof body.model === "string" ? plainModel(body.model) : body.model) };
   for (const key of GATEWAY_ONLY_KEYS) delete payload[key];
+  if (viaConnect(dep)) return withHubServiceMode(payload, groupStrategy);
   if (dep.kind !== "codex" && !speaksMuse(dep.kind)) delete payload.web_search;
   payload = applyProviderServiceMode(dep.kind, payload, groupStrategy, asString(payload.model), dep.facts).body;
   if ((dep.kind === "xai" || dep.kind === "grok_build") && payload.reasoning_effort !== undefined) {
@@ -303,7 +339,9 @@ export function prepareBody(
     return dep.kind === "claude" ? withClaudeIdentity(native) : native;
   }
   if (dep.kind === "codex" && nativeChatPath(path)) return chatToCodex(payload);
-  if (dep.kind === "antigravity" && nativeChatPath(path)) return chatToAntigravity(payload);
+  if (dep.kind === "antigravity" && nativeChatPath(path)) {
+    return chatToAntigravity(payload, { generation: dep.facts?.generation, relocatesInstructions: instructionsRefused });
+  }
   if (speaksMuse(dep.kind) && nativeChatPath(path)) return chatToMuse(payload);
   if (speaksKimi(dep.kind) && nativeChatPath(path)) return kimiChatBody(payload, dep.kind);
   if (speaksGoogle(dep.kind)) return googlePayload(dep.kind, path, payload);
@@ -328,6 +366,7 @@ function decodeBody(
   model: string,
   encodingFormat = "",
 ): unknown {
+  if (viaConnect(dep)) return json;
   if (speaksAnthropic(dep.kind) && nativeChatPath(path)) {
     const rec = asRecord(json);
     if (rec && rec.type === "message") return anthropicToChat(rec, model);
@@ -401,11 +440,7 @@ export async function proxyJson(input: {
   const method = input.method ?? "POST";
   const model = upstreamModel(input.dep, input.body);
   const url = joinPath(input.dep, input.path, model);
-  const headers = mergeUpstreamHeaders(
-    upstreamHeaders(input.dep, input.auth, input.headers),
-    serviceModeHeaders(input.dep.kind, input.body ?? {}, input.groupStrategy, input.dep.model, input.dep.facts),
-    promptCacheHeaders(input.dep.kind, input.body ?? {}),
-  );
+  const headers = requestHeaders(input.dep, input.auth, input.body ?? {}, input.groupStrategy, input.headers);
   if (input.rawBody instanceof FormData) {
     delete headers["Content-Type"];
   } else if (input.contentType) {
@@ -433,7 +468,7 @@ export async function proxyJson(input: {
     const raw = new TextEncoder().encode(JSON.stringify(merged));
     return decodeUpstream(input.dep, input.path, input.body, { status: 200, json: merged, headers: headersOut ?? new Headers(), raw }, model);
   }
-  const init: RequestInit = { method, headers, signal };
+  const init: RequestInit = { method, headers, signal, ...redirectPolicy(input.dep) };
   if (input.rawBody != null) init.body = input.rawBody;
   else if (payload) init.body = upstreamBody(input.dep, input.auth, input.path, payload);
   const parsed = await readUpstream(input.dep, await fetch(url, init));
@@ -457,11 +492,7 @@ async function proxyRaw(input: {
   const method = input.method ?? "POST";
   const model = upstreamModel(input.dep, input.body);
   const url = joinPath(input.dep, input.path, model);
-  const headers = mergeUpstreamHeaders(
-    upstreamHeaders(input.dep, input.auth, input.headers),
-    serviceModeHeaders(input.dep.kind, input.body ?? {}, input.groupStrategy, input.dep.model, input.dep.facts),
-    promptCacheHeaders(input.dep.kind, input.body ?? {}),
-  );
+  const headers = requestHeaders(input.dep, input.auth, input.body ?? {}, input.groupStrategy, input.headers);
   if (input.rawBody instanceof FormData) {
     delete headers["Content-Type"];
   } else if (input.contentType) {
@@ -481,6 +512,7 @@ async function proxyRaw(input: {
           )
         : undefined),
     signal: upstreamSignal(input.timeoutMs, input.signal),
+    ...redirectPolicy(input.dep),
   });
   observeUpstreamLimits(input.dep, res.headers);
   observeUpstreamStatus(input.dep, res.status);
@@ -653,10 +685,9 @@ export async function forwardToModel(
   const cost = costFilter(principal, body);
   const access = accessOf(principal);
   const pool = opts?.pool ?? "api";
-  const inPool = routable(pool);
   const run: RunRouting = { session: "", tried: new Set(), affinity: runAffinity(principal, body, opts?.headers) };
-  for (const alias of aliases) {
-    if (!alias || alias === "auto") continue;
+  const filtered = aliases.filter((name) => name && name !== "auto");
+  for (const [index, alias] of filtered.entries()) {
     let limitReason: string | null = null;
     let group;
     try {
@@ -665,8 +696,19 @@ export async function forwardToModel(
       continue;
     }
     if (hiddenFrom(pool, group.mapped)) continue;
+    const activePool = effectivePool(pool, group.mapped, Boolean(group.subscription_direct) && !principal.connect);
+    const inPool = routable(activePool);
     if (group.mapped.length && !group.mapped.some(inPool) && !group.overflow_group) {
-      last = outsidePool(pool);
+      const requested =
+        index === 0
+          ? principal.trace?.requestedModel || alias
+          : principal.trace?.requestedFallbacks?.get(cleanModelName(alias)) || alias;
+      last = outsidePool(pool, pool, {
+        requested,
+        alias: group.alias,
+        hasApiRoute: !principal.connect && group.mapped.some(routable("api")),
+        hasSubscriptionRoute: group.mapped.some(routable("subscription")),
+      });
       continue;
     }
     const attempts = Math.max(0, group.num_retries) + 1;

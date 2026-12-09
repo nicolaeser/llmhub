@@ -192,7 +192,7 @@ export default function LogSessionPage() {
         />
       ) : (
         <>
-        <RunningRequests items={stream.running} className="mb-4" />
+        <RunningRequests items={stream.running} outputById={stream.output} className="mb-4" />
         <SessionTrace
           data={data}
           pending={pending}

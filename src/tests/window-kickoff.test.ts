@@ -1,5 +1,6 @@
 import { gateway, resetGateway } from "./support/gateway-harness";
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb, type DbCall } from "./support/recorded-db";
+import { matchesWhere } from "./support/db-match";
 import assert from "node:assert/strict";
 import test, { beforeEach } from "node:test";
 import {
@@ -86,10 +87,6 @@ function claudeGroup() {
   };
 }
 
-function sameTime(a: Date | null, b: Date | null): boolean {
-  return (a?.getTime() ?? null) === (b?.getTime() ?? null);
-}
-
 function messageCalls() {
   return gateway.upstream.filter((call) => call.url.includes("/v1/messages"));
 }
@@ -106,23 +103,24 @@ beforeEach(() => {
     fetchedAt: new Date(NOW - 5 * 60_000),
     kickoffAt: null,
   };
-  recordedPrisma.handlers = {
-    accountRouting: {
-      findMany: () => (kickoffModel ? [{ kind: "claude", kickoffModel }] : []),
+  recordedDb.handlers = {
+    AccountRouting: {
+      all: () => (kickoffModel ? [{ kind: "claude", kickoffModel }] : []),
     },
-    providerConnection: {
-      findMany: () => [{ id: ACCOUNT, kind: "claude", limitSnapshot: { ...snapshot } }],
+    ProviderConnection: {
+      all: () => [{ id: ACCOUNT, kind: "claude", limitSnapshot: { ...snapshot } }],
     },
-    providerLimitSnapshot: {
-      updateMany: ({ where, data }: { where: { kickoffAt?: Date | null }; data: { kickoffAt?: Date } }) => {
-        if (!data.kickoffAt) return { count: 0 };
-        if (!sameTime(where.kickoffAt ?? null, snapshot.kickoffAt)) return { count: 0 };
+    ProviderLimitSnapshot: {
+      updateAndCount: (call: DbCall) => {
+        const data = call.data as { kickoffAt?: Date };
+        if (!data.kickoffAt) return 0;
+        if (!matchesWhere({ providerId: ACCOUNT, ...snapshot }, call.where)) return 0;
         snapshot.kickoffAt = data.kickoffAt;
-        return { count: 1 };
+        return 1;
       },
     },
-    providerLogin: {
-      findUnique: () => ({
+    ProviderLogin: {
+      first: () => ({
         providerId: ACCOUNT,
         account: "test-account",
         plan: "Max",
@@ -222,10 +220,10 @@ test("the sweep pings an account whose window reset with the chosen model, once 
   assert.match(JSON.stringify(body.messages), /Only reply with ok\./);
   assert.equal(calls[0]!.headers.authorization, "Bearer sk-ant-oat-kickoff");
   assert.equal(snapshot.kickoffAt?.getTime(), NOW);
-  for (let wait = 0; wait < 400 && !recordedPrisma.called("requestLog", "create").length; wait++) {
+  for (let wait = 0; wait < 400 && !recordedDb.called("RequestLog", "create").length; wait++) {
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
-  const logged = recordedPrisma.called("requestLog", "create").map((call) => (call.args as { data: JsonMap }).data);
+  const logged = recordedDb.called("RequestLog", "create").map((call) => call.data as JsonMap);
   assert.ok(logged.some((row) => row.endpoint === "internal:kickoff"));
 
   assert.equal(await runWindowKickoffs(NOW + 60_000), 0);
@@ -246,4 +244,24 @@ test("the sweep leaves accounts alone without a kickoff model, at a limit, or be
   assert.equal(await runWindowKickoffs(NOW), 0);
   assert.equal(messageCalls().length, 0);
   assert.equal(snapshot.kickoffAt, null);
+});
+
+test("a Claude account whose five hour window is unknown is probed hourly until the answer settles it", async () => {
+  const { runWindowKickoffs } = await import("@/lib/providers/window-kickoff");
+  const week = window({ usedPercent: 30, windowSeconds: 604_800, resetsAt: at(NOW + 72 * HOUR) });
+  snapshot.limits = limits([week]);
+  snapshot.kickoffAt = new Date(NOW - KICKOFF_IDLE_RETRY_MS + 60_000);
+  assert.equal(await runWindowKickoffs(NOW), 0);
+  snapshot.kickoffAt = new Date(NOW - KICKOFF_IDLE_RETRY_MS);
+  assert.equal(await runWindowKickoffs(NOW), 1);
+  assert.equal(messageCalls().length, 1);
+  assert.equal(snapshot.kickoffAt?.getTime(), NOW);
+  snapshot.kickoffAt = null;
+  snapshot.limits = { ...limits([week]), sessionWindow: false };
+  assert.equal(await runWindowKickoffs(NOW), 0);
+  snapshot.limits = { ...limits([window({ usedPercent: 20, resetsAt: at(NOW + HOUR) }), week]), sessionWindow: true };
+  assert.equal(await runWindowKickoffs(NOW), 0);
+  snapshot.limits = limits([{ ...week, usedPercent: 100, limitReached: true }]);
+  assert.equal(await runWindowKickoffs(NOW), 0);
+  assert.equal(messageCalls().length, 1);
 });

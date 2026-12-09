@@ -1,6 +1,6 @@
 import "server-only";
 
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { canManage, grantActor } from "@/lib/auth/grants";
 import { requirePermission } from "@/lib/auth/guards";
 import { effectivePermissions, PERMISSIONS } from "@/lib/auth/permissions";
@@ -8,7 +8,7 @@ import { assertPlatform, inCompany, keyVisibleTo } from "@/lib/auth/scope";
 import { writeAudit } from "@/lib/audit";
 import { forecastBudget, spendWindow } from "@/lib/usage/forecast";
 import { resolveKeyTenancy } from "@/lib/gateway/access/key-tenancy";
-import { parseBudgetDurationMs, periodElapsed } from "@/lib/gateway/billing/period";
+import { parseBudgetDurationMs, periodSpend } from "@/lib/gateway/billing/period";
 import { patchEnterprise } from "@/lib/settings/enterprise";
 import {
   budgetAmount,
@@ -40,16 +40,16 @@ import type { KeyBudgetUsage } from "@/types/logs";
 const BUDGET_KINDS: readonly string[] = ["org", "team", "project", "member", "user", "key"];
 const PLATFORM_BUDGETS: readonly BudgetKind[] = ["org", "user"];
 
-export const HOLDER = {
-  id: true,
-  spend: true,
-  maxBudget: true,
-  budgetDuration: true,
-  budgetMode: true,
-  budgetOverrunPct: true,
-  spendResetAt: true,
-  createdAt: true,
-} as const;
+export const HOLDER_FIELDS = [
+  "id",
+  "spend",
+  "maxBudget",
+  "budgetDuration",
+  "budgetMode",
+  "budgetOverrunPct",
+  "spendResetAt",
+  "createdAt",
+] as const;
 
 function isBudgetKind(value: unknown): value is BudgetKind {
   return typeof value === "string" && BUDGET_KINDS.includes(value);
@@ -94,31 +94,34 @@ export function budgetView(
   };
 }
 
-async function activeBoosts(kind: BudgetKind, id: string, now: Date) {
-  const rows = await prisma.tempBudget.findMany({
-    where: { entityType: kind, entityId: id, until: { gt: now } },
-    orderBy: { until: "asc" },
-  });
+export async function activeBoosts(kind: BudgetKind, id: string, now: Date) {
+  const rows = await db.orm.public.TempBudget.where({ entityType: kind, entityId: id })
+    .where((boost) => boost.until.gt(now))
+    .orderBy((boost) => boost.until.asc())
+    .all();
   return rows.map((row) => ({ id: row.id, amount: money(row.amount), until: row.until }));
 }
 
 export async function keyBudgetUsage(scope: SpendScope, keyId: string, now = new Date()): Promise<KeyBudgetUsage | null> {
   if (!keyId) return null;
-  const row = await prisma.virtualKey.findFirst({
-    where: { id: keyId, ...(scope.orgId ? { orgId: scope.orgId } : {}), ...(scope.userId ? { userId: scope.userId } : {}) },
-    select: { ...HOLDER, keyAlias: true, prefix: true },
-  });
+  const row = await db.orm.public.VirtualKey.where({
+    id: keyId,
+    ...(scope.orgId ? { orgId: scope.orgId } : {}),
+    ...(scope.userId ? { userId: scope.userId } : {}),
+  })
+    .select(...HOLDER_FIELDS, "keyAlias", "prefix")
+    .first();
   if (!row) return null;
   const budget = budgetView(row, await activeBoosts("key", row.id, now), now);
-  const elapsed = periodElapsed(row.budgetDuration, row.spendResetAt, now, row.createdAt);
+  const period = periodSpend(row, now);
   return {
     keyId: row.id,
     label: row.keyAlias || row.prefix,
-    spend: elapsed ? 0 : budget.spend,
+    spend: period.spend,
     maxBudget: budget.maxBudget,
     boost: budget.boost,
     budgetDuration: budget.budgetDuration,
-    resetsAt: elapsed ? null : budget.resetsAt,
+    resetsAt: period.resetsAt,
   };
 }
 
@@ -137,17 +140,17 @@ async function loadHolderRecord(
   id: string,
 ): Promise<HolderRecord | null> {
   if (kind === "org") {
-    const row = await prisma.organization.findUnique({ where: { id } });
+    const row = await db.orm.public.Organization.where({ id }).first();
     return row ? { alias: row.alias, row, orgId: row.id, links: [] } : null;
   }
   if (kind === "team") {
-    const row = await prisma.team.findUnique({ where: { id } });
+    const row = await db.orm.public.Team.where({ id }).first();
     return row
       ? { alias: row.alias, row, orgId: row.orgId, links: [{ kind: "org", id: row.orgId }] }
       : null;
   }
   if (kind === "project") {
-    const row = await prisma.project.findUnique({ where: { id } });
+    const row = await db.orm.public.Project.where({ id }).first();
     return row
       ? {
           alias: row.alias,
@@ -161,7 +164,7 @@ async function loadHolderRecord(
       : null;
   }
   if (kind === "member") {
-    const row = await prisma.member.findUnique({ where: { id } });
+    const row = await db.orm.public.Member.where({ id }).first();
     return row
       ? {
           alias: row.name,
@@ -175,15 +178,14 @@ async function loadHolderRecord(
       : null;
   }
   if (kind === "user") {
-    const row = await prisma.user.findUnique({
-      where: { id },
-      select: { ...HOLDER, username: true, orgId: true },
-    });
+    const row = await db.orm.public.User.where({ id })
+      .select(...HOLDER_FIELDS, "username", "orgId")
+      .first();
     return row
       ? { alias: row.username, row, orgId: row.orgId, links: [{ kind: "org", id: row.orgId }] }
       : null;
   }
-  const row = await prisma.virtualKey.findUnique({ where: { id } });
+  const row = await db.orm.public.VirtualKey.where({ id }).first();
   if (!row || !keyVisibleTo(session, row)) return null;
   const { tenancy } = await resolveKeyTenancy(row);
   return {
@@ -240,23 +242,34 @@ async function budgetResult(
   return { kind, id, budget: budgetView(record.row, await activeBoosts(kind, id, now), now) };
 }
 
-async function writeBudget(
-  kind: BudgetKind,
-  id: string,
-  data: {
-    maxBudget: number;
-    budgetDuration: string;
-    budgetMode: BudgetMode;
-    budgetOverrunPct: number | null;
-    spendResetAt?: Date;
-  },
-) {
-  if (kind === "org") await prisma.organization.update({ where: { id }, data });
-  else if (kind === "team") await prisma.team.update({ where: { id }, data });
-  else if (kind === "project") await prisma.project.update({ where: { id }, data });
-  else if (kind === "member") await prisma.member.update({ where: { id }, data });
-  else if (kind === "user") await prisma.user.update({ where: { id }, data });
-  else await prisma.virtualKey.update({ where: { id }, data });
+type BudgetWrite = {
+  maxBudget: number;
+  budgetDuration: string;
+  budgetMode: BudgetMode;
+  budgetOverrunPct: number | null;
+  spendResetAt?: Date;
+};
+
+function updateHolder(kind: BudgetKind, id: string, data: BudgetWrite) {
+  const values = { ...data, maxBudget: String(data.maxBudget) };
+  switch (kind) {
+    case "org":
+      return db.orm.public.Organization.where({ id }).select("id").update(values);
+    case "team":
+      return db.orm.public.Team.where({ id }).select("id").update(values);
+    case "project":
+      return db.orm.public.Project.where({ id }).select("id").update(values);
+    case "member":
+      return db.orm.public.Member.where({ id }).select("id").update(values);
+    case "user":
+      return db.orm.public.User.where({ id }).select("id").update(values);
+    default:
+      return db.orm.public.VirtualKey.where({ id }).select("id").update(values);
+  }
+}
+
+async function writeBudget(kind: BudgetKind, id: string, data: BudgetWrite) {
+  if (!(await updateHolder(kind, id, data))) throw new Error("NOT_FOUND");
 }
 
 function assertBudgetScope(session: AuthenticatedSession, kind: BudgetKind) {
@@ -265,10 +278,10 @@ function assertBudgetScope(session: AuthenticatedSession, kind: BudgetKind) {
 
 async function assertHolderManageable(session: AuthenticatedSession, kind: BudgetKind, id: string) {
   if (kind !== "user" || session.isOwner) return;
-  const target = await prisma.user.findUnique({
-    where: { id },
-    select: { id: true, isOwner: true, orgId: true, role: { select: { permissions: true } } },
-  });
+  const target = await db.orm.public.User.where({ id })
+    .select("id", "isOwner", "orgId")
+    .include("role", (role) => role.select("permissions"))
+    .first();
   if (!target) throw new Error("NOT_FOUND");
   const permissions = effectivePermissions({
     isOwner: target.isOwner,
@@ -357,9 +370,7 @@ export async function addBoost(input: BoostInput) {
   await assertHolderManageable(session, input.kind, id);
   if (!(money(record.row.maxBudget) > 0)) throw new Error("BUDGET_NOT_CAPPED");
   const until = new Date(Date.now() + hours * 3_600_000);
-  await prisma.tempBudget.create({
-    data: { entityType: input.kind, entityId: id, amount, until },
-  });
+  await db.orm.public.TempBudget.create({ entityType: input.kind, entityId: id, amount: String(amount), until });
   await writeAudit({
     actor: session.user.id,
     action: "budget.temp",
@@ -370,11 +381,16 @@ export async function addBoost(input: BoostInput) {
   return budgetResult(session, input.kind, id);
 }
 
-export async function removeBoost(boostId: string, kind?: BudgetKind) {
+export async function removeBoost(boostId: string, kind?: BudgetKind, holderId?: string) {
   const session = await requirePermission(PERMISSIONS.BUDGETS_MANAGE);
   if (!boostId) throw new Error("MISSING_ID");
-  const boost = await prisma.tempBudget.findUnique({ where: { id: boostId } });
-  if (!boost || !isBudgetKind(boost.entityType) || (kind && boost.entityType !== kind)) {
+  const boost = await db.orm.public.TempBudget.where({ id: boostId }).first();
+  if (
+    !boost ||
+    !isBudgetKind(boost.entityType) ||
+    (kind && boost.entityType !== kind) ||
+    (holderId !== undefined && boost.entityId !== holderId)
+  ) {
     throw new Error("NOT_FOUND");
   }
   assertBudgetScope(session, boost.entityType);
@@ -382,7 +398,7 @@ export async function removeBoost(boostId: string, kind?: BudgetKind) {
     throw new Error("NOT_FOUND");
   }
   await assertHolderManageable(session, boost.entityType, boost.entityId);
-  await prisma.tempBudget.delete({ where: { id: boost.id } });
+  if (!(await db.orm.public.TempBudget.where({ id: boost.id }).delete())) throw new Error("NOT_FOUND");
   await writeAudit({
     actor: session.user.id,
     action: "budget.temp.remove",

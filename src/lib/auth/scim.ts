@@ -1,11 +1,12 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
+import { isUniqueViolation } from "@/lib/db/errors";
+import { atomic } from "@/lib/db/sql";
 import { uniqueUsername, unusablePassword } from "@/lib/auth/sso-user";
-import { directoryOrgId, directoryRoleId } from "@/lib/auth/directory-roles";
-import { getEnterprise, normalizeOidc } from "@/lib/settings/enterprise";
+import { directoryOrgId, directoryRoleId, scopeDirectorySettings } from "@/lib/auth/directory-roles";
+import { providerOfScimToken, providersAdopted } from "@/lib/auth/identity-providers";
 import { refuseIfNoOperators } from "@/lib/bootstrap/operators";
 import { templateRoleId } from "@/lib/auth/roles";
-import { isPrismaCode } from "@/lib/auth/errors";
 import { securityEvent } from "@/lib/auth/security-events";
 import { removeUserWithInternalKeys } from "@/lib/auth/user-removal";
 import { writeAudit } from "@/lib/audit";
@@ -15,6 +16,7 @@ import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
 import { isRoleTemplateKey } from "@/lib/auth/permissions";
 import type { RoleTemplateKey } from "@/types/auth";
+import type { ScimScope } from "@/types/identity-providers";
 import { asRecord } from "@/lib/gateway/core";
 import { NextResponse } from "next/server";
 import type {
@@ -90,24 +92,30 @@ export function scimCaught(err: unknown): NextResponse {
   );
 }
 
-export async function requireScimToken(req: Request): Promise<void> {
+function invalidToken(): Error {
+  return Object.assign(new Error("SCIM requires a valid bearer token"), { status: 401 });
+}
+
+export async function requireScimToken(req: Request): Promise<ScimScope> {
   const token = bearerToken(req);
-  const stored = token
-    ? await prisma.setting.findUnique({ where: { key: SCIM_TOKEN_KEY } })
-    : null;
-  if (!stored || digest(token) !== stored.value) {
-    throw Object.assign(new Error("SCIM requires a valid bearer token"), { status: 401 });
-  }
+  if (!token) throw invalidToken();
+  const hash = digest(token);
+  const provider = await providerOfScimToken(hash);
+  if (provider) return { providerId: provider.id, orgId: provider.orgId, settings: provider };
+  if (await providersAdopted()) throw invalidToken();
+  const stored = await db.orm.public.Setting.where({ key: SCIM_TOKEN_KEY }).first();
+  if (!stored || hash !== stored.value) throw invalidToken();
+  return { providerId: null, orgId: null, settings: null };
 }
 
 export function scimHandler<A extends unknown[]>(
   name: string,
-  handler: (req: Request, ...args: A) => Promise<Response>,
+  handler: (req: Request, scope: ScimScope, ...args: A) => Promise<Response>,
 ) {
   return async (req: Request, ...args: A): Promise<Response> => {
     try {
-      await requireScimToken(req);
-      return await handler(req, ...args);
+      const scope = await requireScimToken(req);
+      return await handler(req, scope, ...args);
     } catch (err) {
       if (((err as { status?: number }).status ?? 500) >= 500) {
         logger.error(`scim.${name}.failed`, errorFields(err));
@@ -117,22 +125,22 @@ export function scimHandler<A extends unknown[]>(
   };
 }
 
-export async function scimTokenSet(): Promise<boolean> {
-  return Boolean(await prisma.setting.findUnique({ where: { key: SCIM_TOKEN_KEY } }));
+export async function legacyScimTokenSet(): Promise<boolean> {
+  return Boolean(await db.orm.public.Setting.where({ key: SCIM_TOKEN_KEY }).select("key").first());
 }
 
-export async function issueScimToken(): Promise<string> {
+export function mintScimToken(): { token: string; hash: string } {
   const token = `scim_${randomToken()}`;
-  await prisma.setting.upsert({
-    where: { key: SCIM_TOKEN_KEY },
-    update: { value: digest(token) },
-    create: { key: SCIM_TOKEN_KEY, value: digest(token) },
-  });
-  return token;
+  return { token, hash: digest(token) };
 }
 
-export async function revokeScimToken(): Promise<void> {
-  await prisma.setting.deleteMany({ where: { key: SCIM_TOKEN_KEY } });
+export async function revokeLegacyScimToken(): Promise<boolean> {
+  return (await db.orm.public.Setting.where({ key: SCIM_TOKEN_KEY }).deleteAndCount()) > 0;
+}
+
+export async function forgetLegacyScimHash(hash: string | null): Promise<void> {
+  if (!hash) return;
+  await db.orm.public.Setting.where({ key: SCIM_TOKEN_KEY, value: hash }).deleteAndCount();
 }
 
 export function scimEmail(input: ScimUserInput): string {
@@ -166,7 +174,7 @@ export function toScimUser(user: {
   createdAt?: Date;
   updatedAt?: Date;
   role?: { templateKey: string | null; name: string | null } | null;
-  scimGroups?: { group: { id: string; displayName: string } }[];
+  scimGroups?: { group: { id: string; displayName: string } | null }[];
 }): ScimUser {
   const role = user.role?.templateKey ?? user.role?.name ?? "";
   return {
@@ -179,7 +187,9 @@ export function toScimUser(user: {
     emails: [{ value: user.email, primary: true }],
     roles: role ? [{ value: role }] : [],
     ...(user.scimGroups
-      ? { groups: user.scimGroups.map(({ group }) => ({ value: group.id, display: group.displayName })) }
+      ? {
+          groups: user.scimGroups.flatMap(({ group }) => (group ? [{ value: group.id, display: group.displayName }] : [])),
+        }
       : {}),
     meta: scimMeta("User", user),
   };
@@ -214,7 +224,7 @@ export function scimList<T>(resources: T[], total: number, page: ScimPage) {
 
 const USER_FILTERS = ["userName", "emails.value", "externalId", "id"] as const;
 
-function userWhere(filter: ScimFilter) {
+function userWhere(filter: ScimFilter): { externalId?: string; id?: string; email?: string } {
   if (!filter) return {};
   if (filter.attribute === "externalId") return { externalId: filter.value };
   if (filter.attribute === "id") return { id: filter.value };
@@ -414,45 +424,46 @@ export function scimUserUpdate(
   return update;
 }
 
-const userInclude = {
-  role: { select: { templateKey: true, name: true } },
-  scimGroups: { select: { group: { select: { id: true, displayName: true } } } },
-} as const;
+type UserWhere = { externalId?: string; id?: string; email?: string };
 
-export async function listScimUsers(filterParam: string | null, page: ScimPage) {
+function scimUsers(where: UserWhere, scope: ScimScope) {
+  return db.orm.public.User.where(scope.orgId ? { ...where, orgId: scope.orgId } : where)
+    .include("role", (role) => role.select("templateKey", "name"))
+    .include("scimGroups", (members) =>
+      members.select("groupId").include("group", (group) => group.select("id", "displayName")),
+    );
+}
+
+export async function listScimUsers(filterParam: string | null, page: ScimPage, scope: ScimScope) {
   const where = userWhere(parseScimFilter(filterParam, USER_FILTERS));
-  const [total, users] = await Promise.all([
-    prisma.user.count({ where }),
+  const [counted, users] = await Promise.all([
+    db.orm.public.User.where(scope.orgId ? { ...where, orgId: scope.orgId } : where).aggregate((user) => ({
+      total: user.count(),
+    })),
     page.count
-      ? prisma.user.findMany({
-          where,
-          orderBy: { email: "asc" },
-          skip: page.startIndex - 1,
-          take: page.count,
-          include: userInclude,
-        })
+      ? scimUsers(where, scope)
+          .orderBy((user) => user.email.asc())
+          .offset(page.startIndex - 1)
+          .limit(page.count)
+          .all()
       : [],
   ]);
-  return { total, users };
+  return { total: counted.total, users };
 }
 
-export async function getScimUser(id: string) {
-  return prisma.user.findUnique({ where: { id }, include: userInclude });
+export async function getScimUser(id: string, scope: ScimScope) {
+  return scimUsers({ id }, scope).first();
 }
 
-async function directorySettings() {
-  return normalizeOidc((await getEnterprise()).oidc);
-}
-
-export async function createScimUser(input: ScimUserInput) {
+export async function createScimUser(input: ScimUserInput, scope: ScimScope) {
   const email = scimEmail(input);
   if (!email || !email.includes("@")) {
     throw scimFailure(400, "userName or emails.value is required", "invalidValue");
   }
-  const exists = await prisma.user.findUnique({ where: { email } });
+  const exists = await db.orm.public.User.where({ email }).select("id").first();
   if (exists) throw scimFailure(409, "User already exists", "uniqueness");
   await refuseIfNoOperators();
-  const oidc = await directorySettings();
+  const oidc = await scopeDirectorySettings(scope);
   const roleId =
     input.roles && !oidc.role_mappings.length
       ? await templateRoleId(scimRoleKey(input))
@@ -461,28 +472,32 @@ export async function createScimUser(input: ScimUserInput) {
     ? input.userName
     : email.split("@")[0]) ?? "user";
   try {
-    const user = await prisma.user.create({
-      data: {
-        username: await uniqueUsername(local),
-        email,
-        externalId: input.externalId ?? null,
-        password: await unusablePassword(),
-        blocked: input.active === false,
-        roleId,
-        orgId: await directoryOrgId(oidc),
-      },
-      include: userInclude,
+    const created = await db.orm.public.User.create({
+      username: await uniqueUsername(local),
+      email,
+      externalId: input.externalId ?? null,
+      password: await unusablePassword(),
+      blocked: input.active === false,
+      roleId,
+      orgId: scope.orgId ?? (await directoryOrgId(oidc)),
     });
+    const user = await scimUsers({ id: created.id }, { ...scope, orgId: null }).firstOrThrow();
     await writeAudit({
       actor: SCIM_ACTOR,
       action: "scim.user.create",
       objectType: "user",
       objectId: user.id,
-      after: { roleId, orgId: user.orgId, externalId: user.externalId, blocked: user.blocked },
+      after: {
+        roleId,
+        orgId: user.orgId,
+        externalId: user.externalId,
+        blocked: user.blocked,
+        providerId: scope.providerId,
+      },
     });
     return user;
   } catch (err) {
-    if (isPrismaCode(err, "P2002")) throw scimFailure(409, "User already exists", "uniqueness");
+    if (isUniqueViolation(err)) throw scimFailure(409, "User already exists", "uniqueness");
     throw err;
   }
 }
@@ -491,12 +506,13 @@ export async function updateScimUser(
   id: string,
   operations: ScimPatchOperation[],
   ipAddress: string | null,
+  scope: ScimScope,
 ) {
-  const user = await prisma.user.findUnique({ where: { id }, include: userInclude });
+  const user = await getScimUser(id, scope);
   if (!user) throw scimFailure(404, "not found");
   if (user.isOwner) throw scimFailure(403, OWNER_DETAIL);
   const roles = toScimUser(user).roles?.map((role) => role.value) ?? [];
-  const directoryRoles = (await directorySettings()).role_mappings.length > 0;
+  const directoryRoles = (await scopeDirectorySettings(scope)).role_mappings.length > 0;
   const update = scimUserUpdate(
     { email: user.email, username: user.username, blocked: user.blocked, roles, externalId: user.externalId },
     applyScimPatch(
@@ -524,27 +540,25 @@ export async function updateScimUser(
     ...(update.blocked ? [securityEvent(SCIM_ACTOR, "sessions.revoked", ipAddress)] : []),
     ...(next.roleId !== undefined ? [securityEvent(SCIM_ACTOR, "role.changed", ipAddress)] : []),
   ];
-  let updated;
   try {
-    updated = await prisma.user.update({
-      where: { id: user.id, isOwner: false },
-      data: {
-        ...next,
-        revision: { increment: 1 },
-        ...(update.blocked
-          ? { sessions: { deleteMany: {} }, loginChallenges: { deleteMany: {} } }
-          : {}),
-        ...(events.length ? { securityEvents: { create: events } } : {}),
-      },
-      include: userInclude,
+    await db.transaction(async (tx) => {
+      const match = scope.orgId ? { id: user.id, isOwner: false, orgId: scope.orgId } : { id: user.id, isOwner: false };
+      const changed = await atomic.increment(tx, "User", match, { revision: 1 }, next);
+      if (!changed) throw scimFailure(404, "not found");
+      if (update.blocked) {
+        await tx.orm.public.Session.where({ userId: user.id }).deleteAndCount();
+        await tx.orm.public.LoginChallenge.where({ userId: user.id }).deleteAndCount();
+      }
+      if (events.length) await tx.orm.public.UserSecurityEvent.createAll(events.map((event) => ({ userId: user.id, ...event })));
     });
   } catch (err) {
-    if (isPrismaCode(err, "P2002")) {
+    if (isUniqueViolation(err)) {
       throw scimFailure(409, "userName, email, or externalId is already in use", "uniqueness");
     }
-    if (isPrismaCode(err, "P2025")) throw scimFailure(404, "not found");
     throw err;
   }
+  const updated = await getScimUser(user.id, scope);
+  if (!updated) throw scimFailure(404, "not found");
   await writeAudit({
     actor: SCIM_ACTOR,
     action: "scim.user.update",
@@ -556,8 +570,10 @@ export async function updateScimUser(
   return updated;
 }
 
-export async function deleteScimUser(id: string) {
-  const user = await prisma.user.findUnique({ where: { id } });
+export async function deleteScimUser(id: string, scope: ScimScope) {
+  const user = await db.orm.public.User.where(scope.orgId ? { id, orgId: scope.orgId } : { id })
+    .select("id", "isOwner", "username", "email", "orgId")
+    .first();
   if (!user) throw scimFailure(404, "not found");
   if (user.isOwner) throw scimFailure(403, OWNER_DETAIL);
   const { revokedKeys } = await removeUserWithInternalKeys(user.id);
@@ -567,6 +583,6 @@ export async function deleteScimUser(id: string) {
     objectType: "user",
     objectId: user.id,
     before: { username: user.username, email: user.email, orgId: user.orgId },
-    after: { revokedKeys },
+    after: { revokedKeys, providerId: scope.providerId },
   });
 }

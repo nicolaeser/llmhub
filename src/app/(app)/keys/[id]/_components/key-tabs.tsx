@@ -44,7 +44,7 @@ export function OverviewTab({ data, now, onEdit }: TabProps) {
         <StatCard
           icon={CircleDollarSign}
           label={t("spendPeriod")}
-          value={format.number(key.spend, "money")}
+          value={key.spend} format="money"
           tone={key.max_budget > 0 && key.spend >= key.max_budget ? "danger" : "accent"}
           hint={
             key.max_budget > 0
@@ -58,14 +58,14 @@ export function OverviewTab({ data, now, onEdit }: TabProps) {
               icon={Activity}
               tone={activity.requests7d > 0 ? "success" : "neutral"}
               label={tKeys("overview.requests")}
-              value={format.number(activity.requests7d, "integer")}
+              value={activity.requests7d}
               hint={t("spend7d", { spend: activity.spend7d })}
             />
             <StatCard
               icon={AlertTriangle}
               tone={activity.errors7d > 0 ? "danger" : "neutral"}
               label={tKeys("overview.errors")}
-              value={format.number(activity.errors7d, "integer")}
+              value={activity.errors7d}
             />
             <StatCard
               icon={Clock}

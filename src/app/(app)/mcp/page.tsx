@@ -1,52 +1,119 @@
 "use client";
 
-import { useState } from "react";
-import { Alert, Button, buttonVariants, CloseButton, useOverlayState } from "@heroui/react";
-import { Blocks, Code2, ImagePlus, Plug, Sparkles } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Alert, Button, CloseButton, useOverlayState } from "@heroui/react";
+import { Blocks, ImagePlus, LibraryBig, Plug, Sparkles } from "lucide-react";
 import { useTranslations } from "next-intl";
 import EmptyState from "@/components/console/empty-state";
 import PageHeader from "@/components/console/page-header";
 import PageStatus, { LoadError } from "@/components/console/page-status";
-import InstallDialog from "@/components/mcp/install-dialog";
-import { Link } from "@/i18n/routing";
+import PageTabs from "@/components/console/page-tabs";
+import { useRouter } from "@/i18n/routing";
 import { useActionData } from "@/lib/hooks/use-action-data";
 import { setSearchParams, useSearchParam } from "@/lib/hooks/use-search-param";
-import type { McpServerView } from "@/types/mcp";
-import { loadMcpServersAction, saveMcpInstallationAction, setMcpTemplateAction } from "./_action";
-import AccessDialog from "./_components/access-dialog";
+import type { McpCapabilities, McpServerView } from "@/types/mcp";
+import { loadMcpServersAction, loadMcpTabsAction } from "./_action";
+import AccessTab from "./_components/access-tab";
 import AddServerMenu, { type AddChoice } from "./_components/add-server-menu";
 import BuilderDialog from "./_components/builder-dialog";
+import KnowledgeDialog from "./_components/knowledge-dialog";
 import MediaDialog from "./_components/media-dialog";
-import PermissionsDialog from "./_components/permissions-dialog";
 import ServerDialog from "./_components/server-dialog";
 import ServerList from "./_components/server-list";
+import BuiltInEndpoints from "./_components/built-in-endpoints";
+import CapabilitiesCard from "./_components/capabilities-card";
+import ConnectDrawer from "./_components/connect-drawer";
+import { connectParams, type ConnectTarget } from "./_components/connect-target";
+import type { ConnectToken } from "./_components/connect-token";
+import { serverHref } from "./_components/next-step";
+
+const LEGACY_ACCESS_TABS = new Set(["tokens", "apps"]);
+
+function seesServers(capabilities: McpCapabilities): boolean {
+  return capabilities.view || capabilities.useSelf;
+}
+
+function issuesTokens(capabilities: McpCapabilities): boolean {
+  return capabilities.useSelf || capabilities.issueForOthers;
+}
+
+function accessTab(
+  capabilities: McpCapabilities,
+  label: string,
+  options: {
+    personalServers?: McpServerView[];
+    onPersonal?: (server: McpServerView) => void;
+    onConnect?: (target: ConnectTarget, token: ConnectToken) => void;
+  } = {},
+) {
+  return {
+    id: "access",
+    label,
+    panel: (
+      <AccessTab
+        tokens={issuesTokens(capabilities)}
+        personalServers={options.personalServers}
+        onPersonal={options.onPersonal}
+        onConnect={options.onConnect}
+      />
+    ),
+  };
+}
 
 export default function McpPage() {
   const t = useTranslations("Mcp");
+  const granted = useActionData(loadMcpTabsAction);
+  const tab = useSearchParam("tab");
+  const [handoff, setHandoff] = useState<ConnectToken | null>(null);
+  useEffect(() => {
+    if (tab && LEGACY_ACCESS_TABS.has(tab)) setSearchParams({ tab: "access" });
+  }, [tab]);
+  if (!granted.data) return <PageStatus icon={Blocks} title={t("title")} subtitle={t("subtitle")} state={granted} filters={1} tabs />;
+  if (seesServers(granted.data)) return <McpServersPage capabilities={granted.data} />;
+  const canIssue = issuesTokens(granted.data);
+  function connectWith(target: ConnectTarget, token: ConnectToken) {
+    setHandoff(token);
+    setSearchParams({ ...connectParams(target), auth: "token" });
+  }
+  return (
+    <div className="space-y-5">
+      <PageHeader icon={Blocks} title={t("title")} subtitle={t("subtitle")} />
+      <CapabilitiesCard capabilities={granted.data} />
+      <PageTabs label={t("title")} tabs={[accessTab(granted.data, t("tab", { tab: "access" }), { onConnect: connectWith })]} />
+      <ConnectDrawer servers={[]} stores={[]} canIssue={canIssue} handoff={handoff} onClosed={() => setHandoff(null)} />
+    </div>
+  );
+}
+
+function McpServersPage({ capabilities }: { capabilities: McpCapabilities }) {
+  const t = useTranslations("Mcp");
   const tError = useTranslations("Error");
+  const router = useRouter();
   const oauthResult = useSearchParam("oauth");
   const oauthReason = useSearchParam("reason") ?? "";
   const oauthServer = useSearchParam("server") ?? "";
+  const tab = useSearchParam("tab");
   const page = useActionData(loadMcpServersAction);
+  const canIssue = issuesTokens(capabilities);
+  const [handoff, setHandoff] = useState<ConnectToken | null>(null);
   const { data, setData } = page;
-  const [editing, setEditing] = useState<McpServerView | null>(null);
-  const [access, setAccess] = useState<McpServerView | null>(null);
-  const [permissions, setPermissions] = useState<McpServerView | null>(null);
-  const [install, setInstall] = useState<McpServerView | null>(null);
   const [dialogKey, setDialogKey] = useState(0);
   const formState = useOverlayState();
-  const accessState = useOverlayState();
-  const permissionsState = useOverlayState();
-  const installState = useOverlayState();
   const builderState = useOverlayState();
   const mediaState = useOverlayState();
+  const knowledgeState = useOverlayState();
+  const extendState = useOverlayState();
+  const [extending, setExtending] = useState<McpServerView | null>(null);
+  const signedIn = oauthResult === "connected" && Boolean(oauthServer);
 
-  if (!data) {
-    return <PageStatus icon={Blocks} title={t("title")} subtitle={t("subtitle")} state={page} filters={1} />;
-  }
+  useEffect(() => {
+    if (signedIn) router.replace(`${serverHref(oauthServer, "connection")}&oauth=connected&server=${encodeURIComponent(oauthServer)}`);
+  }, [signedIn, oauthServer, router]);
 
-  const { servers, canManage, canInstall, canAssign, companyId, companies, redirectUri } = data;
-  const connectedName = servers.find((row) => row.id === oauthServer)?.name ?? "";
+  if (!data || signedIn) return <PageStatus icon={Blocks} title={t("title")} subtitle={t("subtitle")} state={page} filters={1} tabs />;
+
+  const { servers, canManage, canInstall, canRead, canConnectPersonal, companyId, redirectUri } = data;
+  const personalServers = canConnectPersonal ? servers.filter((row) => row.enabled && row.credentialMode === "person") : [];
   const dismissOAuth = () => setSearchParams({ oauth: null, reason: null, server: null });
 
   function replace(server: McpServerView) {
@@ -56,32 +123,33 @@ export default function McpPage() {
         ? current.servers.map((row) => (row.id === server.id ? server : row))
         : [...current.servers, server].sort((a, b) => a.name.localeCompare(b.name)),
     }));
-    setAccess((current) => (current?.id === server.id ? server : current));
-    setPermissions((current) => (current?.id === server.id ? server : current));
-    setInstall((current) => (current?.id === server.id ? server : current));
   }
 
-  function openWith(state: ReturnType<typeof useOverlayState>, select: () => void) {
-    select();
+  function created(server: McpServerView) {
+    replace(server);
+    router.push(serverHref(server.id));
+  }
+
+  function connectWith(target: ConnectTarget, token: ConnectToken) {
+    setHandoff(token);
+    setSearchParams({ ...connectParams(target), auth: "token" });
+  }
+
+  function extend(server: McpServerView) {
+    setExtending(server);
     setDialogKey((n) => n + 1);
-    state.open();
+    extendState.open();
   }
 
   function add(choice: AddChoice) {
-    if (choice === "build") openWith(builderState, () => {});
-    else if (choice === "media") openWith(mediaState, () => setEditing(null));
-    else openWith(formState, () => setEditing(null));
+    setDialogKey((n) => n + 1);
+    if (choice === "build") builderState.open();
+    else if (choice === "media") mediaState.open();
+    else if (choice === "knowledge") knowledgeState.open();
+    else formState.open();
   }
 
-  const handlers = {
-    onEdit: (server: McpServerView) => openWith(server.kind === "media" ? mediaState : formState, () => setEditing(server)),
-    onAccess: (server: McpServerView) => openWith(accessState, () => setAccess(server)),
-    onPermissions: (server: McpServerView) => openWith(permissionsState, () => setPermissions(server)),
-    onInstall: (server: McpServerView) => openWith(installState, () => setInstall(server)),
-    onChanged: replace,
-    onDeleted: (id: string) =>
-      setData((current) => ({ ...current, servers: current.servers.filter((row) => row.id !== id) })),
-  };
+  const onServers = !tab || tab === "servers";
 
   return (
     <div className="space-y-5">
@@ -89,83 +157,106 @@ export default function McpPage() {
         icon={Blocks}
         title={t("title")}
         subtitle={t("subtitle")}
-        actions={
-          servers.length ? (
-            <>
-              <Link href="/developer?tab=connect&mode=mcp" className={buttonVariants({ variant: "secondary" })}>
-                <Code2 size={16} aria-hidden />
-                {t("useInTools")}
-              </Link>
-              {canManage ? <AddServerMenu onChoose={add} /> : null}
-            </>
-          ) : undefined
-        }
+        actions={servers.length && canManage && onServers ? <AddServerMenu onChoose={add} /> : undefined}
       />
-      <LoadError state={page} />
-      {oauthResult === "connected" || oauthResult === "failed" ? (
-        <Alert status={oauthResult === "connected" ? "success" : "danger"}>
-          <Alert.Indicator />
-          <Alert.Content>
-            <Alert.Title>
-              {t("oauth.result", { result: oauthResult, named: String(Boolean(connectedName)), name: connectedName })}
-            </Alert.Title>
-            {oauthResult === "failed" ? <Alert.Description>{tError("code", { code: oauthReason })}</Alert.Description> : null}
-          </Alert.Content>
-          <CloseButton aria-label={t("oauth.dismiss")} onPress={dismissOAuth} />
-        </Alert>
-      ) : null}
-      {canManage ? null : (
-        <Alert status="accent">
-          <Alert.Indicator />
-          <Alert.Content>
-            <Alert.Description>{canInstall ? t("installOnly") : t("readOnly")}</Alert.Description>
-          </Alert.Content>
-        </Alert>
-      )}
-      {servers.length === 0 ? (
-        <EmptyState
-          icon={Blocks}
-          title={t("empty.title")}
-          description={t("empty.description")}
-          action={
-            canManage ? (
-              <>
-                <Button variant="secondary" onPress={() => add("build")}>
-                  <Sparkles size={16} aria-hidden />
-                  {t("addChoice", { choice: "build" })}
-                </Button>
-                <Button variant="secondary" onPress={() => add("media")}>
-                  <ImagePlus size={16} aria-hidden />
-                  {t("addChoice", { choice: "media" })}
-                </Button>
-                <Button onPress={() => add("connect")}>
-                  <Plug size={16} aria-hidden />
-                  {t("addChoice", { choice: "connect" })}
-                </Button>
-              </>
-            ) : undefined
-          }
-        />
-      ) : (
-        <ServerList servers={servers} flags={{ canManage, canInstall, canAssign, companyId }} handlers={handlers} />
-      )}
+      <PageTabs
+        label={t("title")}
+        tabs={[
+          {
+            id: "servers",
+            label: t("tab", { tab: "servers" }),
+            panel: (
+              <div className="space-y-10">
+                <div className="space-y-5">
+                  <LoadError state={page} />
+                  {oauthResult === "failed" ? (
+                    <Alert status="danger">
+                      <Alert.Indicator />
+                      <Alert.Content>
+                        <Alert.Title>{t("oauth.result", { result: "failed", named: "false", name: "" })}</Alert.Title>
+                        <Alert.Description>{tError("code", { code: oauthReason })}</Alert.Description>
+                      </Alert.Content>
+                      <CloseButton aria-label={t("oauth.dismiss")} onPress={dismissOAuth} />
+                    </Alert>
+                  ) : null}
+                  {canManage ? null : (
+                    <Alert status="accent">
+                      <Alert.Indicator />
+                      <Alert.Content>
+                        <Alert.Description>
+                          {canInstall ? t("installOnly") : canRead ? t("readOnly") : t("connectOnly")}
+                        </Alert.Description>
+                      </Alert.Content>
+                    </Alert>
+                  )}
+                  <CapabilitiesCard capabilities={capabilities} />
+                  {servers.length === 0 ? (
+                    <EmptyState
+                      icon={Blocks}
+                      title={t("empty.title")}
+                      description={t("empty.description")}
+                      action={
+                        canManage ? (
+                          <>
+                            <Button variant="secondary" onPress={() => add("build")}>
+                              <Sparkles size={16} aria-hidden />
+                              {t("addChoice", { choice: "build" })}
+                            </Button>
+                            <Button variant="secondary" onPress={() => add("media")}>
+                              <ImagePlus size={16} aria-hidden />
+                              {t("addChoice", { choice: "media" })}
+                            </Button>
+                            <Button variant="secondary" onPress={() => add("knowledge")}>
+                              <LibraryBig size={16} aria-hidden />
+                              {t("addChoice", { choice: "knowledge" })}
+                            </Button>
+                            <Button onPress={() => add("connect")}>
+                              <Plug size={16} aria-hidden />
+                              {t("addChoice", { choice: "connect" })}
+                            </Button>
+                          </>
+                        ) : undefined
+                      }
+                    />
+                  ) : (
+                    <ServerList
+                      servers={servers}
+                      role={{ manage: canManage, installs: canInstall, companyId }}
+                      onChanged={replace}
+                      onDeleted={(id) => setData((current) => ({ ...current, servers: current.servers.filter((row) => row.id !== id) }))}
+                      onExtend={canManage ? extend : undefined}
+                    />
+                  )}
+                </div>
+                <BuiltInEndpoints />
+              </div>
+            ),
+          },
+          accessTab(capabilities, t("tab", { tab: "access" }), {
+            personalServers,
+            onPersonal: (server) => router.push(serverHref(server.id, "connection")),
+            onConnect: connectWith,
+          }),
+        ]}
+      />
+      <ConnectDrawer
+        servers={servers.map((server) => ({ id: server.id, name: server.name, description: server.description }))}
+        stores={data.knowledgeStores.map((store) => ({ id: store.id, name: store.name }))}
+        canIssue={canIssue}
+        handoff={handoff}
+        onClosed={() => setHandoff(null)}
+      />
       {canManage ? (
         <>
-          <ServerDialog
-            key={`form-${dialogKey}`}
-            state={formState}
-            editing={editing?.kind === "media" ? null : editing}
-            redirectUri={redirectUri}
-            onSaved={replace}
+          <ServerDialog key={`form-${dialogKey}`} state={formState} redirectUri={redirectUri} onSaved={created} />
+          <MediaDialog key={`media-${dialogKey}`} state={mediaState} editing={null} models={data.mediaModels} onSaved={created} />
+          <KnowledgeDialog
+            key={`knowledge-${dialogKey}`}
+            state={knowledgeState}
+            editing={null}
+            stores={data.knowledgeStores}
+            onSaved={created}
           />
-          <MediaDialog
-            key={`media-${dialogKey}`}
-            state={mediaState}
-            editing={editing?.kind === "media" ? editing : null}
-            models={data.mediaModels}
-            onSaved={replace}
-          />
-          <PermissionsDialog key={`permissions-${dialogKey}`} state={permissionsState} server={permissions} onSaved={replace} />
           <BuilderDialog
             key={`builder-${dialogKey}`}
             state={builderState}
@@ -173,31 +264,21 @@ export default function McpPage() {
             models={data.models}
             canTestModels={data.canTestModels}
             onModel={(builderModel) => setData((current) => ({ ...current, builderModel }))}
-            onCreated={replace}
+            onCreated={created}
           />
+          {extending ? (
+            <BuilderDialog
+              key={`extend-${dialogKey}`}
+              state={extendState}
+              model={data.builderModel}
+              models={data.models}
+              canTestModels={data.canTestModels}
+              extend={{ id: extending.id, name: extending.name, url: extending.url }}
+              onModel={(builderModel) => setData((current) => ({ ...current, builderModel }))}
+              onCreated={replace}
+            />
+          ) : null}
         </>
-      ) : null}
-      {canAssign ? (
-        <AccessDialog
-          key={`access-${dialogKey}`}
-          state={accessState}
-          server={access}
-          platform={!companyId}
-          onSaved={replace}
-        />
-      ) : null}
-      {canInstall ? (
-        <InstallDialog
-          key={`install-${dialogKey}`}
-          state={installState}
-          server={install}
-          companies={companies}
-          companyId={companyId}
-          canManage={canManage}
-          onInstall={saveMcpInstallationAction}
-          onTemplate={setMcpTemplateAction}
-          onSaved={replace}
-        />
       ) : null}
     </div>
   );

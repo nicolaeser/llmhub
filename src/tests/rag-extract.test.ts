@@ -110,3 +110,46 @@ test("ocrText reads Mistral-style pages and plain text responses", () => {
   assert.equal(ocrText({ text: "plain" }), "plain");
   assert.equal(ocrText(null), "");
 });
+
+test("epub text follows the spine order and skips non-html items", () => {
+  const book = zip({
+    mimetype: "application/epub+zip",
+    "META-INF/container.xml":
+      '<?xml version="1.0"?><container><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>',
+    "OEBPS/content.opf": [
+      "<package><manifest>",
+      '<item id="c2" href="text/two.xhtml" media-type="application/xhtml+xml"/>',
+      '<item id="c1" href="text/one.xhtml" media-type="application/xhtml+xml"/>',
+      '<item id="css" href="style.css" media-type="text/css"/>',
+      "</manifest><spine>",
+      '<itemref idref="c1"/><itemref idref="css"/><itemref idref="c2"/>',
+      "</spine></package>",
+    ].join(""),
+    "OEBPS/text/one.xhtml": "<html><body><h1>Chapter one</h1><p>Fox &amp; hound</p></body></html>",
+    "OEBPS/text/two.xhtml": "<html><body><p>Second chapter</p><script>skip()</script></body></html>",
+    "OEBPS/style.css": "body { color: red }",
+  });
+  const result = extractDocument({ filename: "book.epub", contentType: "application/epub+zip", payload: book });
+  assert.equal(result.kind, "text");
+  const text = result.kind === "text" ? result.text : "";
+  assert.ok(text.indexOf("Chapter one") < text.indexOf("Second chapter"));
+  assert.match(text, /Fox & hound/);
+  assert.doesNotMatch(text, /skip\(\)|color: red/);
+});
+
+test("epub without a package document and plain zips are rejected", () => {
+  const broken = zip({ "META-INF/container.xml": "<container></container>" });
+  const result = extractDocument({ filename: "broken.epub", contentType: "", payload: broken });
+  assert.equal(result.kind === "error" ? result.error.code : "", "invalid_file");
+  const notZip = extractDocument({ filename: "fake.epub", contentType: "", payload: new Uint8Array([1, 2, 3, 4]) });
+  assert.equal(notZip.kind === "error" ? notZip.error.code : "", "invalid_file");
+  const archive = extractDocument({ filename: "bundle.zip", contentType: "", payload: zip({ "a.txt": "x" }) });
+  assert.equal(archive.kind === "error" ? archive.error.code : "", "unsupported_file");
+});
+
+test("zip entries above the caller's cap are not inflated", () => {
+  const bytes = zip({ "big.txt": "x".repeat(4096) });
+  const entries = zipEntries(bytes);
+  assert.equal(readZipText(bytes, entries, "big.txt", 1024), null);
+  assert.equal(readZipText(bytes, entries, "big.txt", 8192)?.length, 4096);
+});

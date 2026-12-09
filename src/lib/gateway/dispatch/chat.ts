@@ -11,11 +11,14 @@ import {
   isClientClosed,
   isConnectionFailure,
   OVERLOADED_STATUS,
+  upstreamBlockedError,
 } from "@/lib/gateway/errors";
+import { outboundBlocked } from "@/lib/http/outbound-guard";
 import { outputScreen, type OutputScreen } from "@/lib/gateway/safety/guardrails";
 import { instructChat } from "@/lib/gateway/safety/pii-instruction";
-import { requestRoutingOverride, serviceModeHeaders, variantRoutes } from "@/lib/gateway/dispatch/service-mode";
-import { promptCacheHeaders } from "@/lib/gateway/upstreams/prompt-cache";
+import { requestRoutingOverride, variantRoutes } from "@/lib/gateway/dispatch/service-mode";
+import { accountKind, viaConnect } from "@/lib/gateway/upstreams/connect";
+import { nudgeConnectLink } from "@/lib/connect/link-nudge";
 import { accessOf } from "@/lib/gateway/routing/account-access";
 import { apiFallbackKinds } from "@/lib/gateway/routing/account-routing";
 import { pinsAccounts, runSession, writePin } from "@/lib/gateway/routing/account-affinity";
@@ -38,7 +41,8 @@ import {
   permittedDeployments,
 } from "@/lib/gateway/routing/runtime";
 import { isSignInKind, speaksAnthropic, speaksGoogle, speaksMuse } from "@/lib/gateway/upstreams/provider-kinds";
-import { AntigravitySseTranslator } from "@/lib/gateway/upstreams/antigravity";
+import { AntigravitySseTranslator, refusableInstructions, refusesInstructions } from "@/lib/gateway/upstreams/antigravity";
+import { forgetRefusedInstructions, rememberRefusedInstructions } from "@/lib/gateway/upstreams/antigravity-instructions";
 import { googleStreamTranslator } from "@/lib/gateway/upstreams/google";
 import { CodexSseTranslator } from "@/lib/gateway/upstreams/codex";
 import { devinEventStream, devinHttpError } from "@/lib/gateway/upstreams/devin";
@@ -47,28 +51,29 @@ import { deploymentAuth, renewRejectedLogin } from "@/lib/gateway/upstreams/cred
 import { nudgeLimits, recordStreamTraffic } from "@/lib/gateway/upstreams/limit-store";
 import { autoRedeemIfDue } from "@/lib/gateway/upstreams/reset-redeem";
 import { plainModel } from "@/lib/gateway/catalog/model-alias";
-import { hiddenFrom, outsidePool, routable, routeOf } from "@/lib/gateway/routing/route-pool";
+import { cleanModelName, effectivePool, hiddenFrom, outsidePool, routable, routeOf } from "@/lib/gateway/routing/route-pool";
 import { ContextFit, contextOverflow } from "@/lib/gateway/routing/context-window";
 import { KEEPALIVE_MS, SSE_HEADERS, SSE_KEEPALIVE, sseData } from "@/lib/gateway/protocols/sse";
 import {
   DEPLETED_COOLDOWN_MS,
   devinResetLookup,
   joinPath,
-  mergeUpstreamHeaders,
   museUsageObserver,
   observeUpstreamLimits,
   observeUpstreamStatus,
   prepareBody,
   providerDepleted,
   proxyJson,
+  redirectPolicy,
+  requestHeaders,
   retryableStatus,
   streamAccept,
   upstreamBody,
   upstreamError,
-  upstreamHeaders,
   upstreamModel,
   upstreamRetryAt,
   upstreamWords,
+  wireKind,
 } from "@/lib/gateway/dispatch/upstream";
 import {
   asRecord,
@@ -82,6 +87,7 @@ import {
 } from "@/lib/gateway/core";
 import { costFilter, costRejected } from "@/lib/gateway/billing/cost-cap";
 import { ChatStreamTranscript } from "@/lib/gateway/request-logs/log-content";
+import { LIVE_NOTE_GAP_MS, noteStreamOutput } from "@/lib/gateway/request-logs/request-activity";
 import { contextDemand, estimateTokens, requestText } from "@/lib/gateway/billing/tokens";
 import { logger } from "@/lib/logging/logger";
 import { parseJsonOrNull, readTextOr } from "@/lib/utils/json";
@@ -222,6 +228,7 @@ type FailureClass =
   | "caller";
 
 function failureClass(err: unknown, account: string | null): FailureClass {
+  if (outboundBlocked(err)) return "request";
   if (isConnectionFailure(err)) return "connection";
   if (!(err instanceof GateError)) return "transient";
   if (err.requestScoped) return "request";
@@ -271,12 +278,13 @@ async function settleRunPin(
   logger.info("gateway.account_handover", { kind, from: pinned.providerId, to: account, failover: switched });
 }
 
-function carriesAccountReasoning(kind: string): boolean {
+function carriesAccountReasoning(dep: ResolvedDeployment): boolean {
+  const kind = accountKind(dep);
   return kind === "codex" || kind === "muse_code";
 }
 
 function prepareHandoff(dep: ResolvedDeployment, pinned: AccountPin | null, switched: boolean, request: JsonMap | null): void {
-  if (!request || !carriesAccountReasoning(dep.kind)) return;
+  if (!request || !carriesAccountReasoning(dep)) return;
   const account = signInAccount(dep);
   if (switched || (pinned && pinned.providerId !== account)) dropAccountReasoning(request);
   else if (pinned && pinned.handoffAt > 0) dropAccountReasoning(request, pinned.handoffAt);
@@ -320,6 +328,7 @@ export async function withDeployment<T>(
   let limitReason: string | null = null;
   const surface = opts?.pool ?? opts?.principal?.pool ?? "api";
   const access = accessOf(opts?.principal);
+  const sharedModel = opts?.principal?.connect?.model ?? "";
   const request = opts?.request ?? null;
   const tracksHealth = opts?.health !== false;
   const run: RunRouting = {
@@ -341,9 +350,13 @@ export async function withDeployment<T>(
   let failedAccount: string | null = null;
   let upstreamTried = false;
   let overflow: unknown = null;
-  const queue: RouteEntry[] = aliases.map((entry) => {
+  const queue: RouteEntry[] = aliases.map((entry, index) => {
     const route = routeOf(entry, surface);
-    return { alias: route.alias, root: route.alias, pool: route.pool, relaxed: false, estimated: false };
+    const requested =
+      index === 0
+        ? opts?.principal?.trace?.requestedModel || entry
+        : opts?.principal?.trace?.requestedFallbacks?.get(cleanModelName(route.alias)) || entry;
+    return { alias: route.alias, root: route.alias, pool: route.pool, relaxed: false, estimated: false, requested };
   });
   const deferred: RouteEntry[] = [];
   const spilled: RouteEntry[] = [];
@@ -353,7 +366,7 @@ export async function withDeployment<T>(
     return queue[index];
   };
   for (let qi = 0; entryAt(qi); qi++) {
-    const { alias, root, pool, relaxed, estimated } = queue[qi]!;
+    const { alias, root, pool, relaxed, estimated, requested } = queue[qi]!;
     limitReason = null;
     let group: ResolvedModelGroup;
     try {
@@ -366,24 +379,36 @@ export async function withDeployment<T>(
       last = ERR_UNKNOWN_GROUP;
       continue;
     }
-    const inPool = routable(pool);
+    const activePool = effectivePool(pool, group.mapped, Boolean(group.subscription_direct) && !opts?.principal?.connect);
+    const inPool = routable(activePool);
     const pooled = group.mapped.filter(inPool);
     const variants = variantRoutes(pooled, opts?.request);
     const candidates = context ? permittedDeployments(pooled, limits[root]).filter(variants.serves) : [];
     const plan = context && !estimated ? context.plan(candidates, relaxed) : "open";
     if (plan !== "open") context!.record(plan, alias, candidates);
-    if (plan === "tight") deferred.push({ alias, root, pool, relaxed: true, estimated: false });
+    if (plan === "tight") deferred.push({ alias, root, pool, relaxed: true, estimated: false, requested });
     const sized = plan === "open" || plan === "narrowed";
     const estimating = Boolean(context) && sized && !estimated && context!.estimates(candidates);
     const doubted = estimating ? context!.doubted(candidates, relaxed) : [];
     if (doubted.length) context!.record("deferred", alias, doubted);
-    if (estimating) deferred.push({ alias, root, pool, relaxed, estimated: true });
+    if (estimating) deferred.push({ alias, root, pool, relaxed, estimated: true, requested });
     const servable = (dep: ResolvedDeployment) =>
-      inPool(dep) && variants.serves(dep) && (!context || context.serves(dep, relaxed, estimated));
+      inPool(dep) &&
+      (!sharedModel || dep.model === sharedModel) &&
+      variants.serves(dep) &&
+      (!context || context.serves(dep, relaxed, estimated));
     const spills = Boolean(group.overflow_group) && !estimated && !doubted.length;
     const reachable = sized && (!group.mapped.length || group.mapped.some(servable) || spills);
     if (sized && !reachable && !estimated && !doubted.length) {
-      last = pooled.length && variants.error ? variants.error : outsidePool(pool, surface);
+      last =
+        pooled.length && variants.error
+          ? variants.error
+          : outsidePool(pool, surface, {
+              requested,
+              alias: group.alias,
+              hasApiRoute: !opts?.principal?.connect && group.mapped.some(routable("api")),
+              hasSubscriptionRoute: group.mapped.some(routable("subscription")),
+            });
     }
     const attempts = reachable ? Math.max(0, group.num_retries) + 1 : 0;
     const switchBudget = accountBudget(pooled.filter(servable));
@@ -428,7 +453,7 @@ export async function withDeployment<T>(
           acquired.release();
           run.affinity?.failed.add(acquired.dep.id);
           if (opts?.signal?.aborted) throw clientClosedError();
-          if (account && unauthorized(err) && !renewed.has(account)) {
+          if (account && !acquired.dep.provider?.connect && unauthorized(err) && !renewed.has(account)) {
             renewed.add(account);
             if (await renewRejectedLogin(account, acquired.dep.provider!.kind as SignInKind)) {
               i--;
@@ -437,7 +462,7 @@ export async function withDeployment<T>(
           }
           if (
             !reasoningDropped &&
-            carriesAccountReasoning(acquired.dep.kind) &&
+            carriesAccountReasoning(acquired.dep) &&
             rejectsForeignReasoning(err) &&
             dropAccountReasoning(request)
           ) {
@@ -446,7 +471,7 @@ export async function withDeployment<T>(
             continue;
           }
           const failure = failureClass(err, account);
-          if (failure === "request") throw err;
+          if (failure === "request") throw outboundBlocked(err) ? upstreamBlockedError() : err;
           if (tracksHealth) recordAttemptFailure(acquired.dep, failure, err);
           last = err;
           if (!isRouterError(err)) upstreamFailure = err;
@@ -482,7 +507,10 @@ export async function withDeployment<T>(
             }
             continue;
           }
-          if (account && tracksHealth && failure === "limit") {
+          const shared = acquired.dep.provider?.connect;
+          if (shared) {
+            if (tracksHealth && (rotatesAccount(failure) || failure === "connection")) nudgeConnectLink(shared.linkId);
+          } else if (account && tracksHealth && failure === "limit") {
             nudgeLimits(account, acquired.dep.provider!.kind);
             void autoRedeemIfDue(account);
           }
@@ -516,7 +544,8 @@ export async function withDeployment<T>(
       queue.push({ alias: group.overflow_group, root, pool, relaxed: false, estimated: false });
     }
     if (
-      pool === "subscription" &&
+      activePool === "subscription" &&
+      !opts?.principal?.connect &&
       !queued(queue, alias, "api") &&
       !queued(spilled, alias, "api") &&
       (await spillsToApi(group, pooled))
@@ -594,25 +623,51 @@ function contentFilterChunk(json: JsonMap, model: string): JsonMap {
   };
 }
 
+export async function relocatingRefusedInstructions<T>(
+  dep: ResolvedDeployment,
+  prepared: () => JsonMap,
+  attempt: () => Promise<T>,
+): Promise<T> {
+  if (wireKind(dep) !== "antigravity") return attempt();
+  try {
+    return await attempt();
+  } catch (err) {
+    if (!refusesInstructions(err)) throw err;
+    const instructions = refusableInstructions(prepared());
+    if (!rememberRefusedInstructions(instructions)) throw err;
+    logger.info("gateway.antigravity_instructions_relocated", { deployment: dep.id, provider: dep.provider_id });
+    try {
+      return await attempt();
+    } catch (again) {
+      if (refusesInstructions(again)) forgetRefusedInstructions(instructions);
+      throw again;
+    }
+  }
+}
+
 export async function chatOnce(
   dep: ResolvedDeployment,
   group: ResolvedModelGroup,
   body: JsonMap,
   model: string,
 ): Promise<unknown> {
-  const proxied = await proxyJson({
+  const path = "/chat/completions";
+  const sent = { ...body, model: dep.model || plainModel(model), stream: false };
+  const auth = await deploymentAuth(dep);
+  return relocatingRefusedInstructions(
     dep,
-    auth: await deploymentAuth(dep),
-    path: "/chat/completions",
-    body: { ...body, model: dep.model || plainModel(model), stream: false },
-    timeoutMs: UPSTREAM_TIMEOUT_MS,
-    groupStrategy: group.strategy,
-  });
-  if (!proxied.status || proxied.status >= 400) {
-    if (dep.kind === "devin") throw devinHttpError(proxied.status, new TextDecoder().decode(proxied.raw), devinResetLookup(dep));
-    throw upstreamError(proxied.status, proxied.json, proxied.headers);
-  }
-  return proxied.json;
+    () => prepareBody(dep, path, sent, group.strategy),
+    async () => {
+      const proxied = await proxyJson({ dep, auth, path, body: sent, timeoutMs: UPSTREAM_TIMEOUT_MS, groupStrategy: group.strategy });
+      if (!proxied.status || proxied.status >= 400) {
+        if (wireKind(dep) === "devin") {
+          throw devinHttpError(proxied.status, new TextDecoder().decode(proxied.raw), devinResetLookup(dep));
+        }
+        throw upstreamError(proxied.status, proxied.json, proxied.headers);
+      }
+      return proxied.json;
+    },
+  );
 }
 
 export async function openUpstreamStream(input: {
@@ -626,6 +681,7 @@ export async function openUpstreamStream(input: {
   timeouts?: { headersMs?: number; idleMs?: number };
 }): Promise<Response> {
   const auth = await deploymentAuth(input.dep);
+  const wire = wireKind(input.dep);
   const headersDue = new AbortController();
   const headersTimer = setTimeout(
     () => headersDue.abort(new DOMException("upstream response headers timed out", "TimeoutError")),
@@ -634,12 +690,8 @@ export async function openUpstreamStream(input: {
   const signals: AbortSignal[] = [headersDue.signal];
   if (input.req.signal) signals.push(input.req.signal);
   const headers: Record<string, string> = {
-    ...mergeUpstreamHeaders(
-      upstreamHeaders(input.dep, auth, input.headers),
-      serviceModeHeaders(input.dep.kind, input.payload, input.group.strategy, input.dep.model, input.dep.facts),
-      promptCacheHeaders(input.dep.kind, input.payload),
-    ),
-    Accept: streamAccept(input.dep.kind),
+    ...requestHeaders(input.dep, auth, input.payload, input.group.strategy, input.headers),
+    Accept: streamAccept(input.dep),
   };
   if (input.form) delete headers["Content-Type"];
   try {
@@ -648,12 +700,13 @@ export async function openUpstreamStream(input: {
       headers,
       body: input.form ?? upstreamBody(input.dep, auth, input.path, input.payload),
       signal: AbortSignal.any(signals),
+      ...redirectPolicy(input.dep),
     });
     observeUpstreamLimits(input.dep, res.headers);
     observeUpstreamStatus(input.dep, res.status);
     if (!res.ok || !res.body) {
       const text = await readTextOr(res);
-      if (input.dep.kind === "devin") throw devinHttpError(res.status, text, devinResetLookup(input.dep));
+      if (wire === "devin") throw devinHttpError(res.status, text, devinResetLookup(input.dep));
       const json = parseJsonOrNull(text);
       if (json) throw upstreamError(res.status, json, res.headers);
       throw new GateError(res.status || 502, "upstream_error", text.slice(0, 512) || "upstream error", {
@@ -666,7 +719,7 @@ export async function openUpstreamStream(input: {
       () => new GateError(504, "upstream_timeout", "upstream stream stalled"),
     );
     const live = new Response(body, { status: res.status, statusText: res.statusText, headers: res.headers });
-    if (input.dep.kind === "devin") return devinEventStream(live, input.dep.model, devinResetLookup(input.dep));
+    if (wire === "devin") return devinEventStream(live, input.dep.model, devinResetLookup(input.dep));
     return live;
   } finally {
     clearTimeout(headersTimer);
@@ -678,21 +731,21 @@ export function openChatStream(
   group: ResolvedModelGroup,
   input: { req: Request; model: string; body: JsonMap },
 ): Promise<Response> {
-  const payload = prepareBody(
-    dep,
-    "/chat/completions",
-    {
-      ...input.body,
-      model: dep.model || plainModel(input.model),
-      stream: true,
-      stream_options: { ...(asRecord(input.body.stream_options) ?? {}), include_usage: true },
-    },
-    group.strategy,
+  const path = "/chat/completions";
+  const sent = {
+    ...input.body,
+    model: dep.model || plainModel(input.model),
+    stream: true,
+    stream_options: { ...(asRecord(input.body.stream_options) ?? {}), include_usage: true },
+  };
+  const prepared = () => prepareBody(dep, path, sent, group.strategy);
+  return relocatingRefusedInstructions(dep, prepared, () =>
+    openUpstreamStream({ dep, group, req: input.req, path, payload: prepared() }),
   );
-  return openUpstreamStream({ dep, group, req: input.req, path: "/chat/completions", payload });
 }
 
 function streamTranslator(dep: ResolvedDeployment, model: string): ChatSseTranslator | null {
+  if (viaConnect(dep)) return null;
   if (speaksAnthropic(dep.kind)) return new AnthropicSseTranslator(model);
   if (dep.kind === "codex") return new CodexSseTranslator(model);
   if (speaksMuse(dep.kind)) return museTranslator(model, museUsageObserver(dep));
@@ -787,6 +840,12 @@ export function relayChatStream(input: {
   let closed = false;
   let completed = false;
   let lastSent = Date.now();
+  const noted = { at: 0 };
+  const publishLive = (force = false) => {
+    if (!force && Date.now() - noted.at < LIVE_NOTE_GAP_MS) return;
+    const snapshot = transcript.result();
+    if (snapshot) noteStreamOutput(input.principal.trace, snapshot, noted, true);
+  };
 
   const send = (controller: ReadableStreamDefaultController<Uint8Array>, chunk: Uint8Array) => {
     emitted += 1;
@@ -802,6 +861,7 @@ export function relayChatStream(input: {
 
   const observe = (json: JsonMap): boolean => {
     transcript.push(json);
+    publishLive();
     const usage = asRecord(json.usage);
     if (usage) reported = usageFromUnknown(usage, json);
     const choices = Array.isArray(json.choices) ? json.choices : [];
@@ -821,6 +881,7 @@ export function relayChatStream(input: {
     release();
     if (billed) return;
     billed = true;
+    publishLive(true);
     const prompt = estimateTokens(requestText(input.body));
     const completion = estimateTokens(streamedText);
     await recordSuccess(input, { dep, group }, {
@@ -843,6 +904,7 @@ export function relayChatStream(input: {
     release();
     if (billed) return;
     billed = true;
+    publishLive(true);
     const errorChunk = encoder.encode(
       sseData({ error: { message: gate.message, type: gate.type, param: gate.param, code: gate.code } }),
     );
@@ -870,6 +932,7 @@ export function relayChatStream(input: {
         completed = true;
         const stop = contentFilterChunk(json, input.model);
         transcript.push(stop);
+        publishLive(true);
         send(controller, encoder.encode(sseData(stop)));
       }
       json.choices = [];
@@ -917,6 +980,10 @@ export function relayChatStream(input: {
     } catch {
       send(controller, encoder.encode(sseData(data)));
       return;
+    }
+    const failure = viaConnect(dep) ? asRecord(json.error) : null;
+    if (failure) {
+      throw new GateError(502, "upstream_error", typeof failure.message === "string" ? failure.message : "upstream stream error");
     }
     forward(json, controller);
   };

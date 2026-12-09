@@ -1,5 +1,5 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { AuthError } from "@/lib/auth/errors";
 import { requireActor } from "@/lib/auth/guards";
 import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
@@ -39,7 +39,7 @@ export async function loadOverview(canOpen: PageAccess): Promise<OverviewPage> {
   const now = Date.now();
 
   const [providerCount, health, models, directory, ownCompany, keys, today, week, firstRequest] = await Promise.all([
-    readsProviders ? prisma.providerConnection.count() : null,
+    readsProviders ? db.orm.public.ProviderConnection.aggregate((aggregate) => ({ providers: aggregate.count() })).then((row) => row.providers) : null,
     readsProviders ? loadProviderHealth(HEALTH_MINUTES) : null,
     readsModels ? loadModelPolicies() : null,
     readsCompanies && platform ? loadCompanyDirectory() : null,
@@ -47,7 +47,12 @@ export async function loadOverview(canOpen: PageAccess): Promise<OverviewPage> {
     readsKeys ? listKeys(session).then(async (rows) => ({ rows, held: await keyHolds(rows) })) : null,
     spend ? usageToday(spend, now) : null,
     spend ? usageTotals(7, spend) : null,
-    spend ? prisma.usageDaily.findFirst({ where: { ...spend, requests: { gt: 0 } }, select: { day: true } }) : null,
+    spend
+      ? db.orm.public.UsageDaily.where(spend)
+          .where((usage) => usage.requests.gt(0))
+          .select("day")
+          .first()
+      : null,
   ]);
 
   const steps: OverviewStep[] = [];

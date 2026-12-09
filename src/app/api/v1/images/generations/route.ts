@@ -12,7 +12,7 @@ export const maxDuration = 300;
 export async function POST(req: Request) {
   try {
     const principal = await gateRequest(req);
-    const { body, rawBody, contentType } = await readModelRequest(req);
+    const { body, rawBody, contentType } = await readModelRequest(req, principal);
     const model = modelOf(body);
     allowModel(principal, model);
     const clean = rawBody ? body : (await applyGuardrails(body, principal)).body;

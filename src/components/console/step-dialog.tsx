@@ -2,9 +2,10 @@
 
 import { useId, useState, type ReactNode } from "react";
 import { Button, Form, Modal, Spinner, type useOverlayState } from "@heroui/react";
-import { Check } from "lucide-react";
+import { Check, type LucideIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { FORM_DIALOG_WIDTHS, type FormDialogSize } from "@/components/console/form-dialog";
+import IconTile from "@/components/console/icon-tile";
 
 export type DialogStep = {
   id: string;
@@ -19,6 +20,7 @@ export default function StepDialog({
   state,
   title,
   description,
+  icon,
   size = "lg",
   steps,
   submitLabel,
@@ -30,6 +32,7 @@ export default function StepDialog({
   state: ReturnType<typeof useOverlayState>;
   title: ReactNode;
   description?: ReactNode;
+  icon?: LucideIcon;
   size?: FormDialogSize;
   steps: readonly DialogStep[];
   submitLabel: ReactNode;
@@ -65,9 +68,12 @@ export default function StepDialog({
           {({ close }) => (
             <>
               <Modal.Header className="gap-4">
-                <div className="space-y-1">
-                  <Modal.Heading>{title}</Modal.Heading>
-                  {description ? <p className="text-sm text-muted">{description}</p> : null}
+                <div className="flex items-start gap-3">
+                  {icon ? <IconTile icon={icon} /> : null}
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <Modal.Heading>{title}</Modal.Heading>
+                    {description ? <p className="text-sm text-muted">{description}</p> : null}
+                  </div>
                 </div>
                 <ol className="flex flex-wrap items-center gap-1.5" aria-label={t("steps.label")}>
                   {steps.map((item, position) => {
@@ -75,7 +81,7 @@ export default function StepDialog({
                     const active = position === current;
                     return (
                       <li key={item.id} className="flex items-center gap-1.5">
-                        {position > 0 ? <span className="h-px w-4 bg-separator" aria-hidden /> : null}
+                        {position > 0 ? <span className="hidden h-px w-4 bg-separator sm:block" aria-hidden /> : null}
                         <Button
                           size="sm"
                           variant={active ? "secondary" : "ghost"}

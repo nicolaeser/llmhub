@@ -4,6 +4,7 @@ import { modelAlias } from "@/lib/gateway/catalog/model-alias";
 import { KEY_ENDPOINTS, MAX_ACCESS_WINDOWS } from "@/lib/gateway/access/key-restrictions";
 import { clockMinute, isTimeZone, WEEKDAYS } from "@/lib/gateway/billing/price-schedule";
 import { MAX_PAUSE_HOURS } from "@/lib/keys/pause";
+import { keyMcpServerIdsSchema } from "@/schemas/mcp";
 
 export const MAX_KEY_ACCOUNTS = 200;
 
@@ -35,24 +36,40 @@ export const keyAccountIdsSchema = z
 
 export const accessTimeZoneSchema = z.string().trim().max(64).refine(isTimeZone, "unknown IANA time zone");
 
-const keyFields = {
+export const keyFieldTypes = {
   alias: z.string().trim().min(1).max(80),
-  projectId: z.string().trim().max(64).default(""),
-  memberId: z.string().trim().max(64).default(""),
-  models: z.array(z.string().trim().min(1).max(200).transform(modelAlias)).max(500).default([]),
-  templateIds: z.array(z.string().trim().min(1).max(64)).max(50).default([]),
-  rpm: z.number().int().min(0).max(1_000_000).default(0),
-  tpm: z.number().int().min(0).max(1_000_000_000).default(0),
-  maxRequestCost: z.number().min(0).max(1_000_000).default(0),
-  allowedIps: z
-    .array(z.string().trim().refine((ip) => isIP(ip) !== 0, "invalid IP address"))
-    .max(100)
-    .default([]),
-  allowedEndpoints: allowedEndpointsSchema.default([]),
-  accessWindows: accessWindowsSchema.default([]),
-  accessTimeZone: accessTimeZoneSchema.default("UTC"),
-  logContent: z.boolean().default(true),
-  accountIds: keyAccountIdsSchema.default([]),
+  projectId: z.string().trim().max(64),
+  memberId: z.string().trim().max(64),
+  models: z.array(z.string().trim().min(1).max(200).transform(modelAlias)).max(500),
+  templateIds: z.array(z.string().trim().min(1).max(64)).max(50),
+  rpm: z.number().int().min(0).max(1_000_000),
+  tpm: z.number().int().min(0).max(1_000_000_000),
+  maxRequestCost: z.number().min(0).max(1_000_000),
+  allowedIps: z.array(z.string().trim().refine((ip) => isIP(ip) !== 0, "invalid IP address")).max(100),
+  allowedEndpoints: allowedEndpointsSchema,
+  accessWindows: accessWindowsSchema,
+  accessTimeZone: accessTimeZoneSchema,
+  logContent: z.boolean(),
+  accountIds: keyAccountIdsSchema,
+  mcpServerIds: keyMcpServerIdsSchema,
+};
+
+const keyFields = {
+  alias: keyFieldTypes.alias,
+  projectId: keyFieldTypes.projectId.default(""),
+  memberId: keyFieldTypes.memberId.default(""),
+  models: keyFieldTypes.models.default([]),
+  templateIds: keyFieldTypes.templateIds.default([]),
+  rpm: keyFieldTypes.rpm.default(0),
+  tpm: keyFieldTypes.tpm.default(0),
+  maxRequestCost: keyFieldTypes.maxRequestCost.default(0),
+  allowedIps: keyFieldTypes.allowedIps.default([]),
+  allowedEndpoints: keyFieldTypes.allowedEndpoints.default([]),
+  accessWindows: keyFieldTypes.accessWindows.default([]),
+  accessTimeZone: keyFieldTypes.accessTimeZone.default("UTC"),
+  logContent: keyFieldTypes.logContent.default(true),
+  accountIds: keyFieldTypes.accountIds.default([]),
+  mcpServerIds: keyFieldTypes.mcpServerIds.optional(),
 };
 
 export const createKeySchema = z.object({
@@ -70,3 +87,13 @@ export const pauseKeySchema = z.object({
   id: z.string().min(1).max(64),
   hours: z.number().int().min(0).max(MAX_PAUSE_HOURS).default(0),
 });
+
+export const keyPatchSchema = z
+  .object({
+    ...keyFieldTypes,
+    projectId: keyFieldTypes.projectId.nullable(),
+    memberId: keyFieldTypes.memberId.nullable(),
+    blocked: z.boolean(),
+  })
+  .partial()
+  .strict();

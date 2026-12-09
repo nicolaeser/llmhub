@@ -2,6 +2,9 @@
 
 import { useState, useTransition } from "react";
 import {
+  Alert,
+  buttonVariants,
+  Button,
   Description,
   FieldError,
   Input,
@@ -12,14 +15,18 @@ import {
   toast,
   type useOverlayState,
 } from "@heroui/react";
-import { useTranslations } from "next-intl";
+import { ArrowUpRight, Library, RefreshCw } from "lucide-react";
+import { useFormatter, useTranslations } from "next-intl";
 import ModelTestButton, { internalAliases, modelPickerItem } from "@/components/console/model-test";
 import SearchSelect from "@/components/console/search-select";
 import { choicesForRole, type ModelRole } from "@/lib/models/model-role";
-import { createKnowledgeAction, testFeatureModelAction, updateKnowledgeAction } from "../_action";
+import { createKnowledgeAction, listKnowledgeModelsAction, testFeatureModelAction, updateKnowledgeAction } from "../_action";
+import { Link } from "@/i18n/routing";
 import { formats } from "@/i18n/formats";
 import { isActionFail } from "@/lib/http/action-result";
-import { MAX_CHUNK_TOKENS, MIN_CHUNK_TOKENS } from "@/schemas/rag";
+import { MAX_CHUNK_TOKENS, MAX_STORAGE_LIMIT_MB, MIN_CHUNK_TOKENS } from "@/schemas/rag";
+import { useClock } from "@/lib/hooks/use-clock";
+import { expiryPreview } from "./store-expiry";
 import type { FeatureModelChoice } from "@/types/models";
 import type { KnowledgeCompany, KnowledgeProject, VectorStoreDefaults, VectorStoreView } from "@/types/rag";
 import { useErrorToast } from "@/components/console/use-error-toast";
@@ -46,7 +53,9 @@ export default function StoreDialog({
   defaults,
   models,
   canTestModels,
+  canOpenCatalog = false,
   initialCompany,
+  defaultStoreLimitMb,
   onSaved,
 }: {
   state: ReturnType<typeof useOverlayState>;
@@ -56,10 +65,14 @@ export default function StoreDialog({
   defaults: VectorStoreDefaults;
   models: FeatureModelChoice[];
   canTestModels: boolean;
+  canOpenCatalog?: boolean;
   initialCompany: string;
+  defaultStoreLimitMb: number | null;
   onSaved: (store: VectorStoreView) => void;
 }) {
   const t = useTranslations("Knowledge");
+  const format = useFormatter();
+  const now = useClock(60_000);
   const showError = useErrorToast();
   const [orgId, setOrgId] = useState(
     () => initialCompany || (companies.length === 1 ? companies[0].id : ""),
@@ -74,7 +87,10 @@ export default function StoreDialog({
   const [chunk, setChunk] = useState(DEFAULT_CHUNK_TOKENS);
   const [overlap, setOverlap] = useState(DEFAULT_OVERLAP_TOKENS);
   const [expiry, setExpiry] = useState(editing?.expiresAfterDays ?? Number.NaN);
+  const [storageLimit, setStorageLimit] = useState(editing?.storageLimitMb ?? Number.NaN);
   const [pending, start] = useTransition();
+  const [choices, setChoices] = useState(models);
+  const [rechecking, startRecheck] = useTransition();
 
   const mode = editing ? "edit" : "create";
   const maxOverlap = Math.floor((Number.isFinite(chunk) ? chunk : DEFAULT_CHUNK_TOKENS) / 2);
@@ -85,7 +101,21 @@ export default function StoreDialog({
   const valid = nameValid && (editing !== null || (Boolean(orgId) && embeddingValid && chunkValid && overlapValid));
   const companyProjects = projects.filter((project) => project.orgId === orgId);
 
-  const internal = internalAliases(models);
+  const internal = internalAliases(choices);
+  const embeddingChoices = choicesForRole(choices, "embedding", embeddingModel);
+  const noEmbedding = !editing && !defaults.embedding_model && embeddingChoices.length === 0;
+
+  function recheckModels() {
+    startRecheck(async () => {
+      const result = await listKnowledgeModelsAction();
+      if (isActionFail(result)) {
+        showError(result.error);
+        return;
+      }
+      setChoices(result.models);
+      if (!choicesForRole(result.models, "embedding").length) toast(t("dialog.stillNoEmbedding"));
+    });
+  }
 
   function modelItems(role: ModelRole, current: string, fallback: string) {
     return [
@@ -94,7 +124,7 @@ export default function StoreDialog({
         label: t("dialog.modelDefault", { hasDefault: fallback ? "true" : "false", alias: fallback }),
         badge: internal.has(fallback) ? <InternalBadge /> : undefined,
       },
-      ...choicesForRole(models, role, current).map((model) => modelPickerItem(model, internal)),
+      ...choicesForRole(choices, role, current).map((model) => modelPickerItem(model, internal)),
     ];
   }
 
@@ -111,6 +141,8 @@ export default function StoreDialog({
 
   const pickModel = (key: string) => (key === DEFAULT_KEY ? "" : key);
   const expiresAfterDays = Number.isNaN(expiry) ? null : expiry;
+  const storageLimitMb = Number.isNaN(storageLimit) ? null : storageLimit;
+  const expiresOn = expiryPreview(editing, expiresAfterDays, now);
 
   function save(close: () => void) {
     start(async () => {
@@ -122,6 +154,7 @@ export default function StoreDialog({
             rerankModel,
             ocrModel,
             expiresAfterDays,
+            storageLimitMb,
           })
         : await createKnowledgeAction({
             orgId,
@@ -135,6 +168,7 @@ export default function StoreDialog({
             chunkMaxTokens: chunk,
             chunkOverlapTokens: overlap,
             expiresAfterDays,
+            storageLimitMb,
           });
       if (isActionFail(result)) {
         showError(result.error);
@@ -207,7 +241,7 @@ export default function StoreDialog({
           items={
             defaults.embedding_model
               ? modelItems("embedding", embeddingModel, defaults.embedding_model)
-              : choicesForRole(models, "embedding", embeddingModel).map((model) => modelPickerItem(model, internal))
+              : embeddingChoices.map((model) => modelPickerItem(model, internal))
           }
           value={embeddingModel || (defaults.embedding_model ? DEFAULT_KEY : "")}
           onChange={(key) => setEmbeddingModel(pickModel(key))}
@@ -217,6 +251,34 @@ export default function StoreDialog({
           })}
         />
         {testButton("embedding", embeddingModel, defaults.embedding_model)}
+        {noEmbedding ? (
+          <Alert status="warning">
+            <Alert.Indicator />
+            <Alert.Content className="min-w-0 gap-3">
+              <div>
+                <Alert.Title>{t("dialog.noEmbeddingTitle")}</Alert.Title>
+                <Alert.Description>{t("dialog.noEmbedding", { canOpen: canOpenCatalog ? "true" : "false" })}</Alert.Description>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {canOpenCatalog ? (
+                  <Link
+                    href="/models?role=embedding"
+                    target="_blank"
+                    rel="noopener"
+                    className={buttonVariants({ size: "sm", variant: "secondary" })}
+                  >
+                    {t("dialog.openCatalog")}
+                    <ArrowUpRight size={14} aria-hidden />
+                  </Link>
+                ) : null}
+                <Button size="sm" variant="secondary" onPress={recheckModels} isPending={rechecking}>
+                  <RefreshCw size={14} aria-hidden />
+                  {t("dialog.recheckModels")}
+                </Button>
+              </div>
+            </Alert.Content>
+          </Alert>
+        ) : null}
       </div>
       <NumberField
         fullWidth
@@ -334,7 +396,36 @@ export default function StoreDialog({
         <NumberField.Input />
         <NumberField.IncrementButton />
       </NumberField.Group>
-      <Description>{t("dialog.expiryHint")}</Description>
+      <Description>
+        {expiresOn
+          ? t("dialog.expiresOn", { date: format.dateTime(expiresOn, "long") })
+          : t("dialog.expiryHint")}
+      </Description>
+    </NumberField>
+  );
+
+  const storageField = (
+    <NumberField
+      fullWidth
+      value={storageLimit}
+      onChange={setStorageLimit}
+      minValue={1}
+      maxValue={MAX_STORAGE_LIMIT_MB}
+      formatOptions={formats.number.integer}
+      isDisabled={pending}
+    >
+      <Label>{t("dialog.storageLimit")}</Label>
+      <NumberField.Group>
+        <NumberField.DecrementButton />
+        <NumberField.Input />
+        <NumberField.IncrementButton />
+      </NumberField.Group>
+      <Description>
+        {t("dialog.storageLimitHint", {
+          hasDefault: defaultStoreLimitMb ? "true" : "false",
+          limit: defaultStoreLimitMb ?? 0,
+        })}
+      </Description>
     </NumberField>
   );
 
@@ -343,6 +434,7 @@ export default function StoreDialog({
       <FormDialog
         state={state}
         size="lg"
+        icon={Library}
         title={t("dialog.title", { mode })}
         description={t("dialog.editHint")}
         submitLabel={t("dialog.submit", { mode })}
@@ -354,6 +446,7 @@ export default function StoreDialog({
         <Separator />
         {helperModels}
         {expiryField}
+        {storageField}
         <p className="text-xs text-muted">
           {t("dialog.fixed", {
             model: editing.embeddingModel,
@@ -370,6 +463,7 @@ export default function StoreDialog({
     <StepDialog
       state={state}
       size="lg"
+      icon={Library}
       title={t("dialog.title", { mode })}
       description={t("dialog.createHint")}
       submitLabel={t("dialog.submit", { mode })}
@@ -412,6 +506,7 @@ export default function StoreDialog({
             <>
               {chunkFields}
               {expiryField}
+              {storageField}
             </>
           ),
         },

@@ -1,17 +1,22 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
 import { spendScopeKey } from "@/lib/auth/scope";
 import { requestLogLabels, requestLogRow } from "@/lib/gateway/request-logs/request-log-detail";
-import { requestLogWhere } from "@/lib/gateway/request-logs/request-log-query";
+import { outsideConnect, requestLogWhere } from "@/lib/gateway/request-logs/request-log-where";
 import { activityMatches, runningMatches } from "@/lib/gateway/request-logs/log-live";
-import { runningEntries, watchRequestActivity, type RunningEntry } from "@/lib/gateway/request-logs/request-activity";
+import {
+  runningEntries,
+  watchRequestActivity,
+  watchRequestOutput,
+  type RunningEntry,
+} from "@/lib/gateway/request-logs/request-activity";
 import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
 import { keyBudgetUsage } from "@/lib/tenancy/budgets";
 import { holdLiveStream } from "@/lib/updates/live";
 import { LIVE_ACCESS_RECHECK_MS, LIVE_HEARTBEAT_MS, LIVE_RETRY_MS, sseEvent, type LiveAccess } from "@/lib/updates/live-stream";
-import type { KeyBudgetUsage, LogFilterValues, RequestActivity, RequestLogRow, RunningRequest } from "@/types/logs";
+import type { KeyBudgetUsage, LiveOutputAccess, LogFilterValues, RequestActivity, RequestLogRow, RunningRequest } from "@/types/logs";
 import type { SpendScope } from "@/types/structure";
 
 export const LOG_STREAM_POLL_MS = 5_000;
@@ -27,15 +32,17 @@ export type LogStreamSources = {
   loadKey(scope: SpendScope, keyId: string): Promise<KeyBudgetUsage | null>;
   running(): RunningEntry[];
   watch(listener: (activity: RequestActivity) => void): () => void;
+  watchOutput(listener: (entry: RunningEntry) => void): () => void;
 };
 
 async function loadRows(filters: LogFilterValues, scope: SpendScope, afterMs: number): Promise<LogRowBatch> {
-  const rows = await prisma.requestLog.findMany({
-    where: { AND: [requestLogWhere(filters, scope), { createdAt: { gt: new Date(afterMs) } }] },
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    take: LOG_STREAM_ROW_LIMIT,
-    include: { contents: { select: { logId: true }, take: 1 } },
-  });
+  const rows = await db.orm.public.RequestLog.include("contents", (contents) => contents.select("logId").limit(1))
+    .where(requestLogWhere(filters, scope))
+    .where(outsideConnect)
+    .where((log) => log.createdAt.gt(new Date(afterMs)))
+    .orderBy([(log) => log.createdAt.desc(), (log) => log.id.desc()])
+    .limit(LOG_STREAM_ROW_LIMIT)
+    .all();
   const names = await requestLogLabels(rows);
   return {
     rows: rows.map((row) => requestLogRow(row, names)),
@@ -49,9 +56,15 @@ const DEFAULT_SOURCES: LogStreamSources = {
   loadKey: (scope, keyId) => keyBudgetUsage(scope, keyId),
   running: () => runningEntries(),
   watch: watchRequestActivity,
+  watchOutput: watchRequestOutput,
 };
 
-function publicRunning(entry: RunningEntry): RunningRequest {
+function visibleOutput(entry: RunningEntry, canViewContent: boolean): LiveOutputAccess {
+  if (entry.output !== "live" || !entry.live?.entries.length) return "none";
+  return canViewContent ? "live" : "withheld";
+}
+
+function publicRunning(entry: RunningEntry, canViewContent: boolean): RunningRequest {
   return {
     id: entry.id,
     startedAt: entry.startedAt,
@@ -59,7 +72,10 @@ function publicRunning(entry: RunningEntry): RunningRequest {
     endpoint: entry.endpoint,
     stream: entry.stream,
     keyId: entry.keyId,
+    userId: entry.userId,
     agent: entry.agent,
+    sessionId: entry.sessionId,
+    output: visibleOutput(entry, canViewContent),
   };
 }
 
@@ -97,6 +113,10 @@ export function logStream(input: {
   let keyLoadedAt = 0;
   let lastRunning: string | null = null;
   let lastKey: string | null = null;
+  const lastOutput = new Map<string, string>();
+  let canViewContent = false;
+  let contentReady = false;
+  let outputDue = false;
   let busy = false;
   let again = false;
   let closed = false;
@@ -105,6 +125,7 @@ export function logStream(input: {
   let poller: ReturnType<typeof setInterval> | undefined;
   let heartbeat: ReturnType<typeof setInterval> | undefined;
   let unwatch = () => {};
+  let unwatchOutput = () => {};
   let release = () => {};
   let controllerRef: ReadableStreamDefaultController<Uint8Array> | null = null;
 
@@ -115,6 +136,7 @@ export function logStream(input: {
     clearInterval(poller);
     clearInterval(heartbeat);
     unwatch();
+    unwatchOutput();
     release();
     input.signal.removeEventListener("abort", onAbort);
     if (closeStream && controllerRef) closeQuietly(controllerRef);
@@ -145,16 +167,44 @@ export function logStream(input: {
     return true;
   }
 
-  function sendRunning() {
-    const items = sources
+  function matchingRunning(): RunningEntry[] {
+    return sources
       .running()
       .filter((entry) => runningMatches(filters, scope, entry))
-      .sort((a, b) => a.startedMs - b.startedMs)
-      .map(publicRunning);
+      .sort((a, b) => a.startedMs - b.startedMs);
+  }
+
+  function sendRunning() {
+    const items = matchingRunning().map((entry) => publicRunning(entry, canViewContent));
     const json = JSON.stringify(items);
     if (json === lastRunning) return;
     lastRunning = json;
     send("running", JSON.stringify({ at: Date.now(), items }));
+  }
+
+  function sendOutput() {
+    const visible = new Set<string>();
+    if (canViewContent) {
+      for (const entry of matchingRunning()) {
+        if (visibleOutput(entry, true) !== "live" || !entry.live) continue;
+        visible.add(entry.id);
+        const json = JSON.stringify({ id: entry.id, entries: entry.live.entries, clipped: entry.live.clipped });
+        if (lastOutput.get(entry.id) === json) continue;
+        lastOutput.set(entry.id, json);
+        send("output", json);
+      }
+    }
+    for (const id of lastOutput.keys()) if (!visible.has(id)) lastOutput.delete(id);
+  }
+
+  async function readContentPermission(now: number): Promise<boolean> {
+    try {
+      const next = await input.checkAccess(input.sessionId, now);
+      return next !== null && hasPerm(next.viewer.permissions, PERMISSIONS.LOGS_CONTENT);
+    } catch (err) {
+      logger.warn("logs.live_access_check_failed", errorFields(err));
+      return false;
+    }
   }
 
   async function sendKey() {
@@ -173,17 +223,25 @@ export function logStream(input: {
     }
     busy = true;
     try {
+      if (!contentReady) {
+        canViewContent = await readContentPermission(Date.now());
+        if (closed) return;
+        contentReady = true;
+      }
       do {
         again = false;
         const wantRows = rowsDue;
         const wantRunning = runningDue;
+        const wantOutput = outputDue;
         const wantKey = keyDue;
         rowsDue = false;
         runningDue = false;
+        outputDue = false;
         keyDue = false;
         const fresh = wantRows ? await sendRows() : false;
         if (closed) return;
         if (wantRunning || fresh) sendRunning();
+        if (wantOutput || wantRunning || fresh) sendOutput();
         if (filters.keyId && (wantKey || fresh)) await sendKey();
       } while (again && !closed);
     } catch (err) {
@@ -209,6 +267,13 @@ export function logStream(input: {
     schedule(input.notifyMs ?? LOG_STREAM_NOTIFY_MS);
   }
 
+  function onOutput(entry: RunningEntry) {
+    if (!runningMatches(filters, scope, entry)) return;
+    outputDue = true;
+    runningDue = true;
+    schedule(input.notifyMs ?? LOG_STREAM_NOTIFY_MS);
+  }
+
   async function recheckAccess(now: number) {
     accessCheckedAt = now;
     try {
@@ -217,9 +282,18 @@ export function logStream(input: {
         next !== null &&
         hasPerm(next.viewer.permissions, PERMISSIONS.SPEND_READ) &&
         spendScopeKey(next.viewer.scope) === scopeKey;
-      if (allowed) return;
-      send("expired", "{}");
-      stop(true);
+      if (!allowed) {
+        send("expired", "{}");
+        stop(true);
+        return;
+      }
+      const content = hasPerm(next.viewer.permissions, PERMISSIONS.LOGS_CONTENT);
+      if (content === canViewContent) return;
+      canViewContent = content;
+      contentReady = true;
+      runningDue = true;
+      outputDue = true;
+      schedule(0);
     } catch (err) {
       logger.warn("logs.live_access_check_failed", errorFields(err));
     }
@@ -240,6 +314,7 @@ export function logStream(input: {
       if (closed) return;
       controller.enqueue(encoder.encode(`retry: ${LIVE_RETRY_MS}\n\n`));
       unwatch = sources.watch(onActivity);
+      unwatchOutput = sources.watchOutput(onOutput);
       void flush();
       poller = setInterval(() => {
         rowsDue = true;

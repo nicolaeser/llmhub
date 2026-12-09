@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import {
   CHALLENGE_COOKIE,
   PASSKEY_COOKIE,
@@ -20,7 +20,7 @@ export async function POST(req: NextRequest) {
   await revokeSessionCookie(req.cookies.get(SESSION_COOKIE)?.value);
   const challenge = req.cookies.get(CHALLENGE_COOKIE)?.value;
   if (challenge) {
-    await prisma.loginChallenge.deleteMany({ where: { tokenHash: digest(challenge) } });
+    await db.orm.public.LoginChallenge.where({ tokenHash: digest(challenge) }).deleteAndCount();
   }
   const res = NextResponse.redirect(new URL("/account/login", env.NEXT_PUBLIC_APP_URL), 303);
   res.cookies.set({ ...clearedSessionCookieOptions(), value: "" });

@@ -1,5 +1,5 @@
 import { API_KEY, errorOf, gateway, gatewayRequest, resetGateway } from "./support/gateway-harness";
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { runAsPrincipal } from "@/lib/auth/delegation";
@@ -247,13 +247,13 @@ test("batch lines, auto, fallbacks, and overflow never reach an internal route",
   assert.deepEqual(gateway.upstream, []);
 
   const auto = [deploymentRow("chat-private", ROUTES.privateChat), deploymentRow("auto-public", { id: "auto-public", kind: "openai_compat", cost: 0.003 })];
-  recordedPrisma.base.deployment = { findMany: () => auto };
+  recordedDb.base.Deployment = { all: () => auto };
   try {
     const res = await POST(gatewayRequest("/api/v1/chat/completions", chat("auto")));
     assert.equal(res.status, 200);
     assert.deepEqual(upstreamHosts(), ["auto-public.test"]);
   } finally {
-    delete recordedPrisma.base.deployment;
+    delete recordedDb.base.Deployment;
   }
 
   const original = gateway.reply;
@@ -290,7 +290,10 @@ test("a mixed alias serves only its public routes on public surfaces", async () 
   );
   await assert.rejects(
     withDeployment(["api/plan-private"], {}, pick, { pool: "subscription" }),
-    (err: unknown) => err instanceof GateError && err.status === 404 && err.message === "model has no API route",
+    (err: unknown) =>
+      err instanceof GateError &&
+      err.status === 404 &&
+      err.message === "model plan-private has no API route; call plan-private without api/ on /api/subscription/v1",
   );
   assert.equal((await forwardToModel(["chat-mixed"], caller, "/embeddings", { input: "hi" })).depId, "mixed-public");
   const res = await POST(gatewayRequest("/api/v1/chat/completions", { model: "chat-mixed", messages: [{ role: "user", content: "hi" }] }));
@@ -310,7 +313,8 @@ test("internal callers reach internal and API routes but never a subscription", 
   assert.equal((await withDeployment(["overflows-to-private"], {}, pick, internal)).result, "private-chat");
   await assert.rejects(
     withDeployment(["plan-only"], {}, pick, internal),
-    (err: unknown) => err instanceof GateError && err.status === 404 && err.message === "model is only served by subscriptions",
+    (err: unknown) =>
+      err instanceof GateError && err.status === 404 && err.message === "model plan-only is only served by subscriptions",
   );
   groups.set("falls-to-private", groupRow("falls-to-private", [{ id: "falls-public", kind: "openai_compat" }], { fallbackGroups: ["chat-private"] }));
   try {
@@ -365,9 +369,9 @@ test("template matching and API model lists ignore internal routes while the MCP
   const { apiModelChoices, enabledModelChoices } = await import("@/lib/models/aliases");
   const { builderModels } = await import("@/lib/mcp/builder");
   resetGateway();
-  recordedPrisma.reset({
-    providerConnection: {
-      findMany: () =>
+  recordedDb.reset({
+    ProviderConnection: {
+      all: () =>
         [...groups.values()].flatMap((row) =>
           (row as ReturnType<typeof groupRow>).deployments.map((dep) => ({
             id: dep.provider.id,
@@ -401,9 +405,9 @@ test("sign-in providers cannot become internal and the flag reaches the manageme
   const { serializeProvider } = await import("@/lib/management/serialize");
   const { problemFromError } = await import("@/lib/http/problem");
   resetGateway();
-  recordedPrisma.reset({
-    providerConnection: {
-      findUnique: () => ({ id: "plan", name: "Plan", kind: "codex", baseUrl: "", apiKey: "", enabled: true, internal: false }),
+  recordedDb.reset({
+    ProviderConnection: {
+      first: () => ({ id: "plan", name: "Plan", kind: "codex", baseUrl: "", apiKey: "", enabled: true, internal: false }),
     },
   });
   const session = manager();
@@ -418,8 +422,8 @@ test("sign-in providers cannot become internal and the flag reaches the manageme
     runAsPrincipal(session, () => updateProvider({ id: "plan", name: "", baseUrl: "", apiKey: "", internal: true })),
     /INTERNAL_SIGN_IN/,
   );
-  assert.equal(recordedPrisma.called("providerConnection", "create").length, 0);
-  assert.equal(recordedPrisma.called("providerConnection", "update").length, 0);
+  assert.equal(recordedDb.called("ProviderConnection", "create").length, 0);
+  assert.equal(recordedDb.called("ProviderConnection", "update").length, 0);
 
   const problem = problemFromError(new Request("http://hub.local/api/mgmt/providers"), new Error("INTERNAL_SIGN_IN"));
   assert.equal(problem.status, 422);
@@ -439,8 +443,10 @@ test("sign-in providers cannot become internal and the flag reaches the manageme
     internal: true,
     newModels: "auto" as const,
     concurrency: { limit: null, adaptive: false, defaultLimit: 64 },
+    usageCeiling: 100,
     assignments: [],
     signIn: null,
+    connect: null,
     sharedVia: null,
     manageActive: false,
     lastUsedAt: null,

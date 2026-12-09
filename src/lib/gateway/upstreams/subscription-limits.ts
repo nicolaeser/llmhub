@@ -1,11 +1,12 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
+import { atomic } from "@/lib/db/sql";
 import { antigravityLimits } from "@/lib/gateway/upstreams/antigravity";
 import { fetchAvailableModels, fetchQuotaSummary } from "@/lib/gateway/upstreams/antigravity-api";
 import { antigravityQuotaBuckets } from "@/lib/gateway/upstreams/antigravity-quota";
 import { reportsLimits } from "@/lib/gateway/upstreams/provider-kinds";
 import { CLAUDE_OAUTH_BETAS } from "@/lib/gateway/upstreams/claude";
-import { claudeExtraUsage, claudeLimitWindows } from "@/lib/gateway/upstreams/claude-usage";
+import { claudeExtraUsage, claudeWindows } from "@/lib/gateway/upstreams/claude-usage";
 import { CODEX_USAGE_URL } from "@/lib/gateway/upstreams/codex";
 import { devinLimits } from "@/lib/gateway/upstreams/devin-account";
 import { devinStatusReply, readDevinStatus } from "@/lib/gateway/upstreams/devin-api";
@@ -114,7 +115,7 @@ export function codexLimits(payload: JsonMap, now = Date.now()): SubscriptionLim
 export function claudeLimits(payload: JsonMap, plan: string, now = Date.now()): SubscriptionLimits {
   return {
     plan,
-    windows: claudeLimitWindows(payload),
+    windows: claudeWindows(payload),
     credits: null,
     resetCredits: null,
     extraUsage: claudeExtraUsage(payload.extra_usage),
@@ -180,36 +181,45 @@ async function fetchXaiLimits(provider: LimitAccount): Promise<SubscriptionLimit
 }
 
 async function storedPlan(providerId: string): Promise<string> {
-  const row = await prisma.providerLogin.findUnique({ where: { providerId }, select: { plan: true } });
+  const row = await db.orm.public.ProviderLogin.where({ providerId }).select("plan").first();
   return row?.plan ?? "";
 }
 
-function planCheckDue(providerId: string, now: number): boolean {
-  if (now - (planCheckedAt.get(providerId) ?? -Infinity) < PLAN_CHECK_MS) return false;
+function planCheckDue(providerId: string, live: boolean, now: number): boolean {
+  if (!live && now - (planCheckedAt.get(providerId) ?? -Infinity) < PLAN_CHECK_MS) return false;
   planCheckedAt.set(providerId, now);
   return true;
 }
 
-async function currentPlan(providerId: string, read: () => Promise<string>, now = Date.now()): Promise<string> {
-  const [stored, fresh] = await Promise.all([storedPlan(providerId), planCheckDue(providerId, now) ? read() : ""]);
+async function currentPlan(
+  providerId: string,
+  read: () => Promise<string>,
+  live: boolean,
+  now = Date.now(),
+): Promise<string> {
+  const [stored, fresh] = await Promise.all([storedPlan(providerId), planCheckDue(providerId, live, now) ? read() : ""]);
+  if (fresh && stored && fresh !== stored) summaryRefusedUntil.delete(providerId);
   return fresh || stored;
 }
 
 async function saveLoginPlan(providerId: string, plan: string): Promise<void> {
   if (!plan) return;
   try {
-    await prisma.providerLogin.updateMany({ where: { providerId, plan: { not: plan } }, data: { plan } });
+    await db.orm.public.ProviderLogin.where({ providerId })
+      .where((login) => login.plan.neq(plan))
+      .updateAndCount({ plan });
   } catch (err) {
     logger.warn("subscription.plan_save_failed", { providerId, ...errorFields(err) });
   }
 }
 
-async function fetchAntigravityLimits(provider: LimitAccount): Promise<SubscriptionLimits> {
+async function fetchAntigravityLimits(provider: LimitAccount, live: boolean): Promise<SubscriptionLimits> {
   const auth = await usageAuth(provider);
   const { status, json, retryAfter } = await fetchAvailableModels(auth);
   failOn([{ status, json: null, retryAfterMs: retryAfterMs(retryAfter, Date.now()) }]);
   if (status < 200 || status >= 300) throw new LimitsFetchError("UPSTREAM_FAILED");
-  const limits = antigravityLimits(json, await currentPlan(provider.id, () => antigravityPlanOf(auth.key)));
+  const limits = antigravityLimits(json, await currentPlan(provider.id, () => antigravityPlanOf(auth.key), live));
+  if (live) summaryRefusedUntil.delete(provider.id);
   const buckets = await accountBuckets(provider.id, auth);
   return buckets.length ? { ...limits, windows: [...limits.windows, ...buckets] } : limits;
 }
@@ -265,22 +275,25 @@ export async function checkSignInSession(kind: SignInKind, session: SignInSessio
   return "unreachable";
 }
 
-async function fetchClaudeLimits(provider: LimitAccount): Promise<SubscriptionLimits> {
+async function fetchClaudeLimits(provider: LimitAccount, live: boolean): Promise<SubscriptionLimits> {
   const json = await fetchUsage(provider, CLAUDE_USAGE_URL, { "anthropic-beta": CLAUDE_OAUTH_BETAS.join(",") });
-  const plan = await currentPlan(provider.id, async () => claudeProfilePlan((await usageAuth(provider)).key));
+  const plan = await currentPlan(provider.id, async () => claudeProfilePlan((await usageAuth(provider)).key), live);
   return claudeLimits(json, plan);
 }
 
-export async function fetchSubscriptionLimits(provider: LimitAccount): Promise<SubscriptionLimits | null> {
-  const limits = await readSubscriptionLimits(provider);
+export async function fetchSubscriptionLimits(
+  provider: LimitAccount,
+  options: { live?: boolean } = {},
+): Promise<SubscriptionLimits | null> {
+  const limits = await readSubscriptionLimits(provider, options.live === true);
   if (limits) await saveLoginPlan(provider.id, limits.plan);
   return limits;
 }
 
-async function readSubscriptionLimits(provider: LimitAccount): Promise<SubscriptionLimits | null> {
+async function readSubscriptionLimits(provider: LimitAccount, live: boolean): Promise<SubscriptionLimits | null> {
   if (!reportsLimits(provider.kind)) return null;
-  if (provider.kind === "antigravity") return fetchAntigravityLimits(provider);
-  if (provider.kind === "claude") return fetchClaudeLimits(provider);
+  if (provider.kind === "antigravity") return fetchAntigravityLimits(provider, live);
+  if (provider.kind === "claude") return fetchClaudeLimits(provider, live);
   if (provider.kind === "grok_build") return fetchXaiLimits(provider);
   if (provider.kind === "kimi" || provider.kind === "kimi_ai") {
     return kimiLimits(await fetchUsage(provider, kimiUsageUrl(provider.kind)), await storedPlan(provider.id));
@@ -310,16 +323,24 @@ export function dropCachedLimits(providerId: string): void {
   cache.delete(providerId);
 }
 
-export async function forgetLimits(providerId: string, now = Date.now()): Promise<void> {
+export function forgetAccountChecks(providerId: string): void {
   cache.delete(providerId);
   summaryRefusedUntil.delete(providerId);
   planCheckedAt.delete(providerId);
+}
+
+export async function forgetLimits(providerId: string, now = Date.now()): Promise<void> {
+  forgetAccountChecks(providerId);
   try {
-    const written = await prisma.providerLimitSnapshot.updateMany({
-      where: { providerId },
-      data: { fetchedAt: null, error: "", failures: 0, nextAt: new Date(now), version: { increment: 1 } },
-    });
-    if (written.count) notifyLive("limits");
+    const written = await atomic.increment(
+      db,
+      "ProviderLimitSnapshot",
+      { providerId },
+      { version: 1 },
+      { fetchedAt: null, error: "", failures: 0, nextAt: new Date(now) },
+    );
+    if (written) notifyLive("limits");
+
   } catch (err) {
     logger.warn("subscription.limits_forget_failed", { providerId, ...errorFields(err) });
   }

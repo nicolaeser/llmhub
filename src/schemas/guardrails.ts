@@ -19,6 +19,10 @@ export const PII_TIMEOUT_MAX_SECONDS = 120;
 export const PII_TIMEOUT_DEFAULT_SECONDS = 30;
 export const MAX_PII_TEST_TEXT = 4_000;
 
+export const PII_MODES = ["mask", "block", "restore", "flag"] as const;
+
+export const GUARDRAIL_STATS_WINDOWS = [7, 14, 30] as const;
+
 export const POLICY_SCOPES = ["org", "team", "project", "key"] as const;
 
 export const POLICY_SECTIONS = ["pii", "injection", "secrets", "rules"] as const;
@@ -34,7 +38,7 @@ export const policyRefSchema = z.object({
 
 export const piiPolicySchema = z.object({
   enabled: z.boolean(),
-  mode: z.enum(["mask", "block", "restore"]),
+  mode: z.enum(PII_MODES),
   output: z.boolean(),
   entities: z.array(z.string().trim().min(1).max(64)).max(100),
   detector: z.enum(PII_DETECTORS).default("patterns"),

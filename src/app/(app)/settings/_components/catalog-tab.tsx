@@ -19,7 +19,7 @@ import { SettingSection, SettingSwitch, SettingText } from "./setting-fields";
 import { useErrorToast } from "@/components/console/use-error-toast";
 import { formats } from "@/i18n/formats";
 import { modelAlias } from "@/lib/gateway/catalog/model-alias";
-import { DEFAULT_JEV_MODEL } from "@/lib/gateway/catalog/model-catalog";
+import { DEFAULT_JEV_MODEL, JEV_DEFAULT_BASE_URL } from "@/lib/gateway/catalog/model-catalog";
 import { choicesForRole, type ModelRole } from "@/lib/models/model-role";
 import { Link } from "@/i18n/routing";
 import { useActionData } from "@/lib/hooks/use-action-data";
@@ -57,10 +57,13 @@ export default function CatalogTab() {
   const jevKeyReady = settings.catalog_jev.clear_api_key
     ? Boolean(settings.catalog_jev.api_key)
     : view.jevKeySet || Boolean(settings.catalog_jev.api_key);
+  const jevBaseUrl = (settings.catalog_jev.base_url ?? "").trim().replace(/\/+$/, "");
+  const jevCustomEndpoint = Boolean(jevBaseUrl) && jevBaseUrl !== JEV_DEFAULT_BASE_URL;
   const jevModel = modelAlias(settings.catalog_jev.model || DEFAULT_JEV_MODEL);
   const jevAlias = view.models.some((model) => model.alias === jevModel);
-  const jevReady = jevKeyReady || jevAlias;
-  const jevRoute = jevKeyReady ? "key" : jevAlias ? "alias" : "none";
+  const jevEndpoint = jevKeyReady || jevCustomEndpoint;
+  const jevReady = jevEndpoint || jevAlias;
+  const jevRoute = jevEndpoint ? "endpoint" : jevAlias ? "alias" : "none";
   const testModel = (feature: "catalog" | "knowledge", role: FeatureModelRole) => (model: string) =>
     testFeatureModelAction({ feature, role, model });
   const testButton = (role: FeatureModelRole, model: string) =>
@@ -106,22 +109,42 @@ export default function CatalogTab() {
           isDisabled={disabled || (!settings.catalog_jev.enabled && !jevReady)}
           hint={t("jev.enabledHint", { ready: jevReady ? "true" : "false" })}
         />
-        {view.canManage ? (
-          <>
-            <TextField
-              fullWidth
-              type="password"
-              value={settings.catalog_jev.api_key}
-              onChange={(api_key) => jev({ api_key, clear_api_key: false })}
+        <div className="grid gap-4 md:grid-cols-2 md:items-start">
+          <SettingText
+            label={t("jev.baseUrl")}
+            value={settings.catalog_jev.base_url ?? ""}
+            onChange={(base_url) => jev({ base_url })}
+            isDisabled={disabled}
+            placeholder={JEV_DEFAULT_BASE_URL}
+            hint={t("jev.baseUrlHint")}
+          />
+          <div className="space-y-2">
+            <SettingText
+              label={t("jev.model")}
+              value={settings.catalog_jev.model}
+              onChange={(model) => jev({ model })}
               isDisabled={disabled}
-              className="max-w-xl"
-            >
-              <Label>{t("jev.apiKey")}</Label>
-              <Input autoComplete="off" placeholder={t("jev.apiKeyState", { set: view.jevKeySet ? "true" : "false" })} />
-              <Description>{t("jev.apiKeyHint")}</Description>
-            </TextField>
-            {view.jevKeySet ? (
-              <div className="flex flex-wrap items-center gap-3">
+              placeholder={DEFAULT_JEV_MODEL}
+              hint={t("jev.modelHint", { route: jevRoute, model: jevModel })}
+            />
+            {view.canManage && jevRoute === "alias" ? (
+              <ModelTestButton model={jevModel} test={testModel("catalog", "jev")} />
+            ) : null}
+          </div>
+          {view.canManage ? (
+            <div className="space-y-3">
+              <TextField
+                fullWidth
+                type="password"
+                value={settings.catalog_jev.api_key}
+                onChange={(api_key) => jev({ api_key, clear_api_key: false })}
+                isDisabled={disabled}
+              >
+                <Label>{t("jev.apiKey")}</Label>
+                <Input autoComplete="off" placeholder={t("jev.apiKeyState", { set: view.jevKeySet ? "true" : "false" })} />
+                <Description>{t("jev.apiKeyHint")}</Description>
+              </TextField>
+              {view.jevKeySet ? (
                 <Button
                   size="sm"
                   variant={settings.catalog_jev.clear_api_key ? "secondary" : "danger-soft"}
@@ -136,10 +159,10 @@ export default function CatalogTab() {
                 >
                   {settings.catalog_jev.clear_api_key ? t("jev.keepKey") : t("jev.clearKey")}
                 </Button>
-              </div>
-            ) : null}
-          </>
-        ) : null}
+              ) : null}
+            </div>
+          ) : null}
+        </div>
         <Disclosure>
           <Disclosure.Heading>
             <Disclosure.Trigger className="flex w-full items-center justify-between gap-2 text-sm text-muted">
@@ -148,7 +171,7 @@ export default function CatalogTab() {
             </Disclosure.Trigger>
           </Disclosure.Heading>
           <Disclosure.Content>
-            <Disclosure.Body className="grid gap-4 pt-3 md:grid-cols-2 md:items-start">
+            <Disclosure.Body className="pt-3">
               <NumberField
                 fullWidth
                 value={settings.catalog_min_confidence}
@@ -158,6 +181,7 @@ export default function CatalogTab() {
                 step={0.01}
                 formatOptions={formats.number.percent}
                 isDisabled={disabled}
+                className="max-w-sm"
               >
                 <Label>{t("jev.minConfidence")}</Label>
                 <NumberField.Group>
@@ -167,19 +191,6 @@ export default function CatalogTab() {
                 </NumberField.Group>
                 <Description>{t("jev.minConfidenceHint")}</Description>
               </NumberField>
-              <div className="space-y-2">
-                <SettingText
-                  label={t("jev.model")}
-                  value={settings.catalog_jev.model}
-                  onChange={(model) => jev({ model })}
-                  isDisabled={disabled}
-                  placeholder={DEFAULT_JEV_MODEL}
-                  hint={t("jev.modelHint", { route: jevRoute, model: jevModel })}
-                />
-                {view.canManage && jevRoute === "alias" ? (
-                  <ModelTestButton model={jevModel} test={testModel("catalog", "jev")} />
-                ) : null}
-              </div>
             </Disclosure.Body>
           </Disclosure.Content>
         </Disclosure>

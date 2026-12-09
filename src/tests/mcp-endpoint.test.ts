@@ -1,4 +1,4 @@
-import "./support/recorded-prisma";
+import "./support/recorded-db";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { GateError } from "@/lib/gateway/errors";
@@ -20,10 +20,13 @@ import {
   serveMcpPost,
   type McpEndpointTools,
 } from "@/lib/mcp/endpoint";
-import { MCP_SSE_MESSAGES_PATH, openMcpSseStream, postMcpSseMessage } from "@/lib/mcp/endpoint-sse";
+import { openMcpSseStream, postMcpSseMessage } from "@/lib/mcp/endpoint-sse";
 import { headerValue } from "@/lib/mcp/headers";
 import type { JsonMap } from "@/types/gateway";
-import type { McpConnection, McpFetch } from "@/types/mcp";
+import type { McpConnection, McpEndpointScope, McpFetch } from "@/types/mcp";
+
+const LAB_SCOPE: McpEndpointScope = { kind: "server", serverId: "lab" };
+const LAB_MESSAGES_PATH = "/api/v1/mcp/lab/messages";
 
 const META = {
   "io.modelcontextprotocol/protocolVersion": MCP_PROTOCOL_VERSION,
@@ -127,7 +130,7 @@ test("legacy requests negotiate a version and reject headers they cannot honor",
   for (const version of MCP_LEGACY_PROTOCOL_VERSIONS) {
     const init = await answerMcp({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: version } }, new Headers(), tools, signal());
     assert.equal(resultOf(init.body).protocolVersion, version);
-    assert.deepEqual(resultOf(init.body).capabilities, { tools: { listChanged: false } });
+    assert.deepEqual(resultOf(init.body).capabilities, { tools: { listChanged: false }, logging: {} });
   }
   const unversioned = await answerMcp({ jsonrpc: "2.0", id: 2, method: "tools/list" }, new Headers(), tools, signal());
   assert.equal(unversioned.status, 200);
@@ -200,14 +203,14 @@ function sseFetch(owner: string): McpFetch {
   return async (url, init) => {
     const req = new Request(url, { method: init.method, headers: init.headers, body: init.body, signal: init.signal });
     const path = new URL(url).pathname;
-    if (init.method === "GET" && path === "/api/v1/mcp/sse") return openMcpSseStream(owner, init.signal ?? signal());
-    if (init.method === "POST" && path === MCP_SSE_MESSAGES_PATH) return postMcpSseMessage(req, owner, tools);
+    if (init.method === "GET" && path === "/api/v1/mcp/lab/sse") return openMcpSseStream(owner, init.signal ?? signal(), LAB_SCOPE);
+    if (init.method === "POST" && path === LAB_MESSAGES_PATH) return postMcpSseMessage(req, owner, LAB_SCOPE, async () => tools);
     return new Response(null, { status: 404 });
   };
 }
 
 test("the deprecated HTTP+SSE transport serves 2024-11-05 clients", async () => {
-  const client = new McpClient({ url: "http://hub.test/api/v1/mcp/sse", fetch: sseFetch("key:a"), connection: { transport: "sse", protocolVersion: "2024-11-05" } });
+  const client = new McpClient({ url: "http://hub.test/api/v1/mcp/lab/sse", fetch: sseFetch("key:a"), connection: { transport: "sse", protocolVersion: "2024-11-05" } });
   assert.equal(await client.discover(), "lab");
   assert.equal((await client.callTool("echo", { text: "sse" })).text, "echo sse");
   assert.deepEqual(client.connection, { transport: "sse", protocolVersion: MCP_LEGACY_PROTOCOL_VERSIONS[0] });
@@ -216,16 +219,17 @@ test("the deprecated HTTP+SSE transport serves 2024-11-05 clients", async () => 
 
 test("HTTP+SSE messages only reach the stream of the same caller", async () => {
   const abort = new AbortController();
-  const res = openMcpSseStream("key:owner", abort.signal);
+  const res = openMcpSseStream("key:owner", abort.signal, LAB_SCOPE);
   const reader = res.body!.getReader();
   const first = new TextDecoder().decode((await reader.read()).value);
   const endpoint = /data: (\S+)/.exec(first)![1]!;
-  assert.match(endpoint, new RegExp(`^${MCP_SSE_MESSAGES_PATH}\\?sessionId=`));
+  assert.match(endpoint, new RegExp(`^${LAB_MESSAGES_PATH}\\?sessionId=`));
   const post = (owner: string) =>
     postMcpSseMessage(
       new Request(`http://hub.test${endpoint}`, { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }) }),
       owner,
-      tools,
+      LAB_SCOPE,
+      async () => tools,
     );
   assert.equal((await post("key:intruder")).status, 404);
   assert.equal((await post("key:owner")).status, 202);
@@ -233,4 +237,56 @@ test("HTTP+SSE messages only reach the stream of the same caller", async () => {
   assert.match(delivered, /^event: message\ndata: \{"jsonrpc":"2.0","id":1,"result":\{\}\}/);
   abort.abort();
   assert.equal((await post("key:owner")).status, 404);
+});
+
+test("an HTTP+SSE session posts to its own endpoint's messages path and keeps that endpoint's toolset", async () => {
+  const abort = new AbortController();
+  const scope = { kind: "server", serverId: "srv1" } as const;
+  const res = openMcpSseStream("key:owner", abort.signal, scope);
+  const reader = res.body!.getReader();
+  const endpoint = /data: (\S+)/.exec(new TextDecoder().decode((await reader.read()).value))![1]!;
+  assert.match(endpoint, /^\/api\/v1\/mcp\/srv1\/messages\?sessionId=/);
+  const asked: unknown[] = [];
+  const post = (body: JsonMap, routeScope: McpEndpointScope, known = true) =>
+    postMcpSseMessage(new Request(`http://hub.test${endpoint}`, { method: "POST", body: JSON.stringify(body) }), "key:owner", routeScope, async (seen) => {
+      asked.push(seen);
+      return known ? { ...tools, info: { name: "srv", title: "Server", version: "1" } } : null;
+    });
+  assert.equal((await post({ jsonrpc: "2.0", id: 1, method: "ping" }, { kind: "kb" })).status, 404);
+  assert.equal((await post({ jsonrpc: "2.0", id: 1, method: "ping" }, { kind: "server", serverId: "srv2" })).status, 404);
+  assert.equal((await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2024-11-05" } }, scope)).status, 202);
+  const delivered = new TextDecoder().decode((await reader.read()).value);
+  assert.match(delivered, /"serverInfo":\{"name":"srv","title":"Server","version":"1"\}/);
+  assert.deepEqual(asked, [scope]);
+  assert.equal((await post({ jsonrpc: "2.0", id: 2, method: "ping" }, scope, false)).status, 404);
+  abort.abort();
+});
+
+test("an HTTP+SSE session calls tools with the version it negotiated in initialize", async () => {
+  for (const [requested, structured] of [
+    ["2025-06-18", true],
+    ["2024-11-05", false],
+  ] as const) {
+    const abort = new AbortController();
+    const res = openMcpSseStream("key:versions", abort.signal, LAB_SCOPE);
+    const reader = res.body!.getReader();
+    const endpoint = /data: (\S+)/.exec(new TextDecoder().decode((await reader.read()).value))![1]!;
+    const seen: string[] = [];
+    const versioned: McpEndpointTools = {
+      ...tools,
+      async call(_name, _args, _signal, protocolVersion = "") {
+        seen.push(protocolVersion);
+        return { content: [{ type: "text", text: "ok" }], ...(protocolVersion >= "2025-06-18" ? { structuredContent: { ok: true } } : {}), isError: false };
+      },
+    };
+    const post = (body: JsonMap): Promise<Response> =>
+      postMcpSseMessage(new Request(`http://hub.test${endpoint}`, { method: "POST", body: JSON.stringify(body) }), "key:versions", LAB_SCOPE, async () => versioned);
+    assert.equal((await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: requested, capabilities: {} } })).status, 202);
+    await reader.read();
+    assert.equal((await post({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "echo", arguments: {} } })).status, 202);
+    const delivered = new TextDecoder().decode((await reader.read()).value);
+    assert.deepEqual(seen, [requested]);
+    assert.equal(delivered.includes('"structuredContent"'), structured, requested);
+    abort.abort();
+  }
 });

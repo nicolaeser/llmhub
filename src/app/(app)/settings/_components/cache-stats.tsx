@@ -3,7 +3,7 @@
 import { useId, useState, useTransition } from "react";
 import { Label, ListBox, Select } from "@heroui/react";
 import { Coins, Database, Gauge, PiggyBank, Receipt, Sparkles } from "lucide-react";
-import { useFormatter, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import StatCard from "@/components/console/stat-card";
 import { loadCacheStatsAction } from "../_action";
 import { CACHE_STATS_RANGES } from "@/lib/gateway/cache/cache-settings";
@@ -14,7 +14,6 @@ import { useErrorToast } from "@/components/console/use-error-toast";
 export default function CacheStats({ initial, semanticOn }: { initial: ResponseCacheStats; semanticOn: boolean }) {
   const t = useTranslations("Settings.cache");
   const showError = useErrorToast();
-  const format = useFormatter();
   const [stats, setStats] = useState(initial);
   const [days, setDays] = useState(initial.days);
   const [pending, start] = useTransition();
@@ -24,7 +23,8 @@ export default function CacheStats({ initial, semanticOn }: { initial: ResponseC
     {
       key: "hitRate",
       label: t("stats.hitRate"),
-      value: format.number(stats.hitRate, "percent"),
+      value: stats.hitRate,
+      format: "percent" as const,
       icon: Gauge,
       tone: "accent" as const,
     },
@@ -38,14 +38,15 @@ export default function CacheStats({ initial, semanticOn }: { initial: ResponseC
     {
       key: "netSaved",
       label: t("stats.netSaved"),
-      value: format.number(stats.netSaved, "money"),
+      value: stats.netSaved,
+      format: "money" as const,
       icon: PiggyBank,
       tone: stats.netSaved > 0 ? ("success" as const) : ("accent" as const),
     },
     {
       key: "savedTokens",
       label: t("stats.savedTokens"),
-      value: format.number(stats.savedTokens, "integer"),
+      value: stats.savedTokens,
       icon: Coins,
       tone: "success" as const,
     },
@@ -54,14 +55,15 @@ export default function CacheStats({ initial, semanticOn }: { initial: ResponseC
           {
             key: "semanticHits",
             label: t("stats.semanticHits"),
-            value: format.number(stats.semanticHits, "integer"),
+            value: stats.semanticHits,
             icon: Sparkles,
             tone: "accent" as const,
           },
           {
             key: "lookupCost",
             label: t("stats.lookupCost"),
-            value: format.number(stats.lookupCost, "money"),
+            value: stats.lookupCost,
+            format: "money" as const,
             icon: Receipt,
             tone: "warning" as const,
           },
@@ -115,6 +117,7 @@ export default function CacheStats({ initial, semanticOn }: { initial: ResponseC
             key={tile.key}
             label={tile.label}
             value={pending ? null : tile.value}
+            format={tile.format}
             icon={tile.icon}
             tone={tile.tone}
           />

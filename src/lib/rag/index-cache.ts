@@ -1,5 +1,5 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { buildFileIndex } from "@/lib/rag/file-index";
 import type { FileIndex } from "@/types/rag";
 
@@ -68,11 +68,11 @@ export async function fileIndexes(
   }
   for (let i = 0; i < stale.length; i += LOAD_FILES_PER_QUERY) {
     const slice = stale.slice(i, i + LOAD_FILES_PER_QUERY);
-    const rows = await prisma.vectorChunk.findMany({
-      where: { storeId, fileId: { in: slice.map((file) => file.fileId) } },
-      orderBy: [{ fileId: "asc" }, { position: "asc" }],
-      select: { id: true, fileId: true, position: true, embedding: true, terms: true },
-    });
+    const rows = await db.orm.public.VectorChunk.where({ storeId })
+      .where((chunk) => chunk.fileId.in(slice.map((file) => file.fileId)))
+      .orderBy([(chunk) => chunk.fileId.asc(), (chunk) => chunk.position.asc()])
+      .select("id", "fileId", "position", "embedding", "terms")
+      .all();
     const grouped = new Map<string, typeof rows>();
     for (const row of rows) {
       const list = grouped.get(row.fileId) ?? [];

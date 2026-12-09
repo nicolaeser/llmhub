@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { stopLocalCatalogTasks } from "@/lib/gateway/catalog/catalog-tasks";
 import { loadLogs } from "@/lib/gateway/request-logs/explorer";
@@ -34,11 +34,9 @@ test("system calls are metered with empty tenancy, store no content, and stay ou
     );
     stopLocalCatalogTasks();
     providerIds.push(created.provider.id);
-    await prisma.modelGroup.create({
-      data: {
-        alias,
-        deployments: { create: [{ kind: "openai_compat", providerId: created.provider.id, model: "embed-small" }] },
-      },
+    await db.orm.public.ModelGroup.create({
+      alias,
+      deployments: (deployments) => deployments.create([{ kind: "openai_compat", providerId: created.provider.id, model: "embed-small" }]),
     });
 
     upstream.length = 0;
@@ -46,7 +44,7 @@ test("system calls are metered with empty tenancy, store no content, and stay ou
     assert.deepEqual([result.ok, result.model, result.status], [true, alias, 200]);
     assert.deepEqual(upstream, ["https://private-embed.test/v1/embeddings"]);
 
-    const usage = await prisma.usageDaily.findMany({ where: { model: alias } });
+    const usage = await db.orm.public.UsageDaily.where({ model: alias }).all();
     assert.equal(usage.length, 1);
     const [row] = usage;
     assert.deepEqual(
@@ -54,10 +52,10 @@ test("system calls are metered with empty tenancy, store no content, and stay ou
       ["", "", "", "", "", ""],
     );
     assert.deepEqual([row!.requests, Number(row!.promptTokens)], [1, 4]);
-    const spend = await prisma.spendEvent.findMany({ where: { model: alias } });
+    const spend = await db.orm.public.SpendEvent.where({ model: alias }).all();
     assert.equal(spend.length, 1);
     assert.deepEqual([spend[0]!.keyId, spend[0]!.userId, spend[0]!.orgId], ["", "", ""]);
-    const logs = await prisma.requestLog.findMany({ where: { model: alias }, include: { contents: true } });
+    const logs = await db.orm.public.RequestLog.where({ model: alias }).include("contents").all();
     assert.equal(logs.length, 1);
     assert.deepEqual(
       [logs[0]!.endpoint, logs[0]!.contentSkip, logs[0]!.contents, logs[0]!.keyId, logs[0]!.userId, logs[0]!.orgId],
@@ -89,12 +87,12 @@ test("system calls are metered with empty tenancy, store no content, and stay ou
     assert.deepEqual([platformLogs.requestTotal, platformLogs.spendTotal], [1, 1]);
   } finally {
     stopLocalCatalogTasks();
-    await prisma.usageDaily.deleteMany({ where: { model: alias } });
-    await prisma.requestLog.deleteMany({ where: { model: alias } });
-    await prisma.spendEvent.deleteMany({ where: { model: alias } });
-    await prisma.modelGroup.deleteMany({ where: { alias } });
-    await prisma.providerConnection.deleteMany({ where: { id: { in: providerIds } } });
+    await db.orm.public.UsageDaily.where({ model: alias }).deleteAndCount();
+    await db.orm.public.RequestLog.where({ model: alias }).deleteAndCount();
+    await db.orm.public.SpendEvent.where({ model: alias }).deleteAndCount();
+    await db.orm.public.ModelGroup.where({ alias }).deleteAndCount();
+    if (providerIds.length) await db.orm.public.ProviderConnection.where((row) => row.id.in(providerIds)).deleteAndCount();
     await data.cleanup();
-    await prisma.user.deleteMany({ where: { id: owner.user.id } });
+    await db.orm.public.User.where({ id: owner.user.id }).deleteAndCount();
   }
 });

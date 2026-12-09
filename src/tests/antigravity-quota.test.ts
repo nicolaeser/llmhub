@@ -1,3 +1,5 @@
+import { recordedDb, type DbCall } from "./support/recorded-db";
+import { matchesWhere } from "./support/db-match";
 import assert from "node:assert/strict";
 import test, { afterEach, beforeEach } from "node:test";
 import { antigravityQuotaBuckets } from "@/lib/gateway/upstreams/antigravity-quota";
@@ -32,17 +34,18 @@ type FakeLogin = {
 
 const logins = new Map<string, FakeLogin>();
 
-(globalThis as { prisma?: unknown }).prisma = {
-  providerLogin: {
-    findUnique: async ({ where }: { where: { providerId: string } }) => {
-      const row = logins.get(where.providerId);
+recordedDb.base = {
+  ProviderLogin: {
+    first: (call: DbCall) => {
+      const row = [...logins.values()].find((item) => matchesWhere(item, call.where));
       return row ? { ...row } : null;
     },
-    updateMany: async ({ where, data }: { where: { providerId: string; plan?: { not: string } }; data: { plan?: string } }) => {
-      const row = logins.get(where.providerId);
-      if (!row || where.plan === undefined || data.plan === undefined || row.plan === data.plan) return { count: 0 };
-      row.plan = data.plan;
-      return { count: 1 };
+    updateAndCount: (call: DbCall) => {
+      const plan = (call.data as { plan?: string }).plan;
+      const rows = [...logins.values()].filter((item) => matchesWhere(item, call.where));
+      if (plan === undefined) return 0;
+      for (const row of rows) row.plan = plan;
+      return rows.length;
     },
   },
 };

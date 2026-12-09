@@ -4,7 +4,7 @@ import reactHooks from "eslint-plugin-react-hooks";
 import tseslint from "typescript-eslint";
 
 export default defineConfig([
-  globalIgnores([".next/**", "out/**", "build/**", "next-env.d.ts", "src/generated/**", "postgres-data/**", "redis-data/**"]),
+  globalIgnores([".next/**", "out/**", "build/**", "next-env.d.ts", "src/generated/**", "postgres-data/**", "redis-data/**", "vector-data/**", "prisma/contract-migrations/**", ".agents/**", ".claude/**", ".cursor/**", ".devin/**"]),
   js.configs.recommended,
   tseslint.configs.recommended,
   reactHooks.configs.flat["recommended-latest"],

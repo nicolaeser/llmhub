@@ -3,9 +3,19 @@ import "server-only";
 import { maintainContentStorage } from "@/lib/gateway/request-logs/content-storage";
 import { purgeAuthRecords } from "@/lib/auth/cleanup";
 import { ATTEMPT_RETENTION_MS } from "@/lib/auth/throttle";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { sweepExpiredHolds } from "@/lib/gateway/billing/budget-hold";
 import { fireAlert } from "@/lib/alerts/notify";
+import { loadBudgetHolders, notifyBudgetThresholds } from "@/lib/notifications/detect-budgets";
+import { notifyConnectTransitions } from "@/lib/notifications/detect-connect";
+import { notifyHealthTransitions } from "@/lib/notifications/detect-health";
+import { notifyLimitWindows } from "@/lib/notifications/detect-limits";
+import { notifySecurityActivity } from "@/lib/notifications/detect-security";
+import { notifyUpdateState } from "@/lib/notifications/detect-updates";
+import { purgeOldNotifications } from "@/lib/notifications/maintenance";
+import { sendDigests } from "@/lib/notifications/digest";
+import { checkPushReceipts } from "@/lib/notifications/push";
+import { pushRecheckReminders } from "@/lib/notifications/push-reminders";
 import { runPendingBatches } from "@/lib/gateway/endpoints/batches";
 import { refreshDueLogins, syncLoginJournal } from "@/lib/gateway/upstreams/credentials";
 import { pruneSupersededLogins } from "@/lib/providers/account-match";
@@ -13,11 +23,18 @@ import { pruneSubAddLinks } from "@/lib/providers/sub-add-prune";
 import { runAutoResets } from "@/lib/gateway/upstreams/reset-redeem";
 import { refreshDueLimits } from "@/lib/providers/limit-refresh";
 import { runWindowKickoffs } from "@/lib/providers/window-kickoff";
+import { syncDueConnectLinks } from "@/lib/connect/link-sync";
+import { purgeLateShareActivity } from "@/lib/connect/share-purge";
+import { pruneOAuth } from "@/lib/oauth/prune";
 import { crossedThresholds, forecastBudget } from "@/lib/usage/forecast";
 import { purgeStoredObjects } from "@/lib/gateway/storage/objects";
 import { purgeIdempotencyKeys } from "@/lib/gateway/storage/idempotency";
 import { runPendingIngests } from "@/lib/rag/ingest";
 import { expireVectorStores, purgeOrphanUploads } from "@/lib/rag/stores";
+import { runDueSources } from "@/lib/rag/sources";
+import { runDueDocsCrawls } from "@/lib/mcp/docs-job";
+import { runDueDocsBuilds } from "@/lib/mcp/docs-build";
+import { syncVectorIndex } from "@/lib/rag/vector-index";
 import { getAlertState, getEnterprise, saveAlertState } from "@/lib/settings/enterprise";
 import { DEFAULT_OBJECT_RETENTION_DAYS } from "@/lib/settings/retention-defaults";
 import { errorFields } from "@/lib/logging/format";
@@ -36,6 +53,23 @@ import type { RetentionHolds } from "@/types/archive";
 import type { Enterprise } from "@/types/settings";
 import type { MaintenanceSweepResult, SpendResetRow } from "@/types/jobs";
 import { money } from "@/lib/utils/money";
+
+async function runNotificationSweep(now: Date): Promise<number> {
+  const jobs: [string, () => Promise<number>][] = [
+    ["notify_limits", () => notifyLimitWindows()],
+    ["notify_health", () => notifyHealthTransitions(now.getTime())],
+    ["notify_updates", () => notifyUpdateState()],
+    ["notify_connect", () => notifyConnectTransitions(now)],
+    ["notify_security", () => notifySecurityActivity(now)],
+    ["notify_retention", () => purgeOldNotifications(now)],
+    ["push_receipts", () => checkPushReceipts(now)],
+    ["push_recheck_reminders", () => pushRecheckReminders(now)],
+    ["digests", () => sendDigests(now)],
+  ];
+  let total = 0;
+  for (const [name, job] of jobs) total += await runSweepJob(name, job);
+  return total;
+}
 
 export async function runSweepJob(name: string, job: () => Promise<number>): Promise<number> {
   try {
@@ -79,31 +113,27 @@ export async function runMaintenanceSweep(
   const attemptCutoff = new Date(now.getTime() - ATTEMPT_RETENTION_MS);
   const [sessions, resetTokens, loginAttempts, tempBudgets, budgetHolds, rotatedKeys] =
     await Promise.all([
-      prisma.session.deleteMany({ where: { expiresAt: { lt: now } } }),
-      prisma.passwordResetToken.deleteMany({
-        where: {
-          OR: [{ expiresAt: { lt: now } }, { usedAt: { not: null } }],
-        },
-      }),
-      prisma.loginAttempt.deleteMany({
-        where: { createdAt: { lt: attemptCutoff } },
-      }),
-      prisma.tempBudget.deleteMany({ where: { until: { lt: now } } }),
+      db.orm.public.Session.where((session) => session.expiresAt.lt(now)).deleteAndCount(),
+      db.orm.public.PasswordResetToken.where((token, { fns }) =>
+        fns.or(token.expiresAt.lt(now), token.usedAt.isNotNull()),
+      ).deleteAndCount(),
+      db.orm.public.LoginAttempt.where((attempt) => attempt.createdAt.lt(attemptCutoff)).deleteAndCount(),
+      db.orm.public.TempBudget.where((boost) => boost.until.lt(now)).deleteAndCount(),
       sweepExpiredHolds(now),
-      prisma.virtualKey.updateMany({
-        where: { prevHashUntil: { not: null, lt: now } },
-        data: { prevHash: "", prevHashUntil: null },
+      db.orm.public.VirtualKey.where((key, { fns }) => fns.and(key.prevHashUntil.isNotNull(), key.prevHashUntil.lt(now))).updateAndCount({
+        prevHash: "",
+        prevHashUntil: null,
       }),
     ]);
   const auth = await purgeAuthRecords(now);
 
   const result: MaintenanceSweepResult = {
-    sessions: sessions.count + auth.sessions,
-    resetTokens: resetTokens.count,
-    loginAttempts: loginAttempts.count,
-    tempBudgets: tempBudgets.count,
+    sessions: sessions + auth.sessions,
+    resetTokens,
+    loginAttempts,
+    tempBudgets,
     budgetHolds,
-    rotatedKeys: rotatedKeys.count,
+    rotatedKeys,
     requestLogs: 0,
     requestContents: 0,
     contentRows: 0,
@@ -119,6 +149,9 @@ export async function runMaintenanceSweep(
     batches: 0,
     vectorFiles: 0,
     vectorStores: 0,
+    knowledgeSources: 0,
+    docsCrawls: 0,
+    docsBuilds: 0,
     reports: 0,
     loginJournal: 0,
     signIns: 0,
@@ -127,6 +160,10 @@ export async function runMaintenanceSweep(
     limits: 0,
     resets: 0,
     kickoffs: 0,
+    connectLinks: 0,
+    connectPurged: 0,
+    oauth: 0,
+    notifications: 0,
   };
 
   const enterprise = await sweepSettings();
@@ -154,6 +191,10 @@ export async function runMaintenanceSweep(
   result.storedObjects += await runSweepJob("orphan_uploads", () => purgeOrphanUploads(now));
   result.storedObjects += await runSweepJob("log_attachments", () => pruneOrphanAttachments(now));
   result.vectorFiles = await runSweepJob("vector_ingests", () => runPendingIngests());
+  result.vectorFiles += await runSweepJob("vector_index", () => syncVectorIndex(now));
+  result.knowledgeSources = await runSweepJob("knowledge_sources", () => runDueSources(now));
+  result.docsCrawls = await runSweepJob("mcp_docs_crawls", () => runDueDocsCrawls(now));
+  result.docsBuilds = await runSweepJob("mcp_docs_builds", () => runDueDocsBuilds(now));
   await runSweepJob("spend_resets", () => runSpendResets(now));
   await runSweepJob("budget_alerts", () => runBudgetAlerts());
   await runSweepJob("spend_anomaly_alerts", () => runSpendAnomalyAlerts(now));
@@ -169,45 +210,66 @@ export async function runMaintenanceSweep(
   result.limits = await runSweepJob("subscription_limits", () => refreshDueLimits(now.getTime() + Date.now() - startedAt));
   result.resets = await runSweepJob("auto_resets", () => runAutoResets(now.getTime()));
   result.kickoffs = await runSweepJob("window_kickoffs", () => runWindowKickoffs(now.getTime()));
+  result.connectLinks = await runSweepJob("connect_links", () => syncDueConnectLinks(now.getTime()));
+  result.connectPurged = await runSweepJob("connect_share_purge", () => purgeLateShareActivity(now.getTime()));
+  result.oauth = await runSweepJob("oauth", () => pruneOAuth(now));
+  result.notifications = await runNotificationSweep(now);
   return result;
 }
 
-const RESET_SELECT = { id: true, budgetDuration: true, spendResetAt: true, createdAt: true } as const;
+const RESET_FIELDS = ["id", "budgetDuration", "spendResetAt", "createdAt"] as const;
 
 async function resetElapsedPeriods(
   rows: SpendResetRow[],
   now: Date,
-  reset: (where: { id: string; spendResetAt: Date | null }) => Promise<{ count: number }>,
+  reset: (where: { id: string; spendResetAt: Date | null }) => Promise<number>,
 ): Promise<number> {
   const { periodElapsed } = await import("@/lib/gateway/billing/period");
   let n = 0;
   for (const row of rows) {
     if (!periodElapsed(row.budgetDuration, row.spendResetAt, now, row.createdAt)) continue;
-    n += (await reset({ id: row.id, spendResetAt: row.spendResetAt })).count;
+    n += await reset({ id: row.id, spendResetAt: row.spendResetAt });
   }
   return n;
 }
 
+export function budgetAlertStamp(cap: number, highest: number, period: string): string {
+  const base = `${Math.round(cap)}:${highest}`;
+  return period && period !== "open" ? `${base}:${period}` : base;
+}
+
 export async function runSpendResets(now = new Date()): Promise<number> {
-  const data = { spend: 0, spendResetAt: now };
+  const data = { spend: "0", spendResetAt: now };
   let n = 0;
-  n += await resetElapsedPeriods(await prisma.virtualKey.findMany({ select: RESET_SELECT }), now, (where) =>
-    prisma.virtualKey.updateMany({ where, data }),
+  n += await resetElapsedPeriods(
+    await db.orm.public.VirtualKey.where((row) => row.budgetDuration.neq("")).select(...RESET_FIELDS).all(),
+    now,
+    (where) => db.orm.public.VirtualKey.where(where).updateAndCount(data),
   );
-  n += await resetElapsedPeriods(await prisma.user.findMany({ select: RESET_SELECT }), now, (where) =>
-    prisma.user.updateMany({ where, data }),
+  n += await resetElapsedPeriods(
+    await db.orm.public.User.where((row) => row.budgetDuration.neq("")).select(...RESET_FIELDS).all(),
+    now,
+    (where) => db.orm.public.User.where(where).updateAndCount(data),
   );
-  n += await resetElapsedPeriods(await prisma.member.findMany({ select: RESET_SELECT }), now, (where) =>
-    prisma.member.updateMany({ where, data }),
+  n += await resetElapsedPeriods(
+    await db.orm.public.Member.where((row) => row.budgetDuration.neq("")).select(...RESET_FIELDS).all(),
+    now,
+    (where) => db.orm.public.Member.where(where).updateAndCount(data),
   );
-  n += await resetElapsedPeriods(await prisma.team.findMany({ select: RESET_SELECT }), now, (where) =>
-    prisma.team.updateMany({ where, data }),
+  n += await resetElapsedPeriods(
+    await db.orm.public.Team.where((row) => row.budgetDuration.neq("")).select(...RESET_FIELDS).all(),
+    now,
+    (where) => db.orm.public.Team.where(where).updateAndCount(data),
   );
-  n += await resetElapsedPeriods(await prisma.organization.findMany({ select: RESET_SELECT }), now, (where) =>
-    prisma.organization.updateMany({ where, data }),
+  n += await resetElapsedPeriods(
+    await db.orm.public.Organization.where((row) => row.budgetDuration.neq("")).select(...RESET_FIELDS).all(),
+    now,
+    (where) => db.orm.public.Organization.where(where).updateAndCount(data),
   );
-  n += await resetElapsedPeriods(await prisma.project.findMany({ select: RESET_SELECT }), now, (where) =>
-    prisma.project.updateMany({ where, data }),
+  n += await resetElapsedPeriods(
+    await db.orm.public.Project.where((row) => row.budgetDuration.neq("")).select(...RESET_FIELDS).all(),
+    now,
+    (where) => db.orm.public.Project.where(where).updateAndCount(data),
   );
   return n;
 }
@@ -218,78 +280,8 @@ export async function runBudgetAlerts(): Promise<number> {
     ? enterprise.budget_alert_thresholds
     : [50, 80, 100];
   const state = await getAlertState("budget");
-  const [keys, users, members, teams, orgs, projects] = await Promise.all([
-    prisma.virtualKey.findMany({
-      select: {
-        id: true,
-        keyAlias: true,
-        prefix: true,
-        spend: true,
-        maxBudget: true,
-      },
-    }),
-    prisma.user.findMany({
-      where: { maxBudget: { gt: 0 } },
-      select: { id: true, username: true, spend: true, maxBudget: true },
-    }),
-    prisma.member.findMany({
-      where: { maxBudget: { gt: 0 } },
-      select: { id: true, name: true, spend: true, maxBudget: true },
-    }),
-    prisma.team.findMany({
-      select: { id: true, alias: true, spend: true, maxBudget: true },
-    }),
-    prisma.organization.findMany({
-      select: { id: true, alias: true, spend: true, maxBudget: true },
-    }),
-    prisma.project.findMany({
-      select: { id: true, alias: true, spend: true, maxBudget: true },
-    }),
-  ]);
-  const entities = [
-    ...keys.map((k) => ({
-      kind: "key",
-      id: k.id,
-      alias: k.keyAlias || k.prefix,
-      spend: money(k.spend),
-      cap: money(k.maxBudget),
-    })),
-    ...users.map((u) => ({
-      kind: "user",
-      id: u.id,
-      alias: u.username,
-      spend: money(u.spend),
-      cap: money(u.maxBudget),
-    })),
-    ...members.map((m) => ({
-      kind: "member",
-      id: m.id,
-      alias: m.name,
-      spend: money(m.spend),
-      cap: money(m.maxBudget),
-    })),
-    ...teams.map((t) => ({
-      kind: "team",
-      id: t.id,
-      alias: t.alias,
-      spend: money(t.spend),
-      cap: money(t.maxBudget),
-    })),
-    ...orgs.map((o) => ({
-      kind: "org",
-      id: o.id,
-      alias: o.alias,
-      spend: money(o.spend),
-      cap: money(o.maxBudget),
-    })),
-    ...projects.map((p) => ({
-      kind: "project",
-      id: p.id,
-      alias: p.alias,
-      spend: money(p.spend),
-      cap: money(p.maxBudget),
-    })),
-  ];
+  const holders = await loadBudgetHolders();
+  const entities = holders.map(({ kind, id, alias, spend, cap, period }) => ({ kind, id, alias, spend, cap, period }));
   let fired = 0;
   for (const entity of entities) {
     if (entity.cap <= 0) continue;
@@ -299,29 +291,28 @@ export async function runBudgetAlerts(): Promise<number> {
     );
     const highest = crossed[crossed.length - 1];
     if (highest == null) continue;
-    const stamp = `${Math.round(entity.cap)}:${highest}`;
+    const stamp = budgetAlertStamp(entity.cap, highest, entity.period);
     const key = `${entity.kind}:${entity.id}`;
     if (state[key] === stamp) continue;
     await fireAlert(
       "budget_threshold",
       `${entity.kind} ${entity.alias} crossed ${highest}% (${entity.spend}/${entity.cap})`,
     );
-    await prisma.gatewayAuditLog.create({
-      data: {
-        actor: "worker",
-        action: "budget_alert",
-        objectType: entity.kind,
-        objectId: entity.id,
-        afterJson: JSON.stringify({
-          threshold: highest,
-          spend: money(entity.spend),
-          cap: entity.cap,
-        }),
-      },
+    await db.orm.public.GatewayAuditLog.create({
+      actor: "worker",
+      action: "budget_alert",
+      objectType: entity.kind,
+      objectId: entity.id,
+      afterJson: JSON.stringify({
+        threshold: highest,
+        spend: money(entity.spend),
+        cap: entity.cap,
+      }),
     });
     state[key] = stamp;
     fired += 1;
   }
   if (fired) await saveAlertState("budget", state);
+  await notifyBudgetThresholds(holders, thresholds).catch((err) => logger.error("notification.budget_failed", errorFields(err)));
   return fired;
 }

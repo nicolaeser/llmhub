@@ -1,6 +1,6 @@
 import "server-only";
 
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { digest, randomToken } from "@/lib/crypto";
 import { createKeySchema, pauseKeySchema, updateKeySchema } from "@/schemas/keys";
 import type { ZodType } from "zod";
@@ -8,6 +8,8 @@ import { requirePermission } from "@/lib/auth/guards";
 import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
 import { companyOf, inCompany, keyVisibleTo, setupLinks, spendScope } from "@/lib/auth/scope";
 import { managesMcpRules } from "@/lib/mcp/scope";
+import { serverIdsChange } from "@/lib/mcp/key-access";
+import { API_KEY_PREFIX, keyKindOf, MCP_TOKEN_PREFIX } from "@/lib/keys/kind";
 import { keyHolds, keyReferences, listKeysWithLastUse, toKeyView } from "@/lib/keys/view";
 import { pauseEnd, pauseSnapshot } from "@/lib/keys/pause";
 import { readsTemplates } from "@/lib/models/templates";
@@ -16,12 +18,13 @@ import { writeAudit } from "@/lib/audit";
 import { usageTotals, usageWindowStart } from "@/lib/usage/usage-totals";
 import { loadBudget } from "@/lib/tenancy/budgets";
 import { money } from "@/lib/utils/money";
+import { textList } from "@/lib/utils/lists";
 import { isInternalKey } from "@/lib/gateway/access/key-tenancy";
-import { loadModelPolicies, templateRuleSelect } from "@/lib/gateway/access/model-access";
+import { loadModelPolicies, TEMPLATE_RULE_FIELDS } from "@/lib/gateway/access/model-access";
 import { templateModels, templateRulesOf } from "@/lib/gateway/access/model-policy";
 import { isSignInKind, signInKinds } from "@/lib/gateway/upstreams/provider-kinds";
 import type { AuthenticatedSession } from "@/types/auth";
-import type { KeyAccountOption, KeyActivity, KeyChoices, KeyDetail, KeyDetailPage } from "@/types/keys";
+import type { KeyAccountOption, KeyActivity, KeyChoices, KeyDetail, KeyDetailPage, KeyPatch } from "@/types/keys";
 import type { SpendScope } from "@/types/structure";
 
 async function keyBinding(
@@ -38,22 +41,34 @@ async function keyBinding(
     throw new Error("FORBIDDEN");
   }
   if (projectId) {
-    const project = await prisma.project.findUnique({
-      where: { id: projectId },
-      select: { id: true, orgId: true, teamId: true },
-    });
+    const project = await db.orm.public.Project.select("id", "orgId", "teamId").where({ id: projectId }).first();
     if (!project?.orgId || !inCompany(session, project.orgId)) throw new Error("PROJECT_NOT_FOUND");
     return { projectId: project.id, memberId: null, teamId: project.teamId, orgId: project.orgId };
   }
   if (memberId) {
-    const member = await prisma.member.findUnique({
-      where: { id: memberId },
-      select: { id: true, orgId: true, teamId: true },
-    });
+    const member = await db.orm.public.Member.select("id", "orgId", "teamId").where({ id: memberId }).first();
     if (!member || !inCompany(session, member.orgId)) throw new Error("MEMBER_NOT_FOUND");
     return { projectId: null, memberId: member.id, teamId: member.teamId, orgId: member.orgId };
   }
   return null;
+}
+
+async function metersConnectShare(keyId: string): Promise<boolean> {
+  return (await db.orm.public.ConnectShare.select("id").where({ keyId }).first()) !== null;
+}
+
+async function refuseConnectShareKey(keyId: string): Promise<void> {
+  if (await metersConnectShare(keyId)) throw new Error("CONNECT_SHARE_KEY");
+}
+
+function refuseNonApiKey(row: { kind: string }): void {
+  if (keyKindOf(row.kind) !== "api") throw new Error("NOT_FOUND");
+}
+
+function secretPrefixOf(kind: string): string {
+  const resolved = keyKindOf(kind);
+  if (resolved === "oauth") throw new Error("NOT_FOUND");
+  return resolved === "mcp" ? MCP_TOKEN_PREFIX : API_KEY_PREFIX;
 }
 
 function parseKeyInput<T>(schema: ZodType<T>, raw: unknown): T {
@@ -62,13 +77,17 @@ function parseKeyInput<T>(schema: ZodType<T>, raw: unknown): T {
   return parsed.data;
 }
 
-const withTemplates = { templates: { select: { templateId: true } } } as const;
+function keysWithTemplates() {
+  return db.orm.public.VirtualKey.include("templates", (templates) => templates.select("templateId"));
+}
 
 async function keyTemplates(ids: string[]) {
   const unique = [...new Set(ids)];
   if (!unique.length) return [];
-  const found = await prisma.modelTemplate.count({ where: { id: { in: unique } } });
-  if (found !== unique.length) throw new Error("TEMPLATE_NOT_FOUND");
+  const found = await db.orm.public.ModelTemplate.where((template) => template.id.in(unique)).aggregate((aggregate) => ({
+    templates: aggregate.count(),
+  }));
+  if (found.templates !== unique.length) throw new Error("TEMPLATE_NOT_FOUND");
   return unique;
 }
 
@@ -85,7 +104,7 @@ async function keyAccounts(session: AuthenticatedSession, ids: string[], current
   if (!readsKeyAccounts(session)) throw new Error("FORBIDDEN");
   const added = ids.filter((id) => !current.includes(id));
   if (!added.length) return ids;
-  const found = await prisma.providerConnection.findMany({ where: { id: { in: added } }, select: { kind: true } });
+  const found = await db.orm.public.ProviderConnection.select("kind").where((provider) => provider.id.in(added)).all();
   if (found.length !== added.length || !found.every((row) => isSignInKind(row.kind))) {
     throw new Error("ACCOUNT_NOT_FOUND");
   }
@@ -94,12 +113,20 @@ async function keyAccounts(session: AuthenticatedSession, ids: string[], current
 
 async function accountChoices(session: AuthenticatedSession): Promise<KeyAccountOption[]> {
   if (!readsKeyAccounts(session)) return [];
-  const rows = await prisma.providerConnection.findMany({
-    where: { kind: { in: signInKinds() } },
-    orderBy: [{ kind: "asc" }, { name: "asc" }],
-    select: { id: true, name: true, kind: true, login: { select: { account: true } } },
-  });
-  return rows.map((row) => ({ id: row.id, name: row.name, kind: row.kind, account: row.login?.account ?? "" }));
+  const kinds = signInKinds();
+  if (!kinds.length) return [];
+  const rows = await db.orm.public.ProviderConnection.select("id", "name", "kind")
+    .include("login", (login) => login.select("account"))
+    .include("connect", (connect) => connect.select("account"))
+    .where((provider) => provider.kind.in(kinds))
+    .orderBy([(provider) => provider.kind.asc(), (provider) => provider.name.asc()])
+    .all();
+  return rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    kind: row.kind,
+    account: row.login?.account ?? row.connect?.account ?? "",
+  }));
 }
 
 export async function createKey(raw: unknown) {
@@ -113,28 +140,29 @@ export async function createKey(raw: unknown) {
   };
   const templates = await keyTemplates(input.templateIds);
   const accountIds = await keyAccounts(session, input.accountIds);
-  const secret = `sk-hub-${randomToken()}`;
-  const row = await prisma.virtualKey.create({
-    data: {
-      hash: digest(secret),
-      prefix: secret.slice(0, 12),
-      keyAlias: input.alias,
-      userId: session.user.id,
-      ...tenancy,
-      models: input.models,
-      templates: { create: templates.map((templateId) => ({ templateId })) },
-      rpmLimit: input.rpm,
-      tpmLimit: input.tpm,
-      maxRequestCost: input.maxRequestCost,
-      allowedIps: input.allowedIps,
-      allowedEndpoints: input.allowedEndpoints,
-      accessWindows: input.accessWindows,
-      accessTimeZone: input.accessTimeZone,
-      logContent: input.logContent,
-      accountIds,
-      expiresAt: input.days ? new Date(Date.now() + input.days * 86400000) : null,
-    },
-    include: withTemplates,
+  const mcpServerIds = (await serverIdsChange(session, input.mcpServerIds, [])) ?? [];
+  const secret = `${API_KEY_PREFIX}${randomToken()}`;
+  const row = await keysWithTemplates().create({
+    hash: digest(secret),
+    prefix: secret.slice(0, 12),
+    keyAlias: input.alias,
+    userId: session.user.id,
+    ...tenancy,
+    models: input.models,
+    ...(templates.length
+      ? { templates: (links) => links.create(templates.map((templateId) => ({ templateId }))) }
+      : {}),
+    rpmLimit: input.rpm,
+    tpmLimit: input.tpm,
+    maxRequestCost: String(input.maxRequestCost),
+    allowedIps: input.allowedIps,
+    allowedEndpoints: input.allowedEndpoints,
+    accessWindows: input.accessWindows,
+    accessTimeZone: input.accessTimeZone,
+    logContent: input.logContent,
+    accountIds,
+    mcpServerIds,
+    expiresAt: input.days ? new Date(Date.now() + input.days * 86400000) : null,
   });
   await writeAudit({
     actor: session.user.id,
@@ -152,6 +180,7 @@ export async function createKey(raw: unknown) {
       accessTimeZone: input.accessTimeZone,
       logContent: input.logContent,
       accountIds,
+      mcpServerIds,
     },
   });
   return { key: { ...toKeyView(row), key: secret } };
@@ -160,8 +189,10 @@ export async function createKey(raw: unknown) {
 export async function updateKey(raw: unknown) {
   const session = await requirePermission(PERMISSIONS.KEYS_MANAGE);
   const input = parseKeyInput(updateKeySchema, raw);
-  const existing = await prisma.virtualKey.findUnique({ where: { id: input.id } });
+  const existing = await db.orm.public.VirtualKey.where({ id: input.id }).first();
   if (!existing || !keyVisibleTo(session, existing)) throw new Error("NOT_FOUND");
+  refuseNonApiKey(existing);
+  if ((input.projectId || input.memberId) && (await metersConnectShare(existing.id))) throw new Error("CONNECT_SHARE_KEY");
   const bound = await keyBinding(session, input.projectId, input.memberId, existing);
   const tenancy =
     bound ??
@@ -169,7 +200,8 @@ export async function updateKey(raw: unknown) {
       ? { projectId: null, memberId: null, teamId: null, orgId: existing.orgId }
       : { projectId: null, memberId: null, teamId: null, orgId: companyOf(session), userId: session.user.id });
   const templates = await keyTemplates(input.templateIds);
-  const accountIds = await keyAccounts(session, input.accountIds, existing.accountIds);
+  const accountIds = await keyAccounts(session, input.accountIds, textList(existing.accountIds));
+  const mcpServerIds = await serverIdsChange(session, input.mcpServerIds, textList(existing.mcpServerIds));
   const after = {
     keyAlias: input.alias,
     ...tenancy,
@@ -183,16 +215,24 @@ export async function updateKey(raw: unknown) {
     accessTimeZone: input.accessTimeZone,
     logContent: input.logContent,
     accountIds,
+    ...(mcpServerIds ? { mcpServerIds } : {}),
     blocked: input.blocked,
   };
-  const row = await prisma.virtualKey.update({
-    where: { id: input.id },
-    data: {
+  const row = await db.transaction(async (tx) => {
+    const updated = await tx.orm.public.VirtualKey.where({ id: input.id }).update({
       ...after,
-      templates: { deleteMany: {}, create: templates.map((templateId) => ({ templateId })) },
-    },
-    include: withTemplates,
+      maxRequestCost: String(after.maxRequestCost),
+    });
+    if (!updated) return null;
+    await tx.orm.public.VirtualKeyTemplate.where({ keyId: input.id }).deleteAndCount();
+    if (templates.length) {
+      await tx.orm.public.VirtualKeyTemplate.createAndCount(templates.map((templateId) => ({ keyId: input.id, templateId })));
+    }
+    return tx.orm.public.VirtualKey.include("templates", (links) => links.select("templateId"))
+      .where({ id: input.id })
+      .firstOrThrow();
   });
+  if (!row) throw new Error("NOT_FOUND");
   await writeAudit({
     actor: session.user.id,
     action: "key.update",
@@ -206,17 +246,42 @@ export async function updateKey(raw: unknown) {
   return { key: toKeyView(row) };
 }
 
+export async function patchKey(id: string, patch: KeyPatch) {
+  const session = await requirePermission(PERMISSIONS.KEYS_MANAGE);
+  if (!id) throw new Error("MISSING_ID");
+  const row = await keysWithTemplates().where({ id }).first();
+  if (!row || !keyVisibleTo(session, row)) throw new Error("NOT_FOUND");
+  const current = toKeyView(row);
+  const rebinds = patch.projectId !== undefined || patch.memberId !== undefined;
+  return updateKey({
+    id: current.token_id,
+    alias: patch.alias ?? (current.key_alias || current.key_name),
+    projectId: rebinds ? (patch.projectId ?? "") : current.project_id,
+    memberId: rebinds ? (patch.memberId ?? "") : current.member_id,
+    models: patch.models ?? current.models,
+    templateIds: patch.templateIds ?? current.templates,
+    rpm: patch.rpm ?? current.rpm_limit,
+    tpm: patch.tpm ?? current.tpm_limit,
+    maxRequestCost: patch.maxRequestCost ?? current.max_request_cost,
+    allowedIps: patch.allowedIps ?? current.allowed_ips,
+    allowedEndpoints: patch.allowedEndpoints ?? current.allowed_endpoints,
+    accessWindows: patch.accessWindows ?? current.access_windows,
+    accessTimeZone: patch.accessTimeZone ?? current.access_time_zone,
+    logContent: patch.logContent ?? current.log_content,
+    accountIds: patch.accountIds ?? current.account_ids,
+    mcpServerIds: patch.mcpServerIds,
+    blocked: patch.blocked ?? current.blocked,
+  });
+}
+
 export async function pauseKey(raw: unknown) {
   const session = await requirePermission(PERMISSIONS.KEYS_MANAGE);
   const input = parseKeyInput(pauseKeySchema, raw);
-  const existing = await prisma.virtualKey.findUnique({ where: { id: input.id } });
+  const existing = await db.orm.public.VirtualKey.where({ id: input.id }).first();
   if (!existing || !keyVisibleTo(session, existing)) throw new Error("NOT_FOUND");
   const pausedUntil = pauseEnd(input.hours, new Date());
-  const row = await prisma.virtualKey.update({
-    where: { id: existing.id },
-    data: { paused: true, pausedUntil },
-    include: withTemplates,
-  });
+  const row = await keysWithTemplates().where({ id: existing.id }).update({ paused: true, pausedUntil });
+  if (!row) throw new Error("NOT_FOUND");
   await writeAudit({
     actor: session.user.id,
     action: "key.pause",
@@ -231,13 +296,10 @@ export async function pauseKey(raw: unknown) {
 export async function resumeKey(id: string) {
   const session = await requirePermission(PERMISSIONS.KEYS_MANAGE);
   if (!id) throw new Error("MISSING_ID");
-  const existing = await prisma.virtualKey.findUnique({ where: { id } });
+  const existing = await db.orm.public.VirtualKey.where({ id }).first();
   if (!existing || !keyVisibleTo(session, existing)) throw new Error("NOT_FOUND");
-  const row = await prisma.virtualKey.update({
-    where: { id: existing.id },
-    data: { paused: false, pausedUntil: null },
-    include: withTemplates,
-  });
+  const row = await keysWithTemplates().where({ id: existing.id }).update({ paused: false, pausedUntil: null });
+  if (!row) throw new Error("NOT_FOUND");
   await writeAudit({
     actor: session.user.id,
     action: "key.resume",
@@ -252,27 +314,29 @@ export async function resumeKey(id: string) {
 export async function rotateKey(id: string) {
   const session = await requirePermission(PERMISSIONS.KEYS_MANAGE);
   if (!id) throw new Error("MISSING_ID");
-  const existing = await prisma.virtualKey.findUnique({ where: { id } });
-  if (!existing || !keyVisibleTo(session, existing)) {
+  const existing = await db.orm.public.VirtualKey.where({ id }).first();
+  if (!existing || !keyVisibleTo(session, existing) || keyKindOf(existing.kind) === "oauth") {
     throw new Error("NOT_FOUND");
   }
-  const secret = `sk-hub-${randomToken()}`;
-  const row = await prisma.virtualKey.update({
-    where: { id },
-    data: {
-      prevHash: existing.hash,
-      prevHashUntil: new Date(Date.now() + 60 * 60 * 1000),
-      hash: digest(secret),
-      prefix: secret.slice(0, 12),
-    },
-    include: withTemplates,
+  await refuseConnectShareKey(existing.id);
+  return rotateKeySecret(existing, session.user.id);
+}
+
+export async function rotateKeySecret(existing: { id: string; kind: string; hash: string }, actor: string) {
+  const secret = `${secretPrefixOf(existing.kind)}${randomToken()}`;
+  const row = await keysWithTemplates().where({ id: existing.id }).update({
+    prevHash: existing.hash,
+    prevHashUntil: new Date(Date.now() + 60 * 60 * 1000),
+    hash: digest(secret),
+    prefix: secret.slice(0, 12),
   });
+  if (!row) throw new Error("NOT_FOUND");
   await writeAudit({
-    actor: session.user.id,
+    actor,
     action: "key.rotate",
     objectType: "key",
     objectId: row.id,
-    after: { prefix: row.prefix },
+    after: { kind: row.kind, prefix: row.prefix },
   });
   return { key: { ...toKeyView(row), key: secret } };
 }
@@ -280,17 +344,18 @@ export async function rotateKey(id: string) {
 export async function revokeKey(id: string) {
   const session = await requirePermission(PERMISSIONS.KEYS_MANAGE);
   if (!id) throw new Error("MISSING_ID");
-  const existing = await prisma.virtualKey.findUnique({ where: { id } });
+  const existing = await db.orm.public.VirtualKey.where({ id }).first();
   if (!existing || !keyVisibleTo(session, existing)) {
     throw new Error("NOT_FOUND");
   }
-  await prisma.virtualKey.delete({ where: { id } });
+  await refuseConnectShareKey(existing.id);
+  if (!(await db.orm.public.VirtualKey.where({ id }).delete())) throw new Error("NOT_FOUND");
   await writeAudit({
     actor: session.user.id,
     action: "key.revoke",
     objectType: "key",
     objectId: existing.id,
-    after: { alias: existing.keyAlias, prefix: existing.prefix },
+    after: { kind: existing.kind, alias: existing.keyAlias, prefix: existing.prefix },
   });
   return { id: existing.id };
 }
@@ -298,10 +363,9 @@ export async function revokeKey(id: string) {
 export async function keyOptions(session: AuthenticatedSession): Promise<KeyChoices> {
   const [policies, templates, accounts] = await Promise.all([
     loadModelPolicies(),
-    prisma.modelTemplate.findMany({
-      orderBy: { name: "asc" },
-      select: { ...templateRuleSelect, name: true, description: true },
-    }),
+    db.orm.public.ModelTemplate.select(...TEMPLATE_RULE_FIELDS, "name", "description")
+      .orderBy((template) => template.name.asc())
+      .all(),
     accountChoices(session),
   ]);
   return {
@@ -325,46 +389,54 @@ export async function loadKeyOptions(): Promise<KeyChoices> {
 export async function loadKeyDetail(id: string): Promise<KeyDetail> {
   const session = await requirePermission(PERMISSIONS.KEYS_READ);
   if (typeof id !== "string" || !id.trim()) throw new Error("MISSING_ID");
-  const row = await prisma.virtualKey.findUnique({
-    where: { id: id.trim() },
-    include: { templates: { select: { templateId: true, template: { select: { name: true } } } } },
-  });
+  const row = await db.orm.public.VirtualKey.include("templates", (templates) =>
+    templates.select("templateId").include("template", (template) => template.select("name")),
+  )
+    .where({ id: id.trim() })
+    .first();
   if (!row || !keyVisibleTo(session, row)) throw new Error("NOT_FOUND");
+  refuseNonApiKey(row);
   return {
     key: toKeyView(row),
     templates: row.templates
-      .map((entry) => ({ id: entry.templateId, name: entry.template.name }))
+      .map((entry) => ({ id: entry.templateId, name: entry.template?.name ?? "" }))
       .sort((a, b) => a.name.localeCompare(b.name)),
   };
 }
 
 async function keyPlaces(session: AuthenticatedSession, refs: Omit<ReturnType<typeof keyReferences>, "users">) {
-  const company = companyOf(session);
-  const inScope = company ? { orgId: company } : {};
+  const company = companyOf(session) || undefined;
   const seesTenancy =
     hasPerm(session.permissions, PERMISSIONS.TENANCY_READ) || hasPerm(session.permissions, PERMISSIONS.TENANCY_MANAGE);
-  const referenced = (ids: string[]) => (seesTenancy ? {} : { id: { in: ids } });
+  const visible = (ids: string[]) => seesTenancy || ids.length > 0;
   const [orgs, teams, projects, members] = await Promise.all([
-    prisma.organization.findMany({
-      where: company ? { id: company } : referenced(refs.orgs),
-      orderBy: { alias: "asc" },
-      select: { id: true, alias: true },
-    }),
-    prisma.team.findMany({
-      where: { ...inScope, ...referenced(refs.teams) },
-      orderBy: { alias: "asc" },
-      select: { id: true, alias: true, orgId: true },
-    }),
-    prisma.project.findMany({
-      where: { ...inScope, ...referenced(refs.projects) },
-      orderBy: { alias: "asc" },
-      select: { id: true, alias: true, orgId: true, teamId: true },
-    }),
-    prisma.member.findMany({
-      where: { ...inScope, ...referenced(refs.members) },
-      orderBy: { name: "asc" },
-      select: { id: true, name: true, orgId: true, teamId: true },
-    }),
+    company || visible(refs.orgs)
+      ? db.orm.public.Organization.select("id", "alias")
+          .where((row, { fns }) => (company ? row.id.eq(company) : seesTenancy ? fns.and() : row.id.in(refs.orgs)))
+          .orderBy((row) => row.alias.asc())
+          .all()
+      : [],
+    visible(refs.teams)
+      ? db.orm.public.Team.select("id", "alias", "orgId")
+          .where({ orgId: company })
+          .where((row, { fns }) => (seesTenancy ? fns.and() : row.id.in(refs.teams)))
+          .orderBy((row) => row.alias.asc())
+          .all()
+      : [],
+    visible(refs.projects)
+      ? db.orm.public.Project.select("id", "alias", "orgId", "teamId")
+          .where({ orgId: company })
+          .where((row, { fns }) => (seesTenancy ? fns.and() : row.id.in(refs.projects)))
+          .orderBy((row) => row.alias.asc())
+          .all()
+      : [],
+    visible(refs.members)
+      ? db.orm.public.Member.select("id", "name", "orgId", "teamId")
+          .where({ orgId: company })
+          .where((row, { fns }) => (seesTenancy ? fns.and() : row.id.in(refs.members)))
+          .orderBy((row) => row.name.asc())
+          .all()
+      : [],
   ]);
   return {
     orgs,
@@ -387,14 +459,16 @@ async function keyPlaces(session: AuthenticatedSession, refs: Omit<ReturnType<ty
 export async function loadKeysPage() {
   const session = await requirePermission(PERMISSIONS.KEYS_READ);
   const company = companyOf(session);
-  const inScope = company ? { orgId: company } : {};
   const { keys, lastUsed } = await listKeysWithLastUse(session);
   const refs = keyReferences(keys, session.user.id);
   const [places, users, choices, providerCount, overview, held] = await Promise.all([
     keyPlaces(session, refs),
-    prisma.user.findMany({ where: { ...inScope, id: { in: refs.users } }, select: { id: true, username: true } }),
+    db.orm.public.User.select("id", "username")
+      .where({ orgId: company || undefined })
+      .where((user) => user.id.in(refs.users))
+      .all(),
     keyOptions(session),
-    prisma.providerConnection.count(),
+    db.orm.public.ProviderConnection.aggregate((aggregate) => ({ providers: aggregate.count() })).then((counted) => counted.providers),
     hasPerm(session.permissions, PERMISSIONS.SPEND_READ) ? usageTotals(7, spendScope(session)) : null,
     keyHolds(keys),
   ]);
@@ -420,16 +494,19 @@ export async function loadKeysPage() {
 
 async function keyActivity(keyId: string, scope: SpendScope): Promise<KeyActivity> {
   const [totals, key] = await Promise.all([
-    prisma.usageDaily.aggregate({
-      where: { keyId, day: { gte: usageWindowStart(7) }, ...scope },
-      _sum: { cost: true, requests: true, errors: true },
-    }),
-    prisma.virtualKey.findUnique({ where: { id: keyId }, select: { lastUsedAt: true } }),
+    db.orm.public.UsageDaily.where({ keyId, orgId: scope.orgId, userId: scope.userId })
+      .where((row) => row.day.gte(usageWindowStart(7)))
+      .aggregate((aggregate) => ({
+        cost: aggregate.sum("cost"),
+        requests: aggregate.sum("requests"),
+        errors: aggregate.sum("errors"),
+      })),
+    db.orm.public.VirtualKey.select("lastUsedAt").where({ id: keyId }).first(),
   ]);
   return {
-    spend7d: money(totals._sum.cost),
-    requests7d: totals._sum.requests ?? 0,
-    errors7d: totals._sum.errors ?? 0,
+    spend7d: money(totals.cost),
+    requests7d: totals.requests ?? 0,
+    errors7d: totals.errors ?? 0,
     lastUsed: key?.lastUsedAt?.toISOString() ?? "",
   };
 }
@@ -445,10 +522,9 @@ export async function loadKeyDetailPage(id: string): Promise<KeyDetailPage> {
   const [places, user, choices, activity, budget, held] = await Promise.all([
     keyPlaces(session, refs),
     key.user_id
-      ? prisma.user.findFirst({
-          where: { id: key.user_id, ...(company ? { orgId: company } : {}) },
-          select: { username: true },
-        })
+      ? db.orm.public.User.select("username")
+          .where({ id: key.user_id, orgId: company || undefined })
+          .first()
       : null,
     keyOptions(session),
     canSeeUsage ? keyActivity(key.token_id, spendScope(session)) : null,

@@ -12,6 +12,7 @@ import {
   Input,
   Label,
   ListBox,
+  Select,
   Spinner,
   Switch,
   TextField,
@@ -22,10 +23,13 @@ import SearchSelect from "@/components/console/search-select";
 import { BELOW_MD, useMediaQuery } from "@/lib/hooks/use-media-query";
 import { parseLabelFilter, storedLabel } from "@/lib/usage/labels";
 import type { PickerItem } from "@/types/console";
-import type { LogFilterValues, LogOption, LogOptions } from "@/types/logs";
+import type { GuardrailLogFilter, LogFilterValues, LogOption, LogOptions } from "@/types/logs";
+
+const GUARDRAIL_OPTIONS = ["all", "any", "blocked", "flagged"] as const;
 
 export const NO_FILTERS: LogFilterValues = {
   model: "",
+  requestedModel: "",
   status: "",
   endpoint: "",
   keyId: "",
@@ -33,11 +37,22 @@ export const NO_FILTERS: LogFilterValues = {
   label: "",
   session: "",
   pii: false,
+  guardrail: "",
+  guardrailHit: "",
   from: "",
   to: "",
 };
 
-const MORE_FILTERS = ["endpoint", "userId", "label", "session", "pii"] as const satisfies readonly (keyof LogFilterValues)[];
+const MORE_FILTERS = [
+  "requestedModel",
+  "endpoint",
+  "userId",
+  "label",
+  "session",
+  "guardrail",
+  "guardrailHit",
+  "pii",
+] as const satisfies readonly (keyof LogFilterValues)[];
 
 function isSet(value: LogFilterValues[keyof LogFilterValues]): boolean {
   return value === true || (typeof value === "string" && value !== "");
@@ -86,10 +101,12 @@ export default function LogFilters({
         const next = {
           ...values,
           model: values.model.trim(),
+          requestedModel: values.requestedModel.trim(),
           status: values.status.trim(),
           endpoint: values.endpoint.trim(),
           label: label ? storedLabel(label) : "",
           session: values.session.trim(),
+          guardrailHit: values.guardrailHit.trim(),
         };
         setApplied(activeCount(next));
         onApply(next);
@@ -141,6 +158,10 @@ export default function LogFilters({
         </Disclosure.Heading>
         <Disclosure.Content>
           <Disclosure.Body className="grid gap-3 pt-3 md:grid-cols-2 xl:grid-cols-4">
+            <TextField fullWidth value={values.requestedModel} onChange={set("requestedModel")} maxLength={200}>
+              <Label>{t("filters.requestedModel")}</Label>
+              <Input placeholder={t("filters.requestedModelPlaceholder")} />
+            </TextField>
             <TextField fullWidth value={values.endpoint} onChange={set("endpoint")}>
               <Label>{t("columns.endpoint")}</Label>
               <Input placeholder="/v1/chat/completions" />
@@ -162,6 +183,36 @@ export default function LogFilters({
             <TextField fullWidth value={values.session} onChange={set("session")}>
               <Label>{t("filters.session")}</Label>
               <Input placeholder={t("filters.sessionPlaceholder")} />
+            </TextField>
+            <Select
+              selectedKey={values.guardrail || "all"}
+              onSelectionChange={(key) => {
+                const next: GuardrailLogFilter =
+                  key === "any" || key === "blocked" || key === "flagged" ? key : "";
+                set("guardrail")(next);
+              }}
+              aria-label={t("filters.guardrail")}
+              fullWidth
+            >
+              <Label>{t("filters.guardrail")}</Label>
+              <Select.Trigger>
+                <Select.Value />
+                <Select.Indicator />
+              </Select.Trigger>
+              <Select.Popover>
+                <ListBox aria-label={t("filters.guardrail")}>
+                  {GUARDRAIL_OPTIONS.map((id) => (
+                    <ListBox.Item key={id} id={id} textValue={t("filters.guardrailOption", { mode: id })}>
+                      {t("filters.guardrailOption", { mode: id })}
+                      <ListBox.ItemIndicator />
+                    </ListBox.Item>
+                  ))}
+                </ListBox>
+              </Select.Popover>
+            </Select>
+            <TextField fullWidth value={values.guardrailHit} onChange={set("guardrailHit")} maxLength={128}>
+              <Label>{t("filters.guardrailHit")}</Label>
+              <Input placeholder={t("filters.guardrailHitPlaceholder")} />
             </TextField>
             <div className="md:col-span-2 xl:col-span-4">
               <Switch isSelected={values.pii} onChange={set("pii")}>

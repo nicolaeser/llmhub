@@ -1,4 +1,3 @@
-import type { Prisma } from "@/generated/prisma/client";
 import { money } from "@/lib/utils/money";
 import type { BillingContext, BillingGroup, CostRates, PriceSchedule, PriceWindowRates } from "@/types/billing";
 import type { Weekday } from "@/types/keys";
@@ -10,10 +9,7 @@ export const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as con
 
 const UTC_WEEKDAYS: readonly Weekday[] = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 
-export const priceWindowQuery = {
-  select: { startMinute: true, endMinute: true, priceInput: true, priceOutput: true },
-  orderBy: { startMinute: "asc" },
-} as const;
+export const PRICE_WINDOW_FIELDS = ["startMinute", "endMinute", "priceInput", "priceOutput"] as const;
 
 const CLOCK = /^([01]\d|2[0-3]):([0-5]\d)$/;
 const clockFormatters = new Map<string, Intl.DateTimeFormat>();
@@ -30,8 +26,8 @@ export function minuteClock(minute: number): string {
 export function priceWindowRates(row: {
   startMinute: number;
   endMinute: number;
-  priceInput: Prisma.Decimal | number;
-  priceOutput: Prisma.Decimal | number;
+  priceInput: string | number;
+  priceOutput: string | number;
 }): PriceWindowRates {
   return {
     start_minute: row.startMinute,

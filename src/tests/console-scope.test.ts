@@ -1,4 +1,4 @@
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import path from "node:path";
@@ -47,7 +47,7 @@ test("global policies, markups, settings, and console users refuse the company s
   const { saveCache } = await import("@/lib/settings/caching");
   const { saveCatalogSettings } = await import("@/lib/settings/catalog");
   const { saveStorageSettings } = await import("@/lib/settings/storage");
-  const { saveSignInSettings } = await import("@/lib/settings/sign-in");
+  const { createIdentityProvider, deleteIdentityProvider } = await import("@/lib/settings/sign-in");
   const { changeUsers, loadUsersConsole } = await import("@/lib/auth/users");
   const { changeRole, loadRolesConsole } = await import("@/lib/auth/roles");
   const { saveBudgetAlerts } = await import("@/lib/tenancy/budgets");
@@ -62,7 +62,8 @@ test("global policies, markups, settings, and console users refuse the company s
     ["saveCache", () => saveCache({} as Parameters<typeof saveCache>[0])],
     ["saveCatalogSettings", () => saveCatalogSettings({})],
     ["saveStorageSettings", () => saveStorageSettings({})],
-    ["saveSignInSettings", () => saveSignInSettings({})],
+    ["createIdentityProvider", () => createIdentityProvider({})],
+    ["deleteIdentityProvider", () => deleteIdentityProvider({ id: "idp-1" })],
     ["loadUsersConsole", () => loadUsersConsole()],
     ["changeUsers", () => changeUsers("users:manage", async () => null)],
     ["loadRolesConsole", () => loadRolesConsole()],
@@ -70,9 +71,9 @@ test("global policies, markups, settings, and console users refuse the company s
     ["saveBudgetAlerts", () => saveBudgetAlerts([50])],
   ];
   for (const [name, call] of guarded) {
-    recordedPrisma.reset();
+    recordedDb.reset();
     await assert.rejects(runAsPrincipal(companyView, call), /PLATFORM_ONLY/, name);
-    assert.deepEqual(recordedPrisma.calls, [], name);
+    assert.deepEqual(recordedDb.calls, [], name);
   }
   const companyUser = principal({ isOwner: false, orgId: COMPANY_ID });
   await assert.rejects(runAsPrincipal(companyUser, () => savePii(PII)), /FORBIDDEN|PLATFORM_ONLY/);
@@ -80,39 +81,44 @@ test("global policies, markups, settings, and console users refuse the company s
 
 test("the platform scope still saves the global PII policy", async () => {
   const { savePii } = await import("@/lib/settings/guardrail-policies");
-  recordedPrisma.reset();
+  recordedDb.reset();
   const saved = await runAsPrincipal(platform, () => savePii(PII));
   assert.deepEqual(saved.pii, { ...PII, detector: "patterns", failure: "patterns" });
-  assert.equal(recordedPrisma.called("setting", "upsert").length, 1);
+  assert.equal(recordedDb.called("Setting", "upsert").length, 1);
 });
 
 test("guardrail overrides in the company scope only list and edit that company", async () => {
   const { loadGuardrails, savePolicyOverride } = await import("@/lib/settings/guardrail-policies");
-  recordedPrisma.reset();
+  recordedDb.reset();
   const view = await runAsPrincipal(companyView, () => loadGuardrails());
   assert.equal(view.platform, false);
-  assert.deepEqual(recordedPrisma.called("organization", "findMany")[0]?.args, {
-    where: { id: COMPANY_ID },
-    select: { id: true, alias: true },
-    orderBy: { alias: "asc" },
-  });
-  assert.deepEqual((recordedPrisma.called("team", "findMany")[0]?.args as { where: unknown }).where, { orgId: COMPANY_ID });
-  assert.deepEqual((recordedPrisma.called("project", "findMany")[0]?.args as { where: unknown }).where, { orgId: COMPANY_ID });
-  assert.deepEqual((recordedPrisma.called("virtualKey", "findMany")[0]?.args as { where: unknown }).where, { orgId: COMPANY_ID });
-  assert.deepEqual((recordedPrisma.called("policyOverride", "findMany")[0]?.args as { where: unknown }).where, {
-    OR: [
-      { orgId: COMPANY_ID },
-      { team: { orgId: COMPANY_ID } },
-      { project: { orgId: COMPANY_ID } },
-      { key: { orgId: COMPANY_ID } },
-    ],
-  });
+  const [orgs] = recordedDb.called("Organization", "all");
+  assert.deepEqual(orgs?.where, [{ id: COMPANY_ID }]);
+  assert.deepEqual(
+    orgs?.steps.filter((step) => step.method === "select").map((step) => step.args),
+    [["id", "alias"]],
+  );
+  const whereOf = (model: string) => JSON.parse(JSON.stringify(recordedDb.called(model, "all")[0]?.where)) as unknown;
+  assert.deepEqual(whereOf("Team"), [{ orgId: COMPANY_ID }]);
+  assert.deepEqual(whereOf("Project"), [{ orgId: COMPANY_ID }]);
+  assert.deepEqual(whereOf("VirtualKey"), [{ orgId: COMPANY_ID, kind: "api" }, { field: "connectShare", op: "none", args: [] }]);
+  assert.deepEqual(whereOf("PolicyOverride"), [
+    {
+      fn: "or",
+      args: [
+        { field: "orgId", op: "eq", args: [COMPANY_ID] },
+        { field: "team", op: "some", args: [{ orgId: COMPANY_ID }] },
+        { field: "project", op: "some", args: [{ orgId: COMPANY_ID }] },
+        { field: "key", op: "some", args: [{ orgId: COMPANY_ID }] },
+      ],
+    },
+  ]);
 
-  recordedPrisma.reset({
-    organization: { findUnique: () => ({ id: "orgother001", alias: "Other" }) },
-    team: { findUnique: () => ({ id: "t1", alias: "Ops", orgId: "orgother001", org: { alias: "Other" } }) },
-    project: {
-      findUnique: () => ({ id: "p1", alias: "Bot", orgId: "orgother001", teamId: null, org: { alias: "Other" }, team: null }),
+  recordedDb.reset({
+    Organization: { first: () => ({ id: "orgother001", alias: "Other" }) },
+    Team: { first: () => ({ id: "t1", alias: "Ops", orgId: "orgother001", org: { alias: "Other" } }) },
+    Project: {
+      first: () => ({ id: "p1", alias: "Bot", orgId: "orgother001", teamId: null, org: { alias: "Other" }, team: null }),
     },
   });
   for (const [scope, id] of [["org", "orgother001"], ["team", "t1"], ["project", "p1"]] as const) {
@@ -124,19 +130,19 @@ test("guardrail overrides in the company scope only list and edit that company",
       scope,
     );
   }
-  assert.equal(recordedPrisma.called("policyOverride", "upsert").length, 0);
+  assert.deepEqual(recordedDb.called("PolicyOverride"), []);
 
-  recordedPrisma.reset();
+  recordedDb.reset();
   assert.equal((await runAsPrincipal(platform, () => loadGuardrails())).platform, true);
-  assert.deepEqual((recordedPrisma.called("organization", "findMany")[0]?.args as { where: unknown }).where, {});
-  assert.deepEqual((recordedPrisma.called("policyOverride", "findMany")[0]?.args as { where: unknown }).where, {});
+  assert.deepEqual(recordedDb.called("Organization", "all")[0]?.where, [{}]);
+  assert.deepEqual(recordedDb.called("PolicyOverride", "all")[0]?.where, []);
 });
 
 test("the usage page hides markups in the company scope and tells the overview which scope it shows", async () => {
   const { loadUsage, loadUsageTabs } = await import("@/lib/usage/dashboard");
-  assert.deepEqual(await runAsPrincipal(platform, () => loadUsageTabs()), ["overview", "markups"]);
-  assert.deepEqual(await runAsPrincipal(companyView, () => loadUsageTabs()), ["overview"]);
-  recordedPrisma.reset();
+  assert.deepEqual(await runAsPrincipal(platform, () => loadUsageTabs()), ["overview", "explorer", "markups"]);
+  assert.deepEqual(await runAsPrincipal(companyView, () => loadUsageTabs()), ["overview", "explorer"]);
+  recordedDb.reset();
   assert.equal((await runAsPrincipal(companyView, () => loadUsage(7))).companyView, true);
   assert.equal((await runAsPrincipal(platform, () => loadUsage(7))).companyView, false);
 });
@@ -147,20 +153,20 @@ test("the console scope names the company and lists companies only for the owner
     { id: COMPANY_ID, alias: "Acme" },
     { id: "orgglobex01", alias: "Globex" },
   ];
-  recordedPrisma.reset({ organization: { findMany: () => companies } });
+  recordedDb.reset({ Organization: { all: () => companies } });
   assert.deepEqual(await consoleScopeOf(platform), { scope: { kind: "platform" }, companies, canSwitch: true });
   assert.deepEqual(await consoleScopeOf(companyView), {
     scope: { kind: "company", id: COMPANY_ID, alias: "Acme" },
     companies,
     canSwitch: true,
   });
-  recordedPrisma.reset({ organization: { findUnique: () => ({ id: COMPANY_ID, alias: "Acme" }) } });
+  recordedDb.reset({ Organization: { first: () => ({ id: COMPANY_ID, alias: "Acme" }) } });
   assert.deepEqual(await consoleScopeOf(principal({ isOwner: false, orgId: COMPANY_ID })), {
     scope: { kind: "company", id: COMPANY_ID, alias: "Acme" },
     companies: [],
     canSwitch: false,
   });
-  assert.equal(recordedPrisma.called("organization", "findMany").length, 0);
+  assert.equal(recordedDb.called("Organization", "all").length, 0);
 });
 
 test("a scope change reaches this tab once and every other tab through the broadcast channel", async () => {

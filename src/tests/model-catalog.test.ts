@@ -15,7 +15,8 @@ import {
   snapshotNames,
   vendorOf,
 } from "@/lib/gateway/catalog/model-catalog";
-import { jevRequest, jevRounds, jevVerdict } from "@/lib/gateway/catalog/jev";
+import { digest } from "@/lib/crypto";
+import { jevBaseUrl, jevEndpointUrl, jevFingerprint, jevRequest, jevRounds, jevVerdict } from "@/lib/gateway/catalog/jev";
 import type {
   CatalogEntryPlan,
   CatalogGroupInput,
@@ -334,6 +335,26 @@ test("Jev requests carry only model metadata and verdicts trust only offered ali
   assert.equal(jevVerdict(task, { error: "nope" }), null);
 });
 
+test("Jev endpoints default to OpenRouter, follow the provider URL rules, and change the settings fingerprint", () => {
+  assert.equal(jevBaseUrl(""), "");
+  assert.equal(jevBaseUrl(" https://openrouter.ai/api/v1/ "), "");
+  assert.equal(jevBaseUrl("https://jev.example.test/api/"), "https://jev.example.test/api");
+  assert.equal(jevBaseUrl("http://10.0.0.7:8080"), "http://10.0.0.7:8080");
+  assert.equal(jevBaseUrl("https://jev.example.test/api/", "https://jev.example.test/api"), "https://jev.example.test/api");
+  assert.throws(() => jevBaseUrl("ftp://jev.example.test"), /INVALID_URL/);
+  assert.throws(() => jevBaseUrl("not a url"), /INVALID_URL/);
+  assert.throws(() => jevBaseUrl("http://169.254.169.254/latest"), /UPSTREAM_URL_BLOCKED/);
+
+  assert.equal(jevEndpointUrl({ base_url: "" }), "https://openrouter.ai/api/v1/systemone");
+  assert.equal(jevEndpointUrl({ base_url: "https://jev.example.test" }), "https://jev.example.test/v1/systemone");
+  assert.equal(jevEndpointUrl({ base_url: "https://jev.example.test/api/v1" }), "https://jev.example.test/api/v1/systemone");
+
+  const stored = { enabled: true, model: "jev-latest", api_key: "", base_url: "" };
+  assert.equal(jevFingerprint(stored), digest("true|jev-latest|").slice(0, 16));
+  assert.notEqual(jevFingerprint({ ...stored, base_url: "https://jev.example.test" }), jevFingerprint(stored));
+  assert.equal(jevFingerprint(undefined), "");
+});
+
 test("aliases inherit the global automatic routing default unless they set their own", () => {
   const result = plan({
     providers: [provider("router", "openrouter", ["openai/gpt-4o", "anthropic/claude-sonnet-4.5", "x-ai/grok-4"])],
@@ -465,4 +486,17 @@ test("Jev candidates come from shared name tokens and the closest matches are as
       ["gpt-4o-custom", ["gpt-4o", "gpt-4o-mini"]],
     ],
   );
+});
+
+test("an account of one vendor never joins another vendor's model, whatever names its hub lists", () => {
+  const result = plan({
+    providers: [
+      provider("shared", "claude", ["gpt-5.6", "claude-sonnet-5-5"], "active"),
+      provider("own", "codex", ["gpt-5.6"]),
+    ],
+    groups: [group("gpt-5.6", { vendor: "openai" }), group("claude-sonnet-5-5", { vendor: "anthropic" })],
+  });
+  assert.equal(result.get("own", "gpt-5.6")?.alias, "gpt-5.6");
+  assert.equal(result.get("shared", "claude-sonnet-5-5")?.alias, "claude-sonnet-5-5");
+  assert.notEqual(result.get("shared", "gpt-5.6")?.alias, "gpt-5.6");
 });

@@ -1,5 +1,5 @@
 import { chatReply, gateway, gatewayRequest, MODEL, resetGateway, setKeyOverride, setOverride } from "./support/gateway-harness";
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { screenChatJson, screenChatOutput, withholdChatJson } from "@/lib/gateway/dispatch/chat";
@@ -95,6 +95,9 @@ function principal(guardrails: GuardrailPolicy, pii: PiiPolicy = PII_OFF): Princ
         paused_until: "",
         log_content: true,
         account_ids: [],
+        mcp_server_ids: [],
+        knowledge_store_ids: [],
+        kind: "api",
         created_at: "",
       },
       teamId: "",
@@ -413,13 +416,13 @@ const EMAIL_MASK: PiiPolicy = { enabled: true, mode: "mask", output: false, enti
 async function searchFiles(chunk: string, guardrails: GuardrailPolicy, pii: PiiPolicy) {
   const { runFileSearch, withFileSearch } = await import("@/lib/rag/file-search-tool");
   resetGateway();
-  recordedPrisma.handlers = {
-    vectorStoreFile: {
-      findMany: () => [{ fileId: "file-1", filename: "plan.md", attributes: {}, indexedAt: new Date(1) }],
+  recordedDb.handlers = {
+    VectorStoreFile: {
+      all: () => [{ fileId: "file-1", filename: "plan.md", attributes: {}, indexedAt: new Date(1) }],
     },
-    vectorChunk: {
-      findMany: (args: { select: { text?: boolean } }) =>
-        args.select.text
+    VectorChunk: {
+      all: (call) =>
+        call.steps.some((step) => step.method === "select" && step.args.includes("text"))
           ? [{ id: "chunk-1", text: chunk }]
           : [
               {

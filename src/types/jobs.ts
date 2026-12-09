@@ -41,6 +41,9 @@ export type MaintenanceSweepResult = {
   batches: number;
   vectorFiles: number;
   vectorStores: number;
+  knowledgeSources: number;
+  docsCrawls: number;
+  docsBuilds: number;
   reports: number;
   loginJournal: number;
   signIns: number;
@@ -49,6 +52,10 @@ export type MaintenanceSweepResult = {
   limits: number;
   resets: number;
   kickoffs: number;
+  connectLinks: number;
+  connectPurged: number;
+  oauth: number;
+  notifications: number;
 };
 
 export type RetentionTable =
@@ -93,6 +100,8 @@ export type QueueName = (typeof QUEUE_NAMES)[keyof typeof QUEUE_NAMES];
 export type MaintenanceJobData = Record<string, never>;
 
 export type ArchiveJobData = Record<string, never>;
+
+export type PushJobData = { ids: string[] };
 
 export type CatalogTask = "refresh" | "provider" | "rebuild";
 

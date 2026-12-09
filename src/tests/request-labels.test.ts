@@ -3,61 +3,25 @@ import test, { beforeEach } from "node:test";
 import type { Principal, RequestTrace } from "@/types/gateway";
 import type { VirtualKeyView } from "@/types/keys";
 import type { Deployment } from "@/types/routing";
+import { recordedDb } from "./support/recorded-db";
+import { matchesWhere } from "./support/db-match";
 
 type Row = Record<string, unknown>;
-type Call = { model: string; method: string; args: { where?: Row; data?: Row; create?: Row; select?: Row } };
 
-const calls: Call[] = [];
+const calls = recordedDb.calls;
 const orgs = new Map<string, Row>();
 let enterprise: Row = {};
 
-function fakeModel(model: string) {
-  const record = (method: string, args: Call["args"]) => calls.push({ model, method, args });
-  return {
-    findUnique: async (args: Call["args"]) => {
-      record("findUnique", args);
-      if (model === "setting") {
-        return args.where?.key === "enterprise" ? { key: "enterprise", value: JSON.stringify(enterprise) } : null;
-      }
-      if (model === "organization") return orgs.get(String(args.where?.id)) ?? null;
-      return null;
-    },
-    findMany: async (args: Call["args"]) => {
-      record("findMany", args);
-      return [];
-    },
-    updateMany: async (args: Call["args"]) => {
-      record("updateMany", args);
-      return { count: 1 };
-    },
-    upsert: async (args: Call["args"]) => {
-      record("upsert", args);
-      return {};
-    },
-    create: async (args: Call["args"]) => {
-      record("create", args);
-      return { id: `${model}_1`, createdAt: new Date(), ...args.data };
-    },
-  };
-}
-
-const models = new Map<string, ReturnType<typeof fakeModel>>();
-
-(globalThis as { prisma?: unknown }).prisma = new Proxy(
-  {},
-  {
-    get: (_target, model: string) => {
-      if (model === "$transaction") return (ops: Promise<unknown>[]) => Promise.all(ops);
-      const fake = models.get(model) ?? fakeModel(model);
-      models.set(model, fake);
-      return fake;
-    },
+recordedDb.base = {
+  Setting: {
+    first: (call) => (matchesWhere({ key: "enterprise" }, call.where) ? { key: "enterprise", value: JSON.stringify(enterprise) } : null),
   },
-);
+  Organization: { first: (call) => [...orgs.values()].find((org) => matchesWhere(org, call.where)) ?? null },
+};
 delete process.env.REDIS_URL;
 
 beforeEach(() => {
-  calls.length = 0;
+  recordedDb.reset();
   orgs.clear();
   enterprise = {};
 });
@@ -98,6 +62,9 @@ function keyView(): VirtualKeyView {
     paused_until: "",
     log_content: true,
     account_ids: [],
+    mcp_server_ids: [],
+    knowledge_store_ids: [],
+    kind: "api",
     created_at: "",
   };
 }
@@ -142,15 +109,13 @@ const deployment: Deployment = {
 };
 
 function labelUpserts(): Row[] {
-  return calls
-    .filter((call) => call.model === "usageLabelDaily" && call.method === "upsert")
-    .map((call) => call.args.create ?? {});
+  return recordedDb.called("UsageLabelDaily", "add").map((call) => ({ ...(call.args[0] as Row), ...(call.args[1] as Row) }));
 }
 
 function storedLabels(): unknown {
-  const create = calls.find((call) => call.model === "requestLog" && call.method === "create");
+  const [create] = recordedDb.called("RequestLog", "create");
   assert.ok(create);
-  return create.args.data?.labels;
+  return (create.data as Row).labels;
 }
 
 test("label keys are lowercased, dashes become underscores, and odd keys are refused", async () => {
@@ -274,8 +239,9 @@ test("recordUsage books allowed labels into the label rollup and the request log
     assert.equal(row.promptTokens, 1000);
   }
   assert.deepEqual(storedLabels(), ["cost_center:4711", "env:prod"]);
-  const order = calls.filter((call) => call.method === "upsert" || call.method === "updateMany").map((call) => call.model);
-  assert.ok(order.indexOf("usageLabelDaily") < order.indexOf("organization"), "label rows before the shared holders");
+  const order = calls.filter((call) => call.method === "add" || call.method === "increment").map((call) => call.model);
+  assert.ok(order.includes("Organization"));
+  assert.ok(order.indexOf("UsageLabelDaily") < order.indexOf("Organization"), "label rows before the shared holders");
 });
 
 test("label values are masked with the effective PII policy before they are stored", async () => {
@@ -318,7 +284,9 @@ test("unlabelled requests read no allowlist, and company keys are cached until f
       request,
     });
   const labelReads = () =>
-    calls.filter((call) => call.model === "organization" && call.method === "findUnique" && call.args.select?.labelKeys);
+    recordedDb
+      .called("Organization", "first")
+      .filter((call) => call.steps.some((step) => step.method === "select" && step.args.includes("labelKeys")));
 
   await call({ model: "gpt" });
   assert.equal(labelReads().length, 0);

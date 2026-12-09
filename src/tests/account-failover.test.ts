@@ -1,3 +1,4 @@
+import { recordedDb, type DbCall } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import test, { beforeEach } from "node:test";
 import type { JsonMap } from "@/types/gateway";
@@ -54,20 +55,20 @@ function groupRow(alias: string, numRetries = 0, overflowGroup = "") {
 const groups = new Map<string, ReturnType<typeof groupRow>>();
 const resetChecks: string[] = [];
 
-(globalThis as { prisma?: unknown }).prisma = {
-  modelGroup: { findUnique: async ({ where }: { where: { alias: string } }) => groups.get(where.alias) ?? null },
-  providerConnection: {
-    findMany: async () => [],
-    findUnique: async ({ where }: { where: { id: string } }) => {
-      resetChecks.push(where.id);
+recordedDb.base = {
+  ModelGroup: { first: (call: DbCall) => groups.get(String((call.where[0] as { alias: string }).alias)) ?? null },
+  ProviderConnection: {
+    all: () => [],
+    first: (call: DbCall) => {
+      resetChecks.push(String((call.where[0] as { id: string }).id));
       return null;
     },
   },
-  deployment: { findMany: async () => [] },
-  providerLogin: { findUnique: async () => null },
-  accountRouting: { findMany: async () => [] },
-  setting: { findUnique: async () => null },
-  gatewayAuditLog: { create: async () => ({}) },
+  Deployment: { all: () => [] },
+  ProviderLogin: { first: () => null },
+  AccountRouting: { all: () => [] },
+  Setting: { first: () => null },
+  GatewayAuditLog: { create: () => ({}) },
 };
 
 delete process.env.REDIS_URL;

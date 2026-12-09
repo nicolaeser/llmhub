@@ -59,6 +59,13 @@ test("role templates only contain catalog permissions", () => {
   assert.deepEqual([...roleTemplates.admin], permissions);
 });
 
+test("every role template may use MCP for itself, company users may hold it, and the owner has it", () => {
+  for (const [key, list] of Object.entries(roleTemplates)) assert.equal(list.includes("mcp:connect"), true, key);
+  assert.equal(COMPANY_PERMISSIONS.includes("mcp:connect"), true);
+  assert.deepEqual(effectivePermissions({ isOwner: false, rolePermissions: ["mcp:connect"], orgId: "org-1" }), ["mcp:connect"]);
+  assert.equal(effectivePermissions({ isOwner: true, rolePermissions: [], orgId: null }).includes("mcp:connect"), true);
+});
+
 test("operator cannot manage roles, settings, user security, or MCP catalog", () => {
   for (const permission of ["roles:manage", "settings:manage", "users:security", "mcp:manage"] as const) {
     assert.equal(roleTemplates.operator.includes(permission), false, permission);
@@ -93,11 +100,11 @@ test("finance sees all spend without managing keys or settings", () => {
   assert.equal(finance.includes("playground:use"), false);
 });
 
-test("viewer is read-only plus playground", () => {
+test("viewer is read-only plus playground and its own MCP use", () => {
   const viewer = roleTemplates.viewer;
   for (const permission of viewer) {
     const meta = permissionCatalog[permission];
-    assert.ok(meta.level === "view" || meta.domain === "tools", permission);
+    assert.ok(meta.level === "view" || meta.domain === "tools" || permission === "mcp:connect", permission);
   }
   assert.equal(viewer.includes("roles:manage"), false);
 });

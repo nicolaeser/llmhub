@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { claudeTierModels, toolGuide } from "@/app/(app)/developer/_components/connect-guides";
+import { claudeTierModels, toolGuide } from "@/components/connect/connect-guides";
 
 test("the Claude Code guide pins each Claude tier to the newest matching hub model", () => {
   const models = [

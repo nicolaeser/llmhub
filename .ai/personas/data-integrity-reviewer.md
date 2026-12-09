@@ -24,6 +24,7 @@ Forward-only migrations. Catalog does not create operators. First row is exclusi
 - Migrations stay forward-only; no applied folder is renamed or rewritten.
 - Changing a project's or member's department keeps the denormalized `VirtualKey.teamId` / `orgId` in the same transaction, and changing a console user's company updates their internal keys.
 - No budget write lets a child cap exceed a capped ancestor.
+- A provider never holds both a `ProviderLogin` and a `ConnectAccount`, and a `ConnectLink` is deleted only after its mirrored providers went through `removeProviderConnection`.
 
 ## Required context
 

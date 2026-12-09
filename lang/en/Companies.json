@@ -182,15 +182,23 @@
   },
   "integrations": {
     "title": "MCP connections",
-    "description": "Servers offered to every company. Enter this company's own API key so its people and keys can use them. Keys are sealed and never shown again.",
+    "description": "Servers offered to every company. Add one or more instances with this company's own address and key so its people and keys can use them. Keys are sealed and never shown again.",
     "summary": "{count, number} of {total, number} connected",
     "empty": "No MCP server is offered to companies yet. An admin can offer one under MCP servers.",
     "state": "{state, select, connected {Connected} paused {Paused} other {Not connected}}",
     "auth": "{type, select, none {No key needed} header {Header {header}} basic {User name and password} query {Address parameter {header}} other {Bearer token}}",
     "tools": "{count, plural, =0 {No tools} one {# tool} other {# tools}}",
     "action": "{state, select, connected {Edit connection} paused {Edit connection} other {Connect}}",
+    "access": "Who may use it",
+    "accessLabel": "Who in this company may use {name}",
     "hosted": "Built from API docs",
-    "mediaBadge": "Media"
+    "mediaBadge": "Media",
+    "instances": "{count, plural, one {# instance} other {# instances}}",
+    "instancesShow": "{open, select, true {Hide instances} other {Instances}}",
+    "instancesToggle": "{open, select, true {Hide the instances of {name}} other {Show the instances of {name}}}",
+    "instancesLabel": "Instances of {name}",
+    "instancesEmpty": "{company} has no instance of this server yet. Add one for each host or account the company uses.",
+    "platformInstances": "{count, plural, =0 {No platform instances} one {Plus # platform instance for everyone} other {Plus # platform instances for everyone}}"
   },
   "reports": {
     "title": "Scheduled reports ({count, number, integer})",

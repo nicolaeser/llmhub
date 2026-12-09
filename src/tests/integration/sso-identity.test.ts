@@ -1,35 +1,42 @@
 import "./support/oidc-env";
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
+import { providerById } from "@/lib/auth/identity-providers";
 import { syncDirectoryRole } from "@/lib/auth/directory-roles";
 import { assignUserAccess, usersConsole } from "@/lib/auth/users";
 import { templateRoleId } from "@/lib/auth/roles";
-import { issueScimToken } from "@/lib/auth/scim";
 import { signInWithSso, SsoError } from "@/lib/auth/sso-user";
 import { ensureSystemCatalog } from "@/lib/bootstrap/system-catalog";
 import { digest, randomToken } from "@/lib/crypto";
-import { normalizeOidc, patchEnterprise } from "@/lib/settings/enterprise";
+import { normalizeOidc } from "@/lib/settings/enterprise";
 import { POST as createGroup } from "@/app/scim/v2/Groups/route";
 import { DELETE as deleteGroup, PATCH as patchGroup } from "@/app/scim/v2/Groups/[id]/route";
 import { POST as createScimUser } from "@/app/scim/v2/Users/route";
 import { GET as listScimUsers } from "@/app/scim/v2/Users/route";
 import type { OidcIdentity, OidcSettings } from "@/types/auth";
+import type { ProviderSettings } from "@/types/identity-providers";
 import { closeDatabase, uniqueName } from "./support/database";
-import { preserveSetting, sessionOf, TestData } from "./support/fixtures";
+import { sessionOf, TestData } from "./support/fixtures";
 
 const ISSUER = "https://id.integration.test";
 const PATCH_OP = "urn:ietf:params:scim:api:messages:2.0:PatchOp";
-let restoreEnterprise: () => Promise<void>;
-let restoreToken: () => Promise<void>;
 let scimToken = "";
+let providerId = "";
 let roles: { admin: string; operator: string; viewer: string; finance: string };
 
 before(async () => {
-  restoreEnterprise = await preserveSetting("enterprise");
-  restoreToken = await preserveSetting("scim_token_hash");
   await ensureSystemCatalog();
-  scimToken = await issueScimToken();
+  scimToken = `scim_${randomToken()}`;
+  const provider = await db.orm.public.IdentityProvider.create({
+    slug: uniqueName("identity").slice(0, 40).replace(/-+$/, ""),
+    name: "",
+    issuer: ISSUER,
+    clientId: "hub",
+    roleMappings: [],
+    scimTokenHash: digest(scimToken),
+  });
+  providerId = provider.id;
   roles = {
     admin: (await templateRoleId("admin"))!,
     operator: (await templateRoleId("operator"))!,
@@ -39,8 +46,7 @@ before(async () => {
 });
 
 after(async () => {
-  await restoreEnterprise();
-  await restoreToken();
+  await db.orm.public.IdentityProvider.where({ id: providerId }).deleteAndCount();
   await closeDatabase();
 });
 
@@ -57,8 +63,29 @@ function identity(patch: Partial<OidcIdentity> = {}): OidcIdentity {
   };
 }
 
-function settings(patch: Partial<OidcSettings> = {}): OidcSettings {
-  return normalizeOidc({ enabled: true, issuer: ISSUER, client_id: "hub", ...patch });
+async function settings(patch: Partial<OidcSettings> = {}): Promise<ProviderSettings> {
+  const oidc = normalizeOidc({ enabled: true, issuer: ISSUER, client_id: "hub", ...patch });
+  await db.orm.public.IdentityProvider.where({ id: providerId }).update({
+    name: oidc.display_name,
+    issuer: oidc.issuer,
+    clientId: oidc.client_id,
+    scopes: oidc.scopes,
+    groupsClaim: oidc.groups_claim,
+    appRoles: oidc.app_roles,
+    roleMappings: oidc.role_mappings,
+    defaultRoleId: oidc.default_role_id || null,
+    defaultOrgId: oidc.default_org_id || null,
+    domains: oidc.allowed_domains,
+    enabled: oidc.enabled,
+    ssoOnly: oidc.sso_only,
+  });
+  const provider = await providerById(providerId);
+  assert.ok(provider);
+  return provider;
+}
+
+async function count(query: { all: () => PromiseLike<unknown[]> }) {
+  return (await query.all()).length;
 }
 
 function scim(method: string, path: string, body?: unknown) {
@@ -74,17 +101,15 @@ test("SSO links issuer and subject once and finds the account again after an ema
   try {
     await data.user();
     const first = identity();
-    const created = await signInWithSso(first, settings(), null);
+    const created = await signInWithSso(first, await settings(), null);
     data.ownUser(created.id);
-    const link = await prisma.userIdentity.findUniqueOrThrow({
-      where: { issuer_subject: { issuer: ISSUER, subject: first.subject } },
-    });
+    const link = await db.orm.public.UserIdentity.where({ issuer: ISSUER, subject: first.subject }).firstOrThrow();
     assert.equal(link.userId, created.id);
 
-    const again = await signInWithSso({ ...first, email: `${uniqueName("renamed")}@example.test` }, settings(), null);
+    const again = await signInWithSso({ ...first, email: `${uniqueName("renamed")}@example.test` }, await settings(), null);
     assert.equal(again.id, created.id);
-    assert.equal(await prisma.user.count({ where: { id: created.id } }), 1);
-    assert.equal(await prisma.userIdentity.count({ where: { userId: created.id } }), 1);
+    assert.equal(await count(db.orm.public.User.where({ id: created.id })), 1);
+    assert.equal(await count(db.orm.public.UserIdentity.where({ userId: created.id })), 1);
   } finally {
     await data.cleanup();
   }
@@ -94,19 +119,19 @@ test("a verified email links an existing account but never a second subject of t
   const data = new TestData();
   try {
     const user = await data.user();
-    const linked = await signInWithSso(identity({ email: user.email }), settings(), null);
+    const linked = await signInWithSso(identity({ email: user.email }), await settings(), null);
     assert.equal(linked.id, user.id);
     await assert.rejects(
-      signInWithSso(identity({ email: user.email }), settings(), null),
+      signInWithSso(identity({ email: user.email }), await settings(), null),
       (err: unknown) => err instanceof SsoError && err.reason === "conflict",
     );
     await assert.rejects(
-      signInWithSso(identity({ email: "" }), settings(), null),
+      signInWithSso(identity({ email: "" }), await settings(), null),
       (err: unknown) => err instanceof SsoError && err.reason === "email",
     );
     const owner = await data.user({ isOwner: true });
     await assert.rejects(
-      signInWithSso(identity({ email: owner.email }), settings(), null),
+      signInWithSso(identity({ email: owner.email }), await settings(), null),
       (err: unknown) => err instanceof SsoError && err.reason === "owner",
     );
   } finally {
@@ -119,14 +144,14 @@ test("allowed domains refuse other email domains and new accounts get the defaul
   try {
     await data.user();
     const org = await data.org();
-    const scoped = settings({ allowed_domains: ["allowed.test"], default_role_id: roles.finance, default_org_id: org.id });
+    const scoped = await settings({ allowed_domains: ["allowed.test"], default_role_id: roles.finance, default_org_id: org.id });
     await assert.rejects(
       signInWithSso(identity({ email: `${uniqueName("x")}@example.test` }), scoped, null),
       (err: unknown) => err instanceof SsoError && err.reason === "domain",
     );
     const created = await signInWithSso(identity({ email: `${uniqueName("x")}@allowed.test` }), scoped, null);
     data.ownUser(created.id);
-    const user = await prisma.user.findUniqueOrThrow({ where: { id: created.id } });
+    const user = await db.orm.public.User.where({ id: created.id }).firstOrThrow();
     assert.equal(user.roleId, roles.finance);
     assert.equal(user.orgId, org.id);
   } finally {
@@ -138,7 +163,7 @@ test("group rules set the role at every sign-in and leave roles alone without ru
   const data = new TestData();
   try {
     await data.user();
-    const rules = settings({
+    const rules = await settings({
       groups_claim: "groups",
       role_mappings: [
         { group: "LLM-Admins", role_id: roles.admin },
@@ -148,20 +173,20 @@ test("group rules set the role at every sign-in and leave roles alone without ru
     const person = identity({ groups: ["llm-ops", "llm-admins"] });
     const created = await signInWithSso(person, rules, "198.51.100.7");
     data.ownUser(created.id);
-    assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: created.id } })).roleId, roles.admin);
+    assert.equal((await db.orm.public.User.where({ id: created.id }).firstOrThrow()).roleId, roles.admin);
 
     await signInWithSso({ ...person, groups: ["llm-ops"] }, rules, "198.51.100.7");
-    assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: created.id } })).roleId, roles.operator);
-    const events = await prisma.userSecurityEvent.findMany({ where: { userId: created.id, action: "role.changed" } });
+    assert.equal((await db.orm.public.User.where({ id: created.id }).firstOrThrow()).roleId, roles.operator);
+    const events = await db.orm.public.UserSecurityEvent.where({ userId: created.id, action: "role.changed" }).orderBy((event) => event.createdAt.asc()).all();
     assert.equal(events.length, 1);
     assert.equal(events[0].actor, "sso");
 
     await signInWithSso({ ...person, groups: [] }, rules, null);
-    assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: created.id } })).roleId, roles.viewer);
+    assert.equal((await db.orm.public.User.where({ id: created.id }).firstOrThrow()).roleId, roles.viewer);
 
-    await prisma.user.update({ where: { id: created.id }, data: { roleId: roles.finance } });
-    await signInWithSso({ ...person, groups: ["llm-admins"] }, settings(), null);
-    assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: created.id } })).roleId, roles.finance);
+    await db.orm.public.User.where({ id: created.id }).update({ roleId: roles.finance });
+    await signInWithSso({ ...person, groups: ["llm-admins"] }, await settings(), null);
+    assert.equal((await db.orm.public.User.where({ id: created.id }).firstOrThrow()).roleId, roles.finance);
   } finally {
     await data.cleanup();
   }
@@ -176,27 +201,26 @@ test("with roles from the provider, app roles give the role of the same name at 
   try {
     await data.user();
     const person = identity({ appRoles: ["viewer", "operator"] });
-    const created = await signInWithSso(person, modeOn(), "198.51.100.8");
+    const created = await signInWithSso(person, await modeOn(), "198.51.100.8");
     data.ownUser(created.id);
-    const roleOf = async () => (await prisma.user.findUniqueOrThrow({ where: { id: created.id } })).roleId;
+    const roleOf = async () => (await db.orm.public.User.where({ id: created.id }).firstOrThrow()).roleId;
     assert.equal(await roleOf(), roles.operator);
 
-    await signInWithSso({ ...person, appRoles: ["finance", "admin"] }, modeOn(), null);
+    await signInWithSso({ ...person, appRoles: ["finance", "admin"] }, await modeOn(), null);
     assert.equal(await roleOf(), roles.admin);
-    await signInWithSso({ ...person, appRoles: ["finance"] }, modeOn(), null);
+    await signInWithSso({ ...person, appRoles: ["finance"] }, await modeOn(), null);
     assert.equal(await roleOf(), roles.finance);
-    await signInWithSso({ ...person, appRoles: ["auditor", "viewer"] }, modeOn(), null);
+    await signInWithSso({ ...person, appRoles: ["auditor", "viewer"] }, await modeOn(), null);
     assert.equal(await roleOf(), roles.viewer);
 
-    const events = await prisma.userSecurityEvent.findMany({ where: { userId: created.id, action: "role.changed" } });
+    const events = await db.orm.public.UserSecurityEvent.where({ userId: created.id, action: "role.changed" }).orderBy((event) => event.createdAt.asc()).all();
     assert.deepEqual(
       events.map((event) => event.actor),
       ["sso", "sso", "sso"],
     );
-    const synced = await prisma.gatewayAuditLog.findMany({
-      where: { objectId: created.id, action: "user.role_synced" },
-      orderBy: { createdAt: "asc" },
-    });
+    const synced = await db.orm.public.GatewayAuditLog.where({ objectId: created.id, action: "user.role_synced" })
+      .orderBy((row) => row.createdAt.asc())
+      .all();
     assert.deepEqual(
       synced.map((row) => [JSON.parse(row.beforeJson), JSON.parse(row.afterJson)]),
       [
@@ -215,33 +239,31 @@ test("with roles from the provider, a person without a known role is refused unl
   try {
     await data.user();
     const stranger = identity({ appRoles: [] });
-    await assert.rejects(signInWithSso(stranger, modeOn(), null), refusedWithoutRole);
-    assert.equal(await prisma.user.count({ where: { email: stranger.email } }), 0);
+    await assert.rejects(signInWithSso(stranger, await modeOn(), null), refusedWithoutRole);
+    assert.equal(await count(db.orm.public.User.where({ email: stranger.email })), 0);
 
     const person = identity({ appRoles: ["admin"] });
-    const created = await signInWithSso(person, modeOn(), null);
+    const created = await signInWithSso(person, await modeOn(), null);
     data.ownUser(created.id);
-    await prisma.session.create({
-      data: {
-        userId: created.id,
-        tokenHash: digest(randomToken()),
-        secondFactor: "SSO",
-        expiresAt: new Date(Date.now() + 86_400_000),
-      },
+    await db.orm.public.Session.create({
+      userId: created.id,
+      tokenHash: digest(randomToken()),
+      secondFactor: "SSO",
+      expiresAt: new Date(Date.now() + 86_400_000),
     });
-    await assert.rejects(signInWithSso({ ...person, appRoles: ["auditor"] }, modeOn(), "198.51.100.9"), refusedWithoutRole);
-    const kept = await prisma.user.findUniqueOrThrow({ where: { id: created.id } });
+    await assert.rejects(signInWithSso({ ...person, appRoles: ["auditor"] }, await modeOn(), "198.51.100.9"), refusedWithoutRole);
+    const kept = await db.orm.public.User.where({ id: created.id }).firstOrThrow();
     assert.equal(kept.roleId, roles.admin);
-    assert.equal(await prisma.session.count({ where: { userId: created.id } }), 0);
-    const revoked = await prisma.userSecurityEvent.findMany({ where: { userId: created.id, action: "sessions.revoked" } });
+    assert.equal(await count(db.orm.public.Session.where({ userId: created.id })), 0);
+    const revoked = await db.orm.public.UserSecurityEvent.where({ userId: created.id, action: "sessions.revoked" }).orderBy((event) => event.createdAt.asc()).all();
     assert.deepEqual(
       revoked.map((event) => [event.actor, event.ipAddress]),
       [["sso", "198.51.100.9"]],
     );
-    await assert.rejects(signInWithSso({ ...person, appRoles: null }, modeOn(), null), refusedWithoutRole);
+    await assert.rejects(signInWithSso({ ...person, appRoles: null }, await modeOn(), null), refusedWithoutRole);
 
-    await signInWithSso({ ...person, appRoles: [] }, modeOn({ default_role_id: roles.finance }), null);
-    assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: created.id } })).roleId, roles.finance);
+    await signInWithSso({ ...person, appRoles: [] }, await modeOn({ default_role_id: roles.finance }), null);
+    assert.equal((await db.orm.public.User.where({ id: created.id }).firstOrThrow()).roleId, roles.finance);
   } finally {
     await data.cleanup();
   }
@@ -252,23 +274,21 @@ test("an upgraded installation keeps every role as it was while roles do not com
   try {
     await data.user();
     const person = identity();
-    const created = await signInWithSso(person, settings(), null);
+    const created = await signInWithSso(person, await settings(), null);
     data.ownUser(created.id);
-    const roleOf = async () => (await prisma.user.findUniqueOrThrow({ where: { id: created.id } })).roleId;
+    const roleOf = async () => (await db.orm.public.User.where({ id: created.id }).firstOrThrow()).roleId;
     assert.equal(await roleOf(), roles.viewer);
-    await prisma.user.update({ where: { id: created.id }, data: { roleId: roles.finance } });
+    await db.orm.public.User.where({ id: created.id }).update({ roleId: roles.finance });
 
-    const again = await signInWithSso({ ...person, appRoles: [] }, settings(), null);
+    const again = await signInWithSso({ ...person, appRoles: [] }, await settings(), null);
     assert.equal(again.id, created.id);
     assert.equal(await roleOf(), roles.finance);
-    await signInWithSso({ ...person, appRoles: ["admin"] }, settings(), null);
+    await signInWithSso({ ...person, appRoles: ["admin"] }, await settings(), null);
     assert.equal(await roleOf(), roles.finance);
-    const link = await prisma.userIdentity.findUniqueOrThrow({
-      where: { issuer_subject: { issuer: ISSUER, subject: person.subject } },
-    });
+    const link = await db.orm.public.UserIdentity.where({ issuer: ISSUER, subject: person.subject }).firstOrThrow();
     assert.equal(link.appRoles, false);
 
-    const rules = settings({ role_mappings: [{ group: "admin", role_id: roles.operator }] });
+    const rules = await settings({ role_mappings: [{ group: "admin", role_id: roles.operator }] });
     await signInWithSso({ ...person, appRoles: ["admin"] }, rules, null);
     assert.equal(await roleOf(), roles.viewer);
   } finally {
@@ -278,10 +298,10 @@ test("an upgraded installation keeps every role as it was while roles do not com
 
 test("with roles from the provider, group rules decide first and map other app roles to custom roles", async () => {
   const data = new TestData();
-  const auditor = await prisma.role.create({ data: { name: uniqueName("auditor"), permissions: ["spend:read"] } });
+  const auditor = await db.orm.public.Role.create({ name: uniqueName("auditor"), permissions: ["spend:read"] });
   try {
     await data.user();
-    const rules = modeOn({
+    const rules = await modeOn({
       groups_claim: "groups",
       role_mappings: [
         { group: "Auditor", role_id: auditor.id },
@@ -291,7 +311,7 @@ test("with roles from the provider, group rules decide first and map other app r
     const person = identity({ groups: [], appRoles: ["auditor", "viewer"] });
     const created = await signInWithSso(person, rules, null);
     data.ownUser(created.id);
-    const roleOf = async () => (await prisma.user.findUniqueOrThrow({ where: { id: created.id } })).roleId;
+    const roleOf = async () => (await db.orm.public.User.where({ id: created.id }).firstOrThrow()).roleId;
     assert.equal(await roleOf(), auditor.id);
 
     await signInWithSso({ ...person, groups: ["llm-ops"], appRoles: ["admin"] }, rules, null);
@@ -300,7 +320,7 @@ test("with roles from the provider, group rules decide first and map other app r
     assert.equal(await roleOf(), roles.admin);
   } finally {
     await data.cleanup();
-    await prisma.role.delete({ where: { id: auditor.id } });
+    await db.orm.public.Role.where({ id: auditor.id }).delete();
   }
 });
 
@@ -309,20 +329,20 @@ test("app roles never change the owner", async () => {
   try {
     const owner = await data.user({ isOwner: true });
     await assert.rejects(
-      signInWithSso(identity({ email: owner.email, appRoles: ["viewer"] }), modeOn(), null),
+      signInWithSso(identity({ email: owner.email, appRoles: ["viewer"] }), await modeOn(), null),
       (err: unknown) => err instanceof SsoError && err.reason === "owner",
     );
     const kept = await syncDirectoryRole(
       { id: owner.id, isOwner: true, roleId: owner.roleId },
       ["viewer"],
-      modeOn(),
+      await modeOn(),
       "sso",
       null,
       ["viewer"],
     );
     assert.equal(kept, owner.roleId);
-    assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: owner.id } })).roleId, owner.roleId);
-    assert.equal(await prisma.userSecurityEvent.count({ where: { userId: owner.id, action: "role.changed" } }), 0);
+    assert.equal((await db.orm.public.User.where({ id: owner.id }).firstOrThrow()).roleId, owner.roleId);
+    assert.equal(await count(db.orm.public.UserSecurityEvent.where({ userId: owner.id, action: "role.changed" })), 0);
   } finally {
     await data.cleanup();
   }
@@ -333,26 +353,25 @@ test("people whose role comes from the provider are marked managed and their rol
   try {
     const admin = await data.user();
     const session = sessionOf(admin, { owner: true });
-    const named = modeOn({ display_name: "Example ID" });
-    await patchEnterprise({ oidc: named });
+    const named = await modeOn({ display_name: "Example ID" });
     const created = await signInWithSso(identity({ appRoles: ["viewer"] }), named, null);
     data.ownUser(created.id);
     const managedBy = async () => (await usersConsole(session)).users.find((user) => user.id === created.id)?.managedBy;
     assert.equal(await managedBy(), "Example ID");
 
-    const person = await prisma.user.findUniqueOrThrow({ where: { id: created.id } });
+    const person = await db.orm.public.User.where({ id: created.id }).firstOrThrow();
     await assert.rejects(
       assignUserAccess(session, { userId: person.id, roleId: roles.admin, orgId: "", revision: person.revision }),
       { message: "ROLE_MANAGED" },
     );
     const org = await data.org();
     await assignUserAccess(session, { userId: person.id, roleId: roles.viewer, orgId: org.id, revision: person.revision });
-    assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: person.id } })).orgId, org.id);
+    assert.equal((await db.orm.public.User.where({ id: person.id }).firstOrThrow()).orgId, org.id);
 
-    await patchEnterprise({ oidc: settings({ display_name: "Example ID" }) });
+    await settings({ display_name: "Example ID" });
     assert.equal(await managedBy(), null);
     await assignUserAccess(session, { userId: person.id, roleId: roles.finance, orgId: org.id, revision: person.revision + 1 });
-    assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: person.id } })).roleId, roles.finance);
+    assert.equal((await db.orm.public.User.where({ id: person.id }).firstOrThrow()).roleId, roles.finance);
   } finally {
     await data.cleanup();
   }
@@ -365,10 +384,10 @@ test("SCIM group changes leave roles that come from the provider alone", async (
     await data.user();
     const group = uniqueName("hub-ops");
     const rules = { role_mappings: [{ group, role_id: roles.operator }] };
-    await patchEnterprise({ oidc: modeOn(rules) });
-    const created = await signInWithSso(identity({ appRoles: ["admin"] }), modeOn(rules), null);
+    await modeOn(rules);
+    const created = await signInWithSso(identity({ appRoles: ["admin"] }), await modeOn(rules), null);
     data.ownUser(created.id);
-    const roleOf = async () => (await prisma.user.findUniqueOrThrow({ where: { id: created.id } })).roleId;
+    const roleOf = async () => (await db.orm.public.User.where({ id: created.id }).firstOrThrow()).roleId;
     assert.equal(await roleOf(), roles.admin);
 
     const groupRes = await createGroup(scim("POST", "/Groups", { displayName: group }));
@@ -390,12 +409,12 @@ test("SCIM group changes leave roles that come from the provider alone", async (
     assert.equal((await members("Add")).status, 200);
     assert.equal(await roleOf(), roles.admin);
 
-    await patchEnterprise({ oidc: settings(rules) });
+    await settings(rules);
     assert.equal((await members("Remove")).status, 200);
     assert.equal((await members("Add")).status, 200);
     assert.equal(await roleOf(), roles.operator);
   } finally {
-    await prisma.scimGroup.deleteMany({ where: { id: { in: groupIds } } });
+    if (groupIds.length) await db.orm.public.ScimGroup.where((group) => group.id.in(groupIds)).deleteAndCount();
     await data.cleanup();
   }
 });
@@ -405,9 +424,7 @@ test("SCIM groups use the same rules and a provisioned user signs in on the same
   const groupIds: string[] = [];
   try {
     await data.user();
-    await patchEnterprise({
-      oidc: settings({ role_mappings: [{ group: "hub-admins", role_id: roles.admin }] }),
-    });
+    await settings({ role_mappings: [{ group: "hub-admins", role_id: roles.admin }] });
     const subject = uniqueName("okta-user");
     const email = `${uniqueName("scim")}@example.test`;
     const created = await createScimUser(scim("POST", "/Users", { userName: email, externalId: subject, active: true }));
@@ -415,7 +432,7 @@ test("SCIM groups use the same rules and a provisioned user signs in on the same
     const user = await created.json();
     data.ownUser(user.id);
     assert.equal(user.externalId, subject);
-    assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).roleId, roles.viewer);
+    assert.equal((await db.orm.public.User.where({ id: user.id }).firstOrThrow()).roleId, roles.viewer);
 
     const listed = await (await listScimUsers(scim("GET", `/Users?filter=externalId%20eq%20%22${subject}%22`))).json();
     assert.equal(listed.totalResults, 1);
@@ -435,15 +452,15 @@ test("SCIM groups use the same rules and a provisioned user signs in on the same
     );
     assert.equal(added.status, 200);
     assert.deepEqual((await added.json()).members.map((member: { value: string }) => member.value), [user.id]);
-    assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).roleId, roles.admin);
+    assert.equal((await db.orm.public.User.where({ id: user.id }).firstOrThrow()).roleId, roles.admin);
 
     const signedIn = await signInWithSso(
       identity({ subject, email: "", externalIds: [subject] }),
-      normalizeOidc({ enabled: true, issuer: ISSUER, role_mappings: [{ group: "hub-admins", role_id: roles.admin }] }),
+      await settings({ role_mappings: [{ group: "hub-admins", role_id: roles.admin }] }),
       null,
     );
     assert.equal(signedIn.id, user.id);
-    assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).roleId, roles.admin);
+    assert.equal((await db.orm.public.User.where({ id: user.id }).firstOrThrow()).roleId, roles.admin);
 
     const removed = await patchGroup(
       scim("PATCH", `/Groups/${group.id}`, {
@@ -453,7 +470,7 @@ test("SCIM groups use the same rules and a provisioned user signs in on the same
       params,
     );
     assert.equal(removed.status, 200);
-    assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: user.id } })).roleId, roles.viewer);
+    assert.equal((await db.orm.public.User.where({ id: user.id }).firstOrThrow()).roleId, roles.viewer);
 
     const duplicate = await createGroup(scim("POST", "/Groups", { displayName: "HUB-admins-2" }));
     groupIds.push((await duplicate.json()).id);
@@ -467,9 +484,9 @@ test("SCIM groups use the same rules and a provisioned user signs in on the same
     assert.equal(clash.status, 409);
 
     assert.equal((await deleteGroup(scim("DELETE", `/Groups/${group.id}`), params)).status, 204);
-    assert.equal(await prisma.scimGroupMember.count({ where: { groupId: group.id } }), 0);
+    assert.equal(await count(db.orm.public.ScimGroupMember.where({ groupId: group.id })), 0);
   } finally {
-    await prisma.scimGroup.deleteMany({ where: { id: { in: groupIds } } });
+    if (groupIds.length) await db.orm.public.ScimGroup.where((group) => group.id.in(groupIds)).deleteAndCount();
     await data.cleanup();
   }
 });

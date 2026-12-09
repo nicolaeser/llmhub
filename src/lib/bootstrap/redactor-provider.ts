@@ -1,5 +1,5 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { env } from "@/lib/env";
 import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
@@ -14,27 +14,20 @@ const REDACTOR_DISPLAY_NAME = "PII-Tracer";
 
 export async function syncRedactorProvider(url: string | undefined): Promise<void> {
   if (!url) {
-    await prisma.providerConnection.updateMany({
-      where: { id: REDACTOR_PROVIDER_ID, enabled: true },
-      data: { enabled: false },
-    });
+    await db.orm.public.ProviderConnection.where({ id: REDACTOR_PROVIDER_ID, enabled: true }).updateAndCount({ enabled: false });
     return;
   }
   const route = { kind: REDACTOR_KIND, baseUrl: "", model: REDACTOR_ALIAS, providerId: REDACTOR_PROVIDER_ID };
-  await prisma.providerConnection.upsert({
-    where: { id: REDACTOR_PROVIDER_ID },
-    update: { kind: REDACTOR_KIND, baseUrl: url, internal: true, enabled: true },
+  await db.orm.public.ProviderConnection.upsert({
     create: { id: REDACTOR_PROVIDER_ID, name: REDACTOR_NAME, kind: REDACTOR_KIND, baseUrl: url, internal: true },
+    update: { kind: REDACTOR_KIND, baseUrl: url, internal: true, enabled: true },
   });
-  await prisma.modelGroup.upsert({
-    where: { alias: REDACTOR_ALIAS },
-    update: {},
-    create: { alias: REDACTOR_ALIAS, displayName: REDACTOR_DISPLAY_NAME },
+  await db.orm.public.ModelGroup.createAndCount([{ alias: REDACTOR_ALIAS, displayName: REDACTOR_DISPLAY_NAME }], {
+    onConflict: "skip",
   });
-  await prisma.deployment.upsert({
-    where: { id: REDACTOR_DEPLOYMENT_ID },
-    update: { groupAlias: REDACTOR_ALIAS, ...route },
+  await db.orm.public.Deployment.upsert({
     create: { id: REDACTOR_DEPLOYMENT_ID, groupAlias: REDACTOR_ALIAS, ...route },
+    update: { groupAlias: REDACTOR_ALIAS, ...route },
   });
 }
 

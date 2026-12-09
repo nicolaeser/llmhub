@@ -22,6 +22,8 @@ export const POST = managementRoute(PERMISSIONS.MODELS_MANAGE, async ({ req }) =
       autoRoutes: body.auto_routes,
       variants: body.variants,
       extraNames: body.extra_names,
+      hiddenExtraNames: body.hidden_extra_names,
+      subscriptionDirect: body.subscription_direct,
       mergeSystemMessages: body.merge_system_messages,
       sessionAffinity: body.session_affinity,
       strategy: body.strategy,

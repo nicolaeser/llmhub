@@ -1,5 +1,5 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { contextIndex, resolveContextWindow } from "@/lib/gateway/routing/context-sources";
 import { discoveredOf } from "@/lib/gateway/upstreams/provider-prices";
 import type { ContextIndex, FactTarget, ModelFacts } from "@/types/routing";
@@ -20,11 +20,14 @@ let loading: Promise<FactIndex> | null = null;
 export function factsByModel(discovered: unknown): ReadonlyMap<string, ModelFacts> {
   const models = new Map<string, ModelFacts>();
   for (const model of discoveredOf(discovered)) {
-    if (!model.serviceTiers && !model.accessPrograms && !model.variants && model.contextLength <= 0) continue;
+    if (!model.serviceTiers && !model.accessPrograms && !model.variants && !model.generation && model.contextLength <= 0) {
+      continue;
+    }
     const facts: ModelFacts = {};
     if (model.serviceTiers) facts.serviceTiers = model.serviceTiers;
     if (model.accessPrograms) facts.accessPrograms = model.accessPrograms;
     if (model.variants) facts.variants = model.variants;
+    if (model.generation) facts.generation = model.generation;
     if (model.contextLength > 0) {
       facts.contextLength = model.contextLength;
       facts.contextSource = "reported";
@@ -37,11 +40,10 @@ export function factsByModel(discovered: unknown): ReadonlyMap<string, ModelFact
 async function loadIndex(wanted: string[]): Promise<FactIndex> {
   const at = Date.now();
   const [providers, routes] = await Promise.all([
-    prisma.providerConnection.findMany({ select: { id: true, name: true, kind: true, discovered: true } }),
-    prisma.deployment.findMany({
-      where: { providerId: { not: null } },
-      select: { groupAlias: true, providerId: true, model: true },
-    }),
+    db.orm.public.ProviderConnection.select("id", "name", "kind", "discovered").all(),
+    db.orm.public.Deployment.select("groupAlias", "providerId", "model")
+      .where((route) => route.providerId.isNotNull())
+      .all(),
   ]);
   return {
     at,

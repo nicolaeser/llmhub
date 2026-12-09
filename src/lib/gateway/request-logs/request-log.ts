@@ -1,5 +1,6 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
+import type { JsonValue } from "@/lib/db/types";
 import { asRecord } from "@/lib/gateway/core";
 import { connectionFailureReason } from "@/lib/gateway/errors";
 import { logPayload } from "@/lib/gateway/request-logs/log-content";
@@ -11,7 +12,6 @@ import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
 import { notifyLive } from "@/lib/updates/live-topics";
 import { labelRecord, storedLabel } from "@/lib/usage/labels";
-import type { Prisma } from "@/generated/prisma/client";
 import { contentSizeBytes } from "./content-size";
 import { storeAttachments } from "./attachment-store";
 import { extractAttachments } from "./log-attachments";
@@ -21,23 +21,18 @@ import type { Enterprise } from "@/types/settings";
 import type { ContentSkip, RequestLogEntry } from "@/types/logs";
 
 const ERROR_LIMIT = 2_000;
+const REQUESTED_MODEL_LIMIT = 200;
 
 export async function contentSkip(principal: Principal, enterprise: Enterprise): Promise<ContentSkip> {
   if (principal.system) return "system";
   if (enterprise.log_content === false) return "gateway";
   if (principal.key && principal.key.log_content === false) return "key";
   if (principal.memberId) {
-    const member = await prisma.member.findUnique({
-      where: { id: principal.memberId },
-      select: { logContent: true },
-    });
+    const member = await db.orm.public.Member.select("logContent").where({ id: principal.memberId }).first();
     if (member && !member.logContent) return "member";
   }
   if (!principal.userId) return "";
-  const user = await prisma.user.findUnique({
-    where: { id: principal.userId },
-    select: { logContent: true },
-  });
+  const user = await db.orm.public.User.select("logContent").where({ id: principal.userId }).first();
   return user && !user.logContent ? "user" : "";
 }
 
@@ -90,15 +85,10 @@ export async function writeRequestLog(entry: RequestLogEntry): Promise<void> {
   const content =
     stored && (stored.request || stored.response)
       ? {
-          create: {
-            ...(stored.request ? { request: stored.request.value as Prisma.InputJsonValue } : {}),
-            ...(stored.response ? { response: stored.response.value as Prisma.InputJsonValue } : {}),
-            truncated: Boolean(stored.request?.truncated || stored.response?.truncated),
-            sizeBytes: contentSizeBytes(stored.request?.value, stored.response?.value) + (captured?.storedBytes ?? 0),
-            ...(attachments.length
-              ? { attachments: { create: attachments.map((file) => ({ attachmentId: file.id })) } }
-              : {}),
-          },
+          ...(stored.request ? { request: stored.request.value as JsonValue } : {}),
+          ...(stored.response ? { response: stored.response.value as JsonValue } : {}),
+          truncated: Boolean(stored.request?.truncated || stored.response?.truncated),
+          sizeBytes: contentSizeBytes(stored.request?.value, stored.response?.value) + (captured?.storedBytes ?? 0),
         }
       : undefined;
   const streamFlag = asRecord(request)?.stream;
@@ -111,8 +101,10 @@ export async function writeRequestLog(entry: RequestLogEntry): Promise<void> {
     projectId: entry.principal.key?.project_id ?? "",
     memberId: entry.principal.memberId,
   };
+  const requestedModel = (entry.requestedModel ?? trace?.requestedModel ?? entry.model).trim().slice(0, REQUESTED_MODEL_LIMIT);
   const meta = {
     model: entry.model,
+    requestedModel,
     endpoint: trace?.endpoint ?? "",
     deploymentId: entry.deployment?.id ?? "",
     provider: entry.deployment?.kind ?? "",
@@ -140,16 +132,29 @@ export async function writeRequestLog(entry: RequestLogEntry): Promise<void> {
     guardOutput: [...(trace?.guardOutput ?? [])],
     contentSkip: skip,
   };
-  const log = await prisma.requestLog
-    .create({
-      data: { ...dims, ...meta, cost: entry.cost, ...(piiRestore ? { piiRestore } : {}), ...(content ? { contents: content } : {}) },
+  const log = await db
+    .transaction(async (tx) => {
+      const created = await tx.orm.public.RequestLog.create({
+        ...dims,
+        ...meta,
+        cost: String(entry.cost),
+        ...(piiRestore ? { piiRestore } : {}),
+      });
+      if (!content) return created;
+      const contentRow = await tx.orm.public.RequestLogContent.create({ logId: created.id, ...content });
+      if (attachments.length) {
+        await tx.orm.public.RequestLogAttachment.createAndCount(
+          attachments.map((file) => ({ logId: created.id, contentCreatedAt: contentRow.createdAt, attachmentId: file.id })),
+        );
+      }
+      return created;
     })
     .catch((err: unknown) => {
       finishRequest(trace);
       throw err;
     });
   notifyLive("requests");
-  announceRequestLog({ orgId: dims.orgId, userId: dims.userId, keyId: dims.keyId, sessionId }, trace);
+  if (!entry.principal.connect) announceRequestLog({ orgId: dims.orgId, userId: dims.userId, keyId: dims.keyId, sessionId }, trace);
 
   try {
     if (!enterprise.log_archive) return;
@@ -164,6 +169,7 @@ export async function writeRequestLog(entry: RequestLogEntry): Promise<void> {
       project_id: dims.projectId,
       member_id: dims.memberId,
       model: meta.model,
+      requested_model: meta.requestedModel,
       endpoint: meta.endpoint,
       deployment_id: meta.deploymentId,
       provider: meta.provider,

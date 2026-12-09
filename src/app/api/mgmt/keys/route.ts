@@ -28,6 +28,7 @@ export const POST = managementRoute(PERMISSIONS.KEYS_MANAGE, async ({ req }) => 
       accessTimeZone: body.access_time_zone,
       logContent: body.log_content,
       accountIds: body.account_ids,
+      mcpServerIds: body.mcp_server_ids,
       days: body.expires_in_days,
     });
   return respond(serializeApiKey(created.key), 201);

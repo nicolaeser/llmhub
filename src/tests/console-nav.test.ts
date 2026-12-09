@@ -1,4 +1,4 @@
-import { recordedPrisma } from "./support/recorded-prisma";
+import { recordedDb } from "./support/recorded-db";
 import { setRequest } from "./support/next-headers-stub";
 import { redirectOf, sessionRow, signedIn } from "./support/console-session";
 import assert from "node:assert/strict";
@@ -140,7 +140,7 @@ test("the console users page sends callers without users:read or roles:manage ba
     [[PERMISSIONS.ROLES_MANAGE], true],
   ] as const) {
     await signedIn();
-    recordedPrisma.reset({ session: { findUnique: () => sessionRow([...granted]) } });
+    recordedDb.reset({ Session: { first: () => sessionRow([...granted]) } });
     const render = () => UsersLayout({ children: "page" });
     if (opens) assert.equal(await render(), "page", granted.join(","));
     else assert.equal(await redirectOf(render), "/", granted.join(","));
@@ -161,9 +161,9 @@ test("platform-only paths are exactly the pages without a company entry", () => 
 test("the root path sends signed-in users to their console home and others to sign-in", async () => {
   const { default: ConsoleHome } = await import("@/app/(app)/page");
   setRequest();
-  recordedPrisma.reset();
+  recordedDb.reset();
   assert.equal(await redirectOf(ConsoleHome), "/account/login");
-  assert.deepEqual(recordedPrisma.calls, []);
+  assert.deepEqual(recordedDb.calls, []);
   await signedIn();
   for (const [granted, home] of [
     [[PERMISSIONS.KEYS_READ], "/overview"],
@@ -171,7 +171,7 @@ test("the root path sends signed-in users to their console home and others to si
     [[PERMISSIONS.PLAYGROUND_USE], "/developer"],
     [[], "/account"],
   ] as const) {
-    recordedPrisma.handlers = { session: { findUnique: () => sessionRow([...granted]) } };
+    recordedDb.handlers = { Session: { first: () => sessionRow([...granted]) } };
     assert.equal(await redirectOf(ConsoleHome), home);
   }
 });
@@ -179,18 +179,18 @@ test("the root path sends signed-in users to their console home and others to si
 test("the root path sends the owner in a company view and company users to the company home", async () => {
   const { default: ConsoleHome } = await import("@/app/(app)/page");
   await signedIn({ [WORKSPACE_COOKIE]: COMPANY_ID });
-  recordedPrisma.reset({
-    session: { findUnique: () => sessionRow([], { isOwner: true }) },
-    organization: { findUnique: () => ({ id: COMPANY_ID }) },
+  recordedDb.reset({
+    Session: { first: () => sessionRow([], { isOwner: true }) },
+    Organization: { first: () => ({ id: COMPANY_ID }) },
   });
   assert.equal(await redirectOf(ConsoleHome), "/overview");
   await signedIn();
-  recordedPrisma.reset({
-    session: { findUnique: () => sessionRow([PERMISSIONS.PROVIDERS_READ, PERMISSIONS.SPEND_READ], { orgId: COMPANY_ID }) },
+  recordedDb.reset({
+    Session: { first: () => sessionRow([PERMISSIONS.PROVIDERS_READ, PERMISSIONS.SPEND_READ], { orgId: COMPANY_ID }) },
   });
   assert.equal(await redirectOf(ConsoleHome), "/overview");
-  recordedPrisma.reset({
-    session: { findUnique: () => sessionRow([PERMISSIONS.PROVIDERS_READ], { orgId: COMPANY_ID }) },
+  recordedDb.reset({
+    Session: { first: () => sessionRow([PERMISSIONS.PROVIDERS_READ], { orgId: COMPANY_ID }) },
   });
   assert.equal(await redirectOf(ConsoleHome), "/account");
 });
@@ -204,20 +204,20 @@ test("platform-only pages send the company scope back to the console home", asyn
   ];
   for (const { route, render } of layouts) {
     await signedIn({ [WORKSPACE_COOKIE]: COMPANY_ID });
-    recordedPrisma.reset({
-      session: { findUnique: () => sessionRow([], { isOwner: true }) },
-      organization: { findUnique: () => ({ id: COMPANY_ID }) },
+    recordedDb.reset({
+      Session: { first: () => sessionRow([], { isOwner: true }) },
+      Organization: { first: () => ({ id: COMPANY_ID }) },
     });
     assert.equal(await redirectOf(() => render({ children: "page" })), "/", route);
 
     await signedIn();
-    recordedPrisma.reset({ session: { findUnique: () => sessionRow([PERMISSIONS.KEYS_READ], { orgId: COMPANY_ID }) } });
+    recordedDb.reset({ Session: { first: () => sessionRow([PERMISSIONS.KEYS_READ], { orgId: COMPANY_ID }) } });
     assert.equal(await redirectOf(() => render({ children: "page" })), "/", route);
 
     await signedIn({ [WORKSPACE_COOKIE]: COMPANY_ID });
-    recordedPrisma.reset({
-      session: { findUnique: () => sessionRow([], { isOwner: true }) },
-      organization: { findUnique: () => null },
+    recordedDb.reset({
+      Session: { first: () => sessionRow([], { isOwner: true }) },
+      Organization: { first: () => null },
     });
     assert.equal(await render({ children: "page" }), "page", route);
   }

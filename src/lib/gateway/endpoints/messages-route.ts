@@ -9,11 +9,15 @@ import { messagesRequestSchema } from "@/schemas/anthropic";
 import { maxCostHeader } from "@/lib/gateway/billing/cost-cap";
 import { messagesToolNames, runMcpMessages, streamMcpMessages, withMcpMessagesTools } from "@/lib/mcp/messages-loop";
 import { mcpToolsetFor } from "@/lib/mcp/toolset";
+import type { ModelRouteOptions } from "@/types/gateway";
 import type { PublicPool } from "@/types/routing";
 
-export function messagesRoute(pool: PublicPool) {
+export function messagesRoute(pool: PublicPool, options: ModelRouteOptions = {}) {
   return gatewayRoute(async (req) => {
-    const { principal, model, clean, output } = await screenModelRequest(req, { pool, auth: apiKeyRequest(req) });
+    const { principal, model, clean, output } = await screenModelRequest(
+      req,
+      options.screen ?? { pool, auth: apiKeyRequest(req) },
+    );
     const request = validRequest(messagesRequestSchema, clean);
     const input = {
       principal,
@@ -24,7 +28,7 @@ export function messagesRoute(pool: PublicPool) {
       outputGuard: output,
       headers: anthropicPassthroughHeaders(req.headers),
     };
-    const toolset = await mcpToolsetFor(req, principal, messagesToolNames(clean));
+    const toolset = options.mcp === false ? null : await mcpToolsetFor(req, principal, messagesToolNames(clean));
     if (toolset) {
       const ctx = {
         principal,

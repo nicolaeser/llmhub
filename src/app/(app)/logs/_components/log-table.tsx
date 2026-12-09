@@ -14,6 +14,7 @@ import GuardrailChip from "./guardrail-chip";
 import LabelChips from "./label-chips";
 import PiiChip from "./pii-chip";
 import StatusChip from "./status-chip";
+import { WindowedList } from "./windowed-list";
 
 function guarded(row: RequestLogRow): boolean {
   return row.outcome === "guardrail_blocked" || row.guardInput.length > 0 || row.guardOutput.length > 0;
@@ -132,6 +133,11 @@ export default function LogTable({
     );
   }
 
+  function requestedModelLine(row: RequestLogRow) {
+    if (!row.requestedModel || row.requestedModel === row.model) return null;
+    return <span className="block text-xs break-words text-muted">{t("requestedAs", { model: row.requestedModel })}</span>;
+  }
+
   function changesCell(row: LogsPayload["audit"][number]) {
     return (
       <code
@@ -175,13 +181,18 @@ export default function LogTable({
     if (!logs.requests.length) return <EmptyState icon={Activity} title={t("emptyRequests")} description={t("emptyRequestsHint")} />;
     return (
       <>
-        <RowCards label={t("tabs.requests")}>
-          {requestRows.map((row) => (
+        <RowCards key="requests-cards" label={t("tabs.requests")}>
+          <WindowedList
+            className="contents"
+            items={requestRows}
+            itemKey={(row) => row.id}
+            estimatePx={176}
+            render={(row) => (
             <RowCard
-              key={row.id}
               title={<span className="break-words">{row.model}</span>}
               description={
                 <>
+                  {requestedModelLine(row)}
                   {time(row.createdAt)}
                   <span className="block font-mono text-xs break-words">{row.endpoint || tCommon("none")}</span>
                 </>
@@ -201,9 +212,10 @@ export default function LogTable({
                   : []),
               ]}
             />
-          ))}
+            )}
+          />
         </RowCards>
-        <Table aria-label={t("tabs.requests")} className={TABLE_FROM_LG}>
+        <Table key="requests-table" aria-label={t("tabs.requests")} className={TABLE_FROM_LG}>
           <Table.ScrollContainer>
             <Table.Content
               aria-label={t("tabs.requests")}
@@ -247,11 +259,17 @@ export default function LogTable({
                 </Table.Column>
               </Table.Header>
               <Table.Body>
-                {requestRows.map((row) => (
-                  <Table.Row key={row.id} id={row.id}>
+                <WindowedList
+                  items={requestRows}
+                  itemKey={(row) => row.id}
+                  estimatePx={80}
+                  tableColumns={7}
+                  render={(row) => (
+                  <Table.Row id={row.id}>
                     <Table.Cell>
                       <div className="max-w-xs min-w-44">
                         <p className="text-sm font-medium break-words">{row.model}</p>
+                        {requestedModelLine(row)}
                         <p className="font-mono text-xs break-words text-muted">{row.endpoint || tCommon("none")}</p>
                         {row.labels.length ? (
                           <div className="mt-1">
@@ -271,7 +289,8 @@ export default function LogTable({
                     </Table.Cell>
                     <Table.Cell>{detailButton(row)}</Table.Cell>
                   </Table.Row>
-                ))}
+                  )}
+                />
               </Table.Body>
             </Table.Content>
           </Table.ScrollContainer>
@@ -284,10 +303,14 @@ export default function LogTable({
     if (!logs.spend.length) return <EmptyState icon={Coins} title={t("emptySpend")} description={t("emptySpendHint")} />;
     return (
       <>
-        <RowCards label={t("tabs.spend")}>
-          {spendRows.map((row) => (
+        <RowCards key="spend-cards" label={t("tabs.spend")}>
+          <WindowedList
+            className="contents"
+            items={spendRows}
+            itemKey={(row) => row.id}
+            estimatePx={144}
+            render={(row) => (
             <RowCard
-              key={row.id}
               title={row.model}
               description={time(row.createdAt)}
               details={[
@@ -298,9 +321,10 @@ export default function LogTable({
                 },
               ]}
             />
-          ))}
+            )}
+          />
         </RowCards>
-        <Table aria-label={t("tabs.spend")} className={TABLE_FROM_LG}>
+        <Table key="spend-table" aria-label={t("tabs.spend")} className={TABLE_FROM_LG}>
           <Table.ScrollContainer>
             <Table.Content
               aria-label={t("tabs.spend")}
@@ -330,8 +354,13 @@ export default function LogTable({
                 </Table.Column>
               </Table.Header>
               <Table.Body>
-                {spendRows.map((row) => (
-                  <Table.Row key={row.id} id={row.id}>
+                <WindowedList
+                  items={spendRows}
+                  itemKey={(row) => row.id}
+                  estimatePx={56}
+                  tableColumns={4}
+                  render={(row) => (
+                  <Table.Row id={row.id}>
                     <Table.Cell>{time(row.createdAt)}</Table.Cell>
                     <Table.Cell>{row.model}</Table.Cell>
                     <Table.Cell>{format.number(row.spend, "money")}</Table.Cell>
@@ -339,7 +368,8 @@ export default function LogTable({
                       {t("tokenSplit", { prompt: row.promptTokens, completion: row.completionTokens })}
                     </Table.Cell>
                   </Table.Row>
-                ))}
+                  )}
+                />
               </Table.Body>
             </Table.Content>
           </Table.ScrollContainer>
@@ -351,10 +381,14 @@ export default function LogTable({
   if (!logs.audit.length) return <EmptyState icon={ScrollText} title={t("emptyAudit")} description={t("emptyAuditHint")} />;
   return (
     <>
-      <RowCards label={t("tabs.audit")}>
-        {auditRows.map((row) => (
+      <RowCards key="audit-cards" label={t("tabs.audit")}>
+        <WindowedList
+          className="contents"
+          items={auditRows}
+          itemKey={(row) => row.id}
+          estimatePx={160}
+          render={(row) => (
           <RowCard
-            key={row.id}
             title={row.action}
             description={time(row.createdAt)}
             details={[
@@ -366,9 +400,10 @@ export default function LogTable({
               { label: t("columns.changes"), value: changesCell(row), wide: true },
             ]}
           />
-        ))}
+          )}
+        />
       </RowCards>
-      <Table aria-label={t("tabs.audit")} className={TABLE_FROM_LG}>
+      <Table key="audit-table" aria-label={t("tabs.audit")} className={TABLE_FROM_LG}>
         <Table.ScrollContainer>
           <Table.Content
             aria-label={t("tabs.audit")}
@@ -403,8 +438,13 @@ export default function LogTable({
               </Table.Column>
             </Table.Header>
             <Table.Body>
-              {auditRows.map((row) => (
-                <Table.Row key={row.id} id={row.id}>
+              <WindowedList
+                items={auditRows}
+                itemKey={(row) => row.id}
+                estimatePx={64}
+                tableColumns={5}
+                render={(row) => (
+                <Table.Row id={row.id}>
                   <Table.Cell>{time(row.createdAt)}</Table.Cell>
                   <Table.Cell>{row.actor}</Table.Cell>
                   <Table.Cell>{row.action}</Table.Cell>
@@ -413,7 +453,8 @@ export default function LogTable({
                   </Table.Cell>
                   <Table.Cell>{changesCell(row)}</Table.Cell>
                 </Table.Row>
-              ))}
+                )}
+              />
             </Table.Body>
           </Table.Content>
         </Table.ScrollContainer>

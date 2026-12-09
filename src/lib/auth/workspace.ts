@@ -1,27 +1,32 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { writeAudit } from "@/lib/audit";
 import { AuthError } from "@/lib/auth/errors";
-import { requireSession } from "@/lib/auth/guards";
+import { requireAppSession, requireSession } from "@/lib/auth/guards";
 import { writeWorkspaceCookie } from "@/lib/auth/workspace-cookie";
+import type { AuthenticatedSession } from "@/types/auth";
+import type { WorkspaceChange } from "@/types/console";
 
-export async function setWorkspace(raw: unknown) {
-  const session = await requireSession();
+async function chooseWorkspace(
+  session: AuthenticatedSession,
+  raw: unknown,
+  store: (orgId: string | null) => Promise<void>,
+): Promise<WorkspaceChange> {
   if (!session.isOwner) throw new AuthError("FORBIDDEN");
   const orgId = typeof raw === "string" ? raw.trim() : "";
   if (!orgId) {
-    await writeWorkspaceCookie(null);
+    await store(null);
     await writeAudit({
       actor: session.user.id,
       action: "workspace.clear",
       objectType: "organization",
       objectId: session.workspaceOrgId || "",
     });
-    return { orgId: null as string | null, alias: "" };
+    return { orgId: null, alias: "" };
   }
-  const org = await prisma.organization.findUnique({ where: { id: orgId }, select: { id: true, alias: true } });
+  const org = await db.orm.public.Organization.where({ id: orgId }).select("id", "alias").first();
   if (!org) throw new Error("NOT_FOUND");
-  await writeWorkspaceCookie(org.id);
+  await store(org.id);
   await writeAudit({
     actor: session.user.id,
     action: "workspace.select",
@@ -30,4 +35,15 @@ export async function setWorkspace(raw: unknown) {
     after: { alias: org.alias },
   });
   return { orgId: org.id, alias: org.alias };
+}
+
+export async function setWorkspace(raw: unknown) {
+  return chooseWorkspace(await requireSession(), raw, writeWorkspaceCookie);
+}
+
+export async function setAppWorkspace(raw: unknown): Promise<WorkspaceChange> {
+  const session = await requireAppSession();
+  return chooseWorkspace(session, raw, async (orgId) => {
+    await db.orm.public.Session.where({ id: session.sessionId }).updateAndCount({ workspaceOrgId: orgId });
+  });
 }

@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { Prisma } from "@/generated/prisma/client";
 import { GateError } from "@/lib/gateway/errors";
 import { allowUnpaused } from "@/lib/gateway/access/gate";
 import { sessionPrincipal } from "@/lib/gateway/access/principal";
@@ -38,11 +37,11 @@ function keyRow(pause: { paused: boolean; pausedUntil: Date | null }) {
     projectId: null,
     memberId: null,
     models: [],
-    maxBudget: new Prisma.Decimal(0),
-    spend: new Prisma.Decimal(0),
+    maxBudget: "0",
+    spend: "0",
     rpmLimit: 0,
     tpmLimit: 0,
-    maxRequestCost: new Prisma.Decimal(0),
+    maxRequestCost: "0",
     budgetDuration: "",
     expiresAt: null,
     allowedIps: [],
@@ -52,6 +51,9 @@ function keyRow(pause: { paused: boolean; pausedUntil: Date | null }) {
     blocked: false,
     logContent: true,
     accountIds: [],
+    kind: "api",
+    mcpServerIds: [],
+    knowledgeStoreIds: [],
     createdAt: NOW,
     templates: [],
     ...pause,

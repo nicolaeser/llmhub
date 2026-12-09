@@ -1,9 +1,11 @@
 import "server-only";
 
-import prisma from "@/lib/db/prisma";
+import type { Condition } from "@/lib/db/types";
+import db from "@/lib/db/prisma";
 import { labelRecord, labelsOf } from "@/lib/usage/labels";
+import { textList } from "@/lib/utils/lists";
 import { parseJsonOrNull } from "@/lib/utils/json";
-import type { Prisma } from "@/generated/prisma/client";
+import type { Row } from "@/lib/db/types";
 import type {
   ArchiveDataset,
   ArchiveDayRange,
@@ -17,8 +19,22 @@ const CONTENT_PAGE_SIZE = 200;
 
 type Cursor = { at: Date; id: string };
 
-function span(range: ArchiveDayRange) {
-  return { gte: range.from, lt: range.to };
+type TimeField = { gte(value: Date): Condition; gt(value: Date): Condition; lt(value: Date): Condition; eq(value: Date): Condition };
+type IdField = { gt(value: string): Condition };
+type Logic = { and(...conditions: Condition[]): Condition; or(...conditions: Condition[]): Condition };
+
+function span(fns: Logic, at: TimeField, range: ArchiveDayRange) {
+  return fns.and(at.gte(range.from), at.lt(range.to));
+}
+
+function page(fns: Logic, at: TimeField, id: IdField, range: ArchiveDayRange, after: Cursor | null) {
+  return after
+    ? fns.and(span(fns, at, range), fns.or(at.gt(after.at), fns.and(at.eq(after.at), id.gt(after.id))))
+    : span(fns, at, range);
+}
+
+function decimalText(value: string): string {
+  return value.includes(".") ? value.replace(/0+$/, "").replace(/\.$/, "") : value;
 }
 
 function iso(value: Date | null): string | null {
@@ -47,8 +63,8 @@ async function* keyset<T extends { id: string }>(
   }
 }
 
-type RequestRow = Prisma.RequestLogGetPayload<object>;
-type ContentRow = { logId: string; request: Prisma.JsonValue; response: Prisma.JsonValue; truncated: boolean };
+type RequestRow = Row<"RequestLog">;
+type ContentRow = Pick<Row<"RequestLogContent">, "logId" | "request" | "response" | "truncated">;
 
 export function requestRecord(row: RequestRow, content: ContentRow | undefined): ArchiveRecord {
   return {
@@ -61,6 +77,7 @@ export function requestRecord(row: RequestRow, content: ContentRow | undefined):
     org_id: row.orgId,
     project_id: row.projectId,
     model: row.model,
+    requested_model: row.requestedModel,
     endpoint: row.endpoint,
     deployment_id: row.deploymentId,
     provider: row.provider,
@@ -75,17 +92,17 @@ export function requestRecord(row: RequestRow, content: ContentRow | undefined):
     completion_tokens: row.completionTokens,
     cache_read_tokens: row.cacheReadTokens,
     cache_write_tokens: row.cacheWriteTokens,
-    cost: row.cost.toString(),
+    cost: decimalText(row.cost),
     tag: row.tag,
-    labels: labelRecord(labelsOf(row.labels)),
+    labels: labelRecord(labelsOf(textList(row.labels))),
     session_id: row.sessionId,
     agent: row.agent,
     pii_mode: row.piiMode,
-    pii_input: row.piiInput,
-    pii_output: row.piiOutput,
+    pii_input: textList(row.piiInput),
+    pii_output: textList(row.piiOutput),
     pii_restore: row.piiRestore ?? null,
-    guardrail_input: row.guardInput,
-    guardrail_output: row.guardOutput,
+    guardrail_input: textList(row.guardInput),
+    guardrail_output: textList(row.guardOutput),
     content_skip: row.contentSkip,
     ...(content
       ? { request: content.request ?? null, response: content.response ?? null, content_truncated: content.truncated }
@@ -96,30 +113,33 @@ export function requestRecord(row: RequestRow, content: ContentRow | undefined):
 const requests: ArchiveSource = {
   dataset: "requests",
   oldest: async () =>
-    (await prisma.requestLog.findFirst({ orderBy: { createdAt: "asc" }, select: { createdAt: true } }))?.createdAt ?? null,
-  count: (range) => prisma.requestLog.count({ where: { createdAt: span(range) } }),
+    (await db.orm.public.RequestLog.orderBy((row) => row.createdAt.asc())
+      .select("createdAt")
+      .first())?.createdAt ?? null,
+  count: async (range) =>
+    (
+      await db.orm.public.RequestLog.where((row, { fns }) => span(fns, row.createdAt, range)).aggregate((aggregate) => ({
+        rows: aggregate.count(),
+      }))
+    ).rows,
   async *records(range: ArchiveDayRange, options: ArchiveReadOptions) {
     const take = options.pageSize ?? (options.includeContent ? CONTENT_PAGE_SIZE : PAGE_SIZE);
     const pages = keyset(
       (after, size) =>
-        prisma.requestLog.findMany({
-          where: {
-            createdAt: span(range),
-            ...(after ? { OR: [{ createdAt: { gt: after.at } }, { createdAt: after.at, id: { gt: after.id } }] } : {}),
-          },
-          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-          take: size,
-        }),
+        db.orm.public.RequestLog.where((row, { fns }) => page(fns, row.createdAt, row.id, range, after))
+          .orderBy([(row) => row.createdAt.asc(), (row) => row.id.asc()])
+          .limit(size)
+          .all()
+          .toArray(),
       (row) => row.createdAt,
       take,
       options.onPage,
     );
     for await (const rows of pages) {
       const contents = options.includeContent
-        ? await prisma.requestLogContent.findMany({
-            where: { logId: { in: rows.map((row) => row.id) } },
-            select: { logId: true, request: true, response: true, truncated: true },
-          })
+        ? await db.orm.public.RequestLogContent.where((content) => content.logId.in(rows.map((row) => row.id)))
+            .select("logId", "request", "response", "truncated")
+            .all()
         : [];
       const byLog = new Map(contents.map((content) => [content.logId, content]));
       for (const row of rows) yield requestRecord(row, byLog.get(row.id));
@@ -130,19 +150,23 @@ const requests: ArchiveSource = {
 const audit: ArchiveSource = {
   dataset: "audit",
   oldest: async () =>
-    (await prisma.gatewayAuditLog.findFirst({ orderBy: { createdAt: "asc" }, select: { createdAt: true } }))?.createdAt ?? null,
-  count: (range) => prisma.gatewayAuditLog.count({ where: { createdAt: span(range) } }),
+    (await db.orm.public.GatewayAuditLog.orderBy((row) => row.createdAt.asc())
+      .select("createdAt")
+      .first())?.createdAt ?? null,
+  count: async (range) =>
+    (
+      await db.orm.public.GatewayAuditLog.where((row, { fns }) => span(fns, row.createdAt, range)).aggregate((aggregate) => ({
+        rows: aggregate.count(),
+      }))
+    ).rows,
   async *records(range: ArchiveDayRange, options: ArchiveReadOptions) {
     const pages = keyset(
       (after, size) =>
-        prisma.gatewayAuditLog.findMany({
-          where: {
-            createdAt: span(range),
-            ...(after ? { OR: [{ createdAt: { gt: after.at } }, { createdAt: after.at, id: { gt: after.id } }] } : {}),
-          },
-          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-          take: size,
-        }),
+        db.orm.public.GatewayAuditLog.where((row, { fns }) => page(fns, row.createdAt, row.id, range, after))
+          .orderBy([(row) => row.createdAt.asc(), (row) => row.id.asc()])
+          .limit(size)
+          .all()
+          .toArray(),
       (row) => row.createdAt,
       options.pageSize ?? PAGE_SIZE,
       options.onPage,
@@ -167,19 +191,23 @@ const audit: ArchiveSource = {
 const security: ArchiveSource = {
   dataset: "security",
   oldest: async () =>
-    (await prisma.userSecurityEvent.findFirst({ orderBy: { createdAt: "asc" }, select: { createdAt: true } }))?.createdAt ?? null,
-  count: (range) => prisma.userSecurityEvent.count({ where: { createdAt: span(range) } }),
+    (await db.orm.public.UserSecurityEvent.orderBy((row) => row.createdAt.asc())
+      .select("createdAt")
+      .first())?.createdAt ?? null,
+  count: async (range) =>
+    (
+      await db.orm.public.UserSecurityEvent.where((row, { fns }) => span(fns, row.createdAt, range)).aggregate((aggregate) => ({
+        rows: aggregate.count(),
+      }))
+    ).rows,
   async *records(range: ArchiveDayRange, options: ArchiveReadOptions) {
     const pages = keyset(
       (after, size) =>
-        prisma.userSecurityEvent.findMany({
-          where: {
-            createdAt: span(range),
-            ...(after ? { OR: [{ createdAt: { gt: after.at } }, { createdAt: after.at, id: { gt: after.id } }] } : {}),
-          },
-          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-          take: size,
-        }),
+        db.orm.public.UserSecurityEvent.where((row, { fns }) => page(fns, row.createdAt, row.id, range, after))
+          .orderBy([(row) => row.createdAt.asc(), (row) => row.id.asc()])
+          .limit(size)
+          .all()
+          .toArray(),
       (row) => row.createdAt,
       options.pageSize ?? PAGE_SIZE,
       options.onPage,
@@ -202,19 +230,23 @@ const security: ArchiveSource = {
 const tools: ArchiveSource = {
   dataset: "tools",
   oldest: async () =>
-    (await prisma.toolExecution.findFirst({ orderBy: { startedAt: "asc" }, select: { startedAt: true } }))?.startedAt ?? null,
-  count: (range) => prisma.toolExecution.count({ where: { startedAt: span(range) } }),
+    (await db.orm.public.ToolExecution.orderBy((row) => row.startedAt.asc())
+      .select("startedAt")
+      .first())?.startedAt ?? null,
+  count: async (range) =>
+    (
+      await db.orm.public.ToolExecution.where((row, { fns }) => span(fns, row.startedAt, range)).aggregate((aggregate) => ({
+        rows: aggregate.count(),
+      }))
+    ).rows,
   async *records(range: ArchiveDayRange, options: ArchiveReadOptions) {
     const pages = keyset(
       (after, size) =>
-        prisma.toolExecution.findMany({
-          where: {
-            startedAt: span(range),
-            ...(after ? { OR: [{ startedAt: { gt: after.at } }, { startedAt: after.at, id: { gt: after.id } }] } : {}),
-          },
-          orderBy: [{ startedAt: "asc" }, { id: "asc" }],
-          take: size,
-        }),
+        db.orm.public.ToolExecution.where((row, { fns }) => page(fns, row.startedAt, row.id, range, after))
+          .orderBy([(row) => row.startedAt.asc(), (row) => row.id.asc()])
+          .limit(size)
+          .all()
+          .toArray(),
       (row) => row.startedAt,
       options.pageSize ?? PAGE_SIZE,
       options.onPage,

@@ -1,9 +1,10 @@
-import "./support/recorded-prisma";
+import "./support/recorded-db";
 import assert from "node:assert/strict";
 import { readdirSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { APP_API_CATALOG } from "@/lib/app-api/catalog";
 import {
   exampleRequestBody,
   OPENAPI_PATHS,
@@ -13,7 +14,8 @@ import {
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const app = path.join(root, "src/app");
-const SURFACES = ["api/v1", "api/subscription", "api/mgmt"] as const;
+const SURFACES = ["api/v1", "api/subscription", "api/mgmt", "api/app"] as const;
+const APP_CATCH_ALL = path.join("api", "app", "v1", "[...path]");
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 
 function walk(dir: string): string[] {
@@ -21,17 +23,17 @@ function walk(dir: string): string[] {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) out.push(...walk(full));
-    else if (entry.name === "route.ts") out.push(full);
+    else if (entry.name === "route.ts" && !path.dirname(full).endsWith(APP_CATCH_ALL)) out.push(full);
   }
   return out;
 }
 
 function fileToPath(file: string): string {
   const rel = path.relative(app, path.dirname(file)).split(path.sep).join("/");
-  return `/${rel.replace(/\[([^\]]+)\]/g, "{$1}")}`;
+  return `/${rel.replace(/\[(?:\.\.\.)?([^\]]+)\]/g, "{$1}")}`;
 }
 
-test("OPENAPI_PATHS covers every src/app/api/v1, src/app/api/subscription, and src/app/api/mgmt route method", async () => {
+test("OPENAPI_PATHS covers every src/app/api/v1, src/app/api/subscription, src/app/api/mgmt, and src/app/api/app route method", async () => {
   const expected = new Set<string>();
   for (const file of SURFACES.flatMap((surface) => walk(path.join(app, surface)))) {
     const handlers = (await import(file)) as Record<string, unknown>;
@@ -69,6 +71,16 @@ test("resolveTryTarget fills path params and rejects unknown routes", () => {
   );
   assert.match(exampleRequestBody("POST", "/api/mgmt/keys", "gpt") ?? "", /"alias": "ci-pipeline"/);
   assert.equal(exampleRequestBody("POST", "/api/mgmt/unknown", "gpt"), null);
+  assert.deepEqual(resolveTryTarget("GET", "/api/app/v1/notifications", {}), { ok: false, error: "UNKNOWN_ENDPOINT" });
+});
+
+test("the app API surface is the catalog: same operations, same summaries, style app", () => {
+  const app = OPENAPI_PATHS.filter((row) => row.style === "app");
+  assert.deepEqual(
+    app.map((row) => `${row.method} ${row.path} ${row.summary}`).sort(),
+    APP_API_CATALOG.map((entry) => `${entry.method} /api/app/v1${entry.path} ${entry.summary}`).sort(),
+  );
+  assert.ok(OPENAPI_PATHS.filter((row) => row.path.startsWith("/api/app/")).every((row) => row.style === "app"));
 });
 
 test("chat completions, Responses, and Messages document the session affinity headers", () => {

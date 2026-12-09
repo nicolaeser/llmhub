@@ -1,12 +1,13 @@
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
+import { containsPattern, prefixPattern } from "@/lib/db/like";
 import { digest } from "@/lib/crypto";
 import { effectivePermissions } from "@/lib/auth/permissions";
-import type { User } from "@/generated/prisma/client";
+import type { Row } from "@/lib/db/types";
 import type { AuthenticatedSession, Permission } from "@/types/auth";
 import { createUser, uniqueName } from "./database";
 
 export function sessionOf(
-  user: User,
+  user: Row<"User">,
   options: { owner?: boolean; permissions?: readonly Permission[]; sessionId?: string } = {},
 ): AuthenticatedSession {
   const isOwner = options.owner ?? user.isOwner;
@@ -38,21 +39,27 @@ export class TestData {
   private readonly signInEmails: string[] = [];
 
   async org(data: { maxBudget?: number; budgetMode?: string; budgetOverrunPct?: number | null } = {}) {
-    const org = await prisma.organization.create({ data: { alias: uniqueName("org"), ...data } });
+    const { maxBudget, ...rest } = data;
+    const org = await db.orm.public.Organization.create({
+      alias: uniqueName("org"),
+      ...rest,
+      ...(maxBudget === undefined ? {} : { maxBudget: String(maxBudget) }),
+    });
     this.orgIds.push(org.id);
     return org;
   }
 
   team(orgId: string, data: { maxBudget?: number } = {}) {
-    return prisma.team.create({ data: { alias: uniqueName("team"), orgId, ...data } });
+    return db.orm.public.Team.create({ alias: uniqueName("team"), orgId, ...decimalBudget(data.maxBudget) });
   }
 
   project(orgId: string, teamId: string | null = null, data: { maxBudget?: number } = {}) {
-    return prisma.project.create({ data: { alias: uniqueName("project"), orgId, teamId, ...data } });
+    return db.orm.public.Project.create({ alias: uniqueName("project"), orgId, teamId, ...decimalBudget(data.maxBudget) });
   }
 
   member(orgId: string, teamId: string | null = null, data: { maxBudget?: number; blocked?: boolean } = {}) {
-    return prisma.member.create({ data: { name: uniqueName("member"), orgId, teamId, ...data } });
+    const { maxBudget, ...rest } = data;
+    return db.orm.public.Member.create({ name: uniqueName("member"), orgId, teamId, ...rest, ...decimalBudget(maxBudget) });
   }
 
   async user(input: { orgId?: string; isOwner?: boolean } = {}) {
@@ -62,11 +69,15 @@ export class TestData {
   }
 
   async key(input: KeyInput & { maxBudget?: number } = {}) {
+    const { maxBudget, ...rest } = input;
     const hash = uniqueName("hash");
-    const key = await prisma.virtualKey.create({
-      data: { ...input, hash, prefix: hash.slice(-8), keyAlias: uniqueName("key") },
+    return db.orm.public.VirtualKey.create({
+      ...rest,
+      ...decimalBudget(maxBudget),
+      hash,
+      prefix: hash.slice(-8),
+      keyAlias: uniqueName("key"),
     });
-    return key;
   }
 
   ownUser(id: string) {
@@ -84,65 +95,76 @@ export class TestData {
   async cleanup() {
     const orgIds = this.orgIds;
     const userIds = this.userIds;
-    const inOrg = { orgId: { in: orgIds } };
-    const [teams, projects, members] = await Promise.all([
-      prisma.team.findMany({ where: inOrg, select: { id: true } }),
-      prisma.project.findMany({ where: inOrg, select: { id: true } }),
-      prisma.member.findMany({ where: inOrg, select: { id: true } }),
-    ]);
+    const [teams, projects, members] = orgIds.length
+      ? await Promise.all([
+          db.orm.public.Team.select("id").where((row) => row.orgId.in(orgIds)).all(),
+          db.orm.public.Project.select("id").where((row) => row.orgId.in(orgIds)).all(),
+          db.orm.public.Member.select("id").where((row) => row.orgId.in(orgIds)).all(),
+        ])
+      : [[], [], []];
     const projectIds = projects.map((row) => row.id);
     const memberIds = members.map((row) => row.id);
-    const keys = await prisma.virtualKey.findMany({
-      where: {
-        OR: [
-          inOrg,
-          { userId: { in: userIds } },
-          { projectId: { in: projectIds } },
-          { memberId: { in: memberIds } },
-        ],
-      },
-      select: { id: true },
-    });
+    const keys = await db.orm.public.VirtualKey.select("id")
+      .where((row, { fns }) =>
+        fns.or(
+          ...(orgIds.length ? [row.orgId.in(orgIds)] : []),
+          ...(userIds.length ? [row.userId.in(userIds)] : []),
+          ...(projectIds.length ? [row.projectId.in(projectIds)] : []),
+          ...(memberIds.length ? [row.memberId.in(memberIds)] : []),
+          row.id.isNull(),
+        ),
+      )
+      .all();
     const keyIds = keys.map((row) => row.id);
-    const users = await prisma.user.findMany({
-      where: { OR: [{ id: { in: userIds } }, inOrg] },
-      select: { id: true, email: true },
-    });
+    const users = await db.orm.public.User.select("id", "email")
+      .where((row, { fns }) =>
+        fns.or(...(userIds.length ? [row.id.in(userIds)] : []), ...(orgIds.length ? [row.orgId.in(orgIds)] : []), row.id.isNull()),
+      )
+      .all();
     const accountKeys = [...this.signInEmails, ...users.map((row) => row.email)].map(
       (email) => `login:${digest(email)}`,
     );
     const entityIds = [...orgIds, ...userIds, ...teams.map((row) => row.id), ...projectIds, ...memberIds, ...keyIds];
-    await prisma.tempBudget.deleteMany({ where: { entityId: { in: entityIds } } });
-    await prisma.budgetHold.deleteMany({ where: { entityId: { in: entityIds } } });
-    await prisma.usageReport.deleteMany({ where: inOrg });
-    await prisma.virtualKey.deleteMany({ where: { id: { in: keyIds } } });
-    await prisma.gatewayAuditLog.deleteMany({
-      where: { OR: [{ actor: { in: userIds } }, { objectId: { in: entityIds } }] },
-    });
-    await prisma.loginAttempt.deleteMany({
-      where: {
-        OR: [
-          { key: { in: this.attemptKeys } },
-          ...users.map((row) => ({ key: { contains: row.id } })),
-          ...accountKeys.map((key) => ({ key: { startsWith: key } })),
-        ],
-      },
-    });
-    await prisma.member.deleteMany({ where: inOrg });
-    await prisma.project.deleteMany({ where: inOrg });
-    await prisma.team.deleteMany({ where: inOrg });
-    await prisma.user.deleteMany({ where: { OR: [{ id: { in: userIds } }, inOrg] } });
-    await prisma.organization.deleteMany({ where: { id: { in: orgIds } } });
+    if (entityIds.length) {
+      await db.orm.public.TempBudget.where((row) => row.entityId.in(entityIds)).deleteAndCount();
+      await db.orm.public.BudgetHold.where((row) => row.entityId.in(entityIds)).deleteAndCount();
+    }
+    if (orgIds.length) await db.orm.public.UsageReport.where((row) => row.orgId.in(orgIds)).deleteAndCount();
+    if (keyIds.length) await db.orm.public.VirtualKey.where((row) => row.id.in(keyIds)).deleteAndCount();
+    await db.orm.public.GatewayAuditLog.where((row, { fns }) =>
+      fns.or(...(userIds.length ? [row.actor.in(userIds)] : []), ...(entityIds.length ? [row.objectId.in(entityIds)] : []), row.id.isNull()),
+    ).deleteAndCount();
+    await db.orm.public.LoginAttempt.where((row, { fns }) =>
+      fns.or(
+        ...(this.attemptKeys.length ? [row.key.in(this.attemptKeys)] : []),
+        ...users.map((user) => row.key.like(containsPattern(user.id))),
+        ...accountKeys.map((key) => row.key.like(prefixPattern(key))),
+        row.key.isNull(),
+      ),
+    ).deleteAndCount();
+    if (orgIds.length) {
+      await db.orm.public.Member.where((row) => row.orgId.in(orgIds)).deleteAndCount();
+      await db.orm.public.Project.where((row) => row.orgId.in(orgIds)).deleteAndCount();
+      await db.orm.public.Team.where((row) => row.orgId.in(orgIds)).deleteAndCount();
+    }
+    await db.orm.public.User.where((row, { fns }) =>
+      fns.or(...(userIds.length ? [row.id.in(userIds)] : []), ...(orgIds.length ? [row.orgId.in(orgIds)] : []), row.id.isNull()),
+    ).deleteAndCount();
+    if (orgIds.length) await db.orm.public.Organization.where((row) => row.id.in(orgIds)).deleteAndCount();
   }
 }
 
+function decimalBudget(maxBudget: number | undefined): { maxBudget?: string } {
+  return maxBudget === undefined ? {} : { maxBudget: String(maxBudget) };
+}
+
 export async function preserveSetting(key: string): Promise<() => Promise<void>> {
-  const row = await prisma.setting.findUnique({ where: { key } });
+  const row = await db.orm.public.Setting.where({ key }).first();
   return async () => {
     if (row) {
-      await prisma.setting.upsert({ where: { key }, update: { value: row.value }, create: { key, value: row.value } });
+      await db.orm.public.Setting.upsert({ create: { key, value: row.value }, update: { value: row.value }, conflictOn: { key } });
     } else {
-      await prisma.setting.deleteMany({ where: { key } });
+      await db.orm.public.Setting.where({ key }).deleteAndCount();
     }
   };
 }

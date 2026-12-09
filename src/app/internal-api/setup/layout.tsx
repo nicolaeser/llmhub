@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import prisma from "@/lib/db/prisma";
+import { operatorCount } from "@/lib/bootstrap/operators";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +13,6 @@ export default async function SetupLayout({
 }: {
   children: React.ReactNode;
 }) {
-  if ((await prisma.user.count()) > 0) redirect("/");
+  if ((await operatorCount()) > 0) redirect("/");
   return children;
 }

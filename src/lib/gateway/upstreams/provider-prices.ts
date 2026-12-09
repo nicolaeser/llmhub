@@ -1,5 +1,5 @@
 import { asNumber, asRecord, asString, asStringArray } from "@/lib/gateway/core";
-import type { DiscoveredModel, ModelPrice, ProviderModelPrice } from "@/types/providers";
+import type { DiscoveredModel, ModelGeneration, ModelPrice, ProviderModelPrice } from "@/types/providers";
 
 function anyFloat(v: unknown): number {
   if (typeof v === "number" && Number.isFinite(v)) return v;
@@ -21,6 +21,19 @@ export function parsePricing(raw: unknown): ModelPrice | null {
   return { in: pin, out: pout };
 }
 
+const GENERATION_FIELDS = ["maxOutputTokens", "thinkingLevel", "thinkingBudget"] as const;
+
+export function generationOf(raw: unknown): ModelGeneration | null {
+  const rec = asRecord(raw);
+  if (!rec) return null;
+  const generation: ModelGeneration = {};
+  for (const field of GENERATION_FIELDS) {
+    const value = asNumber(rec[field], 0);
+    if (Number.isInteger(value) && value > 0) generation[field] = value;
+  }
+  return Object.keys(generation).length ? generation : null;
+}
+
 export function discoveredOf(v: unknown): DiscoveredModel[] {
   if (!Array.isArray(v)) return [];
   const out: DiscoveredModel[] = [];
@@ -29,6 +42,7 @@ export function discoveredOf(v: unknown): DiscoveredModel[] {
     if (!rec) continue;
     const id = asString(rec.id);
     if (!id) continue;
+    const generation = generationOf(rec.generation);
     out.push({
       id,
       name: asString(rec.name) || asString(rec.display_name) || id,
@@ -46,6 +60,7 @@ export function discoveredOf(v: unknown): DiscoveredModel[] {
       ...(Array.isArray(rec.serviceTiers) ? { serviceTiers: asStringArray(rec.serviceTiers) } : {}),
       ...(Array.isArray(rec.accessPrograms) ? { accessPrograms: asStringArray(rec.accessPrograms) } : {}),
       ...(Array.isArray(rec.variants) ? { variants: asStringArray(rec.variants) } : {}),
+      ...(generation ? { generation } : {}),
     });
   }
   return out;

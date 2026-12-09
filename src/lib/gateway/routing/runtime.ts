@@ -1,5 +1,5 @@
 import "server-only";
-import prisma from "@/lib/db/prisma";
+import db from "@/lib/db/prisma";
 import { accountAllowed, DEFAULT_ACCOUNT_STRATEGY } from "@/lib/gateway/routing/account-access";
 import { PIN_HOLD_MS, pinsAccounts, readPin } from "@/lib/gateway/routing/account-affinity";
 import { accountPolicies, keyConcurrencyLimits } from "@/lib/gateway/routing/account-routing";
@@ -30,25 +30,35 @@ import {
   pickRoundRobin,
   pickWeighted,
 } from "@/lib/gateway/routing/router";
-import { modelRecoveryAt, quotaBottleneckReset, quotaExhausted, quotaPressure } from "@/lib/gateway/routing/quota";
+import {
+  ceilingHoldUntil,
+  modelRecoveryAt,
+  quotaBottleneckReset,
+  quotaExhausted,
+  quotaPressure,
+} from "@/lib/gateway/routing/quota";
 import { hydrateLimits } from "@/lib/gateway/upstreams/limit-store";
 import { limitsSnapshot } from "@/lib/gateway/upstreams/subscription-limits";
 import {
   asRecord,
   asStringArray,
   ERR_ALL_PAUSED,
+  ERR_LOGGED,
   ERR_NO_HEALTHY,
   ERR_NOT_ASSIGNED,
+  ERR_PII,
   ERR_SIGNED_OUT,
   ERR_UNKNOWN_GROUP,
+  ERR_WITHHELD,
   isUnavailableError,
+  type RouterError,
   waitingError,
 } from "@/lib/gateway/core";
 import { modelAlias } from "@/lib/gateway/catalog/model-alias";
 import { canonicalModel } from "@/lib/gateway/routing/name-route";
 import { hiddenFrom } from "@/lib/gateway/routing/route-pool";
 import { routePermitted } from "@/lib/gateway/access/model-policy";
-import { priceWindowQuery, priceWindowRates } from "@/lib/gateway/billing/price-schedule";
+import { PRICE_WINDOW_FIELDS, priceWindowRates } from "@/lib/gateway/billing/price-schedule";
 import { costRejection } from "@/lib/gateway/billing/cost-cap";
 import { holdRequestBudget } from "@/lib/gateway/billing/hold-request";
 import {
@@ -64,6 +74,7 @@ import {
   rejectedCooldowns,
 } from "@/lib/gateway/routing/provider-health";
 import { attachModelFacts } from "@/lib/gateway/routing/model-facts";
+import { attachConnectAccounts, lacksOwnCredential } from "@/lib/gateway/routing/connect-accounts";
 import type { CostFilter } from "@/types/billing";
 import type {
   AccountPin,
@@ -80,6 +91,7 @@ import type {
 import type { AccountAccess } from "@/types/providers";
 import type { DeploymentRule, RoutePolicy } from "@/types/model-templates";
 import { money } from "@/lib/utils/money";
+import { USAGE_CEILING_MAX } from "@/schemas/providers";
 
 const inflight = new Map<string, number>();
 const latencyEwma = new Map<string, number>();
@@ -100,25 +112,24 @@ function mapDeployment(row: DeploymentRow): ResolvedDeployment {
   };
 }
 
-const providerSelect = {
-  select: {
-    id: true,
-    kind: true,
-    baseUrl: true,
-    apiKey: true,
-    zdr: true,
-    retentionDays: true,
-    region: true,
-    noTraining: true,
-    enabled: true,
-    restricted: true,
-    internal: true,
-    maxConcurrency: true,
-    adaptiveConcurrency: true,
-    assignments: { select: { orgId: true, teamId: true, projectId: true, memberId: true, keyId: true } },
-    login: { select: { status: true } },
-  },
-} as const;
+const ROUTED_PROVIDER_FIELDS = [
+  "id",
+  "kind",
+  "baseUrl",
+  "apiKey",
+  "zdr",
+  "retentionDays",
+  "region",
+  "noTraining",
+  "enabled",
+  "restricted",
+  "internal",
+  "maxConcurrency",
+  "adaptiveConcurrency",
+  "usageCeiling",
+] as const;
+
+const ASSIGNMENT_FIELDS = ["orgId", "teamId", "projectId", "memberId", "keyId"] as const;
 
 function routeOf(dep: ResolvedDeployment): RoutePolicy {
   const provider = dep.provider;
@@ -142,12 +153,18 @@ export function permittedDeployments(
 export async function loadGroup(requested: string): Promise<ResolvedModelGroup> {
   const alias = modelAlias(requested);
   if (alias === "auto") {
-    const rows = await prisma.deployment.findMany({
-      where: { group: { enabled: true } },
-      include: { provider: providerSelect, group: { select: { mergeSystemMessages: true } } },
-    });
-    const mapped = rows.map((row) => ({ ...mapDeployment(row), merge_system_messages: row.group.mergeSystemMessages }));
+    const rows = await db.orm.public.Deployment.include("provider", (provider) =>
+      provider
+        .select(...ROUTED_PROVIDER_FIELDS)
+        .include("assignments", (assignments) => assignments.select(...ASSIGNMENT_FIELDS))
+        .include("login", (login) => login.select("status")),
+    )
+      .include("group", (group) => group.select("mergeSystemMessages"))
+      .where((route) => route.group.some((group) => group.enabled.eq(true)))
+      .all();
+    const mapped = rows.map((row) => ({ ...mapDeployment(row), merge_system_messages: row.group?.mergeSystemMessages ?? false }));
     await attachModelFacts(mapped);
+    await attachConnectAccounts(mapped);
     return {
       alias: "auto",
       strategy: "cost_lowest",
@@ -162,23 +179,29 @@ export async function loadGroup(requested: string): Promise<ResolvedModelGroup> 
       deployments: mapped,
       mapped,
       session_affinity: false,
+      subscription_direct: false,
     };
   }
 
   const findGroup = (where: string) =>
-    prisma.modelGroup.findUnique({
-      where: { alias: where },
-      include: {
-        deployments: { include: { provider: providerSelect } },
-        priceWindows: priceWindowQuery,
-      },
-    });
+    db.orm.public.ModelGroup.include("deployments", (deployments) =>
+      deployments.include("provider", (provider) =>
+        provider
+          .select(...ROUTED_PROVIDER_FIELDS)
+          .include("assignments", (assignments) => assignments.select(...ASSIGNMENT_FIELDS))
+          .include("login", (login) => login.select("status")),
+      ),
+    )
+      .include("priceWindows", (windows) => windows.select(...PRICE_WINDOW_FIELDS).orderBy((window) => window.startMinute.asc()))
+      .where({ alias: where })
+      .first();
   const direct = await findGroup(alias);
   const resolved = direct ? alias : await canonicalModel(alias);
   const group = direct ?? (resolved !== alias ? await findGroup(resolved) : null);
   if (!group?.enabled) throw ERR_UNKNOWN_GROUP;
   const mapped = group.deployments.map((row) => ({ ...mapDeployment(row), merge_system_messages: group.mergeSystemMessages }));
   await attachModelFacts(mapped);
+  await attachConnectAccounts(mapped);
   return {
     alias: group.alias,
     strategy: group.strategy,
@@ -193,14 +216,17 @@ export async function loadGroup(requested: string): Promise<ResolvedModelGroup> 
     deployments: mapped,
     mapped,
     session_affinity: group.sessionAffinity,
+    subscription_direct: Boolean(group.subscriptionDirect),
   };
 }
 
 export async function servedOnlyInternally(model: string): Promise<boolean> {
-  const group = await prisma.modelGroup.findUnique({
-    where: { alias: modelAlias(model) },
-    select: { enabled: true, deployments: { select: { kind: true, provider: { select: { kind: true, internal: true } } } } },
-  });
+  const group = await db.orm.public.ModelGroup.select("enabled")
+    .include("deployments", (deployments) =>
+      deployments.select("kind").include("provider", (provider) => provider.select("kind", "internal")),
+    )
+    .where({ alias: modelAlias(model) })
+    .first();
   return Boolean(group?.enabled) && hiddenFrom("api", group?.deployments ?? []);
 }
 
@@ -284,6 +310,23 @@ async function recoveryEnds(items: ResolvedDeployment[], cooling: Map<string, nu
   return ends;
 }
 
+function ceilingOf(dep: ResolvedDeployment): number {
+  return limitedProvider(dep)?.usageCeiling ?? USAGE_CEILING_MAX;
+}
+
+async function ceilingHolds(items: ResolvedDeployment[]): Promise<Map<string, number>> {
+  const capped = items.filter((dep) => ceilingOf(dep) < USAGE_CEILING_MAX);
+  const held = new Map<string, number>();
+  if (!capped.length) return held;
+  await hydrateLimits([...new Set(capped.map((dep) => dep.provider!.id))]);
+  const now = Date.now();
+  for (const dep of capped) {
+    const until = ceilingHoldUntil(limitsSnapshot(dep.provider!.id), dep.model, ceilingOf(dep), now);
+    if (until !== null) held.set(dep.id, until);
+  }
+  return held;
+}
+
 async function withinQuota(
   items: ResolvedDeployment[],
 ): Promise<{ items: ResolvedDeployment[]; scores: QuotaScores }> {
@@ -361,7 +404,19 @@ function pinnedProvider(dep: ResolvedDeployment): boolean {
 }
 
 function signedIn(dep: ResolvedDeployment): boolean {
-  return !signInProvider(dep) || dep.provider!.login?.status === "active";
+  const shared = dep.provider?.connect;
+  if (shared) return shared.status === "active" && !shared.held;
+  if (!signInProvider(dep)) return !lacksOwnCredential(dep);
+  return dep.provider!.login?.status === "active";
+}
+
+function unusableError(allowed: ResolvedDeployment[]): RouterError {
+  if (!allowed.every((dep) => dep.provider?.connect)) return ERR_SIGNED_OUT;
+  if (allowed.some((dep) => dep.provider?.connect?.holdReason === "logging" || dep.provider?.connect?.holdReason === "both")) {
+    return ERR_LOGGED;
+  }
+  if (allowed.some((dep) => dep.provider?.connect?.holdReason === "pii")) return ERR_PII;
+  return ERR_WITHHELD;
 }
 
 function pinnedChoice(items: ResolvedDeployment[], pins: Map<string, AccountPin>): ResolvedDeployment[] {
@@ -488,15 +543,17 @@ export async function acquireGroup(
   const allowed = active.filter((dep) => accountAllowed(dep.provider, access));
   const usable = allowed.filter(signedIn);
   const health = await healthy(usable);
-  const ready = untried(health.ready, run);
+  const capped = await ceilingHolds(health.ready);
+  const holding = capped.size ? new Map([...health.cooling, ...capped]) : health.cooling;
+  const ready = untried(capped.size ? health.ready.filter((dep) => !capped.has(dep.id)) : health.ready, run);
   if (!ready.length) {
     const rejected = await rejectedCooldowns([...health.cooling.keys()]);
-    const wait = cooldownWait(usable, await recoveryEnds(usable, health.cooling), Date.now(), rejected);
+    const wait = cooldownWait(usable, await recoveryEnds(usable, holding), Date.now(), rejected);
     if (group.overflow_group && group.overflow_group !== group.alias) {
       const overflow = await loadGroup(group.overflow_group);
       try {
         const acquired = await acquireGroup(overflow, rules, serves, strategy, cost, access, run);
-        const pinHeld = acquired.pinHeld || pinStaysPut(acquired.pinned, acquired.dep, usable, health.cooling, run);
+        const pinHeld = acquired.pinHeld || pinStaysPut(acquired.pinned, acquired.dep, usable, holding, run);
         return { ...acquired, overflow: true, pinHeld };
       } catch (err) {
         const merged = isUnavailableError(err) ? mergeWait(wait, err.wait) : null;
@@ -505,7 +562,7 @@ export async function acquireGroup(
     }
     if (permitted.length && !active.length) throw ERR_ALL_PAUSED;
     if (active.length && !allowed.length) throw ERR_NOT_ASSIGNED;
-    if (allowed.length && !usable.length) throw ERR_SIGNED_OUT;
+    if (allowed.length && !usable.length) throw unusableError(allowed);
     throw wait ? waitingError(wait) : ERR_NO_HEALTHY;
   }
   const quota = await withinQuota(affordable(group, ready, cost));
@@ -553,7 +610,7 @@ export async function acquireGroup(
     dep,
     overflow: false,
     pinned,
-    pinHeld: pinStaysPut(pinned, dep, usable, health.cooling, run, busy),
+    pinHeld: pinStaysPut(pinned, dep, usable, holding, run, busy),
     affinity,
     release: () => {
       if (released) return;
@@ -585,8 +642,9 @@ export function markOverloaded(dep: Deployment): void {
   recordUncooledFailure(dep.id);
 }
 
-export function markConnectionFailure(dep: ResolvedDeployment): void {
-  if (signInProvider(dep)) recordUncooledFailure(dep.id);
+export function markConnectionFailure(dep: ResolvedDeployment, now = Date.now()): void {
+  if (dep.provider?.connect) recordFailure(dep.id, now, now + COOLDOWN_MS);
+  else if (signInProvider(dep)) recordUncooledFailure(dep.id);
   else recordFailure(dep.id);
 }
 
@@ -604,7 +662,7 @@ export function markSuccess(dep: ResolvedDeployment, latencyMs?: number): void {
 
 export function defaultBase(dep: ResolvedDeployment): string {
   const spec = PROVIDER_CATALOG.find((item) => item.kind === dep.kind);
-  const pinned = spec?.auth === "sign_in" ? spec.default_base_url : "";
+  const pinned = spec?.auth === "sign_in" && !dep.provider?.connect ? spec.default_base_url : "";
   const base = pinned || dep.base_url || dep.provider?.baseUrl || spec?.default_base_url || "";
   if (!base) throw new Error(`deployment ${dep.id} has no base URL`);
   return base.replace(/\/$/, "");

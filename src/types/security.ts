@@ -1,11 +1,41 @@
+import type { SsoProviderOption } from "@/types/identity-providers";
 import type { z } from "zod";
 import type { secondFactorProofSchema } from "@/schemas/auth";
+import type { AppPlatform, SessionKind } from "@/types/auth";
 
 export type SecondFactorMethod = "TOTP" | "RECOVERY" | "PASSKEY";
 
 export type SessionFactor = SecondFactorMethod | "SSO";
 
 export type ChallengePurpose = "VERIFY" | "ENROLL" | "PASSWORD";
+
+export type ChallengeTransport = {
+  kind: "web" | "app";
+  readChallenge(): Promise<string | null>;
+  writeChallenge(token: string, expiresAt: Date): Promise<void>;
+  clearChallenge(): Promise<void>;
+};
+
+export type SessionFields = {
+  kind?: "app";
+  deviceName?: string;
+  platform?: string;
+  appVersion?: string;
+  installationId?: string;
+};
+
+export type IssuedSession = {
+  token: string;
+  tokenHash: string;
+  expiresAt: Date;
+  fields: SessionFields;
+};
+
+export type SignInTransport = ChallengeTransport & {
+  prepareSession(userId: string): Promise<IssuedSession>;
+  deliverSession(issue: IssuedSession, factor: SessionFactor): Promise<void>;
+  startSession(userId: string, factor: SessionFactor): Promise<void>;
+};
 
 export type SecondFactorProof = z.infer<typeof secondFactorProofSchema>;
 
@@ -52,6 +82,8 @@ export type LoginContext = {
   step: LoginStep;
   ssoEnabled: boolean;
   ssoProvider: string;
+  ssoProviders: SsoProviderOption[];
+  ssoDiscovery: boolean;
   ssoOnly: boolean;
   passkeysEnabled: boolean;
   registrationEnabled: boolean;
@@ -92,8 +124,11 @@ export type SecurityEventAction =
   | "emergency_access.granted"
   | "emergency_access.removed"
   | "emergency_access.sign_in"
+  | "sso.refused"
   | "management_key.created"
-  | "management_key.revoked";
+  | "management_key.revoked"
+  | "app_session.created"
+  | "app_session.revoked";
 
 type SecurityEventActor = "self" | "user" | "system";
 
@@ -116,6 +151,10 @@ export type PasskeyView = {
 export type SessionView = {
   id: string;
   current: boolean;
+  kind: SessionKind;
+  deviceName: string | null;
+  platform: AppPlatform | null;
+  appVersion: string | null;
   secondFactor: SessionFactor | null;
   ipAddress: string | null;
   userAgent: string | null;

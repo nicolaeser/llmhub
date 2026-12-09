@@ -182,15 +182,23 @@
   },
   "integrations": {
     "title": "MCP-Verbindungen",
-    "description": "Server, die allen Unternehmen angeboten werden. Trage den eigenen API-Key dieses Unternehmens ein, damit seine Personen und Keys sie nutzen können. Keys werden verschlüsselt gespeichert und nie wieder angezeigt.",
+    "description": "Server, die allen Unternehmen angeboten werden. Lege eine oder mehrere Instanzen mit eigener Adresse und eigenem API-Key dieses Unternehmens an, damit seine Personen und Keys sie nutzen können. Keys werden verschlüsselt gespeichert und nie wieder angezeigt.",
     "summary": "{count, number} von {total, number} verbunden",
     "empty": "Noch wird kein MCP-Server den Unternehmen angeboten. Ein Admin kann unter MCP-Server einen anbieten.",
     "state": "{state, select, connected {Verbunden} paused {Pausiert} other {Nicht verbunden}}",
     "auth": "{type, select, none {Kein Key nötig} header {Header {header}} basic {Benutzername und Passwort} query {Adressparameter {header}} other {Bearer-Token}}",
     "tools": "{count, plural, =0 {Keine Tools} one {# Tool} other {# Tools}}",
     "action": "{state, select, connected {Verbindung bearbeiten} paused {Verbindung bearbeiten} other {Verbinden}}",
+    "access": "Wer darf ihn nutzen",
+    "accessLabel": "Wer in diesem Unternehmen {name} nutzen darf",
     "hosted": "Aus API-Dokumentation",
-    "mediaBadge": "Medien"
+    "mediaBadge": "Medien",
+    "instances": "{count, plural, one {# Instanz} other {# Instanzen}}",
+    "instancesShow": "{open, select, true {Instanzen ausblenden} other {Instanzen}}",
+    "instancesToggle": "{open, select, true {Instanzen von {name} ausblenden} other {Instanzen von {name} anzeigen}}",
+    "instancesLabel": "Instanzen von {name}",
+    "instancesEmpty": "{company} hat noch keine Instanz dieses Servers. Lege eine für jeden Host oder jedes Konto an, das das Unternehmen nutzt.",
+    "platformInstances": "{count, plural, =0 {Keine Plattform-Instanzen} one {Dazu # Plattform-Instanz für alle} other {Dazu # Plattform-Instanzen für alle}}"
   },
   "reports": {
     "title": "Geplante Berichte ({count, number, integer})",

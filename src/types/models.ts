@@ -45,6 +45,8 @@ export type ModelGroupView = {
   autoRoutes: boolean | null;
   variants: ModelVariant[];
   extraNames: string[];
+  hiddenExtraNames: string[];
+  subscriptionDirect: boolean;
   mergeSystemMessages: boolean;
   sessionAffinity: boolean;
   strategy: string;
@@ -114,11 +116,13 @@ export type PublicModel = {
   pools: RoutePool[];
   variants: ModelVariantRoute[];
   extraNames: string[];
+  hiddenExtraNames?: string[];
+  subscriptionDirect?: boolean;
 };
 
 export type ContextRoute = { kind: string; model: string; provider: { kind: string; internal: boolean; discovered: unknown } | null };
 
-export type ContextGroup = { alias: string; extraNames?: string[]; deployments: ContextRoute[] };
+export type ContextGroup = { alias: string; extraNames?: string[]; subscriptionDirect?: boolean; deployments: ContextRoute[] };
 
 export type ContextWindows = Record<RoutePool, ReadonlyMap<string, number>>;
 
@@ -126,7 +130,7 @@ export type SpeedVariants = Record<RoutePool, ReadonlyMap<string, readonly Model
 
 export type CatalogFacts = { windows: ContextWindows; speeds: SpeedVariants };
 
-export type PooledModelChoice = ModelChoice & { pools: RoutePool[] };
+export type PooledModelChoice = ModelChoice & { pools: RoutePool[]; subscriptionDirect?: boolean };
 
 export type FeatureModelChoice = ModelChoice & { internal: boolean };
 
@@ -140,4 +144,29 @@ export type FeatureModelTest = {
   latencyMs: number;
   status: number;
   error: string;
+};
+
+export type ModelGroupPatch = {
+  newAlias?: string;
+  keepOldName?: boolean;
+  enabled?: boolean;
+  vendor?: string;
+  displayName?: string;
+  autoRoutes?: boolean | null;
+  variants?: ModelVariant[];
+  extraNames?: string[];
+  hiddenExtraNames?: string[];
+  subscriptionDirect?: boolean;
+  mergeSystemMessages?: boolean;
+  sessionAffinity?: boolean;
+  strategy?: string;
+  billingMode?: string;
+  priceInput?: number;
+  priceOutput?: number;
+  priceTimeZone?: string;
+  priceWindows?: PriceWindow[];
+  numRetries?: number;
+  overflowGroup?: string;
+  fallbackGroups?: string[];
+  deployments?: DeploymentInput[];
 };
