@@ -497,16 +497,50 @@
       "title": "Modellkatalog",
       "subtitle": "Wie der Katalog Anbieter-Modelle gruppiert und wann er neue Anbieter selbst routet.",
       "enabled": "Modelle mit Jev gruppieren",
-      "enabledHint": "{ready, select, true {Läuft bei jeder Katalog-Aktualisierung und prüft nur Modelle, die neu sind oder sich nicht über den Namen zuordnen ließen.} other {Trage einen API-Key oder einen eigenen Endpunkt ein oder setze das Jev-Modell auf einen Modell-Alias mit API- oder interner Route.}}",
-      "baseUrl": "Jev-Endpunkt",
-      "baseUrlHint": "Basis-URL einer beliebigen System-One-kompatiblen API, zum Beispiel eines selbst betriebenen Entscheidungsmodells. Leer lassen, um OpenRouter zu nutzen.",
-      "apiKey": "API-Key für den Jev-Endpunkt",
-      "apiKeyState": "{set, select, true {Gespeichert. Leer lassen, um ihn zu behalten.} other {sk-or-…}}",
-      "apiKeyHint": "Wird nur an den Jev-Endpunkt gesendet. Nutze einen eigenen Key, damit die Jev-Kosten getrennt von deinen Anbieter-Verbindungen bleiben, oder lass ihn für einen Endpunkt ohne Anmeldung leer. Der Key wird verschlüsselt gespeichert, nie wieder angezeigt und muss neu eingetragen werden, wenn sich der Endpunkt ändert.",
+      "enabledHint": "{ready, select, true {Läuft bei jeder Katalog-Aktualisierung und prüft nur Modelle, die neu sind oder sich nicht über den Namen zuordnen ließen.} other {Richte zuerst die gewählte Quelle unten ein und schalte Jev dann ein.}}",
+      "source": "Jev-Quelle",
+      "sourceHint": "Wo der Katalog Jev fragt, zu welchem öffentlichen Alias ein Anbieter-Modell gehört.",
+      "sources": {
+        "system_one": {
+          "label": "System One",
+          "hint": "Der gehostete System-One-Standard-Endpunkt bei OpenRouter, mit eigenem API-Key."
+        },
+        "custom": {
+          "label": "Eigener Endpunkt",
+          "hint": "Ein selbst betriebener oder anderer System-One-kompatibler Jev-Endpunkt."
+        },
+        "provider": {
+          "label": "Provider aus dem Hub",
+          "hint": "Ein Modell-Alias, den der Hub schon routet, abgerechnet über diesen Anbieter."
+        }
+      },
+      "readiness": "{ready, select, true {Bereit} other {Nicht eingerichtet}}",
+      "routeEndpoint": "Anfragen gehen an <code>{url}</code>",
+      "routeProvider": "{alias, select, none {Wähle einen Modell-Alias.} other {Läuft als interne Anfrage über {alias}{providers, select, none {} other { bei {providers}}}.}}",
+      "baseUrl": "Basis-URL",
+      "baseUrlHint": "Jev selbst betreiben? Trage die Server-Adresse ein. Der Hub hängt /v1 an, falls die URL nicht schon darauf endet, und sendet System-One-Anfragen an …/v1/systemone.",
+      "internal": "Privates Netz erlauben",
+      "internalHint": "Erlaubt private, Loopback- und http-Adressen, zum Beispiel einen Jev-Container neben dem Hub. Cloud-Metadaten-Adressen bleiben gesperrt.",
       "model": "Jev-Modell",
-      "modelHint": "{route, select, endpoint {Modell-ID für System One am Jev-Endpunkt. Bei OpenRouter folgt jev-latest der neuesten Version.} alias {Es ist weder ein Key noch ein eigener Endpunkt gesetzt, deshalb läuft Jev über den Modell-Alias {model} auf den internen Routen des Hubs.} other {Modell-ID für System One am Jev-Endpunkt, oder ein Modell-Alias mit API- oder interner Route, der Jev bedient, solange weder Key noch eigener Endpunkt gesetzt ist.}}",
-      "clearKey": "Gespeicherten Key entfernen und Jev ausschalten",
+      "modelHint": "{source, select, system_one {Modell-ID für System One. jev-latest folgt der neuesten Version.} other {Modell-ID, die dein Endpunkt im Feld model erwartet.}}",
+      "apiKey": "API-Key",
+      "apiKeyState": "{set, select, true {Gespeichert. Leer lassen, um ihn zu behalten.} other {Nicht gesetzt}}",
+      "apiKeyHint": "{source, select, system_one {Pflicht. Wird nur an System One gesendet. Nutze einen eigenen Key, damit die Jev-Kosten getrennt von deinen Anbieter-Verbindungen bleiben.} other {Optional. Wird nur als Bearer-Token an diesen Endpunkt gesendet.}} Der Key wird verschlüsselt gespeichert, nie wieder angezeigt und muss neu eingetragen werden, wenn sich der Endpunkt ändert.",
+      "keyMovesTitle": "Key neu eintragen",
+      "keyMoves": "Endpunkt oder Quelle haben sich geändert, deshalb wird der gespeicherte Key nicht an die neue Adresse gesendet. Trage den Key für den neuen Endpunkt ein oder entferne den gespeicherten Key, wenn der Endpunkt keinen braucht.",
+      "alias": "Modell-Alias",
+      "aliasPlaceholder": "Modell-Alias wählen",
+      "aliasHint": "Es erscheinen nur Aliase mit aktiver API- oder interner Route. Jev-Anfragen laufen über die internen Routen des Hubs und erscheinen in der Nutzung wie andere Konsolen-Funktionen.",
+      "aliasEmpty": "Noch kein Modell-Alias hat eine API- oder interne Route. Füge zuerst einen Anbieter hinzu, der ein System-One-Modell bereitstellt.",
+      "clearKey": "Gespeicherten Key entfernen",
       "keepKey": "Gespeicherten Key behalten",
+      "test": {
+        "run": "Verbindung testen",
+        "hint": "{source, select, provider {Sendet eine kleine Jev-Frage über den gewählten Alias.} other {Sendet eine kleine Jev-Frage mit den Werten oben, gespeichert oder nicht.}}",
+        "title": "{ok, select, true {Jev hat geantwortet} other {Jev hat nicht geantwortet}}",
+        "ok": "{model} hat nach {ms, number, integer} ms geantwortet und für die Testfrage {choice, select, none {keinen der Kandidaten} other {{choice}}} mit {confidence, number, percent} Sicherheit gewählt.",
+        "failed": "{code, select, JEV_AUTH {Der Endpunkt hat die Zugangsdaten abgelehnt (HTTP 401 oder 403).} JEV_CREDITS {Das Konto hinter Jev hat kein Guthaben mehr (HTTP 402).} JEV_RATE_LIMITED {Der Endpunkt drosselt die Anfragen (HTTP 429).} JEV_NOT_FOUND {Unter diesem Pfad antwortet nichts, oder die Modell-ID ist unbekannt (HTTP 404 oder 405). Ein selbst betriebener Server muss POST …/v1/systemone annehmen.} JEV_REDIRECT {Der Endpunkt hat die Anfrage umgeleitet. Trage die endgültige Adresse ein.} JEV_URL_BLOCKED {Der Hub hat diese Adresse abgelehnt. Private Adressen brauchen den Zugriff aufs private Netz, Cloud-Metadaten-Adressen sind immer gesperrt.} JEV_DNS {Der Hostname ließ sich nicht auflösen.} JEV_TLS {Das TLS-Zertifikat ließ sich nicht prüfen.} JEV_UNREACHABLE {Der Endpunkt war nicht erreichbar.} JEV_TIMEOUT {Der Endpunkt hat nicht rechtzeitig geantwortet.} JEV_INVALID_RESPONSE {Die Antwort enthält keine System-One-Entscheidung zur Frage.} other {Der Endpunkt hat mit einem Fehler geantwortet.}} {model}, {status, select, none {kein HTTP-Status} other {HTTP {status}}}, nach {ms, number, integer} ms."
+      },
       "catalogHint": "Ergebnisse und Status der Aktualisierung findest du im <link>Modellkatalog</link>.",
       "autoRoutes": "Neue Anbieter automatisch aufnehmen",
       "autoRoutesHint": "Standard für jeden Alias ohne eigene Einstellung. Geroutet werden nur vertrauenswürdige Anbieter, die ein Modell neu anbieten; eigene OpenAI-kompatible Server schaltest du von Hand ein, außer ihr Anbieter schaltet neue Modelle selbst ein.",

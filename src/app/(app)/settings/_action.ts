@@ -4,7 +4,7 @@ import { runAction } from "@/lib/http/action-result";
 import { loadMobileAppSettings, saveMobileAppSettings } from "@/lib/settings/mobile-app";
 import type { MobileAppSettingsInput } from "@/types/app-api";
 import { loadCache, loadCacheStats, saveCache } from "@/lib/settings/caching";
-import { loadCatalogSettings, saveCatalogSettings } from "@/lib/settings/catalog";
+import { loadCatalogSettings, saveCatalogSettings, testJevConnection } from "@/lib/settings/catalog";
 import { loadGeneralSettings, saveGeneralSettings } from "@/lib/settings/general";
 import { loadLogging, saveLogging } from "@/lib/settings/logging-alerts";
 import {
@@ -121,6 +121,10 @@ export async function loadCatalogSettingsAction() {
 
 export async function saveCatalogSettingsAction(...args: Parameters<typeof saveCatalogSettings>) {
   return runAction(() => saveCatalogSettings(...args));
+}
+
+export async function testJevConnectionAction(...args: Parameters<typeof testJevConnection>) {
+  return runAction(() => testJevConnection(...args));
 }
 
 export async function saveBudgetAlertsAction(...args: Parameters<typeof saveBudgetAlerts>) {

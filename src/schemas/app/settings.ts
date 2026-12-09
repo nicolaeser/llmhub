@@ -4,6 +4,7 @@ import {
   alertWebhooksSchema,
   cacheSettingsSchema,
   catalogSettingsSchema,
+  jevSettingsInputSchema,
   complianceArchiveInputSchema,
   generalSettingsSchema,
   appRolesModeSchema,
@@ -77,6 +78,8 @@ export const cacheSettingsBodySchema = bodyOf(cacheSettingsSchema);
 export const cacheStatsQuerySchema = z.object({ days: z.coerce.number().int().min(1).max(366) }).strict();
 
 export const catalogSettingsBodySchema = bodyOf(catalogSettingsSchema);
+
+export const jevConnectionTestBodySchema = bodyOf(jevSettingsInputSchema);
 
 export const labelKeysBodySchema = z.object({ keys: z.array(z.string().max(200)).max(100) }).strict();
 
