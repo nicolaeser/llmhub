@@ -104,8 +104,27 @@ function configOf(raw: unknown): McpDocsCrawlConfig {
 }
 
 function statsOf(raw: unknown): McpDocsCrawlStats {
-  const value = record(raw);
+  const value = { ...record(raw) };
+  delete value.purgedAt;
   return { ...emptyDocsStats(), ...(value as Partial<McpDocsCrawlStats>), reasons: record(value.reasons) as McpDocsCrawlStats["reasons"] };
+}
+
+export function purgedAtOf(row: { stats: unknown }): string | null {
+  const value = record(row.stats).purgedAt;
+  return typeof value === "string" && value ? value : null;
+}
+
+export function purgedStats(row: { stats: unknown }, at: Date): Record<string, unknown> {
+  return { ...record(row.stats), purgedAt: at.toISOString() };
+}
+
+export async function crawlDocsStored(crawlId: string): Promise<boolean> {
+  const row = await db.orm.public.McpDocsCrawl.where({ id: crawlId }).select("stats").first();
+  return Boolean(row && !purgedAtOf(row));
+}
+
+function assertStored(row: CrawlRow): void {
+  if (purgedAtOf(row)) throw new Error("MCP_DOCS_PURGED");
 }
 
 function openedLinks(config: McpDocsCrawlConfig): McpDocsStoredLink[] {
@@ -148,8 +167,11 @@ async function liveCounts(crawlId: string): Promise<Record<McpDocsPageStatus, nu
 
 async function crawlView(row: CrawlRow): Promise<McpDocsCrawlView> {
   const config = configOf(row.config);
-  const counts = await liveCounts(row.id);
+  const purgedAt = purgedAtOf(row);
   const stats = statsOf(row.stats);
+  const counts = purgedAt
+    ? { queued: stats.queued, indexed: stats.indexed, skipped: stats.skipped, failed: stats.failed }
+    : await liveCounts(row.id);
   return {
     id: row.id,
     status: statusOf(row.status),
@@ -164,6 +186,7 @@ async function crawlView(row: CrawlRow): Promise<McpDocsCrawlView> {
     finishedAt: iso(row.finishedAt),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
+    purgedAt,
   };
 }
 
@@ -246,8 +269,9 @@ export async function cancelCrawl(crawlId: string, actor: McpDocsActor): Promise
 
 async function requeue(row: CrawlRow, config: McpDocsCrawlConfig): Promise<void> {
   const stats = statsOf(row.stats);
+  const now = new Date();
   await db.orm.public.McpDocsCrawl.where({ id: row.id })
-    .where((crawl) => crawl.status.in(FINISHED))
+    .where((crawl, { fns }) => fns.and(crawl.status.in(FINISHED), fns.or(crawl.leaseUntil.isNull(), crawl.leaseUntil.lt(now))))
     .updateAndCount({
       status: "queued",
       config,
@@ -267,6 +291,7 @@ export async function retryFailed(
 ): Promise<McpDocsCrawlView | null> {
   const row = await ownedCrawl(crawlId, actor);
   if (!row) return null;
+  assertStored(row);
   if (!FINISHED.includes(statusOf(row.status))) return crawlView(row);
   const config = configOf(row.config);
   const before = config.limits;
@@ -333,6 +358,7 @@ export async function recrawl(
 export async function addCrawlUrls(crawlId: string, actor: McpDocsActor, urls: string[]): Promise<McpDocsCrawlView | null> {
   const row = await ownedCrawl(crawlId, actor);
   if (!row) return null;
+  assertStored(row);
   const config = configOf(row.config);
   const items: { crawlId: string; url: string; status: string; kind: McpDocsPageKind; depth: number }[] = [];
   for (const raw of urls.slice(0, MAX_ADDED_URLS)) {

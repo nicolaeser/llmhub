@@ -305,6 +305,8 @@
     "objectRetentionHint": "Gespeicherte Responses, Batches, Batch-Ergebnisse und Videos. Standardmäßig {days, plural, one {# Tag} other {# Tage}}, 0 behält sie unbegrenzt. Laufende Batches werden nie gelöscht.",
     "fileRetention": "Aufbewahrung hochgeladener Dateien in Tagen",
     "fileRetentionHint": "Über /api/v1/files hochgeladene Dateien. 0 behält sie unbegrenzt.",
+    "docsRetention": "Aufbewahrung der MCP-Dokumentation in Tagen",
+    "docsRetentionHint": "Für MCP-Server-Builds gecrawlte Seiten. Standardmäßig {days, plural, one {# Tag} other {# Tage}} nach Ende eines Crawls, 0 behält sie unbegrenzt. Laufende Crawls, offene Builds und der neueste Build jedes gehosteten Servers behalten ihre Seiten; Build-Ergebnisse bleiben erhalten.",
     "alerts": "Alarm-Webhooks",
     "webhookSecretState": "{set, select, true {Ein Secret ist hinterlegt. Gib ein neues ein, um es zu ersetzen.} other {Kein Secret hinterlegt}}",
     "clearSecret": "Hinterlegtes Secret entfernen",

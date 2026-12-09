@@ -273,6 +273,7 @@ export type McpBuilderTurn = {
   cut: boolean;
   calls: McpToolCall[];
   toolsAccepted: boolean;
+  usage?: { inputTokens: number; outputTokens: number };
 };
 
 export type McpBuilderComplete = (messages: JsonMap[], tools: JsonMap[] | null) => Promise<McpBuilderTurn>;
@@ -337,6 +338,7 @@ export type McpServerRecord = {
   knowledge: McpKnowledgeSpec;
   installationId?: string;
   credentialId?: string;
+  instanceId?: string;
 };
 
 export type McpAccessGrant = {
@@ -502,6 +504,7 @@ export type McpEffectiveServer = {
   serverName: string;
   tools: McpToolSpec[];
   level?: McpAccessLevel;
+  pinned?: string[];
 };
 
 export type McpBoundTool = {
@@ -969,6 +972,14 @@ export type McpDiagnosisStep =
   | { check: "company"; ok: boolean; companyId: string }
   | { check: "ready"; ok: boolean; level: McpAccessLevel; tools: string[] };
 
+export type McpChatInjection = {
+  limit: number;
+  servers: number;
+  offered: number;
+  injected: number;
+  dropped: string[];
+};
+
 export type McpDiagnosis = {
   subject: McpDiagnosisSubject & { label: string; active: boolean; narrowsOnly: boolean };
   server: { id: string; name: string };
@@ -977,6 +988,7 @@ export type McpDiagnosis = {
   level: McpAccessLevel;
   tools: string[];
   instances?: McpInstanceReadiness[];
+  chat?: McpChatInjection;
 };
 
 export type McpTokenKnowledgeBase = { id: string; name: string };

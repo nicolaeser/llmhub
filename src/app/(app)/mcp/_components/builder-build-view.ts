@@ -49,11 +49,17 @@ export function crawlCounts(build: McpBuildView): { found: number; indexed: numb
 }
 
 export function canRetryPages(build: McpBuildView): boolean {
-  return !buildBusy(build.status) && build.crawl?.status !== "running" && build.crawl?.status !== "queued" && crawlCounts(build).failed > 0;
+  return (
+    build.docsStored &&
+    !buildBusy(build.status) &&
+    build.crawl?.status !== "running" &&
+    build.crawl?.status !== "queued" &&
+    crawlCounts(build).failed > 0
+  );
 }
 
 export function canRetryOperations(build: McpBuildView): boolean {
-  return !buildOpen(build.status) && (build.coverage?.failed ?? 0) > 0;
+  return build.docsStored && !buildOpen(build.status) && (build.coverage?.failed ?? 0) > 0;
 }
 
 export function operationMatches(operation: McpOperation, filter: CoverageFilter, needle: string): boolean {

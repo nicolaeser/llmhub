@@ -34,9 +34,10 @@ import { expireVectorStores, purgeOrphanUploads } from "@/lib/rag/stores";
 import { runDueSources } from "@/lib/rag/sources";
 import { runDueDocsCrawls } from "@/lib/mcp/docs-job";
 import { runDueDocsBuilds } from "@/lib/mcp/docs-build";
+import { purgeExpiredDocs } from "@/lib/mcp/docs-retention";
 import { syncVectorIndex } from "@/lib/rag/vector-index";
 import { getAlertState, getEnterprise, saveAlertState } from "@/lib/settings/enterprise";
-import { DEFAULT_OBJECT_RETENTION_DAYS } from "@/lib/settings/retention-defaults";
+import { DEFAULT_DOCS_RETENTION_DAYS, DEFAULT_OBJECT_RETENTION_DAYS } from "@/lib/settings/retention-defaults";
 import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
 import { QUEUE_NAMES } from "@/lib/jobs/queues";
@@ -152,6 +153,7 @@ export async function runMaintenanceSweep(
     knowledgeSources: 0,
     docsCrawls: 0,
     docsBuilds: 0,
+    docsPurged: 0,
     reports: 0,
     loginJournal: 0,
     signIns: 0,
@@ -183,6 +185,9 @@ export async function runMaintenanceSweep(
         generatedBefore: retentionCutoff(enterprise.object_retention_days ?? DEFAULT_OBJECT_RETENTION_DAYS, now),
         uploadsBefore: retentionCutoff(enterprise.file_retention_days ?? 0, now),
       }),
+    );
+    result.docsPurged = await runSweepJob("mcp_docs_retention", async () =>
+      (await purgeExpiredDocs(enterprise.docs_retention_days ?? DEFAULT_DOCS_RETENTION_DAYS, now)).rows,
     );
   }
   result.storedObjects += await runSweepJob("idempotency_keys", () => purgeIdempotencyKeys(now));

@@ -25,7 +25,8 @@ import {
 import { endpointHints } from "@/lib/mcp/docs-content";
 import { crawlDocsLibrary, indexCrawlPages, operationContextReader } from "@/lib/mcp/docs-index";
 import { addDiscovered, inventoryCollector, operationKey, operationKeyOf, toolKey } from "@/lib/mcp/docs-inventory";
-import { cancelCrawl, crawlStatus, listCrawlPages, recrawl, retryFailed, startCrawl } from "@/lib/mcp/docs-job";
+import { budgetedComplete, emptyUsage, isBudgetError } from "@/lib/mcp/build-budget";
+import { cancelCrawl, crawlDocsStored, crawlStatus, listCrawlPages, purgedAtOf, recrawl, retryFailed, startCrawl } from "@/lib/mcp/docs-job";
 import { docsLink } from "@/lib/mcp/docs-source";
 import { hostedSpec, toolSpecOf } from "@/lib/mcp/hosted";
 import { readApiDocument } from "@/lib/mcp/openapi";
@@ -34,11 +35,30 @@ import { loadRow } from "@/lib/mcp/server-view";
 import { createHostedMcpServer, presentMcpServer } from "@/lib/mcp/servers";
 import { forgetUpstream } from "@/lib/mcp/upstream";
 import { MAX_HOSTED_TOOLS } from "@/schemas/mcp";
-import { buildExtendSchema, buildRefSchema, buildReuseSchema, buildServerSchema, buildStartSchema } from "@/schemas/mcp-build";
+import {
+  DEFAULT_BUILD_BUDGET,
+  MAX_BUILD_BUDGET,
+  MIN_BUILD_BUDGET,
+  buildExtendSchema,
+  buildRefSchema,
+  buildRetrySchema,
+  buildReuseSchema,
+  buildServerSchema,
+  buildStartSchema,
+} from "@/schemas/mcp-build";
 import type { AuthenticatedSession } from "@/types/auth";
 import type { JsonMap } from "@/types/gateway";
-import type { HostedTool, McpBuilderTemplate, McpBuilderUpload, McpDocsSourceRef, McpDraftServer, McpToolAction } from "@/types/mcp";
 import type {
+  HostedTool,
+  McpBuilderComplete,
+  McpBuilderTemplate,
+  McpBuilderUpload,
+  McpDocsSourceRef,
+  McpDraftServer,
+  McpToolAction,
+} from "@/types/mcp";
+import type {
+  McpBuildBudget,
   McpBuildDraftState,
   McpBuildInput,
   McpBuildProgress,
@@ -59,6 +79,7 @@ const RETRY_DELAY_MS = 2 * 60_000;
 const ERROR_CHARS = 500;
 const FAILURE_PAGES = 50;
 const PAGE_BATCH = 50;
+const REUSE_CANDIDATES = 10;
 const ACTIVE: McpBuildStatus[] = ["queued", "indexing", "drafting"];
 const OPEN: McpBuildStatus[] = ["waiting", ...ACTIVE];
 const BUILD_STATUSES = new Set<McpBuildStatus>(["waiting", "queued", "indexing", "drafting", "done", "failed", "cancelled"]);
@@ -89,6 +110,18 @@ function statusOf(value: string): McpBuildStatus {
   return BUILD_STATUSES.has(value as McpBuildStatus) ? (value as McpBuildStatus) : "failed";
 }
 
+function limitOf(value: unknown, fallback: number, min: number, max: number): number {
+  return typeof value === "number" && Number.isFinite(value) ? Math.min(max, Math.max(min, Math.trunc(value))) : fallback;
+}
+
+function budgetOf(value: unknown): McpBuildBudget {
+  const record = asObject(value) ?? {};
+  return {
+    modelCalls: limitOf(record.modelCalls, DEFAULT_BUILD_BUDGET.modelCalls, MIN_BUILD_BUDGET.modelCalls, MAX_BUILD_BUDGET.modelCalls),
+    inputTokens: limitOf(record.inputTokens, DEFAULT_BUILD_BUDGET.inputTokens, MIN_BUILD_BUDGET.inputTokens, MAX_BUILD_BUDGET.inputTokens),
+  };
+}
+
 function inputOf(value: unknown): McpBuildInput {
   const record = asObject(value) ?? {};
   const template = TEMPLATES.has(record.template as McpBuilderTemplate) ? (record.template as McpBuilderTemplate) : "custom";
@@ -96,16 +129,18 @@ function inputOf(value: unknown): McpBuildInput {
     template,
     instruction: typeof record.instruction === "string" ? record.instruction : "",
     address: typeof record.address === "string" ? record.address : "",
+    budget: budgetOf(record.budget),
   };
 }
 
 export function emptyProgress(): McpBuildProgress {
-  return { phase: "crawl", done: 0, total: 0, chunks: 0, discoverQueue: [], discovered: 0, attempts: 0 };
+  return { phase: "crawl", done: 0, total: 0, chunks: 0, discoverQueue: [], discovered: 0, attempts: 0, usage: emptyUsage() };
 }
 
 function progressOf(value: unknown): McpBuildProgress {
   const record = asObject(value);
-  return record ? { ...emptyProgress(), ...(record as Partial<McpBuildProgress>) } : emptyProgress();
+  if (!record) return emptyProgress();
+  return { ...emptyProgress(), ...(record as Partial<McpBuildProgress>), usage: { ...emptyUsage(), ...(asObject(record.usage) ?? {}) } };
 }
 
 function inventoryOf(value: unknown): McpInventory | null {
@@ -180,7 +215,9 @@ function draftOfRow(row: BuildRow, inventory: McpInventory | null, state: McpBui
 export async function buildView(row: BuildRow, detail: boolean): Promise<McpBuildView> {
   const actor = actorOf(row);
   const crawl = await crawlStatus(row.crawlId, actor);
-  const failed = crawl && crawl.stats.failed > 0 ? await listCrawlPages(row.crawlId, actor, { status: "failed", limit: FAILURE_PAGES }) : null;
+  const docsStored = Boolean(crawl && !crawl.purgedAt);
+  const failed =
+    docsStored && crawl && crawl.stats.failed > 0 ? await listCrawlPages(row.crawlId, actor, { status: "failed", limit: FAILURE_PAGES }) : null;
   const inventory = inventoryOf(row.inventory);
   const state = stateOf(row.draft);
   const progress = progressOf(row.progress);
@@ -198,6 +235,7 @@ export async function buildView(row: BuildRow, detail: boolean): Promise<McpBuil
     finishedAt: row.finishedAt ? row.finishedAt.toISOString() : null,
     input: inputOf(row.input),
     crawl,
+    docsStored,
     failures: failed?.pages ?? [],
     progress: { ...progress, discoverQueue: [] },
     coverage,
@@ -244,7 +282,7 @@ export async function startMcpBuild(raw: unknown, uploads: McpBuilderUpload[] = 
   const build = await createBuild(
     session,
     crawlId,
-    { template: input.template, instruction: input.instruction, address: input.address },
+    { template: input.template, instruction: input.instruction, address: input.address, budget: budgetOf(input.budget) },
     input.serverId,
   );
   logger.info("mcp.docs_build_started", { buildId: build.id, crawlId, links: links.length, pages: pages.length });
@@ -256,16 +294,19 @@ export async function reuseMcpBuildDocs(raw: unknown): Promise<{ build: McpBuild
   const parsed = buildReuseSchema.safeParse(raw);
   if (!parsed.success) throw new Error("VALIDATION");
   const server = await hostedServer(parsed.data.serverId);
-  const crawl = await db.orm.public.McpDocsCrawl.where({ serverId: server.id, createdById: session.user.id })
+  const crawls = await db.orm.public.McpDocsCrawl.where({ serverId: server.id, createdById: session.user.id })
     .where((row) => row.status.in(["done", "queued", "running"]))
     .orderBy((row) => row.createdAt.desc())
-    .select("id")
-    .first();
-  if (!crawl) throw new Error("NOT_FOUND");
+    .select("id", "stats")
+    .limit(REUSE_CANDIDATES)
+    .all();
+  if (!crawls.length) throw new Error("NOT_FOUND");
+  const crawl = crawls.find((row) => !purgedAtOf(row));
+  if (!crawl) throw new Error("MCP_DOCS_PURGED");
   const build = await createBuild(
     session,
     crawl.id,
-    { template: parsed.data.template, instruction: parsed.data.instruction, address: server.url },
+    { template: parsed.data.template, instruction: parsed.data.instruction, address: server.url, budget: budgetOf(parsed.data.budget) },
     server.id,
   );
   return { build: await buildView(build, false) };
@@ -312,7 +353,11 @@ export async function cancelMcpBuild(raw: unknown): Promise<{ build: McpBuildVie
 }
 
 function reopenData(progress: McpBuildProgress): Record<string, unknown> {
-  return { finishedAt: null, error: "", leaseUntil: null, leaseToken: "", progress: json({ ...progress, attempts: 0 }) };
+  return { finishedAt: null, error: "", leaseUntil: null, leaseToken: "", progress: json({ ...progress, attempts: 0, usage: emptyUsage() }) };
+}
+
+async function assertDocsStored(row: Pick<BuildRow, "crawlId">): Promise<void> {
+  if (!(await crawlDocsStored(row.crawlId))) throw new Error("MCP_DOCS_PURGED");
 }
 
 export async function retryMcpBuildPages(raw: unknown): Promise<{ build: McpBuildView }> {
@@ -321,6 +366,7 @@ export async function retryMcpBuildPages(raw: unknown): Promise<{ build: McpBuil
   if (!parsed.success) throw new Error("VALIDATION");
   const row = await ownedBuild(session, parsed.data.id);
   if (OPEN.includes(statusOf(row.status)) && statusOf(row.status) !== "waiting") throw new Error("MCP_BUILD_BUSY");
+  await assertDocsStored(row);
   const crawl = await retryFailed(row.crawlId, actorOf(row));
   if (!crawl) throw new Error("NOT_FOUND");
   await db.orm.public.McpDocsBuild.where({ id: row.id }).updateAndCount({
@@ -333,23 +379,27 @@ export async function retryMcpBuildPages(raw: unknown): Promise<{ build: McpBuil
 
 export async function retryMcpBuildOperations(raw: unknown): Promise<{ build: McpBuildView }> {
   const session = await requireMcpManager();
-  const parsed = buildRefSchema.safeParse(raw);
+  const parsed = buildRetrySchema.safeParse(raw);
   if (!parsed.success) throw new Error("VALIDATION");
   const row = await ownedBuild(session, parsed.data.id);
   if (OPEN.includes(statusOf(row.status))) throw new Error("MCP_BUILD_BUSY");
   const inventory = inventoryOf(row.inventory);
   if (!inventory) throw new Error("VALIDATION");
+  await assertDocsStored(row);
+  const progress = progressOf(row.progress);
+  const input = parsed.data.budget ? { ...inputOf(row.input), budget: budgetOf(parsed.data.budget) } : null;
   let reopened = 0;
   for (const operation of inventory.operations) {
     if (operation.status !== "failed") continue;
     Object.assign(operation, { status: "pending", code: "", reason: "", attempts: 0 });
     reopened += 1;
   }
-  if (!reopened) return { build: await buildView(row, true) };
+  if (!reopened && !progress.discoverQueue.length) return { build: await buildView(row, true) };
   await db.orm.public.McpDocsBuild.where({ id: row.id }).updateAndCount({
     status: "queued",
     inventory: json(inventory),
-    ...reopenData({ ...progressOf(row.progress), phase: "draft" }),
+    ...(input ? { input: json(input) } : {}),
+    ...reopenData({ ...progress, phase: progress.discoverQueue.length ? "discover" : "draft" }),
   });
   kickDocsBuilds();
   return { build: await buildView((await buildRow(row.id)) ?? row, false) };
@@ -525,11 +575,13 @@ async function indexPhase(ctx: RunContext): Promise<boolean> {
   return save(ctx, { progress: ctx.progress });
 }
 
-async function inventoryPhase(ctx: RunContext): Promise<boolean> {
+async function inventoryPhase(ctx: RunContext, complete: McpBuilderComplete): Promise<boolean> {
   const input = inputOf(ctx.row.input);
   const documents = await crawlSpecDocuments(ctx.row.crawlId);
   const address = builderAddress(input.address, input.instruction);
-  const imported = documents.length ? await importSpecs(documents, input.template, input.instruction, address, MAX_HOSTED_TOOLS) : null;
+  const imported = documents.length
+    ? await importSpecs(documents, input.template, input.instruction, address, MAX_HOSTED_TOOLS, complete)
+    : null;
   const used = documents.filter((spec) => imported?.used.includes(spec.url));
   const inventory = await collectInventory(ctx.row, inventoryOf(ctx.row.inventory), used);
   const state = { ...stateOf(ctx.row.draft), operations: inventory.operations } satisfies McpCoverageState;
@@ -551,19 +603,20 @@ function toDraftState(state: McpCoverageState): McpBuildDraftState {
   return { server: state.server, tools: state.tools, extraTools: state.extraTools, passes: state.passes };
 }
 
-async function discoverPhase(ctx: RunContext, alias: string): Promise<"done" | "paused" | "lost"> {
+async function discoverPhase(ctx: RunContext, complete: McpBuilderComplete): Promise<"done" | "paused" | "lost"> {
   const inventory = inventoryOf(ctx.row.inventory)!;
   const input = inputOf(ctx.row.input);
   const library = await crawlDocsLibrary(ctx.row.crawlId, await docsEmbedder());
   const server = ctx.row.serverId ? await hostedServer(ctx.row.serverId) : null;
   let alive = true;
+  let exhausted = false;
   if (ctx.progress.discoverQueue.length) {
     await discoverOperations({
       library,
       urls: ctx.progress.discoverQueue,
       attachments: [],
       instruction: input.instruction,
-      complete: builderComplete(alias),
+      complete,
       deadline: ctx.sliceEnd,
       onBatch: async (done, found) => {
         markExamined(inventory.emptyPages, done);
@@ -576,16 +629,19 @@ async function discoverPhase(ctx: RunContext, alias: string): Promise<"done" | "
         alive = await save(ctx, { progress: ctx.progress, inventory });
         return alive;
       },
+    }).catch((err: unknown) => {
+      if (!isBudgetError(err)) throw err;
+      exhausted = true;
     });
   }
   ctx.row = { ...ctx.row, inventory: json(inventory) };
   if (!alive) return "lost";
-  if (ctx.progress.discoverQueue.length) return "paused";
+  if (ctx.progress.discoverQueue.length && !exhausted) return "paused";
   ctx.progress.phase = "draft";
   return (await save(ctx, { progress: ctx.progress })) ? "done" : "lost";
 }
 
-async function draftPhase(ctx: RunContext, alias: string): Promise<"done" | "paused" | "lost"> {
+async function draftPhase(ctx: RunContext, complete: McpBuilderComplete): Promise<"done" | "paused" | "lost"> {
   const inventory = inventoryOf(ctx.row.inventory)!;
   const input = inputOf(ctx.row.input);
   const library = await crawlDocsLibrary(ctx.row.crawlId, await docsEmbedder());
@@ -611,30 +667,39 @@ async function draftPhase(ctx: RunContext, alias: string): Promise<"done" | "pau
         return alive && Date.now() < ctx.sliceEnd;
       },
     },
-    builderComplete(alias),
+    complete,
   );
   ctx.row = { ...ctx.row, inventory: json(inventory), draft: json(toDraftState(state)) };
   if (!alive) return "lost";
   if (coverageCounts(state.operations).pending) return "paused";
+  const exhausted = ctx.progress.usage.exhausted;
   if (!state.tools.length) {
-    await settle(ctx, "failed", { error: "MCP_BUILDER_EMPTY", progress: ctx.progress, state: toDraftState(state), inventory });
+    await settle(ctx, "failed", { error: exhausted ? "MCP_BUILDER_BUDGET" : "MCP_BUILDER_EMPTY", progress: ctx.progress, state: toDraftState(state), inventory });
     return "lost";
   }
   if (!state.server) {
-    await settle(ctx, "failed", { error: "MCP_BUILDER_DRAFT", progress: ctx.progress, state: toDraftState(state), inventory });
+    await settle(ctx, "failed", { error: exhausted ? "MCP_BUILDER_BUDGET" : "MCP_BUILDER_DRAFT", progress: ctx.progress, state: toDraftState(state), inventory });
     return "lost";
   }
   ctx.progress.phase = "done";
   await settle(ctx, "done", { progress: ctx.progress, state: toDraftState(state), inventory, error: "" });
-  logger.info("mcp.docs_build_finished", { buildId: ctx.row.id, tools: state.tools.length, ...coverageCounts(state.operations) });
+  logger.info("mcp.docs_build_finished", {
+    buildId: ctx.row.id,
+    tools: state.tools.length,
+    modelCalls: ctx.progress.usage.modelCalls,
+    inputTokens: ctx.progress.usage.inputTokens,
+    budgetExhausted: exhausted,
+    ...coverageCounts(state.operations),
+  });
   return "lost";
 }
 
 export async function runClaimedBuild(row: BuildRow, token: string, sliceMs = BUILD_SLICE_MS): Promise<void> {
   const ctx: RunContext = { row, token, sliceEnd: Date.now() + sliceMs, progress: progressOf(row.progress) };
   try {
-    const crawl = await db.orm.public.McpDocsCrawl.where({ id: row.crawlId }).select("status", "error").first();
+    const crawl = await db.orm.public.McpDocsCrawl.where({ id: row.crawlId }).select("status", "error", "stats").first();
     if (!crawl) return settle(ctx, "failed", { error: "NOT_FOUND" });
+    if (purgedAtOf(crawl)) return settle(ctx, "failed", { error: "MCP_DOCS_PURGED" });
     if (!CRAWL_FINISHED.has(crawl.status)) return settle(ctx, "waiting", { progress: { ...ctx.progress, phase: "crawl" } });
     const { count } = await db.orm.public.McpDocsPage.where({ crawlId: row.crawlId, status: "indexed" }).aggregate((aggregate) => ({
       count: aggregate.count(),
@@ -643,17 +708,17 @@ export async function runClaimedBuild(row: BuildRow, token: string, sliceMs = BU
     if (ctx.progress.phase === "crawl" || ctx.progress.phase === "index") {
       if (!(await indexPhase(ctx))) return;
     }
+    const complete = budgetedComplete(builderComplete(await requireBuilderAlias()), inputOf(row.input).budget, ctx.progress.usage);
     if (ctx.progress.phase === "inventory") {
-      if (!(await inventoryPhase(ctx))) return;
+      if (!(await inventoryPhase(ctx, complete))) return;
     }
-    const alias = await requireBuilderAlias();
     if (ctx.progress.phase === "discover") {
-      const outcome = await discoverPhase(ctx, alias);
+      const outcome = await discoverPhase(ctx, complete);
       if (outcome === "lost") return;
       if (outcome === "paused") return release(ctx, { progress: ctx.progress });
     }
     if (ctx.progress.phase === "draft") {
-      const outcome = await draftPhase(ctx, alias);
+      const outcome = await draftPhase(ctx, complete);
       if (outcome === "paused") return release(ctx, { progress: ctx.progress });
       return;
     }
