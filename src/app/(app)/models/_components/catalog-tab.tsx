@@ -188,18 +188,18 @@ export default function CatalogTab() {
 
       {view.families.length ? (
         <div className="grid gap-3 sm:grid-cols-3">
-          <StatCard icon={Network} label={t("stats.aliases")} value={format.number(aliases.length, "integer")} />
+          <StatCard icon={Network} label={t("stats.aliases")} value={aliases.length} />
           <StatCard
             icon={CircleCheck}
             tone="success"
             label={t("stats.active")}
-            value={format.number(activeCount, "integer")}
+            value={activeCount}
           />
           <StatCard
             icon={Sparkles}
             tone={freshCount ? "warning" : "neutral"}
             label={t("stats.fresh")}
-            value={format.number(freshCount, "integer")}
+            value={freshCount}
           />
         </div>
       ) : null}

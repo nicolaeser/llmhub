@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { Button, SearchField, Spinner, useOverlayState } from "@heroui/react";
 import { CircleCheck, CirclePause, Gauge, KeyRound, Link2, Plus, RefreshCw, UserRound } from "lucide-react";
-import { useFormatter, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import EmptyState from "@/components/console/empty-state";
 import { LoadError } from "@/components/console/page-status";
 import StatCard from "@/components/console/stat-card";
@@ -72,7 +72,6 @@ export default function SubscriptionAccounts({
   const t = useTranslations("Subscriptions");
   const tProviders = useTranslations("Providers");
   const tCommon = useTranslations("Common");
-  const format = useFormatter();
   const timeZone = useConsoleTimeZone();
   const reset = useResetTime();
   const { now } = reset;
@@ -245,7 +244,7 @@ export default function SubscriptionAccounts({
           icon={CircleCheck}
           tone={available > 0 ? "success" : "neutral"}
           label={t("stats.available")}
-          value={format.number(available)}
+          value={available}
           pending={limits.checking}
           hint={t("stats.total", { count: rows.length })}
         />
@@ -253,7 +252,7 @@ export default function SubscriptionAccounts({
           icon={Gauge}
           tone={limited > 0 ? "warning" : "neutral"}
           label={t("stats.limited")}
-          value={format.number(limited)}
+          value={limited}
           pending={limits.checking}
           hint={nextRecovery ? t("stats.nextFree", { when: reset.countdown(nextRecovery) }) : undefined}
         />
@@ -261,11 +260,11 @@ export default function SubscriptionAccounts({
           icon={KeyRound}
           tone={expired > 0 ? "danger" : "neutral"}
           label={t("stats.expired")}
-          value={format.number(expired)}
+          value={expired}
           pending={limits.checking}
           hint={expired > 0 ? t("stats.expiredHint") : undefined}
         />
-        <StatCard icon={CirclePause} tone="neutral" label={t("stats.paused")} value={format.number(paused)} />
+        <StatCard icon={CirclePause} tone="neutral" label={t("stats.paused")} value={paused} />
       </div>
 
       {groups.length === 0 ? <EmptyState icon={UserRound} title={t("noMatches")} /> : null}

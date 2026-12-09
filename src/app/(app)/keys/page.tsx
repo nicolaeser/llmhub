@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { Button, useOverlayState } from "@heroui/react";
 import { Activity, AlertTriangle, CircleDollarSign, KeyRound, Plus } from "lucide-react";
-import { useFormatter, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import BoostDialog from "@/components/budget/boost-dialog";
 import BudgetDialog from "@/components/budget/budget-dialog";
 import EmptyState from "@/components/console/empty-state";
@@ -55,7 +55,6 @@ const KEY_ACTIONS: KeyServerActions = {
 
 export default function KeysPage() {
   const t = useTranslations("Keys");
-  const format = useFormatter();
   const showError = useErrorToast();
   const router = useRouter();
   const scope = useConsoleScope();
@@ -194,7 +193,7 @@ export default function KeysPage() {
               <StatCard
                 icon={KeyRound}
                 label={t("overview.keys")}
-                value={format.number(data.keys.length, "integer")}
+                value={data.keys.length}
                 hint={blockedOrPaused ? t("overview.inactive", { count: blockedOrPaused }) : undefined}
               />
               {overview ? (
@@ -202,19 +201,19 @@ export default function KeysPage() {
                   <StatCard
                     icon={CircleDollarSign}
                     label={t("overview.spend")}
-                    value={format.number(overview.spend7d, "money")}
+                    value={overview.spend7d} format="money"
                   />
                   <StatCard
                     icon={Activity}
                     tone={overview.requests7d > 0 ? "success" : "neutral"}
                     label={t("overview.requests")}
-                    value={format.number(overview.requests7d, "integer")}
+                    value={overview.requests7d}
                   />
                   <StatCard
                     icon={AlertTriangle}
                     tone={overview.errors7d > 0 ? "danger" : "neutral"}
                     label={t("overview.errors")}
-                    value={format.number(overview.errors7d, "integer")}
+                    value={overview.errors7d}
                   />
                 </>
               ) : null}

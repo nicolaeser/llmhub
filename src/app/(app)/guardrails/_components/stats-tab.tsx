@@ -213,28 +213,28 @@ export default function StatsTab({
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
           label={t("activity.statHits")}
-          value={pending ? null : count(totals.evaluatedWithHits)}
+          value={pending ? null : totals.evaluatedWithHits}
           icon={Activity}
           tone={totals.evaluatedWithHits ? "accent" : "neutral"}
           pending={pending}
         />
         <StatCard
           label={t("activity.statGuardrailBlocks")}
-          value={pending ? null : count(totals.guardrailBlocked)}
+          value={pending ? null : totals.guardrailBlocked}
           icon={ShieldX}
           tone={totals.guardrailBlocked ? "danger" : "neutral"}
           pending={pending}
         />
         <StatCard
           label={t("activity.statPiiBlocks")}
-          value={pending ? null : count(totals.piiBlocked)}
+          value={pending ? null : totals.piiBlocked}
           icon={UserRound}
           tone={totals.piiBlocked ? "danger" : "neutral"}
           pending={pending}
         />
         <StatCard
           label={t("activity.statFlagged")}
-          value={pending ? null : count(totals.flaggedOnly)}
+          value={pending ? null : totals.flaggedOnly}
           icon={ShieldAlert}
           tone={totals.flaggedOnly ? "warning" : "neutral"}
           pending={pending}

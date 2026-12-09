@@ -246,12 +246,12 @@ export default function MarkupsTab() {
           icon={ShoppingCart}
           tone="neutral"
           label={t("summaryStats.purchase", { days: data.windowDays })}
-          value={format.number(data.totals.purchase, "currency")}
+          value={data.totals.purchase} format="currency"
         />
         <StatCard
           icon={Tag}
           label={t("summaryStats.sale", { days: data.windowDays })}
-          value={format.number(data.totals.sale, "currency")}
+          value={data.totals.sale} format="currency"
         />
         <StatCard
           icon={margin < 0 ? TrendingDown : TrendingUp}

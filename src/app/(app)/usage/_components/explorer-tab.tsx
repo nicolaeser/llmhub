@@ -564,32 +564,32 @@ export default function ExplorerTab() {
         <StatCard
           icon={CircleDollarSign}
           label={t("metrics.spend")}
-          value={pending ? null : format.number(data.totals.cost, "money")}
+          value={pending ? null : data.totals.cost} format="money"
         />
         <StatCard
           icon={Activity}
           tone="success"
           label={t("metrics.requests")}
-          value={pending ? null : format.number(data.totals.requests, "integer")}
+          value={pending ? null : data.totals.requests}
         />
         <StatCard
           icon={Coins}
           label={t("metrics.tokens")}
-          value={pending ? null : format.number(data.totals.tokens, "integer")}
+          value={pending ? null : data.totals.tokens}
         />
         {data.metric === "cacheSavings" ? (
           <StatCard
             icon={Sparkles}
             tone={data.totals.cacheSavings > 0 ? "success" : "neutral"}
             label={t("explorer.metric", { metric: "cacheSavings" })}
-            value={pending ? null : format.number(data.totals.cacheSavings, "money")}
+            value={pending ? null : data.totals.cacheSavings} format="money"
           />
         ) : (
           <StatCard
             icon={AlertTriangle}
             tone={data.totals.errors > 0 ? "danger" : "neutral"}
             label={t("explorer.errorRate")}
-            value={pending ? null : format.number(errorRate, "percent")}
+            value={pending ? null : errorRate} format="percent"
             hint={pending ? undefined : t("explorer.errorCount", { count: data.totals.errors })}
           />
         )}
