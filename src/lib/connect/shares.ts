@@ -9,11 +9,12 @@ import { requireStepUp } from "@/lib/auth/second-factor";
 import { connectInvite } from "@/lib/connect/protocol";
 import { newConnectToken } from "@/lib/connect/share-claim";
 import { purgeShareActivity, SHARE_DELETE_ACTION } from "@/lib/connect/share-purge";
-import { sharedStatus } from "@/lib/connect/share-state";
+import { shareBudgetUsage, sharedStatus } from "@/lib/connect/share-state";
 import { keyAccountUsage, totalUsage, usageSince } from "@/lib/connect/usage";
 import { digest, randomToken } from "@/lib/crypto";
 import { env } from "@/lib/env";
 import { forgetConnectShares } from "@/lib/gateway/access/connect-gate";
+import { activeBoosts, boostKey } from "@/lib/gateway/billing/billing";
 import { isSignInKind } from "@/lib/gateway/upstreams/provider-kinds";
 import { getEnterprise, policyLayer } from "@/lib/settings/enterprise";
 import { money } from "@/lib/utils/money";
@@ -63,7 +64,9 @@ function shares() {
     "createdAt",
     "createdById",
   )
-    .include("key", (key) => key.select("logContent", "maxBudget", "budgetDuration", "rpmLimit"))
+    .include("key", (key) =>
+      key.select("logContent", "maxBudget", "budgetDuration", "rpmLimit", "spend", "spendResetAt", "createdAt"),
+    )
     .include("accounts", (accounts) =>
       accounts
         .select("providerId")
@@ -105,6 +108,14 @@ function keyLimits(row: ShareRow): KeyLimits {
     rpm: row.key?.rpmLimit ?? 0,
     logContent: row.key?.logContent === true,
   };
+}
+
+async function keyBoosts(keyIds: string[], now: Date): Promise<(keyId: string) => number> {
+  const boosts = await activeBoosts(
+    [...new Set(keyIds.filter(Boolean))].map((id) => ({ kind: "key" as const, id })),
+    now,
+  );
+  return (keyId) => boosts.get(boostKey("key", keyId)) ?? 0;
 }
 
 function shareAudit(row: ShareRow, inspectPii: boolean) {
@@ -162,6 +173,8 @@ function shareView(
   gatewayLogs: boolean,
   platformPii: boolean,
   piiOverrides: Map<string, boolean>,
+  boostOf: (keyId: string) => number,
+  now: Date,
 ): ConnectShareView {
   const accounts = accountViews(row, usageOf);
   const limits = keyLimits(row);
@@ -187,6 +200,7 @@ function shareView(
     createdBy: names.get(row.createdById) ?? "",
     accounts,
     usage: totalUsage(accounts.map((account) => account.usage)),
+    budgetUsage: shareBudgetUsage(row.key, boostOf(row.keyId), now),
   };
 }
 
@@ -213,13 +227,24 @@ async function creatorNames(ids: string[]): Promise<Map<string, string>> {
 }
 
 async function viewOf(row: ShareRow): Promise<ConnectShareView> {
-  const [names, usageOf, enterprise, piiOverrides] = await Promise.all([
+  const now = new Date();
+  const [names, usageOf, enterprise, piiOverrides, boostOf] = await Promise.all([
     creatorNames([row.createdById]),
     keyAccountUsage([row.keyId], usageSince()),
     getEnterprise(),
     keyPiiOverrides([row.keyId]),
+    keyBoosts([row.keyId], now),
   ]);
-  return shareView(row, names, usageOf, enterprise.log_content !== false, Boolean(enterprise.pii?.enabled), piiOverrides);
+  return shareView(
+    row,
+    names,
+    usageOf,
+    enterprise.log_content !== false,
+    Boolean(enterprise.pii?.enabled),
+    piiOverrides,
+    boostOf,
+    now,
+  );
 }
 
 export async function connectShareViews(): Promise<ConnectShareView[]> {
@@ -228,15 +253,17 @@ export async function connectShareViews(): Promise<ConnectShareView[]> {
     .limit(LIST_LIMIT)
     .all();
   const keyIds = rows.map((row) => row.keyId);
-  const [names, usageOf, enterprise, piiOverrides] = await Promise.all([
+  const now = new Date();
+  const [names, usageOf, enterprise, piiOverrides, boostOf] = await Promise.all([
     creatorNames(rows.map((row) => row.createdById)),
     keyAccountUsage(keyIds, usageSince()),
     getEnterprise(),
     keyPiiOverrides(keyIds),
+    keyBoosts(keyIds, now),
   ]);
   const gatewayLogs = enterprise.log_content !== false;
   const platformPii = Boolean(enterprise.pii?.enabled);
-  return rows.map((row) => shareView(row, names, usageOf, gatewayLogs, platformPii, piiOverrides));
+  return rows.map((row) => shareView(row, names, usageOf, gatewayLogs, platformPii, piiOverrides, boostOf, now));
 }
 
 function ownProviders(ids?: string[]) {

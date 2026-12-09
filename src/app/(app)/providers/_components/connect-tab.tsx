@@ -65,6 +65,7 @@ import {
   SHARE_STATE_COLOR,
   shareState,
 } from "./connect-view";
+import ShareBudgetMeter from "./share-budget-meter";
 
 type LinkAction = "sync" | "noLogging" | "allowLogging" | "noPii" | "allowPii" | "disconnect";
 type ShareAction = "edit" | "pause" | "resume" | "invite" | "delete";
@@ -361,14 +362,16 @@ export default function ConnectTab({ onAccountsChanged }: { onAccountsChanged: (
         <Chip size="sm" variant="soft" color="warning" className="whitespace-nowrap">
           {t("shares.apiShared")}
         </Chip>
-        <Chip size="sm" variant="soft" className="whitespace-nowrap tabular-nums">
-          <Wallet size={12} aria-hidden />
-          {t("shares.budgetChip", {
-            capped: String(share.settings.budget > 0),
-            amount: format.number(share.settings.budget, "money"),
-            period: share.settings.budgetPeriod,
-          })}
-        </Chip>
+        {share.budgetUsage ? null : (
+          <Chip size="sm" variant="soft" className="whitespace-nowrap tabular-nums">
+            <Wallet size={12} aria-hidden />
+            {t("shares.budgetChip", {
+              capped: String(share.settings.budget > 0),
+              amount: format.number(share.settings.budget, "money"),
+              period: share.settings.budgetPeriod,
+            })}
+          </Chip>
+        )}
         {share.settings.rpm > 0 ? (
           <Chip size="sm" variant="soft" className="whitespace-nowrap tabular-nums">
             <Gauge size={12} aria-hidden />
@@ -607,6 +610,21 @@ export default function ConnectTab({ onAccountsChanged }: { onAccountsChanged: (
                                   date: format.dateTime(new Date(share.refusedAt), { dateStyle: "medium", timeStyle: "short" }),
                                 })}
                               </span>
+                            ),
+                            wide: true,
+                          },
+                        ]
+                      : []),
+                    ...(share.settings.allowApi && share.budgetUsage
+                      ? [
+                          {
+                            label: t("columns.budget"),
+                            value: (
+                              <ShareBudgetMeter
+                                usage={share.budgetUsage}
+                                period={share.settings.budgetPeriod}
+                                label={share.label}
+                              />
                             ),
                             wide: true,
                           },

@@ -8,7 +8,9 @@ import {
   sharedAccountIds,
   shareState,
 } from "@/app/(app)/providers/_components/connect-view";
-import { sharedLimits, sharedStatus, sharedWindow } from "@/lib/connect/share-state";
+import { shareBudgetUsage, sharedLimits, sharedStatus, sharedWindow } from "@/lib/connect/share-state";
+import { periodElapsed } from "@/lib/gateway/billing/period";
+import { usageRatio } from "@/lib/gateway/request-logs/log-live";
 import { connectSyncPlan } from "@/lib/connect/link-sync";
 import { asksNoLogging, asksNoPii, heldForLogging, heldForPii, heldForPolicy, holdReason, hostLogging } from "@/lib/connect/protocol";
 import { connectHeaders, connectUrl, viaConnect } from "@/lib/gateway/upstreams/connect";
@@ -264,4 +266,59 @@ test("the invite dialog asks for confirmation only for unencrypted or private ad
     assert.equal(inviteTarget(url)?.privateAddress, false, url);
   }
   assert.equal(inviteTarget("not a url"), null);
+});
+
+const DAY_MS = 86_400_000;
+
+function shareKey(extra: Partial<{ maxBudget: string; budgetDuration: string; spend: string; spendResetAt: Date | null }> = {}) {
+  return {
+    maxBudget: "20",
+    budgetDuration: "30d",
+    spend: "4.25",
+    spendResetAt: null,
+    createdAt: new Date("2026-11-01T00:00:00.000Z"),
+    ...extra,
+  };
+}
+
+test("a share budget shows the spend of the current period and when it resets", () => {
+  const now = new Date("2026-11-20T12:00:00.000Z");
+  assert.deepEqual(shareBudgetUsage(shareKey(), 0, now), {
+    spend: 4.25,
+    maxBudget: 20,
+    boost: 0,
+    resetsAt: "2026-12-01T00:00:00.000Z",
+  });
+  const reset = new Date("2026-11-20T08:00:00.000Z");
+  assert.deepEqual(shareBudgetUsage(shareKey({ budgetDuration: "1d", spendResetAt: reset }), 5, now), {
+    spend: 4.25,
+    maxBudget: 20,
+    boost: 5,
+    resetsAt: "2026-11-21T08:00:00.000Z",
+  });
+});
+
+test("a share budget period ends where the gate resets the spend", () => {
+  const resetAt = new Date("2026-11-10T00:00:00.000Z");
+  const key = shareKey({ budgetDuration: "7d", spendResetAt: resetAt });
+  const lastMoment = new Date(resetAt.getTime() + 7 * DAY_MS - 1);
+  const boundary = new Date(resetAt.getTime() + 7 * DAY_MS);
+  assert.equal(periodElapsed(key.budgetDuration, key.spendResetAt, lastMoment, key.createdAt), false);
+  assert.equal(shareBudgetUsage(key, 0, lastMoment)?.spend, 4.25);
+  assert.equal(shareBudgetUsage(key, 0, lastMoment)?.resetsAt, boundary.toISOString());
+  assert.equal(periodElapsed(key.budgetDuration, key.spendResetAt, boundary, key.createdAt), true);
+  assert.deepEqual(shareBudgetUsage(key, 0, boundary), { spend: 0, maxBudget: 20, boost: 0, resetsAt: null });
+});
+
+test("a share without a budget has no budget meter", () => {
+  const now = new Date("2026-11-20T12:00:00.000Z");
+  assert.equal(shareBudgetUsage(shareKey({ maxBudget: "0" }), 0, now), null);
+  assert.equal(shareBudgetUsage(null, 0, now), null);
+});
+
+test("a share budget meter fills against the budget plus active boosts", () => {
+  const now = new Date("2026-11-20T12:00:00.000Z");
+  const usage = shareBudgetUsage(shareKey({ spend: "15" }), 10, now);
+  assert.ok(usage);
+  assert.equal(usageRatio(usage), 0.5);
 });

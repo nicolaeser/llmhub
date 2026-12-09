@@ -13,7 +13,8 @@
     "peer": "Verbundener Hub",
     "logging": "Protokollierung",
     "pii": "PII-Prüfung",
-    "pool": "{pool, select, api {API-Anbieter} other {Abo-Konten}}"
+    "pool": "{pool, select, api {API-Anbieter} other {Abo-Konten}}",
+    "budget": "Budget"
   },
   "links": {
     "title": "Mit dir geteilt",
@@ -78,6 +79,12 @@
     "deleteDescription": "Der andere Hub verliert sofort den Zugriff auf diese Konten. Seine Protokolle, Kosten und Nutzungsstatistiken werden auf diesem Hub gelöscht.",
     "apiShared": "API-Anbieter geteilt",
     "budgetChip": "{capped, select, true {{amount} {period, select, daily {pro Tag} weekly {pro Woche} other {pro Monat}}} other {Kein Budget}}",
+    "budgetMeter": {
+      "label": "Verbrauchtes Budget von {label}",
+      "spent": "{spend, number, money} von {cap, number, money} {period, select, daily {pro Tag} weekly {pro Woche} other {pro Monat}}",
+      "used": "{used, number, percent} genutzt",
+      "left": "Noch {left, number, money} · {resets, select, yes {setzt zurück am {at, date, stamp}} other {setzt mit der nächsten Anfrage zurück}}"
+    },
     "rpmChip": "{rpm, plural, one {# Anfrage pro Minute} other {# Anfragen pro Minute}}"
   },
   "share": {

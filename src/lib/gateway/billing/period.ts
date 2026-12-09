@@ -1,4 +1,6 @@
 import { parseBudgetPeriodParts } from "@/lib/utils/budget";
+import { money } from "@/lib/utils/money";
+import type { SpendHolder } from "@/types/billing";
 
 const MS_PER_HOUR = 3_600_000;
 const MS_PER_DAY = 86_400_000;
@@ -19,6 +21,23 @@ export function periodElapsed(
   if (windowMs == null) return false;
   const start = resetAt ?? createdAt ?? now;
   return now.getTime() - start.getTime() >= windowMs;
+}
+
+export type PeriodSpend = { spend: number; resetsAt: string | null };
+
+export function periodSpend(
+  holder: Pick<SpendHolder, "spend" | "budgetDuration" | "spendResetAt" | "createdAt">,
+  now: Date,
+): PeriodSpend {
+  if (periodElapsed(holder.budgetDuration, holder.spendResetAt, now, holder.createdAt)) {
+    return { spend: 0, resetsAt: null };
+  }
+  const windowMs = parseBudgetDurationMs(holder.budgetDuration);
+  const start = holder.spendResetAt ?? holder.createdAt;
+  return {
+    spend: money(holder.spend),
+    resetsAt: windowMs == null ? null : new Date(start.getTime() + windowMs).toISOString(),
+  };
 }
 
 export function capExceeded(

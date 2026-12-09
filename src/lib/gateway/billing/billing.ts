@@ -63,11 +63,11 @@ const HOLDER_FIELDS = [
   "createdAt",
 ] as const;
 
-function boostKey(type: string, id: string): string {
+export function boostKey(type: string, id: string): string {
   return `${type}:${id}`;
 }
 
-async function activeBoosts(holders: { kind: BudgetKind; id: string }[], now: Date): Promise<Map<string, number>> {
+export async function activeBoosts(holders: { kind: BudgetKind; id: string }[], now: Date): Promise<Map<string, number>> {
   const extras = new Map<string, number>();
   if (!holders.length) return extras;
   const rows = await db.orm.public.TempBudget.select("entityType", "entityId", "amount")

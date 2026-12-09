@@ -403,6 +403,8 @@ test("LLM Hub Connect: share keys stay out of the key list but are readable by i
     const page = await call(connectGet, { token });
     assert.equal(page.status, 200);
     assert.equal(JSON.stringify(page.data).includes(link.id), true);
+    const listedShare = (page.data?.shares as { label: string; budgetUsage: unknown }[]).find((share) => share.label === label);
+    assert.equal(listedShare?.budgetUsage, null);
   } finally {
     if (cleanup.providerId) await db.orm.public.ProviderConnection.where({ id: cleanup.providerId }).deleteAndCount();
     if (cleanup.linkId) await db.orm.public.ConnectLink.where({ id: cleanup.linkId }).deleteAndCount();

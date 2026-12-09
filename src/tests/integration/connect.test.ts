@@ -39,6 +39,7 @@ import { enrollTotp, totpCode } from "./support/factors";
 const MODEL = "claude-it-sonnet";
 const UNROUTED = "claude-it-unrouted";
 const API_MODEL = "gpt-it-shared";
+const DAY_MS = 86_400_000;
 
 let server: Server | null = null;
 let catalogLock: string | null = null;
@@ -770,6 +771,22 @@ test("a share with API providers needs a budget, keeps its settings on the meter
       [Number(key.maxBudget), key.budgetDuration, key.budgetMode, key.rpmLimit, key.logContent, key.userId],
       [25, "7d", "hard", 60, true, null],
     );
+    const keyCreatedAt = (await db.orm.public.VirtualKey.where({ id: keyId }).select("createdAt").firstOrThrow()).createdAt;
+    assert.deepEqual(created.share.budgetUsage, {
+      spend: 0,
+      maxBudget: 25,
+      boost: 0,
+      resetsAt: new Date(keyCreatedAt.getTime() + 7 * DAY_MS).toISOString(),
+    });
+    await db.orm.public.VirtualKey.where({ id: keyId }).update({ spend: "6.5" });
+    await db.orm.public.TempBudget.create({ entityType: "key", entityId: keyId, amount: "5", until: new Date(Date.now() + 3_600_000) });
+    const metered = (await runAsPrincipal(admin, () => loadConnectPage())).shares.find((item) => item.id === shareId);
+    assert.deepEqual(metered?.budgetUsage, {
+      spend: 6.5,
+      maxBudget: 25,
+      boost: 5,
+      resetsAt: new Date(keyCreatedAt.getTime() + 7 * DAY_MS).toISOString(),
+    });
     const overrides = await db.orm.public.PolicyOverride.where({ keyId }).all();
     assert.equal(overrides.length, 1);
     assert.equal((overrides[0]?.pii as { enabled: boolean }).enabled, false);
@@ -795,6 +812,12 @@ test("a share with API providers needs a budget, keeps its settings on the meter
       [25, "1d", "hard", 0, false],
     );
     assert.ok(after.spendResetAt && after.spendResetAt.getTime() >= startedAt - 1_000);
+    assert.deepEqual(changed.budgetUsage, {
+      spend: 6.5,
+      maxBudget: 25,
+      boost: 5,
+      resetsAt: new Date(after.spendResetAt.getTime() + DAY_MS).toISOString(),
+    });
     assert.equal((await db.orm.public.PolicyOverride.where({ keyId }).all()).length, 0);
     const updates = await db.orm.public.GatewayAuditLog.where({ objectId: shareId, action: "connect_share.update" })
       .orderBy((entry) => entry.createdAt.asc())
@@ -806,6 +829,7 @@ test("a share with API providers needs a budget, keeps its settings on the meter
     await assert.rejects(update({ allowApi: false }), /ACCOUNT_NOT_FOUND/);
     const subscriptionOnly = await update({ allowApi: false, budget: 0, accountIds: [host.provider.id] });
     assert.deepEqual([subscriptionOnly.settings.allowApi, subscriptionOnly.settings.budget], [false, 0]);
+    assert.equal(subscriptionOnly.budgetUsage, null);
     assert.deepEqual(
       subscriptionOnly.accounts.map((account) => account.providerId),
       [host.provider.id],
@@ -841,6 +865,7 @@ test("a share with API providers needs a budget, keeps its settings on the meter
     });
   } finally {
     await savePii(originalPii);
+    if (keyId) await db.orm.public.TempBudget.where({ entityType: "key", entityId: keyId }).deleteAndCount();
     await cleanup({
       providers: [host.provider.id, api.provider.id],
       aliases: [host.alias, api.alias],

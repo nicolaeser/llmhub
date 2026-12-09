@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { RouterProvider, Toast } from "@heroui/react";
+import { I18nProvider, RouterProvider, Toast } from "@heroui/react";
 import { NextIntlClientProvider, useLocale } from "next-intl";
 import { useRouter } from "@/i18n/routing";
 import { ThemeProvider } from "next-themes";
@@ -34,10 +34,12 @@ export default function AppProviders({
           })
         }
       >
-        <NextIntlClientProvider locale={locale} timeZone={timeZone}>
-          <Toast.Provider />
-          {children}
-        </NextIntlClientProvider>
+        <I18nProvider locale={locale}>
+          <NextIntlClientProvider locale={locale} timeZone={timeZone}>
+            <Toast.Provider />
+            {children}
+          </NextIntlClientProvider>
+        </I18nProvider>
       </RouterProvider>
     </ThemeProvider>
   );

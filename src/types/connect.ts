@@ -89,6 +89,8 @@ export type ConnectShareSettings = {
   inspectPii: boolean;
 };
 
+export type ConnectBudgetUsage = { spend: number; maxBudget: number; boost: number; resetsAt: string | null };
+
 export type ConnectShareView = {
   id: string;
   label: string;
@@ -110,6 +112,7 @@ export type ConnectShareView = {
   createdBy: string;
   accounts: ConnectShareAccountView[];
   usage: ConnectUsage;
+  budgetUsage: ConnectBudgetUsage | null;
 };
 
 export type ConnectShareCreated = { share: ConnectShareView; invite: string };

@@ -10,6 +10,7 @@ import {
   maskedAccount,
 } from "@/lib/connect/protocol";
 import { modelPermitted } from "@/lib/gateway/access/gate";
+import { periodSpend } from "@/lib/gateway/billing/period";
 import { VERSION } from "@/lib/gateway/core";
 import { contentSkip } from "@/lib/gateway/request-logs/request-log";
 import { requestEnterprise, resolvePii } from "@/lib/settings/enterprise";
@@ -18,7 +19,15 @@ import { limitsOf } from "@/lib/gateway/upstreams/limit-store";
 import { isSignInKind } from "@/lib/gateway/upstreams/provider-kinds";
 import { discoveredOf } from "@/lib/gateway/upstreams/provider-prices";
 import { modelRole } from "@/lib/models/model-role";
-import type { ConnectAccountStatus, ConnectShareAuth, ConnectState, ConnectStateAccount } from "@/types/connect";
+import { money } from "@/lib/utils/money";
+import type {
+  ConnectAccountStatus,
+  ConnectBudgetUsage,
+  ConnectShareAuth,
+  ConnectState,
+  ConnectStateAccount,
+} from "@/types/connect";
+import type { SpendHolder } from "@/types/billing";
 import type { Principal } from "@/types/gateway";
 import type { LimitWindow, SubscriptionLimits } from "@/types/providers";
 
@@ -55,6 +64,17 @@ export function sharedLimits(limits: SubscriptionLimits, ceiling: number): Subsc
     fetchedAt: limits.fetchedAt,
     ...(limits.observedAt ? { observedAt: limits.observedAt } : {}),
   };
+}
+
+export function shareBudgetUsage(
+  key: Pick<SpendHolder, "maxBudget" | "budgetDuration" | "spend" | "spendResetAt" | "createdAt"> | null,
+  boost: number,
+  now: Date,
+): ConnectBudgetUsage | null {
+  const maxBudget = money(key?.maxBudget ?? 0);
+  if (!key || !(maxBudget > 0)) return null;
+  const period = periodSpend(key, now);
+  return { spend: period.spend, maxBudget, boost, resetsAt: period.resetsAt };
 }
 
 export function sharedStatus(

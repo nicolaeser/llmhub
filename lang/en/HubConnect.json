@@ -13,7 +13,8 @@
     "peer": "Connected hub",
     "logging": "Logging",
     "pii": "PII inspection",
-    "pool": "{pool, select, api {API providers} other {Subscription accounts}}"
+    "pool": "{pool, select, api {API providers} other {Subscription accounts}}",
+    "budget": "Budget"
   },
   "links": {
     "title": "Shared with you",
@@ -78,6 +79,12 @@
     "deleteDescription": "The other hub loses access to these accounts at once. Its request logs, spend, and usage statistics are deleted from this hub.",
     "apiShared": "API providers shared",
     "budgetChip": "{capped, select, true {{amount} {period, select, daily {per day} weekly {per week} other {per month}}} other {No budget}}",
+    "budgetMeter": {
+      "label": "Budget of {label} used",
+      "spent": "{spend, number, money} of {cap, number, money} {period, select, daily {per day} weekly {per week} other {per month}}",
+      "used": "{used, number, percent} used",
+      "left": "{left, number, money} left · {resets, select, yes {resets {at, date, stamp}} other {resets with the next request}}"
+    },
     "rpmChip": "{rpm, plural, one {# request per minute} other {# requests per minute}}"
   },
   "share": {
