@@ -10,9 +10,11 @@ import PageStatus from "@/components/console/page-status";
 import PageTabs from "@/components/console/page-tabs";
 import { useRouter } from "@/i18n/routing";
 import { useActionData } from "@/lib/hooks/use-action-data";
+import { instancesSupported } from "@/components/mcp/instance-view";
 import { setSearchParams, useSearchParam } from "@/lib/hooks/use-search-param";
 import type { McpServerView } from "@/types/mcp";
 import { loadMcpServersAction, mcpReadinessAction } from "../_action";
+import BuilderDialog from "../_components/builder-dialog";
 import ConnectDrawer from "../_components/connect-drawer";
 import KnowledgeDialog from "../_components/knowledge-dialog";
 import MediaDialog from "../_components/media-dialog";
@@ -23,6 +25,7 @@ import { KindChip } from "../_components/server-row";
 import { localKind, nextStepOf } from "../_components/server-view";
 import BasicsDialog from "./_components/basics-dialog";
 import ConnectionTab from "./_components/connection-tab";
+import InstancesTab from "./_components/instances-tab";
 import OverviewTab from "./_components/overview-tab";
 import ToolsTab from "./_components/tools-tab";
 import ServerSkeleton from "./_components/server-skeleton";
@@ -36,6 +39,7 @@ export default function McpServerRoute({ params }: { params: Promise<{ id: strin
   const oauthResult = useSearchParam("oauth");
   const [dialogKey, setDialogKey] = useState(0);
   const editState = useOverlayState();
+  const extendState = useOverlayState();
   const { data, setData } = page;
   const back = { href: "/mcp", label: t("server.back") };
 
@@ -73,6 +77,11 @@ export default function McpServerRoute({ params }: { params: Promise<{ id: strin
     editState.open();
   }
 
+  function extend() {
+    setDialogKey((n) => n + 1);
+    extendState.open();
+  }
+
   const tabs = [
     {
       id: "overview",
@@ -106,14 +115,32 @@ export default function McpServerRoute({ params }: { params: Promise<{ id: strin
             capabilities: data.capabilities,
           }}
           onChanged={replace}
+          onOpenInstances={() => openTab("instances")}
         />
       ),
     },
     {
       id: "tools",
       label: t("server.tab", { tab: "tools" }),
-      panel: <ToolsTab key={`${server.id}:${server.updatedAt}`} server={server} manages={manages} onChanged={replace} />,
+      panel: (
+        <ToolsTab
+          key={`${server.id}:${server.updatedAt}`}
+          server={server}
+          manages={manages}
+          onChanged={replace}
+          onExtend={manages ? extend : undefined}
+        />
+      ),
     },
+    ...(instancesSupported(server)
+      ? [
+          {
+            id: "instances",
+            label: t("server.tab", { tab: "instances" }),
+            panel: <InstancesTab server={server} companies={data.companies} canConnectPersonal={data.canConnectPersonal} />,
+          },
+        ]
+      : []),
     ...(data.canRead
       ? [
           {
@@ -145,6 +172,7 @@ export default function McpServerRoute({ params }: { params: Promise<{ id: strin
               onChanged={replace}
               onDeleted={() => router.push("/mcp")}
               onEdit={edit}
+              onExtend={manages ? extend : undefined}
             />
           </>
         }
@@ -190,6 +218,18 @@ export default function McpServerRoute({ params }: { params: Promise<{ id: strin
       ) : null}
       {manages && !localKind(server) ? (
         <BasicsDialog key={`edit-${dialogKey}`} state={editState} server={server} onSaved={replace} />
+      ) : null}
+      {manages && server.kind === "hosted" ? (
+        <BuilderDialog
+          key={`extend-${dialogKey}`}
+          state={extendState}
+          model={data.builderModel}
+          models={data.models}
+          canTestModels={data.canTestModels}
+          extend={{ id: server.id, name: server.name, url: server.url }}
+          onModel={(builderModel) => setData((current) => ({ ...current, builderModel }))}
+          onCreated={replace}
+        />
       ) : null}
     </div>
   );

@@ -1,41 +1,100 @@
 import "server-only";
+import { GateError } from "@/lib/gateway/errors";
 import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
-import { BUILDER_SYSTEM, continuePrompt, mergeTools, passPrompt, readDraft } from "@/lib/mcp/hosted";
+import { basePathOf, normalizeBaseUrl } from "@/lib/mcp/base-url";
+import { OPERATION_CONTEXT_CHARS, operationKeyOf, toolKey } from "@/lib/mcp/docs-inventory";
+import { extractJson, mergeTools, normalizeTool, readDraft, templateAllows } from "@/lib/mcp/hosted";
 import { parseJsonOrNull } from "@/lib/utils/json";
-import { MAX_HOSTED_TOOLS } from "@/schemas/mcp";
+import { MCP_HTTP_METHODS } from "@/schemas/mcp";
 import type { JsonMap } from "@/types/gateway";
+import type { HostedTool, McpBuilderComplete, McpBuilderTemplate, McpBuilderTurn, McpDocsPage, McpDraftServer, McpToolCall } from "@/types/mcp";
 import type {
-  HostedTool,
-  McpBuilderComplete,
-  McpBuilderLibrary,
-  McpBuilderResult,
-  McpBuilderSection,
-  McpBuilderTurn,
-  McpDocsPage,
-  McpDraftServer,
-  McpToolCall,
-} from "@/types/mcp";
+  McpCoverageRun,
+  McpCoverageState,
+  McpDiscoveredOperation,
+  McpDocsLibrary,
+  McpOperation,
+  McpOperationReason,
+} from "@/types/mcp-build";
 
-export const MAX_MODEL_DOCS = 200_000;
-export const PASS_DOCS_CHARS = 150_000;
-export const SITE_INDEX_CHARS = 30_000;
-export const MAX_DRAFT_PASSES = 6;
-export const MAX_DRAFT_ROUNDS = 3;
+export const DRAFT_TIME_MS = 270_000;
+export const BATCH_OPERATIONS = 12;
+export const RETRY_BATCH_OPERATIONS = 3;
+export const BATCH_CONTEXT_CHARS = 60_000;
+export const MAX_OPERATION_ATTEMPTS = 3;
 export const MAX_AGENT_STEPS = 6;
-export const MAX_AGENT_CHARS = 300_000;
+export const MAX_AGENT_CHARS = 200_000;
 export const MAX_TOOL_CALLS_PER_STEP = 8;
 export const READ_PAGE_CHARS = 30_000;
-export const DRAFT_TIME_MS = 270_000;
+export const LIST_PAGE_SIZE = 100;
+export const SEARCH_RESULTS = 8;
+export const DISCOVER_BATCH_CHARS = 60_000;
+export const DISCOVER_PAGE_CHARS = 20_000;
+
+const MAX_REASON = 300;
+const FATAL_STATUSES = new Set([400, 401, 403, 404, 413, 415, 422]);
+
+const RULES = `- action is read for safe reads, write for creates and updates, delete for deletes and irreversible changes.
+- path is relative to baseUrl, starts with /, and has no query string. Path parameters use {name}; that name is a string property in inputSchema.
+- Query and body fields are properties of inputSchema. For POST, PUT, and PATCH, list the query string fields in query.
+- Keep each description to one sentence and each inputSchema to the fields the call takes.
+- authType is none, bearer, basic, header, or query. authHeader is the header name when authType is header, the query parameter name when authType is query, and empty otherwise. Do not invent secrets or user names.
+- internal is true only when the base URL is http or on a private network.`;
+
+export const BATCH_SYSTEM = `You turn API documentation into MCP tools for one MCP server, one batch of operations at a time.
+Return one JSON object and nothing else. No markdown.
+Shape, with the server fields before tools:
+{"name":"short name","description":"what the API does","baseUrl":"https://api.example.com","internal":false,"authType":"none","authHeader":"","notes":"assumptions","tools":[{"operation":"op1","name":"list_pets","title":"List pets","description":"what the call does","action":"read","method":"GET","path":"/pets","query":[],"inputSchema":{"type":"object","properties":{"limit":{"type":"integer","description":"page size"}},"required":[]}}],"skipped":[{"operation":"op2","reason":"why it is not a tool"}]}
+Rules:
+- The request lists operations. Each has an id, a method, a path, and the documentation section it was found in. Return exactly one entry for every listed operation: a tool whose "operation" is that id, or an entry in "skipped" with a short reason.
+- Skip an operation only when the operator's request rules it out, or when the documentation shows that it is not an HTTP call a client makes (for example an example of another call, a webhook the API sends, or a removed alias). Never skip because the batch is long.
+- Read the method, path, parameters, and body fields from the section. When parameters, bodies, or types are described elsewhere, use search_docs, list_pages, and read_page before you answer. Your final answer is the JSON object, not a tool call.
+- When a listed path is a concrete example (for example /nodes/pve1), use the documented path parameters instead.
+- The server fields describe the whole API, not this batch.
+${RULES}`;
+
+export const SERVER_SYSTEM = `You describe the API behind some documentation as one MCP server.
+Return one JSON object and nothing else. No markdown.
+Shape: {"name":"short name","description":"what the API does","baseUrl":"https://api.example.com","internal":false,"authType":"none","authHeader":"","notes":"assumptions"}
+Use search_docs and read_page to find the base URL and the authentication before you answer.
+${RULES}`;
+
+export const DISCOVER_SYSTEM = `You find the HTTP operations an API documentation describes.
+Return one JSON object and nothing else. No markdown.
+Shape: {"operations":[{"method":"GET","path":"/pets/{id}","title":"Get a pet","page":"address of the page"}]}
+Rules:
+- List every operation a client can call that the pages describe, including ones described only in prose or tables.
+- method is GET, POST, PUT, PATCH, or DELETE. path starts with / and uses {name} for path parameters.
+- Return "operations":[] when the pages describe no operation.`;
+
+const SEARCH_DOCS: JsonMap = {
+  type: "function",
+  function: {
+    name: "search_docs",
+    description: "Search all crawled documentation pages. Returns the best matching sections with their page addresses.",
+    parameters: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "Words to search for, for example a resource, field, or type name." },
+        limit: { type: "integer", description: `Number of results, at most ${SEARCH_RESULTS * 2}.` },
+      },
+      required: ["query"],
+    },
+  },
+};
 
 const LIST_PAGES: JsonMap = {
   type: "function",
   function: {
     name: "list_pages",
-    description: "List the crawled documentation pages with their addresses and titles.",
+    description: "List the crawled documentation pages with their addresses and titles, a page at a time.",
     parameters: {
       type: "object",
-      properties: { filter: { type: "string", description: "Only pages whose address or title contains this text." } },
+      properties: {
+        filter: { type: "string", description: "Only pages whose address or title contains this text." },
+        cursor: { type: "integer", description: "The next cursor from an earlier call." },
+      },
     },
   },
 };
@@ -48,7 +107,7 @@ const READ_PAGE: JsonMap = {
     parameters: {
       type: "object",
       properties: {
-        url: { type: "string", description: "Address of the page from the site index or list_pages." },
+        url: { type: "string", description: "Address of the page from search_docs or list_pages." },
         offset: { type: "integer", description: "Character offset to continue a long page." },
       },
       required: ["url"],
@@ -60,8 +119,7 @@ const FETCH_PAGE: JsonMap = {
   type: "function",
   function: {
     name: "fetch_page",
-    description:
-      "Load a documentation page that was not crawled, on the site of one of the documentation links. It uses the sign-in of that link.",
+    description: "Load a documentation page that was not crawled, on the site of one of the documentation links. It uses the sign-in of that link.",
     parameters: {
       type: "object",
       properties: {
@@ -75,13 +133,16 @@ const FETCH_PAGE: JsonMap = {
 
 type AgentContext = {
   complete: McpBuilderComplete;
-  library: McpBuilderLibrary;
-  pages: Map<string, McpDocsPage>;
+  library: McpDocsLibrary;
   tools: JsonMap[] | null;
   deadline: number;
 };
 
-type PassPlan = { chunks: string[]; parts: number };
+type BatchAnswer = {
+  server: McpDraftServer | null;
+  tools: { operation: string; tool: HostedTool | null }[];
+  skipped: { operation: string; reason: string }[];
+};
 
 function asMap(value: unknown): JsonMap | null {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as JsonMap) : null;
@@ -122,94 +183,17 @@ export function turnOf(json: unknown, toolsAccepted: boolean): McpBuilderTurn {
   return { message, text: messageText(message), cut: choice?.finish_reason === "length", calls: callsOf(message), toolsAccepted };
 }
 
-function pageHead(page: McpDocsPage): string {
-  return [page.url ? `Page: ${page.url}` : "", page.title ? `Title: ${page.title}` : ""].filter(Boolean).join("\n");
-}
-
-function sectionText(section: McpBuilderSection): string {
-  if (section.pages.length === 1) return `${section.label}\n${section.pages[0]!.text}`;
-  const pages = section.pages.map((page) => [pageHead(page), page.text].filter(Boolean).join("\n"));
-  return `${section.label} (${section.pages.length} pages)\n\n${pages.join("\n\n")}`;
-}
-
-function splitText(text: string, size: number): string[] {
-  const pieces: string[] = [];
-  let rest = text;
-  while (rest.length > size) {
-    let cut = rest.lastIndexOf("\n\n", size);
-    if (cut < size / 2) cut = rest.lastIndexOf("\n", size);
-    if (cut < size / 2) cut = size;
-    pieces.push(rest.slice(0, cut).trim());
-    rest = rest.slice(cut).trim();
-  }
-  if (rest || !pieces.length) pieces.push(rest);
-  return pieces;
-}
-
-function blocksOf(library: McpBuilderLibrary): string[] {
-  return library.sections.flatMap((section) =>
-    section.pages.flatMap((page) => {
-      const head = [section.label, pageHead(page)].filter(Boolean).join("\n");
-      const pieces = splitText(page.text, PASS_DOCS_CHARS - head.length - 40);
-      return pieces.map((piece, at) => `${head}${pieces.length > 1 ? `\nPart ${at + 1} of ${pieces.length} of this page` : ""}\n${piece}`);
-    }),
-  );
-}
-
-export function planPasses(library: McpBuilderLibrary): PassPlan {
-  const whole = library.sections.map(sectionText).join("\n\n");
-  if (whole.length <= MAX_MODEL_DOCS) return { chunks: [whole], parts: 1 };
-  const chunks: string[] = [];
-  let current = "";
-  for (const block of blocksOf(library)) {
-    if (current && current.length + block.length + 2 > PASS_DOCS_CHARS) {
-      chunks.push(current);
-      current = "";
-    }
-    current = current ? `${current}\n\n${block}` : block;
-  }
-  if (current) chunks.push(current);
-  return { chunks: chunks.slice(0, MAX_DRAFT_PASSES), parts: chunks.length };
-}
-
-function indexedPages(library: McpBuilderLibrary): Map<string, McpDocsPage> {
-  const pages = new Map<string, McpDocsPage>();
-  for (const section of library.sections) for (const page of section.pages) if (page.url && !pages.has(page.url)) pages.set(page.url, page);
-  return pages;
-}
-
-function pageLine(page: McpDocsPage): string {
-  return `- ${page.url}${page.title ? ` | ${page.title}` : ""}`;
-}
-
-export function siteIndex(pages: McpDocsPage[]): string {
-  if (!pages.length) return "";
-  const lines: string[] = [];
-  let size = 0;
-  for (const [at, page] of pages.entries()) {
-    const line = pageLine(page);
-    if (size + line.length + 1 > SITE_INDEX_CHARS) {
-      lines.push(`And ${pages.length - at} more pages. Call list_pages to see them.`);
-      break;
-    }
-    lines.push(line);
-    size += line.length + 1;
-  }
-  return `Site index, ${pages.length} crawled pages:\n${lines.join("\n")}`;
+export function libraryTools(library: McpDocsLibrary): JsonMap[] | null {
+  if (library.fetch) return [SEARCH_DOCS, LIST_PAGES, READ_PAGE, FETCH_PAGE];
+  return library.pageCount > 0 ? [SEARCH_DOCS, LIST_PAGES, READ_PAGE] : null;
 }
 
 function clipped(text: string, size: number): string {
   return text.length > size ? `${text.slice(0, Math.max(0, size))}\n[truncated]` : text;
 }
 
-function pageFor(ctx: AgentContext, raw: string): McpDocsPage | null {
-  const value = raw.trim();
-  const direct = ctx.pages.get(value);
-  if (direct || !URL.canParse(value)) return direct ?? null;
-  const url = new URL(value);
-  url.hash = "";
-  const key = url.href;
-  return ctx.pages.get(key) ?? ctx.pages.get(key.endsWith("/") ? key.slice(0, -1) : `${key}/`) ?? null;
+function pageHead(page: Pick<McpDocsPage, "url" | "title">): string {
+  return [page.url ? `Page: ${page.url}` : "", page.title ? `Title: ${page.title}` : ""].filter(Boolean).join("\n");
 }
 
 function pageSlice(page: McpDocsPage, offset: number, room: number): string {
@@ -225,25 +209,33 @@ async function runTool(ctx: AgentContext, call: McpToolCall, room: number): Prom
   if (!args) return "[tool error] Invalid arguments: expected a JSON object.";
   const url = typeof args.url === "string" ? args.url : "";
   const offset = typeof args.offset === "number" && Number.isFinite(args.offset) ? Math.floor(args.offset) : 0;
+  const { library } = ctx;
+  if (call.name === "search_docs") {
+    const query = typeof args.query === "string" ? args.query.trim() : "";
+    if (!query) return "[tool error] Give a query.";
+    const limit = typeof args.limit === "number" ? Math.min(SEARCH_RESULTS * 2, Math.max(1, Math.floor(args.limit))) : SEARCH_RESULTS;
+    const hits = await library.search(query, limit);
+    if (!hits.length) return "No section matches. Try other words or list_pages.";
+    const text = hits.map((hit) => `${pageHead(hit)}${hit.section ? `\nSection: ${hit.section}` : ""}\n${hit.text}`).join("\n\n---\n\n");
+    return clipped(text, Math.min(READ_PAGE_CHARS, room));
+  }
   if (call.name === "list_pages") {
-    const filter = typeof args.filter === "string" ? args.filter.trim().toLowerCase() : "";
-    const listed = [...ctx.pages.values()].filter(
-      (page) => !filter || page.url.toLowerCase().includes(filter) || page.title.toLowerCase().includes(filter),
-    );
-    if (!listed.length) return "No crawled page matches.";
-    return clipped(listed.map((page) => `${pageLine(page)} (${page.text.length} characters)`).join("\n"), Math.min(READ_PAGE_CHARS, room));
+    const filter = typeof args.filter === "string" ? args.filter : "";
+    const cursor = typeof args.cursor === "number" && Number.isFinite(args.cursor) ? Math.max(0, Math.floor(args.cursor)) : 0;
+    const listed = await library.list(filter, cursor, LIST_PAGE_SIZE);
+    if (!listed.pages.length) return "No crawled page matches.";
+    const lines = listed.pages.map((page) => `- ${page.url}${page.title ? ` | ${page.title}` : ""}`);
+    const more = listed.next !== null ? `\nShowing ${cursor + 1}-${listed.next} of ${listed.total}. Call list_pages with cursor ${listed.next} for more.` : "";
+    return clipped(`${lines.join("\n")}${more}`, Math.min(READ_PAGE_CHARS, room));
   }
-  if (call.name === "read_page") {
-    const page = pageFor(ctx, url);
-    return page ? pageSlice(page, offset, room) : "[tool error] This page was not crawled. Call list_pages, or fetch_page for a linked page.";
-  }
-  if (call.name === "fetch_page") {
-    const known = pageFor(ctx, url);
-    if (known) return pageSlice(known, offset, room);
-    if (!ctx.library.fetchPage) return "[tool error] Fetching pages is not available for these sources.";
-    const fetched = await ctx.library.fetchPage(url);
+  if (call.name === "read_page" || call.name === "fetch_page") {
+    const page = await library.read(url);
+    if (page) return pageSlice(page, offset, room);
+    if (call.name === "read_page" || !library.fetch) {
+      return "[tool error] This page was not crawled. Use search_docs or list_pages to find crawled pages.";
+    }
+    const fetched = await library.fetch(url);
     if ("error" in fetched) return `[tool error] ${fetched.error}`;
-    ctx.pages.set(fetched.page.url, fetched.page);
     return pageSlice(fetched.page, offset, room);
   }
   return "[tool error] Unknown tool.";
@@ -257,12 +249,16 @@ function assistantStep(turn: McpBuilderTurn): JsonMap {
   };
 }
 
-async function runAgent(ctx: AgentContext, content: string | JsonMap[], promptChars: number): Promise<McpBuilderTurn> {
+export function userContent(text: string, attachments: JsonMap[]): string | JsonMap[] {
+  return attachments.length ? [{ type: "text", text }, ...attachments] : text;
+}
+
+async function runAgent(ctx: AgentContext, system: string, prompt: string, attachments: JsonMap[] = []): Promise<McpBuilderTurn> {
   const messages: JsonMap[] = [
-    { role: "system", content: BUILDER_SYSTEM },
-    { role: "user", content },
+    { role: "system", content: system },
+    { role: "user", content: userContent(prompt, attachments) },
   ];
-  let room = MAX_AGENT_CHARS - promptChars;
+  let room = MAX_AGENT_CHARS - prompt.length;
   for (let step = 1; ; step += 1) {
     const offered = ctx.tools && step < MAX_AGENT_STEPS && room > 0 && Date.now() < ctx.deadline ? ctx.tools : null;
     const turn = await ctx.complete(messages, offered);
@@ -271,82 +267,299 @@ async function runAgent(ctx: AgentContext, content: string | JsonMap[], promptCh
     messages.push(assistantStep(turn));
     for (const [index, call] of turn.calls.entries()) {
       const usable = index < MAX_TOOL_CALLS_PER_STEP && room > 0 && Date.now() < ctx.deadline;
-      const result = usable ? await runTool(ctx, call, room) : "[tool error] Skipped: the tool budget of this draft is used up.";
+      let result: string;
+      try {
+        result = usable ? await runTool(ctx, call, room) : "[tool error] Skipped: the tool budget of this batch is used up.";
+      } catch (err) {
+        logger.warn("mcp.builder_tool_failed", { tool: call.name, ...errorFields(err) });
+        result = "[tool error] The documentation could not be read right now.";
+      }
       room -= result.length;
       messages.push({ role: "tool", tool_call_id: call.id, content: result });
     }
   }
 }
 
-function userContent(text: string, attachments: JsonMap[], extra = ""): string | JsonMap[] {
-  if (!attachments.length) return extra ? `${text}\n\n${extra}` : text;
-  return [{ type: "text", text }, ...attachments, ...(extra ? [{ type: "text", text: extra }] : [])];
+function text(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
 }
 
-export async function draftWithAgent(input: {
-  instruction: string;
-  library: McpBuilderLibrary;
-  complete: McpBuilderComplete;
-  deadline: number;
-}): Promise<McpBuilderResult> {
-  const { library } = input;
-  const pages = indexedPages(library);
-  const plan = planPasses(library);
-  const tools = library.fetchPage ? [LIST_PAGES, READ_PAGE, FETCH_PAGE] : pages.size > 1 ? [LIST_PAGES, READ_PAGE] : null;
-  const ctx: AgentContext = { complete: input.complete, library, pages, tools, deadline: input.deadline };
-  const index = tools ? siteIndex([...pages.values()]) : "";
-  let server: McpDraftServer | null = null;
-  let drafted: HostedTool[] = [];
-  let passes = 0;
-  for (const [at, chunk] of plan.chunks.entries()) {
-    if (at > 0 && (Date.now() >= input.deadline || drafted.length >= MAX_HOSTED_TOOLS)) break;
-    const names = drafted.map((tool) => tool.name);
-    const note = plan.parts > 1 ? passPrompt(at + 1, plan.parts, names) : "";
-    const unread =
-      plan.parts > plan.chunks.length && at === plan.chunks.length - 1
-        ? `The last ${plan.parts - plan.chunks.length} parts are not shown here. Read their pages with read_page when they describe operations.`
-        : "";
-    const request = [`Request:\n${input.instruction}`, note, unread, index, `API documentation:\n${chunk || "See the attached files."}`]
-      .filter(Boolean)
-      .join("\n\n");
-    const attachments = at === 0 ? library.attachments : [];
-    let turn: McpBuilderTurn;
-    try {
-      turn = await runAgent(ctx, userContent(request, attachments), request.length);
-    } catch (err) {
-      if (at === 0) throw err;
-      logger.warn("mcp.builder_pass_failed", { pass: at + 1, ...errorFields(err) });
+export function readBatchAnswer(answer: string, baseUrl: string): BatchAnswer {
+  const whole = asMap(extractJson(answer));
+  const reading = readDraft(answer);
+  const base = reading.server?.baseUrl || baseUrl;
+  if (!whole) return { server: reading.server, tools: reading.tools.map((tool) => ({ operation: "", tool })), skipped: [] };
+  const rawTools = Array.isArray(whole.tools) ? whole.tools : [];
+  const rawSkipped = Array.isArray(whole.skipped) ? whole.skipped : [];
+  return {
+    server: reading.server,
+    tools: rawTools.map((raw) => ({ operation: text(asMap(raw)?.operation), tool: normalizeTool(raw, base) })),
+    skipped: rawSkipped.flatMap((raw) => {
+      const record = asMap(raw);
+      const operation = text(record?.operation);
+      return operation ? [{ operation, reason: text(record?.reason).slice(0, MAX_REASON) }] : [];
+    }),
+  };
+}
+
+function methodAction(method: McpOperation["method"]): HostedTool["action"] {
+  if (method === "GET") return "read";
+  if (method === "DELETE") return "delete";
+  return "write";
+}
+
+export function templateSkips(template: McpBuilderTemplate, operation: Pick<McpOperation, "method">): boolean {
+  if (template === "readonly") return operation.method !== "GET" && operation.method !== "POST";
+  return !templateAllows(template, methodAction(operation.method));
+}
+
+function mark(operation: McpOperation, status: McpOperation["status"], code: McpOperationReason, reason = "", tool = ""): void {
+  operation.status = status;
+  operation.code = code;
+  operation.reason = reason;
+  operation.tool = tool;
+}
+
+export function applyTemplate(operations: McpOperation[], template: McpBuilderTemplate): void {
+  for (const operation of operations) {
+    if (operation.status === "pending" && templateSkips(template, operation)) mark(operation, "skipped", "template");
+  }
+}
+
+export function nextBatch(operations: McpOperation[]): McpOperation[] {
+  const pending = operations.filter((operation) => operation.status === "pending");
+  if (!pending.length) return [];
+  const fewest = Math.min(...pending.map((operation) => operation.attempts));
+  const first = pending.find((operation) => operation.attempts === fewest)!;
+  const size = first.attempts > 0 ? RETRY_BATCH_OPERATIONS : BATCH_OPERATIONS;
+  const page = first.sources[0]?.url ?? "";
+  const peers = pending.filter((operation) => operation.attempts === fewest);
+  const ordered = [...peers.filter((operation) => (operation.sources[0]?.url ?? "") === page), ...peers.filter((operation) => (operation.sources[0]?.url ?? "") !== page)];
+  return ordered.slice(0, size);
+}
+
+function sourceLine(operation: McpOperation): string {
+  const where = operation.sources
+    .slice(0, 3)
+    .map((source) => `${source.url}${source.anchor ? `#${source.anchor}` : ""}${source.section ? ` (${source.section})` : ""}`)
+    .join("; ");
+  return where ? `Found on: ${where}` : "";
+}
+
+export async function batchPrompt(
+  run: Pick<McpCoverageRun, "instruction" | "address" | "contextOf">,
+  batch: McpOperation[],
+  done: string[],
+): Promise<string> {
+  const contexts = await Promise.all(batch.map((operation) => run.contextOf(operation).catch(() => "")));
+  const shown = new Map<string, string>();
+  let room = BATCH_CONTEXT_CHARS;
+  const blocks = batch.map((operation, index) => {
+    const head = `### ${operation.id}: ${operation.method} ${operation.path}${operation.title ? ` — ${operation.title}` : ""}`;
+    const context = clipped(contexts[index] ?? "", Math.min(OPERATION_CONTEXT_CHARS, Math.max(0, room)));
+    const same = context ? shown.get(context) : undefined;
+    if (context && !same) {
+      shown.set(context, operation.id);
+      room -= context.length;
+    }
+    const body = !context ? "No section text. Use search_docs to find it." : same ? `Same section as ${same}.` : context;
+    return [head, sourceLine(operation), body].filter(Boolean).join("\n");
+  });
+  const known = run.address ? `The API is reached at ${run.address}. Use it as baseUrl and keep tool paths relative to it.` : "";
+  const existing = done.length ? `Tools that already exist (do not repeat them): ${done.join(", ")}.` : "";
+  return [`Request:\n${run.instruction}`, known, existing, `Operations in this batch (${batch.length}):`, blocks.join("\n\n")]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+function serverBase(state: McpCoverageState, address: string): string {
+  return basePathOf(normalizeBaseUrl(address || state.server?.baseUrl || ""));
+}
+
+function addTool(state: McpCoverageState, tool: HostedTool, limit: number): string | null {
+  const before = state.tools.length;
+  const merged = mergeTools(state.tools, [tool], limit);
+  if (merged.length > before) {
+    state.tools = merged;
+    return merged.at(-1)!.name;
+  }
+  const same = state.tools.find((existing) => existing.method === tool.method && existing.path === tool.path);
+  return same ? same.name : null;
+}
+
+export function applyBatchAnswer(
+  state: McpCoverageState,
+  batch: McpOperation[],
+  answer: BatchAnswer,
+  options: { basePath: string; address: string; limit: number; template: McpBuilderTemplate },
+): void {
+  state.server ??= answer.server;
+  const base = serverBase(state, options.address);
+  const byId = new Map(state.operations.map((operation) => [operation.id, operation]));
+  const byKey = new Map(state.operations.map((operation) => [operationKeyOf(operation, options.basePath, base), operation]));
+  const inBatch = new Set(batch.map((operation) => operation.id));
+  for (const { operation: id, tool } of answer.tools) {
+    const target = (id && inBatch.has(id) ? byId.get(id) : undefined) ?? (tool ? byKey.get(toolKey(tool, options.basePath, base)) : undefined);
+    if (!tool) {
+      if (target && target.status === "pending") target.code = "invalid";
       continue;
     }
-    passes += 1;
-    const reading = readDraft(turn.text);
-    server ??= reading.server;
-    drafted = mergeTools(drafted, reading.tools);
-    let cut = turn.cut || reading.cut;
-    for (let round = 1; cut && round < MAX_DRAFT_ROUNDS && drafted.length < MAX_HOSTED_TOOLS && Date.now() < input.deadline; round += 1) {
-      const ask = userContent(request, attachments, continuePrompt(drafted.map((tool) => tool.name)));
-      let more: McpBuilderTurn;
+    if (target && target.status !== "pending" && target.status !== "failed") continue;
+    if (!templateAllows(options.template, tool.action)) {
+      if (target) mark(target, "skipped", "template");
+      continue;
+    }
+    const name = addTool(state, tool, options.limit);
+    if (!name) {
+      if (target) mark(target, "skipped", "limit");
+      continue;
+    }
+    if (target) mark(target, "covered", "", "", name);
+    else if (!state.extraTools.includes(name)) state.extraTools.push(name);
+  }
+  for (const { operation: id, reason } of answer.skipped) {
+    const target = byId.get(id);
+    if (target && inBatch.has(id) && target.status === "pending") mark(target, "skipped", "model", reason);
+  }
+  for (const operation of batch) {
+    if (operation.status !== "pending") continue;
+    operation.attempts += 1;
+    if (operation.attempts >= MAX_OPERATION_ATTEMPTS) mark(operation, "failed", operation.code === "invalid" ? "invalid" : "no_answer");
+  }
+}
+
+function failBatch(batch: McpOperation[]): void {
+  for (const operation of batch) {
+    operation.attempts += 1;
+    if (operation.attempts >= MAX_OPERATION_ATTEMPTS) mark(operation, "failed", "error");
+  }
+}
+
+async function draftServer(ctx: AgentContext, run: McpCoverageRun): Promise<McpDraftServer | null> {
+  const known = run.address ? `The API is reached at ${run.address}.` : "";
+  const content = [`Request:\n${run.instruction}`, known, "Describe the API as one MCP server."].filter(Boolean).join("\n\n");
+  try {
+    const turn = await runAgent(ctx, SERVER_SYSTEM, content, run.attachments);
+    return readDraft(turn.text).server;
+  } catch (err) {
+    logger.warn("mcp.builder_server_failed", errorFields(err));
+    return null;
+  }
+}
+
+export async function draftCoverage(run: McpCoverageRun, complete: McpBuilderComplete): Promise<McpCoverageState> {
+  const { state } = run;
+  const ctx: AgentContext = { complete, library: run.library, tools: libraryTools(run.library), deadline: run.deadline };
+  const { basePath } = run;
+  applyTemplate(state.operations, run.template);
+  for (;;) {
+    if (Date.now() >= run.deadline) break;
+    const batch = nextBatch(state.operations);
+    if (!batch.length) break;
+    if (state.tools.length >= run.limit) {
+      for (const operation of state.operations) if (operation.status === "pending") mark(operation, "skipped", "limit");
+      break;
+    }
+    const prompt = await batchPrompt(run, batch, state.tools.map((tool) => tool.name));
+    try {
+      const turn = await runAgent(ctx, BATCH_SYSTEM, prompt, run.attachments);
+      state.passes += 1;
+      applyBatchAnswer(state, batch, readBatchAnswer(turn.text, run.address || state.server?.baseUrl || ""), {
+        basePath,
+        address: run.address,
+        limit: run.limit,
+        template: run.template,
+      });
+    } catch (err) {
+      logger.warn("mcp.builder_batch_failed", { operations: batch.length, ...errorFields(err) });
+      if (!state.passes && !state.tools.length && fatalModelError(err)) throw err;
+      failBatch(batch);
+    }
+    if (!(await run.checkpoint(state))) return state;
+  }
+  if (!state.server && state.tools.length && Date.now() < run.deadline) {
+    state.server = await draftServer(ctx, run);
+    await run.checkpoint(state);
+  }
+  return state;
+}
+
+function isModelSetupError(err: unknown): boolean {
+  return err instanceof Error && err.message === "MCP_BUILDER_MODEL";
+}
+
+export function fatalModelError(err: unknown): boolean {
+  return isModelSetupError(err) || (err instanceof GateError && FATAL_STATUSES.has(err.status));
+}
+
+function discoveredOf(answer: string, pages: string[]): McpDiscoveredOperation[] {
+  const reply = asMap(extractJson(answer));
+  const listed = Array.isArray(reply?.operations) ? reply.operations : reply?.tools;
+  if (!Array.isArray(listed)) return [];
+  return listed.flatMap((raw) => {
+    const record = asMap(raw);
+    const method = MCP_HTTP_METHODS.find((entry) => entry === text(record?.method).toUpperCase());
+    const path = text(record?.path);
+    if (!method || !path) return [];
+    const page = text(record?.page);
+    return [{ method, path, title: text(record?.title), url: pages.includes(page) ? page : (pages[0] ?? "") }];
+  });
+}
+
+export async function discoverOperations(input: {
+  library: McpDocsLibrary;
+  urls: string[];
+  attachments: JsonMap[];
+  instruction: string;
+  complete: McpBuilderComplete;
+  deadline: number;
+  onBatch: (done: string[], found: McpDiscoveredOperation[]) => Promise<boolean>;
+}): Promise<void> {
+  const queue = [...input.urls];
+  let attachments = input.attachments;
+  let succeeded = false;
+  while ((queue.length || attachments.length) && Date.now() < input.deadline) {
+    const taken: McpDocsPage[] = [];
+    const urls: string[] = [];
+    let size = 0;
+    while (queue.length && (size < DISCOVER_BATCH_CHARS || !taken.length)) {
+      const url = queue.shift()!;
+      urls.push(url);
+      const page = await input.library.read(url);
+      if (!page) continue;
+      const body = clipped(page.text, DISCOVER_PAGE_CHARS);
+      taken.push({ ...page, text: body });
+      size += body.length;
+    }
+    let found: McpDiscoveredOperation[] = [];
+    if (taken.length || attachments.length) {
+      const content = [`Request:\n${input.instruction}`, ...taken.map((page) => `${pageHead(page)}\n${page.text}`)].join("\n\n---\n\n");
+      const parts = attachments;
+      attachments = [];
       try {
-        more = await input.complete(
+        const turn = await input.complete(
           [
-            { role: "system", content: BUILDER_SYSTEM },
-            { role: "user", content: ask },
+            { role: "system", content: DISCOVER_SYSTEM },
+            { role: "user", content: userContent(content, parts) },
           ],
           null,
         );
+        found = discoveredOf(turn.text, taken.map((page) => page.url));
+        succeeded = true;
       } catch (err) {
-        logger.warn("mcp.builder_round_failed", { round, ...errorFields(err) });
-        break;
+        logger.warn("mcp.builder_discover_failed", { pages: taken.length, ...errorFields(err) });
+        if (!succeeded && fatalModelError(err)) throw err;
       }
-      const next = readDraft(more.text);
-      server ??= next.server;
-      const before = drafted.length;
-      drafted = mergeTools(drafted, next.tools);
-      if (drafted.length === before) break;
-      cut = more.cut || next.cut;
     }
+    if (!(await input.onBatch(urls, found))) return;
   }
-  if (!server) throw new Error("MCP_BUILDER_DRAFT");
-  if (!drafted.length) throw new Error("MCP_BUILDER_EMPTY");
-  return { server, tools: drafted, passes, parts: plan.parts };
+}
+
+export function coverageCounts(operations: McpOperation[]) {
+  const count = (status: McpOperation["status"]) => operations.filter((operation) => operation.status === status).length;
+  return { total: operations.length, covered: count("covered"), skipped: count("skipped"), failed: count("failed"), pending: count("pending") };
+}
+
+export function finishPending(operations: McpOperation[], code: McpOperationReason): void {
+  for (const operation of operations) if (operation.status === "pending") mark(operation, "failed", code);
 }

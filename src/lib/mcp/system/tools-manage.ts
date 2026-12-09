@@ -309,6 +309,7 @@ function serverRecord(server: McpServerView) {
     status: server.status,
     default_access: server.defaultAccess,
     tool_count: server.tools.length,
+    instances: { total: server.instanceCount.total, enabled: server.instanceCount.enabled, failing: server.instanceCount.failing },
     assignments: server.assignments.map((row) => ({
       scope: row.scope,
       id: row.id,
@@ -324,7 +325,7 @@ export const mcpServersTool = defineTool({
   name: "manage_list_mcp_servers",
   area: "manage",
   title: "List MCP servers and assignments",
-  description: "MCP servers visible in your scope with status, default access, tool count, and who they are assigned to. Credentials are never returned.",
+  description: "MCP servers visible in your scope with status, default access, tool count, instance counts (platform instances plus those of your company), and who they are assigned to. Credentials are never returned.",
   input: z.strictObject({ ...pageFields }),
   permissions: ["mcp:read"],
   readOnly: true,

@@ -2,7 +2,7 @@
 
 import { useTransition } from "react";
 import { Button, Dropdown, Spinner, toast, useOverlayState } from "@heroui/react";
-import { ArrowRight, MoreHorizontal, Pencil, PlugZap, Power, Trash2, type LucideIcon } from "lucide-react";
+import { ArrowRight, ListPlus, MoreHorizontal, Pencil, PlugZap, Power, Trash2, type LucideIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import ConfirmDialog from "@/components/console/confirm-dialog";
 import { useErrorToast } from "@/components/console/use-error-toast";
@@ -14,12 +14,13 @@ import { deleteMcpServerAction, setMcpServerEnabledAction } from "../_action";
 import { connectParams } from "./connect-target";
 import { serverHref } from "./next-step";
 
-type MenuAction = "open" | "connect" | "edit" | "toggle" | "delete";
+type MenuAction = "open" | "connect" | "edit" | "extend" | "toggle" | "delete";
 
 const ICONS: Record<MenuAction, LucideIcon> = {
   open: ArrowRight,
   connect: PlugZap,
   edit: Pencil,
+  extend: ListPlus,
   toggle: Power,
   delete: Trash2,
 };
@@ -32,6 +33,7 @@ export default function ServerMenu({
   onChanged,
   onDeleted,
   onEdit,
+  onExtend,
 }: {
   server: McpServerView;
   manages: boolean;
@@ -40,6 +42,7 @@ export default function ServerMenu({
   onChanged: (server: McpServerView) => void;
   onDeleted: (id: string) => void;
   onEdit?: () => void;
+  onExtend?: (server: McpServerView) => void;
 }) {
   const t = useTranslations("Mcp");
   const tCommon = useTranslations("Common");
@@ -52,6 +55,7 @@ export default function ServerMenu({
     ...(detail ? [] : (["open"] as const)),
     ...(server.enabled ? (["connect"] as const) : []),
     ...(manages && onEdit ? (["edit"] as const) : []),
+    ...(manages && onExtend && server.kind === "hosted" ? (["extend"] as const) : []),
     ...(manages ? (["toggle", "delete"] as const) : []),
   ];
 
@@ -83,6 +87,7 @@ export default function ServerMenu({
     if (action === "open") router.push(serverHref(server.id));
     else if (action === "connect") setSearchParams(connectParams({ kind: "server", serverId: server.id }));
     else if (action === "edit") onEdit?.();
+    else if (action === "extend") onExtend?.(server);
     else if (action === "toggle") toggle();
     else deleteState.open();
   }

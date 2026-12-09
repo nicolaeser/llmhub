@@ -1,0 +1,229 @@
+"use client";
+
+import { useState } from "react";
+import {
+  Alert,
+  Button,
+  Card,
+  Chip,
+  Disclosure,
+  SearchField,
+  ToggleButton,
+  ToggleButtonGroup,
+} from "@heroui/react";
+import { SearchX } from "lucide-react";
+import { useTranslations } from "next-intl";
+import EmptyState from "@/components/console/empty-state";
+import type { McpCoverage } from "@/types/mcp-build";
+import {
+  COVERAGE_PAGE,
+  coverageRows,
+  operationColor,
+  sourceLabel,
+  type CoverageFilter,
+} from "./builder-build-view";
+
+const FILTERS: CoverageFilter[] = ["all", "covered", "skipped", "failed"];
+
+export default function BuilderCoverage({
+  coverage,
+}: {
+  coverage: McpCoverage;
+}) {
+  const t = useTranslations("Mcp");
+  const tCommon = useTranslations("Common");
+  const [filter, setFilter] = useState<CoverageFilter>(
+    coverage.failed ? "failed" : "all",
+  );
+  const [search, setSearch] = useState("");
+  const [shown, setShown] = useState(COVERAGE_PAGE);
+  const rows = coverageRows(coverage, filter, search);
+  const examined = coverage.emptyPages.filter((page) => page.examined).length;
+  const counts: Record<CoverageFilter, number> = {
+    all: coverage.total,
+    covered: coverage.covered,
+    skipped: coverage.skipped,
+    failed: coverage.failed,
+    pending: coverage.pending,
+  };
+
+  return (
+    <Card variant="secondary">
+      <Card.Header>
+        <Card.Title>{t("coverage.title")}</Card.Title>
+        <Card.Description>
+          {t("coverage.summary", {
+            mode: coverage.mode,
+            total: coverage.total,
+            covered: coverage.covered,
+            skipped: coverage.skipped,
+            failed: coverage.failed,
+          })}
+        </Card.Description>
+      </Card.Header>
+      <Card.Content className="gap-4">
+        {coverage.failed ? (
+          <Alert status="warning">
+            <Alert.Indicator />
+            <Alert.Content>
+              <Alert.Description>
+                {t("coverage.failedHint", { count: coverage.failed })}
+              </Alert.Description>
+            </Alert.Content>
+          </Alert>
+        ) : null}
+        {coverage.extraTools.length ? (
+          <p className="text-sm text-muted">
+            {t("coverage.extra", { count: coverage.extraTools.length })}
+          </p>
+        ) : null}
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+          <div className="max-w-full overflow-x-auto">
+            <ToggleButtonGroup
+              size="sm"
+              selectionMode="single"
+              disallowEmptySelection
+              aria-label={t("coverage.filter")}
+              selectedKeys={[filter]}
+              onSelectionChange={(keys) => {
+                const next = FILTERS.find((item) => item === [...keys][0]);
+                if (next) {
+                  setFilter(next);
+                  setShown(COVERAGE_PAGE);
+                }
+              }}
+            >
+              {FILTERS.map((item, index) => (
+                <ToggleButton key={item} id={item}>
+                  {index > 0 ? <ToggleButtonGroup.Separator /> : null}
+                  {t("coverage.filterOption", {
+                    filter: item,
+                    count: counts[item],
+                  })}
+                </ToggleButton>
+              ))}
+            </ToggleButtonGroup>
+          </div>
+          <SearchField
+            value={search}
+            onChange={(value) => {
+              setSearch(value);
+              setShown(COVERAGE_PAGE);
+            }}
+            aria-label={t("coverage.search")}
+            className="w-full sm:w-64"
+          >
+            <SearchField.Group>
+              <SearchField.SearchIcon />
+              <SearchField.Input placeholder={t("coverage.search")} />
+              <SearchField.ClearButton aria-label={tCommon("close")} />
+            </SearchField.Group>
+          </SearchField>
+        </div>
+        {rows.length === 0 ? (
+          <EmptyState icon={SearchX} title={t("coverage.noMatch")} />
+        ) : null}
+        <ul className="flex flex-col gap-3" aria-label={t("coverage.title")}>
+          {rows.slice(0, shown).map((operation) => (
+            <li key={operation.id} className="flex flex-col gap-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <Chip
+                  size="sm"
+                  variant="soft"
+                  color={operationColor(operation.status)}
+                >
+                  {t("coverage.status", { status: operation.status })}
+                </Chip>
+                <span className="font-mono text-xs break-all text-foreground">
+                  {operation.method} {operation.path}
+                </span>
+                {operation.tool ? (
+                  <span className="font-mono text-xs break-all text-muted">
+                    {operation.tool}
+                  </span>
+                ) : null}
+              </div>
+              {operation.title ? (
+                <p className="text-sm text-muted">{operation.title}</p>
+              ) : null}
+              {operation.code ? (
+                <p className="text-sm text-muted">
+                  {t("coverage.reason", { code: operation.code })}
+                  {operation.reason
+                    ? ` ${t("coverage.modelReason", { reason: operation.reason })}`
+                    : ""}
+                </p>
+              ) : null}
+              {operation.sources.length ? (
+                <p className="text-xs break-words text-muted">
+                  {t("coverage.foundOn", {
+                    origin: operation.sources[0]!.origin,
+                    page: sourceLabel(operation.sources[0]!),
+                    more: operation.sources.length - 1,
+                  })}
+                </p>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+        {rows.length > shown ? (
+          <Button
+            size="sm"
+            variant="tertiary"
+            onPress={() => setShown((current) => current + COVERAGE_PAGE)}
+          >
+            {t("coverage.more", {
+              count: Math.min(COVERAGE_PAGE, rows.length - shown),
+            })}
+          </Button>
+        ) : null}
+        {coverage.emptyPages.length ? (
+          <Disclosure>
+            <Disclosure.Heading>
+              <Disclosure.Trigger className="flex w-full items-center justify-between gap-2 text-left text-sm font-medium text-foreground">
+                {t("coverage.emptyPages", {
+                  count: coverage.emptyPages.length,
+                  examined,
+                })}
+                <Disclosure.Indicator />
+              </Disclosure.Trigger>
+            </Disclosure.Heading>
+            <Disclosure.Content>
+              <Disclosure.Body>
+                <p className="mb-3 text-sm text-muted">
+                  {t("coverage.emptyHint")}
+                </p>
+                <ul className="flex flex-col gap-2">
+                  {coverage.emptyPages.slice(0, 200).map((page) => (
+                    <li key={page.url} className="flex flex-col gap-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Chip size="sm" variant="soft">
+                          {t("coverage.emptyState", {
+                            examined: page.examined ? "yes" : "no",
+                          })}
+                        </Chip>
+                        <span className="min-w-0 text-sm break-words text-foreground">
+                          {page.title || page.url}
+                        </span>
+                      </div>
+                      <span className="font-mono text-xs break-all text-muted">
+                        {page.url}
+                      </span>
+                      {page.sections.length ? (
+                        <span className="text-xs break-words text-muted">
+                          {t("coverage.sections", {
+                            names: page.sections.join(" · "),
+                          })}
+                        </span>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              </Disclosure.Body>
+            </Disclosure.Content>
+          </Disclosure>
+        ) : null}
+      </Card.Content>
+    </Card>
+  );
+}

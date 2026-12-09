@@ -21,7 +21,8 @@ import {
   upstreamCapabilitiesFor,
   upstreamFeatures,
 } from "@/lib/mcp/upstream";
-import { mcpEndpointPath, MCP_SYSTEM_PATH } from "@/lib/mcp/endpoint-paths";
+import { mcpEndpointPath, mcpInstanceEndpointPath, MCP_SYSTEM_PATH } from "@/lib/mcp/endpoint-paths";
+import { instanceBoundTools, pickInstance } from "@/lib/mcp/instance-arg";
 import { KB_MCP_NAME, kbEndpointEntries, kbMcpTools, readableKnowledgeBases } from "@/lib/mcp/kb-endpoint";
 import { systemMcpToolCount } from "@/lib/mcp/system/access";
 import { mcpErrorCode } from "@/lib/mcp/errors";
@@ -35,7 +36,9 @@ import type {
   McpBoundTool,
   McpEffectiveServer,
   McpEndpointEntry,
+  McpEndpointInstanceEntry,
   McpEndpointList,
+  McpInstanceConnection,
   McpEndpointScope,
   McpServerRecord,
   McpToolOutcome,
@@ -48,6 +51,7 @@ export const HUB_MCP_VERSION = "1.0.0";
 type Catalog = {
   servers: McpEffectiveServer[];
   records: Map<string, McpServerRecord>;
+  connections: Map<string, McpInstanceConnection[]>;
   slugs: Map<string, string>;
 };
 
@@ -57,10 +61,15 @@ function boundCard(tool: McpBoundTool): JsonMap {
   return toolCard(tool.name, tool.tool);
 }
 
-function catalogOf(servers: McpEffectiveServer[], records: Map<string, McpServerRecord>): Catalog {
+function catalogOf(
+  servers: McpEffectiveServer[],
+  records: Map<string, McpServerRecord>,
+  connections: Map<string, McpInstanceConnection[]>,
+): Catalog {
   return {
     servers,
     records,
+    connections,
     slugs: uniqueSlugs(
       servers.map((server) => ({ id: server.serverId, name: server.serverName })),
       [KB_MCP_NAME, SYSTEM_ENTRY_NAME],
@@ -71,15 +80,30 @@ function catalogOf(servers: McpEffectiveServer[], records: Map<string, McpServer
 function catalogLoader(principal: Principal): CatalogLoader {
   let pending: Promise<Catalog> | null = null;
   return () => {
-    pending ??= loadMcpServers(chainOf(principal)).then(({ servers, records }) => catalogOf(servers, records));
+    pending ??= loadMcpServers(chainOf(principal)).then(({ servers, records, connections }) => catalogOf(servers, records, connections));
     return pending;
   };
+}
+
+export function endpointConnections(
+  connections: readonly McpInstanceConnection[] | undefined,
+  scope: McpEndpointScope,
+): McpInstanceConnection[] {
+  if (scope.kind !== "server" || !connections) return [];
+  if (!scope.instance) return [...connections];
+  const pinned = connections.find((item) => item.slug === scope.instance);
+  return pinned ? [pinned] : [];
+}
+
+function connectionsOf(catalog: Catalog, scope: McpEndpointScope): McpInstanceConnection[] {
+  return scope.kind === "server" ? endpointConnections(catalog.connections.get(scope.serverId), scope) : [];
 }
 
 function scopedTools(catalog: Catalog, scope: McpEndpointScope): McpBoundTool[] {
   if (scope.kind !== "server") return [];
   const server = catalog.servers.find((item) => item.serverId === scope.serverId);
-  return server ? bindServerTools(server) : [];
+  const connections = connectionsOf(catalog, scope);
+  return server && connections.length ? instanceBoundTools(bindServerTools(server), () => connections) : [];
 }
 
 async function descriptions(ids: string[]): Promise<Map<string, string>> {
@@ -100,7 +124,8 @@ function readsServer(server: McpEffectiveServer): boolean {
 async function serverFeatures(principal: Principal, catalog: Catalog, scope: McpEndpointScope): Promise<McpEndpointFeatures> {
   if (scope.kind !== "server") return {};
   const server = catalog.servers.find((item) => item.serverId === scope.serverId);
-  const record = catalog.records.get(scope.serverId);
+  const connections = connectionsOf(catalog, scope);
+  const record = connections.length === 1 ? connections[0]!.record : undefined;
   if (!server || !record || !readsServer(server)) return {};
   if (record.kind === "knowledge") return kbFeatures(record.knowledge, principal);
   if (record.kind !== "remote") return {};
@@ -138,10 +163,20 @@ function endpointTools(principal: Principal, load: CatalogLoader, scope: McpEndp
       const catalog = await load();
       const bound = scopedTools(catalog, scope).find((tool) => tool.name === name);
       if (!bound) throw new McpEndpointError(INVALID_PARAMS, `Unknown tool: ${name}`);
-      const record = catalog.records.get(bound.serverId);
-      const executor = createExecutor(catalog.records, guardedFetch, rememberConnection, principal, upstreamOptions(record, context));
+      const connections = connectionsOf(catalog, scope);
+      const picked = pickInstance(connections, args, bound.instanceArg);
+      if (!picked.ok) return { content: [{ type: "text", text: picked.message }], isError: true };
+      const record = picked.instance.record;
+      const executor = createExecutor(
+        new Map([[bound.serverId, record]]),
+        guardedFetch,
+        rememberConnection,
+        principal,
+        upstreamOptions(record, context),
+        new Map([[bound.serverId, connections]]),
+      );
       const started = Date.now();
-      const trace = { serverId: bound.serverId, tool: bound.tool.name, scope: scope.kind };
+      const trace = { serverId: bound.serverId, instance: picked.instance.slug, tool: bound.tool.name, scope: scope.kind };
       try {
         const outcome = await executor.call(
           bound,
@@ -169,9 +204,18 @@ export async function scopedMcpTools(principal: Principal, scope: McpEndpointSco
   const load = catalogLoader(principal);
   const catalog = await load();
   const server = catalog.servers.find((item) => item.serverId === scope.serverId);
-  if (!server) return null;
+  const connections = connectionsOf(catalog, scope);
+  if (!server || !connections.length) return null;
   const name = catalog.slugs.get(server.serverId) ?? SERVER_SLUG_FALLBACK;
-  return endpointTools(principal, load, scope, { name, title: server.serverName, version: HUB_MCP_VERSION });
+  const title = scope.instance ? `${server.serverName} (${connections[0]!.name})` : server.serverName;
+  return endpointTools(principal, load, scope, { name, title, version: HUB_MCP_VERSION });
+}
+
+function instanceEntries(serverId: string, connections: readonly McpInstanceConnection[]): { instances?: McpEndpointInstanceEntry[] } {
+  if (connections.length < 2) return {};
+  return {
+    instances: connections.map((item) => ({ slug: item.slug, name: item.name, scope: item.scope, path: mcpInstanceEndpointPath(serverId, item.slug) })),
+  };
 }
 
 function endpointEntries(catalog: Catalog, texts: Map<string, string>): McpEndpointEntry[] {
@@ -185,6 +229,7 @@ function endpointEntries(catalog: Catalog, texts: Map<string, string>): McpEndpo
         description: texts.get(server.serverId) ?? "",
         tools: scopedTools(catalog, scope).length,
         path: mcpEndpointPath(scope),
+        ...instanceEntries(server.serverId, catalog.connections.get(server.serverId) ?? []),
       };
     })
     .sort((a, b) => a.name.localeCompare(b.name));

@@ -126,8 +126,8 @@ test("memoKey and loginTargetKey isolate per-credential and per-installation key
 });
 
 test("loadMcpServers resolves personal static and OAuth credentials, enforces fail-closed default, and isolates users", async () => {
-  const userACred = { id: "cred-a", userId: "user-a", memberId: null, authType: "bearer", authHeader: "", authSecret: seal("secret-a"), oauthLogin: null };
-  const userBCred = { id: "cred-b", userId: "user-b", memberId: null, authType: "bearer", authHeader: "", authSecret: seal("secret-b"), oauthLogin: null };
+  const userACred = { id: "cred-a", instanceKey: "", userId: "user-a", memberId: null, authType: "bearer", authHeader: "", authSecret: seal("secret-a"), oauthLogin: null };
+  const userBCred = { id: "cred-b", instanceKey: "", userId: "user-b", memberId: null, authType: "bearer", authHeader: "", authSecret: seal("secret-b"), oauthLogin: null };
   const allCreds = [userACred, userBCred];
 
   const setupCredServer = (overrides: Record<string, unknown> = {}) => {
@@ -176,7 +176,7 @@ test("loadMcpServers resolves personal static and OAuth credentials, enforces fa
         baseServerRow({
           authType: "oauth",
           userCredentials: [
-            { id: "cred-oauth", authType: "oauth", authHeader: "", authSecret: "", oauthLogin: { status: "active" } },
+            { id: "cred-oauth", instanceKey: "", authType: "oauth", authHeader: "", authSecret: "", oauthLogin: { status: "active" } },
           ],
         }),
       ],
@@ -194,7 +194,7 @@ test("loadMcpServers resolves personal static and OAuth credentials, enforces fa
         baseServerRow({
           authType: "oauth",
           userCredentials: [
-            { id: "cred-oauth", authType: "oauth", authHeader: "", authSecret: "", oauthLogin: { status: "expired" } },
+            { id: "cred-oauth", instanceKey: "", authType: "oauth", authHeader: "", authSecret: "", oauthLogin: { status: "expired" } },
           ],
         }),
       ],
@@ -217,6 +217,10 @@ test("loadMcpServers respects explicit company and shared fallbacks and applies 
           installations: [
             {
               id: "inst-1",
+              orgId: "org1",
+              name: "Company",
+              slug: "company",
+              enabled: true,
               baseUrl: "https://co.example.com/mcp",
               authType: "header",
               authHeader: "X-Company-Key",
@@ -266,6 +270,10 @@ test("loadMcpServers respects explicit company and shared fallbacks and applies 
           installations: [
             {
               id: "inst-remote",
+              orgId: "org1",
+              name: "Company",
+              slug: "company",
+              enabled: true,
               baseUrl: "https://remote-co.example.com/mcp",
               authType: "bearer",
               authHeader: "",

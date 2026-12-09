@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { Alert, Button, Card, Chip, Dropdown, SearchField, Spinner, Switch, Table, toast } from "@heroui/react";
-import { ChevronDown, ListChecks, RefreshCw, Sparkles, Wrench } from "lucide-react";
+import { ChevronDown, ListChecks, ListPlus, RefreshCw, Sparkles, Wrench } from "lucide-react";
 import { useTranslations } from "next-intl";
 import EmptyState from "@/components/console/empty-state";
 import RowCard, { RowCards, TABLE_FROM_LG } from "@/components/console/row-cards";
@@ -36,10 +36,12 @@ export default function ToolsTab({
   server,
   manages,
   onChanged,
+  onExtend,
 }: {
   server: McpServerView;
   manages: boolean;
   onChanged: (server: McpServerView) => void;
+  onExtend?: () => void;
 }) {
   const t = useTranslations("Mcp");
   const tCommon = useTranslations("Common");
@@ -236,13 +238,21 @@ export default function ToolsTab({
       </Button>
     ) : null;
 
+  const extendButton =
+    manages && onExtend && server.kind === "hosted" ? (
+      <Button size="sm" variant="secondary" isDisabled={saving} onPress={onExtend}>
+        <ListPlus size={14} aria-hidden />
+        {t("server.menuItem", { action: "extend" })}
+      </Button>
+    ) : null;
+
   if (server.tools.length === 0) {
     return (
       <EmptyState
         icon={Wrench}
         title={t("server.tools.emptyTitle")}
         description={t("server.tools.emptyHint", { manage: String(manages && server.kind === "remote") })}
-        action={reloadButton ?? undefined}
+        action={reloadButton ?? extendButton ?? undefined}
       />
     );
   }
@@ -291,6 +301,7 @@ export default function ToolsTab({
             </Dropdown>
           ) : null}
           {reloadButton}
+          {extendButton}
         </div>
       </div>
       {manages && suggested ? (

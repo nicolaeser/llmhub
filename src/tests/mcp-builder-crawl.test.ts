@@ -208,17 +208,32 @@ function assertNoSecret(label: string, value: unknown) {
   for (const secret of SECRETS) assert.equal(text.includes(secret), false, `${label} contains a credential`);
 }
 
-test("the builder crawls protected docs deeply, reads pages through tools, and keeps the login on the docs site", async () => {
+function systemOf(body: JsonMap): string {
+  return String(((body.messages as JsonMap[]) ?? [])[0]?.content ?? "");
+}
+
+function discovering(body: JsonMap): boolean {
+  return systemOf(body).startsWith("You find the HTTP operations");
+}
+
+function listedOperations(prompt: string): { id: string; method: string; path: string }[] {
+  return [...prompt.matchAll(/^### (op\d+): (GET|POST|PUT|PATCH|DELETE) (\S+)/gm)].map((match) => ({ id: match[1]!, method: match[2]!, path: match[3]! }));
+}
+
+test("the builder crawls protected docs deeply, drafts each operation from its section, and keeps the login on the docs site", async () => {
   const base = `http://127.0.0.1:${port}`;
-  prepare((body, call) => {
-    if (call === 1) {
-      const names = ((body.tools as JsonMap[]) ?? []).map((tool) => (tool.function as JsonMap).name);
-      assert.deepEqual(names, ["list_pages", "read_page", "fetch_page"]);
+  prepare((body) => {
+    if (discovering(body)) return chatReply(JSON.stringify({ operations: [] }));
+    const messages = body.messages as JsonMap[];
+    if (Array.isArray(body.tools) && !messages.some((message) => message.role === "tool")) {
+      const names = (body.tools as JsonMap[]).map((tool) => (tool.function as JsonMap).name);
+      assert.deepEqual(names, ["search_docs", "list_pages", "read_page", "fetch_page"]);
       return toolCallReply([
         { name: "read_page", args: { url: `${base}/docs/tickets/list.html` } },
         { name: "fetch_page", args: { url: `${base}/docs/reference/delete.html` } },
         { name: "fetch_page", args: { url: "https://attacker.example/collect" } },
         { name: "list_pages", args: { filter: "tickets" } },
+        { name: "search_docs", args: { query: "create ticket" } },
       ]);
     }
     return chatReply(
@@ -236,21 +251,27 @@ test("the builder crawls protected docs deeply, reads pages through tools, and k
     result.tools.map((tool) => tool.name),
     ["list_tickets", "create_ticket", "delete_ticket", "list_users"],
   );
-  assert.equal(gateway.upstream.length, 2);
-  const prompt = userText(0);
-  for (const path of ["/docs/index.html", "/docs/tickets/index.html", "/docs/tickets/list.html", "/docs/tickets/create.html", "/docs/users.html"]) {
-    assert.ok(prompt.includes(`${base}${path}`), path);
-  }
-  assert.match(prompt, /Site index, 5 crawled pages/);
-  assert.match(prompt, /POST \/api\/v1\/tickets creates a ticket/);
-  assert.equal(prompt.split("Example Helpdesk 2026").length - 1, 1);
-  const results = messagesOf(1).filter((message) => message.role === "tool").map((message) => String(message.content));
-  assert.equal(results.length, 4);
+  const batch = gateway.upstream.findIndex((call) => Array.isArray(call.body?.tools));
+  const prompt = userText(batch);
+  assert.deepEqual(
+    listedOperations(prompt)
+      .map((entry) => `${entry.method} ${entry.path}`)
+      .sort(),
+    ["GET /api/v1/tickets", "GET /api/v1/users", "POST /api/v1/tickets"],
+  );
+  assert.match(prompt, /POST \/api\/v1\/tickets creates a ticket from title, group, and customer\./);
+  assert.match(prompt, new RegExp(`Found on: ${base.replace(/[.]/g, "\\.")}/docs/tickets/create\\.html`));
+  const results = messagesOf(batch + 1).filter((message) => message.role === "tool").map((message) => String(message.content));
+  assert.equal(results.length, 5);
   assert.match(results[0]!, /GET \/api\/v1\/tickets returns the tickets/);
   assert.match(results[1]!, /DELETE \/api\/v1\/tickets\/\{id\} removes a ticket/);
   assert.match(results[2]!, /^\[tool error\] Only pages on the site/);
   assert.match(results[3]!, /tickets\/list\.html/);
-  assert.equal(messagesOf(1)[2]!.role, "assistant");
+  assert.match(results[4]!, /creates a ticket/);
+  assert.equal(messagesOf(batch + 1)[2]!.role, "assistant");
+  assert.equal(result.coverage?.covered, 3);
+  assert.equal(result.coverage?.pending, 0);
+  assert.deepEqual(result.coverage?.extraTools, ["delete_ticket"]);
   assert.deepEqual(result.crawls, [
     { link: 0, url: `${base}/docs/index.html`, pages: 6, skipped: 1, failed: 0, truncated: null },
   ]);
@@ -269,6 +290,7 @@ test("the builder crawls protected docs deeply, reads pages through tools, and k
 test("a deployment that rejects tools gets the plain prompt instead", async () => {
   prepare((body) => {
     if (body.tools) return Response.json({ error: { message: "tools are not supported by this model", type: "invalid_request_error" } }, { status: 400 });
+    if (discovering(body)) return chatReply(JSON.stringify({ operations: [] }));
     return chatReply(draftJson("Helpdesk", [{ name: "list_tickets", method: "GET", path: "/tickets" }]));
   });
   const result = await draft({ template: "readonly", instruction: "Build the reads.", links: [docsLink("/docs/index.html")] });
@@ -277,40 +299,41 @@ test("a deployment that rejects tools gets the plain prompt instead", async () =
     ["list_tickets"],
   );
   const bodies = gateway.upstream.map((call) => call.body!);
-  assert.equal(bodies.length, 3);
-  assert.ok(bodies[0]!.tools && bodies[0]!.max_tokens);
-  assert.ok(bodies[1]!.tools && !bodies[1]!.max_tokens);
-  assert.ok(!bodies[2]!.tools && bodies[2]!.max_tokens);
-  assert.match(userText(2), /GET \/api\/v1\/users lists agents/);
+  const first = bodies.findIndex((body) => body.tools);
+  assert.ok(bodies[first]!.tools && bodies[first]!.max_tokens);
+  assert.ok(bodies[first + 1]!.tools && !bodies[first + 1]!.max_tokens);
+  assert.ok(!bodies[first + 2]!.tools && bodies[first + 2]!.max_tokens);
+  assert.equal(bodies.filter((body) => body.tools).length, 2);
+  assert.match(userText(first + 2), /GET \/api\/v1\/users lists agents/);
+  assert.equal(result.coverage?.pending, 0);
 });
 
-test("documentation longer than one prompt is drafted in passes whose tools are merged", async () => {
-  const sections = Array.from({ length: 9_000 }, (_, index) => `## Endpoint ${index}\nGET /things/${index} returns thing number ${index}.`);
+test("long documentation is drafted in batches until every operation is a tool", async () => {
+  const count = 40;
+  const sections = Array.from(
+    { length: count },
+    (_, index) => `## Resource ${index}\nGET /resource${index}/items returns the items of resource ${index}.\n\n${"Background prose about this resource. ".repeat(80)}`,
+  );
   const docs = sections.join("\n\n");
-  assert.ok(docs.length > 400_000);
-  const answers = [
-    draftJson("Things", [{ name: "get_thing", method: "GET", path: "/things/{id}" }]),
-    draftJson("Other name", [{ name: "list_things", method: "GET", path: "/things" }]),
-    draftJson("Third", [
-      { name: "get_thing", method: "GET", path: "/things/{id}" },
-      { name: "create_thing", method: "POST", path: "/things" },
-    ]),
-  ];
-  prepare((_body, call) => chatReply(answers[call - 1] ?? draftJson("Extra", [])));
+  prepare((body) => {
+    if (discovering(body)) return chatReply(JSON.stringify({ operations: [] }));
+    const listed = listedOperations(String((body.messages as JsonMap[])[1]!.content));
+    return chatReply(
+      JSON.stringify({
+        ...JSON.parse(draftJson("Things", [])),
+        tools: listed.map((entry) => ({ ...JSON.parse(draftJson("x", [{ name: `list_${entry.path.split("/")[1]}`, method: entry.method, path: entry.path }])).tools[0], operation: entry.id })),
+      }),
+    );
+  });
   const result = await draft({ template: "full", instruction: "Build every operation.", docs });
   assert.equal(result.name, "Things");
-  assert.deepEqual(
-    result.tools.map((tool) => tool.name),
-    ["get_thing", "list_things", "create_thing"],
-  );
-  assert.equal(result.passes, gateway.upstream.length);
-  assert.equal(result.parts, gateway.upstream.length);
-  assert.ok(result.parts >= 3);
-  for (const call of gateway.upstream) assert.ok(userText(gateway.upstream.indexOf(call)).length < 200_000);
-  assert.match(userText(0), new RegExp(`This is part 1 of ${result.parts}`));
-  assert.match(userText(1), /These tools already exist from earlier parts: get_thing\./);
-  assert.match(userText(1), /Endpoint \d+/);
-  assert.equal(gateway.upstream.some((call) => Array.isArray(call.body?.tools)), false);
+  assert.equal(result.tools.length, count);
+  assert.equal(result.coverage?.covered, count);
+  const batches = gateway.upstream.filter((call) => listedOperations(String((call.body!.messages as JsonMap[])[1]!.content)).length > 0);
+  assert.equal(batches.length, Math.ceil(count / 12));
+  assert.equal(result.passes, batches.length);
+  for (const call of batches) assert.ok(String((call.body!.messages as JsonMap[])[1]!.content).length < 80_000);
+  assert.match(String((batches[1]!.body!.messages as JsonMap[])[1]!.content), /Tools that already exist \(do not repeat them\): list_resource0/);
 });
 
 test("an OpenAPI document linked from protected docs pages takes the import path", async () => {

@@ -84,7 +84,7 @@ function optionOf(readiness: McpReadiness): OAuthServerOption | null {
 
 async function consentAccess(session: AuthenticatedSession, endpoint: McpEndpointScope): Promise<OAuthConsentAccess> {
   if (endpoint.kind === "server") {
-    const readiness = await serverReadiness(await selfMcpChain(session), endpoint.serverId);
+    const readiness = await serverReadiness(await selfMcpChain(session), endpoint.serverId, endpoint.instance);
     return { server: optionOf(readiness), readiness, knowledgeBases: [], locked: true };
   }
   if (endpoint.kind === "system") return NO_ACCESS;
@@ -165,6 +165,10 @@ async function consentGrants(session: AuthenticatedSession, endpoint: McpEndpoin
     throw new Error("VALIDATION");
   }
   if (servers.length !== 1) throw new Error("VALIDATION");
+  if (endpoint.kind === "server" && endpoint.instance) {
+    const pinned = await serverReadiness(await selfMcpChain(session), endpoint.serverId, endpoint.instance);
+    if (pinned.state === "not_available") throw new Error("VALIDATION");
+  }
   return { target, servers, knowledgeStoreIds, systemPermissions: [] };
 }
 

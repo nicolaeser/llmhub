@@ -102,6 +102,8 @@ function McpServersPage({ capabilities }: { capabilities: McpCapabilities }) {
   const builderState = useOverlayState();
   const mediaState = useOverlayState();
   const knowledgeState = useOverlayState();
+  const extendState = useOverlayState();
+  const [extending, setExtending] = useState<McpServerView | null>(null);
   const signedIn = oauthResult === "connected" && Boolean(oauthServer);
 
   useEffect(() => {
@@ -131,6 +133,12 @@ function McpServersPage({ capabilities }: { capabilities: McpCapabilities }) {
   function connectWith(target: ConnectTarget, token: ConnectToken) {
     setHandoff(token);
     setSearchParams({ ...connectParams(target), auth: "token" });
+  }
+
+  function extend(server: McpServerView) {
+    setExtending(server);
+    setDialogKey((n) => n + 1);
+    extendState.open();
   }
 
   function add(choice: AddChoice) {
@@ -216,6 +224,7 @@ function McpServersPage({ capabilities }: { capabilities: McpCapabilities }) {
                       role={{ manage: canManage, installs: canInstall, companyId }}
                       onChanged={replace}
                       onDeleted={(id) => setData((current) => ({ ...current, servers: current.servers.filter((row) => row.id !== id) }))}
+                      onExtend={canManage ? extend : undefined}
                     />
                   )}
                 </div>
@@ -257,6 +266,18 @@ function McpServersPage({ capabilities }: { capabilities: McpCapabilities }) {
             onModel={(builderModel) => setData((current) => ({ ...current, builderModel }))}
             onCreated={created}
           />
+          {extending ? (
+            <BuilderDialog
+              key={`extend-${dialogKey}`}
+              state={extendState}
+              model={data.builderModel}
+              models={data.models}
+              canTestModels={data.canTestModels}
+              extend={{ id: extending.id, name: extending.name, url: extending.url }}
+              onModel={(builderModel) => setData((current) => ({ ...current, builderModel }))}
+              onCreated={replace}
+            />
+          ) : null}
         </>
       ) : null}
     </div>

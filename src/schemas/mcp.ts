@@ -16,7 +16,7 @@ export const MCP_ACCESS_LEVELS = ["none", "read", "write", "all"] as const;
 export const MCP_RULE_ACCESS = ["inherit", ...MCP_ACCESS_LEVELS] as const;
 export const MCP_BUILDER_TEMPLATES = ["readonly", "writes", "full", "custom"] as const;
 export const MAX_MCP_ASSIGNMENTS = 500;
-export const MAX_HOSTED_TOOLS = 200;
+export const MAX_HOSTED_TOOLS = 1_000;
 export const MAX_BUILDER_DOCS = 600_000;
 
 const RESERVED_HEADERS = new Set([
@@ -491,6 +491,7 @@ export const mcpInstallationTargetSchema = z.object({
 
 const personalCredentialShape = {
   serverId: z.string().min(1).max(64),
+  instanceId: z.string().min(1).max(64).optional(),
   enabled: z.boolean().default(true),
   authType: z.enum(MCP_STATIC_AUTH_TYPES),
   authHeader: z.string().trim().max(64).default(""),
@@ -524,8 +525,18 @@ export const mcpMemberCredentialSchema = z
 
 export const mcpMemberCredentialTargetSchema = z.object({
   serverId: z.string().min(1).max(64),
+  instanceId: z.string().min(1).max(64).optional(),
   memberId: z.string().min(1).max(64),
 });
+
+export const mcpPersonalTargetSchema = z.union([
+  z
+    .string()
+    .min(1)
+    .max(64)
+    .transform((serverId) => ({ serverId, instanceId: undefined })),
+  z.object({ serverId: z.string().min(1).max(64), instanceId: z.string().min(1).max(64).optional() }),
+]);
 
 export const mcpOAuthCallbackSchema = z.object({
   code: z.string().max(4096).default(""),

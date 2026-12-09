@@ -11,11 +11,16 @@ import { canIssueMcpAccess, selfMcpChain } from "@/lib/mcp/access-tokens";
 import { classifyTools, defaultAccessOf, explainAccess, toolActionsOf } from "@/lib/mcp/resolve";
 import { opensMcp } from "@/lib/mcp/scope";
 import { grantOf } from "@/lib/mcp/tool-levels";
+import { MCP_DEFAULT_INSTANCE_SLUG } from "@/lib/mcp/instance-slug";
 import {
   chainConditions,
+  credentialFallbackOf,
   credentialModeOf,
   inChainOf,
+  installableMode,
   installationOAuthAllowed,
+  instanceScopeOf,
+  instanceSlugOf,
   loadMcpServers,
   personalCredentialWhere,
   serverKindOf,
@@ -23,7 +28,12 @@ import {
 import { mcpReadinessSchema } from "@/schemas/mcp-readiness";
 import type {
   McpChain,
+  McpCredentialMode,
   McpEffectiveServer,
+  McpInstanceConnection,
+  McpInstanceReadiness,
+  McpInstanceReadinessState,
+  McpInstanceRef,
   McpReadiness,
   McpReadinessAction,
   McpReadinessServer,
@@ -156,20 +166,117 @@ async function toollessServers(chain: McpChain, known: ReadonlySet<string>, ids:
   return found;
 }
 
-async function personalCredentialServers(chain: McpChain, ids: readonly string[]): Promise<Set<string>> {
+type InstanceCandidateRow = {
+  id: string;
+  name: string;
+  kind: string;
+  credentialMode: string;
+  credentialFallback: string;
+  lastError: string;
+  refreshedAt: Date | null;
+  installations: { id: string; orgId: string | null; name: string; slug: string | null; lastError: string; checkedAt: Date | null }[];
+};
+
+type InstanceCandidate = McpInstanceRef & { lastError: string; checkedAt: string | null };
+
+export function instanceCandidates(row: InstanceCandidateRow, chain: Pick<McpChain, "orgId">): InstanceCandidate[] {
+  const own: InstanceCandidate = {
+    id: null,
+    slug: MCP_DEFAULT_INSTANCE_SLUG,
+    name: row.name,
+    scope: "default",
+    orgId: null,
+    lastError: row.lastError,
+    checkedAt: row.refreshedAt?.toISOString() ?? null,
+  };
+  const kind = serverKindOf(row.kind);
+  if (kind === "media" || kind === "knowledge") return [own];
+  const mode = credentialModeOf(row);
+  const fallback = mode === "person" ? credentialFallbackOf(row.credentialFallback) : "none";
+  const ordered = [...row.installations].sort((a, b) => instanceSlugOf(a).localeCompare(instanceSlugOf(b)));
+  const platform = ordered.filter((item) => !item.orgId);
+  const company = installableMode(mode, fallback) && chain.orgId ? ordered.filter((item) => item.orgId === chain.orgId) : [];
+  const withDefault = mode === "shared" || (mode === "person" && !(fallback === "company" && company.length));
+  return [
+    ...(withDefault ? [own] : []),
+    ...[...platform, ...company].map(
+      (item): InstanceCandidate => ({
+        id: item.id,
+        slug: instanceSlugOf(item),
+        name: item.name || instanceSlugOf(item),
+        scope: instanceScopeOf(item),
+        orgId: item.orgId,
+        lastError: item.lastError,
+        checkedAt: item.checkedAt?.toISOString() ?? null,
+      }),
+    ),
+  ];
+}
+
+function missingState(candidate: McpInstanceRef, mode: McpCredentialMode, chain: McpChain): McpInstanceReadinessState {
+  if (mode === "person" && personalPossible(chain)) return "needs_my_credential";
+  return candidate.scope === "company" ? "needs_company_credential" : "needs_shared_signin";
+}
+
+export function instanceReadinessOf(
+  row: InstanceCandidateRow,
+  chain: McpChain,
+  usable: readonly McpInstanceConnection[],
+  scoped: ReadonlySet<string>,
+): McpInstanceReadiness[] {
+  const mode = credentialModeOf(row);
+  const bySlug = new Map(usable.map((item) => [item.slug, item]));
+  return instanceCandidates(row, chain).map((candidate) => {
+    const connection = bySlug.get(candidate.slug);
+    const state: McpInstanceReadinessState = connection
+      ? scoped.has(gapKey(connection.record))
+        ? "needs_scope"
+        : "ready"
+      : missingState(candidate, mode, chain);
+    return { ...candidate, state };
+  });
+}
+
+async function candidateRows(chain: McpChain, ids: readonly string[]): Promise<Map<string, InstanceCandidateRow>> {
+  if (!ids.length) return new Map();
+  const orgId = chain.orgId || "__none__";
+  const rows = await db.orm.public.McpServer.where((server) => server.id.in([...ids]))
+    .select("id", "name", "kind", "credentialMode", "credentialFallback", "lastError", "refreshedAt")
+    .include("installations", (installations) =>
+      installations
+        .where({ enabled: true })
+        .where((installation, { fns }) => fns.or(installation.orgId.isNull(), installation.orgId.eq(orgId)))
+        .select("id", "orgId", "name", "slug", "lastError", "checkedAt"),
+    )
+    .all();
+  return new Map(rows.map((row) => [row.id, row]));
+}
+
+export async function personalCredentialServers(chain: McpChain, ids: readonly string[]): Promise<Set<string>> {
   if (!ids.length || !personalPossible(chain)) return new Set();
   const rows = await db.orm.public.McpUserCredential.where(personalCredentialWhere(chain))
     .where((credential) => credential.serverId.in([...ids]))
-    .select("serverId")
+    .select("serverId", "instanceKey")
+    .include("installation", (installation) => installation.select("orgId", "enabled"))
     .all();
-  return new Set(rows.map((row) => row.serverId));
+  return new Set(
+    rows
+      .filter((row) => {
+        if (!row.instanceKey) return true;
+        const instance = row.installation;
+        return Boolean(instance?.enabled && (!instance.orgId || instance.orgId === chain.orgId));
+      })
+      .map((row) => row.serverId),
+  );
 }
 
-async function scopeGaps(records: ReadonlyMap<string, McpServerRecord>, granted: readonly string[]): Promise<Set<string>> {
-  const oauth = granted.flatMap((id) => {
-    const record = records.get(id);
-    return record?.authType === "oauth" && record.oauthGrant === "authorization_code" ? [record] : [];
-  });
+function gapKey(record: Pick<McpServerRecord, "id" | "credentialId" | "installationId">): string {
+  if (record.credentialId) return `c:${record.credentialId}`;
+  return record.installationId ? `i:${record.installationId}` : `s:${record.id}`;
+}
+
+async function scopeGaps(records: readonly McpServerRecord[]): Promise<Set<string>> {
+  const oauth = records.filter((record) => record.authType === "oauth" && record.oauthGrant === "authorization_code");
   if (!oauth.length) return new Set();
   const credentials = oauth.filter((record) => record.credentialId);
   const installations = oauth.filter((record) => !record.credentialId && record.installationId);
@@ -191,18 +298,25 @@ async function scopeGaps(records: ReadonlyMap<string, McpServerRecord>, granted:
           .all()
       : [],
   ]);
-  const needing = new Set([
+  return new Set([
     ...personal.filter((row) => row.needsScope).map((row) => `c:${row.credentialId}`),
     ...company.filter((row) => row.needsScope).map((row) => `i:${row.installationId}`),
     ...server.filter((row) => row.needsScope).map((row) => `s:${row.serverId}`),
   ]);
-  return new Set(
-    oauth
-      .filter((record) =>
-        needing.has(record.credentialId ? `c:${record.credentialId}` : record.installationId ? `i:${record.installationId}` : `s:${record.id}`),
-      )
-      .map((record) => record.id),
-  );
+}
+
+export async function serverInstanceReadiness(
+  chain: McpChain,
+  serverId: string,
+  connections: readonly McpInstanceConnection[],
+): Promise<McpInstanceReadiness[]> {
+  const [rows, gaps] = await Promise.all([candidateRows(chain, [serverId]), scopeGaps(connections.map((item) => item.record))]);
+  const row = rows.get(serverId);
+  return row ? instanceReadinessOf(row, chain, connections, gaps) : [];
+}
+
+function allNeedScope(connections: readonly McpInstanceConnection[] | undefined, gaps: ReadonlySet<string>): boolean {
+  return Boolean(connections?.length && connections.every((item) => gaps.has(gapKey(item.record))));
 }
 
 export async function mcpReadiness(chain: McpChain, serverIds?: readonly string[]): Promise<McpReadiness[]> {
@@ -210,33 +324,36 @@ export async function mcpReadiness(chain: McpChain, serverIds?: readonly string[
   const allowed = requested ? requested.filter((id) => whitelistAllows(chain, id)) : null;
   if (requested && !allowed?.length) return requested.map(unavailableReadiness);
   const scoped: McpChain = allowed ? { ...chain, serverIds: allowed } : chain;
-  const { servers, records, lackingCredentials } = await loadMcpServers(scoped);
+  const { servers, connections, lackingCredentials } = await loadMcpServers(scoped);
   const granted = new Map(servers.map((server) => [server.serverId, server]));
   const lacking = new Set(lackingCredentials);
   const known = new Set([...granted.keys(), ...lacking]);
   const remaining = allowed ? allowed.filter((id) => !known.has(id)) : null;
-  const [toolless, details, needsScope] = await Promise.all([
-    toollessServers(scoped, known, remaining),
-    detailRows([...known]),
-    scopeGaps(records, [...granted.keys()]),
+  const usable = [...granted.keys()].flatMap((id) => (connections.get(id) ?? []).map((item) => item.record));
+  const [toolless, details, gaps] = await Promise.all([toollessServers(scoped, known, remaining), detailRows([...known]), scopeGaps(usable)]);
+  const [personal, candidates] = await Promise.all([
+    personalCredentialServers(chain, [...toolless.keys()]),
+    candidateRows(chain, [...known, ...toolless.keys()]),
   ]);
-  const personal = await personalCredentialServers(chain, [...toolless.keys()]);
   const rows = new Map([...details, ...toolless]);
   const ids = requested ?? [...rows.values()].sort((a, b) => a.name.localeCompare(b.name)).map((row) => row.id);
-  return ids.map((id) =>
-    readinessOf(
+  return ids.map((id) => {
+    const readiness = readinessOf(
       id,
       {
         granted: granted.get(id) ?? null,
         lacking: lacking.has(id),
         toolless: toolless.has(id),
-        needsScope: needsScope.has(id),
+        needsScope: allNeedScope(connections.get(id), gaps),
         hasPersonal: personal.has(id),
         row: rows.get(id) ?? null,
       },
       chain,
-    ),
-  );
+    );
+    const candidate = candidates.get(id);
+    if (!readiness.server || !candidate) return readiness;
+    return { ...readiness, instances: instanceReadinessOf(candidate, chain, connections.get(id) ?? [], gaps) };
+  });
 }
 
 export async function loadMcpReadiness(raw?: unknown): Promise<McpReadiness[]> {
@@ -247,9 +364,34 @@ export async function loadMcpReadiness(raw?: unknown): Promise<McpReadiness[]> {
   return mcpReadiness(await selfMcpChain(session), parsed.data.serverIds);
 }
 
-export async function serverReadiness(chain: McpChain, serverId: string): Promise<McpReadiness> {
+function instanceAction(instance: McpInstanceReadiness, server: McpReadinessServer, serverId: string, chain: McpChain): McpReadinessAction {
+  const personal = chain.userId && !chain.memberId;
+  if (instance.state === "ready") return NONE;
+  if (instance.state === "needs_my_credential") return personal ? { kind: "connect_personal", serverId } : ASK_COMPANY_ADMIN;
+  if (instance.state === "needs_scope" && server.credentialMode === "person" && personal) return { kind: "connect_personal", serverId };
+  if (instance.state === "needs_company_credential" || instance.scope === "company") return chain.orgId ? ASK_COMPANY_ADMIN : ASK_ADMIN;
+  return ASK_ADMIN;
+}
+
+export function pinnedReadiness(readiness: McpReadiness, slug: string, chain: McpChain): McpReadiness {
+  const instance = readiness.instances?.find((item) => item.slug === slug);
+  if (!instance || !readiness.server) return unavailableReadiness(readiness.serverId);
+  const pinned = { ...readiness, instances: [instance] };
+  if (readiness.state === "no_tools" || readiness.state === "person_only") return pinned;
+  const usable = instance.state === "ready" || instance.state === "needs_scope";
+  if (usable && !readiness.grant) return pinned;
+  return {
+    ...pinned,
+    state: instance.state,
+    nextAction: instanceAction(instance, readiness.server, readiness.serverId, chain),
+    grant: usable ? readiness.grant : null,
+  };
+}
+
+export async function serverReadiness(chain: McpChain, serverId: string, instance?: string): Promise<McpReadiness> {
   const [readiness] = await mcpReadiness(chain, [serverId]);
-  return readiness ?? unavailableReadiness(serverId);
+  if (!readiness) return unavailableReadiness(serverId);
+  return instance ? pinnedReadiness(readiness, instance, chain) : readiness;
 }
 
 const ENDPOINT_HINTS: Partial<Record<McpReadinessState, (name: string, action: McpReadinessAction) => string>> = {

@@ -9,6 +9,8 @@ import {
   mcpServerInputSchema,
   mediaServerSchema,
 } from "@/schemas/mcp";
+import { buildReuseSchema, buildServerSchema } from "@/schemas/mcp-build";
+import { mcpInstanceCreateSchema, mcpInstanceTestSchema, mcpInstanceUpdateSchema } from "@/schemas/mcp-instances";
 import { bodyOf, idParam } from "@/schemas/app/strict";
 
 export const mcpServerBodySchema = bodyOf(mcpServerInputSchema);
@@ -34,3 +36,31 @@ export const mcpPermissionsBodySchema = bodyOf(mcpPermissionsSchema, ["serverId"
 export const mcpInstallationBodySchema = bodyOf(mcpInstallationSchema, ["serverId", "orgId"]);
 
 export const installationParamsSchema = z.object({ id: idParam, companyId: idParam }).strict();
+
+export const instanceParamsSchema = z.object({ id: idParam, instanceId: idParam }).strict();
+
+export const mcpInstanceListQuerySchema = z.object({ orgId: idParam.optional() }).strict();
+
+export const mcpInstanceCreateBodySchema = bodyOf(mcpInstanceCreateSchema, ["serverId"]);
+
+export const mcpInstanceUpdateBodySchema = bodyOf(mcpInstanceUpdateSchema, ["serverId", "instanceId"]);
+
+export const mcpInstanceProbeBodySchema = z
+  .object({ orgId: mcpInstanceTestSchema.shape.orgId, draft: mcpInstanceTestSchema.shape.draft.unwrap() })
+  .strict();
+
+export const mcpInstanceTestBodySchema = z.object({ draft: mcpInstanceTestSchema.shape.draft }).strict();
+
+export const buildReuseBodySchema = bodyOf(buildReuseSchema, ["serverId"]);
+
+export const buildServerBodySchema = bodyOf(
+  z.object({
+    ...hostedServerSchema.shape,
+    tools: buildServerSchema.shape.tools,
+    actions: buildServerSchema.shape.actions,
+  }),
+);
+
+export const buildExtendBodySchema = bodyOf(
+  z.object({ tools: buildServerSchema.shape.tools, actions: buildServerSchema.shape.actions }),
+);

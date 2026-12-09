@@ -6,6 +6,7 @@ import { asStringArray } from "@/lib/gateway/core";
 import { assignmentViews, holderOrg, mcpSharedRules } from "@/lib/mcp/assignments";
 import { mcpAccess, seesMcp, visibleToCompany } from "@/lib/mcp/scope";
 import { installationViews, loginView } from "@/lib/mcp/catalog";
+import { instanceCount } from "@/lib/mcp/instance-count";
 import { eraOf, toolSpecs } from "@/lib/mcp/client";
 import { defaultAccessOf, toolActionsOf } from "@/lib/mcp/resolve";
 import {
@@ -62,14 +63,14 @@ export function serverRows(q: Queryable = db) {
     .include("assignments", (assignments) => assignments.with(mcpSharedRules))
     .include("installations", (installations) =>
       installations
-        .select("id", "orgId", "enabled", "baseUrl", "authType", "authHeader", "authSecret", "lastError", "checkedAt")
+        .select("id", "orgId", "name", "slug", "enabled", "baseUrl", "authType", "authHeader", "authSecret", "lastError", "checkedAt")
         .include("org", (org) => org.select("alias"))
         .include("oauthLogin", (login) => login.select("status", "scope", "needsScope", "expiresAt", "connectedAt", "issuer", "client"))
-        .orderBy((installation) => installation.org.alias.asc()),
+        .orderBy([(installation) => installation.createdAt.asc(), (installation) => installation.id.asc()]),
     )
     .include("userCredentials", (credentials) =>
       credentials
-        .select("id", "userId", "memberId", "enabled", "authType", "authHeader", "authSecret", "lastError", "checkedAt")
+        .select("id", "userId", "memberId", "instanceKey", "enabled", "authType", "authHeader", "authSecret", "lastError", "checkedAt")
         .include("oauthLogin", (login) => login.select("status", "scope", "needsScope", "expiresAt", "connectedAt", "issuer", "client")),
     )
     .include("oauthLogin", (login) => login.select("status", "scope", "needsScope", "expiresAt", "connectedAt", "issuer", "client"));
@@ -90,7 +91,7 @@ function personalCredentialView(
   viewerUserId: string | null,
 ): McpPersonalCredentialView | null {
   if (!viewerUserId || !credentials?.length) return null;
-  const own = credentials.find((cred) => cred.userId === viewerUserId);
+  const own = credentials.find((cred) => cred.userId === viewerUserId && cred.instanceKey === "");
   if (!own) return null;
   return {
     id: own.id,
@@ -136,7 +137,7 @@ function statusOf(row: ServerRow, companyId: string | null = null, viewerUserId:
   if (!row.enabled) return "disabled";
   const mode = credentialModeOf(row);
   if (mode === "person") {
-    const own = viewerUserId ? (row.userCredentials ?? []).find((cred) => cred.userId === viewerUserId) : undefined;
+    const own = viewerUserId ? (row.userCredentials ?? []).find((cred) => cred.userId === viewerUserId && cred.instanceKey === "") : undefined;
     if (own && credentialActive(own)) return "connected";
     const fallback = credentialFallbackOf(row.credentialFallback);
     if (fallback === "company" && installationActive(row, companyId)) return "connected";
@@ -212,6 +213,7 @@ export function viewOf(
     tools: toolSpecs(row.tools),
     toolActions: toolActionsOf(row.toolActions),
     installations: canRead ? installationStatusViews(row, companyId) : [],
+    instanceCount: instanceCount(row.installations, companyId, canRead),
     transport: record.transport,
     protocolVersion: row.protocolVersion,
     era: eraOf(record),

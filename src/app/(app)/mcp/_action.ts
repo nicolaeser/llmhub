@@ -15,6 +15,17 @@ import { diagnoseAccess } from "@/lib/mcp/diagnose";
 import { loadMcpReadiness } from "@/lib/mcp/readiness";
 import { setBuilderModel } from "@/lib/mcp/builder";
 import {
+  cancelMcpBuild,
+  createServerFromBuild,
+  extendServerFromBuild,
+  latestMcpBuild,
+  loadMcpBuild,
+  recrawlMcpBuild,
+  retryMcpBuildOperations,
+  retryMcpBuildPages,
+  reuseMcpBuildDocs,
+} from "@/lib/mcp/docs-build";
+import {
   changeCredentialMode,
   saveServerInstallation,
   saveServerPermissions,
@@ -22,12 +33,15 @@ import {
 } from "@/lib/mcp/catalog-console";
 import {
   disconnectInstallationOAuth,
+  disconnectInstanceOAuth,
   disconnectMcpOAuth,
   disconnectPersonalMcpOAuth,
   startInstallationOAuth,
+  startInstanceOAuth,
   startMcpOAuth,
   startPersonalMcpOAuth,
 } from "@/lib/mcp/server-oauth";
+import { createMcpInstance, deleteMcpInstance, listMcpInstances, testMcpInstance, updateMcpInstance } from "@/lib/mcp/instances";
 import { deletePersonalMcpCredential, savePersonalMcpCredential } from "@/lib/mcp/personal-credentials";
 import { loadConnectedApps, revokeConnectedApp } from "@/lib/oauth/grants";
 import { probeMcpServer, refreshMcpServer, testMcpCredential } from "@/lib/mcp/server-probe";
@@ -213,4 +227,68 @@ export async function diagnoseMcpAccessAction(input: unknown) {
 
 export async function mcpReadinessAction(input?: unknown) {
   return runAction(() => loadMcpReadiness(input));
+}
+
+export async function listMcpInstancesAction(input: unknown) {
+  return runAction(() => listMcpInstances(input));
+}
+
+export async function createMcpInstanceAction(input: unknown) {
+  return runAction(() => createMcpInstance(input));
+}
+
+export async function updateMcpInstanceAction(input: unknown) {
+  return runAction(() => updateMcpInstance(input));
+}
+
+export async function deleteMcpInstanceAction(input: unknown) {
+  return runAction(() => deleteMcpInstance(input));
+}
+
+export async function testMcpInstanceAction(input: unknown) {
+  return runAction(() => testMcpInstance(input));
+}
+
+export async function startInstanceOAuthAction(input: unknown) {
+  return runAction(() => startInstanceOAuth(input));
+}
+
+export async function disconnectInstanceOAuthAction(input: unknown) {
+  return runAction(() => disconnectInstanceOAuth(input));
+}
+
+export async function loadMcpBuildAction(input: unknown) {
+  return runAction(() => loadMcpBuild(input));
+}
+
+export async function latestMcpBuildAction() {
+  return runAction(() => latestMcpBuild());
+}
+
+export async function cancelMcpBuildAction(input: unknown) {
+  return runAction(() => cancelMcpBuild(input));
+}
+
+export async function retryMcpBuildPagesAction(input: unknown) {
+  return runAction(() => retryMcpBuildPages(input));
+}
+
+export async function retryMcpBuildOperationsAction(input: unknown) {
+  return runAction(() => retryMcpBuildOperations(input));
+}
+
+export async function recrawlMcpBuildAction(input: unknown) {
+  return runAction(() => recrawlMcpBuild(input));
+}
+
+export async function reuseMcpBuildDocsAction(input: unknown) {
+  return runAction(() => reuseMcpBuildDocs(input));
+}
+
+export async function createServerFromBuildAction(input: unknown) {
+  return runAction(() => createServerFromBuild(input));
+}
+
+export async function extendServerFromBuildAction(input: unknown) {
+  return runAction(() => extendServerFromBuild(input));
 }

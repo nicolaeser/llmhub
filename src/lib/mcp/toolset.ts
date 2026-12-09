@@ -9,8 +9,10 @@ import { callHosted, hostedSpec } from "@/lib/mcp/hosted";
 import { callKnowledge, KNOWLEDGE_TOOL_TIMEOUT_MS, knowledgeSpec } from "@/lib/mcp/knowledge-tools";
 import { callMedia, MEDIA_TOOL_TIMEOUT_MS, mediaSpec } from "@/lib/mcp/media";
 import { chainIds, chainOf, classifyTools, defaultAccessOf, effectiveServers, ruleAccessOf, toolActionsOf } from "@/lib/mcp/resolve";
+import { instanceBoundTools, pickInstance, upstreamTool } from "@/lib/mcp/instance-arg";
 import { bindTools } from "@/lib/mcp/tool-names";
 import { guardedFetch } from "@/lib/mcp/transport";
+import { MCP_DEFAULT_INSTANCE_SLUG } from "@/lib/mcp/instance-slug";
 import { MCP_STATIC_AUTH_TYPES, authUsesName, installedAuthName } from "@/schemas/mcp";
 import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
@@ -18,12 +20,15 @@ import type { JsonMap, Principal } from "@/types/gateway";
 import type {
   McpAuth,
   McpAuthType,
+  McpBoundTool,
   McpChain,
   McpConnection,
   McpCredentialFallback,
   McpCredentialMode,
   McpExecutor,
   McpFetch,
+  McpInstanceConnection,
+  McpInstanceScope,
   McpOAuthGrant,
   McpServerKind,
   McpServerRecord,
@@ -184,7 +189,7 @@ function offeredTo(conditions: [ChainColumn, string][]) {
     conditions.length ? fns.or(server.global.eq(true), server.assignments.some(inChainOf(conditions))) : server.global.eq(true);
 }
 
-type InstallationCredentialRow = {
+export type InstallationCredentialRow = {
   id: string;
   baseUrl: string;
   authType: string;
@@ -193,7 +198,7 @@ type InstallationCredentialRow = {
   oauthLogin?: { status: string } | null;
 };
 
-type PersonalCredentialRow = {
+export type PersonalCredentialRow = {
   id: string;
   authType: string;
   authHeader: string;
@@ -213,13 +218,148 @@ export type CredentialServerRow = {
   userCredentials?: PersonalCredentialRow[];
 };
 
-export function personalCredentialWhere(chain: McpChain) {
+export type InstanceRow = InstallationCredentialRow & {
+  orgId: string | null;
+  name: string;
+  slug: string | null;
+  enabled: boolean;
+};
+
+export type InstanceCredentialRow = PersonalCredentialRow & {
+  instanceKey: string;
+};
+
+export type InstanceServerRow = Omit<CredentialServerRow, "installations" | "userCredentials"> & {
+  id: string;
+  name: string;
+  url: string;
+  authSecret: string;
+  internal: boolean;
+  oauthClientId: string;
+  oauthScopes: string;
+  transport: string;
+  protocolVersion: string;
+  kind?: string;
+  spec?: unknown;
+  installations?: InstanceRow[];
+  userCredentials?: InstanceCredentialRow[];
+};
+
+export function instanceSlugOf(row: { id: string; slug: string | null }): string {
+  return row.slug || row.id;
+}
+
+export function instanceScopeOf(row: { orgId: string | null }): McpInstanceScope {
+  return row.orgId ? "company" : "platform";
+}
+
+function bySlug<T extends { id: string; slug: string | null }>(rows: readonly T[]): T[] {
+  return [...rows].sort((a, b) => instanceSlugOf(a).localeCompare(instanceSlugOf(b)));
+}
+
+function instanceBase(base: McpServerRecord, row: InstanceRow): McpServerRecord {
+  return { ...base, url: row.baseUrl || base.url };
+}
+
+function connection(
+  row: InstanceRow,
+  credential: McpInstanceConnection["credential"],
+  record: McpServerRecord,
+): McpInstanceConnection {
+  return {
+    id: row.id,
+    slug: instanceSlugOf(row),
+    name: row.name || instanceSlugOf(row),
+    scope: instanceScopeOf(row),
+    orgId: row.orgId,
+    credential,
+    record,
+  };
+}
+
+function defaultConnection(name: string, credential: McpInstanceConnection["credential"], record: McpServerRecord): McpInstanceConnection {
+  return { id: null, slug: MCP_DEFAULT_INSTANCE_SLUG, name, scope: "default", orgId: null, credential, record };
+}
+
+function personalOn(
+  row: InstanceServerRow,
+  base: McpServerRecord,
+  credential: InstanceCredentialRow | undefined,
+): McpServerRecord | null {
+  return credential ? applyPersonalCredential(row, base, credential) : null;
+}
+
+export function visibleInstances(row: InstanceServerRow, chain: Pick<McpChain, "orgId">): McpInstanceConnection[] {
+  const base = serverRecord(row);
+  if (base.kind === "media" || base.kind === "knowledge") return [defaultConnection(row.name, "server", base)];
+  const mode = credentialModeOf(row);
+  const fallback = mode === "person" ? credentialFallbackOf(row.credentialFallback) : "none";
+  const enabled = (row.installations ?? []).filter((item) => item.enabled);
+  const platform = bySlug(enabled.filter((item) => !item.orgId));
+  const company =
+    installableMode(mode, fallback) && chain.orgId ? bySlug(enabled.filter((item) => item.orgId === chain.orgId)) : [];
+  const personal = new Map((row.userCredentials ?? []).map((credential) => [credential.instanceKey, credential]));
+  const own = personal.get("");
+  const result: McpInstanceConnection[] = [];
+
+  if (mode === "shared") {
+    const shared = applyShared(row, base, false);
+    if (shared) result.push(defaultConnection(row.name, "server", shared));
+  } else if (mode === "person" && !(fallback === "company" && company.length)) {
+    const mine = personalOn(row, base, own);
+    if (mine) result.push(defaultConnection(row.name, "personal", mine));
+    else if (fallback === "shared") {
+      const shared = applyShared(row, base, true);
+      if (shared) result.push(defaultConnection(row.name, "server", shared));
+    }
+  }
+
+  for (const instance of platform) {
+    const target = instanceBase(base, instance);
+    if (mode === "person") {
+      const mine = personalOn(row, target, personal.get(instance.id));
+      if (mine) result.push(connection(instance, "personal", mine));
+      else if (fallback === "shared") {
+        const shared = applyInstallation(row, base, instance);
+        if (shared) result.push(connection(instance, "instance", shared));
+      }
+      continue;
+    }
+    const record = applyInstallation(row, base, instance);
+    if (record) result.push(connection(instance, "instance", record));
+  }
+
+  for (const instance of company) {
+    const target = instanceBase(base, instance);
+    if (mode === "person") {
+      const sameUrl = target.url === base.url;
+      const mine = personalOn(row, target, personal.get(instance.id) ?? (sameUrl ? own : undefined));
+      if (mine) {
+        result.push(connection(instance, "personal", mine));
+        continue;
+      }
+    }
+    const record = applyInstallation(row, base, instance);
+    if (record) result.push(connection(instance, "instance", record));
+  }
+  return result;
+}
+
+export function instanceConnection(
+  connections: readonly McpInstanceConnection[],
+  slug?: string | null,
+): McpInstanceConnection | null {
+  if (!slug) return connections.length === 1 ? connections[0]! : null;
+  return connections.find((item) => item.slug === slug) ?? null;
+}
+
+export function personalCredentialWhere(chain: Pick<McpChain, "memberId" | "projectId" | "userId">) {
   if (chain.memberId) return { memberId: chain.memberId, enabled: true };
   if (!chain.projectId && chain.userId) return { userId: chain.userId, enabled: true };
   return { id: "__none__" };
 }
 
-function applyShared(row: CredentialServerRow, base: McpServerRecord, strictStatic: boolean): McpServerRecord | null {
+export function applyShared(row: CredentialServerRow, base: McpServerRecord, strictStatic: boolean): McpServerRecord | null {
   if (base.authType === "oauth") {
     if (base.oauthGrant === "client_credentials") return base;
     return row.oauthLogin?.status === "active" ? base : null;
@@ -230,7 +370,14 @@ function applyShared(row: CredentialServerRow, base: McpServerRecord, strictStat
 
 export function applyCompany(row: CredentialServerRow, base: McpServerRecord): McpServerRecord | null {
   const installation = (row.installations ?? [])[0];
-  if (!installation) return null;
+  return installation ? applyInstallation(row, base, installation) : null;
+}
+
+export function applyInstallation(
+  row: CredentialServerRow,
+  base: McpServerRecord,
+  installation: InstallationCredentialRow,
+): McpServerRecord | null {
   if (installation.authType === "oauth") {
     if (!installationOAuthAllowed(row) || installation.oauthLogin?.status !== "active") return null;
     return { ...base, url: installation.baseUrl || base.url, authType: "oauth", installationId: installation.id };
@@ -251,7 +398,14 @@ export function applyCompany(row: CredentialServerRow, base: McpServerRecord): M
 
 export function applyPersonal(row: CredentialServerRow, base: McpServerRecord): McpServerRecord | null {
   const credential = (row.userCredentials ?? [])[0];
-  if (!credential) return null;
+  return credential ? applyPersonalCredential(row, base, credential) : null;
+}
+
+export function applyPersonalCredential(
+  row: CredentialServerRow,
+  base: McpServerRecord,
+  credential: PersonalCredentialRow,
+): McpServerRecord | null {
   if (credential.authType === "oauth") {
     if (!installationOAuthAllowed(row) || credential.oauthLogin?.status !== "active") return null;
     return { ...base, authType: "oauth", credentialId: credential.id };
@@ -269,19 +423,6 @@ export function applyPersonal(row: CredentialServerRow, base: McpServerRecord): 
   };
 }
 
-function resolveServerCredentials(row: CredentialServerRow, base: McpServerRecord): McpServerRecord | null {
-  if (base.kind === "media" || base.kind === "knowledge") return base;
-  const mode = credentialModeOf(row);
-  if (mode === "shared") return applyShared(row, base, false);
-  if (mode === "company") return applyCompany(row, base);
-  const personal = applyPersonal(row, base);
-  if (personal) return personal;
-  const fallback = credentialFallbackOf(row.credentialFallback);
-  if (fallback === "company") return applyCompany(row, base);
-  if (fallback === "shared") return applyShared(row, base, true);
-  return null;
-}
-
 export async function loadMcpServers(chain: McpChain) {
   const conditions = chainConditions(chain);
   const enabled = db.orm.public.McpServer.where({ enabled: true });
@@ -289,7 +430,9 @@ export async function loadMcpServers(chain: McpChain) {
   const scoped = serverIds.length ? enabled.where((server) => server.id.in(serverIds)) : enabled;
   const offered = scoped.where(offeredTo(conditions));
   const anyOffered = await offered.select("id").first();
-  if (!anyOffered) return { servers: [], records: new Map<string, McpServerRecord>(), lackingCredentials: [] };
+  if (!anyOffered) {
+    return { servers: [], records: new Map<string, McpServerRecord>(), connections: new Map<string, McpInstanceConnection[]>(), lackingCredentials: [] };
+  }
   const rows = await offered
     .select(
       "id",
@@ -319,14 +462,16 @@ export async function loadMcpServers(chain: McpChain) {
     .include("oauthLogin", (login) => login.select("status"))
     .include("installations", (installations) =>
       installations
-        .where({ orgId: chain.orgId || "__none__", enabled: true })
-        .select("id", "baseUrl", "authType", "authHeader", "authSecret")
-        .include("oauthLogin", (login) => login.select("status")),
+        .where({ enabled: true })
+        .where((installation, { fns }) => fns.or(installation.orgId.isNull(), installation.orgId.eq(chain.orgId || "__none__")))
+        .select("id", "orgId", "name", "slug", "enabled", "baseUrl", "authType", "authHeader", "authSecret")
+        .include("oauthLogin", (login) => login.select("status"))
+        .orderBy([(installation) => installation.createdAt.asc(), (installation) => installation.id.asc()]),
     )
     .include("userCredentials", (credentials) =>
       credentials
         .where(personalCredentialWhere(chain))
-        .select("id", "authType", "authHeader", "authSecret")
+        .select("id", "instanceKey", "authType", "authHeader", "authSecret")
         .include("oauthLogin", (login) => login.select("status")),
     )
     .include("assignments", (assignments) =>
@@ -346,9 +491,12 @@ export async function loadMcpServers(chain: McpChain) {
     .orderBy((server) => server.name.asc())
     .all();
   const records = new Map<string, McpServerRecord>();
+  const connections = new Map<string, McpInstanceConnection[]>();
   for (const row of rows) {
-    const resolved = resolveServerCredentials(row, serverRecord(row));
-    if (resolved) records.set(row.id, resolved);
+    const visible = visibleInstances(row, chain);
+    if (!visible.length) continue;
+    records.set(row.id, visible[0]!.record);
+    connections.set(row.id, visible);
   }
   const granted = effectiveServers(
     rows.map((row) => ({
@@ -372,7 +520,7 @@ export async function loadMcpServers(chain: McpChain) {
   );
   const servers = granted.filter((server) => records.has(server.serverId));
   const lackingCredentials = granted.filter((server) => !records.has(server.serverId)).map((server) => server.serverId);
-  return { servers, records, lackingCredentials };
+  return { servers, records, connections, lackingCredentials };
 }
 
 function changed(record: McpServerRecord, connection: McpConnection | null): connection is McpConnection {
@@ -381,47 +529,78 @@ function changed(record: McpServerRecord, connection: McpConnection | null): con
   );
 }
 
+type ExecutorTarget = { ok: true; record: McpServerRecord; args: JsonMap; key: string; ownUrl: boolean } | { ok: false; message: string };
+
+type ExecutorSession = { client: McpClient; record: McpServerRecord; ownUrl: boolean };
+
+const GONE = "This tool is no longer available.";
+
+export function executorTarget(
+  bound: McpBoundTool,
+  args: JsonMap,
+  records: ReadonlyMap<string, McpServerRecord>,
+  connections: ReadonlyMap<string, readonly McpInstanceConnection[]>,
+): ExecutorTarget {
+  const choices = connections.get(bound.serverId);
+  if (choices?.length) {
+    const picked = pickInstance(choices, args, bound.instanceArg);
+    if (!picked.ok) return picked;
+    const { instance } = picked;
+    return {
+      ok: true,
+      record: instance.record,
+      args: picked.args,
+      key: `${bound.serverId}\u0000${instance.slug}`,
+      ownUrl: instance.slug === MCP_DEFAULT_INSTANCE_SLUG,
+    };
+  }
+  const record = records.get(bound.serverId);
+  if (!record || bound.instanceArg) return { ok: false, message: GONE };
+  return { ok: true, record, args, key: bound.serverId, ownUrl: !record.installationId };
+}
+
 export function createExecutor(
   records: Map<string, McpServerRecord>,
   fetchFor: (internal: boolean) => McpFetch = guardedFetch,
   remember: (serverId: string, connection: McpConnection) => Promise<void> = rememberConnection,
   principal: Principal | null = null,
   upstream: { capabilities?: JsonMap; timeoutMs?: number } = {},
+  connections: ReadonlyMap<string, readonly McpInstanceConnection[]> = new Map(),
 ): McpExecutor {
-  const sessions = new Map<string, McpClient>();
-  const session = (record: McpServerRecord) => {
-    const existing = sessions.get(record.id);
-    if (existing) return existing;
+  const sessions = new Map<string, ExecutorSession>();
+  const session = (key: string, record: McpServerRecord, ownUrl: boolean) => {
+    const existing = sessions.get(key);
+    if (existing) return existing.client;
     const client = mcpClientFor(record, fetchFor(record.internal), upstream);
-    sessions.set(record.id, client);
+    sessions.set(key, { client, record, ownUrl });
     return client;
   };
   return {
     async call(bound, args, signal, hooks) {
-      const record = records.get(bound.serverId);
-      if (!record) return { text: "This tool is no longer available.", isError: true };
-      if (record.kind === "media") return callMedia(record.media, bound.tool.name, args, principal, fetchFor(false), signal);
-      if (record.kind === "knowledge") return callKnowledge(record.knowledge, bound.tool.name, args, principal, signal);
+      const target = executorTarget(bound, args, records, connections);
+      if (!target.ok) return { text: target.message, isError: true };
+      const { record } = target;
+      if (record.kind === "media") return callMedia(record.media, bound.tool.name, target.args, principal, fetchFor(false), signal);
+      if (record.kind === "knowledge") return callKnowledge(record.knowledge, bound.tool.name, target.args, principal, signal);
       if (record.kind === "hosted") {
-        return callHosted(record.url, record.internal, record.spec, bound.tool.name, args, signal, fetchFor(record.internal), hostedAuth(record));
+        return callHosted(record.url, record.internal, record.spec, bound.tool.name, target.args, signal, fetchFor(record.internal), hostedAuth(record));
       }
-      return session(record).callTool(bound.tool.name, args, signal, bound.tool.inputSchema, hooks);
+      return session(target.key, record, target.ownUrl).callTool(bound.tool.name, target.args, signal, upstreamTool(bound).inputSchema, hooks);
     },
     timeoutMs(bound) {
-      const kind = records.get(bound.serverId)?.kind;
+      const kind = (records.get(bound.serverId) ?? connections.get(bound.serverId)?.[0]?.record)?.kind;
       if (kind === "media") return MEDIA_TOOL_TIMEOUT_MS;
       return kind === "knowledge" ? KNOWLEDGE_TOOL_TIMEOUT_MS : (upstream.timeoutMs ?? MCP_REQUEST_TIMEOUT_MS);
     },
     async close() {
-      const open = [...sessions.entries()];
+      const open = [...sessions.values()];
       sessions.clear();
-      await Promise.all(open.map(([, client]) => client.close()));
-      for (const [serverId, client] of open) {
-        const record = records.get(serverId);
+      await Promise.all(open.map(({ client }) => client.close()));
+      for (const { client, record, ownUrl } of open) {
         const connection = client.connection;
-        if (!record || !changed(record, connection)) continue;
-        await remember(serverId, connection).catch((err) => {
-          logger.warn("mcp.connection_store_failed", { serverId, ...errorFields(err) });
+        if (!ownUrl || !changed(record, connection)) continue;
+        await remember(record.id, connection).catch((err) => {
+          logger.warn("mcp.connection_store_failed", { serverId: record.id, ...errorFields(err) });
         });
       }
     },
@@ -434,8 +613,12 @@ export async function mcpToolsetFor(
   reservedNames: Iterable<string>,
 ): Promise<McpToolset | null> {
   if (mcpOptedOut(req.headers)) return null;
-  const { servers, records } = await loadMcpServers(chainOf(principal));
-  const tools = bindTools(servers, reservedNames);
+  const { servers, records, connections } = await loadMcpServers(chainOf(principal));
+  const tools = instanceBoundTools(bindTools(servers, reservedNames), (serverId) => connections.get(serverId) ?? []);
   if (!tools.length) return null;
-  return { tools, byName: new Map(tools.map((tool) => [tool.name, tool])), executor: createExecutor(records, guardedFetch, rememberConnection, principal) };
+  return {
+    tools,
+    byName: new Map(tools.map((tool) => [tool.name, tool])),
+    executor: createExecutor(records, guardedFetch, rememberConnection, principal, {}, connections),
+  };
 }

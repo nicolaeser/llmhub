@@ -148,6 +148,8 @@ export type InstanceMetadata = {
     notificationSettings: boolean;
     digest: boolean;
     policy: boolean;
+    mcpInstances: boolean;
+    mcpBuilds: boolean;
   };
 };
 

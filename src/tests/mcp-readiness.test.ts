@@ -155,7 +155,7 @@ test("readiness reports a granted personal OAuth login that needs more scope", a
     global: true,
     authType: "oauth",
     credentialMode: "person",
-    userCredentials: [{ id: "cred1", authType: "oauth", authHeader: "", authSecret: "", oauthLogin: { status: "active" } }],
+    userCredentials: [{ id: "cred1", instanceKey: "", authType: "oauth", authHeader: "", authSecret: "", oauthLogin: { status: "active" } }],
   });
   recordedDb.reset({
     McpServer: { first: () => ({ id: "srv1" }), all: (call) => (includes(call, "userCredentials") ? [personal] : [personal]) },

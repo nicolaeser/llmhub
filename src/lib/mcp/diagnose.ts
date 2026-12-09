@@ -8,7 +8,7 @@ import { asStringArray } from "@/lib/gateway/core";
 import { keyKindOf, mcpOnlyKind } from "@/lib/keys/kind";
 import { assignmentViews, mcpAssignmentRules } from "@/lib/mcp/assignments";
 import { toolSpecs } from "@/lib/mcp/client";
-import { personalPossible, whitelistAllows } from "@/lib/mcp/readiness";
+import { personalPossible, serverInstanceReadiness, whitelistAllows } from "@/lib/mcp/readiness";
 import { classifyTools, defaultAccessOf, explainAccess, toolActionsOf } from "@/lib/mcp/resolve";
 import { editsMcpRules, managesMcp, mcpRuleCompany, visibleToCompany } from "@/lib/mcp/scope";
 import { credentialFallbackOf, credentialModeOf, loadMcpServers } from "@/lib/mcp/toolset";
@@ -27,6 +27,7 @@ import type {
   McpDiagnosisStep,
   McpDiagnosisSubject,
   McpExplanation,
+  McpInstanceReadiness,
   McpToolSpec,
 } from "@/types/mcp";
 
@@ -43,7 +44,12 @@ export type DiagnosisServer = {
   credentialFallback: McpCredentialFallback;
 };
 
-export type CredentialFacts = { granted: { level: McpAccessLevel; tools: string[] } | null; lacking: boolean; companyConnected: boolean };
+export type CredentialFacts = {
+  granted: { level: McpAccessLevel; tools: string[] } | null;
+  lacking: boolean;
+  companyConnected: boolean;
+  instances?: McpInstanceReadiness[];
+};
 
 type AccessResult = { steps: McpDiagnosisStep[]; explained: McpExplanation | null };
 
@@ -144,6 +150,7 @@ export function diagnosisOf(
     ready,
     level: ready && last?.check === "ready" ? last.level : "none",
     tools: ready && last?.check === "ready" ? last.tools : [],
+    ...(facts?.instances ? { instances: facts.instances } : {}),
   };
 }
 
@@ -244,6 +251,7 @@ async function credentialFacts(server: DiagnosisServer, chain: McpChain): Promis
     granted: granted ? { level: granted.level ?? "none", tools: granted.tools.map((tool) => tool.name) } : null,
     lacking: loaded.lackingCredentials.includes(server.id),
     companyConnected: Boolean(installation),
+    instances: await serverInstanceReadiness(chain, server.id, loaded.connections.get(server.id) ?? []),
   };
 }
 

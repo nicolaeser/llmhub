@@ -11,7 +11,8 @@ import type { McpReadiness, McpServerView } from "@/types/mcp";
 import { refreshMcpServerAction } from "../../_action";
 import { connectParams } from "../../_components/connect-target";
 import NextStepButton from "../../_components/next-step";
-import { HealthLine, ReadinessLine, ServerEndpoint, ServerTools, StatusChip } from "../../_components/server-row";
+import { chooseInstancePerCall, instancesSupported, serverHasDefault } from "@/components/mcp/instance-view";
+import { HealthLine, InstanceChips, ReadinessLine, ServerEndpoint, ServerTools, StatusChip } from "../../_components/server-row";
 import {
   accessOf,
   HEALTH_TONE,
@@ -39,7 +40,7 @@ export default function OverviewTab({
   canRead: boolean;
   onChanged: (server: McpServerView) => void;
   onEdit: (() => void) | null;
-  onOpenTab: (tab: "connection" | "tools" | "access") => void;
+  onOpenTab: (tab: "connection" | "tools" | "access" | "instances") => void;
 }) {
   const t = useTranslations("Mcp");
   const showError = useErrorToast();
@@ -49,6 +50,7 @@ export default function OverviewTab({
   const ownStep = role.manage && accessStep.kind === "ask" ? { kind: "none" as const } : accessStep;
   const shownStep = ownStep.kind === "connect_client" ? { kind: "none" as const } : ownStep;
   const access = accessOf(server);
+  const perCall = chooseInstancePerCall(server.instanceCount, serverHasDefault(server));
 
   function recheck() {
     startCheck(async () => {
@@ -126,8 +128,9 @@ export default function OverviewTab({
               {t("server.step.connectClient")}
             </Button>
           </Card.Header>
-          <Card.Content>
+          <Card.Content className="space-y-2">
             <ServerEndpoint server={server} />
+            {perCall ? <p className="text-xs break-words text-muted">{t("instances.choose.short")}</p> : null}
           </Card.Content>
         </Card>
       ) : null}
@@ -190,6 +193,18 @@ export default function OverviewTab({
                   </span>
                   <Button size="sm" variant="ghost" onPress={() => onOpenTab("access")}>
                     {t("server.details.show", { tab: "access" })}
+                    <ArrowRight size={14} aria-hidden />
+                  </Button>
+                </dd>
+              </div>
+            ) : null}
+            {instancesSupported(server) ? (
+              <div className="min-w-0">
+                <dt className="text-xs text-muted">{t("instances.title")}</dt>
+                <dd className="flex flex-wrap items-center gap-2 text-sm text-foreground">
+                  {server.instanceCount.total ? <InstanceChips server={server} /> : <span>{t("instances.none")}</span>}
+                  <Button size="sm" variant="ghost" onPress={() => onOpenTab("instances")}>
+                    {t("server.details.show", { tab: "instances" })}
                     <ArrowRight size={14} aria-hidden />
                   </Button>
                 </dd>

@@ -21,8 +21,8 @@
     "title": "MCP Anything",
     "description": "Macht aus jeder HTTP-API einen MCP-Server: OpenAPI-Dokument importieren oder die Doku vom Assistenten lesen lassen, Tools auswählen und festlegen, wer sie aufrufen darf.",
     "stepsLabel": "Schritte",
-    "step": "{step, select, brief {Auftrag} review {Entwurf} access {Zugriff} other {Schritt}}",
-    "stepHint": "{step, select, brief {Wähle eine Vorlage, sag was gebaut werden soll, und gib die API-Dokumentation an: Links, auch hinter einer Anmeldung, eingefügten Text oder Dateien.} review {Prüfe den Server und welche Tools es gibt. Die Aktion ist das, was eine Key-Regel später sperren kann.} access {Erlaube API-Keys, Personen oder andere Ebenen, und nimm jedem einzelne Tools oder Aktionen weg.} other {}}",
+    "step": "{step, select, brief {Auftrag} build {Build} review {Entwurf} access {Zugriff} other {Schritt}}",
+    "stepHint": "{step, select, brief {Wähle eine Vorlage, sag was gebaut werden soll, und gib die API-Dokumentation an: Links, auch hinter einer Anmeldung, eingefügten Text oder Dateien.} build {Die gesamte Dokumentation wird im Hintergrund gecrawlt und indexiert, danach wird jede Operation entworfen. Der Build läuft weiter, wenn du diesen Dialog schließt.} review {Prüfe den Server und welche Tools es gibt. Die Aktion ist das, was eine Key-Regel später sperren kann.} access {Erlaube API-Keys, Personen oder andere Ebenen, und nimm jedem einzelne Tools oder Aktionen weg.} other {}}",
     "create": "Server anlegen",
     "back": "Zurück",
     "model": "Assistenzmodell",
@@ -41,7 +41,7 @@
     "docsHint": "Ein OpenAPI- oder Swagger-Dokument (JSON oder YAML), eine Markdown-Referenz oder anderer Text. Ein einzelner hier eingefügter Link wird wie ein Link ohne Anmeldung geladen.",
     "draft": "Server entwerfen",
     "drafting": "Dokumentation wird gelesen…",
-    "redraft": "Neu entwerfen",
+    "redraft": "Neu beginnen",
     "created": "Server angelegt",
     "endpoint": "Erlaubte Aufrufer erreichen ihn unter POST /api/v1/mcp. Dieselben Regeln für Tools und Aktionen gelten dort.",
     "notesLabel": "Annahmen",
@@ -65,9 +65,6 @@
     "docsLong": "Die Dokumentation ist länger als {max, number} Zeichen. Füge nur den Teil ein, den du brauchst.",
     "companyKey": "Jedes Unternehmen gibt seinen eigenen Key ein, wenn es den Server verbindet.",
     "loginFromDocs": "Aus der Anmeldung von Link {index, number} übernommen. Ändere sie, wenn die API eine andere Anmeldung nutzt.",
-    "imported": "Aus dem OpenAPI-Dokument importiert",
-    "importedCount": "{count, plural, one {# von {total, number} Operationen wurde zum Tool.} other {# von {total, number} Operationen wurden zu Tools.}}",
-    "importedLeft": "Operationen über {max, number} Tools hinaus oder mit Pfaden, die das Gateway nicht aufrufen kann, fehlen.",
     "baseInvalid": "Gib die vollständige Adresse ein, zum Beispiel https://api.example.com/v1.",
     "tooMany": "Ein Server hat höchstens {max, number} Tools. Schalte einige ab, um fortzufahren.",
     "searchTools": "Tools suchen",
@@ -103,11 +100,7 @@
     "removeFile": "{name} entfernen",
     "sourceName": "{kind, select, text {eingefügter Text} other {{name}}}",
     "importedSource": "Quelle: {source}.",
-    "unusedSources": "Nicht genutzt: {names}. Von den Quellen wird nur das erste OpenAPI-Dokument importiert.",
-    "crawlTitle": "Gelesene Dokumentation",
-    "crawlLine": "{url}: {pages, plural, one {# Seite gelesen} other {# Seiten gelesen}}{skipped, plural, =0 {} other {, # übersprungen}}{failed, plural, =0 {} other {, # fehlgeschlagen}}.",
-    "crawlLimit": "{limit, select, depth {Tiefere Seiten wurden ausgelassen.} pages {Beim Seitenlimit angehalten.} bytes {Beim Größenlimit angehalten.} time {Beim Zeitlimit angehalten.} other {Vorzeitig angehalten.}}",
-    "passes": "{read, select, all {Die Dokumentation war lang, deshalb hat der Assistent sie in {parts, number} Teilen gelesen.} other {Die Dokumentation war lang. Der Assistent hat {passes, number} von {parts, number} Teilen gelesen und konnte die übrigen Seiten einzeln öffnen.}}"
+    "unusedSources": "Nicht genutzt: {names}. Von den Quellen wird nur das erste OpenAPI-Dokument importiert."
   },
   "permissions": {
     "search": "Tools durchsuchen",
@@ -174,7 +167,7 @@
     "dismiss": "Schließen"
   },
   "errors": {
-    "code": "{code, select, MCP_URL_INVALID {Gib eine gültige http- oder https-URL ohne Zugangsdaten ein.} MCP_URL_INSECURE {Nutze https oder markiere den Server als intern, um http zu erlauben.} MCP_URL_BLOCKED {Diese Adresse ist nicht erlaubt. Private Adressen brauchen den Schalter „Intern“, Cloud-Metadaten-Adressen sind immer gesperrt.} MCP_UNREACHABLE {Der Server war nicht erreichbar.} MCP_TIMEOUT {Der Server hat nicht rechtzeitig geantwortet.} MCP_HTTP_ERROR {Der Server hat mit einem HTTP-Fehler geantwortet.} MCP_PROTOCOL_ERROR {Der Server hat nicht wie ein MCP-Server geantwortet.} MCP_RPC_ERROR {Der Server hat einen MCP-Fehler gemeldet.} MCP_RESPONSE_TOO_LARGE {Die Antwort des Servers war zu groß.} MCP_AUTH_FAILED {Der Server hat die Zugangsdaten abgelehnt.} MCP_AUTH_REQUIRED {Der Server braucht eine Anmeldung. Speichere ihn und nutze „Anmelden“ in seiner Zeile.} MCP_AUTH_SCOPE {Dem Token fehlt eine Berechtigung, die der Server braucht. Ergänze den Scope und melde dich erneut an.} MCP_OAUTH_SUGGESTED {Der Server verlangt OAuth. Wähle OAuth als Authentifizierung.} MCP_OAUTH_DISCOVERY {Der Autorisierungsserver wurde nicht gefunden. Läuft er im privaten Netz, markiere den Server als intern.} MCP_OAUTH_UNSUPPORTED {Der Autorisierungsserver unterstützt die sichere Anmeldung nicht, die das Gateway braucht (Authorization Code mit PKCE).} MCP_OAUTH_CLIENT_REQUIRED {Der Autorisierungsserver registriert Clients nicht automatisch. Gib eine Client-ID ein.} MCP_OAUTH_REGISTRATION {Der Autorisierungsserver hat die Client-Registrierung abgelehnt.} MCP_OAUTH_TOKEN {Der Autorisierungsserver hat kein Token ausgestellt.} MCP_OAUTH_STATE {Die Anmeldung ist abgelaufen oder wurde woanders gestartet. Starte sie erneut.} MCP_OAUTH_DENIED {Die Anmeldung wurde abgelehnt.} MCP_OAUTH_APP_URL {Die Anmeldung braucht die Konsole unter https oder localhost. Prüfe NEXT_PUBLIC_APP_URL.} MCP_VERSION_UNSUPPORTED {Der Server spricht keine MCP-Version, die das Gateway unterstützt.} MCP_INPUT_REQUIRED {Das Tool hat eine interaktive Eingabe verlangt, die das Gateway nicht liefern kann.} other {Der Server war nicht erreichbar.}}"
+    "code": "{code, select, MCP_URL_INVALID {Gib eine gültige http- oder https-URL ohne Zugangsdaten ein.} MCP_URL_INSECURE {Nutze https oder markiere den Server als intern, um http zu erlauben.} MCP_URL_BLOCKED {Diese Adresse ist nicht erlaubt. Private Adressen brauchen den Schalter „Intern“, Cloud-Metadaten-Adressen sind immer gesperrt.} MCP_UNREACHABLE {Der Server war nicht erreichbar.} MCP_DNS_FAILED {Der Hostname konnte nicht aufgelöst werden.} MCP_TLS_FAILED {Das TLS-Zertifikat des Servers konnte nicht geprüft werden.} MCP_TIMEOUT {Der Server hat nicht rechtzeitig geantwortet.} MCP_HTTP_ERROR {Der Server hat mit einem HTTP-Fehler geantwortet.} MCP_PROTOCOL_ERROR {Der Server hat nicht wie ein MCP-Server geantwortet.} MCP_RPC_ERROR {Der Server hat einen MCP-Fehler gemeldet.} MCP_RESPONSE_TOO_LARGE {Die Antwort des Servers war zu groß.} MCP_AUTH_FAILED {Der Server hat die Zugangsdaten abgelehnt.} MCP_AUTH_REQUIRED {Der Server braucht eine Anmeldung. Speichere ihn und nutze „Anmelden“ in seiner Zeile.} MCP_AUTH_SCOPE {Dem Token fehlt eine Berechtigung, die der Server braucht. Ergänze den Scope und melde dich erneut an.} MCP_OAUTH_SUGGESTED {Der Server verlangt OAuth. Wähle OAuth als Authentifizierung.} MCP_OAUTH_DISCOVERY {Der Autorisierungsserver wurde nicht gefunden. Läuft er im privaten Netz, markiere den Server als intern.} MCP_OAUTH_UNSUPPORTED {Der Autorisierungsserver unterstützt die sichere Anmeldung nicht, die das Gateway braucht (Authorization Code mit PKCE).} MCP_OAUTH_CLIENT_REQUIRED {Der Autorisierungsserver registriert Clients nicht automatisch. Gib eine Client-ID ein.} MCP_OAUTH_REGISTRATION {Der Autorisierungsserver hat die Client-Registrierung abgelehnt.} MCP_OAUTH_TOKEN {Der Autorisierungsserver hat kein Token ausgestellt.} MCP_OAUTH_STATE {Die Anmeldung ist abgelaufen oder wurde woanders gestartet. Starte sie erneut.} MCP_OAUTH_DENIED {Die Anmeldung wurde abgelehnt.} MCP_OAUTH_APP_URL {Die Anmeldung braucht die Konsole unter https oder localhost. Prüfe NEXT_PUBLIC_APP_URL.} MCP_VERSION_UNSUPPORTED {Der Server spricht keine MCP-Version, die das Gateway unterstützt.} MCP_INPUT_REQUIRED {Das Tool hat eine interaktive Eingabe verlangt, die das Gateway nicht liefern kann.} other {Der Server war nicht erreichbar.}}"
   },
   "form": {
     "title": "{mode, select, edit {{name} bearbeiten} other {MCP-Server hinzufügen}}",
@@ -605,11 +598,11 @@
     "notFoundTitle": "Server nicht gefunden",
     "notFound": "Diesen Server gibt es nicht, oder du kannst ihn nicht sehen.",
     "subtitle": "{kind, select, media {Erzeugt Bilder, Sprache und Videos mit den Modellen des Hubs.} knowledge {Durchsucht die Wissensbasen des Hubs.} hosted {Aus API-Dokumentation gebaut. Der Hub führt die Aufrufe aus.} other {Ein MCP-Server, der woanders läuft. Der Hub listet seine Tools und führt sie aus.}}",
-    "tab": "{tab, select, overview {Übersicht} connection {Verbindung} tools {Tools} access {Zugriff} other {Tab}}",
+    "tab": "{tab, select, overview {Übersicht} connection {Verbindung} tools {Tools} access {Zugriff} instances {Instanzen} other {Tab}}",
     "tabsLabel": "Bereiche des Servers",
     "more": "Mehr",
     "kind": "{kind, select, media {Medien-Tools} knowledge {Wissens-Tools} hosted {Aus API-Doku} other {Externer Server}}",
-    "menuItem": "{action, select, open {Öffnen} connect {Client verbinden} edit {Bearbeiten} enable {Aktivieren} disable {Deaktivieren} delete {Löschen} other {Aktion}}",
+    "menuItem": "{action, select, open {Öffnen} connect {Client verbinden} edit {Bearbeiten} enable {Aktivieren} disable {Deaktivieren} delete {Löschen} extend {Fehlende Operationen ergänzen} other {Aktion}}",
     "step": {
       "enable": "Aktivieren",
       "signIn": "{again, select, true {Erneut anmelden} more {Für mehr Zugriff erneut anmelden} other {Bei {name} anmelden}}",
@@ -639,7 +632,7 @@
       "kind": "Art",
       "mode": "Wessen Konto",
       "protocol": "Protokoll",
-      "show": "{tab, select, connection {Verbindung ansehen} tools {Tools ansehen} other {Zugriff ansehen}}"
+      "show": "{tab, select, connection {Verbindung ansehen} tools {Tools ansehen} instances {Instanzen ansehen} other {Zugriff ansehen}}"
     },
     "basics": {
       "description": "Name, Adresse und Netzwerk. Die Anmeldung stellst du im Tab Verbindung ein."
@@ -707,6 +700,147 @@
       "saved": "Tools gespeichert",
       "emptyTitle": "Noch keine Tools",
       "emptyHint": "{manage, select, true {Lade den Server neu, um seine Tools zu holen.} other {Der Server hat noch keine Tools gemeldet.}}"
+    }
+  },
+  "build": {
+    "status": "{status, select, waiting {Doku wird gelesen} queued {In der Warteschlange} indexing {Wird indexiert} drafting {Tools werden entworfen} done {Fertig} failed {Fehlgeschlagen} cancelled {Abgebrochen} other {Unbekannt}}",
+    "extending": "Ergänzt fehlende Operationen in {name}.",
+    "phase": "{phase, select, crawl {Dokumentation wird gelesen} index {Seiten werden indexiert} inventory {Operationen werden erfasst} discover {Operationen im Fließtext werden gesucht} server {Server wird beschrieben} draft {Tools werden entworfen} done {Fertig} other {In Arbeit}}",
+    "phaseCount": "{done, number} von {total, number}",
+    "phaseHint": "{phase, select, crawl {Der Crawler folgt Sitemaps, Navigation und Links und läuft im Hintergrund weiter. Du kannst diesen Dialog schließen und später zurückkommen.} index {Seiten werden in Abschnitte geteilt und indexiert, damit der Assistent alle durchsuchen kann.} inventory {Jede Methode und jeder Pfad aus Specs und Seiten wird eine Operation, die als Tool oder mit Begründung enden muss.} discover {Seiten ohne erkennbaren Endpunkt werden gelesen, damit auch nur im Fließtext beschriebene Operationen gefunden werden.} server {Der Assistent sucht in der Doku die Basisadresse und die Anmeldung.} draft {Der Assistent entwirft die Operationen in kleinen Gruppen, jede aus ihrem eigenen Abschnitt.} done {Jede Operation ist ein Tool, mit Begründung übersprungen oder als fehlgeschlagen aufgeführt.} other {}}",
+    "found": "Gefundene Seiten",
+    "indexed": "Indexiert",
+    "failed": "Fehlgeschlagen",
+    "skipped": "Übersprungen",
+    "operations": "{total, plural, one {# Operation} other {# Operationen}}: {covered, number} Tools, {skipped, number} übersprungen, {failed, number} fehlgeschlagen, {pending, number} offen.",
+    "discovered": "{count, plural, one {# weitere Operation im Fließtext gefunden.} other {# weitere Operationen im Fließtext gefunden.}}",
+    "truncated": "Der Crawl hat am {limit, select, pages {Seiten} bytes {Größen} time {Zeit} depth {Tiefen} other {}}limit angehalten. Seiten danach sind als übersprungen aufgeführt.",
+    "failedTitle": "Der Build wurde nicht fertig",
+    "failures": "{count, plural, one {# Seite fehlgeschlagen} other {# Seiten fehlgeschlagen}}",
+    "reason": "{reason, select, robots {Durch robots.txt gesperrt} out_of_scope {Außerhalb des Doku-Ordners} other_site {Andere Website} session_url {Abmelde- oder Lösch-Link} asset {Kein Dokument} duplicate {Doppelt} duplicate_canonical {Doppelt (kanonisch)} duplicate_redirect {Doppelt (Weiterleitung)} redirect_out_of_scope {Leitet anderswohin weiter} login_wall {Anmeldeseite} js_only {Braucht JavaScript} empty {Leere Seite} not_text {Kein Text} needs_ocr {Braucht Texterkennung} extract_failed {Nicht lesbar} too_large {Zu groß} script_without_docs {Skript ohne Doku} page_limit {Seitenlimit erreicht} byte_limit {Größenlimit erreicht} time_limit {Zeitlimit erreicht} depth_limit {Zu tief verschachtelt} cancelled {Abgebrochen} auth_required {Anmeldung abgelehnt} not_found {Nicht gefunden} rate_limited {Ratenlimit} server_error {Serverfehler} timeout {Zeitüberschreitung} network {Netzwerkfehler} blocked_address {Adresse nicht erlaubt} other {Fehlgeschlagen}}",
+    "cancel": "Build abbrechen",
+    "retryPages": "{count, plural, one {# fehlgeschlagene Seite erneut laden} other {# fehlgeschlagene Seiten erneut laden}}",
+    "retryOperations": "{count, plural, one {# fehlgeschlagene Operation erneut entwerfen} other {# fehlgeschlagene Operationen erneut entwerfen}}",
+    "recrawl": "Neu crawlen",
+    "extended": "{count, plural, one {# Tool hinzugefügt.} other {# Tools hinzugefügt.}}",
+    "extendTitle": "Fehlende Operationen zu {name} hinzufügen",
+    "extendDescription": "Liest die Dokumentation erneut und entwirft nur die Operationen, die dieser Server noch nicht hat.",
+    "resumeTitle": "Ein fertiger Build wartet",
+    "resumeText": "{tools, number} von {total, number} Operationen wurden zu Tools. Öffne ihn, um ihn zu prüfen und den Server anzulegen.",
+    "resume": "Build prüfen",
+    "reuseHint": "Nutze die zuletzt für diesen Server gecrawlte Dokumentation, oder gib unten Links und Dateien für einen neuen Crawl an.",
+    "reuse": "Letzte Dokumentation nutzen",
+    "closeRunning": "Schließen, läuft weiter",
+    "addTools": "{count, plural, one {# Tool hinzufügen} other {# Tools hinzufügen}}"
+  },
+  "coverage": {
+    "title": "Abdeckung",
+    "summary": "{mode, select, spec {Aus der API-Spezifikation.} docs {Aus den Dokumentationsseiten.} mixed {Aus der API-Spezifikation und den Dokumentationsseiten.} other {}} {total, plural, one {# Operation} other {# Operationen}}: {covered, number} Tools, {skipped, number} übersprungen, {failed, number} fehlgeschlagen.",
+    "failedHint": "{count, plural, one {# Operation konnte nicht entworfen werden. Wiederhole sie im Build-Schritt oder ergänze sie später von Hand.} other {# Operationen konnten nicht entworfen werden. Wiederhole sie im Build-Schritt oder ergänze sie später von Hand.}}",
+    "extra": "{count, plural, one {Der Assistent hat # weiteres Tool gefunden, das zu keiner erfassten Operation passt.} other {Der Assistent hat # weitere Tools gefunden, die zu keiner erfassten Operation passen.}}",
+    "filter": "Operationen anzeigen",
+    "filterOption": "{filter, select, all {Alle} covered {Tools} skipped {Übersprungen} failed {Fehlgeschlagen} other {Offen}} ({count, number})",
+    "search": "Operationen durchsuchen",
+    "noMatch": "Keine Operation passt",
+    "status": "{status, select, covered {Tool} skipped {Übersprungen} failed {Fehlgeschlagen} other {Offen}}",
+    "reason": "{code, select, template {Durch die Vorlage ausgelassen.} instruction {Durch deinen Auftrag ausgelassen.} model {Vom Assistenten übersprungen.} limit {Über dem Tool-Limit eines Servers.} convert {Der Eintrag der Spezifikation ließ sich nicht in ein Tool umwandeln.} existing {Der Server hat dieses Tool schon.} no_answer {Der Assistent hat diese Operation nicht zurückgegeben.} invalid {Der Assistent hat ein ungültiges Tool zurückgegeben.} error {Die Modellanfrage ist fehlgeschlagen.} budget {Nicht rechtzeitig erreicht.} other {}}",
+    "modelReason": "Begründung: {reason}",
+    "foundOn": "{origin, select, spec {Aus der Spezifikation} hint {Endpunkt auf} text {Erwähnt auf} model {Im Fließtext gefunden auf} other {Auf}} {page}{more, plural, =0 {} one { und # weiterer Stelle} other { und # weiteren Stellen}}",
+    "more": "{count, number} weitere anzeigen",
+    "emptyPages": "{count, plural, one {# Seite oder Abschnitt ohne erkennbaren Endpunkt} other {# Seiten oder Abschnitte ohne erkennbaren Endpunkt}} ({examined, number} vom Assistenten gelesen)",
+    "emptyHint": "Diese Seiten und Abschnitte nennen keine Methode mit Pfad. Seiten, die nach API-Referenz aussehen, hat der Assistent gelesen, um im Fließtext beschriebene Operationen zu finden.",
+    "emptyState": "{examined, select, yes {Gelesen} other {Nicht gelesen}}",
+    "sections": "Abschnitte: {names}"
+  },
+  "instances": {
+    "title": "Instanzen",
+    "description": "Jede Instanz ist eine weitere Adresse dieses Servers mit eigenen Zugangsdaten. Tools und Zugriffsregeln gelten für alle gleich.",
+    "add": "Instanz hinzufügen",
+    "none": "Keine Instanzen",
+    "count": "{count, plural, one {# Instanz} other {# Instanzen}}",
+    "failing": "{count, plural, one {# Fehler} other {# Fehler}}",
+    "authOption": "{type, select, oauth {OAuth-Anmeldung für diese Instanz} bearer {Bearer-Token} basic {Benutzername und Passwort} header {Eigener Header} query {Key oder Token in der Adresse} other {Keine Authentifizierung}}",
+    "nameDefault": "Leer lassen für den Standard des Servers: {name}.",
+    "secretKeep": "Ein Geheimnis ist gespeichert. Leer lassen, um es zu behalten.",
+    "saved": "{name} gespeichert",
+    "tested": "{name}: verbunden, {count, plural, =0 {keine Tools} one {# Tool} other {# Tools}}",
+    "deleted": "{name} gelöscht",
+    "deleteTitle": "{name} löschen?",
+    "deleteHint": "MCP-Clients, die ihre feste URL nutzen oder sie pro Aufruf wählen, erreichen sie nicht mehr. Gespeicherte Zugangsdaten und Anmeldungen dieser Instanz werden entfernt.",
+    "menu": "Aktionen für {name}",
+    "copyPinned": "Feste URL von {name} kopieren",
+    "upstream": "{own, select, true {Ziel: {url}} other {Ziel: Server-Adresse {url}}}",
+    "state": "{state, select, paused {Pausiert} signin {Anmeldung nötig} expired {Anmeldung abgelaufen} error {Fehler} connected {Verbunden} other {Nicht geprüft}}",
+    "mine": "{state, select, connected {Mein Zugang: eingerichtet} more_access {Mein Zugang: mehr Rechte nötig} expired {Mein Zugang: abgelaufen} other {Mein Zugang: fehlt}}",
+    "action": "{action, select, test {Verbindung testen} edit {Bearbeiten} personal {Meine Zugangsdaten} signout {Abmelden} delete {Löschen} other {Aktion}}",
+    "columns": "{column, select, instance {Instanz} status {Status} address {URL für MCP-Clients} other {{column}}}",
+    "credential": {
+      "oauth": "{state, select, active {OAuth-Anmeldung aktiv} expired {OAuth-Anmeldung abgelaufen} other {OAuth-Anmeldung fehlt}}",
+      "static": "{type, select, none {Keine Authentifizierung} bearer {Bearer-Token} basic {Benutzername und Passwort} header {Eigener Header} other {Key in der Adresse}}{stored, select, true { · gespeichert} other {}}"
+    },
+    "scope": {
+      "label": "Gilt für",
+      "platform": "Plattform",
+      "company": "Unternehmen {company}",
+      "hint": "{scope, select, company {Nur Personen und Keys von {company} sehen diese Instanz.} other {Alle mit Zugriff auf diesen Server sehen diese Instanz.}}"
+    },
+    "field": {
+      "name": "Name",
+      "namePlaceholder": "pve-01 Frankfurt",
+      "slug": "Kennung",
+      "slugHint": "Kleinbuchstaben, Ziffern und Bindestriche. MCP-Clients übergeben sie als Argument instance, und sie bildet das Ende der festen URL.",
+      "slugProblem": "{problem, select, empty {Gib eine Kennung ein.} reserved {Diese Kennung ist reserviert. Wähle eine andere.} taken {Eine andere Instanz nutzt diese Kennung schon.} other {Nutze 1 bis 40 Kleinbuchstaben, Ziffern oder Bindestriche, ohne Bindestrich am Anfang oder Ende.}}",
+      "url": "{kind, select, hosted {API-Basis-URL} other {URL des MCP-Servers}}",
+      "urlHint": "Leer lassen, um die Adresse des Servers zu nutzen: {url}",
+      "urlRequired": "{kind, select, hosted {Gib die API-Basis-URL dieses Hosts ein.} other {Gib die URL dieses MCP-Servers ein.}}",
+      "urlInvalid": "Gib eine http- oder https-URL ein.",
+      "description": "Beschreibung",
+      "descriptionPlaceholder": "Produktiv-Cluster in Frankfurt",
+      "descriptionHint": "Optional. MCP-Clients sehen sie neben der Kennung, damit sie die richtige Instanz wählen.",
+      "enabled": "Aktiv",
+      "enabledHint": "Schalte das aus, um die Instanz zu pausieren, ohne sie zu löschen."
+    },
+    "dialog": {
+      "addTitle": "Instanz von {server} hinzufügen",
+      "editTitle": "{name} bearbeiten",
+      "description": "{kind, select, hosted {Gleiche Tools, anderer Host: Gib die API-Basis-URL und die Zugangsdaten dieses Hosts ein.} other {Gleiche Tools, anderer Server: Gib die MCP-URL und die Zugangsdaten dieses Servers ein.}}",
+      "step": "{step, select, address {Adresse} credentials {Zugangsdaten} other {Details}}",
+      "create": "Instanz hinzufügen",
+      "pinned": "Feste URL für MCP-Clients",
+      "personalTitle": "Jede Person meldet sich mit dem eigenen Konto an",
+      "personalHint": "Dieser Server nutzt persönliche Zugangsdaten. Nach dem Speichern hinterlegt jede Person ihre eigenen Zugangsdaten für diese Instanz.",
+      "credentialsHint": "{role, select, fallback {Gilt nur für Personen ohne eigene Zugangsdaten.} other {Gilt für jeden Aufruf dieser Instanz.}}",
+      "serverOff": "Der Server ist deaktiviert. Aktiviere ihn, um zu testen."
+    },
+    "oauth": {
+      "state": "{state, select, active {Diese Instanz ist angemeldet.} expired {Die Anmeldung ist abgelaufen. Melde dich erneut an.} none {Noch nicht angemeldet. Speichere, um zur Anmeldeseite zu gelangen.} other {Nach dem Speichern wirst du zur Anmeldeseite dieser Instanz weitergeleitet.}}"
+    },
+    "test": {
+      "ok": "Verbunden mit {name}, {count, plural, =0 {keine Tools} one {# Tool} other {# Tools}}",
+      "failed": "Keine Verbindung zu {name}",
+      "detail": "{protocol} · geprüft um {when}"
+    },
+    "empty": {
+      "title": "Ein Server-Typ, mehrere Hosts",
+      "description": "{kind, select, hosted {Lege für jeden Host eine Instanz an, zum Beispiel pve-01 und pve-02 für Proxmox VE. Sie teilen Tools und Zugriffsregeln, jede hat ihre eigene Adresse und eigene Zugangsdaten.} other {Lege für jeden Server eine Instanz an, zum Beispiel eine pro Region. Sie teilen Tools und Zugriffsregeln, jede hat ihre eigene Adresse und eigene Zugangsdaten.}}",
+      "readOnly": "Nur wer diesen Server verwaltet oder ein Unternehmen einrichtet, kann Instanzen hinzufügen."
+    },
+    "choose": {
+      "title": "So wählen MCP-Clients eine Instanz",
+      "description": "Mit mehreren Instanzen bekommt jedes Tool ein Argument instance, und der MCP-Client wählt pro Aufruf eine Instanz. Soll immer dieselbe Instanz genutzt werden, trage stattdessen ihre feste URL ein.",
+      "default": "Die Adresse des Servers selbst ist als Instanz {slug} verfügbar: {url}",
+      "short": "Dieser Server hat mehrere Instanzen: Dein MCP-Client wählt pro Aufruf eine, oder du nutzt die feste URL einer Instanz."
+    },
+    "pinned": {
+      "title": "Feste URLs",
+      "empty": "Keine aktive Instanz."
+    },
+    "personal": {
+      "title": "Meine Zugangsdaten für {name}",
+      "description": "{auth, select, oauth {Melde dich mit deinem eigenen Konto bei dieser Instanz an. Deine Aufrufe darüber nutzen deine Anmeldung.} other {Gib deinen eigenen Key für diese Instanz ein. Er wird verschlüsselt gespeichert und nie wieder angezeigt.}}",
+      "signedIn": "{state, select, active {Du bist angemeldet.} other {Deine Anmeldung ist abgelaufen.}}",
+      "stored": "{type, select, none {Ohne Authentifizierung eingerichtet.} other {Deine Zugangsdaten sind gespeichert.}}",
+      "oauthHint": "Du wirst zur Anmeldeseite von {name} weitergeleitet und kommst danach hierher zurück."
     }
   }
 }
