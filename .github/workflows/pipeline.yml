@@ -115,7 +115,11 @@ jobs:
       - run: npm run styles:check
       - run: npm run heroui:check
       - run: npx tsc --noEmit
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
       - run: npm run lint
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
 
   image:
     if: inputs.publish
