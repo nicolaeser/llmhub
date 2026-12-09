@@ -21,8 +21,8 @@
     "title": "MCP Anything",
     "description": "Turn any HTTP API into an MCP server: import its OpenAPI document or let the assistant read the docs, pick the tools, then decide who may call them.",
     "stepsLabel": "Build steps",
-    "step": "{step, select, brief {Brief} review {Draft} access {Access} other {Step}}",
-    "stepHint": "{step, select, brief {Choose a template, say what to build, and add the API docs: links, also behind a sign-in, pasted text, or files.} review {Check the server and decide which tools exist. The action is what a key permission can block.} access {Allow API keys, people, or other levels, and take tools or actions away from each one.} other {}}",
+    "step": "{step, select, brief {Brief} build {Build} review {Draft} access {Access} other {Step}}",
+    "stepHint": "{step, select, brief {Choose a template, say what to build, and add the API docs: links, also behind a sign-in, pasted text, or files.} build {All documentation is crawled and indexed in the background, then every operation is drafted. The build keeps running when you close this dialog.} review {Check the server and decide which tools exist. The action is what a key permission can block.} access {Allow API keys, people, or other levels, and take tools or actions away from each one.} other {}}",
     "create": "Create server",
     "back": "Back",
     "model": "Assistant model",
@@ -41,7 +41,7 @@
     "docsHint": "An OpenAPI or Swagger document (JSON or YAML), a markdown reference, or any other text. A single link pasted here is loaded like a link without sign-in.",
     "draft": "Draft server",
     "drafting": "Reading the documentation…",
-    "redraft": "Draft again",
+    "redraft": "Start over",
     "created": "Server created",
     "endpoint": "Allowed callers reach it at POST /api/v1/mcp. Tool and action rules apply there too.",
     "notesLabel": "Assumptions",
@@ -65,9 +65,6 @@
     "docsLong": "The documentation is longer than {max, number} characters. Paste only the part you need.",
     "companyKey": "Each company enters its own key when it connects the server.",
     "loginFromDocs": "Taken from the sign-in of link {index, number}. Change it if the API uses another login.",
-    "imported": "Imported from the OpenAPI document",
-    "importedCount": "{count, plural, one {# of {total, number} operations became a tool.} other {# of {total, number} operations became tools.}}",
-    "importedLeft": "Operations past {max, number} tools, or with paths the gateway cannot call, were left out.",
     "baseInvalid": "Enter the full address, for example https://api.example.com/v1.",
     "tooMany": "A server holds at most {max, number} tools. Turn some off to continue.",
     "searchTools": "Search tools",
@@ -103,11 +100,7 @@
     "removeFile": "Remove {name}",
     "sourceName": "{kind, select, text {pasted text} other {{name}}}",
     "importedSource": "Source: {source}.",
-    "unusedSources": "Not used: {names}. Only the first OpenAPI document among the sources is imported.",
-    "crawlTitle": "Documentation read",
-    "crawlLine": "{url}: {pages, plural, one {# page read} other {# pages read}}{skipped, plural, =0 {} other {, # skipped}}{failed, plural, =0 {} other {, # failed}}.",
-    "crawlLimit": "{limit, select, depth {Deeper pages were left out.} pages {Stopped at the page limit.} bytes {Stopped at the size limit.} time {Stopped at the time limit.} other {Stopped early.}}",
-    "passes": "{read, select, all {The documentation was long, so the assistant read it in {parts, number} parts.} other {The documentation was long. The assistant read {passes, number} of {parts, number} parts and could open the other pages one by one.}}"
+    "unusedSources": "Not used: {names}. Only the first OpenAPI document among the sources is imported."
   },
   "permissions": {
     "search": "Search tools",
@@ -174,7 +167,7 @@
     "dismiss": "Dismiss"
   },
   "errors": {
-    "code": "{code, select, MCP_URL_INVALID {Enter a valid http or https URL without credentials.} MCP_URL_INSECURE {Use https, or mark the server as internal to allow http.} MCP_URL_BLOCKED {This address is not allowed. Private addresses need the internal switch, and cloud metadata addresses are always blocked.} MCP_UNREACHABLE {The server could not be reached.} MCP_TIMEOUT {The server did not answer in time.} MCP_HTTP_ERROR {The server answered with an HTTP error.} MCP_PROTOCOL_ERROR {The server did not answer like an MCP server.} MCP_RPC_ERROR {The server returned an MCP error.} MCP_RESPONSE_TOO_LARGE {The server answer was too large.} MCP_AUTH_FAILED {The server rejected the credentials.} MCP_AUTH_REQUIRED {The server needs a sign-in. Save it and use Sign in in its row.} MCP_AUTH_SCOPE {The token lacks a permission the server needs. Add the scope and sign in again.} MCP_OAUTH_SUGGESTED {The server asks for OAuth. Choose OAuth as authentication.} MCP_OAUTH_DISCOVERY {The authorization server could not be found. If it runs on a private network, mark the server as internal.} MCP_OAUTH_UNSUPPORTED {The authorization server does not support the secure sign-in this gateway needs (authorization code with PKCE).} MCP_OAUTH_CLIENT_REQUIRED {The authorization server does not register clients automatically. Enter a client ID.} MCP_OAUTH_REGISTRATION {The authorization server rejected the client registration.} MCP_OAUTH_TOKEN {The authorization server did not issue a token.} MCP_OAUTH_STATE {The sign-in expired or was started elsewhere. Start it again.} MCP_OAUTH_DENIED {The sign-in was declined.} MCP_OAUTH_APP_URL {Sign-in needs the console on https or localhost. Check NEXT_PUBLIC_APP_URL.} MCP_VERSION_UNSUPPORTED {The server speaks no MCP version this gateway supports.} MCP_INPUT_REQUIRED {The tool asked for interactive input, which the gateway cannot provide.} other {The server could not be reached.}}"
+    "code": "{code, select, MCP_URL_INVALID {Enter a valid http or https URL without credentials.} MCP_URL_INSECURE {Use https, or mark the server as internal to allow http.} MCP_URL_BLOCKED {This address is not allowed. Private addresses need the internal switch, and cloud metadata addresses are always blocked.} MCP_UNREACHABLE {The server could not be reached.} MCP_DNS_FAILED {The host name could not be resolved.} MCP_TLS_FAILED {The TLS certificate of the server could not be verified.} MCP_TIMEOUT {The server did not answer in time.} MCP_HTTP_ERROR {The server answered with an HTTP error.} MCP_PROTOCOL_ERROR {The server did not answer like an MCP server.} MCP_RPC_ERROR {The server returned an MCP error.} MCP_RESPONSE_TOO_LARGE {The server answer was too large.} MCP_AUTH_FAILED {The server rejected the credentials.} MCP_AUTH_REQUIRED {The server needs a sign-in. Save it and use Sign in in its row.} MCP_AUTH_SCOPE {The token lacks a permission the server needs. Add the scope and sign in again.} MCP_OAUTH_SUGGESTED {The server asks for OAuth. Choose OAuth as authentication.} MCP_OAUTH_DISCOVERY {The authorization server could not be found. If it runs on a private network, mark the server as internal.} MCP_OAUTH_UNSUPPORTED {The authorization server does not support the secure sign-in this gateway needs (authorization code with PKCE).} MCP_OAUTH_CLIENT_REQUIRED {The authorization server does not register clients automatically. Enter a client ID.} MCP_OAUTH_REGISTRATION {The authorization server rejected the client registration.} MCP_OAUTH_TOKEN {The authorization server did not issue a token.} MCP_OAUTH_STATE {The sign-in expired or was started elsewhere. Start it again.} MCP_OAUTH_DENIED {The sign-in was declined.} MCP_OAUTH_APP_URL {Sign-in needs the console on https or localhost. Check NEXT_PUBLIC_APP_URL.} MCP_VERSION_UNSUPPORTED {The server speaks no MCP version this gateway supports.} MCP_INPUT_REQUIRED {The tool asked for interactive input, which the gateway cannot provide.} other {The server could not be reached.}}"
   },
   "form": {
     "title": "{mode, select, edit {Edit {name}} other {Add MCP server}}",
@@ -605,11 +598,11 @@
     "notFoundTitle": "Server not found",
     "notFound": "This server does not exist, or you cannot see it.",
     "subtitle": "{kind, select, media {Creates images, speech, and video with the hub's models.} knowledge {Searches the hub's knowledge bases.} hosted {Built from API documentation. The hub runs its calls.} other {An MCP server that runs elsewhere. The hub lists its tools and runs them.}}",
-    "tab": "{tab, select, overview {Overview} connection {Connection} tools {Tools} access {Access} other {Tab}}",
+    "tab": "{tab, select, overview {Overview} connection {Connection} tools {Tools} access {Access} instances {Instances} other {Tab}}",
     "tabsLabel": "Server sections",
     "more": "More",
     "kind": "{kind, select, media {Media tools} knowledge {Knowledge tools} hosted {From API docs} other {Remote server}}",
-    "menuItem": "{action, select, open {Open} connect {Connect a client} edit {Edit} enable {Enable} disable {Disable} delete {Delete} other {Action}}",
+    "menuItem": "{action, select, open {Open} connect {Connect a client} edit {Edit} enable {Enable} disable {Disable} delete {Delete} extend {Add missing operations} other {Action}}",
     "step": {
       "enable": "Enable",
       "signIn": "{again, select, true {Sign in again} more {Sign in again for more access} other {Sign in to {name}}}",
@@ -639,7 +632,7 @@
       "kind": "Type",
       "mode": "Whose account",
       "protocol": "Protocol",
-      "show": "{tab, select, connection {Show connection} tools {Show tools} other {Show access}}"
+      "show": "{tab, select, connection {Show connection} tools {Show tools} instances {Show instances} other {Show access}}"
     },
     "basics": {
       "description": "Name, address, and network. Sign-in settings are on the Connection tab."
@@ -707,6 +700,148 @@
       "saved": "Tools saved",
       "emptyTitle": "No tools yet",
       "emptyHint": "{manage, select, true {Reload the server to fetch its tools.} other {The server has not reported any tools yet.}}"
+    }
+  },
+  "build": {
+    "status": "{status, select, waiting {Reading the docs} queued {Queued} indexing {Indexing} drafting {Drafting tools} done {Done} failed {Failed} cancelled {Cancelled} other {Unknown}}",
+    "extending": "Adds missing operations to {name}.",
+    "phase": "{phase, select, crawl {Reading the documentation} index {Indexing pages} inventory {Listing operations} discover {Looking for operations in prose} server {Describing the server} draft {Drafting tools} done {Finished} other {Working}}",
+    "phaseCount": "{done, number} of {total, number}",
+    "phaseHint": "{phase, select, crawl {The crawler follows sitemaps, navigation, and links and keeps going in the background. You can close this dialog and come back later.} index {Pages are split into sections and indexed so the assistant can search all of them.} inventory {Every method and path in the specs and pages becomes an operation that must end as a tool or with a reason.} discover {Pages without a recognizable endpoint are read so operations described only in prose are found too.} server {The assistant reads the docs for the base address and sign-in.} draft {The assistant drafts the operations in small batches, each from its own section.} done {Every operation is a tool, skipped with a reason, or listed as failed.} other {}}",
+    "found": "Pages found",
+    "indexed": "Indexed",
+    "failed": "Failed",
+    "skipped": "Skipped",
+    "operations": "{total, plural, one {# operation} other {# operations}}: {covered, number} tools, {skipped, number} skipped, {failed, number} failed, {pending, number} open.",
+    "discovered": "{count, plural, one {# more operation found in prose.} other {# more operations found in prose.}}",
+    "truncated": "The crawl stopped at its {limit, select, pages {page} bytes {size} time {time} depth {depth} other {}} limit. Pages after that point are listed as skipped.",
+    "failedTitle": "The build did not finish",
+    "failures": "{count, plural, one {# page failed} other {# pages failed}}",
+    "reason": "{reason, select, robots {Blocked by robots.txt} out_of_scope {Outside the docs folder} other_site {Other site} session_url {Sign-out or destructive link} asset {Not a document} duplicate {Duplicate} duplicate_canonical {Duplicate (canonical)} duplicate_redirect {Duplicate (redirect)} redirect_out_of_scope {Redirects elsewhere} login_wall {Sign-in page} js_only {Needs JavaScript} empty {Empty page} not_text {Not text} needs_ocr {Needs text recognition} extract_failed {Could not be read} too_large {Too large} script_without_docs {Script without docs} page_limit {Page limit reached} byte_limit {Size limit reached} time_limit {Time limit reached} depth_limit {Too deep} cancelled {Cancelled} auth_required {Sign-in rejected} not_found {Not found} rate_limited {Rate limited} server_error {Server error} timeout {Timed out} network {Network error} blocked_address {Address not allowed} other {Failed}}",
+    "cancel": "Cancel build",
+    "retryPages": "{count, plural, one {Retry # failed page} other {Retry # failed pages}}",
+    "retryOperations": "{count, plural, one {Retry # failed operation} other {Retry # failed operations}}",
+    "recrawl": "Crawl again",
+    "extended": "{count, plural, one {# tool added.} other {# tools added.}}",
+    "extendTitle": "Add missing operations to {name}",
+    "extendDescription": "Reads the documentation again and drafts only the operations this server does not have yet.",
+    "resumeTitle": "A finished build is waiting",
+    "resumeText": "{tools, number} of {total, number} operations became tools. Open it to review and create the server.",
+    "resume": "Review build",
+    "reuseHint": "Use the documentation crawled for this server last time, or add links and files below for a new crawl.",
+    "reuse": "Use last documentation",
+    "closeRunning": "Close, keep running",
+    "addTools": "{count, plural, one {Add # tool} other {Add # tools}}"
+  },
+  "coverage": {
+    "title": "Coverage",
+    "summary": "{mode, select, spec {From the API specification.} docs {From the documentation pages.} mixed {From the API specification and the documentation pages.} other {}} {total, plural, one {# operation} other {# operations}}: {covered, number} tools, {skipped, number} skipped, {failed, number} failed.",
+    "failedHint": "{count, plural, one {# operation could not be drafted. Retry it from the build step, or add it by hand later.} other {# operations could not be drafted. Retry them from the build step, or add them by hand later.}}",
+    "extra": "{count, plural, one {The assistant found # more tool that matches no listed operation.} other {The assistant found # more tools that match no listed operation.}}",
+    "filter": "Show operations",
+    "filterOption": "{filter, select, all {All} covered {Tools} skipped {Skipped} failed {Failed} other {Open}} ({count, number})",
+    "search": "Search operations",
+    "noMatch": "No operation matches",
+    "status": "{status, select, covered {Tool} skipped {Skipped} failed {Failed} other {Open}}",
+    "reason": "{code, select, template {Left out by the template.} instruction {Left out by your instruction.} model {Skipped by the assistant.} limit {Over the tool limit of a server.} convert {The specification entry could not be turned into a tool.} existing {The server already has this tool.} no_answer {The assistant did not return this operation.} invalid {The assistant returned an invalid tool.} error {The model request failed.} budget {Not reached in time.} other {}}",
+    "modelReason": "Reason: {reason}",
+    "foundOn": "{origin, select, spec {From the specification} hint {Endpoint on} text {Mentioned on} model {Found in prose on} other {On}} {page}{more, plural, =0 {} one { and # more place} other { and # more places}}",
+    "more": "Show {count, number} more",
+    "emptyPages": "{count, plural, one {# page or section without a detectable endpoint} other {# pages or sections without a detectable endpoint}} ({examined, number} read by the assistant)",
+    "emptyHint": "These pages and sections name no method and path. Pages that look like API reference were read by the assistant to find operations described in prose.",
+    "emptyState": "{examined, select, yes {Read} other {Not read}}",
+    "sections": "Sections: {names}"
+  },
+  "instances": {
+    "title": "Instances",
+    "description": "Each instance is another address of this server with its own credentials. Tools and access rules stay the same for all of them.",
+    "add": "Add instance",
+    "none": "No instances",
+    "count": "{count, plural, one {# instance} other {# instances}}",
+    "failing": "{count, plural, one {# error} other {# errors}}",
+    "authOption": "{type, select, oauth {OAuth sign-in for this instance} bearer {Bearer token} basic {User name and password} header {Custom header} query {Key or token in the address} other {No authentication}}",
+    "nameDefault": "Leave empty to use the server default: {name}.",
+    "secretKeep": "A secret is stored. Leave empty to keep it.",
+    "saved": "{name} saved",
+    "tested": "{name}: connected, {count, plural, =0 {no tools} one {# tool} other {# tools}}",
+    "deleted": "{name} deleted",
+    "deleteTitle": "Delete {name}?",
+    "deleteHint": "MCP clients that use its pinned URL or choose it per call stop reaching it. Stored credentials and sign-ins of this instance are removed.",
+    "menu": "Actions for {name}",
+    "copyPinned": "Copy the pinned URL of {name}",
+    "focused": "Selected",
+    "upstream": "{own, select, true {Target: {url}} other {Target: server address {url}}}",
+    "state": "{state, select, paused {Paused} signin {Sign-in needed} expired {Sign-in expired} error {Error} connected {Connected} other {Not checked}}",
+    "mine": "{state, select, connected {My access: set up} more_access {My access: more rights needed} expired {My access: expired} other {My access: missing}}",
+    "action": "{action, select, test {Test connection} edit {Edit} personal {My credentials} signout {Sign out} delete {Delete} other {Action}}",
+    "columns": "{column, select, instance {Instance} status {Status} address {URL for MCP clients} other {{column}}}",
+    "credential": {
+      "oauth": "{state, select, active {OAuth sign-in active} expired {OAuth sign-in expired} other {OAuth sign-in missing}}",
+      "static": "{type, select, none {No authentication} bearer {Bearer token} basic {User name and password} header {Custom header} other {Key in the address}}{stored, select, true { · stored} other {}}"
+    },
+    "scope": {
+      "label": "Applies to",
+      "platform": "Platform",
+      "company": "Company {company}",
+      "hint": "{scope, select, company {Only people and keys of {company} see this instance.} other {Everyone with access to this server sees this instance.}}"
+    },
+    "field": {
+      "name": "Name",
+      "namePlaceholder": "pve-01 Frankfurt",
+      "slug": "Identifier",
+      "slugHint": "Lowercase letters, digits and hyphens. MCP clients pass it as the instance argument and it ends the pinned URL.",
+      "slugProblem": "{problem, select, empty {Enter an identifier.} reserved {This identifier is reserved. Choose a different one.} taken {Another instance already uses this identifier.} other {Use 1 to 40 lowercase letters, digits or hyphens, not starting or ending with a hyphen.}}",
+      "url": "{kind, select, hosted {API base URL} other {MCP server URL}}",
+      "urlHint": "Leave empty to use the server address: {url}",
+      "urlRequired": "{kind, select, hosted {Enter the API base URL of this host.} other {Enter the URL of this MCP server.}}",
+      "urlInvalid": "Enter an http or https URL.",
+      "description": "Description",
+      "descriptionPlaceholder": "Production cluster in Frankfurt",
+      "descriptionHint": "Optional. Shown to MCP clients next to the identifier so they pick the right instance.",
+      "enabled": "Active",
+      "enabledHint": "Turn this off to pause the instance without deleting it."
+    },
+    "dialog": {
+      "addTitle": "Add an instance of {server}",
+      "editTitle": "Edit {name}",
+      "description": "{kind, select, hosted {Same tools, another host: enter the API base URL and credentials of this host.} other {Same tools, another server: enter the MCP URL and credentials of this server.}}",
+      "step": "{step, select, address {Address} credentials {Credentials} other {Details}}",
+      "create": "Add instance",
+      "pinned": "Pinned URL for MCP clients",
+      "personalTitle": "Everyone signs in with their own account",
+      "personalHint": "This server uses personal credentials. After saving, each person adds their own credentials for this instance.",
+      "credentialsHint": "{role, select, fallback {Used only for people who have no credentials of their own.} other {Used for every call to this instance.}}",
+      "serverOff": "The server is disabled. Enable it to test."
+    },
+    "oauth": {
+      "state": "{state, select, active {This instance is signed in.} expired {The sign-in expired. Sign in again.} none {Not signed in yet. Save to continue to the sign-in page.} other {After saving, you are sent to the sign-in page of this instance.}}"
+    },
+    "test": {
+      "ok": "Connected to {name}, {count, plural, =0 {no tools} one {# tool} other {# tools}}",
+      "failed": "Could not connect to {name}",
+      "detail": "{protocol} · checked at {when}"
+    },
+    "empty": {
+      "title": "One server type, several hosts",
+      "description": "{kind, select, hosted {Add an instance for each host, for example pve-01 and pve-02 for Proxmox VE. They share tools and access rules; each has its own address and credentials.} other {Add an instance for each server, for example one per region. They share tools and access rules; each has its own address and credentials.}}",
+      "readOnly": "Only people who manage this server or set up a company can add instances."
+    },
+    "choose": {
+      "title": "How MCP clients pick an instance",
+      "description": "With several instances, every tool gets an instance argument and the MCP client picks one per call. To always use one instance, add its pinned URL instead.",
+      "default": "The server address itself is available as instance {slug}: {url}",
+      "short": "This server has several instances: your MCP client picks one per call, or you use the pinned URL of an instance."
+    },
+    "pinned": {
+      "title": "Pinned URLs",
+      "empty": "No active instance."
+    },
+    "personal": {
+      "title": "My credentials for {name}",
+      "description": "{auth, select, oauth {Sign in with your own account on this instance. Calls you make through it use your sign-in.} other {Enter your own key for this instance. It is stored encrypted and never shown again.}}",
+      "signedIn": "{state, select, active {You are signed in.} other {Your sign-in expired.}}",
+      "stored": "{type, select, none {Set up without authentication.} other {Your credentials are stored.}}",
+      "oauthHint": "You are sent to the sign-in page of {name} and come back here afterwards."
     }
   }
 }

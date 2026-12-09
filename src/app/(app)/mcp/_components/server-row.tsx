@@ -34,6 +34,24 @@ export function KindChip({ server }: { server: Pick<McpServerView, "kind"> }) {
   );
 }
 
+export function InstanceChips({ server }: { server: Pick<McpServerView, "instanceCount"> }) {
+  const t = useTranslations("Mcp");
+  const { total, failing } = server.instanceCount;
+  if (total === 0) return null;
+  return (
+    <>
+      <Chip size="sm" variant="soft">
+        {t("instances.count", { count: total })}
+      </Chip>
+      {failing ? (
+        <Chip size="sm" variant="soft" color="danger">
+          {t("instances.failing", { count: failing })}
+        </Chip>
+      ) : null}
+    </>
+  );
+}
+
 export function StatusChip({ status }: { status: RowStatus }) {
   const t = useTranslations("Mcp.server");
   if (status.kind === "pending") return <Skeleton className="h-6 w-24 rounded-lg" />;

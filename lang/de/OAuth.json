@@ -30,7 +30,13 @@
     "deny": "Ablehnen",
     "returning": "Du wirst zur App zurückgeleitet",
     "returningHint": "Falls nichts passiert, wechsle zur App und prüfe dort den Status.",
-    "noPermission": "Deine Rolle kann keinen MCP-Zugriff für Apps erstellen. Bitte einen Admin um die Berechtigung, Apps für dich selbst zu verbinden."
+    "noPermission": "Deine Rolle kann keinen MCP-Zugriff für Apps erstellen. Bitte einen Admin um die Berechtigung, Apps für dich selbst zu verbinden.",
+    "instances": {
+      "title": "{count, plural, one {Erreichbare Instanz} other {Erreichbare Instanzen}}",
+      "hint": "{mode, select, pinned {Diese Adresse ist fest an eine Instanz gebunden.} choose {Die App wählt bei jedem Aufruf eine dieser Instanzen.} other {Aufrufe gehen an diese Instanz.}}",
+      "scope": "{scope, select, default {Server-Adresse} company {Unternehmen} other {Plattform}}",
+      "state": "{state, select, ready {Bereit} needs_scope {Braucht mehr Rechte} needs_my_credential {Braucht deine Zugangsdaten} needs_company_credential {Braucht Zugangsdaten des Unternehmens} other {Braucht eine Anmeldung}}"
+    }
   },
   "error": {
     "heading": "<lead>Anmeldung</lead> <accent>abgebrochen</accent>",

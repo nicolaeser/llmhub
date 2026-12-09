@@ -750,6 +750,7 @@ test("only the internal callers create the system principal", () => {
     "lib/gateway/catalog/jev.ts",
     "lib/gateway/safety/pii-detector.ts",
     "lib/mcp/builder.ts",
+    "lib/mcp/docs-job.ts",
     "lib/models/feature-model-test.ts",
     "lib/providers/window-kickoff.ts",
   ]);

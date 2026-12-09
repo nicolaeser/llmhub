@@ -173,10 +173,14 @@ function installationRecord(row: ServerRow, orgId: string): { id: string; record
   return { id: installation.id, record: applyCompany({ ...row, installations: [installation] }, serverRecord(row)) };
 }
 
-function personalRecord(row: ServerRow, userId: string): { id: string; record: McpServerRecord | null } | null {
-  const credential = row.userCredentials.find((item) => item.userId === userId);
+function personalRecord(row: ServerRow, userId: string, instanceKey = ""): { id: string; record: McpServerRecord | null } | null {
+  const credential = row.userCredentials.find((item) => item.userId === userId && item.instanceKey === instanceKey);
   if (!credential) return null;
-  return { id: credential.id, record: applyPersonal({ ...row, userCredentials: [credential] }, serverRecord(row)) };
+  const base = serverRecord(row);
+  const instance = instanceKey ? row.installations.find((item) => item.id === instanceKey) : null;
+  if (instanceKey && !instance) return { id: credential.id, record: null };
+  const url = instance?.baseUrl || base.url;
+  return { id: credential.id, record: applyPersonal({ ...row, userCredentials: [credential] }, { ...base, url }) };
 }
 
 export async function testInstallation(serverId: string, orgId: string): Promise<McpCredentialTestResult | null> {
@@ -187,10 +191,10 @@ export async function testInstallation(serverId: string, orgId: string): Promise
   return probeStored(row, { kind: "installation", id: found.id }, found.record);
 }
 
-export async function testPersonalCredential(serverId: string, userId: string): Promise<McpCredentialTestResult | null> {
+export async function testPersonalCredential(serverId: string, userId: string, instanceKey = ""): Promise<McpCredentialTestResult | null> {
   const row = await loadRow(serverId);
   if (row.kind !== "remote" || !row.enabled) return null;
-  const found = personalRecord(row, userId);
+  const found = personalRecord(row, userId, instanceKey);
   if (!found || !row.userCredentials.find((item) => item.id === found.id)?.enabled) return null;
   return probeStored(row, { kind: "personal", id: found.id }, found.record);
 }
@@ -305,7 +309,7 @@ async function testPersonal(
   if (!mcpCapabilities(session).useSelf) throw new AuthError("FORBIDDEN");
   const row = await loadVisibleRow(input.serverId, companyOf(session));
   if (row.kind !== "remote" || credentialModeOf(row) !== "person" || !row.enabled) throw new Error("MCP_PERSONAL_NOT_ALLOWED");
-  const stored = row.userCredentials.find((item) => item.userId === session.user.id) ?? null;
+  const stored = row.userCredentials.find((item) => item.userId === session.user.id && item.instanceKey === "") ?? null;
   if (input.draft) return testDraft(row, "personal", draftRecord(row, input.draft, stored, ""));
   const found = personalRecord(row, session.user.id);
   if (!found) throw new Error("NOT_FOUND");

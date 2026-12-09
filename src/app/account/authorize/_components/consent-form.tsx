@@ -25,7 +25,7 @@ import { Link } from "@/i18n/routing";
 import { isActionFail } from "@/lib/http/action-result";
 import { levelRank } from "@/lib/mcp/resolve";
 import type { Permission } from "@/types/auth";
-import type { McpEndpointScope, McpGrantLevel, McpReadiness } from "@/types/mcp";
+import type { McpEndpointScope, McpGrantLevel, McpInstanceReadiness, McpReadiness } from "@/types/mcp";
 import type { OAuthConsentAccess, OAuthConsentView, OAuthLifetime, OAuthServerOption } from "@/types/oauth";
 import { approveConsentAction, denyConsentAction, loadConsentServersAction } from "../_action";
 
@@ -95,6 +95,42 @@ function ReadinessNotice({
         </div>
       </Alert.Content>
     </Alert>
+  );
+}
+
+function ConsentInstances({ instances, pinned }: { instances: McpInstanceReadiness[]; pinned: boolean }) {
+  const t = useTranslations("OAuth.consent");
+  return (
+    <section className="space-y-2 text-left" aria-labelledby="consent-instances">
+      <div className="space-y-0.5">
+        <h2 id="consent-instances" className="text-sm font-medium text-foreground">
+          {t("instances.title", { count: instances.length })}
+        </h2>
+        <p className="text-sm text-muted">{t("instances.hint", { mode: pinned ? "pinned" : instances.length > 1 ? "choose" : "one" })}</p>
+      </div>
+      <ul className="flex flex-col gap-2">
+        {instances.map((instance) => (
+          <li key={instance.slug}>
+            <Card variant="secondary">
+              <Card.Content className="flex w-full flex-col items-start gap-2">
+                <div className="w-full min-w-0">
+                  <p className="text-sm font-medium break-words text-foreground">{instance.name}</p>
+                  <p className="font-mono text-xs break-all text-muted">{instance.slug}</p>
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  <Chip size="sm" variant="soft">
+                    {t("instances.scope", { scope: instance.scope })}
+                  </Chip>
+                  <Chip size="sm" variant="soft" color={instance.state === "ready" ? "success" : "warning"}>
+                    {t("instances.state", { state: instance.state })}
+                  </Chip>
+                </div>
+              </Card.Content>
+            </Card>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -372,6 +408,12 @@ export default function ConsentForm({ view }: { view: OAuthConsentView }) {
               ) : null}
               {server && level ? (
                 <PermissionSelect server={server} level={level} onChange={setLevel} isDisabled={pending} />
+              ) : null}
+              {readiness?.instances?.length ? (
+                <ConsentInstances
+                  instances={readiness.instances}
+                  pinned={view.endpoint.kind === "server" && Boolean(view.endpoint.instance)}
+                />
               ) : null}
             </>
           )}

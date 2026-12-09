@@ -44,7 +44,13 @@ test("MCP paths map to exactly one endpoint scope", () => {
   assert.deepEqual(endpointScopeOfPath("/api/v1/mcp/cm1abc"), { kind: "server", serverId: "cm1abc" });
   assert.deepEqual(endpointScopeOfPath("/api/v1/mcp/cm1abc/sse"), { kind: "server", serverId: "cm1abc" });
   assert.deepEqual(endpointScopeOfPath("/api/v1/mcp/cm1abc/messages"), { kind: "server", serverId: "cm1abc" });
-  assert.equal(endpointScopeOfPath("/api/v1/mcp/cm1abc/other"), null);
+  assert.deepEqual(endpointScopeOfPath("/api/v1/mcp/cm1abc/pve-01"), { kind: "server", serverId: "cm1abc", instance: "pve-01" });
+  assert.deepEqual(endpointScopeOfPath("/api/v1/mcp/cm1abc/pve-01/sse"), { kind: "server", serverId: "cm1abc", instance: "pve-01" });
+  assert.deepEqual(endpointScopeOfPath("/api/v1/mcp/cm1abc/default/messages"), { kind: "server", serverId: "cm1abc", instance: "default" });
+  assert.equal(endpointScopeOfPath("/api/v1/mcp/cm1abc/pve-01/other"), null);
+  assert.equal(endpointScopeOfPath("/api/v1/mcp/cm1abc/pve-01/sse/messages"), null);
+  assert.equal(endpointScopeOfPath("/api/v1/mcp/cm1abc/bad%2Fslug"), null);
+  assert.equal(endpointScopeOfPath("/api/v1/mcp/cm1abc/sse/messages"), null);
   assert.equal(endpointScopeOfPath("/api/v1/mcp/bad%2Fid"), null);
   assert.deepEqual(endpointScopeOfPath("/api/v1/mcpkb"), { kind: "kb" });
   assert.deepEqual(endpointScopeOfPath("/api/v1/mcpkb/sse"), { kind: "kb" });
@@ -111,6 +117,26 @@ test("a token audience covers only the endpoint it was issued for", () => {
   assert.equal(audienceCovers(`${ISSUER}/api/v1/mcp`, ISSUER, "/api/v1/mcp"), false);
   assert.equal(audienceCovers(server, "https://moved.example.com", "/api/v1/mcp/s1"), false);
   assert.equal(audienceCovers(server, ISSUER, ""), false);
+});
+
+test("a pinned instance endpoint is its own OAuth resource", () => {
+  const server = `${ISSUER}/api/v1/mcp/s1`;
+  const pinned = `${ISSUER}/api/v1/mcp/s1/pve-01`;
+  assert.deepEqual(parseResource(pinned, ISSUER), { resource: pinned, scope: { kind: "server", serverId: "s1", instance: "pve-01" } });
+  assert.equal(parseResource(`${pinned}/sse`, ISSUER), null);
+  assert.equal(parseResource(`${ISSUER}/api/v1/mcp/s1/bad%20slug`, ISSUER), null);
+  assert.equal(audienceCovers(pinned, ISSUER, "/api/v1/mcp/s1/pve-01"), true);
+  assert.equal(audienceCovers(pinned, ISSUER, "/api/v1/mcp/s1/pve-01/sse"), true);
+  assert.equal(audienceCovers(pinned, ISSUER, "/api/v1/mcp/s1/pve-01/messages"), true);
+  assert.equal(audienceCovers(pinned, ISSUER, "/api/v1/mcp/s1"), false);
+  assert.equal(audienceCovers(pinned, ISSUER, "/api/v1/mcp/s1/pve-02"), false);
+  assert.equal(audienceCovers(pinned, ISSUER, "/api/v1/mcp/s2/pve-01"), false);
+  assert.equal(audienceCovers(server, ISSUER, "/api/v1/mcp/s1/pve-01"), false);
+  assert.equal(audienceCovers(server, ISSUER, "/api/v1/mcp/s1/default"), false);
+  assert.equal(
+    resourceMetadataUrl(ISSUER, { kind: "server", serverId: "s1", instance: "pve-01" }),
+    `${ISSUER}/.well-known/oauth-protected-resource/api/v1/mcp/s1/pve-01`,
+  );
 });
 
 test("the 401 challenge points to the endpoint's protected resource metadata", () => {

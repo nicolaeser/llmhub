@@ -53,7 +53,8 @@ function param(params: RouteParams, name: string): string {
 }
 
 export function serverScope(params: RouteParams): McpEndpointScope {
-  return { kind: "server", serverId: param(params, "serverId") };
+  const instance = param(params, "instance");
+  return instance ? { kind: "server", serverId: param(params, "serverId"), instance } : { kind: "server", serverId: param(params, "serverId") };
 }
 
 export function kbScope(params: RouteParams): McpEndpointScope {
@@ -68,7 +69,7 @@ export function systemScope(): McpEndpointScope {
 async function unavailableHint(principal: Principal, scope: McpEndpointScope): Promise<string> {
   if (scope.kind !== "server" || !scope.serverId) return "";
   try {
-    return readinessHint(await serverReadiness(chainOf(principal), scope.serverId));
+    return readinessHint(await serverReadiness(chainOf(principal), scope.serverId, scope.instance));
   } catch (err) {
     logger.warn("mcp.readiness_failed", { serverId: scope.serverId, ...errorFields(err) });
     return "";

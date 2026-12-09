@@ -20,7 +20,7 @@ import {
   mcpMemberCredentialSchema,
   mcpMemberCredentialTargetSchema,
   mcpPersonalCredentialSchema,
-  mcpServerIdSchema,
+  mcpPersonalTargetSchema,
 } from "@/schemas/mcp";
 
 function assertPersonalServer(row: { credentialMode?: string; template?: boolean; kind?: string; enabled: boolean }): void {
@@ -40,6 +40,17 @@ function sealedSecret(
   return value;
 }
 
+export async function personalInstanceTarget(
+  serverId: string,
+  instanceId: string | undefined,
+  orgId: string | null,
+): Promise<{ installationId: string | null; instanceKey: string }> {
+  if (!instanceId) return { installationId: null, instanceKey: "" };
+  const instance = await db.orm.public.McpInstallation.where({ id: instanceId, serverId }).select("id", "orgId").first();
+  if (!instance || (instance.orgId && instance.orgId !== orgId)) throw new Error("NOT_FOUND");
+  return { installationId: instance.id, instanceKey: instance.id };
+}
+
 function validatedHeader(authType: string, authHeader: string, server: { authType: string; authHeader: string }): string {
   const header = authUsesName(authType) ? authHeader : "";
   if (!authNameValid(authType, header || installedAuthName(authType, "", server))) {
@@ -56,7 +67,9 @@ export async function savePersonalMcpCredential(raw: unknown) {
   const row = await loadVisibleRow(input.serverId, company);
   assertPersonalServer(row);
   const authHeader = validatedHeader(input.authType, input.authHeader, row);
-  const previous = await db.orm.public.McpUserCredential.where({ serverId: row.id, userId: session.user.id })
+  const target = await personalInstanceTarget(row.id, input.instanceId, company);
+  const owned = { serverId: row.id, userId: session.user.id, instanceKey: target.instanceKey };
+  const previous = await db.orm.public.McpUserCredential.where(owned)
     .select("id", "authType", "authSecret")
     .first();
   if (previous?.authType === "oauth") {
@@ -66,14 +79,14 @@ export async function savePersonalMcpCredential(raw: unknown) {
   const settings = { enabled: input.enabled, authType: input.authType, authHeader, authSecret };
   await db.transaction(async (tx) => {
     const created = await tx.orm.public.McpUserCredential.createAndCount(
-      [{ serverId: row.id, userId: session.user.id, memberId: null, ...settings }],
-      { onConflict: "skip", conflictOn: ["serverId", "userId"] },
+      [{ ...owned, installationId: target.installationId, memberId: null, ...settings }],
+      { onConflict: "skip", conflictOn: ["serverId", "userId", "instanceKey"] },
     );
     if (!created) {
-      await tx.orm.public.McpUserCredential.where({ serverId: row.id, userId: session.user.id }).updateAndCount(settings);
+      await tx.orm.public.McpUserCredential.where(owned).updateAndCount(settings);
     }
   });
-  const saved = await db.orm.public.McpUserCredential.where({ serverId: row.id, userId: session.user.id })
+  const saved = await db.orm.public.McpUserCredential.where(owned)
     .select("id", "enabled", "authType", "authHeader", "authSecret")
     .first();
   if (saved) forgetUpstreamCredential(row.id, saved.id);
@@ -84,21 +97,24 @@ export async function savePersonalMcpCredential(raw: unknown) {
     objectId: row.id,
     after: {
       userId: session.user.id,
+      instanceId: target.installationId,
       enabled: input.enabled,
       authType: input.authType,
       hasSecret: Boolean(authSecret),
     },
   });
-  const test = saved?.enabled ? await testPersonalCredential(row.id, session.user.id) : null;
+  const test = saved?.enabled ? await testPersonalCredential(row.id, session.user.id, target.instanceKey) : null;
   return { server: scopedView(await loadRow(row.id), session), test };
 }
 
-export async function deletePersonalMcpCredential(rawServerId: unknown) {
+export async function deletePersonalMcpCredential(rawTarget: unknown) {
   const session = await requireActor();
   if (!canConnectPersonalMcp(session)) throw new AuthError("FORBIDDEN");
-  const serverId = parse(mcpServerIdSchema, rawServerId);
-  const row = await loadVisibleRow(serverId, companyOf(session));
-  const existing = await db.orm.public.McpUserCredential.where({ serverId: row.id, userId: session.user.id })
+  const input = parse(mcpPersonalTargetSchema, rawTarget);
+  const company = companyOf(session);
+  const row = await loadVisibleRow(input.serverId, company);
+  const target = await personalInstanceTarget(row.id, input.instanceId, company);
+  const existing = await db.orm.public.McpUserCredential.where({ serverId: row.id, userId: session.user.id, instanceKey: target.instanceKey })
     .select("id", "authType")
     .include("oauthLogin", (login) => login.select("status"))
     .first();
@@ -113,7 +129,7 @@ export async function deletePersonalMcpCredential(rawServerId: unknown) {
       action: "mcp_personal_credential.delete",
       objectType: "mcp_server",
       objectId: row.id,
-      before: { userId: session.user.id, authType: existing.authType },
+      before: { userId: session.user.id, instanceId: target.installationId, authType: existing.authType },
     });
   }
   return { server: scopedView(await loadRow(row.id), session) };
@@ -136,7 +152,9 @@ export async function saveMemberMcpCredential(raw: unknown) {
   const row = await loadVisibleRow(input.serverId, company);
   assertPersonalServer(row);
   const authHeader = validatedHeader(input.authType, input.authHeader, row);
-  const previous = await db.orm.public.McpUserCredential.where({ serverId: row.id, memberId: member.id })
+  const target = await personalInstanceTarget(row.id, input.instanceId, member.orgId);
+  const owned = { serverId: row.id, memberId: member.id, instanceKey: target.instanceKey };
+  const previous = await db.orm.public.McpUserCredential.where(owned)
     .select("id", "authType", "authSecret")
     .first();
   if (previous?.authType === "oauth") {
@@ -146,14 +164,14 @@ export async function saveMemberMcpCredential(raw: unknown) {
   const settings = { enabled: input.enabled, authType: input.authType, authHeader, authSecret };
   await db.transaction(async (tx) => {
     const created = await tx.orm.public.McpUserCredential.createAndCount(
-      [{ serverId: row.id, userId: null, memberId: member.id, ...settings }],
-      { onConflict: "skip", conflictOn: ["serverId", "memberId"] },
+      [{ ...owned, installationId: target.installationId, userId: null, ...settings }],
+      { onConflict: "skip", conflictOn: ["serverId", "memberId", "instanceKey"] },
     );
     if (!created) {
-      await tx.orm.public.McpUserCredential.where({ serverId: row.id, memberId: member.id }).updateAndCount(settings);
+      await tx.orm.public.McpUserCredential.where(owned).updateAndCount(settings);
     }
   });
-  const saved = await db.orm.public.McpUserCredential.where({ serverId: row.id, memberId: member.id })
+  const saved = await db.orm.public.McpUserCredential.where(owned)
     .select("id")
     .first();
   if (saved) forgetUpstreamCredential(row.id, saved.id);
@@ -165,6 +183,7 @@ export async function saveMemberMcpCredential(raw: unknown) {
     after: {
       memberId: member.id,
       orgId: member.orgId,
+      instanceId: target.installationId,
       enabled: input.enabled,
       authType: input.authType,
       hasSecret: Boolean(authSecret),
@@ -179,7 +198,8 @@ export async function deleteMemberMcpCredential(raw: unknown) {
   const member = await db.orm.public.Member.where({ id: input.memberId }).select("id", "orgId").first();
   if (!member || !inCompany(session, member.orgId)) throw new Error("MEMBER_NOT_FOUND");
   const row = await loadVisibleRow(input.serverId, company);
-  const existing = await db.orm.public.McpUserCredential.where({ serverId: row.id, memberId: member.id })
+  const target = await personalInstanceTarget(row.id, input.instanceId, member.orgId);
+  const existing = await db.orm.public.McpUserCredential.where({ serverId: row.id, memberId: member.id, instanceKey: target.instanceKey })
     .select("id", "authType")
     .include("oauthLogin", (login) => login.select("status"))
     .first();
@@ -194,7 +214,7 @@ export async function deleteMemberMcpCredential(raw: unknown) {
       action: "mcp_member_credential.delete",
       objectType: "mcp_server",
       objectId: row.id,
-      before: { memberId: member.id, orgId: member.orgId, authType: existing.authType },
+      before: { memberId: member.id, orgId: member.orgId, instanceId: target.installationId, authType: existing.authType },
     });
   }
   return { deleted: Boolean(existing), serverId: row.id, memberId: member.id };

@@ -1,3 +1,4 @@
+import type { McpCoverage } from "@/types/mcp-build";
 import type { AssignmentSource } from "@/types/providers";
 import type { JsonMap, Principal } from "@/types/gateway";
 import type { OutputGuard } from "@/types/guardrails";
@@ -302,6 +303,7 @@ export type McpDraft = McpDraftServer & {
   crawls: McpCrawlSummary[];
   passes: number;
   parts: number;
+  coverage: McpCoverage | null;
 };
 
 export type McpMediaModel = {
@@ -362,6 +364,99 @@ export type McpCredentialCheck = {
 
 export type McpInstallationStatusView = McpInstallationView & McpCredentialCheck;
 
+export type McpInstanceScope = "platform" | "company";
+
+export type McpInstanceView = McpCredentialCheck & {
+  id: string;
+  serverId: string;
+  scope: McpInstanceScope;
+  orgId: string | null;
+  orgLabel: string;
+  name: string;
+  slug: string;
+  description: string;
+  enabled: boolean;
+  baseUrl: string;
+  authType: McpAuthType;
+  authHeader: string;
+  hasSecret: boolean;
+  oauth: McpOAuthView | null;
+  canEdit: boolean;
+  myCredential: McpPersonalCredentialView | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type McpInstanceCount = {
+  total: number;
+  enabled: number;
+  failing: number;
+};
+
+export type McpInstanceInput = {
+  serverId: string;
+  orgId: string | null;
+  name: string;
+  slug?: string;
+  description: string;
+  enabled: boolean;
+  baseUrl: string;
+  authType: McpAuthType;
+  authHeader: string;
+  secret: string;
+  clearSecret: boolean;
+};
+
+export type McpInstanceUpdate = Omit<McpInstanceInput, "orgId"> & { instanceId: string };
+
+export type McpInstanceTarget = { serverId: string; instanceId: string };
+
+export type McpInstanceDraft = {
+  authType: McpStaticAuthType;
+  authHeader: string;
+  secret: string;
+  baseUrl: string;
+};
+
+export type McpInstanceTestInput = {
+  serverId: string;
+  instanceId?: string;
+  orgId?: string | null;
+  draft?: McpInstanceDraft;
+};
+
+export type McpInstanceList = {
+  serverId: string;
+  instances: McpInstanceView[];
+  canManagePlatform: boolean;
+  companyIds: string[] | "all";
+};
+
+export type McpInstanceCredentialSource = "server" | "instance" | "personal";
+
+export type McpInstanceRef = {
+  id: string | null;
+  slug: string;
+  name: string;
+  scope: "default" | McpInstanceScope;
+  orgId: string | null;
+};
+
+export type McpInstanceConnection = McpInstanceRef & {
+  credential: McpInstanceCredentialSource;
+  record: McpServerRecord;
+};
+
+export type McpInstanceTestResult = McpProbeResult & {
+  instanceId: string | null;
+  checkedAt: string;
+};
+
+export type McpInstanceSaved = {
+  instance: McpInstanceView;
+  test: McpInstanceTestResult | null;
+};
+
 export type McpPersonalCredentialView = {
   id: string;
   authType: McpAuthType;
@@ -414,6 +509,7 @@ export type McpBoundTool = {
   serverId: string;
   serverName: string;
   tool: McpToolSpec;
+  instanceArg?: string;
 };
 
 export type McpHostedAuth = {
@@ -497,6 +593,7 @@ export type McpServerView = {
   tools: McpToolSpec[];
   toolActions: McpToolActions;
   installations: McpInstallationStatusView[];
+  instanceCount: McpInstanceCount;
   transport: McpTransport;
   protocolVersion: string;
   era: McpEra | null;
@@ -765,7 +862,7 @@ export type McpCompanyServers = {
 };
 
 export type McpEndpointScope =
-  | { kind: "server"; serverId: string }
+  | { kind: "server"; serverId: string; instance?: string }
   | { kind: "kb"; storeId?: string }
   | { kind: "system" };
 
@@ -836,12 +933,21 @@ export type McpReadinessGrant = {
   toolsAt: Record<McpGrantLevel, number>;
 };
 
+export type McpInstanceReadinessState = "ready" | "needs_scope" | "needs_my_credential" | "needs_company_credential" | "needs_shared_signin";
+
+export type McpInstanceReadiness = McpInstanceRef & {
+  state: McpInstanceReadinessState;
+  lastError: string;
+  checkedAt: string | null;
+};
+
 export type McpReadiness = {
   serverId: string;
   state: McpReadinessState;
   nextAction: McpReadinessAction;
   server: McpReadinessServer | null;
   grant: McpReadinessGrant | null;
+  instances?: McpInstanceReadiness[];
 };
 
 export type McpDiagnosisSubject =
@@ -870,6 +976,7 @@ export type McpDiagnosis = {
   ready: boolean;
   level: McpAccessLevel;
   tools: string[];
+  instances?: McpInstanceReadiness[];
 };
 
 export type McpTokenKnowledgeBase = { id: string; name: string };
@@ -925,6 +1032,13 @@ export type McpTokensPage = {
 
 export type McpIssuedToken = { token: McpTokenView; secret: string };
 
+export type McpEndpointInstanceEntry = {
+  slug: string;
+  name: string;
+  scope: McpInstanceRef["scope"];
+  path: string;
+};
+
 export type McpEndpointEntry = {
   id: string;
   name: string;
@@ -932,6 +1046,7 @@ export type McpEndpointEntry = {
   description: string;
   tools: number;
   path: string;
+  instances?: McpEndpointInstanceEntry[];
 };
 
 export type McpEndpointList = { object: "list"; data: McpEndpointEntry[] };

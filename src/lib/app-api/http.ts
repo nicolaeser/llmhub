@@ -163,6 +163,22 @@ export function appRoute<B = undefined, Q = undefined, P = Record<string, string
   return Object.assign(route, { meta });
 }
 
+export type AppRouteDeprecation = { since: Date; sunset: Date; successor: string };
+
+export function deprecatedAppRoute<R extends (req: Request, ctx?: AppRouteContext<unknown>) => Promise<Response>>(
+  route: R & { meta: AppRouteMeta },
+  notice: AppRouteDeprecation,
+) {
+  const deprecated = async (req: Request, ctx?: AppRouteContext<unknown>): Promise<Response> => {
+    const res = await route(req, ctx);
+    res.headers.set("deprecation", `@${Math.floor(notice.since.getTime() / 1000)}`);
+    res.headers.set("sunset", notice.sunset.toUTCString());
+    res.headers.append("link", `<${notice.successor}>; rel="successor-version"`);
+    return res;
+  };
+  return Object.assign(deprecated, { meta: route.meta });
+}
+
 export function publicAppRoute<B = undefined>(spec: PublicAppRouteSpec<B>, handler: PublicAppRouteHandler<B>) {
   const meta: AppRouteMeta = {
     public: true,

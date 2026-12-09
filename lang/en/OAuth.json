@@ -30,7 +30,13 @@
     "deny": "Deny",
     "returning": "Returning you to the app",
     "returningHint": "If nothing happens, go back to the app and check its status.",
-    "noPermission": "Your role cannot create MCP access for apps. Ask an administrator for the permission to connect apps for yourself."
+    "noPermission": "Your role cannot create MCP access for apps. Ask an administrator for the permission to connect apps for yourself.",
+    "instances": {
+      "title": "{count, plural, one {Instance it reaches} other {Instances it reaches}}",
+      "hint": "{mode, select, pinned {This address is pinned to one instance.} choose {The app picks one of these instances for each call.} other {Calls go to this instance.}}",
+      "scope": "{scope, select, default {Server address} company {Company} other {Platform}}",
+      "state": "{state, select, ready {Ready} needs_scope {Needs more rights} needs_my_credential {Needs your credentials} needs_company_credential {Needs company credentials} other {Needs a sign-in}}"
+    }
   },
   "error": {
     "heading": "<lead>Sign-in</lead> <accent>stopped</accent>",

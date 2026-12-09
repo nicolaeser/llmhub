@@ -57,6 +57,7 @@ function server(change: Partial<McpServerView> = {}): McpServerView {
     tools: [tool("list_issues", { action: "read" }), tool("close_issue"), tool("delete_repo", { hint: "delete" })],
     toolActions: {},
     installations: [],
+    instanceCount: { total: 0, enabled: 0, failing: 0 },
     transport: "streamable_http",
     protocolVersion: "2025-06-18",
     era: "modern",

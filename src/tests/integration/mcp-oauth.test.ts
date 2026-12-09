@@ -253,6 +253,7 @@ test("an operator signs in to an OAuth MCP server and the gateway keeps the toke
     assert.equal(done.server.era, "modern");
     assert.equal(done.server.oauth?.status, "active");
     assert.equal(done.server.oauth?.scope, "tools:read");
+    assert.equal(done.instanceId, null);
 
     const login = await db.orm.public.McpOAuthLogin.where({ serverId: id }).firstOrThrow();
     assert.ok(login.tokens.startsWith("enc1:") && login.client.startsWith("enc1:"));
@@ -392,6 +393,9 @@ test("a company signs in to a template server with its own account, steps up on 
     const installation = done.server.installations.find((row) => row.orgId === org.id);
     assert.equal(installation?.authType, "oauth");
     assert.equal(installation?.oauth?.status, "active");
+    assert.equal(done.instanceId, installation?.id);
+    const checked = await db.orm.public.McpInstallation.where({ id: installation!.id }).select("checkedAt").firstOrThrow();
+    assert.ok(checked.checkedAt);
     assert.equal((await db.orm.public.McpOAuthLogin.where({ serverId: id }).all()).length, 0);
     const login = await db.orm.public.McpInstallationLogin.where({ installationId: installation!.id }).firstOrThrow();
     assert.ok(login.tokens.startsWith("enc1:"));

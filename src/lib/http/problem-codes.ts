@@ -175,6 +175,8 @@ export const PROBLEMS = {
   MCP_URL_INSECURE: { status: 422, title: "MCP server address must use https" },
   MCP_URL_BLOCKED: { status: 422, title: "MCP server address is not allowed" },
   MCP_PERSONAL_NOT_ALLOWED: { status: 422, title: "This MCP server does not use personal credentials" },
+  MCP_INSTANCE_SLUG_TAKEN: { status: 409, title: "This MCP instance slug is already in use on this server" },
+  MCP_BUILD_BUSY: { status: 409, title: "This MCP build is still running" },
   SETUP_TICKET_INVALID: { status: 401, title: "Setup command expired or was already used" },
   SETUP_TOOL_UNSUPPORTED: { status: 422, title: "Automatic setup is not available for this tool" },
   MODEL_REQUIRED: { status: 422, title: "Choose a model first" },

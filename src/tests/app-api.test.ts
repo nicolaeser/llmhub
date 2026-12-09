@@ -450,7 +450,7 @@ test("success answers use the data envelope and are never cached", async () => {
   ).data;
   assert.equal(described.product, "llmhub");
   assert.equal(described.appAccess, true);
-  assert.equal(described.api.revision, 6);
+  assert.equal(described.api.revision, 7);
   assert.deepEqual(touched(), ["IdentityProvider", "Setting"]);
 });
 
@@ -670,7 +670,7 @@ test("upload routes take multipart bodies only", async () => {
   );
   assert.deepEqual(
     uploads.map((route) => `${route.method} ${route.key}`).sort(),
-    ["POST v1/knowledge/[id]/files", "POST v1/mcp-servers/drafts"],
+    ["POST v1/knowledge/[id]/files", "POST v1/mcp-servers/builds", "POST v1/mcp-servers/drafts"],
   );
   for (const route of uploads) {
     setRequest();
@@ -853,6 +853,8 @@ test("the instance description lists every capability key the app reads", async 
     "connectPurge",
     "digest",
     "live",
+    "mcpBuilds",
+    "mcpInstances",
     "notificationSettings",
     "policy",
     "push",
@@ -866,7 +868,9 @@ test("the instance description lists every capability key the app reads", async 
       data.capabilities.search,
       data.capabilities.digest,
       data.capabilities.notificationSettings,
+      data.capabilities.mcpInstances,
+      data.capabilities.mcpBuilds,
     ],
-    [true, true, true, true, true, true],
+    [true, true, true, true, true, true, true, true],
   );
 });

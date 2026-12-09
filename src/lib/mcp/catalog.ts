@@ -12,6 +12,8 @@ import { cleanGrant, ruleAccessOf, toolActionsOf } from "@/lib/mcp/resolve";
 import { mcpAccess, mcpRuleCompany, requireMcpManager, visibleToCompany } from "@/lib/mcp/scope";
 import { installAuthTypeOf, installationOAuthAllowed } from "@/lib/mcp/toolset";
 import { revokeAndForget } from "@/lib/mcp/oauth-revoke";
+import { insertInstance, primaryCompanyInstance } from "@/lib/mcp/instance-store";
+import { withSerializableRetry } from "@/lib/db/serializable";
 import { checkServerUrl } from "@/lib/mcp/url-guard";
 import { asStringArray } from "@/lib/gateway/core";
 import { mcpInstallationAccessSchema } from "@/schemas/mcp-readiness";
@@ -41,7 +43,7 @@ export function loginView(login: LoginRow | null): McpOAuthView | null {
 export function installationViews(
   rows: {
     id: string;
-    orgId: string;
+    orgId: string | null;
     enabled: boolean;
     baseUrl: string;
     authType: string;
@@ -52,8 +54,12 @@ export function installationViews(
   }[],
   companyId: string | null,
 ): McpInstallationView[] {
-  return rows
-    .filter((row) => !companyId || row.orgId === companyId)
+  const primary = new Map<string, (typeof rows)[number] & { orgId: string }>();
+  for (const row of rows) {
+    if (row.orgId && (!companyId || row.orgId === companyId) && !primary.has(row.orgId)) primary.set(row.orgId, { ...row, orgId: row.orgId });
+  }
+  return [...primary.values()]
+    .sort((a, b) => (a.org?.alias || a.orgId).localeCompare(b.org?.alias || b.orgId))
     .map((row) => ({
       id: row.id,
       orgId: row.orgId,
@@ -154,9 +160,7 @@ export async function saveMcpInstallation(raw: unknown) {
   if (!authNameValid(input.authType, authHeader || installedAuthName(input.authType, "", server))) {
     throw new Error("VALIDATION");
   }
-  const previous = await db.orm.public.McpInstallation.where({ serverId: input.serverId, orgId: input.orgId })
-    .select("id", "authSecret", "authType")
-    .first();
+  const previous = await primaryCompanyInstance(input.serverId, input.orgId);
   if (previous?.authType === "oauth" && input.authType !== "oauth") {
     await revokeAndForget({ serverId: input.serverId, installationId: previous.id }, server.internal);
   }
@@ -166,14 +170,12 @@ export async function saveMcpInstallation(raw: unknown) {
   if (input.enabled && input.authType !== "none" && input.authType !== "oauth" && !authSecret) throw new Error("MCP_SECRET_REQUIRED");
   const settings = { enabled: input.enabled, baseUrl: input.baseUrl, authType: input.authType, authHeader, authSecret };
   const rule = companyAccess === undefined ? null : await companyRuleChange(input.serverId, input.orgId, companyAccess, toolSpecs(server.tools));
-  await db.transaction(async (tx) => {
-    const created = await tx.orm.public.McpInstallation.createAndCount(
-      [{ serverId: input.serverId, orgId: input.orgId, ...settings }],
-      { onConflict: "skip", conflictOn: ["serverId", "orgId"] },
-    );
-    if (!created) {
-      await tx.orm.public.McpInstallation.where({ serverId: input.serverId, orgId: input.orgId }).updateAndCount(settings);
-    }
+  const org = await db.orm.public.Organization.where({ id: input.orgId }).select("alias").first();
+  if (!org) throw new Error("ORG_NOT_FOUND");
+  await withSerializableRetry(async (tx) => {
+    const primary = await primaryCompanyInstance(input.serverId, input.orgId, tx);
+    if (primary) await tx.orm.public.McpInstallation.where({ id: primary.id }).updateAndCount(settings);
+    else await insertInstance({ serverId: input.serverId, orgId: input.orgId, name: org.alias, description: "", ...settings }, undefined, tx, 1);
     if (rule) {
       await tx.orm.public.McpAssignment.where({ serverId: input.serverId, orgId: input.orgId }).deleteAndCount();
       if (rule.after) await tx.orm.public.McpAssignment.createAndCount([assignmentData(input.serverId, { scope: "org", id: input.orgId, ...rule.after })]);

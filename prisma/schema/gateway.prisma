@@ -1060,27 +1060,34 @@ model McpServer {
   installations   McpInstallation[]
   oauthLogin      McpOAuthLogin?
   userCredentials McpUserCredential[]
+  docsCrawls      McpDocsCrawl[]
+  docsBuilds      McpDocsBuild[]
 }
 
 model McpInstallation {
-  id         String       @id @default(cuid())
-  serverId   String
-  server     McpServer    @relation(fields: [serverId], references: [id], onDelete: Cascade)
-  orgId      String
-  org        Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
-  enabled    Boolean      @default(true)
-  baseUrl    String       @default("")
-  authType   String       @default("bearer")
-  authHeader String       @default("")
-  authSecret String       @default("")
-  lastError  String       @default("")
-  checkedAt  DateTime?
-  createdAt  DateTime     @default(now())
-  updatedAt  DateTime     @updatedAt
+  id          String        @id @default(cuid())
+  serverId    String
+  server      McpServer     @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  orgId       String?
+  org         Organization? @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  name        String        @default("")
+  slug        String?
+  description String        @default("")
+  enabled     Boolean       @default(true)
+  baseUrl     String        @default("")
+  authType    String        @default("bearer")
+  authHeader  String        @default("")
+  authSecret  String        @default("")
+  lastError   String        @default("")
+  checkedAt   DateTime?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
 
-  oauthLogin McpInstallationLogin?
+  oauthLogin      McpInstallationLogin?
+  userCredentials McpUserCredential[]
 
-  @@unique([serverId, orgId])
+  @@unique([serverId, slug])
+  @@index([serverId, orgId])
   @@index([orgId])
 }
 
@@ -1124,28 +1131,32 @@ model McpInstallationLogin {
 }
 
 model McpUserCredential {
-  id         String    @id @default(cuid())
-  serverId   String
-  server     McpServer @relation(fields: [serverId], references: [id], onDelete: Cascade)
-  userId     String?
-  user       User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  memberId   String?
-  member     Member?   @relation(fields: [memberId], references: [id], onDelete: Cascade)
-  enabled    Boolean   @default(true)
-  authType   String    @default("bearer")
-  authHeader String    @default("")
-  authSecret String    @default("")
-  lastError  String    @default("")
-  checkedAt  DateTime?
-  createdAt  DateTime  @default(now())
-  updatedAt  DateTime  @updatedAt
+  id             String           @id @default(cuid())
+  serverId       String
+  server         McpServer        @relation(fields: [serverId], references: [id], onDelete: Cascade)
+  installationId String?
+  installation   McpInstallation? @relation(fields: [installationId], references: [id], onDelete: Cascade)
+  instanceKey    String           @default("")
+  userId         String?
+  user           User?            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  memberId       String?
+  member         Member?          @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  enabled        Boolean          @default(true)
+  authType       String           @default("bearer")
+  authHeader     String           @default("")
+  authSecret     String           @default("")
+  lastError      String           @default("")
+  checkedAt      DateTime?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
 
   oauthLogin McpUserOAuthLogin?
 
-  @@unique([serverId, userId])
-  @@unique([serverId, memberId])
+  @@unique([serverId, userId, instanceKey])
+  @@unique([serverId, memberId, instanceKey])
   @@index([userId])
   @@index([memberId])
+  @@index([installationId])
 }
 
 model McpUserOAuthLogin {
@@ -1165,6 +1176,101 @@ model McpUserOAuthLogin {
   leaseUntil         DateTime?
   connectedAt        DateTime          @default(now())
   updatedAt          DateTime          @updatedAt
+}
+
+model McpDocsCrawl {
+  id          String       @id @default(cuid())
+  createdById String
+  createdBy   User         @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  serverId    String?
+  server      McpServer?   @relation(fields: [serverId], references: [id], onDelete: SetNull)
+  status      String       @default("queued")
+  config      Json         @default("{}")
+  stats       Json         @default("{}")
+  error       String       @default("")
+  leaseUntil  DateTime?
+  leaseToken  String       @default("")
+  startedAt   DateTime?
+  finishedAt  DateTime?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  pages  McpDocsPage[]
+  chunks McpDocsChunk[]
+  builds McpDocsBuild[]
+
+  @@index([status, leaseUntil])
+  @@index([createdById, createdAt])
+  @@index([serverId])
+}
+
+model McpDocsPage {
+  id          String       @id @default(cuid())
+  crawlId     String
+  crawl       McpDocsCrawl @relation(fields: [crawlId], references: [id], onDelete: Cascade)
+  url         String
+  title       String       @default("")
+  status      String       @default("indexed")
+  reason      String       @default("")
+  kind        String       @default("page")
+  text        String       @default("")
+  bytes       Int          @default(0)
+  contentHash String       @default("")
+  depth       Int          @default(0)
+  attempts    Int          @default(0)
+  fetchedAt   DateTime?
+  chunkedHash String       @default("")
+  via         String       @default("")
+  version     String       @default("")
+
+  chunks McpDocsChunk[]
+
+  @@unique([crawlId, url])
+  @@index([crawlId, status])
+}
+
+model McpDocsChunk {
+  id        String       @id @default(cuid())
+  crawlId   String
+  crawl     McpDocsCrawl @relation(fields: [crawlId], references: [id], onDelete: Cascade)
+  pageId    String
+  page      McpDocsPage  @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  ord       Int
+  section   String       @default("")
+  text      String
+  tokens    Int          @default(0)
+  terms     Bytes
+  embedding Bytes?
+
+  @@index([pageId])
+  @@index([crawlId, pageId, ord])
+}
+
+model McpDocsBuild {
+  id          String        @id @default(cuid())
+  crawlId     String
+  crawl       McpDocsCrawl  @relation(fields: [crawlId], references: [id], onDelete: Cascade)
+  createdById String
+  createdBy   User          @relation(fields: [createdById], references: [id], onDelete: Cascade)
+  serverId    String?
+  server      McpServer?    @relation(fields: [serverId], references: [id], onDelete: SetNull)
+  status      String        @default("queued")
+  input       Json          @default("{}")
+  progress    Json          @default("{}")
+  inventory   Json          @default("[]")
+  coverage    Json          @default("{}")
+  draft       Json?
+  error       String        @default("")
+  leaseUntil  DateTime?
+  leaseToken  String        @default("")
+  startedAt   DateTime?
+  finishedAt  DateTime?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  @@index([crawlId])
+  @@index([status, leaseUntil])
+  @@index([createdById, createdAt])
 }
 
 model McpAssignment {

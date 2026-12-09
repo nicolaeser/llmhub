@@ -14,7 +14,7 @@ import type { McpReadiness, McpServerView } from "@/types/mcp";
 import { mcpReadinessAction } from "../_action";
 import NextStepButton, { serverHref } from "./next-step";
 import ServerMenu from "./server-actions";
-import { KindChip, ServerTools, StatusCell } from "./server-row";
+import { InstanceChips, KindChip, ServerTools, StatusCell } from "./server-row";
 import {
   matchesFilter,
   matchesQuery,
@@ -37,11 +37,13 @@ export default function ServerList({
   role,
   onChanged,
   onDeleted,
+  onExtend,
 }: {
   servers: McpServerView[];
   role: StepRole;
   onChanged: (server: McpServerView) => void;
   onDeleted: (id: string) => void;
+  onExtend?: (server: McpServerView) => void;
 }) {
   const t = useTranslations("Mcp");
   const tCommon = useTranslations("Common");
@@ -81,7 +83,7 @@ export default function ServerList({
   }
 
   function menu(row: Row) {
-    return <ServerMenu server={row.server} manages={role.manage} onChanged={onChanged} onDeleted={onDeleted} />;
+    return <ServerMenu server={row.server} manages={role.manage} onChanged={onChanged} onDeleted={onDeleted} onExtend={onExtend} />;
   }
 
   function name(row: Row) {
@@ -148,7 +150,12 @@ export default function ServerList({
                 title={name(row)}
                 description={row.server.description || undefined}
                 aside={menu(row)}
-                chips={<KindChip server={row.server} />}
+                chips={
+                  <>
+                    <KindChip server={row.server} />
+                    <InstanceChips server={row.server} />
+                  </>
+                }
                 details={[
                   {
                     label: t("list.columns", { column: "status" }),
@@ -204,6 +211,7 @@ export default function ServerList({
                           {row.server.description ? <p className="text-xs break-words text-muted">{row.server.description}</p> : null}
                           <div className="flex flex-wrap gap-1">
                             <KindChip server={row.server} />
+                            <InstanceChips server={row.server} />
                           </div>
                         </div>
                       </Table.Cell>

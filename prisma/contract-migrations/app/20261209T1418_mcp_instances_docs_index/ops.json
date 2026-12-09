@@ -1,0 +1,1904 @@
+[
+  {
+    "id": "dropIndex.McpInstallation.McpInstallation_serverId_orgId_key",
+    "label": "Drop index \"McpInstallation_serverId_orgId_key\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "McpInstallation_serverId_orgId_key",
+        "table": "McpInstallation"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"McpInstallation_serverId_orgId_key\" exists",
+        "sql": "SELECT (to_regclass($1)) IS NOT NULL AS \"result\"",
+        "params": [
+          "\"public\".\"McpInstallation_serverId_orgId_key\""
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "index \"McpInstallation_serverId_orgId_key\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "drop index \"McpInstallation_serverId_orgId_key\"",
+        "sql": "DROP INDEX \"public\".\"McpInstallation_serverId_orgId_key\"",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"McpInstallation_serverId_orgId_key\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"McpInstallation_serverId_orgId_key\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"McpInstallation_serverId_orgId_key\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "dropIndex.McpUserCredential.McpUserCredential_serverId_memberId_key",
+    "label": "Drop index \"McpUserCredential_serverId_memberId_key\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "McpUserCredential_serverId_memberId_key",
+        "table": "McpUserCredential"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"McpUserCredential_serverId_memberId_key\" exists",
+        "sql": "SELECT (to_regclass($1)) IS NOT NULL AS \"result\"",
+        "params": [
+          "\"public\".\"McpUserCredential_serverId_memberId_key\""
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "index \"McpUserCredential_serverId_memberId_key\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "drop index \"McpUserCredential_serverId_memberId_key\"",
+        "sql": "DROP INDEX \"public\".\"McpUserCredential_serverId_memberId_key\"",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"McpUserCredential_serverId_memberId_key\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"McpUserCredential_serverId_memberId_key\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"McpUserCredential_serverId_memberId_key\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "dropIndex.McpUserCredential.McpUserCredential_serverId_userId_key",
+    "label": "Drop index \"McpUserCredential_serverId_userId_key\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "McpUserCredential_serverId_userId_key",
+        "table": "McpUserCredential"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"McpUserCredential_serverId_userId_key\" exists",
+        "sql": "SELECT (to_regclass($1)) IS NOT NULL AS \"result\"",
+        "params": [
+          "\"public\".\"McpUserCredential_serverId_userId_key\""
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "index \"McpUserCredential_serverId_userId_key\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "drop index \"McpUserCredential_serverId_userId_key\"",
+        "sql": "DROP INDEX \"public\".\"McpUserCredential_serverId_userId_key\"",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"McpUserCredential_serverId_userId_key\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"McpUserCredential_serverId_userId_key\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"McpUserCredential_serverId_userId_key\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.McpDocsBuild",
+    "label": "Create table \"McpDocsBuild\"",
+    "summary": "Creates table \"McpDocsBuild\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "McpDocsBuild"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"McpDocsBuild\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"McpDocsBuild\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"McpDocsBuild\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"McpDocsBuild\"",
+        "sql": "CREATE TABLE \"public\".\"McpDocsBuild\" (\n  \"coverage\" jsonb DEFAULT '{}'::jsonb NOT NULL,\n  \"crawlId\" text NOT NULL,\n  \"createdAt\" timestamp(3) DEFAULT (now()) NOT NULL,\n  \"createdById\" text NOT NULL,\n  \"draft\" jsonb,\n  \"error\" text DEFAULT '' NOT NULL,\n  \"finishedAt\" timestamp(3),\n  \"id\" text NOT NULL,\n  \"input\" jsonb DEFAULT '{}'::jsonb NOT NULL,\n  \"inventory\" jsonb DEFAULT '[]'::jsonb NOT NULL,\n  \"leaseToken\" text DEFAULT '' NOT NULL,\n  \"leaseUntil\" timestamp(3),\n  \"progress\" jsonb DEFAULT '{}'::jsonb NOT NULL,\n  \"serverId\" text,\n  \"startedAt\" timestamp(3),\n  \"status\" text DEFAULT 'queued' NOT NULL,\n  \"updatedAt\" timestamp(3) NOT NULL,\n  PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"McpDocsBuild\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"McpDocsBuild\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"McpDocsBuild\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.McpDocsChunk",
+    "label": "Create table \"McpDocsChunk\"",
+    "summary": "Creates table \"McpDocsChunk\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "McpDocsChunk"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"McpDocsChunk\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"McpDocsChunk\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"McpDocsChunk\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"McpDocsChunk\"",
+        "sql": "CREATE TABLE \"public\".\"McpDocsChunk\" (\n  \"crawlId\" text NOT NULL,\n  \"embedding\" bytea,\n  \"id\" text NOT NULL,\n  \"ord\" int4 NOT NULL,\n  \"pageId\" text NOT NULL,\n  \"section\" text DEFAULT '' NOT NULL,\n  \"terms\" bytea NOT NULL,\n  \"text\" text NOT NULL,\n  \"tokens\" int4 DEFAULT 0 NOT NULL,\n  PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"McpDocsChunk\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"McpDocsChunk\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"McpDocsChunk\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.McpDocsCrawl",
+    "label": "Create table \"McpDocsCrawl\"",
+    "summary": "Creates table \"McpDocsCrawl\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "McpDocsCrawl"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"McpDocsCrawl\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"McpDocsCrawl\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"McpDocsCrawl\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"McpDocsCrawl\"",
+        "sql": "CREATE TABLE \"public\".\"McpDocsCrawl\" (\n  \"config\" jsonb DEFAULT '{}'::jsonb NOT NULL,\n  \"createdAt\" timestamp(3) DEFAULT (now()) NOT NULL,\n  \"createdById\" text NOT NULL,\n  \"error\" text DEFAULT '' NOT NULL,\n  \"finishedAt\" timestamp(3),\n  \"id\" text NOT NULL,\n  \"leaseToken\" text DEFAULT '' NOT NULL,\n  \"leaseUntil\" timestamp(3),\n  \"serverId\" text,\n  \"startedAt\" timestamp(3),\n  \"stats\" jsonb DEFAULT '{}'::jsonb NOT NULL,\n  \"status\" text DEFAULT 'queued' NOT NULL,\n  \"updatedAt\" timestamp(3) NOT NULL,\n  PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"McpDocsCrawl\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"McpDocsCrawl\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"McpDocsCrawl\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.McpDocsPage",
+    "label": "Create table \"McpDocsPage\"",
+    "summary": "Creates table \"McpDocsPage\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "McpDocsPage"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"McpDocsPage\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"McpDocsPage\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"McpDocsPage\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"McpDocsPage\"",
+        "sql": "CREATE TABLE \"public\".\"McpDocsPage\" (\n  \"attempts\" int4 DEFAULT 0 NOT NULL,\n  \"bytes\" int4 DEFAULT 0 NOT NULL,\n  \"chunkedHash\" text DEFAULT '' NOT NULL,\n  \"contentHash\" text DEFAULT '' NOT NULL,\n  \"crawlId\" text NOT NULL,\n  \"depth\" int4 DEFAULT 0 NOT NULL,\n  \"fetchedAt\" timestamp(3),\n  \"id\" text NOT NULL,\n  \"kind\" text DEFAULT 'page' NOT NULL,\n  \"reason\" text DEFAULT '' NOT NULL,\n  \"status\" text DEFAULT 'indexed' NOT NULL,\n  \"text\" text DEFAULT '' NOT NULL,\n  \"title\" text DEFAULT '' NOT NULL,\n  \"url\" text NOT NULL,\n  \"version\" text DEFAULT '' NOT NULL,\n  \"via\" text DEFAULT '' NOT NULL,\n  PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"McpDocsPage\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"McpDocsPage\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"McpDocsPage\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "column.public.McpInstallation.description",
+    "label": "Add column \"description\" to \"McpInstallation\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "description",
+        "table": "McpInstallation"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"description\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "McpInstallation",
+          "description"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"description\" on \"McpInstallation\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"description\"",
+        "sql": "ALTER TABLE \"public\".\"McpInstallation\" ADD COLUMN \"description\" text DEFAULT '' NOT NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"description\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "McpInstallation",
+          "description"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"description\" on \"McpInstallation\""
+        }
+      },
+      {
+        "description": "verify column \"description\" has type \"text\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "McpInstallation",
+          "description",
+          "text"
+        ]
+      },
+      {
+        "description": "verify column \"description\" is NOT NULL",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3 AND \"is_nullable\" = $4)) AS \"result\"",
+        "params": [
+          "public",
+          "McpInstallation",
+          "description",
+          "NO"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "column.public.McpInstallation.name",
+    "label": "Add column \"name\" to \"McpInstallation\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "name",
+        "table": "McpInstallation"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"name\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "McpInstallation",
+          "name"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"name\" on \"McpInstallation\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"name\"",
+        "sql": "ALTER TABLE \"public\".\"McpInstallation\" ADD COLUMN \"name\" text DEFAULT '' NOT NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"name\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "McpInstallation",
+          "name"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"name\" on \"McpInstallation\""
+        }
+      },
+      {
+        "description": "verify column \"name\" has type \"text\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "McpInstallation",
+          "name",
+          "text"
+        ]
+      },
+      {
+        "description": "verify column \"name\" is NOT NULL",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3 AND \"is_nullable\" = $4)) AS \"result\"",
+        "params": [
+          "public",
+          "McpInstallation",
+          "name",
+          "NO"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "column.public.McpInstallation.slug",
+    "label": "Add column \"slug\" to \"McpInstallation\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "slug",
+        "table": "McpInstallation"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"slug\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "McpInstallation",
+          "slug"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"slug\" on \"McpInstallation\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"slug\"",
+        "sql": "ALTER TABLE \"public\".\"McpInstallation\" ADD COLUMN \"slug\" text"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"slug\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "McpInstallation",
+          "slug"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"slug\" on \"McpInstallation\""
+        }
+      },
+      {
+        "description": "verify column \"slug\" has type \"text\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "McpInstallation",
+          "slug",
+          "text"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "column.public.McpUserCredential.installationId",
+    "label": "Add column \"installationId\" to \"McpUserCredential\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "installationId",
+        "table": "McpUserCredential"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"installationId\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "McpUserCredential",
+          "installationId"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"installationId\" on \"McpUserCredential\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"installationId\"",
+        "sql": "ALTER TABLE \"public\".\"McpUserCredential\" ADD COLUMN \"installationId\" text"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"installationId\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "McpUserCredential",
+          "installationId"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"installationId\" on \"McpUserCredential\""
+        }
+      },
+      {
+        "description": "verify column \"installationId\" has type \"text\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "McpUserCredential",
+          "installationId",
+          "text"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "column.public.McpUserCredential.instanceKey",
+    "label": "Add column \"instanceKey\" to \"McpUserCredential\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "instanceKey",
+        "table": "McpUserCredential"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"instanceKey\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "McpUserCredential",
+          "instanceKey"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"instanceKey\" on \"McpUserCredential\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"instanceKey\"",
+        "sql": "ALTER TABLE \"public\".\"McpUserCredential\" ADD COLUMN \"instanceKey\" text DEFAULT '' NOT NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"instanceKey\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "McpUserCredential",
+          "instanceKey"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"instanceKey\" on \"McpUserCredential\""
+        }
+      },
+      {
+        "description": "verify column \"instanceKey\" has type \"text\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "McpUserCredential",
+          "instanceKey",
+          "text"
+        ]
+      },
+      {
+        "description": "verify column \"instanceKey\" is NOT NULL",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3 AND \"is_nullable\" = $4)) AS \"result\"",
+        "params": [
+          "public",
+          "McpUserCredential",
+          "instanceKey",
+          "NO"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "alterNullability.dropNotNull.McpInstallation.orgId",
+    "label": "Drop NOT NULL on \"McpInstallation\".\"orgId\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "orgId",
+        "table": "McpInstallation"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"orgId\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "McpInstallation",
+          "orgId"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"orgId\" on \"McpInstallation\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "drop NOT NULL on \"orgId\"",
+        "sql": "ALTER TABLE \"public\".\"McpInstallation\" ALTER COLUMN \"orgId\" DROP NOT NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"orgId\" is nullable",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3 AND \"is_nullable\" = $4)) AS \"result\"",
+        "params": [
+          "public",
+          "McpInstallation",
+          "orgId",
+          "YES"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.McpDocsBuild.McpDocsBuild_crawlId_idx",
+    "label": "Create index \"McpDocsBuild_crawlId_idx\" on \"McpDocsBuild\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "McpDocsBuild_crawlId_idx",
+        "table": "McpDocsBuild"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"McpDocsBuild_crawlId_idx\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"McpDocsBuild_crawlId_idx\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"McpDocsBuild_crawlId_idx\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"McpDocsBuild_crawlId_idx\"",
+        "sql": "CREATE INDEX \"McpDocsBuild_crawlId_idx\" ON \"public\".\"McpDocsBuild\" (\"crawlId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"McpDocsBuild_crawlId_idx\" exists on \"McpDocsBuild\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"McpDocsBuild_crawlId_idx\"",
+          "i",
+          "I",
+          "\"public\".\"McpDocsBuild\"",
+          "btree",
+          "[\"crawlId\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.McpDocsBuild.McpDocsBuild_createdById_createdAt_idx",
+    "label": "Create index \"McpDocsBuild_createdById_createdAt_idx\" on \"McpDocsBuild\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "McpDocsBuild_createdById_createdAt_idx",
+        "table": "McpDocsBuild"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"McpDocsBuild_createdById_createdAt_idx\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"McpDocsBuild_createdById_createdAt_idx\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"McpDocsBuild_createdById_createdAt_idx\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"McpDocsBuild_createdById_createdAt_idx\"",
+        "sql": "CREATE INDEX \"McpDocsBuild_createdById_createdAt_idx\" ON \"public\".\"McpDocsBuild\" (\"createdById\", \"createdAt\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"McpDocsBuild_createdById_createdAt_idx\" exists on \"McpDocsBuild\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"McpDocsBuild_createdById_createdAt_idx\"",
+          "i",
+          "I",
+          "\"public\".\"McpDocsBuild\"",
+          "btree",
+          "[\"createdById\",\"createdAt\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.McpDocsBuild.McpDocsBuild_status_leaseUntil_idx",
+    "label": "Create index \"McpDocsBuild_status_leaseUntil_idx\" on \"McpDocsBuild\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "McpDocsBuild_status_leaseUntil_idx",
+        "table": "McpDocsBuild"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"McpDocsBuild_status_leaseUntil_idx\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"McpDocsBuild_status_leaseUntil_idx\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"McpDocsBuild_status_leaseUntil_idx\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"McpDocsBuild_status_leaseUntil_idx\"",
+        "sql": "CREATE INDEX \"McpDocsBuild_status_leaseUntil_idx\" ON \"public\".\"McpDocsBuild\" (\"status\", \"leaseUntil\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"McpDocsBuild_status_leaseUntil_idx\" exists on \"McpDocsBuild\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"McpDocsBuild_status_leaseUntil_idx\"",
+          "i",
+          "I",
+          "\"public\".\"McpDocsBuild\"",
+          "btree",
+          "[\"status\",\"leaseUntil\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.McpDocsChunk.McpDocsChunk_crawlId_pageId_ord_idx",
+    "label": "Create index \"McpDocsChunk_crawlId_pageId_ord_idx\" on \"McpDocsChunk\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "McpDocsChunk_crawlId_pageId_ord_idx",
+        "table": "McpDocsChunk"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"McpDocsChunk_crawlId_pageId_ord_idx\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"McpDocsChunk_crawlId_pageId_ord_idx\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"McpDocsChunk_crawlId_pageId_ord_idx\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"McpDocsChunk_crawlId_pageId_ord_idx\"",
+        "sql": "CREATE INDEX \"McpDocsChunk_crawlId_pageId_ord_idx\" ON \"public\".\"McpDocsChunk\" (\"crawlId\", \"pageId\", \"ord\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"McpDocsChunk_crawlId_pageId_ord_idx\" exists on \"McpDocsChunk\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"McpDocsChunk_crawlId_pageId_ord_idx\"",
+          "i",
+          "I",
+          "\"public\".\"McpDocsChunk\"",
+          "btree",
+          "[\"crawlId\",\"pageId\",\"ord\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.McpDocsChunk.McpDocsChunk_pageId_idx",
+    "label": "Create index \"McpDocsChunk_pageId_idx\" on \"McpDocsChunk\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "McpDocsChunk_pageId_idx",
+        "table": "McpDocsChunk"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"McpDocsChunk_pageId_idx\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"McpDocsChunk_pageId_idx\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"McpDocsChunk_pageId_idx\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"McpDocsChunk_pageId_idx\"",
+        "sql": "CREATE INDEX \"McpDocsChunk_pageId_idx\" ON \"public\".\"McpDocsChunk\" (\"pageId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"McpDocsChunk_pageId_idx\" exists on \"McpDocsChunk\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"McpDocsChunk_pageId_idx\"",
+          "i",
+          "I",
+          "\"public\".\"McpDocsChunk\"",
+          "btree",
+          "[\"pageId\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.McpDocsCrawl.McpDocsCrawl_createdById_createdAt_idx",
+    "label": "Create index \"McpDocsCrawl_createdById_createdAt_idx\" on \"McpDocsCrawl\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "McpDocsCrawl_createdById_createdAt_idx",
+        "table": "McpDocsCrawl"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"McpDocsCrawl_createdById_createdAt_idx\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"McpDocsCrawl_createdById_createdAt_idx\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"McpDocsCrawl_createdById_createdAt_idx\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"McpDocsCrawl_createdById_createdAt_idx\"",
+        "sql": "CREATE INDEX \"McpDocsCrawl_createdById_createdAt_idx\" ON \"public\".\"McpDocsCrawl\" (\"createdById\", \"createdAt\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"McpDocsCrawl_createdById_createdAt_idx\" exists on \"McpDocsCrawl\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"McpDocsCrawl_createdById_createdAt_idx\"",
+          "i",
+          "I",
+          "\"public\".\"McpDocsCrawl\"",
+          "btree",
+          "[\"createdById\",\"createdAt\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.McpDocsCrawl.McpDocsCrawl_serverId_idx",
+    "label": "Create index \"McpDocsCrawl_serverId_idx\" on \"McpDocsCrawl\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "McpDocsCrawl_serverId_idx",
+        "table": "McpDocsCrawl"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"McpDocsCrawl_serverId_idx\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"McpDocsCrawl_serverId_idx\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"McpDocsCrawl_serverId_idx\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"McpDocsCrawl_serverId_idx\"",
+        "sql": "CREATE INDEX \"McpDocsCrawl_serverId_idx\" ON \"public\".\"McpDocsCrawl\" (\"serverId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"McpDocsCrawl_serverId_idx\" exists on \"McpDocsCrawl\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"McpDocsCrawl_serverId_idx\"",
+          "i",
+          "I",
+          "\"public\".\"McpDocsCrawl\"",
+          "btree",
+          "[\"serverId\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.McpDocsCrawl.McpDocsCrawl_status_leaseUntil_idx",
+    "label": "Create index \"McpDocsCrawl_status_leaseUntil_idx\" on \"McpDocsCrawl\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "McpDocsCrawl_status_leaseUntil_idx",
+        "table": "McpDocsCrawl"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"McpDocsCrawl_status_leaseUntil_idx\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"McpDocsCrawl_status_leaseUntil_idx\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"McpDocsCrawl_status_leaseUntil_idx\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"McpDocsCrawl_status_leaseUntil_idx\"",
+        "sql": "CREATE INDEX \"McpDocsCrawl_status_leaseUntil_idx\" ON \"public\".\"McpDocsCrawl\" (\"status\", \"leaseUntil\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"McpDocsCrawl_status_leaseUntil_idx\" exists on \"McpDocsCrawl\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"McpDocsCrawl_status_leaseUntil_idx\"",
+          "i",
+          "I",
+          "\"public\".\"McpDocsCrawl\"",
+          "btree",
+          "[\"status\",\"leaseUntil\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.McpDocsPage.McpDocsPage_crawlId_status_idx",
+    "label": "Create index \"McpDocsPage_crawlId_status_idx\" on \"McpDocsPage\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "McpDocsPage_crawlId_status_idx",
+        "table": "McpDocsPage"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"McpDocsPage_crawlId_status_idx\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"McpDocsPage_crawlId_status_idx\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"McpDocsPage_crawlId_status_idx\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"McpDocsPage_crawlId_status_idx\"",
+        "sql": "CREATE INDEX \"McpDocsPage_crawlId_status_idx\" ON \"public\".\"McpDocsPage\" (\"crawlId\", \"status\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"McpDocsPage_crawlId_status_idx\" exists on \"McpDocsPage\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"McpDocsPage_crawlId_status_idx\"",
+          "i",
+          "I",
+          "\"public\".\"McpDocsPage\"",
+          "btree",
+          "[\"crawlId\",\"status\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.McpDocsPage.McpDocsPage_crawlId_url_key",
+    "label": "Create index \"McpDocsPage_crawlId_url_key\" on \"McpDocsPage\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "McpDocsPage_crawlId_url_key",
+        "table": "McpDocsPage"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"McpDocsPage_crawlId_url_key\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"McpDocsPage_crawlId_url_key\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"McpDocsPage_crawlId_url_key\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"McpDocsPage_crawlId_url_key\"",
+        "sql": "CREATE UNIQUE INDEX \"McpDocsPage_crawlId_url_key\" ON \"public\".\"McpDocsPage\" (\"crawlId\", \"url\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"McpDocsPage_crawlId_url_key\" exists on \"McpDocsPage\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND \"i\".\"indisunique\" AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"McpDocsPage_crawlId_url_key\"",
+          "i",
+          "I",
+          "\"public\".\"McpDocsPage\"",
+          "btree",
+          "[\"crawlId\",\"url\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.McpInstallation.McpInstallation_serverId_orgId_idx",
+    "label": "Create index \"McpInstallation_serverId_orgId_idx\" on \"McpInstallation\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "McpInstallation_serverId_orgId_idx",
+        "table": "McpInstallation"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"McpInstallation_serverId_orgId_idx\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"McpInstallation_serverId_orgId_idx\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"McpInstallation_serverId_orgId_idx\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"McpInstallation_serverId_orgId_idx\"",
+        "sql": "CREATE INDEX \"McpInstallation_serverId_orgId_idx\" ON \"public\".\"McpInstallation\" (\"serverId\", \"orgId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"McpInstallation_serverId_orgId_idx\" exists on \"McpInstallation\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"McpInstallation_serverId_orgId_idx\"",
+          "i",
+          "I",
+          "\"public\".\"McpInstallation\"",
+          "btree",
+          "[\"serverId\",\"orgId\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.McpInstallation.McpInstallation_serverId_slug_key",
+    "label": "Create index \"McpInstallation_serverId_slug_key\" on \"McpInstallation\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "McpInstallation_serverId_slug_key",
+        "table": "McpInstallation"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"McpInstallation_serverId_slug_key\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"McpInstallation_serverId_slug_key\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"McpInstallation_serverId_slug_key\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"McpInstallation_serverId_slug_key\"",
+        "sql": "CREATE UNIQUE INDEX \"McpInstallation_serverId_slug_key\" ON \"public\".\"McpInstallation\" (\"serverId\", \"slug\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"McpInstallation_serverId_slug_key\" exists on \"McpInstallation\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND \"i\".\"indisunique\" AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"McpInstallation_serverId_slug_key\"",
+          "i",
+          "I",
+          "\"public\".\"McpInstallation\"",
+          "btree",
+          "[\"serverId\",\"slug\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.McpUserCredential.McpUserCredential_installationId_idx",
+    "label": "Create index \"McpUserCredential_installationId_idx\" on \"McpUserCredential\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "McpUserCredential_installationId_idx",
+        "table": "McpUserCredential"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"McpUserCredential_installationId_idx\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"McpUserCredential_installationId_idx\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"McpUserCredential_installationId_idx\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"McpUserCredential_installationId_idx\"",
+        "sql": "CREATE INDEX \"McpUserCredential_installationId_idx\" ON \"public\".\"McpUserCredential\" (\"installationId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"McpUserCredential_installationId_idx\" exists on \"McpUserCredential\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"McpUserCredential_installationId_idx\"",
+          "i",
+          "I",
+          "\"public\".\"McpUserCredential\"",
+          "btree",
+          "[\"installationId\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.McpUserCredential.McpUserCredential_serverId_memberId_instanceKey_key",
+    "label": "Create index \"McpUserCredential_serverId_memberId_instanceKey_key\" on \"McpUserCredential\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "McpUserCredential_serverId_memberId_instanceKey_key",
+        "table": "McpUserCredential"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"McpUserCredential_serverId_memberId_instanceKey_key\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"McpUserCredential_serverId_memberId_instanceKey_key\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"McpUserCredential_serverId_memberId_instanceKey_key\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"McpUserCredential_serverId_memberId_instanceKey_key\"",
+        "sql": "CREATE UNIQUE INDEX \"McpUserCredential_serverId_memberId_instanceKey_key\" ON \"public\".\"McpUserCredential\" (\"serverId\", \"memberId\", \"instanceKey\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"McpUserCredential_serverId_memberId_instanceKey_key\" exists on \"McpUserCredential\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND \"i\".\"indisunique\" AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"McpUserCredential_serverId_memberId_instanceKey_key\"",
+          "i",
+          "I",
+          "\"public\".\"McpUserCredential\"",
+          "btree",
+          "[\"serverId\",\"memberId\",\"instanceKey\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.McpUserCredential.McpUserCredential_serverId_userId_instanceKey_key",
+    "label": "Create index \"McpUserCredential_serverId_userId_instanceKey_key\" on \"McpUserCredential\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "McpUserCredential_serverId_userId_instanceKey_key",
+        "table": "McpUserCredential"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"McpUserCredential_serverId_userId_instanceKey_key\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"McpUserCredential_serverId_userId_instanceKey_key\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"McpUserCredential_serverId_userId_instanceKey_key\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"McpUserCredential_serverId_userId_instanceKey_key\"",
+        "sql": "CREATE UNIQUE INDEX \"McpUserCredential_serverId_userId_instanceKey_key\" ON \"public\".\"McpUserCredential\" (\"serverId\", \"userId\", \"instanceKey\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"McpUserCredential_serverId_userId_instanceKey_key\" exists on \"McpUserCredential\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND \"i\".\"indisunique\" AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"McpUserCredential_serverId_userId_instanceKey_key\"",
+          "i",
+          "I",
+          "\"public\".\"McpUserCredential\"",
+          "btree",
+          "[\"serverId\",\"userId\",\"instanceKey\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.McpDocsBuild.McpDocsBuild_crawlId_fkey",
+    "label": "Add foreign key \"McpDocsBuild_crawlId_fkey\" on \"McpDocsBuild\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "McpDocsBuild_crawlId_fkey",
+        "table": "McpDocsBuild"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"McpDocsBuild_crawlId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "McpDocsBuild_crawlId_fkey",
+          "public",
+          "\"public\".\"McpDocsBuild\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"McpDocsBuild_crawlId_fkey\" on \"McpDocsBuild\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"McpDocsBuild_crawlId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"McpDocsBuild\"\nADD CONSTRAINT \"McpDocsBuild_crawlId_fkey\"\nFOREIGN KEY (\"crawlId\")\nREFERENCES \"public\".\"McpDocsCrawl\" (\"id\")\nON DELETE CASCADE\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"McpDocsBuild_crawlId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "McpDocsBuild_crawlId_fkey",
+          "public",
+          "\"public\".\"McpDocsBuild\"",
+          "f",
+          "[\"crawlId\"]",
+          "\"public\".\"McpDocsCrawl\"",
+          "[\"id\"]",
+          "c",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.McpDocsBuild.McpDocsBuild_createdById_fkey",
+    "label": "Add foreign key \"McpDocsBuild_createdById_fkey\" on \"McpDocsBuild\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "McpDocsBuild_createdById_fkey",
+        "table": "McpDocsBuild"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"McpDocsBuild_createdById_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "McpDocsBuild_createdById_fkey",
+          "public",
+          "\"public\".\"McpDocsBuild\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"McpDocsBuild_createdById_fkey\" on \"McpDocsBuild\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"McpDocsBuild_createdById_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"McpDocsBuild\"\nADD CONSTRAINT \"McpDocsBuild_createdById_fkey\"\nFOREIGN KEY (\"createdById\")\nREFERENCES \"public\".\"User\" (\"id\")\nON DELETE CASCADE\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"McpDocsBuild_createdById_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "McpDocsBuild_createdById_fkey",
+          "public",
+          "\"public\".\"McpDocsBuild\"",
+          "f",
+          "[\"createdById\"]",
+          "\"public\".\"User\"",
+          "[\"id\"]",
+          "c",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.McpDocsBuild.McpDocsBuild_serverId_fkey",
+    "label": "Add foreign key \"McpDocsBuild_serverId_fkey\" on \"McpDocsBuild\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "McpDocsBuild_serverId_fkey",
+        "table": "McpDocsBuild"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"McpDocsBuild_serverId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "McpDocsBuild_serverId_fkey",
+          "public",
+          "\"public\".\"McpDocsBuild\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"McpDocsBuild_serverId_fkey\" on \"McpDocsBuild\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"McpDocsBuild_serverId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"McpDocsBuild\"\nADD CONSTRAINT \"McpDocsBuild_serverId_fkey\"\nFOREIGN KEY (\"serverId\")\nREFERENCES \"public\".\"McpServer\" (\"id\")\nON DELETE SET NULL\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"McpDocsBuild_serverId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "McpDocsBuild_serverId_fkey",
+          "public",
+          "\"public\".\"McpDocsBuild\"",
+          "f",
+          "[\"serverId\"]",
+          "\"public\".\"McpServer\"",
+          "[\"id\"]",
+          "n",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.McpDocsChunk.McpDocsChunk_crawlId_fkey",
+    "label": "Add foreign key \"McpDocsChunk_crawlId_fkey\" on \"McpDocsChunk\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "McpDocsChunk_crawlId_fkey",
+        "table": "McpDocsChunk"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"McpDocsChunk_crawlId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "McpDocsChunk_crawlId_fkey",
+          "public",
+          "\"public\".\"McpDocsChunk\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"McpDocsChunk_crawlId_fkey\" on \"McpDocsChunk\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"McpDocsChunk_crawlId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"McpDocsChunk\"\nADD CONSTRAINT \"McpDocsChunk_crawlId_fkey\"\nFOREIGN KEY (\"crawlId\")\nREFERENCES \"public\".\"McpDocsCrawl\" (\"id\")\nON DELETE CASCADE\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"McpDocsChunk_crawlId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "McpDocsChunk_crawlId_fkey",
+          "public",
+          "\"public\".\"McpDocsChunk\"",
+          "f",
+          "[\"crawlId\"]",
+          "\"public\".\"McpDocsCrawl\"",
+          "[\"id\"]",
+          "c",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.McpDocsChunk.McpDocsChunk_pageId_fkey",
+    "label": "Add foreign key \"McpDocsChunk_pageId_fkey\" on \"McpDocsChunk\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "McpDocsChunk_pageId_fkey",
+        "table": "McpDocsChunk"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"McpDocsChunk_pageId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "McpDocsChunk_pageId_fkey",
+          "public",
+          "\"public\".\"McpDocsChunk\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"McpDocsChunk_pageId_fkey\" on \"McpDocsChunk\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"McpDocsChunk_pageId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"McpDocsChunk\"\nADD CONSTRAINT \"McpDocsChunk_pageId_fkey\"\nFOREIGN KEY (\"pageId\")\nREFERENCES \"public\".\"McpDocsPage\" (\"id\")\nON DELETE CASCADE\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"McpDocsChunk_pageId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "McpDocsChunk_pageId_fkey",
+          "public",
+          "\"public\".\"McpDocsChunk\"",
+          "f",
+          "[\"pageId\"]",
+          "\"public\".\"McpDocsPage\"",
+          "[\"id\"]",
+          "c",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.McpDocsCrawl.McpDocsCrawl_createdById_fkey",
+    "label": "Add foreign key \"McpDocsCrawl_createdById_fkey\" on \"McpDocsCrawl\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "McpDocsCrawl_createdById_fkey",
+        "table": "McpDocsCrawl"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"McpDocsCrawl_createdById_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "McpDocsCrawl_createdById_fkey",
+          "public",
+          "\"public\".\"McpDocsCrawl\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"McpDocsCrawl_createdById_fkey\" on \"McpDocsCrawl\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"McpDocsCrawl_createdById_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"McpDocsCrawl\"\nADD CONSTRAINT \"McpDocsCrawl_createdById_fkey\"\nFOREIGN KEY (\"createdById\")\nREFERENCES \"public\".\"User\" (\"id\")\nON DELETE CASCADE\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"McpDocsCrawl_createdById_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "McpDocsCrawl_createdById_fkey",
+          "public",
+          "\"public\".\"McpDocsCrawl\"",
+          "f",
+          "[\"createdById\"]",
+          "\"public\".\"User\"",
+          "[\"id\"]",
+          "c",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.McpDocsCrawl.McpDocsCrawl_serverId_fkey",
+    "label": "Add foreign key \"McpDocsCrawl_serverId_fkey\" on \"McpDocsCrawl\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "McpDocsCrawl_serverId_fkey",
+        "table": "McpDocsCrawl"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"McpDocsCrawl_serverId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "McpDocsCrawl_serverId_fkey",
+          "public",
+          "\"public\".\"McpDocsCrawl\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"McpDocsCrawl_serverId_fkey\" on \"McpDocsCrawl\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"McpDocsCrawl_serverId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"McpDocsCrawl\"\nADD CONSTRAINT \"McpDocsCrawl_serverId_fkey\"\nFOREIGN KEY (\"serverId\")\nREFERENCES \"public\".\"McpServer\" (\"id\")\nON DELETE SET NULL\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"McpDocsCrawl_serverId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "McpDocsCrawl_serverId_fkey",
+          "public",
+          "\"public\".\"McpDocsCrawl\"",
+          "f",
+          "[\"serverId\"]",
+          "\"public\".\"McpServer\"",
+          "[\"id\"]",
+          "n",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.McpDocsPage.McpDocsPage_crawlId_fkey",
+    "label": "Add foreign key \"McpDocsPage_crawlId_fkey\" on \"McpDocsPage\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "McpDocsPage_crawlId_fkey",
+        "table": "McpDocsPage"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"McpDocsPage_crawlId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "McpDocsPage_crawlId_fkey",
+          "public",
+          "\"public\".\"McpDocsPage\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"McpDocsPage_crawlId_fkey\" on \"McpDocsPage\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"McpDocsPage_crawlId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"McpDocsPage\"\nADD CONSTRAINT \"McpDocsPage_crawlId_fkey\"\nFOREIGN KEY (\"crawlId\")\nREFERENCES \"public\".\"McpDocsCrawl\" (\"id\")\nON DELETE CASCADE\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"McpDocsPage_crawlId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "McpDocsPage_crawlId_fkey",
+          "public",
+          "\"public\".\"McpDocsPage\"",
+          "f",
+          "[\"crawlId\"]",
+          "\"public\".\"McpDocsCrawl\"",
+          "[\"id\"]",
+          "c",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.McpUserCredential.McpUserCredential_installationId_fkey",
+    "label": "Add foreign key \"McpUserCredential_installationId_fkey\" on \"McpUserCredential\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "McpUserCredential_installationId_fkey",
+        "table": "McpUserCredential"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"McpUserCredential_installationId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "McpUserCredential_installationId_fkey",
+          "public",
+          "\"public\".\"McpUserCredential\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"McpUserCredential_installationId_fkey\" on \"McpUserCredential\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"McpUserCredential_installationId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"McpUserCredential\"\nADD CONSTRAINT \"McpUserCredential_installationId_fkey\"\nFOREIGN KEY (\"installationId\")\nREFERENCES \"public\".\"McpInstallation\" (\"id\")\nON DELETE CASCADE\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"McpUserCredential_installationId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "McpUserCredential_installationId_fkey",
+          "public",
+          "\"public\".\"McpUserCredential\"",
+          "f",
+          "[\"installationId\"]",
+          "\"public\".\"McpInstallation\"",
+          "[\"id\"]",
+          "c",
+          "c"
+        ]
+      }
+    ]
+  }
+]

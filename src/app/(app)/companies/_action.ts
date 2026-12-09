@@ -3,7 +3,7 @@
 import { runAction } from "@/lib/http/action-result";
 import { createKey, loadKeyOptions, pauseKey, resumeKey, revokeKey, rotateKey, updateKey } from "@/lib/keys/manage";
 import { loadKeyMcpAccess, saveKeyMcpAccess } from "@/lib/mcp/key-access";
-import { loadCompanyMcpServers, saveCompanyMcpInstallation } from "@/lib/mcp/servers";
+import { loadCompanyMcpServers } from "@/lib/mcp/servers";
 import { deleteReport, saveReport, sendReportNow } from "@/lib/reports/manage";
 import { loadCompanyPolicies } from "@/lib/settings/guardrail-policies";
 import { addBoost, removeBoost, setBudget } from "@/lib/tenancy/budgets";
@@ -98,10 +98,6 @@ export async function sendReportNowAction(...args: Parameters<typeof sendReportN
 
 export async function loadCompanyMcpAction(...args: Parameters<typeof loadCompanyMcpServers>) {
   return runAction(() => loadCompanyMcpServers(...args));
-}
-
-export async function saveCompanyMcpInstallationAction(...args: Parameters<typeof saveCompanyMcpInstallation>) {
-  return runAction(() => saveCompanyMcpInstallation(...args));
 }
 
 export async function loadCompanyPoliciesAction(...args: Parameters<typeof loadCompanyPolicies>) {

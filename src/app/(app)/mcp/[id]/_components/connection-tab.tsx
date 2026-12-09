@@ -15,6 +15,7 @@ import { localKind, modeChoiceOf, sameMode, type ModeChoice } from "../../_compo
 import AuthDialog from "./auth-dialog";
 import CompanyCredentials from "./company-credentials";
 import PersonalCredentialCard from "./personal-credential-card";
+import PinnedEndpoints from "./pinned-endpoints";
 import SharedCredentialCard from "./shared-credential-card";
 
 export type ConnectionAccess = {
@@ -31,10 +32,12 @@ export default function ConnectionTab({
   server,
   access,
   onChanged,
+  onOpenInstances,
 }: {
   server: McpServerView;
   access: ConnectionAccess;
   onChanged: (server: McpServerView) => void;
+  onOpenInstances: () => void;
 }) {
   const t = useTranslations("Mcp");
   const tCommon = useTranslations("Common");
@@ -179,6 +182,7 @@ export default function ConnectionTab({
           onChanged={onChanged}
         />
       ) : null}
+      {server.instanceCount.enabled > 0 ? <PinnedEndpoints server={server} onOpenInstances={onOpenInstances} /> : null}
       {manages ? (
         <>
           <ConfirmDialog

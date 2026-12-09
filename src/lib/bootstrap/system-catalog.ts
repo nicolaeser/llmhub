@@ -5,6 +5,7 @@ import { ensureRedactorProvider } from "@/lib/bootstrap/redactor-provider";
 import { adoptRetentionDefaults } from "@/lib/bootstrap/retention-defaults";
 import { adoptKnowledgePermissions } from "@/lib/bootstrap/knowledge-permissions";
 import { adoptMcpAccessRework } from "@/lib/bootstrap/mcp-access";
+import { adoptMcpInstances } from "@/lib/bootstrap/mcp-instances";
 import { adoptIdentityProviders } from "@/lib/auth/identity-provider-adoption";
 import { backfillDocumentBytes } from "@/lib/rag/limits";
 
@@ -42,6 +43,7 @@ async function upsertCatalog(): Promise<void> {
   await adoptRetentionDefaults();
   await adoptKnowledgePermissions();
   await adoptMcpAccessRework();
+  await adoptMcpInstances();
   await adoptIdentityProviders();
   await backfillDocumentBytes();
   await ensureRedactorProvider();
