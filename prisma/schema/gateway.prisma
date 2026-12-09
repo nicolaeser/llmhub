@@ -42,6 +42,8 @@ model Organization {
 
   identityProviders       IdentityProvider[] @relation("IdentityProviderOrg")
   defaultIdentityProviders IdentityProvider[] @relation("IdentityProviderDefaultOrg")
+
+  embedWidgets EmbedWidget[]
 }
 
 model Team {
@@ -1503,4 +1505,32 @@ model ComplianceArchiveRun {
   @@unique([dataset, day])
   @@index([status, nextAttemptAt])
   @@index([day])
+}
+
+model EmbedWidget {
+  id           String        @id @default(cuid())
+  tokenHash    String        @unique
+  metric       String
+  period       String        @default("today")
+  target       String?
+  orgId        String?
+  title        String        @default("")
+  theme        String        @default("auto")
+  transparent  Boolean       @default(false)
+  locale       String        @default("auto")
+  size         String        @default("compact")
+  visual       String        @default("none")
+  origins      String[]      @default([])
+  expiresAt    DateTime?
+  enabled      Boolean       @default(true)
+  createdById  String?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @default(now())
+  rotatedAt    DateTime?
+  lastViewedAt DateTime?
+  org          Organization? @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  createdBy    User?         @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([orgId])
+  @@index([createdById])
 }

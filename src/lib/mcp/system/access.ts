@@ -20,7 +20,11 @@ export type SystemActor = {
 const COMPANY_SET = new Set<Permission>(COMPANY_PERMISSIONS);
 
 function interactive(session: AuthenticatedSession): boolean {
-  return session.secondFactor !== "MANAGEMENT_KEY" && session.secondFactor !== "MCP_TOKEN";
+  return (
+    session.secondFactor !== "MANAGEMENT_KEY" &&
+    session.secondFactor !== "MCP_TOKEN" &&
+    session.secondFactor !== "EMBED_WIDGET"
+  );
 }
 
 export function companyCapped(permissions: readonly Permission[], companyId: string | null): Permission[] {

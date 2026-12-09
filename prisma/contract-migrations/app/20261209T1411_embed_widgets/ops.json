@@ -1,0 +1,299 @@
+[
+  {
+    "id": "table.EmbedWidget",
+    "label": "Create table \"EmbedWidget\"",
+    "summary": "Creates table \"EmbedWidget\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "EmbedWidget"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"EmbedWidget\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"EmbedWidget\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"EmbedWidget\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"EmbedWidget\"",
+        "sql": "CREATE TABLE \"public\".\"EmbedWidget\" (\n  \"createdAt\" timestamp(3) DEFAULT (now()) NOT NULL,\n  \"createdById\" text,\n  \"enabled\" bool DEFAULT true NOT NULL,\n  \"expiresAt\" timestamp(3),\n  \"id\" text NOT NULL,\n  \"lastViewedAt\" timestamp(3),\n  \"locale\" text DEFAULT 'auto' NOT NULL,\n  \"metric\" text NOT NULL,\n  \"orgId\" text,\n  \"origins\" text[] DEFAULT '{}',\n  \"period\" text DEFAULT 'today' NOT NULL,\n  \"rotatedAt\" timestamp(3),\n  \"size\" text DEFAULT 'compact' NOT NULL,\n  \"target\" text,\n  \"theme\" text DEFAULT 'auto' NOT NULL,\n  \"title\" text DEFAULT '' NOT NULL,\n  \"tokenHash\" text NOT NULL,\n  \"transparent\" bool DEFAULT false NOT NULL,\n  \"updatedAt\" timestamp(3) DEFAULT (now()) NOT NULL,\n  \"visual\" text DEFAULT 'none' NOT NULL,\n  PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"EmbedWidget\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"EmbedWidget\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"EmbedWidget\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "index.EmbedWidget.EmbedWidget_createdById_idx",
+    "label": "Create index \"EmbedWidget_createdById_idx\" on \"EmbedWidget\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "EmbedWidget_createdById_idx",
+        "table": "EmbedWidget"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"EmbedWidget_createdById_idx\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"EmbedWidget_createdById_idx\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"EmbedWidget_createdById_idx\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"EmbedWidget_createdById_idx\"",
+        "sql": "CREATE INDEX \"EmbedWidget_createdById_idx\" ON \"public\".\"EmbedWidget\" (\"createdById\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"EmbedWidget_createdById_idx\" exists on \"EmbedWidget\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"EmbedWidget_createdById_idx\"",
+          "i",
+          "I",
+          "\"public\".\"EmbedWidget\"",
+          "btree",
+          "[\"createdById\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.EmbedWidget.EmbedWidget_orgId_idx",
+    "label": "Create index \"EmbedWidget_orgId_idx\" on \"EmbedWidget\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "EmbedWidget_orgId_idx",
+        "table": "EmbedWidget"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"EmbedWidget_orgId_idx\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"EmbedWidget_orgId_idx\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"EmbedWidget_orgId_idx\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"EmbedWidget_orgId_idx\"",
+        "sql": "CREATE INDEX \"EmbedWidget_orgId_idx\" ON \"public\".\"EmbedWidget\" (\"orgId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"EmbedWidget_orgId_idx\" exists on \"EmbedWidget\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"EmbedWidget_orgId_idx\"",
+          "i",
+          "I",
+          "\"public\".\"EmbedWidget\"",
+          "btree",
+          "[\"orgId\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.EmbedWidget.EmbedWidget_tokenHash_key",
+    "label": "Create index \"EmbedWidget_tokenHash_key\" on \"EmbedWidget\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "EmbedWidget_tokenHash_key",
+        "table": "EmbedWidget"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"EmbedWidget_tokenHash_key\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"EmbedWidget_tokenHash_key\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"EmbedWidget_tokenHash_key\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"EmbedWidget_tokenHash_key\"",
+        "sql": "CREATE UNIQUE INDEX \"EmbedWidget_tokenHash_key\" ON \"public\".\"EmbedWidget\" (\"tokenHash\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"EmbedWidget_tokenHash_key\" exists on \"EmbedWidget\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND \"i\".\"indisunique\" AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"EmbedWidget_tokenHash_key\"",
+          "i",
+          "I",
+          "\"public\".\"EmbedWidget\"",
+          "btree",
+          "[\"tokenHash\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.EmbedWidget.EmbedWidget_createdById_fkey",
+    "label": "Add foreign key \"EmbedWidget_createdById_fkey\" on \"EmbedWidget\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "EmbedWidget_createdById_fkey",
+        "table": "EmbedWidget"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"EmbedWidget_createdById_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "EmbedWidget_createdById_fkey",
+          "public",
+          "\"public\".\"EmbedWidget\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"EmbedWidget_createdById_fkey\" on \"EmbedWidget\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"EmbedWidget_createdById_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"EmbedWidget\"\nADD CONSTRAINT \"EmbedWidget_createdById_fkey\"\nFOREIGN KEY (\"createdById\")\nREFERENCES \"public\".\"User\" (\"id\")\nON DELETE SET NULL\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"EmbedWidget_createdById_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "EmbedWidget_createdById_fkey",
+          "public",
+          "\"public\".\"EmbedWidget\"",
+          "f",
+          "[\"createdById\"]",
+          "\"public\".\"User\"",
+          "[\"id\"]",
+          "n",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.EmbedWidget.EmbedWidget_orgId_fkey",
+    "label": "Add foreign key \"EmbedWidget_orgId_fkey\" on \"EmbedWidget\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "EmbedWidget_orgId_fkey",
+        "table": "EmbedWidget"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"EmbedWidget_orgId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "EmbedWidget_orgId_fkey",
+          "public",
+          "\"public\".\"EmbedWidget\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"EmbedWidget_orgId_fkey\" on \"EmbedWidget\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"EmbedWidget_orgId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"EmbedWidget\"\nADD CONSTRAINT \"EmbedWidget_orgId_fkey\"\nFOREIGN KEY (\"orgId\")\nREFERENCES \"public\".\"Organization\" (\"id\")\nON DELETE CASCADE\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"EmbedWidget_orgId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "EmbedWidget_orgId_fkey",
+          "public",
+          "\"public\".\"EmbedWidget\"",
+          "f",
+          "[\"orgId\"]",
+          "\"public\".\"Organization\"",
+          "[\"id\"]",
+          "c",
+          "c"
+        ]
+      }
+    ]
+  }
+]

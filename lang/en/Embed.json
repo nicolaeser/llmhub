@@ -1,0 +1,155 @@
+{
+  "unavailable": "This number is not available right now.",
+  "metrics": {
+    "spend": {
+      "label": "Spend",
+      "hint": "Cost of all requests in the period."
+    },
+    "requests": {
+      "label": "Requests",
+      "hint": "Number of requests in the period."
+    },
+    "tokens": {
+      "label": "Tokens",
+      "hint": "Input and output tokens in the period."
+    },
+    "error_rate": {
+      "label": "Error rate",
+      "hint": "Share of requests that failed in the period."
+    },
+    "active_keys": {
+      "label": "Active API keys",
+      "hint": "Keys that can send requests right now."
+    },
+    "company_budget": {
+      "label": "Budget left",
+      "hint": "What is left of a company budget in its current period."
+    },
+    "subscription_usage": {
+      "label": "Subscription usage",
+      "hint": "How full the fullest limit of one subscription account is."
+    },
+    "providers_online": {
+      "label": "Providers online",
+      "hint": "Providers without recent failures."
+    }
+  },
+  "periods": {
+    "today": "Today (UTC)",
+    "7d": "Last 7 days",
+    "30d": "Last 30 days",
+    "month": "This month"
+  },
+  "hints": {
+    "keys": "of {total, plural, one {# key} other {# keys}}",
+    "providers": "of {total, number, integer} connected",
+    "budget": "left of {cap, number, money}",
+    "budgetResets": "left of {cap, number, money} · resets {resets}",
+    "budgetNone": "spent · no budget set",
+    "subscription": "used",
+    "subscriptionResets": "used · resets {resets}"
+  },
+  "page": {
+    "title": "Embed widgets",
+    "subtitle": "Show a dashboard number on another page, such as an intranet, Notion, a Grafana text panel, or a wall display.",
+    "back": "Overview",
+    "open": "Embed widgets",
+    "create": "New widget",
+    "intro": "Each widget has its own secret URL. Anyone who has it can see that one number, never names or details. It is computed with your current permissions, and it stops showing data when you lose them.",
+    "emptyTitle": "No widgets yet",
+    "emptyDescription": "Widgets you create appear here with their status and where they may be embedded.",
+    "noMetrics": "Your role cannot read any number that can be embedded here.",
+    "search": "Search widgets",
+    "noMatchesTitle": "No matching widgets",
+    "noMatches": "Try another search.",
+    "columns": "{column, select, widget {Widget} embedding {Embedding} status {Status} viewed {Last viewed} other {Column}}",
+    "summary": "{metric}{period, select, none {} other { · {period}}}",
+    "origins": "{count, plural, =0 {Direct link only} one {# origin} other {# origins}}",
+    "originsList": "May be embedded on {origins}",
+    "status": "{status, select, active {Active} disabled {Disabled} expired {Expired} other {Unknown}}",
+    "expires": "Expires {date}",
+    "neverViewed": "Not viewed yet",
+    "viewed": "{when}",
+    "createdBy": "Created by {name}",
+    "createdByRemoved": "Creator removed",
+    "owner": "Owner",
+    "menu": "Actions for {name}",
+    "menuItem": "{action, select, edit {Edit} rotate {New URL} disable {Disable} enable {Enable} delete {Delete} other {Action}}",
+    "rotateTitle": "Create a new URL for {name}?",
+    "rotateDescription": "The current URL stops working right away. Every page that embeds this widget needs the new URL.",
+    "rotate": "Create new URL",
+    "deleteTitle": "Delete {name}?",
+    "deleteDescription": "Pages that embed this widget show nothing from now on. This cannot be undone.",
+    "toggled": "{enabled, select, true {Widget enabled} other {Widget disabled}}",
+    "deleted": "Widget deleted",
+    "saved": "Widget saved",
+    "created": "Widget created"
+  },
+  "form": {
+    "createTitle": "New widget",
+    "editTitle": "Edit widget",
+    "description": "Pick one number, how it looks, and which pages may show it.",
+    "submitCreate": "Create widget",
+    "submitSave": "Save",
+    "steps": {
+      "number": "Number",
+      "numberHint": "The value the widget shows. It refreshes every 30 seconds.",
+      "look": "Look",
+      "lookHint": "Size, chart, colors, and language of the widget.",
+      "access": "Embedding",
+      "accessHint": "Pages that may show the widget in a frame, and when it stops working."
+    },
+    "metric": "Number",
+    "period": "Period",
+    "company": "Company",
+    "companyHint": "The company whose budget the widget shows.",
+    "account": "Subscription account",
+    "accountHint": "The account whose limits the widget shows. Its name is not shown unless you put it in the title.",
+    "choose": "Choose…",
+    "title": "Title",
+    "titleHint": "Shown above the number. Leave it empty to use the name of the number.",
+    "size": "Size",
+    "sizes": {
+      "compact": {
+        "label": "Compact",
+        "hint": "For a sidebar or a small panel."
+      },
+      "large": {
+        "label": "Large",
+        "hint": "For a wall display or a wide panel."
+      }
+    },
+    "visual": "Chart",
+    "visuals": "{visual, select, none {None} sparkline {Trend line} meter {Meter} other {None}}",
+    "theme": "Colors",
+    "themes": "{theme, select, auto {Follow the viewer's system} light {Light} dark {Dark} other {Follow the viewer's system}}",
+    "transparent": "Transparent background",
+    "transparentHint": "Lets the page behind the frame show through.",
+    "locale": "Language",
+    "locales": "{locale, select, auto {Viewer's browser language} en {English} de {German} other {Viewer's browser language}}",
+    "origins": "Allowed origins",
+    "originsHint": "Only pages on these origins may show the widget in a frame, for example https://intranet.example.com or https://*.example.com. Without any, the URL only opens directly, such as on a wall display browser.",
+    "originPlaceholder": "https://intranet.example.com",
+    "addOrigin": "Add",
+    "removeOrigin": "Remove {origin}",
+    "originInvalid": "Enter an origin such as https://intranet.example.com, without a path.",
+    "originsFull": "You can add at most {count, number, integer} origins.",
+    "expiry": "Expires",
+    "expiries": "{days, select, 0 {Never} 30 {In 30 days} 90 {In 90 days} 365 {In one year} keep {Keep current date} other {In {days} days}}",
+    "preview": "Preview",
+    "previewHint": "Shows your data right now. The embedded widget shows the same number for everyone who has the URL."
+  },
+  "issued": {
+    "title": "Copy the widget URL",
+    "warningTitle": "The URL is shown only once",
+    "warning": "Anyone who has it can see this number. If it leaks, create a new URL from the widget menu.",
+    "url": "Widget URL",
+    "copyUrl": "Copy URL",
+    "snippet": "Embed code",
+    "snippetHint": "Paste this into a page that allows HTML or iframes. The size fits the chosen layout.",
+    "copySnippet": "Copy embed code",
+    "frameTitle": "LLM Hub widget",
+    "openDirect": "Open in a new tab",
+    "noOrigins": "No origins are allowed yet, so other pages cannot frame this widget. Add origins when you edit it, or open the URL directly."
+  }
+}

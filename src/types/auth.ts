@@ -123,7 +123,7 @@ export type AuthenticatedSession = {
   isOwner: boolean;
   role: SessionRole | null;
   permissions: Permission[];
-  secondFactor: SessionFactor | "MANAGEMENT_KEY" | "MCP_TOKEN";
+  secondFactor: SessionFactor | "MANAGEMENT_KEY" | "MCP_TOKEN" | "EMBED_WIDGET";
   ipAddress: string | null;
   userAgent: string | null;
   workspaceOrgId?: string | null;

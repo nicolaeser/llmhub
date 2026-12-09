@@ -55,6 +55,8 @@ const PUBLIC_ROUTES: Record<string, string> = {
   "oauth/token": "authenticates the OAuth client and its PKCE code or refresh token",
   "oauth/register": "dynamic client registration behind a rate limit",
   "oauth/revoke": "revokes only tokens of the authenticated client",
+  "embed/[token]": "embed widget checked by its token hash; numbers use the creator's current permissions",
+  "embed/[token]/data": "embed widget refresh checked by its token hash; numbers use the creator's current permissions",
 };
 
 const PUBLIC_ACTION_FILES: Record<string, string> = {
