@@ -10,9 +10,10 @@ import { callKnowledge, KNOWLEDGE_TOOL_TIMEOUT_MS, knowledgeSpec } from "@/lib/m
 import { callMedia, MEDIA_TOOL_TIMEOUT_MS, mediaSpec } from "@/lib/mcp/media";
 import { chainIds, chainOf, classifyTools, defaultAccessOf, effectiveServers, ruleAccessOf, toolActionsOf } from "@/lib/mcp/resolve";
 import { instanceBoundTools, pickInstance, upstreamTool } from "@/lib/mcp/instance-arg";
-import { bindTools } from "@/lib/mcp/tool-names";
+import { allocateTools, MAX_MCP_TOOLS, type McpToolDrop } from "@/lib/mcp/tool-names";
 import { guardedFetch } from "@/lib/mcp/transport";
 import { MCP_DEFAULT_INSTANCE_SLUG } from "@/lib/mcp/instance-slug";
+import { rememberedInstanceConnection, rememberInstanceConnection } from "@/lib/mcp/instance-connections";
 import { MCP_STATIC_AUTH_TYPES, authUsesName, installedAuthName } from "@/schemas/mcp";
 import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
@@ -160,6 +161,22 @@ export async function rememberConnection(serverId: string, connection: McpConnec
   await db.orm.public.McpServer.where({ id: serverId }).updateAndCount(connection);
 }
 
+const NEGOTIATED: McpConnection = { transport: "streamable_http", protocolVersion: "" };
+
+export function instanceTarget(base: McpServerRecord, instanceId: string, url: string): McpServerRecord {
+  const remembered = instanceId ? rememberedInstanceConnection(instanceId, url) : null;
+  const connection = remembered ?? (url === base.url ? connectionOf(base) : NEGOTIATED);
+  return { ...base, url, ...connection, ...(instanceId ? { instanceId } : {}) };
+}
+
+export async function rememberRecordConnection(record: McpServerRecord, connection: McpConnection): Promise<void> {
+  if (record.instanceId) {
+    rememberInstanceConnection(record.instanceId, record.url, connection);
+    return;
+  }
+  await rememberConnection(record.id, connection);
+}
+
 type AssignmentFields = ModelAccessor<Contract, "McpAssignment", "public">;
 type AssignmentTools = ModelCallbackTools<Contract, "McpAssignment", "public">;
 type ServerFields = ModelAccessor<Contract, "McpServer", "public">;
@@ -258,7 +275,7 @@ function bySlug<T extends { id: string; slug: string | null }>(rows: readonly T[
 }
 
 function instanceBase(base: McpServerRecord, row: InstanceRow): McpServerRecord {
-  return { ...base, url: row.baseUrl || base.url };
+  return instanceTarget(base, row.id, row.baseUrl || base.url);
 }
 
 function connection(
@@ -380,15 +397,14 @@ export function applyInstallation(
 ): McpServerRecord | null {
   if (installation.authType === "oauth") {
     if (!installationOAuthAllowed(row) || installation.oauthLogin?.status !== "active") return null;
-    return { ...base, url: installation.baseUrl || base.url, authType: "oauth", installationId: installation.id };
+    return { ...instanceTarget(base, installation.id, installation.baseUrl || base.url), authType: "oauth", installationId: installation.id };
   }
   const authType = installedAuthType(installation.authType);
   if (authType !== "none" && !installation.authSecret) return null;
   const authHeader = installedAuthName(authType, installation.authHeader, row);
   if (authUsesName(authType) && !authHeader) return null;
   return {
-    ...base,
-    url: installation.baseUrl || base.url,
+    ...instanceTarget(base, installation.id, installation.baseUrl || base.url),
     authType,
     authHeader,
     authSecret: authType === "none" ? "" : installation.authSecret,
@@ -529,9 +545,9 @@ function changed(record: McpServerRecord, connection: McpConnection | null): con
   );
 }
 
-type ExecutorTarget = { ok: true; record: McpServerRecord; args: JsonMap; key: string; ownUrl: boolean } | { ok: false; message: string };
+type ExecutorTarget = { ok: true; record: McpServerRecord; args: JsonMap; key: string } | { ok: false; message: string };
 
-type ExecutorSession = { client: McpClient; record: McpServerRecord; ownUrl: boolean };
+type ExecutorSession = { client: McpClient; record: McpServerRecord };
 
 const GONE = "This tool is no longer available.";
 
@@ -551,28 +567,27 @@ export function executorTarget(
       record: instance.record,
       args: picked.args,
       key: `${bound.serverId}\u0000${instance.slug}`,
-      ownUrl: instance.slug === MCP_DEFAULT_INSTANCE_SLUG,
     };
   }
   const record = records.get(bound.serverId);
   if (!record || bound.instanceArg) return { ok: false, message: GONE };
-  return { ok: true, record, args, key: bound.serverId, ownUrl: !record.installationId };
+  return { ok: true, record, args, key: bound.serverId };
 }
 
 export function createExecutor(
   records: Map<string, McpServerRecord>,
   fetchFor: (internal: boolean) => McpFetch = guardedFetch,
-  remember: (serverId: string, connection: McpConnection) => Promise<void> = rememberConnection,
+  remember: (record: McpServerRecord, connection: McpConnection) => Promise<void> = rememberRecordConnection,
   principal: Principal | null = null,
   upstream: { capabilities?: JsonMap; timeoutMs?: number } = {},
   connections: ReadonlyMap<string, readonly McpInstanceConnection[]> = new Map(),
 ): McpExecutor {
   const sessions = new Map<string, ExecutorSession>();
-  const session = (key: string, record: McpServerRecord, ownUrl: boolean) => {
+  const session = (key: string, record: McpServerRecord) => {
     const existing = sessions.get(key);
     if (existing) return existing.client;
     const client = mcpClientFor(record, fetchFor(record.internal), upstream);
-    sessions.set(key, { client, record, ownUrl });
+    sessions.set(key, { client, record });
     return client;
   };
   return {
@@ -585,7 +600,7 @@ export function createExecutor(
       if (record.kind === "hosted") {
         return callHosted(record.url, record.internal, record.spec, bound.tool.name, target.args, signal, fetchFor(record.internal), hostedAuth(record));
       }
-      return session(target.key, record, target.ownUrl).callTool(bound.tool.name, target.args, signal, upstreamTool(bound).inputSchema, hooks);
+      return session(target.key, record).callTool(bound.tool.name, target.args, signal, upstreamTool(bound).inputSchema, hooks);
     },
     timeoutMs(bound) {
       const kind = (records.get(bound.serverId) ?? connections.get(bound.serverId)?.[0]?.record)?.kind;
@@ -596,15 +611,50 @@ export function createExecutor(
       const open = [...sessions.values()];
       sessions.clear();
       await Promise.all(open.map(({ client }) => client.close()));
-      for (const { client, record, ownUrl } of open) {
+      for (const { client, record } of open) {
         const connection = client.connection;
-        if (!ownUrl || !changed(record, connection)) continue;
-        await remember(record.id, connection).catch((err) => {
+        if (!changed(record, connection)) continue;
+        await remember(record, connection).catch((err) => {
           logger.warn("mcp.connection_store_failed", { serverId: record.id, ...errorFields(err) });
         });
       }
     },
   };
+}
+
+const DROP_REPORT_MS = 15 * 60_000;
+const DROP_REPORT_KEYS = 1_000;
+const DROP_SAMPLE = 20;
+const DROP_STATE_KEY = Symbol.for("llmhub.mcp.dropped-tools");
+
+function dropReports(): Map<string, number> {
+  const g = globalThis as unknown as Record<symbol, Map<string, number>>;
+  g[DROP_STATE_KEY] ??= new Map();
+  return g[DROP_STATE_KEY];
+}
+
+export function reportDroppedTools(caller: string, dropped: readonly McpToolDrop[], now = Date.now()): boolean {
+  const signature = `${caller}\u0000${dropped.map((entry) => `${entry.serverId}:${entry.kept}/${entry.offered}`).join(",")}`;
+  const reports = dropReports();
+  const last = reports.get(signature);
+  if (last !== undefined && now - last < DROP_REPORT_MS) return false;
+  reports.delete(signature);
+  reports.set(signature, now);
+  while (reports.size > DROP_REPORT_KEYS) {
+    const oldest = reports.keys().next().value;
+    if (oldest === undefined) break;
+    reports.delete(oldest);
+  }
+  logger.info("mcp.tools_dropped", {
+    limit: MAX_MCP_TOOLS,
+    servers: dropped.map((entry) => ({
+      serverId: entry.serverId,
+      offered: entry.offered,
+      kept: entry.kept,
+      dropped: entry.dropped.slice(0, DROP_SAMPLE),
+    })),
+  });
+  return true;
 }
 
 export async function mcpToolsetFor(
@@ -613,12 +663,15 @@ export async function mcpToolsetFor(
   reservedNames: Iterable<string>,
 ): Promise<McpToolset | null> {
   if (mcpOptedOut(req.headers)) return null;
-  const { servers, records, connections } = await loadMcpServers(chainOf(principal));
-  const tools = instanceBoundTools(bindTools(servers, reservedNames), (serverId) => connections.get(serverId) ?? []);
+  const chain = chainOf(principal);
+  const { servers, records, connections } = await loadMcpServers(chain);
+  const binding = allocateTools(servers, reservedNames);
+  if (binding.dropped.length) reportDroppedTools(chain.keyId || principal.actor, binding.dropped);
+  const tools = instanceBoundTools(binding.tools, (serverId) => connections.get(serverId) ?? []);
   if (!tools.length) return null;
   return {
     tools,
     byName: new Map(tools.map((tool) => [tool.name, tool])),
-    executor: createExecutor(records, guardedFetch, rememberConnection, principal, {}, connections),
+    executor: createExecutor(records, guardedFetch, rememberRecordConnection, principal, {}, connections),
   };
 }

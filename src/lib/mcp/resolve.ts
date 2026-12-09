@@ -251,6 +251,15 @@ function ruleScope(rule: McpAssignmentRule): McpRuleScope {
   return COLUMN_SCOPES.find(([column]) => Boolean(rule[column]))?.[1] ?? "key";
 }
 
+function pinnedTools(
+  server: Pick<McpServerPolicy, "toolsRestricted" | "allowedTools">,
+  rules: readonly McpAccessGrant[],
+  tools: readonly McpToolSpec[],
+): string[] {
+  const named = new Set([...(server.toolsRestricted ? server.allowedTools : []), ...rules.flatMap((rule) => rule.extraTools)]);
+  return tools.filter((tool) => named.has(tool.name)).map((tool) => tool.name);
+}
+
 export function effectiveServers(
   servers: McpServerPolicy[],
   rules: McpAssignmentRule[],
@@ -264,7 +273,8 @@ export function effectiveServers(
       .sort((a, b) => scopeRank(ruleScope(a)) - scopeRank(ruleScope(b)));
     const resolved = resolveInChain(server, matching, chain, (rule) => ruleScope(rule) === "key");
     if (resolved.state === "granted" && resolved.tools.length) {
-      out.push({ serverId: server.id, serverName: server.name, tools: resolved.tools, level: resolved.level });
+      const pinned = pinnedTools(server, matching, resolved.tools);
+      out.push({ serverId: server.id, serverName: server.name, tools: resolved.tools, level: resolved.level, ...(pinned.length ? { pinned } : {}) });
     }
   }
   return out;

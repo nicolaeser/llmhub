@@ -1457,7 +1457,7 @@ const MCP: AppApiOperation[] = [
     "POST",
     "/mcp-servers/{id}/refresh",
     { anyOf: [P.MCP_MANAGE] },
-    "Reload an MCP server's tools (calls the server)",
+    "Reload an MCP server's tools from its own connection, or from the first connected instance when it has none (calls the server)",
     platform,
   ),
   op(
@@ -1539,7 +1539,14 @@ const MCP: AppApiOperation[] = [
     "POST",
     "/mcp-servers/{id}/instances/{instanceId}/test",
     MCP_INSTALLER,
-    "Test a saved instance, optionally with a changed URL or credential (calls the server)",
+    "Test a saved instance, optionally with a changed URL or credential (calls the server); records only the instance's status",
+  ),
+  op(
+    "POST",
+    "/mcp-servers/{id}/instances/{instanceId}/refresh-tools",
+    { anyOf: [P.MCP_MANAGE] },
+    "Replace the server's tool list with what this instance reports (calls the server); answers the server and the instance test",
+    platform,
   ),
   op(
     "POST",
@@ -1564,14 +1571,14 @@ const MCP: AppApiOperation[] = [
     "POST",
     "/mcp-servers/builds",
     { anyOf: [P.MCP_MANAGE] },
-    "Start a background documentation crawl and tool draft (multipart, same request as drafts plus serverId to extend)",
+    "Start a background documentation crawl and tool draft (multipart, same request as drafts plus serverId to extend and an optional model budget)",
     platform,
   ),
   op(
     "GET",
     "/mcp-servers/builds/{id}",
     { anyOf: [P.MCP_MANAGE] },
-    "Progress of an own documentation build; coverage and draft once it has finished",
+    "Progress of an own documentation build with its model budget use; coverage and draft once it has finished; docsStored is false once retention removed the crawled pages",
     platform,
   ),
   op(
@@ -1592,7 +1599,7 @@ const MCP: AppApiOperation[] = [
     "POST",
     "/mcp-servers/builds/{id}/retry-operations",
     { anyOf: [P.MCP_MANAGE] },
-    "Draft the operations that failed again",
+    "Draft the operations that failed again with a new model budget, optionally a larger one",
     platform,
   ),
   op(

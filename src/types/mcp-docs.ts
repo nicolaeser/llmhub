@@ -140,6 +140,7 @@ export type McpDocsCrawlView = {
   finishedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  purgedAt: string | null;
 };
 
 export type McpDocsPageView = {

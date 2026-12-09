@@ -10,6 +10,7 @@ import {
   createServerFromBuild,
   extendServerFromBuild,
   loadMcpBuild,
+  retryMcpBuildOperations,
   reuseMcpBuildDocs,
   startMcpBuild,
 } from "@/lib/mcp/docs-build";
@@ -252,4 +253,44 @@ test("a build can be cancelled while its crawl still runs", async () => {
   await new Promise((resolve) => setTimeout(resolve, 3_500));
   const later = await runAsPrincipal(session, () => loadMcpBuild({ id: started.build.id }));
   assert.equal(later.build.status, "cancelled");
+});
+
+test("a build stops at its model budget, ends the rest as failed with code budget, and drafts on with a new budget when retried", async () => {
+  const session = sessionOf(await data.user({ isOwner: true }), { owner: true });
+  const calls = prompts.length;
+  const started = await runAsPrincipal(session, () =>
+    startMcpBuild({
+      template: "full",
+      instruction: "Build every operation.",
+      links: [docsLink("/reference/")],
+      address: "https://api.acme.test/v2",
+      budget: { modelCalls: 1, inputTokens: 5_000_000 },
+    }),
+  );
+  assert.deepEqual(started.build.input.budget, { modelCalls: 1, inputTokens: 5_000_000 });
+  const stopped = await settle(session, started.build.id);
+  assert.equal(stopped.status, "failed");
+  assert.equal(stopped.error, "MCP_BUILDER_BUDGET");
+  assert.equal(prompts.length - calls, 1);
+  assert.deepEqual([stopped.progress.usage.modelCalls, stopped.progress.usage.exhausted], [1, true]);
+  assert.ok(stopped.progress.usage.inputTokens > 0);
+  const coverage = stopped.coverage!;
+  assert.equal(coverage.pending, 0);
+  assert.ok(coverage.failed > 0);
+  assert.ok(coverage.operations.filter((entry) => entry.status === "failed").every((entry) => entry.code === "budget"));
+  assert.equal(stopped.docsStored, true);
+
+  await assert.rejects(
+    runAsPrincipal(session, () => retryMcpBuildOperations({ id: stopped.id, budget: { modelCalls: 0, inputTokens: 5_000_000 } })),
+    /VALIDATION/,
+  );
+  const retried = await runAsPrincipal(session, () => retryMcpBuildOperations({ id: stopped.id, budget: { modelCalls: 40, inputTokens: 5_000_000 } }));
+  assert.deepEqual(retried.build.input.budget, { modelCalls: 40, inputTokens: 5_000_000 });
+  assert.equal(retried.build.progress.usage.modelCalls, 0);
+  const finished = await settle(session, stopped.id);
+  assert.equal(finished.status, "done", finished.error);
+  assert.equal(finished.coverage!.failed, 0);
+  assert.equal(finished.progress.usage.exhausted, false);
+  assert.ok(finished.progress.usage.modelCalls > 0 && finished.progress.usage.modelCalls <= 40);
+  assert.equal(finished.progress.usage.inputTokens, finished.progress.usage.modelCalls * 10);
 });

@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { Button, Chip, Dropdown, Spinner, Table, toast, useOverlayState } from "@heroui/react";
-import { KeyRound, LogIn, LogOut, MoreHorizontal, Pencil, PlugZap, Trash2, type LucideIcon } from "lucide-react";
+import { KeyRound, LogIn, LogOut, MoreHorizontal, Pencil, PlugZap, RefreshCw, Trash2, type LucideIcon } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import ConfirmDialog from "@/components/console/confirm-dialog";
 import CopyButton from "@/components/console/copy-button";
@@ -11,10 +11,11 @@ import { useErrorToast } from "@/components/console/use-error-toast";
 import { useOrigin } from "@/lib/hooks/use-origin";
 import { mcpInstanceEndpointPath } from "@/lib/mcp/endpoint-paths";
 import { isActionFail } from "@/lib/http/action-result";
-import type { McpInstanceView } from "@/types/mcp";
+import type { McpInstanceView, McpServerView } from "@/types/mcp";
 import {
   deleteMcpInstanceAction,
   disconnectInstanceOAuthAction,
+  refreshToolsFromInstanceAction,
   startInstanceOAuthAction,
   testMcpInstanceAction,
 } from "@/app/(app)/mcp/_action";
@@ -28,10 +29,11 @@ import {
   withTest,
 } from "./instance-view";
 
-type MenuAction = "test" | "edit" | "personal" | "signout" | "delete";
+type MenuAction = "test" | "tools" | "edit" | "personal" | "signout" | "delete";
 
 const ICONS: Record<MenuAction, LucideIcon> = {
   test: PlugZap,
+  tools: RefreshCw,
   edit: Pencil,
   personal: KeyRound,
   signout: LogOut,
@@ -49,6 +51,7 @@ export default function InstanceList({
   onDeleted,
   onEdit,
   onPersonal,
+  onServerChanged,
 }: {
   server: InstanceServer;
   instances: readonly McpInstanceView[];
@@ -60,6 +63,7 @@ export default function InstanceList({
   onDeleted: (id: string) => void;
   onEdit: (instance: McpInstanceView) => void;
   onPersonal?: (instance: McpInstanceView) => void;
+  onServerChanged?: (server: McpServerView) => void;
 }) {
   const t = useTranslations("Mcp");
   const tCommon = useTranslations("Common");
@@ -92,6 +96,23 @@ export default function InstanceList({
       onChanged(withTest(instance, tested));
       if (tested.connected) toast(t("instances.tested", { name: instance.name, count: tested.tools.length }), { variant: "success" });
       else toast.danger(t("errors.code", { code: tested.error }));
+    });
+  }
+
+  function refreshTools(instance: McpInstanceView) {
+    setBusyId(instance.id);
+    start(async () => {
+      const refreshed = await refreshToolsFromInstanceAction({ serverId: server.id, instanceId: instance.id });
+      setBusyId(null);
+      if (isActionFail(refreshed)) {
+        showError(refreshed.error);
+        return;
+      }
+      onChanged(withTest(instance, refreshed.test));
+      onServerChanged?.(refreshed.server);
+      if (refreshed.test.connected) {
+        toast(t("instances.toolsRefreshed", { name: instance.name, count: refreshed.test.tools.length }), { variant: "success" });
+      } else toast.danger(t("errors.code", { code: refreshed.test.error }));
     });
   }
 
@@ -144,6 +165,7 @@ export default function InstanceList({
     const testable = instance.canEdit && instance.enabled && server.enabled && instanceTestable(server);
     return [
       ...(testable ? (["test"] as const) : []),
+      ...(onServerChanged && instance.enabled && server.enabled && server.kind === "remote" ? (["tools"] as const) : []),
       ...(instance.canEdit ? (["edit"] as const) : []),
       ...(personal && onPersonal ? (["personal"] as const) : []),
       ...(instance.canEdit && instance.authType === "oauth" && instance.oauth ? (["signout"] as const) : []),
@@ -153,6 +175,7 @@ export default function InstanceList({
 
   function choose(instance: McpInstanceView, action: MenuAction) {
     if (action === "test") test(instance);
+    else if (action === "tools") refreshTools(instance);
     else if (action === "edit") onEdit(instance);
     else if (action === "personal") onPersonal?.(instance);
     else if (action === "signout") signOut(instance);

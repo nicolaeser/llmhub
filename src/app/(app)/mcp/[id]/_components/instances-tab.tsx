@@ -28,10 +28,12 @@ export default function InstancesTab({
   server,
   companies,
   canConnectPersonal,
+  onServerChanged,
 }: {
   server: McpServerView;
   companies: { id: string; alias: string }[];
   canConnectPersonal: boolean;
+  onServerChanged: (server: McpServerView) => void;
 }) {
   const t = useTranslations("Mcp");
   const list = useActionData(() => listMcpInstancesAction({ serverId: server.id }));
@@ -116,6 +118,7 @@ export default function InstancesTab({
               onDeleted={(id) => setData((current) => ({ ...current, instances: withoutInstance(current.instances, id) }))}
               onEdit={open}
               onPersonal={personal ? openPersonal : undefined}
+              onServerChanged={data.canManagePlatform ? onServerChanged : undefined}
             />
           </Card.Content>
         </Card>

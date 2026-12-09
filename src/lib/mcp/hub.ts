@@ -29,7 +29,7 @@ import { mcpErrorCode } from "@/lib/mcp/errors";
 import { SERVER_SLUG_FALLBACK, SYSTEM_ENTRY_NAME, uniqueSlugs } from "@/lib/mcp/server-slug";
 import { chainOf } from "@/lib/mcp/resolve";
 import { bindServerTools } from "@/lib/mcp/tool-names";
-import { createExecutor, loadMcpServers, rememberConnection } from "@/lib/mcp/toolset";
+import { createExecutor, loadMcpServers, rememberRecordConnection } from "@/lib/mcp/toolset";
 import { guardedFetch } from "@/lib/mcp/transport";
 import type { JsonMap, Principal } from "@/types/gateway";
 import type {
@@ -170,7 +170,7 @@ function endpointTools(principal: Principal, load: CatalogLoader, scope: McpEndp
       const executor = createExecutor(
         new Map([[bound.serverId, record]]),
         guardedFetch,
-        rememberConnection,
+        rememberRecordConnection,
         principal,
         upstreamOptions(record, context),
         new Map([[bound.serverId, connections]]),

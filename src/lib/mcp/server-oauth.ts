@@ -7,7 +7,6 @@ import { AuthError } from "@/lib/auth/errors";
 import { requireActor } from "@/lib/auth/guards";
 import { companyOf } from "@/lib/auth/scope";
 import { loginData } from "@/lib/mcp/auth";
-import { toolSpecs } from "@/lib/mcp/client";
 import { McpError, mcpErrorCode } from "@/lib/mcp/errors";
 import {
   MCP_OAUTH_PENDING_COOKIE,
@@ -31,12 +30,13 @@ import { storeLogin, type LoginTarget } from "@/lib/mcp/oauth-login-store";
 import { revokeAndForget } from "@/lib/mcp/oauth-revoke";
 import { canConnectPersonalMcp, managesMcp, mcpAccess, requireMcpManager } from "@/lib/mcp/scope";
 import { assertUrl, parse } from "@/lib/mcp/server-input";
-import { probe, storeProbe } from "@/lib/mcp/server-probe";
+import { probe, recordCheck, rememberProbedConnection, storeProbe, storeTools } from "@/lib/mcp/server-probe";
 import { loadRow, loadVisibleRow, scopedView, type ServerRow } from "@/lib/mcp/server-view";
 import {
   credentialFallbackOf,
   credentialModeOf,
   installationOAuthAllowed,
+  instanceTarget,
   serverRecord,
 } from "@/lib/mcp/toolset";
 import { guardedFetch } from "@/lib/mcp/transport";
@@ -49,7 +49,7 @@ import { mcpInstanceTargetSchema } from "@/schemas/mcp-instances";
 import { assertInstanceEditor, instanceScopeOf, requireInstanceEditor } from "@/lib/mcp/instances";
 import { personalInstanceTarget } from "@/lib/mcp/personal-credentials";
 import type { AuthenticatedSession } from "@/types/auth";
-import type { McpOAuthClient } from "@/types/mcp";
+import type { McpOAuthClient, McpServerRecord } from "@/types/mcp";
 
 type PreviousLogin = { issuer: string; client: string; scope: string; needsScope: string } | null;
 
@@ -90,6 +90,10 @@ function reusableClient(row: ServerRow, issuer: string, redirectUri: string, pre
     if (personal) return personal;
   }
   return null;
+}
+
+function probeTarget(record: McpServerRecord, row: ServerRow, installationId: string | null): McpServerRecord {
+  return installationId ? instanceTarget(serverRecord(row), installationId, record.url) : record;
 }
 
 function instanceUrl(row: ServerRow, installationId: string | null | undefined): string {
@@ -376,14 +380,11 @@ export async function completeMcpOAuth(raw: unknown) {
         registration: pending.client.registration,
       },
     });
-    const currentTools = toolSpecs(row.tools);
-    if (currentTools.length === 0) {
-      const result = await probe({ ...record, credentialId: personalCredentialId });
-      if (result.connected && currentTools.length === 0) {
-        const refreshed = await storeProbe(row.id, result);
-        return { server: scopedView(refreshed, session), instanceId: personalInstanceId };
-      }
-    }
+    const personalTarget = probeTarget(record, row, personalInstanceId);
+    const result = await probe({ ...personalTarget, credentialId: personalCredentialId });
+    await recordCheck({ kind: "personal", id: personalCredentialId }, result);
+    rememberProbedConnection(personalTarget, result);
+    if (!personalInstanceId && managesMcp(session) && !companyOf(session)) await storeTools(row.id, result);
     return { server: scopedView(await loadRow(row.id), session), instanceId: personalInstanceId };
   }
   const target: LoginTarget = installation ? { serverId: row.id, installationId: installation.id } : { serverId: row.id };
@@ -401,13 +402,11 @@ export async function completeMcpOAuth(raw: unknown) {
     },
   });
   if (installation) {
-    const result = await probe({ ...record, installationId: installation.id });
-    await db.orm.public.McpInstallation.where({ id: installation.id }).updateAndCount({
-      lastError: result.connected ? "" : result.error,
-      checkedAt: new Date(),
-    });
-    const refreshed = result.connected ? await storeProbe(row.id, result) : await loadRow(row.id);
-    return { server: scopedView(refreshed, session), instanceId: installation.id };
+    const instanceRecord = { ...probeTarget(record, row, installation.id), installationId: installation.id };
+    const result = await probe(instanceRecord);
+    await recordCheck({ kind: "installation", id: installation.id }, result);
+    rememberProbedConnection(instanceRecord, result);
+    return { server: scopedView(await loadRow(row.id), session), instanceId: installation.id };
   }
   const refreshed = await storeProbe(row.id, await probe(record));
   return { server: scopedView(refreshed, session), instanceId: null };

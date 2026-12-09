@@ -86,6 +86,7 @@ import type { KnowledgeSettings } from "@/types/knowledge";
 import {
   DEFAULT_CONTENT_MAX_GB,
   DEFAULT_CONTENT_RETENTION_DAYS,
+  DEFAULT_DOCS_RETENTION_DAYS,
   DEFAULT_LOG_RETENTION_DAYS,
   DEFAULT_OBJECT_RETENTION_DAYS,
   DEFAULT_SECURITY_RETENTION_DAYS,
@@ -166,6 +167,7 @@ const DEFAULT_ENTERPRISE: Enterprise = {
   security_retention_days: DEFAULT_SECURITY_RETENTION_DAYS,
   object_retention_days: DEFAULT_OBJECT_RETENTION_DAYS,
   file_retention_days: 0,
+  docs_retention_days: DEFAULT_DOCS_RETENTION_DAYS,
   content_retention_days: DEFAULT_CONTENT_RETENTION_DAYS,
   content_max_gb: DEFAULT_CONTENT_MAX_GB,
   alert_webhooks: [],
@@ -426,6 +428,7 @@ export function normalizeEnterprise(raw: unknown): Enterprise {
     security_retention_days: asNumber(rec.security_retention_days, DEFAULT_SECURITY_RETENTION_DAYS),
     object_retention_days: asNumber(rec.object_retention_days, DEFAULT_OBJECT_RETENTION_DAYS),
     file_retention_days: asNumber(rec.file_retention_days, 0),
+    docs_retention_days: asNumber(rec.docs_retention_days, DEFAULT_DOCS_RETENTION_DAYS),
     content_retention_days: asNumber(rec.content_retention_days, DEFAULT_CONTENT_RETENTION_DAYS),
     content_max_gb: clampContentMaxGb(asNumber(rec.content_max_gb, DEFAULT_CONTENT_MAX_GB)),
     alert_webhooks: normalizeWebhooks(rec),

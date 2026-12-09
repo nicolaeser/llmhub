@@ -44,7 +44,7 @@ import {
 import { createMcpInstance, deleteMcpInstance, listMcpInstances, testMcpInstance, updateMcpInstance } from "@/lib/mcp/instances";
 import { deletePersonalMcpCredential, savePersonalMcpCredential } from "@/lib/mcp/personal-credentials";
 import { loadConnectedApps, revokeConnectedApp } from "@/lib/oauth/grants";
-import { probeMcpServer, refreshMcpServer, testMcpCredential } from "@/lib/mcp/server-probe";
+import { probeMcpServer, refreshMcpServer, refreshToolsFromInstance, testMcpCredential } from "@/lib/mcp/server-probe";
 import {
   createHostedMcpServer,
   createKnowledgeMcpServer,
@@ -247,6 +247,10 @@ export async function deleteMcpInstanceAction(input: unknown) {
 
 export async function testMcpInstanceAction(input: unknown) {
   return runAction(() => testMcpInstance(input));
+}
+
+export async function refreshToolsFromInstanceAction(input: unknown) {
+  return runAction(() => refreshToolsFromInstance(input));
 }
 
 export async function startInstanceOAuthAction(input: unknown) {

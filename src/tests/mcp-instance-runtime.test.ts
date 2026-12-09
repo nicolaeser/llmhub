@@ -144,9 +144,8 @@ test("the executor targets the chosen instance and keys sessions by server and i
   assert.equal(target.ok && target.record.url, "https://pve-01.example.com/api");
   assert.deepEqual(target.ok && target.args, { node: "n1" });
   assert.equal(target.ok && target.key, "srv\u0000pve-01");
-  assert.equal(target.ok && target.ownUrl, false);
   const own = executorTarget(bound, { instance: "default" }, records, connections);
-  assert.equal(own.ok && own.ownUrl, true);
+  assert.equal(own.ok && own.key, "srv\u0000default");
   assert.equal(executorTarget(bound, {}, records, connections).ok, false);
   const legacy = executorTarget({ ...bound, tool: TOOL, instanceArg: undefined }, { node: "n1" }, records, new Map());
   assert.deepEqual(legacy.ok && [legacy.key, legacy.args], ["srv", { node: "n1" }]);
@@ -296,4 +295,74 @@ test("hosted instances are probed at their own base URL with their own credentia
   assert.equal((await probeHosted(record("srv", `${origin}/api`, { internal: false }))).error, "MCP_URL_INSECURE");
   assert.equal((await probeHosted(record("srv", "https://169.254.169.254/latest"))).error, "MCP_URL_BLOCKED");
   assert.equal((await probeHosted(record("srv", "http://unresolvable-host.invalid/api"))).error, "MCP_DNS_FAILED");
+});
+
+test("an instance connects with its own remembered connection and never with the server's when its address differs", async () => {
+  const { instanceTarget, rememberRecordConnection } = await import("@/lib/mcp/toolset");
+  const { forgetInstanceConnections, MAX_REMEMBERED_INSTANCES, rememberedInstanceConnection, rememberInstanceConnection } = await import(
+    "@/lib/mcp/instance-connections"
+  );
+  forgetInstanceConnections();
+  const base = record("srv", "https://pve.example.com/api", { kind: "remote", transport: "sse", protocolVersion: "2024-11-05" });
+  const same = instanceTarget(base, "inst-1", base.url);
+  assert.deepEqual([same.instanceId, same.transport, same.protocolVersion], ["inst-1", "sse", "2024-11-05"]);
+  const other = instanceTarget(base, "inst-2", "https://pve-02.example.com/api");
+  assert.deepEqual([other.url, other.transport, other.protocolVersion], ["https://pve-02.example.com/api", "streamable_http", ""]);
+
+  await rememberRecordConnection(other, { transport: "streamable_http", protocolVersion: "2025-06-18" });
+  assert.deepEqual(instanceTarget(base, "inst-2", "https://pve-02.example.com/api").protocolVersion, "2025-06-18");
+  assert.equal(rememberedInstanceConnection("inst-2", "https://pve-03.example.com/api"), null);
+  assert.equal(base.protocolVersion, "2024-11-05");
+
+  rememberInstanceConnection("inst-3", "https://a.example.com", { transport: "streamable_http", protocolVersion: "" });
+  assert.equal(rememberedInstanceConnection("inst-3", "https://a.example.com"), null);
+  for (let index = 0; index <= MAX_REMEMBERED_INSTANCES; index += 1) {
+    rememberInstanceConnection(`bulk-${index}`, "https://a.example.com", { transport: "streamable_http", protocolVersion: "2025-06-18" });
+  }
+  assert.equal(rememberedInstanceConnection("inst-2", "https://pve-02.example.com/api"), null);
+  assert.ok(rememberedInstanceConnection(`bulk-${MAX_REMEMBERED_INSTANCES}`, "https://a.example.com"));
+  forgetInstanceConnections();
+});
+
+test("installation and personal instance records carry the instance id so their sessions stay off the server row", async () => {
+  const { applyInstallation, visibleInstances } = await import("@/lib/mcp/toolset");
+  const base = record("srv", "https://pve.example.com/api", { kind: "remote", authType: "bearer", protocolVersion: "2026-07-28" });
+  const row = {
+    ...base,
+    kind: "remote",
+    credentialMode: "shared",
+    credentialFallback: "none",
+    oauthLogin: null,
+    authSecret: seal("server-token"),
+    installations: [
+      {
+        id: "inst-a",
+        orgId: null,
+        name: "A",
+        slug: "a",
+        enabled: true,
+        baseUrl: "https://a.example.com/api",
+        authType: "bearer",
+        authHeader: "",
+        authSecret: seal("a-token"),
+        oauthLogin: null,
+      },
+    ],
+    userCredentials: [],
+  };
+  const installed = applyInstallation(row, base, row.installations[0]!);
+  assert.deepEqual([installed?.instanceId, installed?.installationId, installed?.url, installed?.protocolVersion], [
+    "inst-a",
+    "inst-a",
+    "https://a.example.com/api",
+    "",
+  ]);
+  const connections = visibleInstances(row, { orgId: "" });
+  assert.deepEqual(
+    connections.map((entry) => [entry.slug, entry.record.instanceId ?? null]),
+    [
+      ["default", null],
+      ["a", "inst-a"],
+    ],
+  );
 });

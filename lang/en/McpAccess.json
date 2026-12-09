@@ -92,6 +92,10 @@
     "inactive": "{label} is paused or blocked right now, so its requests fail before MCP access is checked.",
     "ready": "{label} can use {name}: {count, plural, one {# tool} other {# tools}} at {level, select, read {Read} write {Read and write} all {Everything} other {its level}}.",
     "notReady": "{label} cannot use {name} yet.",
+    "chatLimited": {
+      "title": "Chat requests get {injected, number} of {offered, number} tools",
+      "description": "Model requests carry at most {limit, number} MCP tools, shared fairly across the {servers, plural, one {# server} other {# servers}} {label} can use; tools picked on a rule or in the server's tool selection come first. The server's own MCP address offers every tool."
+    },
     "steps": "Checks",
     "stepState": "{ok, select, yes {Passed} other {Failed}}",
     "fix": "{kind, select, grant {Share with {label}} edit {Edit the rule} connection {Add credentials} keyServers {Edit the key's servers} other {}}",

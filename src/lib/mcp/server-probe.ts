@@ -6,17 +6,19 @@ import { AuthError } from "@/lib/auth/errors";
 import { requireActor } from "@/lib/auth/guards";
 import { companyOf } from "@/lib/auth/scope";
 import { trialClientCredentials } from "@/lib/mcp/auth";
-import { eraOf, toolSpecs } from "@/lib/mcp/client";
+import { eraOf } from "@/lib/mcp/client";
 import { McpError, mcpErrorCode, type McpErrorCode } from "@/lib/mcp/errors";
 import { discoverOAuth } from "@/lib/mcp/oauth";
 import { connectionFields, parse, secretFor } from "@/lib/mcp/server-input";
 import { loadRow, loadVisibleRow, scopedView, serverRows, type ServerRow } from "@/lib/mcp/server-view";
 import {
   applyCompany,
+  applyInstallation,
   applyPersonal,
   credentialFallbackOf,
   credentialModeOf,
   installableMode,
+  instanceTarget,
   mcpClientFor,
   serverRecord,
 } from "@/lib/mcp/toolset";
@@ -24,15 +26,24 @@ import { mcpCapabilities, setsUpCompany } from "@/lib/mcp/capabilities";
 import { authUsesName, installedAuthName } from "@/schemas/mcp";
 import { guardedFetch } from "@/lib/mcp/transport";
 import { forgetUpstream } from "@/lib/mcp/upstream";
+import { rememberInstanceConnection } from "@/lib/mcp/instance-connections";
 import { checkServerUrl } from "@/lib/mcp/url-guard";
 import { requireMcpManager } from "@/lib/mcp/scope";
 import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
 import { mcpCredentialTestSchema, mcpProbeSchema } from "@/schemas/mcp";
+import { mcpInstanceTargetSchema } from "@/schemas/mcp-instances";
 
 import type { z } from "zod";
 import type { AuthenticatedSession } from "@/types/auth";
-import type { McpAuth, McpCredentialTestResult, McpCredentialTestTarget, McpProbeResult, McpServerRecord } from "@/types/mcp";
+import type {
+  McpAuth,
+  McpCredentialTestResult,
+  McpCredentialTestTarget,
+  McpInstanceTestResult,
+  McpProbeResult,
+  McpServerRecord,
+} from "@/types/mcp";
 
 const PROBE_TIMEOUT_MS = 20_000;
 
@@ -133,17 +144,22 @@ export async function probeMcpServer(raw: unknown): Promise<McpProbeResult> {
   }
 }
 
-export async function storeTools(id: string, result: McpProbeResult): Promise<void> {
+export async function storeTools(id: string, result: McpProbeResult, options: { connection: boolean } = { connection: true }): Promise<void> {
   if (!result.connected) return;
   forgetUpstream(id);
   await db.orm.public.McpServer.where({ id }).updateAndCount({
     tools: result.tools as unknown as JsonValue,
     refreshedAt: new Date(),
-    ...(result.transport ? { transport: result.transport, protocolVersion: result.protocolVersion } : {}),
+    ...(options.connection && result.transport ? { transport: result.transport, protocolVersion: result.protocolVersion } : {}),
   });
 }
 
-async function recordCheck(target: CheckedRow, result: McpProbeResult): Promise<Date> {
+export function rememberProbedConnection(record: McpServerRecord | null, result: McpProbeResult): void {
+  if (!record?.instanceId || !result.connected || !result.transport) return;
+  rememberInstanceConnection(record.instanceId, record.url, { transport: result.transport, protocolVersion: result.protocolVersion });
+}
+
+export async function recordCheck(target: CheckedRow, result: McpProbeResult): Promise<Date> {
   const checkedAt = new Date();
   const data = { lastError: result.connected ? "" : result.error, checkedAt };
   if (target.kind === "installation") await db.orm.public.McpInstallation.where({ id: target.id }).updateAndCount(data);
@@ -159,11 +175,12 @@ async function probeStored(
   row: ServerRow,
   target: CheckedRow,
   record: McpServerRecord | null,
-  adoptTools = toolSpecs(row.tools).length === 0,
+  adoptTools = false,
 ): Promise<McpCredentialTestResult> {
   const result = record ? await probe(record) : failedProbe("MCP_AUTH_REQUIRED");
   const checkedAt = await recordCheck(target, result);
-  if (adoptTools) await storeTools(row.id, result);
+  rememberProbedConnection(record, result);
+  if (adoptTools) await storeTools(row.id, result, { connection: !record?.instanceId });
   return testResult(target.kind, result, checkedAt);
 }
 
@@ -179,8 +196,8 @@ function personalRecord(row: ServerRow, userId: string, instanceKey = ""): { id:
   const base = serverRecord(row);
   const instance = instanceKey ? row.installations.find((item) => item.id === instanceKey) : null;
   if (instanceKey && !instance) return { id: credential.id, record: null };
-  const url = instance?.baseUrl || base.url;
-  return { id: credential.id, record: applyPersonal({ ...row, userCredentials: [credential] }, { ...base, url }) };
+  const target = instance ? instanceTarget(base, instance.id, instance.baseUrl || base.url) : base;
+  return { id: credential.id, record: applyPersonal({ ...row, userCredentials: [credential] }, target) };
 }
 
 export async function testInstallation(serverId: string, orgId: string): Promise<McpCredentialTestResult | null> {
@@ -199,6 +216,10 @@ export async function testPersonalCredential(serverId: string, userId: string, i
   return probeStored(row, { kind: "personal", id: found.id }, found.record);
 }
 
+function refreshOrder<T extends { orgId: string | null }>(installations: readonly T[]): T[] {
+  return [...installations.filter((item) => !item.orgId), ...installations.filter((item) => item.orgId)];
+}
+
 async function refreshedChecks(row: ServerRow, session: AuthenticatedSession): Promise<McpCredentialTestResult[]> {
   const mode = credentialModeOf(row);
   const fallback = credentialFallbackOf(row.credentialFallback);
@@ -210,7 +231,7 @@ async function refreshedChecks(row: ServerRow, session: AuthenticatedSession): P
     return [testResult("server", result, new Date())];
   }
   if (!installableMode(mode, fallback)) return [];
-  const installations = row.installations.filter((item) => item.enabled).slice(0, REFRESH_INSTALLATION_LIMIT);
+  const installations = refreshOrder(row.installations.filter((item) => item.enabled)).slice(0, REFRESH_INSTALLATION_LIMIT);
   const results: McpCredentialTestResult[] = [];
   for (const installation of installations) {
     const record = applyCompany({ ...row, installations: [installation] }, serverRecord(row));
@@ -254,6 +275,32 @@ export async function refreshMcpServer(id: string) {
   return { server: scopedView(await loadRow(id), session), tests };
 }
 
+export async function refreshToolsFromInstance(raw: unknown) {
+  const session = await requireMcpManager();
+  const input = parse(mcpInstanceTargetSchema, raw);
+  const row = await loadRow(input.serverId);
+  if (row.kind !== "remote") throw new Error("VALIDATION");
+  const instance = row.installations.find((item) => item.id === input.instanceId);
+  if (!instance) throw new Error("NOT_FOUND");
+  if (!instance.enabled || !row.enabled) throw new Error("VALIDATION");
+  const installed = applyInstallation(row, serverRecord(row), instance);
+  const own = installed ? null : personalRecord(row, session.user.id, instance.id);
+  const record = installed ?? own?.record ?? null;
+  const result = record ? await probe(record) : failedProbe("MCP_AUTH_REQUIRED");
+  const checkedAt = await recordCheck(own ? { kind: "personal", id: own.id } : { kind: "installation", id: instance.id }, result);
+  rememberProbedConnection(record, result);
+  await storeTools(row.id, result, { connection: false });
+  await writeAudit({
+    actor: session.user.id,
+    action: "mcp_server.refresh",
+    objectType: "mcp_server",
+    objectId: row.id,
+    after: { instanceId: instance.id, connected: result.connected, tools: result.tools.length, error: result.error },
+  });
+  const test: McpInstanceTestResult = { ...result, instanceId: instance.id, checkedAt: checkedAt.toISOString() };
+  return { server: scopedView(await loadRow(row.id), session), test };
+}
+
 function draftRecord(
   row: ServerRow,
   draft: CredentialDraft,
@@ -263,8 +310,7 @@ function draftRecord(
   const authHeader = installedAuthName(draft.authType, authUsesName(draft.authType) ? draft.authHeader : "", row);
   const storedSecret = stored?.authType === draft.authType ? stored.authSecret : "";
   return {
-    ...serverRecord(row),
-    url: baseUrl || row.url,
+    ...instanceTarget(serverRecord(row), "", baseUrl || row.url),
     authType: draft.authType,
     authHeader,
     authSecret: secretFor(draft.authType, { secret: draft.secret }, storedSecret),

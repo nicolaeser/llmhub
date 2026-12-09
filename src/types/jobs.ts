@@ -44,6 +44,7 @@ export type MaintenanceSweepResult = {
   knowledgeSources: number;
   docsCrawls: number;
   docsBuilds: number;
+  docsPurged: number;
   reports: number;
   loginJournal: number;
   signIns: number;

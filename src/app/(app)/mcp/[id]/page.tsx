@@ -137,7 +137,14 @@ export default function McpServerRoute({ params }: { params: Promise<{ id: strin
           {
             id: "instances",
             label: t("server.tab", { tab: "instances" }),
-            panel: <InstancesTab server={server} companies={data.companies} canConnectPersonal={data.canConnectPersonal} />,
+            panel: (
+              <InstancesTab
+                server={server}
+                companies={data.companies}
+                canConnectPersonal={data.canConnectPersonal}
+                onServerChanged={replace}
+              />
+            ),
           },
         ]
       : []),

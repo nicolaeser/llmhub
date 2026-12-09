@@ -82,6 +82,32 @@ export default function BuilderProgress({
         </p>
       ) : null}
       {build.progress.discovered ? <p className="text-sm text-muted">{t("build.discovered", { count: build.progress.discovered })}</p> : null}
+      {build.progress.usage.modelCalls ? (
+        <p className="text-sm text-muted tabular-nums">
+          {t("build.budgetUse", {
+            calls: build.progress.usage.modelCalls,
+            maxCalls: build.input.budget.modelCalls,
+            tokens: build.progress.usage.inputTokens,
+            maxTokens: build.input.budget.inputTokens,
+          })}
+        </p>
+      ) : null}
+      {build.progress.usage.exhausted ? (
+        <Alert status="warning">
+          <Alert.Indicator />
+          <Alert.Content>
+            <Alert.Description>{t("build.budgetExhausted")}</Alert.Description>
+          </Alert.Content>
+        </Alert>
+      ) : null}
+      {!build.docsStored && !open ? (
+        <Alert status="default">
+          <Alert.Indicator />
+          <Alert.Content>
+            <Alert.Description>{t("build.docsPurged")}</Alert.Description>
+          </Alert.Content>
+        </Alert>
+      ) : null}
       {build.crawl?.stats.truncated ? (
         <Alert status="warning">
           <Alert.Indicator />

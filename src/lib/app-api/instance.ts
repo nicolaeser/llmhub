@@ -9,7 +9,7 @@ import { getEnterprise, normalizeMobileApp } from "@/lib/settings/enterprise";
 import { currentBuild } from "@/lib/updates/build";
 import type { InstanceMetadata } from "@/types/app-api";
 
-export const APP_API_REVISION = 7;
+export const APP_API_REVISION = 8;
 
 export async function instanceMetadata(): Promise<InstanceMetadata> {
   const [enterprise, providers] = await Promise.all([getEnterprise(), listProviders()]);
@@ -51,6 +51,8 @@ export async function instanceMetadata(): Promise<InstanceMetadata> {
       policy: true,
       mcpInstances: true,
       mcpBuilds: true,
+      mcpBuildBudgets: true,
+      mcpInstanceToolRefresh: true,
     },
   };
 }
