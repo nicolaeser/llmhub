@@ -10,15 +10,26 @@ import { writeAudit } from "@/lib/audit";
 import { seal } from "@/lib/crypto";
 import { defaultAccessData, replaceCompanyMcpAssignments, replaceMcpAssignments, targetOptions } from "@/lib/mcp/assignments";
 import { builderModels } from "@/lib/mcp/builder";
-import { canConnectPersonalMcp, managesMcpRules, mcpAccess, requireMcpManager, seesMcp, visibleToCompany } from "@/lib/mcp/scope";
+import {
+  canConnectPersonalMcp,
+  editsMcpRules,
+  installableServer,
+  mcpAccess,
+  mcpRuleCompany,
+  opensMcp,
+  requireMcpManager,
+  seesMcp,
+  visibleToCompany,
+} from "@/lib/mcp/scope";
+import { mcpCapabilities } from "@/lib/mcp/capabilities";
 import { saveMcpInstallation } from "@/lib/mcp/catalog";
 import { revokeServerLogins } from "@/lib/mcp/oauth-revoke";
 import { toolSpecOf } from "@/lib/mcp/hosted";
 import { mcpOAuthRedirectUri } from "@/lib/mcp/oauth";
 import { assertUrl, connectionFields, parse, secretFor, secretRequired } from "@/lib/mcp/server-input";
-import { probe, storeProbe } from "@/lib/mcp/server-probe";
+import { probe, storeProbe, testInstallation } from "@/lib/mcp/server-probe";
 import { auditShape, loadRow, loadVisibleRow, scopedView, serverRows, viewOf, type ServerRow } from "@/lib/mcp/server-view";
-import { credentialModeOf, serverRecord } from "@/lib/mcp/toolset";
+import { credentialModeOf, installableMode, serverRecord } from "@/lib/mcp/toolset";
 import { forgetUpstream } from "@/lib/mcp/upstream";
 import { MEDIA_SERVER_URL, mediaKindsOf, mediaToolSpecs } from "@/lib/mcp/media";
 import { KNOWLEDGE_SERVER_URL, knowledgeToolSpecs } from "@/lib/mcp/knowledge-tools";
@@ -33,6 +44,7 @@ import {
   knowledgeServerSchema,
   mcpAssignmentsSchema,
   mcpServerInputSchema,
+  mcpTargetsQuerySchema,
   mediaServerSchema,
 } from "@/schemas/mcp";
 
@@ -54,7 +66,7 @@ async function savedServer(write: () => Promise<{ id: string } | null>): Promise
 
 export async function loadMcpServerList() {
   const session = await requireActor();
-  if (!canConnectPersonalMcp(session)) throw new AuthError("FORBIDDEN");
+  if (!opensMcp(session)) throw new AuthError("FORBIDDEN");
   const company = companyOf(session);
   const access = mcpAccess(session, company);
   const canRead = seesMcp(session);
@@ -82,6 +94,7 @@ export async function loadMcpServerList() {
   return {
     servers: rows.map((row) => viewOf(row, access.canManage, company, session.user.id, canRead)),
     ...access,
+    capabilities: mcpCapabilities(session),
     canRead,
     canConnectPersonal,
     companyId: company,
@@ -104,7 +117,7 @@ export async function loadCompanyMcpServers(rawOrgId: unknown) {
   const org = await db.orm.public.Organization.where({ id: orgId }).select("id", "alias").first();
   if (!org) throw new Error("ORG_NOT_FOUND");
   const rows = await serverRows()
-    .where((server, { fns }) => fns.or(server.template.eq(true), server.credentialMode.eq("company")))
+    .where(installableServer)
     .where((server) => server.kind.notIn(["media", "knowledge"]))
     .orderBy((server) => server.name.asc())
     .all();
@@ -120,13 +133,17 @@ export async function loadCompanyMcpServers(rawOrgId: unknown) {
 export async function saveCompanyMcpInstallation(raw: unknown) {
   const saved = await saveMcpInstallation(raw);
   const session = await requireActor();
+  const test = await testInstallation(saved.serverId, saved.orgId);
   const access = mcpAccess(session, companyOf(session));
-  return { server: viewOf(await loadRow(saved.serverId), access.canManage, saved.orgId, session.user.id, seesMcp(session)) };
+  return {
+    server: viewOf(await loadRow(saved.serverId), access.canManage, saved.orgId, session.user.id, seesMcp(session)),
+    test,
+  };
 }
 
 export async function presentMcpServer(id: string) {
   const session = await requireActor();
-  if (!canConnectPersonalMcp(session)) throw new AuthError("FORBIDDEN");
+  if (!opensMcp(session)) throw new AuthError("FORBIDDEN");
   const row = seesMcp(session) ? await loadRow(id) : await loadVisibleRow(id, companyOf(session));
   if (!seesMcp(session) && (!row.enabled || credentialModeOf(row) !== "person")) throw new Error("NOT_FOUND");
   return { server: scopedView(row, session) };
@@ -138,7 +155,7 @@ export async function createMcpServer(raw: unknown) {
   assertUrl(input.url, input.internal);
   const credentialMode = input.credentialMode;
   const credentialFallback = credentialMode === "person" ? input.credentialFallback : "none";
-  const template = credentialMode === "company" || (credentialMode === "person" && credentialFallback === "company");
+  const template = installableMode(credentialMode, credentialFallback);
   const usesShared = credentialMode === "shared" || (credentialMode === "person" && credentialFallback === "shared");
   const authSecret = secretFor(input.authType, input, "");
   if (usesShared && secretRequired(input) && !authSecret) throw new Error("MCP_SECRET_REQUIRED");
@@ -182,7 +199,7 @@ export async function createHostedMcpServer(raw: unknown) {
   assertUrl(input.baseUrl, input.internal);
   const credentialMode = input.credentialMode !== "shared" ? input.credentialMode : input.template ? "company" : "shared";
   const credentialFallback = credentialMode === "person" ? input.credentialFallback : "none";
-  const template = credentialMode === "company" || (credentialMode === "person" && credentialFallback === "company");
+  const template = installableMode(credentialMode, credentialFallback);
   const tools = input.tools.map(toolSpecOf);
   const created = await savedServer(() =>
     db.orm.public.McpServer.select("id").create({
@@ -433,7 +450,7 @@ export async function updateMcpServer(raw: { id: string } & Record<string, unkno
   assertUrl(input.url, input.internal);
   const credentialMode = input.credentialMode;
   const credentialFallback = credentialMode === "person" ? input.credentialFallback : "none";
-  const template = credentialMode === "company" || (credentialMode === "person" && credentialFallback === "company");
+  const template = installableMode(credentialMode, credentialFallback);
   const usesShared = credentialMode === "shared" || (credentialMode === "person" && credentialFallback === "shared");
   if (before.kind === "hosted") {
     if (input.authType === "oauth") throw new Error("VALIDATION");
@@ -569,28 +586,19 @@ export async function deleteMcpServer(id: string) {
   return { id };
 }
 
-export async function loadMcpTargets() {
+export async function loadMcpTargets(raw?: unknown) {
   const session = await requireActor();
-  const company = companyOf(session);
-  if (!managesMcpRules(session, company)) throw new AuthError("FORBIDDEN");
-  const options = await targetOptions();
-  if (!company) return { options };
-  return {
-    options: {
-      org: options.org.filter((item) => item.id === company),
-      team: options.team.filter((item) => item.orgId === company),
-      project: options.project.filter((item) => item.orgId === company),
-      member: options.member.filter((item) => item.orgId === company),
-      key: options.key.filter((item) => item.orgId === company),
-    },
-  };
+  if (!editsMcpRules(session)) throw new AuthError("FORBIDDEN");
+  const input = parse(mcpTargetsQuerySchema, raw ?? {});
+  const company = await mcpRuleCompany(session, input.orgId);
+  return { options: await targetOptions(company), companyId: company };
 }
 
 export async function saveMcpAssignments(raw: unknown) {
   const session = await requireActor();
-  const company = companyOf(session);
-  if (!managesMcpRules(session, company)) throw new AuthError("FORBIDDEN");
+  if (!editsMcpRules(session)) throw new AuthError("FORBIDDEN");
   const input = parse(mcpAssignmentsSchema, raw);
+  const company = await mcpRuleCompany(session, input.orgId);
   if (
     company &&
     !(await db.orm.public.McpServer.where({ id: input.serverId }).where(visibleToCompany(company)).select("id").first())
@@ -610,6 +618,7 @@ export async function saveMcpAssignments(raw: unknown) {
     objectId: input.serverId,
     before: { defaultAccess: defaultAccessOf(before), assignments: before.assignments.length },
     after: {
+      ...(company ? { orgId: company } : {}),
       defaultAccess: saved.defaultAccess,
       assignments: saved.assignments.map((row) => ({
         scope: row.scope,
@@ -620,5 +629,5 @@ export async function saveMcpAssignments(raw: unknown) {
       })),
     },
   });
-  return { server: scopedView(await loadRow(input.serverId), session) };
+  return { server: scopedView(await loadRow(input.serverId), session, company) };
 }

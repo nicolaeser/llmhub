@@ -1,6 +1,4 @@
 import "server-only";
-import type { ModelAccessor, ModelCallbackTools } from "@prisma/orm-postgres/orm-client";
-import type { Contract } from "@/generated/prisma/contract";
 import db from "@/lib/db/prisma";
 import { writeAudit } from "@/lib/audit";
 import { AuthError } from "@/lib/auth/errors";
@@ -12,16 +10,13 @@ import { textList } from "@/lib/utils/lists";
 import { assignmentData, assignmentViews, mcpAssignmentRules } from "@/lib/mcp/assignments";
 import { toolSpecs } from "@/lib/mcp/client";
 import { classifyTools, cleanGrant, defaultAccessOf, toolActionsOf } from "@/lib/mcp/resolve";
-import { serverKindOf } from "@/lib/mcp/toolset";
+import { chainConditions, credentialFallbackOf, credentialModeOf, inChainOf, installableMode, serverKindOf } from "@/lib/mcp/toolset";
 import { managesMcpRules, visibleToCompany } from "@/lib/mcp/scope";
 import { keyKindOf, mcpOnlyKind } from "@/lib/keys/kind";
 import { keyMcpAccessSchema } from "@/schemas/mcp";
 
 import type { AuthenticatedSession } from "@/types/auth";
 import type { McpChain, McpKeyAccess, McpKeyServerAccess } from "@/types/mcp";
-
-type AssignmentFields = ModelAccessor<Contract, "McpAssignment", "public">;
-type AssignmentTools = ModelCallbackTools<Contract, "McpAssignment", "public">;
 
 type KeyRow = {
   id: string;
@@ -60,14 +55,17 @@ async function editableKey(keyId: unknown): Promise<{ session: AuthenticatedSess
   return { session, key, company };
 }
 
-async function chainOfKey(key: KeyRow): Promise<McpChain> {
+export async function chainOfKey(key: KeyRow): Promise<McpChain> {
   const { tenancy } = await resolveKeyTenancy(key);
   return {
-    orgId: tenancy.orgId || key.orgId || "",
+    orgId: tenancy.orgId,
     teamId: tenancy.teamId,
     projectId: tenancy.projectId,
     memberId: tenancy.memberId,
     keyId: key.id,
+    ...(tenancy.userId && !tenancy.memberId && !tenancy.projectId ? { userId: tenancy.userId } : {}),
+    serverIds: key.mcpServerIds,
+    keyNarrowsOnly: mcpOnlyKind(keyKindOf(key.kind)),
   };
 }
 
@@ -101,17 +99,6 @@ export async function serverIdsChange(
   return [...new Set(next)];
 }
 
-function chainWhere(chain: McpChain) {
-  return (assignment: AssignmentFields, { fns }: AssignmentTools) =>
-    fns.or(
-      assignment.keyId.eq(chain.keyId),
-      ...(chain.orgId ? [assignment.orgId.eq(chain.orgId)] : []),
-      ...(chain.teamId ? [assignment.teamId.eq(chain.teamId)] : []),
-      ...(chain.projectId ? [assignment.projectId.eq(chain.projectId)] : []),
-      ...(chain.memberId ? [assignment.memberId.eq(chain.memberId)] : []),
-    );
-}
-
 async function accessOf(key: KeyRow, company: string | null): Promise<McpKeyAccess> {
   const chain = await chainOfKey(key);
   const servers = await visibleServers(company)
@@ -121,7 +108,8 @@ async function accessOf(key: KeyRow, company: string | null): Promise<McpKeyAcce
       "description",
       "kind",
       "enabled",
-      "template",
+      "credentialMode",
+      "credentialFallback",
       "global",
       "globalAccess",
       "toolsRestricted",
@@ -130,7 +118,7 @@ async function accessOf(key: KeyRow, company: string | null): Promise<McpKeyAcce
       "toolActions",
     )
     .include("installations", (installations) => installations.where({ orgId: chain.orgId }).select("enabled"))
-    .include("assignments", (assignments) => assignments.where(chainWhere(chain)).with(mcpAssignmentRules))
+    .include("assignments", (assignments) => assignments.where(inChainOf(chainConditions(chain))).with(mcpAssignmentRules))
     .orderBy((server) => server.name.asc())
     .all();
   return {
@@ -139,17 +127,18 @@ async function accessOf(key: KeyRow, company: string | null): Promise<McpKeyAcce
     keyKind: keyKindOf(key.kind),
     serverIds: key.mcpServerIds,
     company: chain.orgId,
-    chain: { ...chain, serverIds: key.mcpServerIds, keyNarrowsOnly: mcpOnlyKind(keyKindOf(key.kind)) },
+    chain,
     servers: servers.map((server): McpKeyServerAccess => {
       const rules = assignmentViews(server.assignments);
+      const template = installableMode(credentialModeOf(server), credentialFallbackOf(server.credentialFallback));
       return {
         serverId: server.id,
         name: server.name,
         description: server.description,
         kind: serverKindOf(server.kind),
         enabled: server.enabled,
-        template: server.template,
-        connected: !server.template || server.installations.some((row) => row.enabled),
+        template,
+        connected: !template || server.installations.some((row) => row.enabled),
         defaultAccess: defaultAccessOf(server),
         toolsRestricted: server.toolsRestricted,
         allowedTools: asStringArray(server.allowedTools),

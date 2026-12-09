@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Button, Card, Chip, useOverlayState } from "@heroui/react";
-import { Blocks, Link2, Pencil } from "lucide-react";
+import { Button, buttonVariants, Card, Chip, useOverlayState } from "@heroui/react";
+import { Blocks, Link2, Pencil, Users } from "lucide-react";
 import { useTranslations } from "next-intl";
 import IconTile from "@/components/console/icon-tile";
 import { SectionLoading } from "@/components/console/page-status";
-import InstallDialog from "@/components/mcp/install-dialog";
+import InstallDialog from "./install-dialog";
 import { useErrorToast } from "@/components/console/use-error-toast";
+import { Link } from "@/i18n/routing";
 import { isActionFail } from "@/lib/http/action-result";
 import type { ActionFail } from "@/types/actions";
 import type { McpCompanyServers, McpServerView } from "@/types/mcp";
@@ -138,12 +139,22 @@ export default function McpConnectionsCard({
                     </p>
                     {server.description ? <p className="text-sm text-muted">{server.description}</p> : null}
                   </div>
-                  {data.canInstall ? (
-                    <Button size="sm" variant={state === "connected" ? "tertiary" : "secondary"} onPress={() => open(server)}>
-                      {state === "connected" ? <Pencil size={14} aria-hidden /> : <Link2 size={14} aria-hidden />}
-                      {t("action", { state })}
-                    </Button>
-                  ) : null}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Link
+                      href={`/mcp/${server.id}?tab=access`}
+                      aria-label={t("accessLabel", { name: server.name })}
+                      className={buttonVariants({ size: "sm", variant: "tertiary" })}
+                    >
+                      <Users size={14} aria-hidden />
+                      {t("access")}
+                    </Link>
+                    {data.canInstall ? (
+                      <Button size="sm" variant={state === "connected" ? "tertiary" : "secondary"} onPress={() => open(server)}>
+                        {state === "connected" ? <Pencil size={14} aria-hidden /> : <Link2 size={14} aria-hidden />}
+                        {t("action", { state })}
+                      </Button>
+                    ) : null}
+                  </div>
                 </li>
               );
             })}

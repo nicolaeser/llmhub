@@ -1,16 +1,14 @@
 import { z } from "zod";
-import { MAX_KNOWLEDGE_SERVER_STORES, mcpTokenTargetSchema } from "@/schemas/mcp";
+import { MAX_KNOWLEDGE_SERVER_STORES } from "@/schemas/mcp";
 
 export const oauthRequestIdSchema = z.string().regex(/^[A-Za-z0-9_-]{32}$/);
 
 export const oauthConsentServersSchema = z.object({
   requestId: oauthRequestIdSchema,
-  target: mcpTokenTargetSchema,
 });
 
 export const oauthConsentDecisionSchema = z.object({
   requestId: oauthRequestIdSchema,
-  target: mcpTokenTargetSchema,
   servers: z
     .array(z.object({ id: z.string().min(1).max(64), access: z.enum(["read", "write", "all"]) }))
     .max(200),

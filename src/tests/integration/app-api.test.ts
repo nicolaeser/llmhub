@@ -314,6 +314,7 @@ test("an owner viewing one company never reads or changes another company throug
         name: uniqueName("mcp"),
         url: "https://mcp.example.com/mcp",
         template: true,
+        credentialMode: "company",
       })
     ).id;
     const myServers = await call(companyMcpGet, { token, params: { id: mine.id } });

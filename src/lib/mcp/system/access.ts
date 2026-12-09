@@ -5,7 +5,8 @@ import { COMPANY_PERMISSIONS, effectivePermissions } from "@/lib/auth/permission
 import { companyOf } from "@/lib/auth/scope";
 import { requestMeta } from "@/lib/auth/session";
 import { choicesWithin, intersectSystemPermissions, systemPermissionList } from "@/lib/mcp/system/permissions";
-import { systemToolsFor } from "@/lib/mcp/system/registry";
+import { SYSTEM_TOOLS, systemToolsFor } from "@/lib/mcp/system/registry";
+import { toolAllowed } from "@/lib/mcp/system/tool-kit";
 import type { AuthenticatedSession, Permission } from "@/types/auth";
 import type { Principal } from "@/types/gateway";
 import type { McpTokenTarget, SystemPermissionChoice } from "@/types/mcp";
@@ -31,9 +32,16 @@ export function companyCapped(permissions: readonly Permission[], companyId: str
   return companyId ? permissions.filter((permission) => COMPANY_SET.has(permission)) : [...permissions];
 }
 
+function unlocksTool(session: AuthenticatedSession, permission: Permission): boolean {
+  const without = { ...session, permissions: session.permissions.filter((held) => held !== permission) };
+  return SYSTEM_TOOLS.some((tool) => toolAllowed(tool, session) && (tool.permissions.includes(permission) || !toolAllowed(tool, without)));
+}
+
 export function systemPermissionChoices(session: AuthenticatedSession): SystemPermissionChoice[] {
   if (!interactive(session)) return [];
-  return choicesWithin(companyCapped(session.permissions, companyOf(session)));
+  const held = companyCapped(session.permissions, companyOf(session));
+  const capped = { ...session, permissions: held };
+  return choicesWithin(held).filter((choice) => unlocksTool(capped, choice.permission));
 }
 
 export function checkSystemPermissions(session: AuthenticatedSession, requested: unknown, target: McpTokenTarget): Permission[] {

@@ -27,11 +27,13 @@ export default function RoleEditorDialog({
   state,
   editing,
   grantable,
+  platformOnly,
   onSaved,
 }: {
   state: ReturnType<typeof useOverlayState>;
   editing: RoleSummary | null;
   grantable: Permission[];
+  platformOnly: Permission[];
   onSaved: (role: RoleSummary) => void;
 }) {
   const t = useTranslations("Roles");
@@ -87,6 +89,9 @@ export default function RoleEditorDialog({
         </TextField>
       </div>
       <p className="text-sm text-muted">{t("levelsHint")}</p>
+      {platformOnly.some((permission) => grantable.includes(permission)) ? (
+        <p className="text-sm text-muted">{t("platformOnlyHint")}</p>
+      ) : null}
       <div className="space-y-3">
         {permissionsByDomain(grantable).map((group) => {
           const chosen = group.permissions.filter((permission) => selected.includes(permission)).length;
@@ -143,11 +148,18 @@ export default function RoleEditorDialog({
                               </span>
                             </Checkbox.Content>
                           </Checkbox>
-                          {level === "view" ? null : (
-                            <Chip size="sm" variant="soft" color={level === "sensitive" ? "warning" : "default"}>
-                              {t("level", { level })}
-                            </Chip>
-                          )}
+                          <div className="flex shrink-0 flex-wrap justify-end gap-1">
+                            {platformOnly.includes(permission) ? (
+                              <Chip size="sm" variant="soft" color="accent">
+                                {t("platformOnly")}
+                              </Chip>
+                            ) : null}
+                            {level === "view" ? null : (
+                              <Chip size="sm" variant="soft" color={level === "sensitive" ? "warning" : "default"}>
+                                {t("level", { level })}
+                              </Chip>
+                            )}
+                          </div>
                         </div>
                       );
                     })}

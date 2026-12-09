@@ -4,6 +4,9 @@ import db from "@/lib/db/prisma";
 import { isUniqueViolation } from "@/lib/db/errors";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { saveMcpPermissions } from "@/lib/mcp/catalog";
+import { adoptMcpAccessRework, MCP_ACCESS_REWORK_ADOPTED } from "@/lib/bootstrap/mcp-access";
+import { changeCredentialMode, saveServerTemplate } from "@/lib/mcp/catalog-console";
+import { mcpCapabilities } from "@/lib/mcp/capabilities";
 import { loadKeyMcpAccess, saveKeyMcpAccess } from "@/lib/mcp/key-access";
 import {
   createHostedMcpServer,
@@ -11,11 +14,13 @@ import {
   deleteMcpServer,
   loadCompanyMcpServers,
   loadMcpServerList,
+  loadMcpTargets,
   saveCompanyMcpInstallation,
   saveMcpAssignments,
 } from "@/lib/mcp/servers";
 import { loadMcpServers } from "@/lib/mcp/toolset";
 import { closeDatabase, ownerSession, uniqueName } from "./support/database";
+import { sessionOf, TestData } from "./support/fixtures";
 
 after(closeDatabase);
 
@@ -299,6 +304,7 @@ test("a company connects its own key to an offered server from the company pages
     url: "http://127.0.0.1:1/mcp",
     internal: true,
     template: true,
+    credentialMode: "company",
     tools: TOOLS,
   });
   const plain = await db.orm.public.McpServer.create({
@@ -327,6 +333,10 @@ test("a company connects its own key to an offered server from the company pages
     );
     const installation = saved.server.installations.find((row) => row.orgId === org.id);
     assert.equal(installation?.hasSecret, true);
+    assert.deepEqual([saved.test?.target, saved.test?.connected, saved.test?.error], ["installation", false, "MCP_UNREACHABLE"]);
+    assert.equal(installation?.lastError, "MCP_UNREACHABLE");
+    assert.ok(installation?.checkedAt);
+    assert.equal((await db.orm.public.McpServer.where({ id: offered.id }).firstOrThrow()).lastError, "");
     assert.ok(saved.server.installations.every((row) => row.orgId === org.id));
     assert.ok(!JSON.stringify(saved).includes("company-secret-token"));
     await assert.rejects(runAsPrincipal(owner, () => loadCompanyMcpServers("missing-org")), /ORG_NOT_FOUND/);
@@ -436,5 +446,156 @@ test("a remote MCP server signs in with an encrypted token in the address", asyn
     if (serverId) await db.orm.public.McpServer.where({ id: serverId }).delete();
     await db.orm.public.GatewayAuditLog.where({ actor: owner.user.id }).deleteAndCount();
     await db.orm.public.User.where({ id: owner.user.id }).delete();
+  }
+});
+
+test("console users can hold a rule, company callers only reach their own users, and platform installers name the company", async () => {
+  const data = new TestData();
+  const server = await db.orm.public.McpServer.create({
+    name: uniqueName("users").slice(0, 40),
+    url: "http://127.0.0.1:1/mcp",
+    internal: true,
+    tools: TOOLS,
+    toolActions: { search: "read", fetch: "read", delete: "delete" },
+    refreshedAt: new Date(),
+  });
+  try {
+    const org = await data.org();
+    const other = await data.org();
+    const team = await data.team(org.id);
+    const member = await data.member(org.id, team.id);
+    const ada = await data.user({ orgId: org.id });
+    const stranger = await data.user({ orgId: other.id });
+    const platform = sessionOf(await data.user(), { owner: true });
+    const installer = sessionOf(await data.user({ orgId: org.id }), { permissions: ["mcp:read", "mcp:install"] });
+    const platformInstaller = sessionOf(await data.user(), { permissions: ["mcp:read", "mcp:install"] });
+
+    await runAsPrincipal(platform, () =>
+      saveMcpAssignments({ serverId: server.id, defaultAccess: "none", assignments: [{ scope: "user", id: ada.id, access: "read" }] }),
+    );
+    const chain = { orgId: org.id, teamId: "", projectId: "", memberId: "", keyId: "" };
+    assert.deepEqual(toolNames(await loadMcpServers({ ...chain, userId: ada.id }), server.id), ["search", "fetch"]);
+    assert.equal(toolNames(await loadMcpServers({ ...chain, userId: stranger.id }), server.id), null);
+    assert.equal(toolNames(await loadMcpServers({ ...chain, teamId: team.id, memberId: member.id, userId: ada.id }), server.id), null);
+
+    const targets = await runAsPrincipal(installer, () => loadMcpTargets());
+    assert.ok(targets.options.user.some((option) => option.id === ada.id));
+    assert.equal(targets.options.user.some((option) => option.id === stranger.id), false);
+    assert.ok(targets.options.org.every((option) => option.id === org.id));
+    await assert.rejects(
+      runAsPrincipal(installer, () =>
+        saveMcpAssignments({ serverId: server.id, defaultAccess: "none", assignments: [{ scope: "user", id: stranger.id, access: "all" }] }),
+      ),
+      /NOT_FOUND/,
+    );
+    await assert.rejects(runAsPrincipal(installer, () => loadMcpTargets({ orgId: other.id })), /FORBIDDEN/);
+
+    await assert.rejects(
+      runAsPrincipal(platformInstaller, () => saveMcpAssignments({ serverId: server.id, defaultAccess: "all", assignments: [] })),
+      /FORBIDDEN/,
+    );
+    const scoped = await runAsPrincipal(platformInstaller, () => loadMcpTargets({ orgId: org.id }));
+    assert.equal(scoped.companyId, org.id);
+    assert.equal(scoped.options.user.some((option) => option.id === stranger.id), false);
+    const saved = await runAsPrincipal(platformInstaller, () =>
+      saveMcpAssignments({
+        serverId: server.id,
+        orgId: org.id,
+        defaultAccess: "all",
+        assignments: [
+          { scope: "user", id: ada.id, access: "all" },
+          { scope: "org", id: org.id, access: "read" },
+        ],
+      }),
+    );
+    assert.deepEqual(saved.server.assignments.map((rule) => rule.scope).sort(), ["org", "user"]);
+    const stored = await db.orm.public.McpServer.where({ id: server.id }).select("global").firstOrThrow();
+    assert.equal(stored.global, false);
+    assert.equal((await db.orm.public.McpAssignment.where({ serverId: server.id, userId: ada.id }).firstOrThrow()).access, "all");
+    assert.deepEqual(toolNames(await loadMcpServers({ ...chain, userId: ada.id }), server.id), ["search", "fetch"]);
+
+    const capabilities = mcpCapabilities(platformInstaller);
+    assert.deepEqual(capabilities.setupCompany, { all: true, orgIds: [] });
+    assert.equal(capabilities.managePlatform, false);
+    assert.equal(capabilities.reasons.managePlatform, "needsMcpManage");
+    assert.deepEqual(mcpCapabilities(installer).setupCompany, { all: false, orgIds: [org.id] });
+    assert.equal(mcpCapabilities({ ...platform, workspaceOrgId: org.id }).reasons.managePlatform, "leaveCompanyWorkspace");
+
+    await db.orm.public.User.where({ id: ada.id }).delete();
+    assert.equal((await db.orm.public.McpAssignment.where({ serverId: server.id, userId: ada.id }).all()).length, 0);
+  } finally {
+    await db.orm.public.McpServer.where({ id: server.id }).deleteAndCount();
+    await data.cleanup();
+  }
+});
+
+test("offering a server to companies changes its credential mode explicitly and audits the change", async () => {
+  const owner = await ownerSession();
+  const server = await db.orm.public.McpServer.create({
+    name: uniqueName("modes").slice(0, 40),
+    url: "http://127.0.0.1:1/mcp",
+    internal: true,
+    authType: "bearer",
+    tools: TOOLS,
+  });
+  try {
+    const offered = await runAsPrincipal(owner, () => saveServerTemplate({ id: server.id, template: true }));
+    assert.deepEqual([offered.server.credentialMode, offered.server.template], ["company", true]);
+    let row = await db.orm.public.McpServer.where({ id: server.id }).firstOrThrow();
+    assert.deepEqual([row.credentialMode, row.credentialFallback, row.template], ["company", "none", true]);
+    const audit = await db.orm.public.GatewayAuditLog.where({ objectId: server.id, action: "mcp_server.credential_mode" }).firstOrThrow();
+    assert.deepEqual(JSON.parse(audit.beforeJson), { credentialMode: "shared", credentialFallback: "none" });
+    assert.deepEqual(JSON.parse(audit.afterJson), { credentialMode: "company", credentialFallback: "none" });
+
+    await runAsPrincipal(owner, () => changeCredentialMode({ id: server.id, credentialMode: "person", credentialFallback: "company" }));
+    await runAsPrincipal(owner, () => saveServerTemplate({ id: server.id, template: true }));
+    row = await db.orm.public.McpServer.where({ id: server.id }).firstOrThrow();
+    assert.deepEqual([row.credentialMode, row.credentialFallback, row.template], ["person", "company", true]);
+    await runAsPrincipal(owner, () => saveServerTemplate({ id: server.id, template: false }));
+    row = await db.orm.public.McpServer.where({ id: server.id }).firstOrThrow();
+    assert.deepEqual([row.credentialMode, row.credentialFallback, row.template], ["person", "none", false]);
+    await assert.rejects(
+      runAsPrincipal(owner, () => changeCredentialMode({ id: server.id, credentialMode: "shared" })),
+      /MCP_SECRET_REQUIRED/,
+    );
+  } finally {
+    await db.orm.public.McpServer.where({ id: server.id }).deleteAndCount();
+    await db.orm.public.GatewayAuditLog.where({ actor: owner.user.id }).deleteAndCount();
+    await db.orm.public.User.where({ id: owner.user.id }).delete();
+  }
+});
+
+test("the MCP access rework adoption moves settings aliases and offered servers once", async () => {
+  const marker = await db.orm.public.Setting.where({ key: MCP_ACCESS_REWORK_ADOPTED }).first();
+  const roles = await Promise.all([
+    db.orm.public.Role.create({ name: uniqueName("role"), permissions: ["settings:read", "settings:manage"] }),
+    db.orm.public.Role.create({ name: uniqueName("role"), permissions: ["keys:read", "keys:manage"] }),
+    db.orm.public.Role.create({ name: uniqueName("role"), permissions: ["spend:read"] }),
+  ]);
+  const legacy = await db.orm.public.McpServer.create({
+    name: uniqueName("legacy").slice(0, 40),
+    url: "http://127.0.0.1:1/mcp",
+    internal: true,
+    template: true,
+  });
+  try {
+    await db.orm.public.Setting.where({ key: MCP_ACCESS_REWORK_ADOPTED }).deleteAndCount();
+    const adopted = await adoptMcpAccessRework();
+    assert.ok(adopted.roles >= 2);
+    const byId = new Map((await db.orm.public.Role.where((role) => role.id.in(roles.map((row) => row.id))).all()).map((role) => [role.id, role]));
+    assert.deepEqual(byId.get(roles[0]!.id)?.permissions, ["settings:read", "settings:manage", "mcp:read", "mcp:connect", "mcp:manage"]);
+    assert.deepEqual(byId.get(roles[1]!.id)?.permissions, ["keys:read", "keys:manage", "mcp:connect"]);
+    assert.deepEqual(byId.get(roles[2]!.id)?.permissions, ["spend:read"]);
+    assert.equal(byId.get(roles[0]!.id)?.revision, roles[0]!.revision + 1);
+    const server = await db.orm.public.McpServer.where({ id: legacy.id }).firstOrThrow();
+    assert.deepEqual([server.credentialMode, server.template], ["company", true]);
+    await db.orm.public.Role.where({ id: roles[2]!.id }).update({ permissions: ["settings:read"] });
+    assert.deepEqual(await adoptMcpAccessRework(), { roles: 0, managementKeys: 0, servers: 0 });
+    assert.deepEqual((await db.orm.public.Role.where({ id: roles[2]!.id }).firstOrThrow()).permissions, ["settings:read"]);
+  } finally {
+    await db.orm.public.Role.where((role) => role.id.in(roles.map((row) => row.id))).deleteAndCount();
+    await db.orm.public.McpServer.where({ id: legacy.id }).deleteAndCount();
+    if (!marker) await db.orm.public.Setting.where({ key: MCP_ACCESS_REWORK_ADOPTED }).deleteAndCount();
+    else await db.orm.public.Setting.createAndCount([{ key: MCP_ACCESS_REWORK_ADOPTED, value: marker.value }], { onConflict: "skip" });
   }
 });

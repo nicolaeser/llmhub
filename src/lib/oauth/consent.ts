@@ -8,9 +8,10 @@ import {
   issueMcpToken,
   mcpTokenKnowledgeBases,
   mcpTokenServers,
-  mcpTokenTargets,
   revokeMcpAccessKey,
+  selfMcpChain,
 } from "@/lib/mcp/access-tokens";
+import { serverReadiness } from "@/lib/mcp/readiness";
 import { checkSystemPermissions, systemPermissionChoices } from "@/lib/mcp/system/access";
 import { clientLogo } from "@/lib/oauth/clients";
 import {
@@ -27,10 +28,14 @@ import { newAuthorizationCode, tokenHash } from "@/lib/oauth/tokens";
 import { textList } from "@/lib/utils/lists";
 import { oauthConsentDecisionSchema, oauthConsentServersSchema, oauthRequestIdSchema } from "@/schemas/oauth";
 import type { AuthenticatedSession } from "@/types/auth";
-import type { McpEndpointScope, McpGrantableKnowledgeBase, McpGrantableServer, McpTokenTarget, McpTokenTargetOption } from "@/types/mcp";
-import type { OAuthConsentResult, OAuthConsentServers, OAuthConsentView, OAuthServerOption } from "@/types/oauth";
+import type { McpEndpointScope, McpGrantableKnowledgeBase, McpGrantableServer, McpReadiness, McpTokenTarget } from "@/types/mcp";
+import type { OAuthConsentAccess, OAuthConsentResult, OAuthConsentView, OAuthServerOption } from "@/types/oauth";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+const SELF: McpTokenTarget = { kind: "self" };
+
+const NO_ACCESS: OAuthConsentAccess = { server: null, readiness: null, knowledgeBases: [], locked: true };
 
 type OAuthConsentInput = ReturnType<typeof oauthConsentDecisionSchema.parse>;
 
@@ -63,19 +68,32 @@ function lockedEndpoint(endpoint: McpEndpointScope): boolean {
   return endpoint.kind !== "kb" || Boolean(endpoint.storeId);
 }
 
-function consentTargets(endpoint: McpEndpointScope, targets: McpTokenTargetOption[]): McpTokenTargetOption[] {
-  return endpoint.kind === "system" ? targets.filter((option) => option.target.kind === "self") : targets;
+function optionOf(readiness: McpReadiness): OAuthServerOption | null {
+  if (!readiness.server || !readiness.grant) return null;
+  return {
+    id: readiness.serverId,
+    name: readiness.server.name,
+    description: readiness.server.description,
+    kind: readiness.server.kind,
+    maxAccess: readiness.grant.maxAccess,
+    usefulFrom: readiness.grant.usefulFrom,
+    toolCount: readiness.grant.toolCount,
+    toolsAt: readiness.grant.toolsAt,
+  };
 }
 
-function optionOf(server: McpGrantableServer): OAuthServerOption {
+async function consentAccess(session: AuthenticatedSession, endpoint: McpEndpointScope): Promise<OAuthConsentAccess> {
+  if (endpoint.kind === "server") {
+    const readiness = await serverReadiness(await selfMcpChain(session), endpoint.serverId);
+    return { server: optionOf(readiness), readiness, knowledgeBases: [], locked: true };
+  }
+  if (endpoint.kind === "system") return NO_ACCESS;
+  const knowledgeBases = await mcpTokenKnowledgeBases(session, SELF);
   return {
-    id: server.serverId,
-    name: server.name,
-    description: server.description,
-    kind: server.kind,
-    maxAccess: server.level,
-    usefulFrom: server.usefulFrom,
-    toolCount: server.toolCount,
+    server: null,
+    readiness: null,
+    knowledgeBases: knowledgeBases.filter((store) => servesKnowledge(endpoint, store)),
+    locked: lockedEndpoint(endpoint),
   };
 }
 
@@ -83,9 +101,9 @@ export async function loadConsent(requestId: unknown): Promise<OAuthConsentView>
   const session = await requireConsoleUser();
   const { row, endpoint, redirectUri } = await openRequest(requestId);
   const canIssue = canIssueMcpAccess(session);
-  const [logo, targets] = await Promise.all([
+  const [logo, access] = await Promise.all([
     clientLogo({ source: row.client.source === "metadata" ? "metadata" : "registered", logoUri: row.client.logoUri }),
-    canIssue ? mcpTokenTargets(session).then((targets) => consentTargets(endpoint, targets)) : Promise.resolve([]),
+    canIssue ? consentAccess(session, endpoint) : Promise.resolve(NO_ACCESS),
   ]);
   const redirect = redirectDisplay(redirectUri);
   const verified = row.client.source === "metadata";
@@ -105,33 +123,23 @@ export async function loadConsent(requestId: unknown): Promise<OAuthConsentView>
     resource: row.resource,
     account: { name: session.user.username, email: session.user.email },
     canIssue,
-    targets,
+    access,
     systemChoices: endpoint.kind === "system" && canIssue ? systemPermissionChoices(session) : [],
     lifetimes: OAUTH_LIFETIMES,
     defaultLifetime: DEFAULT_OAUTH_LIFETIME,
   };
 }
 
-export async function loadConsentServers(raw: unknown): Promise<OAuthConsentServers> {
+export async function loadConsentServers(raw: unknown): Promise<OAuthConsentAccess> {
   const session = await requireConsoleUser();
   const input = parsed(oauthConsentServersSchema.safeParse(raw));
   const { endpoint } = await openRequest(input.requestId);
   if (!canIssueMcpAccess(session)) throw new Error("FORBIDDEN");
-  const target = input.target as McpTokenTarget;
-  if (endpoint.kind === "system" && target.kind !== "self") throw new Error("VALIDATION");
-  const [servers, knowledgeBases] = await Promise.all([
-    endpoint.kind === "server" ? mcpTokenServers(session, target) : Promise.resolve([]),
-    endpoint.kind === "kb" ? mcpTokenKnowledgeBases(session, target) : Promise.resolve([]),
-  ]);
-  return {
-    servers: servers.filter((server) => server.level !== "none" && servesEndpoint(endpoint, server)).map(optionOf),
-    knowledgeBases: knowledgeBases.filter((store) => servesKnowledge(endpoint, store)),
-    locked: lockedEndpoint(endpoint),
-  };
+  return consentAccess(session, endpoint);
 }
 
 async function consentGrants(session: AuthenticatedSession, endpoint: McpEndpointScope, input: OAuthConsentInput) {
-  const target = input.target as McpTokenTarget;
+  const target = SELF;
   const servers = [...new Map(input.servers.map((server) => [server.id, server])).values()];
   const knowledgeStoreIds = [...new Set(input.knowledgeBases)];
   if (endpoint.kind === "system") {
@@ -217,7 +225,7 @@ export async function approveConsent(raw: unknown): Promise<OAuthConsentResult> 
         clientName: row.client.name,
         redirectHost: redirectDisplay(redirectUri).host,
         resource: row.resource,
-        target: input.target,
+        target: SELF,
         keyId,
         servers,
         knowledgeStoreIds,

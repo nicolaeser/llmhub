@@ -14,6 +14,7 @@ import { requirePlatformPermission } from "@/lib/auth/guards";
 import {
   isRoleTemplateKey,
   permissionList,
+  platformOnlyPermissions,
   permissions,
   PERMISSIONS,
   roleTemplateKeys,
@@ -237,6 +238,7 @@ export async function loadRolesConsole(): Promise<RolesConsolePayload> {
   const present = new Set(templates.map((row) => row.templateKey));
   return {
     roles,
+    platformOnly: platformOnlyPermissions(),
     grantable: actor.isOwner ? [...permissions] : [...actor.permissions],
     missingTemplates: roleTemplateKeys.filter((key) => !present.has(key) && canGrant(actor, roleTemplates[key])),
   };

@@ -3,7 +3,7 @@ import db, { type Queryable } from "@/lib/db/prisma";
 import type { ResultType } from "@/lib/db/types";
 import { companyOf } from "@/lib/auth/scope";
 import { asStringArray } from "@/lib/gateway/core";
-import { assignmentViews, mcpAssignmentRules } from "@/lib/mcp/assignments";
+import { assignmentViews, holderOrg, mcpSharedRules } from "@/lib/mcp/assignments";
 import { mcpAccess, seesMcp, visibleToCompany } from "@/lib/mcp/scope";
 import { installationViews, loginView } from "@/lib/mcp/catalog";
 import { eraOf, toolSpecs } from "@/lib/mcp/client";
@@ -11,6 +11,7 @@ import { defaultAccessOf, toolActionsOf } from "@/lib/mcp/resolve";
 import {
   credentialFallbackOf,
   credentialModeOf,
+  installableMode,
   installAuthTypeOf,
   serverKindOf,
   serverRecord,
@@ -18,6 +19,7 @@ import {
 
 import type { AuthenticatedSession } from "@/types/auth";
 import type {
+  McpInstallationStatusView,
   McpKnowledgeSpec,
   McpKnowledgeView,
   McpOAuthView,
@@ -57,17 +59,17 @@ export function serverRows(q: Queryable = db) {
     "lastError",
     "updatedAt",
   )
-    .include("assignments", (assignments) => assignments.with(mcpAssignmentRules))
+    .include("assignments", (assignments) => assignments.with(mcpSharedRules))
     .include("installations", (installations) =>
       installations
-        .select("id", "orgId", "enabled", "baseUrl", "authType", "authHeader", "authSecret")
+        .select("id", "orgId", "enabled", "baseUrl", "authType", "authHeader", "authSecret", "lastError", "checkedAt")
         .include("org", (org) => org.select("alias"))
         .include("oauthLogin", (login) => login.select("status", "scope", "needsScope", "expiresAt", "connectedAt", "issuer", "client"))
         .orderBy((installation) => installation.org.alias.asc()),
     )
     .include("userCredentials", (credentials) =>
       credentials
-        .select("id", "userId", "memberId", "enabled", "authType", "authHeader", "authSecret")
+        .select("id", "userId", "memberId", "enabled", "authType", "authHeader", "authSecret", "lastError", "checkedAt")
         .include("oauthLogin", (login) => login.select("status", "scope", "needsScope", "expiresAt", "connectedAt", "issuer", "client")),
     )
     .include("oauthLogin", (login) => login.select("status", "scope", "needsScope", "expiresAt", "connectedAt", "issuer", "client"));
@@ -97,7 +99,17 @@ function personalCredentialView(
     hasSecret: Boolean(own.authSecret),
     enabled: own.enabled,
     oauth: own.authType === "oauth" ? loginView(own.oauthLogin ?? null) : null,
+    lastError: own.lastError,
+    checkedAt: own.checkedAt?.toISOString() ?? null,
   };
+}
+
+function installationStatusViews(row: ServerRow, companyId: string | null): McpInstallationStatusView[] {
+  const checks = new Map(row.installations.map((item) => [item.id, item]));
+  return installationViews(row.installations, companyId).map((view) => {
+    const check = checks.get(view.id);
+    return { ...view, lastError: check?.lastError ?? "", checkedAt: check?.checkedAt?.toISOString() ?? null };
+  });
 }
 
 function needsSignIn(row: Pick<ServerRow, "authType" | "oauthGrant" | "lastError" | "oauthLogin">): boolean {
@@ -190,7 +202,7 @@ export function viewOf(
     enabled: row.enabled,
     global: row.global,
     defaultAccess: defaultAccessOf(row),
-    template: row.template || credentialMode === "company",
+    template: installableMode(credentialMode, credentialFallback),
     credentialMode,
     credentialFallback,
     myCredential: personalCredentialView(credentials, viewerUserId),
@@ -199,7 +211,7 @@ export function viewOf(
     allowedTools: asStringArray(row.allowedTools),
     tools: toolSpecs(row.tools),
     toolActions: toolActionsOf(row.toolActions),
-    installations: canRead ? installationViews(row.installations, companyId) : [],
+    installations: canRead ? installationStatusViews(row, companyId) : [],
     transport: record.transport,
     protocolVersion: row.protocolVersion,
     era: eraOf(record),
@@ -208,24 +220,15 @@ export function viewOf(
     status: statusOf(row, companyId, viewerUserId),
     assignments: canRead
       ? assignmentViews(
-          companyId
-            ? row.assignments.filter(
-                (assignment) =>
-                  assignment.orgId === companyId ||
-                  assignment.team?.orgId === companyId ||
-                  assignment.project?.orgId === companyId ||
-                  assignment.member?.orgId === companyId ||
-                  assignment.key?.orgId === companyId,
-              )
-            : row.assignments,
+          companyId ? row.assignments.filter((assignment) => holderOrg(assignment) === companyId) : row.assignments,
         )
       : [],
     updatedAt: row.updatedAt.toISOString(),
   };
 }
 
-export function scopedView(row: ServerRow, session: AuthenticatedSession): McpServerView {
-  const company = companyOf(session);
+export function scopedView(row: ServerRow, session: AuthenticatedSession, ruleCompany?: string | null): McpServerView {
+  const company = ruleCompany ?? companyOf(session);
   const access = mcpAccess(session, company);
   return viewOf(row, access.canManage, company, session.user.id, seesMcp(session));
 }

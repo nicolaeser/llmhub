@@ -51,6 +51,7 @@ model User {
   setupTickets            SetupTicket[]
   mcpCredentials          McpUserCredential[]
   embedWidgets            EmbedWidget[]
+  mcpAssignments          McpAssignment[]
 
   @@index([roleId])
   @@index([orgId])

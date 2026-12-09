@@ -27,6 +27,8 @@ export const mcpTemplateBodySchema = z.object({ template: z.boolean() }).strict(
 
 export const mcpAssignmentsBodySchema = bodyOf(mcpAssignmentsSchema, ["serverId"]);
 
+export const mcpTargetsQuerySchema = z.object({ orgId: idParam.optional() }).strict();
+
 export const mcpPermissionsBodySchema = bodyOf(mcpPermissionsSchema, ["serverId"]);
 
 export const mcpInstallationBodySchema = bodyOf(mcpInstallationSchema, ["serverId", "orgId"]);

@@ -165,6 +165,7 @@ export type RoleOption = {
 };
 
 export type RolesConsolePayload = {
+  platformOnly: Permission[];
   roles: RoleSummary[];
   grantable: Permission[];
   missingTemplates: RoleTemplateKey[];

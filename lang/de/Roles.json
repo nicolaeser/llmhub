@@ -141,20 +141,20 @@
       "description": "Verbindungsgeheimnisse speichern, rotieren und widerrufen."
     },
     "mcpRead": {
-      "label": "MCP ansehen",
-      "description": "MCP-Server, Rollen und verbundene Unternehmen ohne Geheimnisse sehen."
+      "label": "MCP-Server ansehen",
+      "description": "MCP-Server, ihre Werkzeuge, Zugriffsregeln und verbundenen Unternehmen ohne Geheimnisse sehen."
     },
     "mcpConnect": {
-      "label": "Apps für dich selbst verbinden",
-      "description": "MCP-Apps freigeben und MCP-Zugriffstoken für das eigene Konto erstellen, nie weiter als der eigene MCP- und Wissensdatenbank-Zugriff."
+      "label": "MCP für mich nutzen",
+      "description": "MCP-Server mit eigenen Zugangsdaten nutzen, MCP-Apps freigeben und MCP-Zugriffstoken für das eigene Konto erstellen, nie weiter als der eigene Zugriff."
     },
     "mcpInstall": {
-      "label": "MCP für das Unternehmen verbinden",
-      "description": "Einen eigenen API-Key hinterlegen und den Zugriff innerhalb des Unternehmens festlegen."
+      "label": "MCP im Unternehmen einrichten",
+      "description": "Zugangsdaten eines Unternehmens für einen angebotenen Server hinterlegen und festlegen, wer im Unternehmen ihn nutzen darf."
     },
     "mcpManage": {
-      "label": "MCP verwalten",
-      "description": "Server bauen, Vorlagen anbieten und die Rollen eines MCP-Servers ändern."
+      "label": "MCP-Plattform verwalten",
+      "description": "Server hinzufügen und bauen, die Anmeldung festlegen, Server Unternehmen anbieten und Zugriffsregeln überall setzen."
     },
     "knowledgeRead": {
       "label": "Wissensdatenbanken ansehen",
@@ -166,6 +166,8 @@
     }
   },
   "templateBased": "Basiert auf der eingebauten Rolle {template}. Ihre Berechtigungen können geändert worden sein.",
+  "platformOnly": "Nur Plattform",
+  "platformOnlyHint": "Nur Plattform kennzeichnet Berechtigungen, die nur auf Plattformebene wirken. Ein Konsolen-Benutzer, der zu einem Unternehmen gehört, bekommt sie nicht, auch wenn die Rolle sie enthält.",
   "levelsHint": "Berechtigungen sind nach Bereichen gruppiert. Arbeiten ändert Alltägliches, Sensibel betrifft Sicherheit, Zugangsdaten oder andere Benutzer. Alles andere ist nur lesend.",
   "editorHint": "{count, plural, =0 {Noch keine Berechtigung gewählt.} one {# Berechtigung gewählt.} other {# Berechtigungen gewählt.}} Du kannst nur Berechtigungen vergeben, die du selbst hast.",
   "domainCount": "{count, number} von {total, number}",

@@ -18,6 +18,7 @@ import { managesMcpRules } from "@/lib/mcp/scope";
 import { grantableKnowledgeBases, MAX_TOKEN_KNOWLEDGE_BASES } from "@/lib/mcp/kb-endpoint";
 import { checkSystemPermissions, systemPermissionChoices } from "@/lib/mcp/system/access";
 import { systemPermissionList } from "@/lib/mcp/system/permissions";
+import { levelOfTools, lowestUsefulLevel } from "@/lib/mcp/tool-levels";
 import { loadMcpServers } from "@/lib/mcp/toolset";
 import { sessionKnowledgeAccess } from "@/lib/rag/access";
 import { textList } from "@/lib/utils/lists";
@@ -26,7 +27,6 @@ import type { AuthenticatedSession } from "@/types/auth";
 import type { KeyBindingRow } from "@/types/keys";
 import type {
   McpAccessKeyInput,
-  McpAccessLevel,
   McpChain,
   McpGrantableKnowledgeBase,
   McpGrantableServer,
@@ -38,7 +38,6 @@ import type {
   McpTokenTarget,
   McpTokenTargetOption,
   McpTokenView,
-  McpToolSpec,
 } from "@/types/mcp";
 
 const OAUTH_PREFIX = "oauth-";
@@ -185,11 +184,11 @@ function bindsOthers(session: AuthenticatedSession): boolean {
 }
 
 export function canIssueMcpAccess(session: AuthenticatedSession): boolean {
-  return managesKeys(session) || connectsSelf(session);
+  return connectsSelf(session) || bindsOthers(session);
 }
 
 function mayIssueFor(session: AuthenticatedSession, target: McpTokenTarget): boolean {
-  return managesKeys(session) || (target.kind === "self" && connectsSelf(session));
+  return target.kind === "self" ? connectsSelf(session) : bindsOthers(session);
 }
 
 function requireIssuer(session: AuthenticatedSession, target: McpTokenTarget): void {
@@ -204,7 +203,7 @@ async function requireTokenUser(): Promise<AuthenticatedSession> {
 
 async function requireTokenIssuer(): Promise<AuthenticatedSession> {
   const session = await requireActor();
-  if (!canIssueMcpAccess(session)) throw new AuthError("FORBIDDEN");
+  if (!canIssueMcpAccess(session) && !managesKeys(session)) throw new AuthError("FORBIDDEN");
   return session;
 }
 
@@ -216,7 +215,8 @@ function parse<T>(schema: { safeParse(value: unknown): { success: true; data: T 
 
 export async function mcpTokenTargets(session: AuthenticatedSession): Promise<McpTokenTargetOption[]> {
   const self: McpTokenTargetOption = { target: { kind: "self" }, label: session.user.username || session.user.email, detail: "" };
-  if (!bindsOthers(session)) return [self];
+  const selves = connectsSelf(session) ? [self] : [];
+  if (!bindsOthers(session)) return selves;
   const company = companyOf(session);
   const [members, projects] = await Promise.all([
     db.orm.public.Member.select("id", "name", "email")
@@ -233,7 +233,7 @@ export async function mcpTokenTargets(session: AuthenticatedSession): Promise<Mc
       .all(),
   ]);
   return [
-    self,
+    ...selves,
     ...members.map((row): McpTokenTargetOption => ({
       target: { kind: "member", id: row.id },
       label: row.name || row.email,
@@ -274,16 +274,6 @@ async function chainOfOwner(owner: TokenOwner): Promise<McpChain> {
   };
 }
 
-function levelOfTools(tools: readonly Pick<McpToolSpec, "action">[]): McpAccessLevel {
-  if (tools.some((tool) => !tool.action || tool.action === "delete")) return "all";
-  return tools.some((tool) => tool.action === "write") ? "write" : "read";
-}
-
-export function lowestUsefulLevel(tools: readonly Pick<McpToolSpec, "action">[]): McpAccessLevel {
-  if (tools.some((tool) => tool.action === "read")) return "read";
-  return tools.some((tool) => tool.action === "write") ? "write" : "all";
-}
-
 async function grantableServers(chain: McpChain): Promise<McpGrantableServer[]> {
   const { servers, records } = await loadMcpServers(chain);
   if (!servers.length) return [];
@@ -301,6 +291,10 @@ async function grantableServers(chain: McpChain): Promise<McpGrantableServer[]> 
     usefulFrom: lowestUsefulLevel(server.tools),
     toolCount: server.tools.length,
   }));
+}
+
+export async function selfMcpChain(session: AuthenticatedSession): Promise<McpChain> {
+  return chainOfOwner(await targetOwner(session, { kind: "self" }));
 }
 
 export async function mcpTokenServers(session: AuthenticatedSession, target: McpTokenTarget): Promise<McpGrantableServer[]> {

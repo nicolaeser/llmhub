@@ -111,7 +111,7 @@ function operator(permissions: Permission[]): AuthenticatedSession {
   };
 }
 
-const manager = operator(["settings:manage"]);
+const manager = operator(["mcp:manage"]);
 const logs: string[] = [];
 const original = { log: console.log, error: console.error, warn: console.warn };
 

@@ -15,6 +15,8 @@ import { isAppSessionToken } from "@/lib/auth/session-kind";
 import { isSetupTicket } from "@/lib/tool-setup/manifest";
 import { placePause, resolveKeyTenancy } from "@/lib/gateway/access/key-tenancy";
 import { longestPause } from "@/lib/keys/pause";
+import { companyOf } from "@/lib/auth/scope";
+import type { AuthenticatedSession } from "@/types/auth";
 import type { Principal } from "@/types/gateway";
 import type { VirtualKeyView } from "@/types/keys";
 import type { PublicPool } from "@/types/routing";
@@ -29,6 +31,10 @@ export function sessionPrincipal(user: { id: string; orgId: string | null }): Pr
     models: [],
     routeLimits: {},
   };
+}
+
+export function consolePrincipal(session: AuthenticatedSession): Principal {
+  return sessionPrincipal({ id: session.user.id, orgId: companyOf(session) });
 }
 
 type KeyRow = Omit<Parameters<typeof toKeyView>[0], "templates"> & {

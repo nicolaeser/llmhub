@@ -260,7 +260,7 @@ test("loadMcpServers respects explicit company and shared fallbacks and applies 
       first: () => ({ id: "srv1" }),
       all: () => [
         baseServerRow({
-          credentialMode: "shared",
+          credentialMode: "company",
           template: true,
           kind: "remote",
           installations: [
@@ -349,8 +349,8 @@ test("schemas reject client_credentials with person mode and view helpers recogn
   const server = {
     credentialMode: "person",
     installations: [
-      { id: "i1", orgId: "org1", orgLabel: "Acme", enabled: true, baseUrl: "", authType: "oauth", authHeader: "", hasSecret: false, oauth: { status: "active", scope: "", needsScope: "", expiresAt: null, connectedAt: "2026-01-01T00:00:00Z" } },
-      { id: "i2", orgId: "org2", orgLabel: "Beta", enabled: true, baseUrl: "", authType: "oauth", authHeader: "", hasSecret: false, oauth: { status: "expired", scope: "", needsScope: "", expiresAt: null, connectedAt: "2026-01-01T00:00:00Z" } },
+      { id: "i1", orgId: "org1", orgLabel: "Acme", enabled: true, baseUrl: "", authType: "oauth", authHeader: "", hasSecret: false, oauth: { status: "active", scope: "", needsScope: "", expiresAt: null, connectedAt: "2026-01-01T00:00:00Z" }, lastError: "", checkedAt: null },
+      { id: "i2", orgId: "org2", orgLabel: "Beta", enabled: true, baseUrl: "", authType: "oauth", authHeader: "", hasSecret: false, oauth: { status: "expired", scope: "", needsScope: "", expiresAt: null, connectedAt: "2026-01-01T00:00:00Z" }, lastError: "", checkedAt: null },
     ],
     myCredential: null,
   } as unknown as McpServerView;
@@ -359,21 +359,21 @@ test("schemas reject client_credentials with person mode and view helpers recogn
   assert.equal(
     personalStateOf({
       ...server,
-      myCredential: { id: "c1", authType: "oauth", authHeader: "", hasSecret: false, enabled: true, oauth: { status: "active", scope: "read", needsScope: "write", expiresAt: null, connectedAt: "2026-01-01T00:00:00Z" } },
+      myCredential: { id: "c1", authType: "oauth", authHeader: "", hasSecret: false, enabled: true, oauth: { status: "active", scope: "read", needsScope: "write", expiresAt: null, connectedAt: "2026-01-01T00:00:00Z" }, lastError: "", checkedAt: null },
     }),
     "more_access",
   );
   assert.equal(
     personalStateOf({
       ...server,
-      myCredential: { id: "c1", authType: "oauth", authHeader: "", hasSecret: false, enabled: true, oauth: { status: "expired", scope: "read", needsScope: "", expiresAt: null, connectedAt: "2026-01-01T00:00:00Z" } },
+      myCredential: { id: "c1", authType: "oauth", authHeader: "", hasSecret: false, enabled: true, oauth: { status: "expired", scope: "read", needsScope: "", expiresAt: null, connectedAt: "2026-01-01T00:00:00Z" }, lastError: "", checkedAt: null },
     }),
     "expired",
   );
   assert.equal(
     personalStateOf({
       ...server,
-      myCredential: { id: "c1", authType: "bearer", authHeader: "", hasSecret: true, enabled: true, oauth: null },
+      myCredential: { id: "c1", authType: "bearer", authHeader: "", hasSecret: true, enabled: true, oauth: null, lastError: "", checkedAt: null },
     }),
     "connected",
   );

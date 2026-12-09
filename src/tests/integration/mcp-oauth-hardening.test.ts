@@ -20,13 +20,14 @@ import { oauthIssuer } from "@/lib/oauth/issuer";
 import { resourceOfScope } from "@/lib/oauth/resource";
 import { tokenEndpoint } from "@/lib/oauth/token";
 import type { McpEndpointScope } from "@/types/mcp";
+import type { OAuthConsentAccess } from "@/types/oauth";
 import type { Permission } from "@/types/auth";
 import { closeDatabase, uniqueName } from "./support/database";
 import { sessionOf, TestData } from "./support/fixtures";
 
 after(closeDatabase);
 
-const MANAGER: Permission[] = ["keys:read", "keys:manage", "tenancy:read", "tenancy:manage", "mcp:install"];
+const MANAGER: Permission[] = ["keys:read", "keys:manage", "tenancy:read", "tenancy:manage", "mcp:install", "mcp:connect"];
 
 const failsWith = (code: string) => (err: unknown) => err instanceof Error && err.message === code;
 const TOOLS = ["search"].map((name) => ({ name, title: "", description: name, inputSchema: { type: "object" } }));
@@ -346,21 +347,32 @@ test("the consent page names no server or knowledge base the user cannot grant",
       const offer = await runAsPrincipal(owner, () => loadConsentServers({ requestId, target: { kind: "self" } }));
       return { view, offer };
     };
+    const blind = (access: OAuthConsentAccess) => ({
+      ...access,
+      readiness: access.readiness ? { ...access.readiness, serverId: "" } : null,
+    });
     const strip = ({ view, offer }: Awaited<ReturnType<typeof open>>) => ({
       ...view,
       requestId: "",
       resource: "",
       endpoint: { kind: view.endpoint.kind },
-      offer,
+      access: blind(view.access),
+      offer: blind(offer),
     });
     const unknown = await open("cmmissingserver000000000");
     const forbidden = await open(foreign.id);
     assert.deepEqual(strip(forbidden), strip(unknown));
-    assert.deepEqual(forbidden.offer, { servers: [], knowledgeBases: [], locked: true });
+    assert.deepEqual(forbidden.offer, {
+      server: null,
+      readiness: { serverId: foreign.id, state: "not_available", nextAction: { kind: "none" }, server: null, grant: null },
+      knowledgeBases: [],
+      locked: true,
+    });
     assert.equal(JSON.stringify(forbidden).includes(foreign.name), false);
     assert.equal(forbidden.view.canIssue, true);
     const granted = await open(own.id);
-    assert.deepEqual(granted.offer.servers.map((server) => [server.id, server.maxAccess, server.usefulFrom]), [[own.id, "all", "write"]]);
+    const offered = granted.offer.server;
+    assert.deepEqual(offered && [offered.id, offered.maxAccess, offered.usefulFrom], [own.id, "all", "write"]);
   } finally {
     await db.orm.public.OAuthClient.where((client) => client.id.in(clientIds)).deleteAndCount();
     await db.orm.public.McpServer.where((server) => server.id.in([foreign.id, own.id])).deleteAndCount();

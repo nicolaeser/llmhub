@@ -2,10 +2,11 @@ import type {
   McpAccessLevel,
   McpEndpointScope,
   McpGrantableKnowledgeBase,
+  McpGrantLevel,
+  McpReadiness,
   McpServerKind,
   McpTokenKnowledgeBase,
   McpTokenTarget,
-  McpTokenTargetOption,
   SystemPermissionChoice,
 } from "@/types/mcp";
 
@@ -93,6 +94,7 @@ export type OAuthServerOption = {
   maxAccess: McpAccessLevel;
   usefulFrom: McpAccessLevel;
   toolCount: number;
+  toolsAt: Record<McpGrantLevel, number>;
 };
 
 export type OAuthLifetime = 1 | 7 | 30 | 90 | 365;
@@ -113,14 +115,15 @@ export type OAuthConsentView = {
   resource: string;
   account: { name: string; email: string };
   canIssue: boolean;
-  targets: McpTokenTargetOption[];
+  access: OAuthConsentAccess;
   systemChoices: SystemPermissionChoice[];
   lifetimes: readonly OAuthLifetime[];
   defaultLifetime: OAuthLifetime;
 };
 
-export type OAuthConsentServers = {
-  servers: OAuthServerOption[];
+export type OAuthConsentAccess = {
+  server: OAuthServerOption | null;
+  readiness: McpReadiness | null;
   knowledgeBases: McpGrantableKnowledgeBase[];
   locked: boolean;
 };

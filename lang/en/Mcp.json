@@ -3,11 +3,11 @@
   "subtitle": "Give agents and models tools from other systems. Every server gets its own MCP address.",
   "add": "Add server",
   "readOnly": "You can view MCP servers. Changing them needs the permission to manage MCP.",
-  "installOnly": "You can connect a company API key and set access inside your company. Changing the server itself needs permission to manage MCP.",
-  "connectOnly": "Connect your personal credentials to the servers below, or open Access to manage tokens and connected apps.",
+  "installOnly": "You can store a company's credentials for offered servers and set who in that company may use them. On the platform level you choose the company first, on a server's Access tab. Changing the server itself needs permission to manage the MCP platform.",
+  "connectOnly": "Add your personal credentials to the servers below, or open Access to manage tokens and connected apps.",
   "empty": {
     "title": "No MCP servers yet",
-    "description": "Connect an MCP server that already runs somewhere, or build one from the documentation of any HTTP API. Credentials never leave the gateway."
+    "description": "Add an MCP server that already runs somewhere, or build one from the documentation of any HTTP API. Credentials never leave the gateway."
   },
   "status": "{status, select, connected {Connected} error {Error} disabled {Disabled} signin {Sign-in needed} other {Not checked}}",
   "protocol": "{era, select, modern {Stateless MCP, version {version}} legacy {MCP with sessions, version {version}} sse {Legacy HTTP+SSE, version {version}} other {Protocol not detected}}",
@@ -110,19 +110,11 @@
     "passes": "{read, select, all {The documentation was long, so the assistant read it in {parts, number} parts.} other {The documentation was long. The assistant read {passes, number} of {parts, number} parts and could open the other pages one by one.}}"
   },
   "permissions": {
-    "title": "Tool classification for {name}",
-    "description": "Mark each tool as read, write, or delete. Access levels use this: Read gets read tools, Read and write adds write tools, Everything gets all of them.",
     "search": "Search tools",
-    "noTools": "This server has no tools yet. Reload it to fetch its tools.",
     "noMatches": "No tools match your search.",
     "unclassified": "Unclassified",
-    "saved": "Classification saved",
-    "toolsHint": "Classify every tool so access levels can sort it. An unclassified tool only comes with the level Everything.",
     "suggestions": "{count, plural, one {The server labels # tool as read-only, writing, or destructive.} other {The server labels # tools as read-only, writing, or destructive.}} These labels come from the server itself, so they only count once you accept them.",
     "applySuggestions": "Accept server labels",
-    "matrixLabel": "Tool classification",
-    "columnTool": "Tool",
-    "columnAction": "Action",
     "classify": "Action of {tool}",
     "serverHint": "Server says: {action, select, read {Read} write {Write} delete {Delete} other {Action}}"
   },
@@ -131,8 +123,8 @@
     "description": "A company uses its own key. Access rules still decide who may call the server. A global server is available to every key in a company that has connected one.",
     "company": "Company",
     "companyEmpty": "Add a company before connecting a key.",
-    "enabled": "Connected",
-    "enabledHint": "Turn this off to stop this company using the template.",
+    "enabled": "Active",
+    "enabledHint": "Turn this off to pause this company's credentials.",
     "authType": "Authentication",
     "authOption": "{type, select, oauth {OAuth sign-in for this company} bearer {Bearer token} basic {User name and password} header {Custom header} query {Key or token in the address} other {No authentication}}",
     "secret": "{type, select, bearer {Token} basic {Password} query {Key} other {Header value}}",
@@ -145,31 +137,20 @@
     "baseHint": "Optional. Leave empty to use the server URL.",
     "template": "Offer as a template",
     "templateHint": "Companies can connect their own API key. Hosted calls use that key, not the server secret.",
-    "saved": "Company key saved",
-    "connected": "API key connected",
-    "missing": "No API key yet",
-    "companies": "{count, plural, =0 {No company keys} one {# company} other {# companies}}"
+    "saved": "Company key saved"
   },
   "card": {
     "reloaded": "{count, plural, =0 {No tools found} one {# tool loaded} other {# tools loaded}}",
-    "template": "Template",
-    "personal": "Per person",
     "deleteConfirm": "Callers lose its tools immediately.",
     "deleteTitle": "Delete {name}?"
   },
   "personal": {
-    "title": "{name} credentials",
-    "oauthDescription": "Sign in with your own account. Tokens are stored encrypted and only used for your requests.",
-    "staticDescription": "Save your own personal API key or token. It is stored encrypted and only used for your requests.",
-    "statusLabel": "Your connection",
     "state": "{state, select, connected {Connected} more_access {More access needed} expired {Expired} other {Sign in required}}",
     "connectedAt": "Signed in {when}",
     "scope": "Scopes: {scope}",
-    "hint": "{auth, select, oauth {Sign in with your account to use this server.} other {Add your personal credentials to use this server.}}",
     "expiredHint": "Your sign-in expired. Sign in again to keep using this server.",
     "action": "{state, select, connected {My credentials} more_access {Sign in again} expired {Sign in again} other {{auth, select, oauth {Sign in} other {My credentials}}}}",
     "connections": "{count, plural, =0 {No personal connections yet} one {# person connected} other {# people connected}}",
-    "yourAccess": "Your personal connection",
     "enabled": "Enabled",
     "enabledHint": "Turn this off to pause using your personal credentials on this server.",
     "nameDefault": "Leave empty to use the server default: {name}.",
@@ -197,7 +178,7 @@
   },
   "form": {
     "title": "{mode, select, edit {Edit {name}} other {Add MCP server}}",
-    "description": "Connect an MCP server that already runs somewhere. The gateway lists its tools and runs them when a model calls them.",
+    "description": "Add an MCP server that already runs somewhere. The gateway lists its tools and runs them when a model calls them.",
     "submit": "{mode, select, edit {Save} other {Add server}}",
     "name": "Name",
     "nameHint": "Models see it as part of each tool name.",
@@ -239,11 +220,11 @@
     "testOk": "{named, select, true {Connected to {name}.} other {Connected.}} {count, plural, =0 {No tools found.} one {# tool found.} other {# tools found.}}",
     "testFailed": "Connection failed",
     "oauthReady": "Ready to sign in",
-    "oauthReadyHint": "The authorization server was found. Save the server, then use Sign in in its row.",
+    "oauthReadyHint": "The authorization server was found. Save the server, then sign in on its page.",
     "noTools": "Test the connection to load the tool list.",
     "toggleTool": "Enable {name}",
     "saved": "{mode, select, edit {Server saved} other {Server added}}",
-    "signInNext": "Use Sign in in the server list to finish connecting.",
+    "signInNext": "Sign in on the Connection tab to finish setting it up.",
     "deleted": "Server deleted",
     "namePlaceholder": "GitHub",
     "descriptionHint": "Optional. Helps your team recognize the server.",
@@ -255,7 +236,7 @@
     "title": "Access to {name}",
     "description": "Give a company, department, project, person, or API key a level: no access, read, read and write, or everything. A level reaches everything below it, and a lower level can only narrow it.",
     "scopeLabel": "Level",
-    "scope": "{scope, select, org {Company} team {Department} project {Project} member {Person} key {API key} other {Target}}",
+    "scope": "{scope, select, org {Company} team {Department} project {Project} member {Person} user {Console user} key {API key} other {Target}}",
     "target": "Target",
     "add": "Add rule",
     "rules": "Rules",
@@ -274,7 +255,7 @@
     "previewNoRule": "No rule and no default reach this target.",
     "previewLimit": "Set by {source}",
     "previewTools": "{count, plural, =0 {No tools} one {# tool: {list}} other {# tools: {list}{more, plural, =0 {} other { and # more}}}}",
-    "source": "{scope, select, org {Company} team {Department} project {Project} member {Person} key {Key} other {Target}} {label}",
+    "source": "{scope, select, org {Company} team {Department} project {Project} member {Person} user {Console user} key {Key} other {Target}} {label}",
     "save": "Save access",
     "saved": "Access saved",
     "back": "Back to rules",
@@ -284,7 +265,7 @@
     "newRule": "New rule",
     "newRuleHint": "Pick who the rule is for. It starts at Read, and you set the level in the next step. A rule for a company also covers its departments, projects, people, and keys.",
     "removeRule": "Remove rule",
-    "targetPlaceholder": "{scope, select, org {Choose a company} team {Choose a department} project {Choose a project} member {Choose a person} key {Choose an API key} other {Choose}}"
+    "targetPlaceholder": "{scope, select, org {Choose a company} team {Choose a department} project {Choose a project} member {Choose a person} user {Choose a console user} key {Choose an API key} other {Choose}}"
   },
   "access": {
     "levelLabel": "Access level",
@@ -323,7 +304,7 @@
     "tools": "{count, plural, =0 {No tools} one {# tool} other {# tools}}",
     "action": "{state, select, connected {Edit connection} paused {Edit connection} other {Connect}}"
   },
-  "addChoice": "{choice, select, build {Build from API docs} knowledge {Add knowledge tools} media {Add media tools} other {Connect a server}}",
+  "addChoice": "{choice, select, build {Build from API docs} knowledge {Add knowledge tools} media {Add media tools} other {Add an existing server}}",
   "addChoiceHint": "{choice, select, build {MCP Anything reads the documentation of any HTTP API and turns its calls into tools.} knowledge {Lets agents search and read knowledge bases through MCP, assignable like any server.} media {Lets chat models create images, speech, and videos and transcribe audio with models on this gateway.} other {Add an MCP server that already runs, by its address.}}",
   "list": {
     "search": "Search servers",
@@ -332,16 +313,11 @@
     "noMatchesTitle": "No server matches",
     "noMatches": "Try another search, or show all servers.",
     "columns": "{column, select, server {Server} status {Status} tools {Tools} access {Who can use it} other {{column}}}",
-    "signInHint": "Sign in once to finish connecting.",
-    "disabledHint": "Offers no tools until you enable it.",
     "access": "{level, select, none {{allowed, plural, =0 {Nobody yet} one {{first}} other {{first} and {more, number} more}}} read {Everyone: read} write {Everyone: read and write} other {Everyone}}",
-    "limits": "{count, plural, one {# limiting rule} other {# limiting rules}}",
-    "connectKey": "Connect API key",
     "menu": "Actions for {name}",
-    "menuItem": "{action, select, personal {My credentials} edit {Edit} access {Who can use it} permissions {Tool classification} install {{company, select, true {Company API key} other {Company API keys}}} reload {Reload tools} signin {Sign in again} signout {Sign out} enable {Enable} disable {Disable} delete {Delete} other {{action}}}",
     "toggled": "{enabled, select, true {Server enabled} other {Server disabled}}",
-    "connect": "Connect",
-    "connectLabel": "Connect {name}",
+    "connect": "Connect a client",
+    "connectLabel": "Connect a client to {name}",
     "copyEndpoint": "Copy the MCP address of {name}"
   },
   "media": {
@@ -623,5 +599,114 @@
     "shellName": "{shell, select, windows {Windows PowerShell} other {macOS and Linux}}",
     "fileSearch": "Without MCP: OpenAI file_search",
     "fileSearchHint": "The OpenAI SDK can search the same knowledge base with the hosted file_search tool. Replace {key} with a hub API key and {model} with a chat model."
+  },
+  "server": {
+    "back": "All MCP servers",
+    "notFoundTitle": "Server not found",
+    "notFound": "This server does not exist, or you cannot see it.",
+    "subtitle": "{kind, select, media {Creates images, speech, and video with the hub's models.} knowledge {Searches the hub's knowledge bases.} hosted {Built from API documentation. The hub runs its calls.} other {An MCP server that runs elsewhere. The hub lists its tools and runs them.}}",
+    "tab": "{tab, select, overview {Overview} connection {Connection} tools {Tools} access {Access} other {Tab}}",
+    "tabsLabel": "Server sections",
+    "more": "More",
+    "kind": "{kind, select, media {Media tools} knowledge {Knowledge tools} hosted {From API docs} other {Remote server}}",
+    "menuItem": "{action, select, open {Open} connect {Connect a client} edit {Edit} enable {Enable} disable {Disable} delete {Delete} other {Action}}",
+    "step": {
+      "enable": "Enable",
+      "signIn": "{again, select, true {Sign in again} more {Sign in again for more access} other {Sign in to {name}}}",
+      "recheck": "Check again",
+      "setupCompanies": "Set up companies",
+      "companySetup": "{auth, select, oauth {Sign in for your company} other {Add credentials}}",
+      "personal": "{auth, select, oauth {{again, select, true {Sign in again} other {Sign in to {name}}}} other {Add credentials}}",
+      "ask": "{who, select, company_admin {Ask a company admin} other {Ask an admin}}",
+      "connectClient": "Connect a client",
+      "open": "Open"
+    },
+    "askMessage": "Please set up the MCP server {name} in LLM Hub so I can use it: {url}",
+    "health": "{health, select, connected {Connected} active {Active} error {Error} disabled {Disabled} signin {Sign-in needed} other {Not checked}}",
+    "healthLine": "{health, select, connected {Last checked {when}.} active {Runs inside the hub. Nothing to sign in to.} disabled {Offers no tools until it is enabled.} signin {Sign in once so the hub can reach it.} other {Not checked yet.}}",
+    "readiness": "{state, select, ready {Ready} not_available {Not shared with you} needs_my_credential {Your sign-in is missing} person_only {Not usable here} needs_company_credential {Company not set up} needs_shared_signin {Not signed in} needs_scope {More access needed} other {No tools}}",
+    "readinessLine": "{state, select, ready {You can use {count, plural, one {# tool} other {# tools}}.} not_available {No access rule gives you this server.} needs_my_credential {{auth, select, oauth {Sign in with your own account to use it.} other {Add your own API key or token to use it.}}} person_only {It needs personal credentials, which this access cannot have.} needs_company_credential {Your company has not added credentials for it yet.} needs_shared_signin {An admin has to sign in to it first.} needs_scope {The server asks for more access. Sign in again.} other {Your access level reaches none of its tools.}}",
+    "readinessFailed": "Your access could not be checked right now.",
+    "statusTitle": "Status",
+    "serverPart": "Server",
+    "yourAccess": "Your access",
+    "endpoint": "MCP address",
+    "endpointHint": "Clients such as Claude Code, Codex, or Cursor connect to this address.",
+    "checkedAt": "Checked {when}",
+    "test": "Test connection",
+    "details": {
+      "title": "Details",
+      "kind": "Type",
+      "mode": "Whose account",
+      "protocol": "Protocol",
+      "show": "{tab, select, connection {Show connection} tools {Show tools} other {Show access}}"
+    },
+    "basics": {
+      "description": "Name, address, and network. Sign-in settings are on the Connection tab."
+    },
+    "authDialog": {
+      "title": "Sign-in for {name}",
+      "description": "How the hub signs in to the server. Changing the method or the secret ends existing sign-ins."
+    },
+    "connection": {
+      "question": "Whose account does the hub use?",
+      "hint": "The hub signs in to the server with these credentials on every call.",
+      "modeHint": "{mode, select, company {Each company adds its own credentials. People use their company's connection.} person {Each person signs in with their own account.} other {One account for everyone, set up once by an admin.}}",
+      "readOnly": "{mode, select, company {Each company adds its own credentials.} person {Each person signs in with their own account.} other {The hub uses one shared account that an admin manages.}}",
+      "local": "{kind, select, media {Uses the hub's own models. No credentials needed.} other {Uses the hub's own knowledge bases. No credentials needed.}}",
+      "editAuth": "Edit sign-in",
+      "confirmTitle": "Change whose account is used?",
+      "confirm": "{mode, select, company {From now on every company needs its own credentials. Companies without them lose the tools.} person {From now on every person needs their own sign-in{fallback, select, company {, or their company's connection} shared {, or the shared account} other {}}. Everyone else loses the tools.} other {From now on everyone uses one shared account. Personal and company credentials are no longer used.}}",
+      "confirmAction": "Change",
+      "saved": "Credentials setting saved"
+    },
+    "shared": {
+      "title": "{fallback, select, true {Shared account as fallback} other {Shared account}}",
+      "description": "{auth, select, oauth {{grant, select, client_credentials {The hub gets its own token with a client ID and secret.} other {An admin signs in once. Every call uses that sign-in.}}} none {The server needs no credentials.} other {The hub sends one stored key with every call.}}",
+      "state": "Sign-in",
+      "secret": "{stored, select, true {Stored encrypted} other {Not set}}",
+      "readOnly": "An admin manages this account."
+    },
+    "companies": {
+      "title": "{fallback, select, true {Company credentials as fallback} other {Companies}}",
+      "description": "Each company adds its own credentials. People and keys of a company use its connection.",
+      "search": "Search companies",
+      "columns": "{column, select, company {Company} status {Status} access {Available to everyone in the company} other {{column}}}",
+      "state": "{state, select, missing {Not set up} paused {Paused} signin {Sign-in needed} expired {Sign-in expired} error {Error} connected {Connected} other {Not checked}}",
+      "access": "{access, select, inherit {Server default} none {No access} read {Read} write {Read and write} all {Everything} other {Level}}",
+      "check": "Check",
+      "checked": "{company}: connected, {count, plural, =0 {no tools} one {# tool} other {# tools}}",
+      "setup": "Add credentials",
+      "edit": "Edit credentials of {company}",
+      "hidden": "Only people who may view MCP servers see the status."
+    },
+    "companyDialog": {
+      "title": "{name} for {company}",
+      "description": "This company's own credentials. They are stored encrypted and used only for its calls.",
+      "access": "Available to everyone in {company}",
+      "accessHint": "Sets the level for every person, project, and key in this company. Narrower rules stay on the Access tab.",
+      "saved": "Company credentials saved"
+    },
+    "personal": {
+      "title": "Your account",
+      "description": "{auth, select, oauth {Sign in with your own account. Your calls use it.} other {Save your own API key or token. Your calls use it.}}",
+      "noSelf": "Adding your own account needs the permission to connect MCP servers.",
+      "fallback": "{fallback, select, company {Without your sign-in, your company's connection is used.} shared {Without your sign-in, the shared account is used.} other {Without your sign-in, you cannot use this server.}}",
+      "removeTitle": "Remove your credentials?"
+    },
+    "tools": {
+      "hint": "Turn tools on or off for everyone and give each tool a classification. Read gets read tools, Read and write adds write tools, Everything gets all of them, including unclassified ones.",
+      "columns": "{column, select, tool {Tool} on {Active} classification {Tool classification} other {{column}}}",
+      "enabled": "{enabled, select, true {On} other {Off}}",
+      "bulkLabel": "For all shown",
+      "bulk": "{action, select, on {Turn all on} off {Turn all off} hints {Accept server labels} read {Classify all as Read} write {Classify all as Write} delete {Classify all as Delete} other {Action}}",
+      "reload": "Reload tools",
+      "save": "Save changes",
+      "discard": "Discard",
+      "unsaved": "{count, plural, one {# tool changed} other {# tools changed}}",
+      "saved": "Tools saved",
+      "emptyTitle": "No tools yet",
+      "emptyHint": "{manage, select, true {Reload the server to fetch its tools.} other {The server has not reported any tools yet.}}"
+    }
   }
 }

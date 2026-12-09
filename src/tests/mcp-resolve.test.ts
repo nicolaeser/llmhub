@@ -4,6 +4,9 @@ import { addressAllowed, checkServerUrl } from "@/lib/mcp/url-guard";
 import { bindTools, isMcpToolName, MAX_TOOL_NAME_LENGTH, mcpToolName } from "@/lib/mcp/tool-names";
 import {
   ceilingOf,
+  chainForTarget,
+  chainIds,
+  chainIsEmpty,
   chainOf,
   classifyTools,
   cleanGrant,
@@ -11,11 +14,21 @@ import {
   effectiveServers,
   explainAccess,
   grantAllows,
+  inChain,
   toolActionsOf,
   withToolVisible,
 } from "@/lib/mcp/resolve";
 import type { Principal } from "@/types/gateway";
-import type { McpAccessGrant, McpAssignmentRule, McpAssignmentView, McpChain, McpRuleAccess, McpServerPolicy, McpToolSpec } from "@/types/mcp";
+import type {
+  McpAccessGrant,
+  McpAssignmentRule,
+  McpAssignmentView,
+  McpChain,
+  McpRuleAccess,
+  McpServerPolicy,
+  McpTargetOption,
+  McpToolSpec,
+} from "@/types/mcp";
 
 const tool = (name: string): McpToolSpec => ({ name, title: "", description: "", inputSchema: { type: "object" } });
 
@@ -213,6 +226,83 @@ test("an access token's own rules can narrow its owner's access but never widen 
   assert.equal(explainAccess(server("pets"), [view("key", "key1", "all")], token).state, "none");
   assert.equal(ceilingOf(server("pets", { defaultAccess: "read" }), [], true).level, "read");
   assert.equal(ceilingOf(server("pets", { defaultAccess: "read" }), []).level, null);
+});
+
+const USER_CHAIN: McpChain = { orgId: "org1", teamId: "", projectId: "", memberId: "", keyId: "key1", userId: "user1" };
+
+test("a console-user rule sits between member and key and binds only chains the user owns", () => {
+  const pets = [server("pets")];
+  assert.deepEqual(names(USER_CHAIN, pets, [rule("pets", { userId: "user1" }, "write")]), { pets: ["list", "save"] });
+  assert.deepEqual(
+    names(USER_CHAIN, pets, [rule("pets", { orgId: "org1" }, "read"), rule("pets", { userId: "user1" }, "all")]),
+    { pets: ["list"] },
+  );
+  assert.deepEqual(
+    names(USER_CHAIN, pets, [rule("pets", { userId: "user1" }, "write"), rule("pets", { keyId: "key1" }, "read")]),
+    { pets: ["list"] },
+  );
+  assert.deepEqual(names(USER_CHAIN, pets, [rule("pets", { userId: "user2" }, "all")]), {});
+  assert.deepEqual(names({ ...USER_CHAIN, memberId: "mem1" }, pets, [rule("pets", { userId: "user1" }, "all")]), {});
+  assert.deepEqual(names({ ...USER_CHAIN, projectId: "p1" }, pets, [rule("pets", { userId: "user1" }, "all")]), {});
+  assert.equal(inChain({ userId: "user1" }, { ...USER_CHAIN, memberId: "mem1" }), false);
+  assert.equal(chainIds({ ...USER_CHAIN, projectId: "p1" }).user, "");
+  assert.equal(chainIsEmpty({ orgId: "", teamId: "", projectId: "", memberId: "", keyId: "", userId: "user1" }), false);
+  const explained = explainAccess(
+    server("pets", { defaultAccess: "all" }),
+    [view("key", "key1", "all"), view("user", "user1", "write"), view("org", "org1", "all")],
+    USER_CHAIN,
+  );
+  assert.deepEqual(explained.steps.map((step) => step.scope), ["org", "user", "key"]);
+  assert.equal(explained.level, "write");
+});
+
+test("chainOf binds console-user rules only to the user's own keys and sessions", () => {
+  const base = { actor: "k", teamId: "", orgId: "org1", userId: "user1", memberId: "", models: [], routeLimits: {} };
+  assert.equal(chainOf(base as unknown as Principal).userId, "user1");
+  const personKey = { ...base, memberId: "mem1", key: { token_id: "k", kind: "api", mcp_server_ids: [] } } as unknown as Principal;
+  assert.equal(chainOf(personKey).userId, undefined);
+  const projectKey = { ...base, key: { token_id: "k", project_id: "p1", kind: "api", mcp_server_ids: [] } } as unknown as Principal;
+  assert.equal(chainOf(projectKey).userId, undefined);
+});
+
+test("a token chain resolves only within its owner's rules, also for a console user", () => {
+  const token: McpChain = { ...USER_CHAIN, keyNarrowsOnly: true, serverIds: ["pets"] };
+  const pets = [server("pets")];
+  assert.deepEqual(names(token, pets, [rule("pets", { keyId: "key1" }, "all")]), {});
+  assert.deepEqual(names(token, pets, [rule("pets", { userId: "user1" }, "read"), rule("pets", { keyId: "key1" }, "all")]), { pets: ["list"] });
+  assert.deepEqual(names({ ...token, serverIds: [] }, pets, [rule("pets", { userId: "user1" }, "all")]), {});
+  const ceiling = ceilingOf(server("pets"), [view("user", "user1", "read")], true);
+  assert.equal(ceiling.level, "read");
+  assert.equal(ceiling.allows(acted("save", "write")), false);
+});
+
+test("chainForTarget builds the preview chain of a rule target, including tokens and console users", () => {
+  const none: Omit<McpTargetOption, "id" | "label" | "detail"> = {
+    orgId: "",
+    teamId: "",
+    projectId: "",
+    memberId: "",
+    userId: "",
+    serverIds: [],
+    narrowsOnly: false,
+  };
+  assert.deepEqual(chainForTarget("user", { ...none, id: "user1", label: "ada", detail: "", orgId: "org1" }), {
+    orgId: "org1",
+    teamId: "",
+    projectId: "",
+    memberId: "",
+    keyId: "",
+    userId: "user1",
+    serverIds: [],
+    keyNarrowsOnly: false,
+  });
+  const token = chainForTarget("key", { ...none, id: "key1", label: "t", detail: "", orgId: "org1", userId: "user1", serverIds: ["pets"], narrowsOnly: true });
+  assert.deepEqual([token.keyId, token.userId, token.keyNarrowsOnly, token.serverIds], ["key1", "user1", true, ["pets"]]);
+  assert.equal(chainForTarget("key", { ...none, id: "k", label: "", detail: "", memberId: "mem1", userId: "user1" }).userId, undefined);
+  assert.equal(chainForTarget("team", { ...none, id: "team1", label: "", detail: "", narrowsOnly: true }).keyNarrowsOnly, false);
+  const pets = server("pets");
+  assert.equal(explainAccess(pets, [view("key", "key1", "all")], token).state, "none");
+  assert.equal(explainAccess(pets, [view("user", "user1", "read"), view("key", "key1", "all")], token).level, "read");
 });
 
 test("explainAccess names the effective level, the path, and the rule that limits it", () => {

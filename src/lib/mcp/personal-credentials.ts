@@ -6,13 +6,12 @@ import { requireActor } from "@/lib/auth/guards";
 import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
 import { companyOf, inCompany } from "@/lib/auth/scope";
 import { seal } from "@/lib/crypto";
-import { toolSpecs } from "@/lib/mcp/client";
 import { revokeAndForget } from "@/lib/mcp/oauth-revoke";
 import { canConnectPersonalMcp, mcpAccess } from "@/lib/mcp/scope";
 import { parse } from "@/lib/mcp/server-input";
-import { probe, storeProbe } from "@/lib/mcp/server-probe";
+import { testPersonalCredential } from "@/lib/mcp/server-probe";
 import { loadRow, loadVisibleRow, scopedView } from "@/lib/mcp/server-view";
-import { credentialModeOf, isStaticAuthType, serverRecord } from "@/lib/mcp/toolset";
+import { credentialModeOf } from "@/lib/mcp/toolset";
 import { forgetUpstreamCredential } from "@/lib/mcp/upstream";
 import {
   authNameValid,
@@ -23,7 +22,6 @@ import {
   mcpPersonalCredentialSchema,
   mcpServerIdSchema,
 } from "@/schemas/mcp";
-import type { McpServerRecord } from "@/types/mcp";
 
 function assertPersonalServer(row: { credentialMode?: string; template?: boolean; kind?: string; enabled: boolean }): void {
   if (credentialModeOf(row) !== "person") throw new Error("MCP_PERSONAL_NOT_ALLOWED");
@@ -91,24 +89,8 @@ export async function savePersonalMcpCredential(raw: unknown) {
       hasSecret: Boolean(authSecret),
     },
   });
-  const currentTools = toolSpecs(row.tools);
-  if (saved?.enabled && row.kind === "remote" && currentTools.length === 0) {
-    const savedAuthType = isStaticAuthType(saved.authType) ? saved.authType : "none";
-    const base = serverRecord(row);
-    const personalRecord: McpServerRecord = {
-      ...base,
-      authType: savedAuthType,
-      authHeader: installedAuthName(savedAuthType, saved.authHeader, row),
-      authSecret: savedAuthType === "none" ? "" : saved.authSecret,
-      credentialId: saved.id,
-    };
-    const result = await probe(personalRecord);
-    if (result.connected && currentTools.length === 0) {
-      const refreshed = await storeProbe(row.id, result);
-      return { server: scopedView(refreshed, session) };
-    }
-  }
-  return { server: scopedView(await loadRow(row.id), session) };
+  const test = saved?.enabled ? await testPersonalCredential(row.id, session.user.id) : null;
+  return { server: scopedView(await loadRow(row.id), session), test };
 }
 
 export async function deletePersonalMcpCredential(rawServerId: unknown) {

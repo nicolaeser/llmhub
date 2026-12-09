@@ -118,7 +118,7 @@ const manager: AuthenticatedSession = {
   user: { id: "u1", username: "ops", email: "ops@example.com" } as AuthenticatedSession["user"],
   isOwner: false,
   role: null,
-  permissions: ["settings:manage"],
+  permissions: ["mcp:manage"],
   secondFactor: "MANAGEMENT_KEY",
   ipAddress: null,
   userAgent: null,

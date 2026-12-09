@@ -1,7 +1,5 @@
 "use server";
 
-import { grantedPermissions } from "@/lib/auth/guards";
-import { PERMISSIONS } from "@/lib/auth/permissions";
 import { runAction } from "@/lib/http/action-result";
 import {
   createMcpToken,
@@ -12,8 +10,12 @@ import {
   rotateMcpToken,
 } from "@/lib/mcp/access-tokens";
 import { loadKeyMcpAccess, saveKeyMcpAccess } from "@/lib/mcp/key-access";
+import { loadMcpCapabilities } from "@/lib/mcp/capabilities";
+import { diagnoseAccess } from "@/lib/mcp/diagnose";
+import { loadMcpReadiness } from "@/lib/mcp/readiness";
 import { setBuilderModel } from "@/lib/mcp/builder";
 import {
+  changeCredentialMode,
   saveServerInstallation,
   saveServerPermissions,
   saveServerTemplate,
@@ -28,7 +30,7 @@ import {
 } from "@/lib/mcp/server-oauth";
 import { deletePersonalMcpCredential, savePersonalMcpCredential } from "@/lib/mcp/personal-credentials";
 import { loadConnectedApps, revokeConnectedApp } from "@/lib/oauth/grants";
-import { probeMcpServer, refreshMcpServer } from "@/lib/mcp/server-probe";
+import { probeMcpServer, refreshMcpServer, testMcpCredential } from "@/lib/mcp/server-probe";
 import {
   createHostedMcpServer,
   createKnowledgeMcpServer,
@@ -121,6 +123,14 @@ export async function setMcpTemplateAction(...args: Parameters<typeof saveServer
   return runAction(() => saveServerTemplate(...args));
 }
 
+export async function changeMcpCredentialModeAction(...args: Parameters<typeof changeCredentialMode>) {
+  return runAction(() => changeCredentialMode(...args));
+}
+
+export async function testMcpCredentialAction(...args: Parameters<typeof testMcpCredential>) {
+  return runAction(() => testMcpCredential(...args));
+}
+
 export async function saveMcpInstallationAction(...args: Parameters<typeof saveServerInstallation>) {
   return runAction(() => saveServerInstallation(...args));
 }
@@ -154,9 +164,7 @@ export async function disconnectPersonalMcpOAuthAction(...args: Parameters<typeo
 }
 
 export async function loadMcpTabsAction() {
-  return runAction(() =>
-    grantedPermissions([PERMISSIONS.SETTINGS_READ, PERMISSIONS.MCP_READ, PERMISSIONS.KEYS_READ, PERMISSIONS.KEYS_MANAGE, PERMISSIONS.MCP_CONNECT]),
-  );
+  return runAction(() => loadMcpCapabilities());
 }
 
 export async function loadMcpTokensAction() {
@@ -197,4 +205,12 @@ export async function loadConnectedAppsAction() {
 
 export async function revokeConnectedAppAction(id: string) {
   return runAction(() => revokeConnectedApp(id));
+}
+
+export async function diagnoseMcpAccessAction(input: unknown) {
+  return runAction(() => diagnoseAccess(input));
+}
+
+export async function mcpReadinessAction(input?: unknown) {
+  return runAction(() => loadMcpReadiness(input));
 }

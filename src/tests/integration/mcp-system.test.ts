@@ -74,7 +74,7 @@ test("mcpsys tools follow the token's account, its current role, and its company
   try {
     const [orgA, orgB] = [await data.org(), await data.org()];
     const [memberA, memberB] = [await data.member(orgA.id), await data.member(orgB.id)];
-    const role = await roleWith(["keys:read", "keys:manage", "tenancy:read", "spend:read"]);
+    const role = await roleWith(["keys:read", "keys:manage", "tenancy:read", "spend:read", "mcp:connect"]);
     roleIds.push(role.id);
     const created = await data.user({ orgId: orgA.id });
     const userA = await withRole(created.id, role.id);

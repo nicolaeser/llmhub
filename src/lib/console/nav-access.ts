@@ -24,7 +24,7 @@ export const CONSOLE_SECTIONS: readonly ConsoleSectionAccess[] = [
   { href: "/models", scope: "platform", permission: PERMISSIONS.MODELS_READ },
   { href: "/guardrails", scope: "both", permission: PERMISSIONS.SETTINGS_READ },
   { href: "/knowledge", scope: "both", permission: PERMISSIONS.KNOWLEDGE_READ },
-  { href: "/mcp", scope: "both", permission: [PERMISSIONS.SETTINGS_READ, PERMISSIONS.MCP_READ, PERMISSIONS.MCP_CONNECT] },
+  { href: "/mcp", scope: "both", permission: [PERMISSIONS.MCP_READ, PERMISSIONS.MCP_CONNECT] },
   { href: "/usage", scope: "both", permission: [PERMISSIONS.SPEND_READ, PERMISSIONS.PRICING_READ] },
   { href: "/logs", scope: "both", permission: PERMISSIONS.SPEND_READ },
   { href: "/settings", scope: "platform", permission: PERMISSIONS.SETTINGS_READ },

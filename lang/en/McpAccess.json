@@ -1,0 +1,232 @@
+{
+  "scope": "{scope, select, org {Company} team {Department} project {Project} member {Person} user {Console user} key {API key} token {Access token} default {Default} other {Target}}",
+  "scopes": "{scope, select, org {Companies} team {Departments} project {Projects} member {People} user {Console users} key {API keys} token {Access tokens} other {Targets}}",
+  "level": "{level, select, none {No access} read {Read} write {Read and write} all {Everything} other {Access}}",
+  "source": "{sourceKind, select, default {the default} rule {{scope, select, org {company} team {department} project {project} member {person} user {console user} key {API key} other {rule}} {label}} other {nothing}}",
+  "summary": {
+    "blocked": "Blocked here and below",
+    "only": "{count, plural, one {Only # chosen tool} other {Only # chosen tools}}",
+    "inherit": "{hidden, plural, =0 {Takes the level from above} one {Takes the level from above, hides # tool} other {Takes the level from above, hides # tools}}",
+    "level": "{level, select, read {Can read} write {Can read and write} all {Can use every tool} other {Access}}{extra, plural, =0 {} one {, plus # tool} other {, plus # tools}}{hidden, plural, =0 {} one {, hides # tool} other {, hides # tools}}"
+  },
+  "result": {
+    "granted": "{level, select, read {Read} write {Read and write} all {Everything} other {Access}} · {tools, number} of {total, number} tools",
+    "blocked": "Blocked",
+    "none": "No access",
+    "unknown": "Not checked"
+  },
+  "origin": {
+    "here": "Set here",
+    "inherited": "Inherited from {source}",
+    "inheritedNone": "Nothing set above",
+    "capped": "Limited by {source}: {wanted} to {level}"
+  },
+  "panel": {
+    "who": "Who has access",
+    "whoHint": "Each row shows what its target really gets. A rule for a company also covers its departments, projects, people, and keys, and a lower rule can only narrow it.",
+    "grant": "Share with…",
+    "columns": {
+      "target": "Who",
+      "rule": "Rule",
+      "result": "Result",
+      "origin": "Where it comes from",
+      "actions": "Actions"
+    },
+    "default": "Everyone without their own level",
+    "defaultSummary": "{level, select, none {Nobody, unless a rule shares the server} read {Can read} write {Can read and write} all {Can use every tool} other {Access}}",
+    "defaultHint": "A fallback, not an upper limit: once a rule sets a level, that level counts instead.",
+    "defaultOrigin": "{own, select, yes {Set here} other {Set for the whole platform}}",
+    "edit": "Edit",
+    "editLabel": "Edit access for {label}",
+    "editDefault": "Edit the default",
+    "removeLabel": "Remove access for {label}",
+    "removeTitle": "Remove access for {label}?",
+    "removeBody": "The rule is deleted. Afterwards this target gets what the rules above or the default allow.",
+    "remove": "Remove",
+    "removed": "Access removed",
+    "saved": "Access saved",
+    "empty": "No rules yet. Only the default applies.",
+    "readOnly": "You can see who has access. Changing it needs permission to set up MCP for a company or to manage the MCP platform.",
+    "company": "Company",
+    "companyHint": "Rules set here apply only inside this company.",
+    "companyPick": "Choose a company to see and change who in it may use this server.",
+    "companyPickTitle": "Choose a company first",
+    "inCompany": "in {company}"
+  },
+  "grant": {
+    "title": "{edit, select, yes {Access for {label}} other {Share {name}}}",
+    "description": "Pick who gets the server and what they may do with it.",
+    "target": "Who",
+    "targetPlaceholder": "Search companies, people, console users, keys",
+    "targetHint": "{company, select, yes {A company also covers its departments, projects, people, and keys. Console users get the server for their own sign-ins and tokens. Console users without a company, such as owners, get access in the platform view.} other {A company also covers its departments, projects, people, and keys. Console users get the server for their own sign-ins and tokens.}}",
+    "targetFixed": "Applies to",
+    "taken": "This target already has a rule. Saving replaces it.",
+    "level": "What they may do",
+    "levelHint": "{level, select, read {Only tools that fetch data} write {Fetch, create, and change data, never delete} all {Every tool, including delete and unclassified ones} none {Blocked here and below, even when a level above allows it} other {}}",
+    "levelCount": "{count, plural, =0 {no tools} one {# tool} other {# tools}}",
+    "levelOption": "{hint} · {count}",
+    "capped": "Limited to {level} by {source}. A rule can only narrow what is set above it.",
+    "advanced": "Advanced",
+    "advancedHint": "Single tools as exceptions",
+    "mode": "How the tools are picked",
+    "modeOption": "{mode, select, level {Level with exceptions} only {Only chosen tools} inherit {Level from above} other {}}",
+    "modeHint": "{mode, select, level {The level picks the tools. Turn single tools on or off below.} only {Nothing except the tools you turn on below.} inherit {No level of its own. You can still hide single tools below.} other {}}",
+    "modeSet": "{mode, select, only {Only the tools chosen under Advanced} inherit {Takes the level from above, see Advanced} other {}}",
+    "onlyEmpty": "Turn on at least one tool.",
+    "preview": "Result: {result}",
+    "previewNone": "Result: no access",
+    "previewBlocked": "Result: blocked",
+    "submit": "{edit, select, yes {Save access} other {Share}}"
+  },
+  "defaultDialog": {
+    "title": "Default for {name}",
+    "description": "Applies to everyone in every company whose rules set no level of their own. It is a fallback, not an upper limit.",
+    "label": "Default level",
+    "submit": "Save default"
+  },
+  "why": {
+    "title": "Why not?",
+    "hint": "Pick a console user, person, project, API key, or token to see step by step whether it can use this server.",
+    "subject": "Check access for",
+    "placeholder": "Search people, keys, tokens",
+    "inactive": "{label} is paused or blocked right now, so its requests fail before MCP access is checked.",
+    "ready": "{label} can use {name}: {count, plural, one {# tool} other {# tools}} at {level, select, read {Read} write {Read and write} all {Everything} other {its level}}.",
+    "notReady": "{label} cannot use {name} yet.",
+    "steps": "Checks",
+    "stepState": "{ok, select, yes {Passed} other {Failed}}",
+    "fix": "{kind, select, grant {Share with {label}} edit {Edit the rule} connection {Add credentials} keyServers {Edit the key's servers} other {}}",
+    "fixHint": "{kind, select, owner {Tokens and connected apps never get more than their owner. Share the server with the owner instead.} personal {{label} has to sign in to this server themselves under MCP servers, Access.} person_only {Only personal sign-ins work here, which a project or a person's key cannot have. Allow company credentials for this server instead.} other {}}",
+    "failed": "Could not check access",
+    "step": {
+      "enabled": {
+        "ok": "The server is on",
+        "failed": "The server is turned off, so nobody gets its tools."
+      },
+      "whitelist": {
+        "ok": "{kind, select, token {The token is issued for this server} other {The key's server list includes this server}}",
+        "failed": "{kind, select, token {The token is not issued for this server. Create a token for it instead.} other {The key's server list leaves this server out.}}"
+      },
+      "default": {
+        "ok": "{uses, select, yes {No rule sets a level, so the default applies: {level, select, read {Read} write {Read and write} all {Everything} other {No access}}} other {A rule shares the server}}",
+        "failed": "No rule shares the server, and the default gives nobody access."
+      },
+      "blocked": {
+        "ok": "No rule blocks the server",
+        "failed": "Blocked by the rule for {scope, select, org {company} team {department} project {project} member {person} user {console user} key {key} other {target}} {label}"
+      },
+      "level": {
+        "ok": "{level, select, read {Read} write {Read and write} all {Everything} other {The level}} reaches {reachable, number} of {total, number} tools",
+        "failed": "{level, select, read {Read} write {Read and write} all {Everything} other {The level}} reaches none of the {total, number} tools{sourceKind, select, rule {, set by the rule for {scope, select, org {company} team {department} project {project} member {person} user {console user} key {key} other {target}} {label}} default {, set by the default} other {}}."
+      },
+      "allowlist": {
+        "ok": "{restricted, select, yes {{allowed, plural, one {# tool is} other {# tools are}} switched on for this server} other {All tools of the server are switched on}}",
+        "failed": "The server's tool selection switches off every tool this level reaches."
+      },
+      "credentials": {
+        "ok": "Credentials are in place",
+        "failed": "{missing, select, personal {Their own sign-in for this server is missing.} person_only {The server works only with personal sign-ins, which a project or a person's key cannot have.} company {The company has not stored credentials for this server yet.} shared {The server is not signed in yet.} other {Credentials are missing.}}"
+      },
+      "company": {
+        "ok": "The company has connected the server",
+        "failed": "The company has not connected the server yet."
+      },
+      "ready": {
+        "ok": "Ready: {count, plural, one {# tool} other {# tools}} at {level, select, read {Read} write {Read and write} all {Everything} other {its level}}",
+        "failed": "The server offers no tools to this caller."
+      }
+    }
+  },
+  "narrow": {
+    "title": "Access that can only narrow",
+    "hint": "Tokens and connected apps that reach this server. They never get more than their owner, whatever level they name.",
+    "columns": {
+      "name": "Name",
+      "kind": "Type",
+      "owner": "Owner",
+      "level": "Level",
+      "actions": "Actions"
+    },
+    "check": "Check",
+    "checkLabel": "Check why {name} can or cannot use this server"
+  },
+  "kind": "{kind, select, oauth {Browser sign-in} other {Token}}",
+  "tokenLevel": "{access, select, inherit {Like the owner} none {No access} read {At most read} write {At most read and write} all {Like the owner} other {Access}}",
+  "clients": {
+    "title": "Connected clients",
+    "hint": "Every client that reaches MCP through LLM Hub, whether it signed in through the browser or uses a token. None of them gets more than its owner.",
+    "filter": "Type",
+    "filterOption": "{kind, select, oauth {Browser sign-ins} token {Tokens} other {All types}}",
+    "search": "Search clients",
+    "columns": {
+      "name": "Name or app",
+      "kind": "Type",
+      "endpoint": "Endpoint or server",
+      "level": "Level",
+      "lastUsed": "Last used",
+      "expires": "Expires",
+      "for": "For",
+      "actions": "Actions"
+    },
+    "emptyTitle": "No connected clients yet",
+    "empty": "{create, select, yes {Connect a client through the browser with a server's Connect button, or create a token for clients that cannot sign in.} other {Clients appear here once you connect one with a server's Connect button.}}",
+    "noMatches": "No client matches",
+    "noMatchesHint": "Try another search or type.",
+    "never": "Never used",
+    "noExpiry": "Never",
+    "for": "{kind, select, self {{name}} user {{name}, console user} member {{name}, person} project {{name}, project} other {{name}}}",
+    "approvedBy": "Approved by {user}",
+    "endpoint": "{kind, select, kb {Knowledge base {name}} kbAll {All knowledge bases} system {LLM Hub system} removed {Removed address} other {{name}}}",
+    "more": "+{count, number} more",
+    "unverified": "Unverified app",
+    "menu": "Actions for {name}",
+    "action": "{action, select, access {Narrow access} rotate {Rotate secret} revoke {Revoke} disconnect {Disconnect} other {Action}}",
+    "revokeTitle": "Revoke {name}?",
+    "revokeBody": "Clients using this token lose access immediately. Its usage stays in the logs and reports.",
+    "disconnectTitle": "Disconnect {name}?",
+    "disconnectBody": "The app loses access immediately and has to sign in again to come back.",
+    "revoked": "{name} revoked",
+    "disconnected": "{name} disconnected",
+    "unnamed": "Unnamed app",
+    "create": "Create token",
+    "mixed": "Different per server"
+  },
+  "personal": {
+    "title": "Your server sign-ins",
+    "hint": "Servers shared with you that need your own account or key.",
+    "state": "{state, select, ready {Ready} needs_my_credential {Sign-in needed} needs_scope {More access needed} needs_company_credential {Company connection missing} needs_shared_signin {Not signed in yet} no_tools {No tools at your level} person_only {Personal sign-in not possible} other {Not available}}"
+  },
+  "quick": {
+    "title": "Create an access token",
+    "description": "For one MCP client and one server. The token never gets more than you may use.",
+    "server": "Server",
+    "serverHint": "The token works only at this server's address.",
+    "serverPlaceholder": "Choose a server",
+    "level": "What the client may do",
+    "levelHint": "{level, select, read {Only tools that fetch data} write {Fetch, create, and change data, never delete} all {Every tool you may use, including delete} other {}}",
+    "levelCount": "{count, plural, =0 {no tools} one {# tool} other {# tools}}",
+    "levelOption": "{hint} · {count}",
+    "noServersTitle": "No server shared with you",
+    "noServers": "Ask an admin to share an MCP server with you first.",
+    "advanced": "Several servers, knowledge bases, LLM Hub system access, or a token for someone else?",
+    "advancedOpen": "Advanced token",
+    "submit": "Create token"
+  },
+  "connectLevel": "Level for this token",
+  "connectSystem": "What the token may do in LLM Hub",
+  "capabilities": {
+    "title": "What you can do here",
+    "hint": "{count, plural, =0 {You can use everything on this page.} one {# thing needs another permission.} other {# things need another permission.}}",
+    "item": "{key, select, view {See MCP servers and their access} useSelf {Use MCP servers yourself and connect your own apps} setupCompany {Set up servers for a company and decide who in it may use them} managePlatform {Add servers and set access for the whole platform} issueForOthers {Create tokens for people and projects} other {}}",
+    "reason": "{reason, select, needsMcpRead {Needs View MCP servers.} needsMcpConnect {Needs Use MCP for myself.} needsMcpInstall {Needs Set up MCP for a company.} needsMcpManage {Needs Manage the MCP platform.} needsKeysAndTenancyManage {Needs Manage keys and Manage companies.} leaveCompanyWorkspace {Switch to the platform view to do this.} other {}}",
+    "allowed": "Allowed",
+    "missing": "Not allowed"
+  },
+  "knowledge": {
+    "hint": "Each knowledge base has its own address. Connect the ones your tool should search.",
+    "list": "Knowledge base addresses",
+    "empty": "There is no knowledge base you can read yet.",
+    "advanced": "Advanced",
+    "shared": "One address for every knowledge base you can read",
+    "sharedHint": "For clients that need a single entry. Most tools work better with the address of each knowledge base above."
+  }
+}

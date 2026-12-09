@@ -4,6 +4,7 @@ import { roleTemplateKeys, roleTemplates } from "@/lib/auth/permissions";
 import { ensureRedactorProvider } from "@/lib/bootstrap/redactor-provider";
 import { adoptRetentionDefaults } from "@/lib/bootstrap/retention-defaults";
 import { adoptKnowledgePermissions } from "@/lib/bootstrap/knowledge-permissions";
+import { adoptMcpAccessRework } from "@/lib/bootstrap/mcp-access";
 import { adoptIdentityProviders } from "@/lib/auth/identity-provider-adoption";
 import { backfillDocumentBytes } from "@/lib/rag/limits";
 
@@ -40,6 +41,7 @@ async function upsertCatalog(): Promise<void> {
   );
   await adoptRetentionDefaults();
   await adoptKnowledgePermissions();
+  await adoptMcpAccessRework();
   await adoptIdentityProviders();
   await backfillDocumentBytes();
   await ensureRedactorProvider();

@@ -15,13 +15,15 @@ export async function GET(req: NextRequest) {
       error: params.get("error") ?? "",
     }),
   );
-  const target = new URL("/mcp", env.NEXT_PUBLIC_APP_URL);
   if (isActionFail(result)) {
-    target.searchParams.set("oauth", "failed");
-    target.searchParams.set("reason", result.error);
-  } else {
-    target.searchParams.set("oauth", "connected");
-    target.searchParams.set("server", result.server.id);
+    const failed = new URL("/mcp", env.NEXT_PUBLIC_APP_URL);
+    failed.searchParams.set("oauth", "failed");
+    failed.searchParams.set("reason", result.error);
+    return NextResponse.redirect(failed);
   }
+  const target = new URL(`/mcp/${encodeURIComponent(result.server.id)}`, env.NEXT_PUBLIC_APP_URL);
+  target.searchParams.set("tab", "connection");
+  target.searchParams.set("oauth", "connected");
+  target.searchParams.set("server", result.server.id);
   return NextResponse.redirect(target);
 }

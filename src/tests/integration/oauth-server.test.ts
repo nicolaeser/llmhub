@@ -21,7 +21,7 @@ import { sessionOf, TestData } from "./support/fixtures";
 
 after(closeDatabase);
 
-const MANAGER: Permission[] = ["keys:read", "keys:manage", "tenancy:read", "tenancy:manage"];
+const MANAGER: Permission[] = ["keys:read", "keys:manage", "tenancy:read", "tenancy:manage", "mcp:connect"];
 const REDIRECT = "http://127.0.0.1/callback";
 const TOOLS = ["search", "save"].map((name) => ({ name, title: "", description: name, inputSchema: { type: "object" } }));
 
@@ -121,9 +121,12 @@ test("an MCP client registers, gets consent, exchanges a PKCE code once, and use
     assert.equal(view.client.verified, false);
     assert.equal(view.client.loopback, true);
     assert.equal(view.canIssue, true);
-    const offered = await runAsPrincipal(admin, () => loadConsentServers({ requestId, target: { kind: "self" } }));
+    assert.equal("targets" in view, false);
+    const offered = await runAsPrincipal(admin, () => loadConsentServers({ requestId, target: { kind: "member", id: "stale-client" } }));
     assert.equal(offered.locked, true);
-    assert.deepEqual(offered.servers.map((server) => server.id), [shared.id]);
+    assert.equal(offered.server?.id, shared.id);
+    assert.equal(offered.readiness?.state, "ready");
+    assert.deepEqual(view.access, offered);
     await assert.rejects(
       runAsPrincipal(admin, () =>
         approveConsent({ requestId, target: { kind: "self" }, servers: [{ id: other.id, access: "read" }], lifetimeDays: 30 }),
@@ -213,7 +216,8 @@ test("refresh tokens rotate, a replay after the grace window revokes the grant, 
       const requestId = started.kind === "consent" ? started.requestId : "";
       const servers = await runAsPrincipal(admin, () => loadConsentServers({ requestId, target: { kind: "self" } }));
       assert.equal(servers.locked, true);
-      const offered = servers.servers.find((row) => row.id === server.id);
+      const offered = servers.server;
+      assert.equal(offered?.id, server.id);
       assert.ok(offered);
       const access = offered.usefulFrom;
       const { redirect } = await runAsPrincipal(admin, () =>
@@ -311,7 +315,7 @@ test("a knowledge base resource gets consent for exactly that knowledge base and
     assert.equal(foreignStart.kind, "consent");
     const foreignId = foreignStart.kind === "consent" ? foreignStart.requestId : "";
     const foreignOffer = await runAsPrincipal(admin, () => loadConsentServers({ requestId: foreignId, target: { kind: "self" } }));
-    assert.deepEqual(foreignOffer, { servers: [], knowledgeBases: [], locked: true });
+    assert.deepEqual(foreignOffer, { server: null, readiness: null, knowledgeBases: [], locked: true });
     await assert.rejects(
       runAsPrincipal(admin, () => approveConsent({ requestId: foreignId, target: { kind: "self" }, servers: [], knowledgeBases: [foreign.id], lifetimeDays: 1 })),
       failsWith("VALIDATION"),
@@ -324,7 +328,7 @@ test("a knowledge base resource gets consent for exactly that knowledge base and
     assert.deepEqual(view.systemChoices, []);
     const offered = await runAsPrincipal(admin, () => loadConsentServers({ requestId, target: { kind: "self" } }));
     assert.equal(offered.locked, true);
-    assert.deepEqual(offered.servers, []);
+    assert.equal(offered.server, null);
     assert.deepEqual(offered.knowledgeBases.map((base) => base.id), [handbook.id]);
     const approve = (input: Record<string, unknown>) =>
       runAsPrincipal(admin, () => approveConsent({ requestId, target: { kind: "self" }, servers: [], lifetimeDays: 1, ...input }));

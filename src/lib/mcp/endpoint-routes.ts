@@ -20,6 +20,10 @@ import { channelSubscriptions, endMcpSession } from "@/lib/mcp/endpoint-session"
 import { mcpSseOwner, openMcpSseStream, postMcpSseMessage } from "@/lib/mcp/endpoint-sse";
 import { MCP_ENDPOINT_PATH, mcpEndpointPath } from "@/lib/mcp/endpoint-paths";
 import { listMcpEndpoints, scopedMcpTools } from "@/lib/mcp/hub";
+import { readinessHint, serverReadiness } from "@/lib/mcp/readiness";
+import { chainOf } from "@/lib/mcp/resolve";
+import { errorFields } from "@/lib/logging/format";
+import { logger } from "@/lib/logging/logger";
 import { withMcpChallenge } from "@/lib/oauth/challenge";
 import type { Principal } from "@/types/gateway";
 import type { McpEndpointScope } from "@/types/mcp";
@@ -61,8 +65,19 @@ export function systemScope(): McpEndpointScope {
   return SYSTEM_SCOPE;
 }
 
-function endpointMissing(scope: McpEndpointScope): Response {
-  const message = scope.kind === "kb" ? "Unknown knowledge base" : `Unknown MCP server. ${MCP_SERVER_REQUIRED}`;
+async function unavailableHint(principal: Principal, scope: McpEndpointScope): Promise<string> {
+  if (scope.kind !== "server" || !scope.serverId) return "";
+  try {
+    return readinessHint(await serverReadiness(chainOf(principal), scope.serverId));
+  } catch (err) {
+    logger.warn("mcp.readiness_failed", { serverId: scope.serverId, ...errorFields(err) });
+    return "";
+  }
+}
+
+async function endpointMissing(principal: Principal, scope: McpEndpointScope): Promise<Response> {
+  const hint = await unavailableHint(principal, scope);
+  const message = scope.kind === "kb" ? "Unknown knowledge base" : hint || `Unknown MCP server. ${MCP_SERVER_REQUIRED}`;
   return Response.json(rpcFailure(null, INVALID_REQUEST, message, { discovery: MCP_ENDPOINT_PATH }), { status: 404 });
 }
 
@@ -91,7 +106,7 @@ function streamableClient(req: Request): boolean {
 }
 
 async function openSse(req: Request, principal: Principal, scope: McpEndpointScope, toolsOf: McpToolsResolver): Promise<Response> {
-  if (!(await toolsOf(principal, scope))) return endpointMissing(scope);
+  if (!(await toolsOf(principal, scope))) return endpointMissing(principal, scope);
   return openMcpSseStream(mcpSseOwner(principal), req.signal, scope, () => toolsOf(principal, scope));
 }
 
@@ -109,7 +124,7 @@ async function openNotificationStream(req: Request, principal: Principal, scope:
   const transport = transportOf(principal, scope, toolsOf);
   const session = sessionOf(req, transport);
   if (session === "missing") return sessionMissing();
-  if (!(await toolsOf(principal, scope))) return endpointMissing(scope);
+  if (!(await toolsOf(principal, scope))) return endpointMissing(principal, scope);
   const channel = session?.id ?? mcpChannelKey(transport.owner, transport.scopePath);
   return openListenStream({
     signal: req.signal,
@@ -140,7 +155,7 @@ export function mcpEndpointRoutes(scopeOf: ScopeOf, toolsOf: McpToolsResolver = 
       const scope = await scopeFrom(scopeOf, ctx);
       return serveMcpRoute(req, scope, async (principal) => {
         const tools = await toolsOf(principal, scope);
-        return tools ? serveMcpPost(req, tools, transportOf(principal, scope, toolsOf)) : endpointMissing(scope);
+        return tools ? serveMcpPost(req, tools, transportOf(principal, scope, toolsOf)) : endpointMissing(principal, scope);
       });
     },
     async GET(req: Request, ctx?: RouteContext): Promise<Response> {
