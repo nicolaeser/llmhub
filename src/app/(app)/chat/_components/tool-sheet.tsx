@@ -2,10 +2,13 @@
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import {
+  Alert,
+  Button,
   Chip,
   Description,
   Drawer,
   Label,
+  SearchField,
   Separator,
   Switch,
   TextArea,
@@ -14,12 +17,19 @@ import {
   ToggleButtonGroup,
 } from "@heroui/react";
 import { Blocks, Brain, Globe, ImagePlus, LibraryBig, Server, type LucideIcon } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useFormatter, useTranslations } from "next-intl";
 import IconTile from "@/components/console/icon-tile";
 import { Link } from "@/i18n/routing";
 import { CHAT_MAX_SYSTEM_CHARS, CHAT_REASONING_LEVELS } from "@/lib/chat/constants";
 import { BELOW_MD, useMediaQuery } from "@/lib/hooks/use-media-query";
-import type { ChatModel, ChatServerKind, ChatSettings, ChatSettingsResolved, ChatSetup } from "@/types/chat";
+import type { ChatModel, ChatServer, ChatServerKind, ChatSettings, ChatSettingsResolved, ChatSetup } from "@/types/chat";
+import { useConsoleScope } from "../../_components/console-scope";
+import { useConsoleUser } from "../../_components/console-user";
+import { canOpen } from "../../_components/nav-data";
+import { matchingServers, orderedServers, serverInstances } from "./tool-view";
+
+const SEARCH_FROM = 6;
+const COLLAPSED_ROWS = 8;
 
 const KIND_ICONS: Record<ChatServerKind, LucideIcon> = {
   remote: Globe,
@@ -32,28 +42,33 @@ function Section({
   title,
   description,
   count,
+  action,
   children,
 }: {
   title: string;
   description: string;
   count?: number;
+  action?: ReactNode;
   children: ReactNode;
 }) {
   const headingId = useId();
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-3">
-      <div className="flex flex-col gap-1">
-        <div className="flex items-center gap-2">
-          <h3 id={headingId} className="text-sm font-semibold text-foreground">
-            {title}
-          </h3>
-          {count ? (
-            <Chip size="sm" variant="soft" color="accent">
-              {count}
-            </Chip>
-          ) : null}
+      <div className="flex items-start gap-2">
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <div className="flex items-center gap-2">
+            <h3 id={headingId} className="text-sm font-semibold text-foreground">
+              {title}
+            </h3>
+            {count ? (
+              <Chip size="sm" variant="soft" color="accent">
+                {count}
+              </Chip>
+            ) : null}
+          </div>
+          <p className="text-xs text-muted">{description}</p>
         </div>
-        <p className="text-xs text-muted">{description}</p>
+        {action}
       </div>
       {children}
     </section>
@@ -68,6 +83,7 @@ function ToggleRow({
   icon,
   active,
   name,
+  about,
   meta,
   isSelected,
   isDisabled,
@@ -76,6 +92,7 @@ function ToggleRow({
   icon: LucideIcon;
   active: boolean;
   name: string;
+  about?: string | null;
   meta: ReactNode;
   isSelected: boolean;
   isDisabled?: boolean;
@@ -85,10 +102,11 @@ function ToggleRow({
   const metaId = useId();
   const tile = <IconTile icon={icon} size="sm" tone={active ? "accent" : "neutral"} />;
   const text = (
-    <span className="flex min-w-0 flex-1 flex-col">
+    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
       <span id={nameId} className={`text-sm font-medium break-words ${isDisabled ? "text-muted" : "text-foreground"}`}>
         {name}
       </span>
+      {about ? <span className="line-clamp-2 text-xs font-normal break-words text-muted">{about}</span> : null}
       <span id={metaId} className="text-xs font-normal break-words text-muted">
         {meta}
       </span>
@@ -153,9 +171,92 @@ function SystemPrompt({ value, onCommit }: { value: string; onCommit: (value: st
       }}
     >
       <Label className="sr-only">{t("systemTitle")}</Label>
-      <TextArea rows={5} placeholder={t("systemPlaceholder")} />
+      <TextArea rows={5} placeholder={t("systemPlaceholder")} className="max-h-72" />
       <Description>{t("systemHint")}</Description>
     </TextField>
+  );
+}
+
+function ServerList({
+  servers,
+  selected,
+  canSignIn,
+  onToggle,
+}: {
+  servers: readonly ChatServer[];
+  selected: ReadonlySet<string>;
+  canSignIn: boolean;
+  onToggle: (id: string, on: boolean) => void;
+}) {
+  const t = useTranslations("Chat.tools");
+  const format = useFormatter();
+  const [query, setQuery] = useState("");
+  const [expanded, setExpanded] = useState(false);
+  const ordered = orderedServers(servers);
+  const matches = matchingServers(ordered, query);
+  const searching = query.trim().length > 0;
+  const rows = searching || expanded ? matches : matches.slice(0, COLLAPSED_ROWS);
+  const hidden = matches.length - rows.length;
+
+  function metaOf(server: ChatServer): ReactNode {
+    if (server.needsSignIn) {
+      return canSignIn
+        ? t.rich("needsSignIn", {
+            link: (chunks) => (
+              <Link href={`/mcp/${encodeURIComponent(server.id)}`} className="text-accent underline underline-offset-2">
+                {chunks}
+              </Link>
+            ),
+          })
+        : t("needsAdmin");
+    }
+    const { names, more } = serverInstances(server);
+    return t("serverMeta", {
+      tools: server.tools,
+      instances: names.length,
+      names: format.list(more ? [...names, t("moreInstances", { count: more })] : names, { type: "unit", style: "short" }),
+    });
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      {servers.length >= SEARCH_FROM ? (
+        <SearchField fullWidth aria-label={t("mcpSearch")} value={query} onChange={setQuery} variant="secondary">
+          <SearchField.Group>
+            <SearchField.SearchIcon />
+            <SearchField.Input autoComplete="off" placeholder={t("mcpSearch")} />
+            <SearchField.ClearButton />
+          </SearchField.Group>
+        </SearchField>
+      ) : null}
+      {rows.length ? (
+        <ul className="flex flex-col divide-y divide-border">
+          {rows.map((server) => {
+            const on = !server.needsSignIn && selected.has(server.id);
+            return (
+              <ToggleRow
+                key={server.id}
+                icon={KIND_ICONS[server.kind] ?? Blocks}
+                active={on}
+                name={server.name}
+                about={server.description}
+                isSelected={on}
+                isDisabled={server.needsSignIn}
+                onChange={(next) => onToggle(server.id, next)}
+                meta={metaOf(server)}
+              />
+            );
+          })}
+        </ul>
+      ) : (
+        <Empty>{t("mcpNoMatch")}</Empty>
+      )}
+      {hidden > 0 ? (
+        <Button size="sm" variant="ghost" fullWidth onPress={() => setExpanded(true)}>
+          {t("mcpShowAll", { count: matches.length })}
+        </Button>
+      ) : null}
+    </div>
   );
 }
 
@@ -171,9 +272,12 @@ function SheetBody({
   onChange: (change: ChatSettings) => void;
 }) {
   const t = useTranslations("Chat.tools");
+  const { permissions } = useConsoleUser();
+  const { kind } = useConsoleScope();
   const servers = new Set(settings.serverIds);
   const knowledge = new Set(settings.knowledgeIds);
-  const activeServers = setup.servers.filter((server) => !server.needsSignIn && servers.has(server.id)).length;
+  const usable = setup.servers.filter((server) => !server.needsSignIn);
+  const activeServers = usable.filter((server) => servers.has(server.id)).length;
   const activeKnowledge = setup.knowledge.filter((base) => knowledge.has(base.id)).length;
 
   function toggle(list: "serverIds" | "knowledgeIds", id: string, selected: boolean) {
@@ -183,32 +287,39 @@ function SheetBody({
 
   return (
     <div className="flex flex-col gap-6">
-      <Section title={t("mcpTitle")} description={t("mcpDescription")} count={activeServers}>
+      {model?.tools === false ? (
+        <Alert status="warning">
+          <Alert.Indicator />
+          <Alert.Content>
+            <Alert.Title>{t("toolless.title", { model: model.label })}</Alert.Title>
+            <Alert.Description>{t("toolless.description")}</Alert.Description>
+          </Alert.Content>
+        </Alert>
+      ) : null}
+      <Section
+        title={t("mcpTitle")}
+        description={t("mcpDescription")}
+        count={activeServers}
+        action={
+          usable.length > 1 ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="shrink-0"
+              onPress={() => onChange({ serverIds: activeServers ? [] : usable.map((server) => server.id) })}
+            >
+              {t("mcpAll", { on: String(activeServers === 0) })}
+            </Button>
+          ) : undefined
+        }
+      >
         {setup.servers.length ? (
-          <ul className="flex flex-col divide-y divide-border">
-            {setup.servers.map((server) => (
-              <ToggleRow
-                key={server.id}
-                icon={KIND_ICONS[server.kind] ?? Blocks}
-                active={!server.needsSignIn && servers.has(server.id)}
-                name={server.name}
-                isSelected={!server.needsSignIn && servers.has(server.id)}
-                isDisabled={server.needsSignIn}
-                onChange={(selected) => toggle("serverIds", server.id, selected)}
-                meta={
-                  server.needsSignIn
-                    ? t.rich("needsSignIn", {
-                        link: (chunks) => (
-                          <Link href="/mcp" className="text-accent">
-                            {chunks}
-                          </Link>
-                        ),
-                      })
-                    : t("serverMeta", { tools: server.tools, hasInstance: String(Boolean(server.instance)), instance: server.instance ?? "" })
-                }
-              />
-            ))}
-          </ul>
+          <ServerList
+            servers={setup.servers}
+            selected={servers}
+            canSignIn={canOpen(permissions, "/mcp", kind)}
+            onToggle={(id, on) => toggle("serverIds", id, on)}
+          />
         ) : (
           <Empty>{t("mcpEmpty")}</Empty>
         )}

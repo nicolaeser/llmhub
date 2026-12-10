@@ -3,6 +3,7 @@ import { parseJsonOrNull } from "@/lib/utils/json";
 import type {
   ChatAttachment,
   ChatCitationPart,
+  ChatMessage,
   ChatMessagePart,
   ChatReasoningPart,
   ChatToolPart,
@@ -35,7 +36,6 @@ export type DayPart = "morning" | "afternoon" | "evening" | "night";
 export type StreamStage = "thinking" | "reasoning" | "tool" | "writing";
 
 export const MAX_SUGGESTIONS = 4;
-export const EXPLAINED_ERRORS = ["INTERRUPTED", "CONTENT_FILTERED", "INCOMPLETE", "INTERNAL_ERROR"] as const;
 const GENERIC_SUGGESTIONS: readonly SuggestionId[] = ["write", "explain", "code", "plan"];
 const PREVIEW_KEYS = ["query", "prompt", "q", "search", "question", "input", "url", "path", "command", "name"];
 const LONG_TEXT_CHARS = 1200;
@@ -93,14 +93,15 @@ export function userContent(parts: readonly ChatMessagePart[]): {
   return { text: texts.join("\n\n"), images, documents };
 }
 
+export function cutOffToolCall(message: Pick<ChatMessage, "finish" | "parts">): string | null {
+  const last = message.parts.at(-1);
+  return message.finish === "stopped" && last?.type === "tool" && last.status === "error" ? last.callId : null;
+}
+
 export function answerText(parts: readonly ChatMessagePart[]): string {
   return parts
     .flatMap((part) => (part.type === "text" && part.text.trim() ? [part.text.trim()] : []))
     .join("\n\n");
-}
-
-export function explainedError(code: string | null | undefined): boolean {
-  return EXPLAINED_ERRORS.some((known) => known === code);
 }
 
 export function streamStage(parts: readonly ChatMessagePart[]): StreamStage {

@@ -46,8 +46,10 @@ export default function ChatPage() {
   const modelLabel = useCallback((id: string) => labels.get(id) ?? id, [labels]);
   const settled = chat.view === "new" || chat.view === "ready";
   const empty = settled && chat.messages.length === 0;
+  const noModels = Boolean(setup) && models.length === 0;
+  const canManage = canOpen(permissions, "/models", kind);
   const dragging = dragDepth > 0 && chat.canCompose;
-  const canAct = !chat.streaming && !chat.remoteRunning && chat.online;
+  const canAct = !chat.streaming && !chat.remoteRunning && chat.online && chat.modelKnown;
 
   useEffect(() => {
     startNew.current = chat.startNew;
@@ -125,8 +127,8 @@ export default function ChatPage() {
       limits={setup.limits}
       isNew={chat.view === "new"}
       canCompose={chat.canCompose}
-      canSend={chat.canSend && chat.modelKnown}
-      streaming={chat.streaming}
+      canSend={chat.canSend}
+      streaming={chat.streaming || chat.remoteRunning}
       stopping={chat.stopping}
       online={chat.online}
       toolCount={chat.toolCount}
@@ -152,7 +154,15 @@ export default function ChatPage() {
           {t("remoteRunning")}
         </p>
       ) : null}
-      {setup && chat.model && !chat.modelKnown && models.length ? (
+      {noModels ? (
+        <Alert status="warning">
+          <Alert.Indicator />
+          <Alert.Content>
+            <Alert.Title>{t("noModels.title")}</Alert.Title>
+            <Alert.Description>{t("noModels.description", { canManage: String(canManage) })}</Alert.Description>
+          </Alert.Content>
+        </Alert>
+      ) : setup && chat.model && !chat.modelKnown ? (
         <Alert status="warning">
           <Alert.Indicator />
           <Alert.Content>
@@ -199,8 +209,7 @@ export default function ChatPage() {
       );
     }
 
-    if (!models.length) {
-      const canManage = canOpen(permissions, "/models", kind);
+    if (noModels && empty) {
       return (
         <div className="flex min-h-0 flex-1 items-start justify-center overflow-y-auto px-4 pt-10 sm:px-6">
           <div className="w-full max-w-xl">

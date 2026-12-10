@@ -165,7 +165,7 @@ export type ChatCreateBody = { model: string; settings?: ChatSettings; title?: s
 export type ChatPatchBody = { title?: string; pinned?: boolean; model?: string; settings?: ChatSettings };
 
 export type ChatStreamEvents = {
-  "message.start": { user: ChatMessage; assistant: { id: string; model: string; createdAt: string } };
+  "message.start": { user: ChatMessage; assistant: { id: string; model: string; createdAt: string }; toolsOmitted?: true };
   "text.delta": { text: string };
   "reasoning.delta": { text: string };
   "tool.start": Pick<ChatToolPart, "callId" | "server" | "serverName" | "tool" | "title" | "arguments">;

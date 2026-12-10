@@ -39,6 +39,11 @@ export default function ChatThread({
   const seen = useRef<Anchor | null>(null);
   const handlers = useRef({ onRetry, onEdit });
   const [away, setAway] = useState(false);
+  const [watch, setWatch] = useState({ streaming: streamingId, ended: 0 });
+
+  if (watch.streaming !== streamingId) {
+    setWatch({ streaming: streamingId, ended: streamingId === null ? watch.ended + 1 : watch.ended });
+  }
 
   useLayoutEffect(() => {
     handlers.current = { onRetry, onEdit };
@@ -50,6 +55,8 @@ export default function ChatThread({
   const first = messages[0]?.id ?? null;
   const lastUser = messages.findLast((message) => message.role === "user")?.id ?? null;
   const last = messages[messages.length - 1]?.id ?? null;
+  const answer = messages.findLast((message) => message.role === "assistant");
+  const announcement = watch.ended > 0 && streamingId === null && answer ? t("announce", { finish: answer.finish ?? "stop" }) : "";
 
   useLayoutEffect(() => {
     const pane = paneRef.current;
@@ -72,9 +79,13 @@ export default function ChatThread({
     const content = contentRef.current;
     if (!pane || !content || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => {
-      if (!follow.current) return;
+      if (!follow.current) {
+        setAway(pane.scrollHeight - pane.scrollTop - pane.clientHeight > JUMP_AFTER_PX);
+        return;
+      }
       pane.scrollTop = pane.scrollHeight;
       lastTop.current = pane.scrollTop;
+      setAway(false);
     });
     observer.observe(content);
     return () => observer.disconnect();
@@ -99,39 +110,44 @@ export default function ChatThread({
   }, [reduced]);
 
   return (
-    <div
-      ref={paneRef}
-      onScroll={onScroll}
-      role="log"
-      aria-label={t("log")}
-      aria-busy={streamingId !== null}
-      className="relative min-h-0 flex-1 overflow-y-auto"
-    >
-      <div ref={contentRef} className="mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-8 px-4 pt-6 pb-8 sm:px-6 sm:pt-8">
-        {messages.map((message) => (
-          <ChatMessageView
-            key={message.id}
-            message={message}
-            streaming={message.id === streamingId}
-            canAct={canAct}
-            revealActions={message.id === last}
-            attachmentHref={attachmentHref}
-            modelLabel={modelLabel}
-            onRetry={retry}
-            onEdit={edit}
-          />
-        ))}
+    <>
+      <p role="status" className="sr-only">
+        {announcement}
+      </p>
+      <div
+        ref={paneRef}
+        onScroll={onScroll}
+        role="log"
+        aria-label={t("log")}
+        aria-busy={streamingId !== null}
+        className="relative min-h-0 flex-1 overflow-y-auto"
+      >
+        <div ref={contentRef} className="mx-auto flex w-full max-w-3xl min-w-0 flex-col gap-8 px-4 pt-6 pb-8 sm:px-6 sm:pt-8">
+          {messages.map((message) => (
+            <ChatMessageView
+              key={message.id}
+              message={message}
+              streaming={message.id === streamingId}
+              canAct={canAct}
+              isLast={message.id === last}
+              attachmentHref={attachmentHref}
+              modelLabel={modelLabel}
+              onRetry={retry}
+              onEdit={edit}
+            />
+          ))}
+        </div>
+        <div className="pointer-events-none sticky bottom-4 flex h-0 items-end justify-center">
+          {away ? (
+            <div className="pointer-events-auto motion-safe:transition-opacity motion-safe:starting:opacity-0">
+              <Button size="sm" variant="secondary" onPress={jump}>
+                <ArrowDown size={14} aria-hidden />
+                {t("jump")}
+              </Button>
+            </div>
+          ) : null}
+        </div>
       </div>
-      <div className="pointer-events-none sticky bottom-4 flex h-0 items-end justify-center">
-        {away ? (
-          <div className="pointer-events-auto motion-safe:transition-opacity motion-safe:starting:opacity-0">
-            <Button size="sm" variant="secondary" onPress={jump}>
-              <ArrowDown size={14} aria-hidden />
-              {t("jump")}
-            </Button>
-          </div>
-        ) : null}
-      </div>
-    </div>
+    </>
   );
 }

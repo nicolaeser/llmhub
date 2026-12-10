@@ -66,11 +66,11 @@ function forcesTool(choice: unknown, toolset: McpToolset): boolean {
   return choice === "required" || toolset.byName.has(functionName(choice));
 }
 
-export function stepBody(base: JsonMap, transcript: JsonMap[], step: number, last: boolean, toolset: McpToolset): JsonMap {
+export function stepBody(base: JsonMap, transcript: JsonMap[], step: number, last: boolean, toolset: McpToolset, instructed = true): JsonMap {
   const messages = Array.isArray(base.messages) ? base.messages : [];
   const next: JsonMap = { ...base, messages: [...messages, ...transcript] };
   if (step > 0 && forcesTool(next.tool_choice, toolset)) next.tool_choice = "auto";
-  if (!last) return withChatHubInstruction(next, toolset);
+  if (!last) return instructed ? withChatHubInstruction(next, toolset) : next;
   const tools = (Array.isArray(next.tools) ? next.tools : []).filter((tool) => !toolset.byName.has(functionName(tool)));
   if (tools.length) {
     next.tools = tools;
@@ -442,7 +442,8 @@ export async function streamMcpChat(input: {
       outputGuard: ctx.outputGuard,
     });
   let last = isLastStep(0, deadline);
-  let request = streamingBody(stepBody(input.body, [], 0, last, toolset));
+  const instructed = ctx.hubInstruction !== false;
+  let request = streamingBody(stepBody(input.body, [], 0, last, toolset, instructed));
   let current: Response | null;
   let sink: McpStreamSink;
   try {
@@ -512,7 +513,7 @@ export async function streamMcpChat(input: {
           transcript.push(...records.map(toolMessage));
           if (cancelled) break;
           last = isLastStep(step + 1, deadline);
-          request = streamingBody(stepBody(input.body, transcript, step + 1, last, toolset));
+          request = streamingBody(stepBody(input.body, transcript, step + 1, last, toolset, instructed));
           await admit(principal, ctx.maxCost);
           await traceStep(principal, request);
           current = await open(request);
@@ -520,7 +521,7 @@ export async function streamMcpChat(input: {
       } catch (err) {
         const gate = err instanceof GateError ? err : null;
         if (!gate) logger.error("mcp.loop_failed", errorFields(err));
-        emit(sink.fail(gate?.message ?? "the MCP tool loop failed", gate?.code));
+        emit(sink.fail(gate?.message ?? "the MCP tool loop failed", gate?.code, err));
       }
       await toolset.executor.close();
       await sink.done(transcript).catch((err) => {

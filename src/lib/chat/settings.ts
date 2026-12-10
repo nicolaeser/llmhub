@@ -34,3 +34,11 @@ export function mergeSettings(current: ChatSettingsResolved, patch?: ChatSetting
   const defined = Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined));
   return storedSettings({ ...current, ...defined });
 }
+
+export function selectsTools(settings: Pick<ChatSettingsResolved, "serverIds" | "knowledgeIds" | "imageGeneration">): boolean {
+  return settings.serverIds.length > 0 || settings.knowledgeIds.length > 0 || settings.imageGeneration;
+}
+
+export function withoutTools(settings: ChatSettingsResolved): ChatSettingsResolved {
+  return { ...settings, serverIds: [], knowledgeIds: [], imageGeneration: false };
+}

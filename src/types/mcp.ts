@@ -526,6 +526,7 @@ export type McpToolOutcome = {
   structured?: JsonMap;
   item?: JsonMap;
   content?: JsonMap[];
+  cause?: unknown;
 };
 
 export type McpToolCall = {
@@ -704,6 +705,7 @@ export type McpLoopContext = {
   toolset: McpToolset;
   maxCost: number | null;
   signal?: AbortSignal;
+  hubInstruction?: boolean;
 };
 
 export type McpCallRecord = {
@@ -732,7 +734,7 @@ export type McpStreamSink = {
   toolStart(call: McpToolCall, bound: McpBoundTool): { index: number; events: string[] };
   toolEnd(index: number, record: McpCallRecord): string[];
   finish(end?: McpStreamEnd): string[];
-  fail(message: string, code?: string): string[];
+  fail(message: string, code?: string, cause?: unknown): string[];
   done(transcript: JsonMap[]): Promise<void>;
 };
 

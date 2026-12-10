@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
+import { cookies } from "next/headers";
 import sharp from "sharp";
 import db from "@/lib/db/prisma";
+import { SESSION_COOKIE } from "@/lib/auth/cookie";
+import { createSession } from "@/lib/auth/session";
+import { env } from "@/lib/env";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { CHAT_OBJECT_KIND, CHAT_PAGE_SIZE } from "@/lib/chat/constants";
+import { CHAT_ERRORS } from "@/lib/chat/error-codes";
 import { stopLocalCatalogTasks } from "@/lib/gateway/catalog/catalog-tasks";
 import { createProvider } from "@/lib/providers/connections";
 import { GET as instanceRoute } from "@/app/api/app/v1/instance/route";
@@ -19,6 +24,7 @@ import { POST as sendRoute } from "@/app/api/app/v1/chat/conversations/[id]/mess
 import { POST as stopRoute } from "@/app/api/app/v1/chat/conversations/[id]/stop/route";
 import { POST as uploadRoute } from "@/app/api/app/v1/chat/attachments/route";
 import { GET as contentRoute } from "@/app/api/app/v1/chat/attachments/[id]/content/route";
+import { POST as webSendRoute } from "@/app/internal-api/chat/conversations/[id]/messages/route";
 import { signedInWithRole, type AppRoute } from "./support/app-api";
 import { closeDatabase, ownerSession, uniqueName } from "./support/database";
 import { TestData } from "./support/fixtures";
@@ -50,8 +56,9 @@ const STREAM_EVENTS = new Set([
 ]);
 let owner: AuthenticatedSession;
 let held: { release: () => void; promise: Promise<void> } | null = null;
+let upstreamRefusal: { status: number; message: string } | null = null;
 
-type Problem = { code?: string; status?: number; errors?: { pointer?: string; parameter?: string }[] };
+type Problem = { code?: string; status?: number; title?: string; detail?: string; errors?: { pointer?: string; parameter?: string }[] };
 type CallInit = { method?: string; token?: string; json?: unknown; body?: BodyInit; params?: Record<string, string>; search?: string; signal?: AbortSignal };
 
 function hold() {
@@ -101,6 +108,9 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   const url = input instanceof Request ? input.url : String(input);
   const body = typeof init?.body === "string" ? (JSON.parse(init.body) as JsonMap) : null;
   if (url === `${UPSTREAM}/chat/completions`) {
+    if (upstreamRefusal) {
+      return Response.json({ error: { message: upstreamRefusal.message, type: "invalid_request_error", code: "invalid_api_key" } }, { status: upstreamRefusal.status });
+    }
     if (body?.stream === true) return streamed(init?.signal);
     return Response.json({
       id: "chatcmpl-title",
@@ -477,4 +487,43 @@ test("a message streams the answer in contract order and stores it; a second sen
   assert.equal(settled.messages?.at(-1)?.finish, "stopped");
   const idle = await call(stopRoute, { method: "POST", token: alice.token, params: target });
   assert.equal(idle.status, 204);
+});
+
+test("an upstream refusal is the same fixed 502 problem on the app mount and on the console route, without a sign-in challenge", async () => {
+  const alice = await chatUser();
+  const conversation = await ok<ChatConversation>(createRoute, { method: "POST", token: alice.token, json: { model: alias } });
+  const target = { id: conversation.id };
+  const words = "Incorrect API key provided: sk-live-abcdef123456. See https://platform.example.test/keys.";
+  const leaks = /sk-live|Incorrect|example\.test|invalid_api_key/i;
+  try {
+    for (const status of [401, 403]) {
+      upstreamRefusal = { status, message: words };
+      const answer = await call(sendRoute, { method: "POST", token: alice.token, params: target, json: { text: "Hello" } });
+      assert.deepEqual([answer.status, answer.problem?.status, answer.problem?.code], [502, 502, "UPSTREAM_ERROR"]);
+      assert.equal(answer.problem?.detail, CHAT_ERRORS.UPSTREAM_ERROR.detail);
+      assert.equal(answer.res.headers.get("www-authenticate"), null);
+      assert.equal(answer.res.headers.get("cache-control"), "no-store");
+      assert.doesNotMatch(JSON.stringify(answer.problem), leaks);
+
+      const { cookie } = await createSession(alice.user.id, "TOTP", { ipAddress: null, userAgent: null });
+      setRequestHeaders({});
+      (await cookies()).set(SESSION_COOKIE, cookie);
+      const web = await webSendRoute(
+        new Request(new URL(`/internal-api/chat/conversations/${conversation.id}/messages`, new URL(env.NEXT_PUBLIC_APP_URL).origin), {
+          method: "POST",
+          headers: { "sec-fetch-site": "same-origin", "content-type": "application/json" },
+          body: JSON.stringify({ text: "Hello" }),
+        }),
+        { params: Promise.resolve(target) },
+      );
+      const problem = (await web.json()) as Problem;
+      assert.deepEqual([web.status, problem.code, problem.detail], [502, "UPSTREAM_ERROR", CHAT_ERRORS.UPSTREAM_ERROR.detail]);
+      assert.equal(web.headers.get("content-type"), "application/problem+json");
+      assert.doesNotMatch(JSON.stringify(problem), leaks);
+    }
+  } finally {
+    upstreamRefusal = null;
+  }
+  const reread = await ok<ChatConversation>(getRoute, { token: alice.token, params: target });
+  assert.deepEqual([reread.messageCount, reread.running, reread.messages?.length], [0, false, 0]);
 });

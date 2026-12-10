@@ -38,8 +38,8 @@ export default function UsageFooter({ model, usage }: { model: string | null; us
     <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted tabular-nums">
       {items.map((item, index) => (
         <span key={item.key} className="flex min-w-0 items-center gap-1.5">
-          {index > 0 ? <span aria-hidden>·</span> : null}
           <span className={item.mono ? "max-w-48 truncate font-mono" : undefined}>{item.text}</span>
+          {index < items.length - 1 ? <span aria-hidden>·</span> : null}
         </span>
       ))}
     </p>

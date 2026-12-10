@@ -48,3 +48,44 @@ function combined(rules: readonly Rule[], names: readonly string[]): boolean | n
 export function chatModelCapabilities(names: readonly string[]): ChatModelCapabilities {
   return { vision: combined(VISION, names), tools: combined(TOOLS, names), reasoning: combined(REASONING, names) };
 }
+
+export const CHAT_LEARNED_LIMIT_TTL_MS = 10 * 60_000;
+const LEARNED_KEY = Symbol.for("llmhub.chat.learned-limits");
+const LEARNED_MAX = 1_000;
+
+export type ChatModelLimit = "tools" | "files" | "vision";
+
+function learnedLimits(): Map<string, number> {
+  const g = globalThis as unknown as Record<symbol, Map<string, number>>;
+  g[LEARNED_KEY] ??= new Map();
+  return g[LEARNED_KEY];
+}
+
+function limitKey(alias: string, limit: ChatModelLimit): string {
+  return `${limit}\u0000${alias}`;
+}
+
+export function noteModelLimit(alias: string, limit: ChatModelLimit, now = Date.now()): void {
+  const limits = learnedLimits();
+  const key = limitKey(alias, limit);
+  limits.delete(key);
+  limits.set(key, now + CHAT_LEARNED_LIMIT_TTL_MS);
+  while (limits.size > LEARNED_MAX) {
+    const oldest = limits.keys().next().value;
+    if (oldest === undefined) break;
+    limits.delete(oldest);
+  }
+}
+
+export function knownModelLimit(alias: string, limit: ChatModelLimit, now = Date.now()): boolean {
+  const key = limitKey(alias, limit);
+  const until = learnedLimits().get(key);
+  if (until === undefined) return false;
+  if (until > now) return true;
+  learnedLimits().delete(key);
+  return false;
+}
+
+export function forgetModelLimits(): void {
+  learnedLimits().clear();
+}

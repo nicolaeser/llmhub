@@ -11,7 +11,7 @@ export const MIN_ANSWER_RESERVE = 4_096;
 
 export type ImageNoteReason = "vision" | "older" | "missing" | "budget";
 
-export type DocumentNoteReason = "unreadable" | "missing" | "older" | "budget";
+export type DocumentNoteReason = "unreadable" | "missing" | "older" | "budget" | "unsupported";
 
 export type PreparedAttachment =
   | { kind: "image"; name: string; dataUrl: string }
@@ -38,7 +38,10 @@ const DOCUMENT_NOTES: Record<DocumentNoteReason, string> = {
   missing: "no longer available",
   older: "a PDF shared earlier in this conversation; it is not included again",
   budget: "not included, because the attachments of this request are too large to send together",
+  unsupported: "not included, because this model cannot read PDF files; the user can paste the text or choose another model",
 };
+
+const UNNAMED_ATTACHMENT = "attachment";
 
 function attributeValue(value: string): string {
   return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/[\r\n]+/g, " ");
@@ -86,6 +89,32 @@ export function assistantMessages(stored: { transcript: unknown; parts: readonly
     .map((part) => (part.type === "text" ? part.text : ""))
     .join("");
   return text ? [{ role: "assistant", content: text }] : [];
+}
+
+export type NativeMediaCut = { body: JsonMap; files: number; images: number };
+
+function withoutMediaPart(part: unknown, dropImages: boolean, cut: { files: number; images: number }): unknown {
+  const record = asRecord(part);
+  if (record?.type === "file") {
+    cut.files += 1;
+    const name = asRecord(record.file)?.filename;
+    return { type: "text", text: documentNote(typeof name === "string" && name ? name : UNNAMED_ATTACHMENT, "unsupported") };
+  }
+  if (dropImages && record?.type === "image_url") {
+    cut.images += 1;
+    return { type: "text", text: imageNote(UNNAMED_ATTACHMENT, "vision") };
+  }
+  return part;
+}
+
+export function withoutNativeMedia(body: JsonMap, dropImages: boolean): NativeMediaCut {
+  const cut = { files: 0, images: 0 };
+  const messages = (Array.isArray(body.messages) ? body.messages : []).map((message: unknown) => {
+    const record = asRecord(message);
+    if (!record || !Array.isArray(record.content)) return message;
+    return { ...record, content: record.content.map((part: unknown) => withoutMediaPart(part, dropImages, cut)) };
+  });
+  return cut.files + cut.images > 0 ? { body: { ...body, messages }, ...cut } : { body, ...cut };
 }
 
 export function recentImageIds(imageIds: readonly string[], limit = CHAT_RECENT_IMAGES): Set<string> {

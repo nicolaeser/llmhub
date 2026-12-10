@@ -1,13 +1,13 @@
 {
   "log": "Unterhaltung",
   "jump": "Zur neuesten Nachricht",
+  "footnotes": "Fußnoten",
+  "announce": "{finish, select, error {Die Antwort konnte nicht abgeschlossen werden.} stopped {Die Antwort wurde angehalten.} length {Die Antwort hat das Längenlimit erreicht.} tool_limit {Die Antwort hat das Tool-Limit erreicht.} other {Die Antwort ist fertig.}}",
   "assistant": "Assistent",
   "stage": "{stage, select, thinking {Denkt nach…} reasoning {Denkt nach…} tool {Nutzt Tools…} writing {Schreibt…} other {Arbeitet…}}",
   "ending": "{finish, select, stopped {Angehalten} length {Längenlimit erreicht} tool_limit {Tool-Limit erreicht} other {Beendet}}",
   "endingHint": "{finish, select, length {Das Modell hat seine maximale Antwortlänge erreicht. Versuche es erneut oder bitte es, fortzufahren.} tool_limit {Die Antwort hat alle erlaubten Tool-Schritte einer Runde verbraucht. Versuche es erneut oder bitte das Modell, fortzufahren.} other {Du hast diese Antwort angehalten.}}",
   "error": {
-    "title": "{code, select, INTERRUPTED {Die Antwort wurde unterbrochen} CONTENT_FILTERED {Eine Leitplanke hat diese Antwort blockiert} INCOMPLETE {Die Antwort endete vorzeitig} INTERNAL_ERROR {Die Antwort konnte nicht gespeichert werden} other {Die Antwort konnte nicht abgeschlossen werden}}",
-    "hint": "{code, select, INTERRUPTED {Die Verbindung ist abgebrochen. Der bereits empfangene Teil ist gespeichert; du kannst die Antwort neu erzeugen.} CONTENT_FILTERED {Die Leitplanken-Richtlinie hat diese Antwort gestoppt. Formuliere deine Nachricht um oder frag einen Admin nach der Richtlinie.} INCOMPLETE {Das Modell hat aufgehört, bevor es fertig war. Versuche es erneut.} INTERNAL_ERROR {Beim Speichern ist etwas schiefgelaufen. Versuche es erneut.} other {}}",
     "retry": "Erneut versuchen"
   },
   "actions": {
@@ -29,7 +29,7 @@
   },
   "tool": {
     "title": "{kind, select, search {Wissenssuche} image {Bilderzeugung} other {{title}}}",
-    "status": "{status, select, running {Läuft} ok {Fertig} error {Fehlgeschlagen} denied {Blockiert} other {Unbekannt}}",
+    "status": "{status, select, running {Läuft} ok {Fertig} error {Fehlgeschlagen} denied {Blockiert} stopped {Angehalten} other {Unbekannt}}",
     "arguments": "Eingabe",
     "output": "Ergebnis",
     "noArguments": "Keine Eingabe",
@@ -37,7 +37,14 @@
     "noOutput": "Kein Ergebnis",
     "denied": "Eine Leitplanke oder die Richtlinie für personenbezogene Daten hat dieses Ergebnis blockiert.",
     "cut": "Für die Anzeige gekürzt",
-    "copyOutput": "Ergebnis kopieren"
+    "copyOutput": "Ergebnis kopieren",
+    "copyInput": "Eingabe kopieren",
+    "failed": "Das Tool hat einen Fehler gemeldet. Das Modell wurde informiert und hat ohne dieses Ergebnis geantwortet.",
+    "queries": "Gesucht nach",
+    "hits": "{count, plural, one {# Textstelle gefunden} other {# Textstellen gefunden}}",
+    "prompt": "Prompt",
+    "images": "{count, plural, =0 {Es wurde kein Bild erzeugt} one {# Bild erzeugt} other {# Bilder erzeugt}}",
+    "revised": "Vom Bildmodell verwendeter Prompt"
   },
   "image": {
     "open": "Bild {name} öffnen",
@@ -47,7 +54,9 @@
     "next": "Nächstes Bild",
     "download": "Herunterladen",
     "prompt": "Prompt",
-    "close": "Schließen"
+    "close": "Schließen",
+    "missing": "Bild {name} ist nicht mehr verfügbar",
+    "missingShort": "Bild nicht verfügbar"
   },
   "citations": {
     "label": "Quellen",

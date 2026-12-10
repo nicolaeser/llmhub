@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { createTranslator } from "next-intl";
 import {
   closeRun,
   createSseParser,
@@ -10,24 +14,54 @@ import {
   type ChatRun,
 } from "@/app/(app)/chat/_components/chat-stream";
 import {
+  accessError,
+  activeToolCount,
+  busyRetryDelay,
+  chatErrorText,
   checkFiles,
   compareConversations,
+  draftEmpty,
+  EMPTY_DRAFT,
   fileType,
   groupConversations,
-  messagesBefore,
   mergeConversationPage,
+  mergeDrafts,
+  messagesBefore,
+  openAnswerId,
   plainPreview,
   previewText,
-  problemOf,
+  problemCode,
+  refreshConversationPage,
+  reuseMessages,
+  SEND_ERROR_CODES,
   sendErrorCode,
+  sendLanded,
+  shownConversations,
   shownUpdate,
+  signedOutError,
+  staleSetupError,
+  stashDrafts,
+  stashedDrafts,
+  titlePending,
+  uploadFailure,
   upsertConversation,
   usableSettings,
   userMessageBefore,
+  withConversation,
+  withUpload,
+  type ChatDraft,
+  type PendingUpload,
 } from "@/app/(app)/chat/_components/chat-view";
-import type { ChatConversationSummary, ChatMessage, ChatSetup, ChatStreamEvent } from "@/types/chat";
+import type { ChatConversation, ChatConversationSummary, ChatMessage, ChatSetup, ChatStreamEvent } from "@/types/chat";
 
 const encoder = new TextEncoder();
+
+const root = fileURLToPath(new URL("../..", import.meta.url));
+
+function chatTexts(locale: "en" | "de") {
+  const messages = JSON.parse(readFileSync(path.join(root, `lang/${locale}/Chat.json`), "utf8"));
+  return createTranslator({ locale, messages: { Chat: messages }, namespace: "Chat" });
+}
 
 const user: ChatMessage = {
   id: "msg-user",
@@ -389,13 +423,93 @@ test("file checks explain type, size, and count rejections", () => {
   assert.equal(fileType("blob", "IMAGE/PNG"), "image/png");
 });
 
-test("problem bodies and send errors map to the codes the chat explains", () => {
-  assert.deepEqual(problemOf({ code: "CHAT_BUSY", detail: "busy" }, 409), { code: "CHAT_BUSY", detail: "busy" });
-  assert.deepEqual(problemOf(null, 413), { code: "PAYLOAD_TOO_LARGE", detail: "" });
-  assert.deepEqual(problemOf("oops", 500), { code: "REQUEST_FAILED", detail: "" });
-  assert.equal(sendErrorCode("VISION_UNSUPPORTED"), "VISION_UNSUPPORTED");
-  assert.equal(sendErrorCode("CONCURRENCY_LIMIT_EXCEEDED"), "RATE_LIMIT_EXCEEDED");
-  assert.equal(sendErrorCode("UPSTREAM_ERROR"), "other");
+test("problem bodies give a code and never carry the server detail", () => {
+  assert.equal(problemCode({ code: "CHAT_BUSY", detail: "busy" }, 409), "CHAT_BUSY");
+  assert.equal(problemCode({ detail: "text from the provider" }, 401), "UNAUTHORIZED");
+  assert.equal(problemCode(null, 403), "FORBIDDEN");
+  assert.equal(problemCode(null, 404), "NOT_FOUND");
+  assert.equal(problemCode(null, 413), "PAYLOAD_TOO_LARGE");
+  assert.equal(problemCode("<html>bad gateway</html>", 502), "REQUEST_FAILED");
+  assert.equal(problemCode({ code: "" }, 500), "REQUEST_FAILED");
+});
+
+test("every code a chat client can receive maps to one explained code", () => {
+  const received = [
+    "UPSTREAM_ERROR",
+    "NO_HEALTHY_DEPLOYMENT",
+    "BUDGET_EXCEEDED",
+    "RATE_LIMIT_EXCEEDED",
+    "CONCURRENCY_LIMIT_EXCEEDED",
+    "GUARDRAIL_BLOCKED",
+    "PII_BLOCKED",
+    "CHAT_BUSY",
+    "VISION_UNSUPPORTED",
+    "VALIDATION",
+    "PAYLOAD_TOO_LARGE",
+    "NOT_FOUND",
+    "FORBIDDEN",
+    "UNAUTHORIZED",
+    "INTERRUPTED",
+    "CONTENT_FILTERED",
+    "INCOMPLETE",
+    "INTERNAL_ERROR",
+    "CONTEXT_LENGTH_EXCEEDED",
+    "OFFLINE",
+    "REQUEST_FAILED",
+  ];
+  for (const code of received) assert.equal(sendErrorCode(code), code);
+  assert.equal(sendErrorCode("INVALID_PARAMETER"), "VALIDATION");
+  assert.equal(sendErrorCode("MODEL_ACCESS_DENIED"), "MODEL_UNAVAILABLE");
+  assert.equal(sendErrorCode("SERVER_RESTARTING"), "REQUEST_FAILED");
+  assert.equal(sendErrorCode("CLIENT_CLOSED_REQUEST"), "INTERRUPTED");
+  assert.equal(sendErrorCode("Unauthorized"), "UNAUTHORIZED");
+  assert.equal(sendErrorCode("upstream_error"), "UPSTREAM_ERROR");
+  assert.equal(sendErrorCode("insufficient_quota"), "other");
+  assert.equal(sendErrorCode("SOMETHING_NEW"), "other");
+  assert.equal(sendErrorCode(""), "other");
+  assert.equal(sendErrorCode(null), "other");
+  assert.deepEqual(chatErrorText("PII_DETECTOR_UNAVAILABLE", "answer"), { code: "other", phase: "answer" });
+  assert.deepEqual(chatErrorText("UPSTREAM_ERROR", "send"), { code: "UPSTREAM_ERROR", phase: "send" });
+});
+
+test("both languages explain every chat error code in both phases and keep the fallback generic", () => {
+  for (const locale of ["en", "de"] as const) {
+    const t = chatTexts(locale);
+    const seen = new Set<string>();
+    for (const code of [...SEND_ERROR_CODES, "other"] as const) {
+      for (const phase of ["send", "answer"] as const) {
+        const title = t("errors.title", { code, phase });
+        const hint = t("errors.hint", { code, phase });
+        assert.ok(title.length > 3 && !/[{}]/.test(title), `${locale} title ${code}`);
+        assert.ok(hint.length > 10 && !/[{}]/.test(hint), `${locale} hint ${code}`);
+        if (phase === "send") seen.add(title);
+      }
+    }
+    assert.equal(seen.size, SEND_ERROR_CODES.length + 1, `${locale} titles differ per code`);
+    assert.equal(
+      t("errors.title", chatErrorText("text from the provider", "send")),
+      t("errors.title", { code: "other", phase: "send" }),
+    );
+    assert.notEqual(
+      t("errors.title", { code: "other", phase: "send" }),
+      t("errors.title", { code: "other", phase: "answer" }),
+    );
+    assert.ok(t("upload.reason", { reason: "unreadable", limit: 10, megabytes: 20 }).length > 10);
+  }
+});
+
+test("access, sign-out, and stale setup errors are told apart", () => {
+  assert.equal(signedOutError("UNAUTHORIZED"), true);
+  assert.equal(signedOutError("FORBIDDEN"), false);
+  assert.equal(accessError("FORBIDDEN"), true);
+  assert.equal(accessError("MODEL_ACCESS_DENIED"), false);
+  assert.equal(accessError("UPSTREAM_ERROR"), false);
+  assert.equal(staleSetupError("VALIDATION"), true);
+  assert.equal(staleSetupError("MODEL_ACCESS_DENIED"), true);
+  assert.equal(staleSetupError("CHAT_BUSY"), false);
+  assert.equal(uploadFailure("VALIDATION"), "unreadable");
+  assert.equal(uploadFailure("PAYLOAD_TOO_LARGE"), "size");
+  assert.equal(uploadFailure("REQUEST_FAILED"), null);
 });
 
 test("previews and usable settings follow what the setup still offers", () => {
@@ -420,4 +534,177 @@ test("previews and usable settings follow what the setup still offers", () => {
     ),
     { system: "", serverIds: ["s1"], knowledgeIds: ["k1"], imageGeneration: false, reasoning: "low" },
   );
+  const chosen = { system: "", serverIds: ["s1", "s2"], knowledgeIds: ["k1"], imageGeneration: true, reasoning: "off" as const };
+  const model = (id: string, tools: boolean | null) => ({ id, label: id, provider: null, vision: null, tools, reasoning: null, contextTokens: null });
+  const offering = { ...setup, models: [model("plain", false), model("unknown", null), model("able", true)] };
+  assert.equal(activeToolCount(chosen, offering), 2);
+  assert.equal(activeToolCount(chosen, offering, "able"), 2);
+  assert.equal(activeToolCount(chosen, offering, "unknown"), 2);
+  assert.equal(activeToolCount(chosen, offering, "plain"), 0);
+  assert.equal(activeToolCount(chosen, offering, "gone"), 2);
+});
+
+function upload(key: string, status: PendingUpload["status"] = "ready"): PendingUpload {
+  return { key, attachment: { ...attachment, id: `att-${key}`, name: `${key}.png` }, status, progress: 1, preview: null };
+}
+
+function conversation(id: string, messages: ChatMessage[], extra: Partial<ChatConversation> = {}): ChatConversation {
+  return {
+    ...summary(id, "2026-12-10T09:00:00.000Z"),
+    settings: { system: "", serverIds: [], knowledgeIds: [], imageGeneration: false, reasoning: "off" },
+    running: false,
+    messages,
+    ...extra,
+  };
+}
+
+test("a refused send gives the text and attachments back without losing what was typed since", () => {
+  const sent: ChatDraft = { text: "first try", uploads: [upload("a"), upload("b", "failed")] };
+  assert.equal(draftEmpty(undefined), true);
+  assert.equal(draftEmpty(EMPTY_DRAFT), true);
+  assert.equal(draftEmpty({ text: "", uploads: [upload("a")] }), false);
+  assert.equal(mergeDrafts(sent, undefined), sent);
+  assert.equal(mergeDrafts(sent, EMPTY_DRAFT), sent);
+  const merged = mergeDrafts(sent, { text: "typed meanwhile", uploads: [upload("c"), upload("a")] });
+  assert.equal(merged.text, "first try\ntyped meanwhile");
+  assert.deepEqual(merged.uploads.map((item) => item.key), ["a", "b", "c"]);
+  assert.equal(mergeDrafts({ text: "", uploads: [upload("a")] }, { text: "typed", uploads: [] }).text, "typed");
+});
+
+test("an upload keeps reporting to its draft after the draft moved to another conversation", () => {
+  const drafts = { "": EMPTY_DRAFT, "conv-1": { text: "moved", uploads: [upload("a", "uploading"), upload("b")] } };
+  const done = withUpload(drafts, "a", { status: "ready", progress: 1 });
+  assert.equal(done["conv-1"].uploads[0].status, "ready");
+  assert.equal(done["conv-1"].uploads[1], drafts["conv-1"].uploads[1]);
+  assert.equal(done[""], drafts[""]);
+  assert.equal(withUpload(drafts, "removed", { status: "failed" }), drafts);
+});
+
+test("a send with an unknown outcome counts as stored only when the server shows it", () => {
+  const stored: ChatMessage[] = [
+    { ...user, id: "u1" },
+    { ...finalMessage, id: "a1" },
+  ];
+  const mine: ChatMessage = { ...user, id: "u2", parts: [{ type: "file", attachment }, { type: "text", text: "second question" }] };
+  const answer: ChatMessage = { ...finalMessage, id: "a2", finish: "stopped" };
+  const plain = { text: "second question", attachmentIds: ["att-1"] };
+  assert.equal(sendLanded(stored, stored, plain), false);
+  assert.equal(sendLanded(stored, [...stored, mine, answer], plain), true);
+  assert.equal(sendLanded(stored, [...stored, { ...mine, parts: [{ type: "text", text: "from another tab" }] }, answer], plain), false);
+  assert.equal(sendLanded(stored, [...stored, { ...mine, parts: [{ type: "text", text: "second question" }] }, answer], plain), false);
+  assert.equal(sendLanded([], [{ ...user, id: "u9", parts: [{ type: "text", text: "hello" }] }], { text: "hello", attachmentIds: [] }), true);
+
+  const retry = { text: "", attachmentIds: [], retryOf: "a1" };
+  assert.equal(sendLanded(stored, stored, retry), false);
+  assert.equal(sendLanded(stored, [stored[0], { ...finalMessage, id: "a1-new" }], retry), true);
+  assert.equal(sendLanded(stored, [], { ...retry, retryOf: "never-there" }), false);
+
+  const edit = { text: "edited", attachmentIds: [], editOf: "u1" };
+  assert.equal(sendLanded(stored, stored, edit), false);
+  const edited: ChatMessage = { ...user, id: "u1", parts: [{ type: "text", text: "edited" }] };
+  assert.equal(sendLanded(stored, [edited, { ...finalMessage, id: "a1-new" }], edit), true);
+  assert.equal(sendLanded(stored, [edited, stored[1]], edit), false);
+  assert.equal(sendLanded(stored, [edited], edit), false);
+});
+
+test("reloading a conversation keeps unchanged message objects so the thread does not redraw", () => {
+  const current: ChatMessage[] = [
+    { ...user, id: "u1" },
+    { ...finalMessage, id: "a1" },
+  ];
+  const same = structuredClone(current);
+  assert.equal(reuseMessages(current, same), current);
+  assert.equal(reuseMessages(undefined, same), same);
+  const changed = [same[0], { ...same[1], finish: "stopped" as const }, { ...user, id: "u2" }];
+  const merged = reuseMessages(current, changed);
+  assert.equal(merged[0], current[0]);
+  assert.notEqual(merged[1], current[1]);
+  assert.equal(merged[1].finish, "stopped");
+  assert.equal(merged.length, 3);
+  assert.equal(reuseMessages(current, [same[0]]).length, 1);
+
+  const loaded = conversation("c1", same, { title: "Renamed" });
+  const kept = withConversation(conversation("c1", current), loaded);
+  assert.equal(kept.messages, current);
+  assert.equal(kept.title, "Renamed");
+  const patched = withConversation(conversation("c1", current), { ...loaded, messages: undefined });
+  assert.equal(patched.messages, current);
+  assert.deepEqual(withConversation(undefined, { ...loaded, messages: undefined }).messages, []);
+});
+
+test("a late title is waited for only after an answer that can get one", () => {
+  const done: ChatMessage[] = [{ ...user, id: "u1" }, { ...finalMessage, id: "a1" }];
+  assert.equal(titlePending(conversation("c1", done, { title: "" })), true);
+  assert.equal(titlePending(conversation("c1", done, { title: "Named" })), false);
+  assert.equal(titlePending(conversation("c1", done, { title: "", running: true })), false);
+  assert.equal(titlePending(conversation("c1", [done[0], { ...finalMessage, finish: "stopped" }], { title: "" })), false);
+  assert.equal(titlePending(conversation("c1", [done[0], { ...finalMessage, finish: "error" }], { title: "" })), false);
+  assert.equal(titlePending(conversation("c1", [], { title: "" })), false);
+  assert.equal(openAnswerId([done[0], { ...finalMessage, id: "open", finish: null }]), "open");
+  assert.equal(openAnswerId(done), null);
+  assert.equal(openAnswerId([done[0]]), null);
+  assert.equal(openAnswerId([]), null);
+});
+
+test("refreshing the first page updates rows, keeps later pages, and drops rows deleted elsewhere", () => {
+  const row = (id: string, hour: number, extra: Partial<ChatConversationSummary> = {}) => ({
+    ...summary(id, `2026-12-10T${String(hour).padStart(2, "0")}:00:00.000Z`),
+    title: id,
+    ...extra,
+  });
+  const current = { rows: [row("a", 12), row("gone", 11), row("b", 10), row("old", 2)], nextCursor: "after-old" };
+  const fresh = { rows: [row("new", 13), row("a", 12, { title: "A renamed" }), row("b", 10)], nextCursor: "after-b" };
+  const merged = refreshConversationPage(current, fresh, new Set());
+  assert.deepEqual(merged.rows.map((item) => item.id), ["new", "a", "b", "old"]);
+  assert.equal(merged.rows[1].title, "A renamed");
+  assert.equal(merged.nextCursor, "after-old");
+  assert.deepEqual(
+    refreshConversationPage(current, fresh, new Set(["gone"])).rows.map((item) => item.id),
+    ["new", "a", "gone", "b", "old"],
+  );
+  const whole = refreshConversationPage(current, { rows: [row("a", 12)], nextCursor: null }, new Set());
+  assert.deepEqual(whole.rows.map((item) => item.id), ["a"]);
+  assert.equal(whole.nextCursor, null);
+  const firstOnly = refreshConversationPage({ rows: [row("a", 12)], nextCursor: "after-a" }, fresh, new Set());
+  assert.equal(firstOnly.nextCursor, "after-b");
+});
+
+test("empty untitled conversations stay out of the list unless they are open or running", () => {
+  const rows = [
+    { ...summary("answered", "2026-12-10T09:00:00.000Z"), messageCount: 2 },
+    { ...summary("titled", "2026-12-10T08:00:00.000Z"), title: "Plan", messageCount: 0 },
+    { ...summary("orphan", "2026-12-10T07:00:00.000Z"), title: "", messageCount: 0 },
+    { ...summary("starting", "2026-12-10T06:00:00.000Z"), title: "", messageCount: 0 },
+  ];
+  assert.deepEqual(shownConversations(rows, null, new Set(["starting"])).map((item) => item.id), ["answered", "titled", "starting"]);
+  assert.deepEqual(shownConversations(rows, "orphan", new Set()).map((item) => item.id), ["answered", "titled", "orphan"]);
+});
+
+test("a busy conversation is retried a few times, then reported", () => {
+  const delays = [0, 1, 2, 3, 4].map(busyRetryDelay);
+  const waits = delays.filter((delay): delay is number => delay !== null);
+  assert.ok(waits.length >= 2 && waits.length <= 4);
+  assert.equal(delays[waits.length], null);
+  assert.ok(waits.reduce((sum, delay) => sum + delay, 0) <= 3000);
+  assert.deepEqual([...waits].sort((a, b) => a - b), waits);
+});
+
+test("drafts survive a session end only for the same person and only for an hour", () => {
+  const now = Date.parse("2026-12-10T12:00:00.000Z");
+  const drafts = { "": { text: "new chat text", uploads: [upload("a")] }, "conv-1": { text: "reply", uploads: [] }, "conv-2": { text: "  ", uploads: [] } };
+  const stash = stashDrafts("person-a", drafts, now);
+  assert.ok(stash);
+  assert.equal(stash.includes("att-a"), false);
+  assert.deepEqual(stashedDrafts(stash, "person-a", now + 60_000), {
+    "": { text: "new chat text", uploads: [] },
+    "conv-1": { text: "reply", uploads: [] },
+  });
+  assert.deepEqual(stashedDrafts(stash, "person-b", now + 60_000), {});
+  assert.deepEqual(stashedDrafts(stash, "person-a", now + 3_600_001), {});
+  assert.deepEqual(stashedDrafts(stash, "person-a", now - 1), {});
+  assert.deepEqual(stashedDrafts("{not json", "person-a", now), {});
+  assert.deepEqual(stashedDrafts(JSON.stringify({ owner: "person-a", at: now, texts: { a: 5, b: "" } }), "person-a", now), {});
+  assert.deepEqual(stashedDrafts(null, "person-a", now), {});
+  assert.equal(stashDrafts("person-a", { "": EMPTY_DRAFT }, now), null);
+  assert.equal(stashDrafts("", drafts, now), null);
 });

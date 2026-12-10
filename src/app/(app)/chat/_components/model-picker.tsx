@@ -1,10 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Autocomplete,
   Button,
-  Chip,
+  Drawer,
   EmptyState,
   Header,
   ListBox,
@@ -14,48 +14,36 @@ import {
 } from "@heroui/react";
 import { ChevronDown, TriangleAlert } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useMediaQuery } from "@/lib/hooks/use-media-query";
+import { BELOW_MD, useMediaQuery } from "@/lib/hooks/use-media-query";
 import type { ChatModel } from "@/types/chat";
 import { COARSE_POINTER } from "./chat-view";
+import { modelGroups, modelHints, modelSearchText, needsId, sharedLabels } from "./model-view";
 
-const CAPABILITIES = ["vision", "tools", "reasoning"] as const;
-
-type ProviderGroup = { id: string; provider: string | null; models: ChatModel[] };
-
-function byProvider(models: readonly ChatModel[]): ProviderGroup[] {
-  const groups = new Map<string, ProviderGroup>();
-  for (const model of models) {
-    const id = model.provider ?? "";
-    const group = groups.get(id) ?? { id: `provider:${id}`, provider: model.provider, models: [] };
-    group.models.push(model);
-    groups.set(id, group);
+function revealSelected(pane: HTMLElement | null) {
+  const item = pane?.querySelector<HTMLElement>('[aria-selected="true"]');
+  if (!pane || !item) return;
+  let top = 0;
+  let node: HTMLElement | null = item;
+  while (node && node !== pane) {
+    top += node.offsetTop;
+    node = node.offsetParent instanceof HTMLElement ? node.offsetParent : null;
   }
-  return [...groups.values()];
+  if (node !== pane) return;
+  pane.scrollTop = top - (pane.clientHeight - item.offsetHeight) / 2;
 }
 
-function ModelItem({ model, showProvider }: { model: ChatModel; showProvider: boolean }) {
+function ModelItem({ model, showId }: { model: ChatModel; showId: boolean }) {
   const t = useTranslations("Chat.model");
-  const known = CAPABILITIES.filter((capability) => model[capability] === true);
-  const detail = [
-    showProvider ? model.provider : null,
-    model.label !== model.id ? model.id : null,
-    model.contextTokens ? t("context", { tokens: model.contextTokens }) : null]
-    .filter(Boolean)
-    .join(" · ");
+  const facts = [
+    ...modelHints(model).map((hint) => t("hint", { capability: hint.capability, has: String(hint.has) })),
+    ...(model.contextTokens ? [t("context", { tokens: model.contextTokens })] : []),
+  ];
   return (
-    <ListBox.Item id={model.id} textValue={`${model.label} ${model.id} ${model.provider ?? ""}`}>
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <span className="truncate text-sm text-foreground">{model.label}</span>
-        {detail ? <span className="truncate text-xs text-muted">{detail}</span> : null}
-        {known.length ? (
-          <span className="flex flex-wrap gap-1">
-            {known.map((capability) => (
-              <Chip key={capability} size="sm" variant="soft">
-                {t("capability", { capability })}
-              </Chip>
-            ))}
-          </span>
-        ) : null}
+    <ListBox.Item id={model.id} textValue={modelSearchText(model)}>
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="text-sm break-words text-foreground">{model.label}</span>
+        {showId ? <span className="font-mono text-xs break-all text-muted">{model.id}</span> : null}
+        {facts.length ? <span className="text-xs text-muted">{facts.join(" · ")}</span> : null}
       </div>
       <ListBox.ItemIndicator />
     </ListBox.Item>
@@ -78,63 +66,116 @@ export default function ModelPicker({
   const t = useTranslations("Chat.model");
   const tCommon = useTranslations("Common");
   const coarse = useMediaQuery(COARSE_POINTER);
+  const sheet = useMediaQuery(BELOW_MD);
   const [open, setOpen] = useState(false);
+  const pane = useRef<HTMLDivElement>(null);
   const { contains } = useFilter({ sensitivity: "base" });
+  const groups = useMemo(() => modelGroups(models), [models]);
+  const shared = useMemo(() => sharedLabels(models), [models]);
   const current = models.find((model) => model.id === value);
   const missing = Boolean(value && !current);
-  const groups = byProvider(models);
   const shown = current?.label ?? value ?? t("none");
+  const grouped = groups.some((group) => group.vendor !== null);
+
+  useEffect(() => {
+    if (!open) return;
+    const frame = requestAnimationFrame(() => revealSelected(pane.current));
+    return () => cancelAnimationFrame(frame);
+  }, [open]);
+
+  const trigger = (
+    <Button
+      size="sm"
+      variant="ghost"
+      isDisabled={isDisabled || models.length === 0}
+      aria-label={t("open", { model: shown, missing: String(missing) })}
+      aria-haspopup="dialog"
+      onPress={sheet ? () => setOpen(true) : undefined}
+      className={`max-w-64 min-w-0 ${className ?? ""}`}
+    >
+      {missing ? <TriangleAlert size={14} aria-hidden className="shrink-0 text-warning" /> : null}
+      <span className="truncate">{shown}</span>
+      <ChevronDown size={14} aria-hidden className="shrink-0 text-muted" />
+    </Button>
+  );
+
+  const missingNote = missing ? <p className="px-2 text-xs break-words text-warning">{t("missing", { model: value ?? "" })}</p> : null;
+
+  const search = (
+    <SearchField autoFocus={!coarse} aria-label={t("search")} variant="secondary" fullWidth>
+      <SearchField.Group>
+        <SearchField.SearchIcon />
+        <SearchField.Input autoComplete="off" placeholder={t("search")} />
+        <SearchField.ClearButton />
+      </SearchField.Group>
+    </SearchField>
+  );
+
+  const options = (
+    <ListBox
+      aria-label={t("title")}
+      selectionMode="single"
+      selectedKeys={current ? [current.id] : []}
+      onSelectionChange={(keys) => {
+        if (keys === "all") return;
+        const [next] = [...keys];
+        setOpen(false);
+        if (next !== undefined && String(next) !== value) onChange(String(next));
+      }}
+      renderEmptyState={() => <EmptyState>{tCommon("noResults")}</EmptyState>}
+    >
+      {grouped
+        ? groups.map((group) => (
+            <ListBox.Section key={group.id} id={group.id}>
+              <Header>{group.vendor ?? t("otherProvider")}</Header>
+              {group.models.map((model) => (
+                <ModelItem key={model.id} model={model} showId={needsId(model, shared)} />
+              ))}
+            </ListBox.Section>
+          ))
+        : groups.flatMap((group) =>
+            group.models.map((model) => <ModelItem key={model.id} model={model} showId={needsId(model, shared)} />),
+          )}
+    </ListBox>
+  );
+
+  if (sheet) {
+    return (
+      <>
+        {trigger}
+        <Drawer.Backdrop variant="blur" isOpen={open} onOpenChange={setOpen}>
+          <Drawer.Content placement="bottom">
+            <Drawer.Dialog aria-label={t("title")} className="h-[85vh] max-h-full">
+              <Drawer.Handle />
+              <Drawer.CloseTrigger aria-label={tCommon("close")} />
+              <Autocomplete.Filter filter={contains}>
+                <Drawer.Header>
+                  <Drawer.Heading className="pr-10">{t("title")}</Drawer.Heading>
+                  {missingNote}
+                  {search}
+                </Drawer.Header>
+                <Drawer.Body ref={pane} className="relative">
+                  {options}
+                </Drawer.Body>
+              </Autocomplete.Filter>
+            </Drawer.Dialog>
+          </Drawer.Content>
+        </Drawer.Backdrop>
+      </>
+    );
+  }
 
   return (
     <Popover isOpen={open} onOpenChange={setOpen}>
-      <Button
-        size="sm"
-        variant="ghost"
-        isDisabled={isDisabled || models.length === 0}
-        aria-label={t("open", { model: shown, missing: String(missing) })}
-        className={`min-w-0 ${className ?? ""}`}
-      >
-        {missing ? <TriangleAlert size={14} aria-hidden className="shrink-0 text-warning" /> : null}
-        <span className="truncate">{shown}</span>
-        <ChevronDown size={14} aria-hidden className="shrink-0 text-muted" />
-      </Button>
-      <Popover.Content placement="bottom start" className="w-80 max-w-[calc(100vw-2rem)]">
+      {trigger}
+      <Popover.Content placement="bottom start" className="w-96 max-w-[calc(100vw-2rem)]">
         <Popover.Dialog aria-label={t("title")} className="flex flex-col gap-2 p-2">
-          {missing ? <p className="px-2 pt-1 text-xs text-warning">{t("missing", { model: value ?? "" })}</p> : null}
+          {missingNote}
           <Autocomplete.Filter filter={contains}>
-            <SearchField autoFocus={!coarse} aria-label={t("search")} variant="secondary">
-              <SearchField.Group>
-                <SearchField.SearchIcon />
-                <SearchField.Input autoComplete="off" placeholder={t("search")} />
-                <SearchField.ClearButton />
-              </SearchField.Group>
-            </SearchField>
-            <ListBox
-              aria-label={t("title")}
-              selectionMode="single"
-              disallowEmptySelection
-              selectedKeys={current ? [current.id] : []}
-              onSelectionChange={(keys) => {
-                if (keys === "all") return;
-                const [next] = [...keys];
-                if (next === undefined) return;
-                setOpen(false);
-                if (String(next) !== value) onChange(String(next));
-              }}
-              renderEmptyState={() => <EmptyState>{tCommon("noResults")}</EmptyState>}
-              className="max-h-80 overflow-y-auto"
-            >
-              {groups.length > 1
-                ? groups.map((group) => (
-                    <ListBox.Section key={group.id} id={group.id}>
-                      <Header>{group.provider ?? t("otherProvider")}</Header>
-                      {group.models.map((model) => (
-                        <ModelItem key={model.id} model={model} showProvider={false} />
-                      ))}
-                    </ListBox.Section>
-                  ))
-                : models.map((model) => <ModelItem key={model.id} model={model} showProvider />)}
-            </ListBox>
+            {search}
+            <div ref={pane} className="relative max-h-[min(26rem,60vh)] overflow-y-auto">
+              {options}
+            </div>
           </Autocomplete.Filter>
         </Popover.Dialog>
       </Popover.Content>

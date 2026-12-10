@@ -25,7 +25,7 @@ import { chatLoopSink, HUB_TOOL_END, parsePipeBlock } from "@/lib/chat/stream";
 import { cutText, cutTextWithEllipsis } from "@/lib/chat/text";
 import { CHAT_TITLE_FALLBACK_CHARS, fallbackTitle } from "@/lib/chat/title";
 import { isImageTool } from "@/lib/chat/toolset";
-import { chatUsageOf, errorDetail } from "@/lib/chat/turn";
+import { chatUsageOf } from "@/lib/chat/turn";
 import { summarizeTurn } from "@/lib/chat/usage";
 import { GENERATE_IMAGE_TOOL } from "@/lib/mcp/media-tools";
 import type { McpBoundTool, McpCallRecord } from "@/types/mcp";
@@ -106,10 +106,6 @@ test("text is cut by code units, returned unchanged when short, and never splits
   const title = fallbackTitle("😀".repeat(200));
   assert.ok(title.length <= CHAT_TITLE_FALLBACK_CHARS + 1);
   assert.doesNotMatch(title, LONE_SURROGATE);
-
-  const detail = errorDetail("😀".repeat(400));
-  assert.ok(detail.length <= 300);
-  assert.doesNotMatch(detail, LONE_SURROGATE);
 });
 
 test("the unpacked size of an office file is read from its zip directory", () => {
@@ -135,6 +131,7 @@ test("only the chat's own image tool may hand image ids to the chat", () => {
       imageTool: allowed,
       state: { toolLimit: false, transcript: null },
       onDone: () => {},
+      failureCode: () => "UPSTREAM_ERROR",
     });
   const imageCheck = (tool: McpBoundTool) => isImageTool(tool, image);
   const remote = parsePipeBlock(sinkFor(imageCheck).toolEnd(0, record(bound("remote", GENERATE_IMAGE_TOOL), structured))[0]!.trim());

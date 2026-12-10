@@ -4,12 +4,12 @@ import { highlightCode, languageOf, looksLikeJson, toneOf, tokensOf } from "@/ap
 import { repairStreamingMarkdown } from "@/app/(app)/chat/_components/markdown-stream";
 import {
   answerText,
+  cutOffToolCall,
   argumentPreview,
   dayPart,
   documentKind,
   durationParts,
   editorRows,
-  explainedError,
   firstName,
   fitBox,
   galleryColumns,
@@ -207,6 +207,27 @@ test("answerText joins the visible text parts for copying", () => {
   );
 });
 
+test("cutOffToolCall names the tool call a stop interrupted and nothing else", () => {
+  const call = (callId: string, status: ChatToolPart["status"]): ChatToolPart => ({
+    type: "tool",
+    callId,
+    server: "s1",
+    serverName: "Helpdesk",
+    tool: "get_ticket",
+    title: "Get ticket",
+    arguments: "{}",
+    status,
+    output: null,
+    durationMs: 40,
+  });
+  const text: ChatMessagePart = { type: "text", text: "Looking it up." };
+  assert.equal(cutOffToolCall({ finish: "stopped", parts: [text, call("a", "ok"), call("b", "error")] }), "b");
+  assert.equal(cutOffToolCall({ finish: "stopped", parts: [call("a", "error"), text] }), null);
+  assert.equal(cutOffToolCall({ finish: "stopped", parts: [call("a", "ok")] }), null);
+  assert.equal(cutOffToolCall({ finish: "error", parts: [call("a", "error")] }), null);
+  assert.equal(cutOffToolCall({ finish: "stopped", parts: [] }), null);
+});
+
 test("streamStage describes what the streaming answer is doing", () => {
   assert.equal(streamStage([]), "thinking");
   assert.equal(streamStage([{ type: "reasoning", text: "x", durationMs: null }]), "reasoning");
@@ -325,11 +346,4 @@ test("editor and long text helpers bound the user message view", () => {
   assert.equal(isLongText("short"), false);
   assert.equal(isLongText("x".repeat(1300)), true);
   assert.equal(isLongText("a\n".repeat(20)), true);
-});
-
-test("explainedError only claims codes the thread can explain in the user's language", () => {
-  assert.equal(explainedError("INTERRUPTED"), true);
-  assert.equal(explainedError("CONTENT_FILTERED"), true);
-  assert.equal(explainedError("UPSTREAM_ERROR"), false);
-  assert.equal(explainedError(null), false);
 });

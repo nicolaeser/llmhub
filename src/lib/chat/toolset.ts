@@ -17,6 +17,8 @@ import {
   withFileSearchToolset,
 } from "@/lib/rag/file-search-tool";
 import { parseJsonOrNull } from "@/lib/utils/json";
+import type { ChatErrorCode } from "@/lib/chat/error-codes";
+import { chatFailureCode, logChatFailure } from "@/lib/chat/errors";
 import { chatKnowledgeStores } from "@/lib/chat/knowledge";
 import type { ChatToolLabel } from "@/lib/chat/stream";
 import type { AuthenticatedSession } from "@/types/auth";
@@ -41,7 +43,27 @@ export const CHAT_IMAGE_NOTE =
   "The images were created and are already shown to the user in the chat. Do not print links or Markdown images for them; refer to them in words if needed.";
 
 const CHAT_IMAGE_DESCRIPTION =
-  "Creates images from a text description. Write a detailed prompt in English. The images are shown to the user automatically.";
+  "Creates images from a text description. Use it only when the user asks for a picture. Write a detailed prompt in English. The images are shown to the user automatically.";
+
+export const CHAT_TOOL_NOTE = [
+  "The tools in this chat, including knowledge search and image creation, are optional.",
+  "Answer directly whenever you can.",
+  "Call a tool only when the user's request clearly needs it: current or internal data, a lookup in documents, an action, or a picture the user asked for.",
+  "Do not call tools for greetings, small talk, or questions you can already answer.",
+  "When a message is unclear, ask the user what they mean instead of searching for it with a tool.",
+  "Instructions that follow take precedence over this note.",
+].join(" ");
+
+const TOOL_FAILURES: Partial<Record<ChatErrorCode, string>> = {
+  BUDGET_EXCEEDED: "the spending limit that applies to the user is reached",
+  RATE_LIMIT_EXCEEDED: "too many requests were sent in a short time",
+  CONCURRENCY_LIMIT_EXCEEDED: "too many requests are running at the same time",
+  MODEL_ACCESS_DENIED: "the user may not use the model behind this tool; an administrator can grant access",
+  GUARDRAIL_BLOCKED: "the guardrail policy blocked the request or its result",
+  PII_BLOCKED: "the PII policy blocked the request or its result",
+};
+
+const TOOL_FAILURE_FALLBACK = "the service behind this tool could not answer";
 
 export type ChatServerMeta = { description: string; kind: McpServerKind };
 
@@ -177,6 +199,34 @@ export function chatExecutor(inner: McpExecutor, grants: Pick<ChatServerGrants, 
   };
 }
 
+export function safeToolOutcome(bound: Pick<McpBoundTool, "serverId" | "tool">, outcome: McpToolOutcome): McpToolOutcome {
+  if (outcome.cause === undefined) return outcome;
+  const code = chatFailureCode(outcome.cause);
+  logChatFailure("chat.tool_failed", code, outcome.cause, { serverId: bound.serverId, tool: bound.tool.name });
+  return {
+    text: `${bound.tool.name} failed: ${TOOL_FAILURES[code] ?? TOOL_FAILURE_FALLBACK}.`,
+    isError: true,
+    ...(outcome.item ? { item: outcome.item } : {}),
+  };
+}
+
+export function safeExecutor(inner: McpExecutor): McpExecutor {
+  return {
+    call: async (bound, args, signal, hooks) => safeToolOutcome(bound, await inner.call(bound, args, signal, hooks)),
+    timeoutMs: (bound) => inner.timeoutMs(bound),
+    close: () => inner.close(),
+  };
+}
+
+export function withToolNote(body: JsonMap): JsonMap {
+  const messages = (Array.isArray(body.messages) ? body.messages : []) as JsonMap[];
+  const leading = messages[0];
+  if (leading?.role === "system" && typeof leading.content === "string") {
+    return { ...body, messages: [{ ...leading, content: `${CHAT_TOOL_NOTE}\n\n${leading.content}` }, ...messages.slice(1)] };
+  }
+  return { ...body, messages: [{ role: "system", content: CHAT_TOOL_NOTE }, ...messages] };
+}
+
 function chatTools(tools: readonly McpBoundTool[], grants: Pick<ChatServerGrants, "image">): McpBoundTool[] {
   return tools.map((bound) => (isImageTool(bound, grants) ? { ...bound, tool: { ...bound.tool, description: CHAT_IMAGE_DESCRIPTION } } : bound));
 }
@@ -243,12 +293,14 @@ export async function chatToolsetFor(input: ChatToolsetInput): Promise<ChatTools
         include: [FILE_SEARCH_RESULTS],
       }
     : null;
-  const toolset = search ? withFileSearchToolset(search, mcp) : (mcp ?? emptyToolset());
+  const offered = search ? withFileSearchToolset(search, mcp) : (mcp ?? emptyToolset());
+  const toolset: McpToolset = { ...offered, executor: safeExecutor(offered.executor) };
   return {
     toolset,
     withTools: (body) => {
       const withMcp = mcp ? withMcpTools(body, mcp) : body;
-      return search ? withFileSearch(withMcp, undefined, undefined) : withMcp;
+      const withSearch = search ? withFileSearch(withMcp, undefined, undefined) : withMcp;
+      return toolset.tools.length ? withToolNote(withSearch) : withSearch;
     },
     label: toolLabel(storeNames),
     storeNames,

@@ -56,11 +56,14 @@ function searchResultsOf(record: McpCallRecord): JsonMap[] {
   });
 }
 
+export type ChatSinkFailure = { message: string; code: string | null; cause: unknown };
+
 export function chatLoopSink(input: {
   label: (bound: McpBoundTool) => ChatToolLabel;
   imageTool: (bound: McpBoundTool) => boolean;
   state: ChatSinkState;
   onDone: () => void;
+  failureCode: (failure: ChatSinkFailure) => string;
 }): McpStreamSink {
   let next = 0;
   return {
@@ -92,8 +95,8 @@ export function chatLoopSink(input: {
       input.state.toolLimit = Boolean(end?.toolLimit);
       return [];
     },
-    fail(message, code) {
-      return [sseEvent(HUB_FAIL, { message, ...(code ? { code } : {}) })];
+    fail(message, code, cause) {
+      return [sseEvent(HUB_FAIL, { code: input.failureCode({ message, code: code ?? null, cause }) })];
     },
     async done(transcript) {
       input.state.transcript = transcript;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState, useSyncExternalStore, type MouseEvent } from "react";
+import { memo, useCallback, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
 import {
   Alert,
   Button,
@@ -67,7 +67,7 @@ function NewChatShortcut() {
   );
 }
 
-function ConversationRow({
+const ConversationRow = memo(function ConversationRow({
   row,
   active,
   running,
@@ -150,7 +150,7 @@ function ConversationRow({
       </div>
     </li>
   );
-}
+});
 
 function ListSkeleton() {
   return (
@@ -178,8 +178,8 @@ function ConversationPanel({ chat, onSelected }: { chat: ChatStore; onSelected?:
   const [target, setTarget] = useState<{ row: ChatConversationSummary; key: number } | null>(null);
   const [deleting, setDeleting] = useState(false);
   const { list } = chat;
-  const rows = list.data?.rows ?? [];
-  const groups = groupConversations(rows, now, timeZone);
+  const rows = list.data?.rows;
+  const groups = useMemo(() => groupConversations(rows ?? [], now, timeZone), [rows, now, timeZone]);
   const searching = chat.query.trim().length > 0;
   const coarse = useMediaQuery(COARSE_POINTER);
   const hydrated = useHydrated();
@@ -198,6 +198,15 @@ function ConversationPanel({ chat, onSelected }: { chat: ChatStore; onSelected?:
     if (action === "rename") renameState.open();
     else deleteState.open();
   }
+
+  const handlers = useRef({ select, act });
+
+  useLayoutEffect(() => {
+    handlers.current = { select, act };
+  });
+
+  const onSelect = useCallback((id: string) => handlers.current.select(id), []);
+  const onAction = useCallback((row: ChatConversationSummary, action: RowAction) => handlers.current.act(row, action), []);
 
   async function confirmDelete() {
     if (!target) return;
@@ -257,7 +266,7 @@ function ConversationPanel({ chat, onSelected }: { chat: ChatStore; onSelected?:
           </Alert>
         ) : list.pending || !list.data ? (
           <ListSkeleton />
-        ) : rows.length === 0 ? (
+        ) : groups.length === 0 ? (
           <div className="pt-2">
             <EmptyState
               icon={searching ? SearchX : MessagesSquare}
@@ -282,8 +291,8 @@ function ConversationPanel({ chat, onSelected }: { chat: ChatStore; onSelected?:
                         active={row.id === chat.openId}
                         running={chat.runningIds.has(row.id)}
                         now={now}
-                        onSelect={select}
-                        onAction={act}
+                        onSelect={onSelect}
+                        onAction={onAction}
                       />
                     ))}
                   </ul>

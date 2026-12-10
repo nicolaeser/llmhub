@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Button, Modal, buttonVariants } from "@heroui/react";
-import { ChevronLeft, ChevronRight, Download } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, ImageOff } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { fitBox, type GalleryItem } from "./thread-view";
 
@@ -28,6 +28,8 @@ export default function ImageLightbox({
   const format = useFormatter();
   const count = items.length;
   const current = items[index] ?? null;
+  const [missing, setMissing] = useState<ReadonlySet<string>>(() => new Set());
+  const gone = current ? missing.has(current.attachment.id) : false;
 
   useEffect(() => {
     if (!isOpen || count < 2) return;
@@ -67,19 +69,27 @@ export default function ImageLightbox({
                 )}
               </Modal.Header>
               <Modal.Body>
-                <img
-                  key={current.attachment.id}
-                  src={full}
-                  alt={t("alt", {
-                    hasPrompt: String(Boolean(current.prompt)),
-                    prompt: current.prompt ?? "",
-                    name: current.attachment.name,
-                  })}
-                  width={box.width}
-                  height={box.height}
-                  decoding="async"
-                  className="mx-auto block h-auto max-h-[70vh] max-w-full rounded-xl bg-default object-contain"
-                />
+                {gone ? (
+                  <p className="flex h-48 flex-col items-center justify-center gap-2 rounded-xl bg-default text-sm text-muted">
+                    <ImageOff size={20} aria-hidden />
+                    {t("missing", { name: current.attachment.name })}
+                  </p>
+                ) : (
+                  <img
+                    key={current.attachment.id}
+                    src={full}
+                    alt={t("alt", {
+                      hasPrompt: String(Boolean(current.prompt)),
+                      prompt: current.prompt ?? "",
+                      name: current.attachment.name,
+                    })}
+                    width={box.width}
+                    height={box.height}
+                    decoding="async"
+                    onError={() => setMissing((known) => new Set(known).add(current.attachment.id))}
+                    className="mx-auto block h-auto max-h-[70vh] max-w-full rounded-xl bg-default object-contain"
+                  />
+                )}
               </Modal.Body>
               <Modal.Footer className="justify-between">
                 {count > 1 ? (
@@ -109,14 +119,12 @@ export default function ImageLightbox({
                 ) : (
                   <span />
                 )}
-                <a
-                  href={full}
-                  download={current.attachment.name}
-                  className={buttonVariants({ size: "sm", variant: "secondary" })}
-                >
-                  <Download size={14} aria-hidden />
-                  {t("download")}
-                </a>
+                {gone ? null : (
+                  <a href={full} download={current.attachment.name} className={buttonVariants({ size: "sm", variant: "secondary" })}>
+                    <Download size={14} aria-hidden />
+                    {t("download")}
+                  </a>
+                )}
               </Modal.Footer>
             </>
           ) : null}

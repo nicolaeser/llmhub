@@ -7,9 +7,11 @@ import { logger } from "@/lib/logging/logger";
 import { featureModel } from "@/lib/models/feature-models";
 import { ocrDocument } from "@/lib/rag/models";
 import { attachmentBytes, saveAttachmentText } from "@/lib/chat/attachments";
+import { chatFailureCode, logChatFailure } from "@/lib/chat/errors";
 import { imageOf } from "@/lib/chat/imaging";
 import { CHAT_IMAGE_PNG_MAX_BYTES, CHAT_INLINE_BUDGET_BYTES, CHAT_MAX_IMAGE_PIXELS } from "@/lib/chat/constants";
 import { storedParts } from "@/lib/chat/messages";
+import { knownModelLimit } from "@/lib/chat/model-capabilities";
 import {
   assistantMessages,
   buildMessages,
@@ -90,7 +92,7 @@ async function ocrPdf(row: ChatAttachmentSource, bytes: Uint8Array, ocr: OcrCont
     await saveAttachmentText(row.id, text.trim() ? text : null, text.trim() ? "ready" : "none");
     return text.trim() ? text : null;
   } catch (err) {
-    logger.warn("chat.ocr_failed", { attachmentId: row.id, ...errorFields(err) });
+    logChatFailure("chat.ocr_failed", chatFailureCode(err), err, { attachmentId: row.id });
     await saveAttachmentText(row.id, null, "failed");
     return null;
   }
@@ -102,20 +104,22 @@ function needsPdfBytes(row: Pick<ChatAttachmentSource, "kind" | "mimeType" | "te
 
 async function documentAttachment(
   row: ChatAttachmentSource,
-  input: { native: boolean; budget: InlineBudget; ocr: OcrContext },
+  input: { native: boolean; pdfFiles: boolean; budget: InlineBudget; ocr: OcrContext },
 ): Promise<PreparedAttachment> {
   if (row.textState === "ready" && row.text) return { kind: "document", name: row.name, text: row.text };
   if (row.mimeType !== PDF) return { kind: "document_note", name: row.name, reason: "unreadable" };
   const wantsOcr = row.textState === "" && Boolean(await input.ocr.model());
-  const fits = input.native && row.size <= input.budget.remaining;
-  if (!wantsOcr && !fits) return { kind: "document_note", name: row.name, reason: input.native ? "budget" : "older" };
+  const native = input.native && input.pdfFiles;
+  const absent = input.native ? "unsupported" : "older";
+  const fits = native && row.size <= input.budget.remaining;
+  if (!wantsOcr && !fits) return { kind: "document_note", name: row.name, reason: native ? "budget" : absent };
   const bytes = await attachmentBytes(row);
   if (!bytes) return { kind: "document_note", name: row.name, reason: "missing" };
   if (wantsOcr) {
     const text = await ocrPdf(row, bytes, input.ocr);
     if (text) return { kind: "document", name: row.name, text };
   }
-  if (!input.native) return { kind: "document_note", name: row.name, reason: "older" };
+  if (!native) return { kind: "document_note", name: row.name, reason: absent };
   if (bytes.byteLength > input.budget.remaining) return { kind: "document_note", name: row.name, reason: "budget" };
   input.budget.remaining -= bytes.byteLength;
   return { kind: "file", name: row.name, dataUrl: dataUrl(PDF, bytes) };
@@ -123,7 +127,7 @@ async function documentAttachment(
 
 export async function prepareAttachments(
   rows: readonly ChatAttachmentSource[],
-  input: { vision: boolean | null; recent: ReadonlySet<string>; ocr: OcrContext; budget: InlineBudget; nativePdf: boolean },
+  input: { vision: boolean | null; recent: ReadonlySet<string>; ocr: OcrContext; budget: InlineBudget; nativePdf: boolean; pdfFiles?: boolean },
 ): Promise<PreparedAttachment[]> {
   const out: PreparedAttachment[] = [];
   for (const row of rows) {
@@ -131,7 +135,7 @@ export async function prepareAttachments(
       if (input.vision === false) out.push({ kind: "image_note", name: row.name, reason: "vision" });
       else if (!input.recent.has(row.id)) out.push({ kind: "image_note", name: row.name, reason: "older" });
       else out.push(await imageAttachment(row, input.budget));
-    } else out.push(await documentAttachment(row, { native: input.nativePdf, budget: input.budget, ocr: input.ocr }));
+    } else out.push(await documentAttachment(row, { native: input.nativePdf, pdfFiles: input.pdfFiles !== false, budget: input.budget, ocr: input.ocr }));
   }
   return out;
 }
@@ -202,6 +206,7 @@ export async function chatRequestBody(input: {
     recent: recentImageIds(imageIds),
     ocr: { principal: input.principal, model: cachedFeatureModel() },
     budget: { remaining: input.inlineBudget ?? CHAT_INLINE_BUDGET_BYTES },
+    pdfFiles: !knownModelLimit(input.model.id, "files"),
   };
   const prepared = new Map<number, PreparedAttachment[]>();
   for (let index = newest; index >= 0; index--) {

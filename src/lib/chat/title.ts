@@ -4,14 +4,14 @@ import { consolePrincipal } from "@/lib/gateway/access/principal";
 import { asRecord, stringifyContent } from "@/lib/gateway/core";
 import { dispatchChat } from "@/lib/gateway/dispatch/chat";
 import { restoreClientJson } from "@/lib/gateway/safety/restore-client";
-import { errorFields } from "@/lib/logging/format";
-import { logger } from "@/lib/logging/logger";
 import { CHAT_ENDPOINT, CHAT_MAX_TITLE, CHAT_TITLE_AGENT } from "@/lib/chat/constants";
+import { chatFailureCode, logChatFailure } from "@/lib/chat/errors";
 import { cutText } from "@/lib/chat/text";
 import type { AuthenticatedSession } from "@/types/auth";
 import type { Principal } from "@/types/gateway";
 
 export const CHAT_TITLE_TIMEOUT_MS = 8_000;
+export const CHAT_TITLE_GRACE_MS = 250;
 export const CHAT_TITLE_FALLBACK_CHARS = 60;
 const TITLE_INPUT_CHARS = 2_000;
 const TITLE_WORDS = 8;
@@ -52,7 +52,7 @@ function titlePrincipal(session: AuthenticatedSession, conversationId: string): 
   return { ...withTrace(consolePrincipal(session), CHAT_ENDPOINT), client: { session: conversationId, agent: CHAT_TITLE_AGENT } };
 }
 
-async function modelTitle(input: { session: AuthenticatedSession; conversationId: string; model: string; userText: string; answerText: string }): Promise<string> {
+async function modelTitle(input: ChatTitleInput): Promise<string> {
   const principal = titlePrincipal(input.session, input.conversationId);
   allowModel(principal, input.model);
   await admit(principal);
@@ -75,26 +75,48 @@ async function modelTitle(input: { session: AuthenticatedSession; conversationId
   return cleanTitle(stringifyContent(asRecord(choice?.message)?.content));
 }
 
-export async function chatTitle(input: {
+export type ChatTitleInput = {
   session: AuthenticatedSession;
   conversationId: string;
   model: string;
   userText: string;
   answerText: string;
   timeoutMs?: number;
-}): Promise<string> {
-  const fallback = fallbackTitle(input.userText);
-  if (!oneLine(input.answerText) || !oneLine(input.userText)) return fallback;
+};
+
+export async function generatedTitle(
+  input: ChatTitleInput,
+  generate: (input: ChatTitleInput) => Promise<string> = modelTitle,
+): Promise<string> {
+  if (!oneLine(input.answerText) || !oneLine(input.userText)) return "";
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<string>((resolve) => {
     timer = setTimeout(resolve, input.timeoutMs ?? CHAT_TITLE_TIMEOUT_MS, "");
   });
-  const generated = modelTitle(input).catch((err: unknown) => {
-    logger.warn("chat.title_failed", errorFields(err));
-    return "";
+  const generated = Promise.resolve()
+    .then(() => generate(input))
+    .catch((err: unknown) => {
+      logChatFailure("chat.title_failed", chatFailureCode(err), err, { conversationId: input.conversationId });
+      return "";
+    });
+  try {
+    return await Promise.race([generated, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export type TitleChoice = { title: string; late: Promise<string> | null };
+
+export async function titleWithin(pending: Promise<string>, fallback: string, graceMs: number = CHAT_TITLE_GRACE_MS): Promise<TitleChoice> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const lapse = new Promise<null>((resolve) => {
+    timer = setTimeout(resolve, graceMs, null);
   });
   try {
-    return (await Promise.race([generated, timeout])) || fallback;
+    const ready = await Promise.race([pending, lapse]);
+    if (ready === null) return { title: fallback, late: pending.then((title) => (title && title !== fallback ? title : "")) };
+    return { title: ready || fallback, late: null };
   } finally {
     clearTimeout(timer);
   }
