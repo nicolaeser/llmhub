@@ -11,7 +11,8 @@ const VISION: readonly Rule[] = [
 ];
 
 const TOOLS: readonly Rule[] = [
-  [/o1-mini|o1-preview|embed|whisper|tts|rerank|instruct$/, false],
+  [/o1-mini|o1-preview|embed|whisper|tts|rerank/, false],
+  [/instruct$/, false],
   [
     new RegExp(
       `gpt-3\\.5-turbo|gpt-4|gpt-5|${O_SERIES}|claude|gemini|mistral-(?:large|medium|small)|qwen|deepseek-(?:chat|v3)|grok|llama-3\\.[1-3]|llama-4|gpt-oss|command-r|kimi|glm-4`,
