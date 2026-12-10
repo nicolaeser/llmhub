@@ -1,0 +1,116 @@
+{
+  "log": "Conversation",
+  "jump": "Jump to latest",
+  "assistant": "Assistant",
+  "stage": "{stage, select, thinking {Thinking…} reasoning {Thinking…} tool {Using tools…} writing {Writing…} other {Working…}}",
+  "ending": "{finish, select, stopped {Stopped} length {Reached the length limit} tool_limit {Reached the tool limit} other {Ended}}",
+  "endingHint": "{finish, select, length {The model reached its maximum answer length. Retry, or ask it to continue.} tool_limit {The answer used all tool steps allowed for one turn. Retry, or ask it to continue.} other {You stopped this answer.}}",
+  "error": {
+    "title": "{code, select, INTERRUPTED {The answer was interrupted} CONTENT_FILTERED {A guardrail blocked this answer} INCOMPLETE {The answer ended early} INTERNAL_ERROR {The answer could not be saved} other {The answer could not be completed}}",
+    "hint": "{code, select, INTERRUPTED {The connection dropped. The part that arrived is saved; you can generate the answer again.} CONTENT_FILTERED {The guardrail policy stopped this answer. Rephrase your message or ask an admin about the policy.} INCOMPLETE {The model stopped before it finished. Try again.} INTERNAL_ERROR {Something went wrong while saving. Try again.} other {}}",
+    "retry": "Retry"
+  },
+  "actions": {
+    "copyAnswer": "Copy answer",
+    "copyMessage": "Copy message",
+    "retry": "Retry answer",
+    "edit": "Edit message",
+    "editLabel": "Edit your message",
+    "editHint": "Sending replaces this message and every answer after it.",
+    "send": "Send",
+    "cancel": "Cancel",
+    "showMore": "Show more",
+    "showLess": "Show less"
+  },
+  "duration": "{unit, select, ms {{value, number, integer} ms} s {{value, number, ::.#} s} other {{minutes, number, integer} min {seconds, number, integer} s}}",
+  "reasoning": {
+    "live": "Thinking…",
+    "done": "{known, select, true {Thought for {duration}} brief {Thought briefly} other {Thought}}"
+  },
+  "tool": {
+    "title": "{kind, select, search {Knowledge search} image {Image generation} other {{title}}}",
+    "status": "{status, select, running {Running} ok {Done} error {Failed} denied {Blocked} other {Unknown}}",
+    "arguments": "Input",
+    "output": "Result",
+    "noArguments": "No input",
+    "pending": "Waiting for the result…",
+    "noOutput": "No result",
+    "denied": "A guardrail or the personal data policy blocked this result.",
+    "cut": "Shortened for display",
+    "copyOutput": "Copy result"
+  },
+  "image": {
+    "open": "Open image {name}",
+    "alt": "{hasPrompt, select, true {Generated image: {prompt}} other {Image {name}}}",
+    "title": "{count, plural, =1 {Image} other {Image {index, number} of {count, number}}}",
+    "previous": "Previous image",
+    "next": "Next image",
+    "download": "Download",
+    "prompt": "Prompt",
+    "close": "Close"
+  },
+  "citations": {
+    "label": "Sources",
+    "open": "Source {index, number}: {title}",
+    "visit": "Open source"
+  },
+  "usage": {
+    "tokens": "{prompt, number, compact} → {completion, number, compact} tokens",
+    "cached": "{value, number, compact} cached",
+    "reasoning": "{value, number, compact} reasoning tokens",
+    "cost": "{value, number, money}"
+  },
+  "attachment": {
+    "kind": "{kind, select, pdf {PDF} sheet {Spreadsheet} document {Document} code {Code} text {Text} image {Image} other {File}}",
+    "open": "Open {name}",
+    "remove": "Remove {name}",
+    "state": "{state, select, uploading {Uploading…} failed {Upload failed} other {Ready}}"
+  },
+  "empty": {
+    "greeting": "{part, select, morning {Good morning} afternoon {Good afternoon} evening {Good evening} other {Hello}}{hasName, select, true {, {name}} other {}}",
+    "lead": "What can I help you with?",
+    "suggestions": "Suggestions",
+    "suggestion": {
+      "tools": {
+        "title": "Put your tools to work",
+        "hint": "Ask what your MCP servers can do",
+        "prompt": "Which tools can you use in this chat? Give me a short overview and one example for each."
+      },
+      "knowledge": {
+        "title": "Ask your knowledge bases",
+        "hint": "Answers with sources from your documents",
+        "prompt": "Search my knowledge bases and give me an overview of the main topics they cover, with sources."
+      },
+      "image": {
+        "title": "Create an image",
+        "hint": "Turn a description into a picture",
+        "prompt": "Create an image of a quiet harbor at dawn in a soft watercolor style."
+      },
+      "document": {
+        "title": "Summarize a document",
+        "hint": "Attach a PDF, Word, or Excel file",
+        "prompt": "Summarize the attached document in five key points and list any open questions."
+      },
+      "write": {
+        "title": "Draft a message",
+        "hint": "Emails, announcements, replies",
+        "prompt": "Help me write a short, friendly email that announces a new time for our weekly team meeting."
+      },
+      "explain": {
+        "title": "Explain a concept",
+        "hint": "Clear answers with an example",
+        "prompt": "Explain how vector search works, in simple terms and with one concrete example."
+      },
+      "code": {
+        "title": "Write some code",
+        "hint": "Scripts, queries, and reviews",
+        "prompt": "Write a TypeScript function that groups an array of objects by a key, with a short usage example."
+      },
+      "plan": {
+        "title": "Plan a project",
+        "hint": "Steps, risks, and a timeline",
+        "prompt": "Help me plan a small internal project: list the steps, the main risks, and a rough timeline."
+      }
+    }
+  }
+}

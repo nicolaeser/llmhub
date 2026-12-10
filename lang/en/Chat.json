@@ -1,0 +1,122 @@
+{
+  "remoteRunning": "An answer is still being written in another tab or on another device.",
+  "setupFailed": "The chat could not be loaded",
+  "openFailed": "This conversation could not be opened",
+  "notFound": {
+    "title": "Conversation not found",
+    "description": "It may have been deleted. You can start a new chat here."
+  },
+  "modelMissing": {
+    "title": "{model} is no longer available",
+    "description": "Choose another model to continue this conversation."
+  },
+  "noModels": {
+    "title": "No chat model available yet",
+    "description": "{canManage, select, true {Chat needs at least one chat model. Add a provider and a model, and it appears here right away.} other {Chat needs at least one chat model. Ask an administrator to add one for you.}}",
+    "action": "Open models"
+  },
+  "drop": {
+    "title": "Drop files to attach them",
+    "description": "Up to {count, plural, one {# file} other {# files}}, {megabytes, number} MB each: images, PDFs, Office files, and text files."
+  },
+  "errors": {
+    "title": "{code, select, CHAT_BUSY {An answer is already running} VISION_UNSUPPORTED {This model cannot read images} BUDGET_EXCEEDED {Budget used up} RATE_LIMIT_EXCEEDED {Too many requests} PAYLOAD_TOO_LARGE {Too large to send} NOT_FOUND {Conversation not found} OFFLINE {You are offline} INTERRUPTED {The answer was interrupted} other {The message could not be sent}}",
+    "hint": "{code, select, CHAT_BUSY {Wait for the current answer to finish or stop it, then send again.} VISION_UNSUPPORTED {Choose a model that understands images, or remove the images.} BUDGET_EXCEEDED {Your budget for this period is spent. Ask an administrator to raise it.} RATE_LIMIT_EXCEEDED {Wait a moment, then send again.} PAYLOAD_TOO_LARGE {Shorten the message or attach fewer or smaller files.} NOT_FOUND {It may have been deleted. Start a new chat.} OFFLINE {Check your connection. Your message is still in the composer.} INTERRUPTED {The connection broke off. The part that arrived is saved; you can retry the answer.} other {Try again in a moment.}}"
+  },
+  "upload": {
+    "rejected": "{count, plural, one {{name} was not added} other {# files were not added}}",
+    "reason": "{reason, select, type {This file type is not supported. Use images, PDFs, Office files, or text files.} size {Files can be up to {megabytes, number} MB and must not be empty.} count {A message can carry up to {limit, plural, one {# attachment} other {# attachments}}.} other {The file was not accepted.}}",
+    "failed": "{name} could not be uploaded"
+  },
+  "header": {
+    "newChat": "New chat",
+    "loading": "Loading conversation",
+    "menu": "Conversation actions",
+    "action": "{action, select, new {New chat} rename {Rename} pin {{pinned, select, true {Unpin} other {Pin}}} delete {Delete} other {Open}}",
+    "openList": "Show conversations",
+    "pinned": "Pinned",
+    "running": "Answer in progress",
+    "tools": "Tools and settings, {count, plural, =0 {none active} one {# active} other {# active}}",
+    "toolsLabel": "Tools"
+  },
+  "sidebar": {
+    "conversations": "Conversations",
+    "newChat": "New chat",
+    "shortcut": "{apple, select, true {⌘⇧O} other {Ctrl+Shift+O}}",
+    "search": "Search conversations",
+    "searchPlaceholder": "Search chats",
+    "untitled": "New chat",
+    "running": "Answer in progress",
+    "meta": "{time} · {preview}",
+    "menu": "Actions for {title}",
+    "action": "{action, select, rename {Rename} pin {{pinned, select, true {Unpin} other {Pin}}} delete {Delete} other {Open}}",
+    "group": "{group, select, pinned {Pinned} today {Today} yesterday {Yesterday} week {Previous 7 days} other {Older}}",
+    "loadMore": "Show older conversations",
+    "loadFailed": "Conversations could not be loaded",
+    "empty": "{searching, select, true {No matching conversations} other {No conversations yet}}",
+    "emptyHint": "{searching, select, true {No conversation title contains this text. Try another word.} other {Your chats are saved here, on the web and in the mobile app.}}",
+    "deleteTitle": "Delete {title}?",
+    "deleteDescription": "The conversation and its attachments are removed for good."
+  },
+  "rename": {
+    "title": "Rename conversation",
+    "description": "A short title helps you find it again.",
+    "label": "Title",
+    "placeholder": "For example: Quarterly report draft",
+    "required": "Enter a title.",
+    "submit": "Rename"
+  },
+  "model": {
+    "title": "Choose a model",
+    "search": "Search models",
+    "none": "No model",
+    "open": "Model: {model}{missing, select, true { (unavailable)} other {}}",
+    "missing": "{model} is no longer available. Choose another model.",
+    "otherProvider": "Other",
+    "context": "{tokens, number, ::compact-short} context",
+    "capability": "{capability, select, vision {Vision} tools {Tools} reasoning {Reasoning} other {Other}}"
+  },
+  "composer": {
+    "composer": "Message composer",
+    "label": "Message",
+    "placeholder": "{isNew, select, true {Ask anything} other {Write a reply}}",
+    "attachments": "Attachments",
+    "uploading": "Uploading {name}",
+    "attach": "Attach files",
+    "attachHint": "Attach images or documents, up to {count, plural, one {# file} other {# files}}",
+    "tools": "Tools and settings, {count, plural, =0 {none active} one {# active} other {# active}}",
+    "toolsLabel": "Tools",
+    "offline": "Offline",
+    "counter": "{length, number} / {max, number}",
+    "send": "Send message",
+    "stop": "Stop answer",
+    "hint": "Enter sends, Shift+Enter starts a new line. Answers can be wrong; check important facts."
+  },
+  "tools": {
+    "title": "Tools and settings",
+    "description": "{isNew, select, true {Choose what the model may use. The settings are saved with the chat when you send the first message.} other {Choose what the model may use in this chat. Changes apply to the next message.}}",
+    "mcpTitle": "MCP servers",
+    "mcpDescription": "Tools the model may call while it answers.",
+    "mcpEmpty": "No MCP servers are shared with you yet. An administrator can assign servers on the MCP servers page.",
+    "serverMeta": "{tools, plural, =0 {No tools} one {# tool} other {# tools}}{hasInstance, select, true { · {instance}} other {}}",
+    "needsSignIn": "Needs your sign-in. <link>Sign in on MCP servers</link>",
+    "knowledgeTitle": "Knowledge bases",
+    "knowledgeDescription": "Documents the model may search and cite.",
+    "knowledgeEmpty": "No knowledge bases are available to you. An administrator can share one with you on the Knowledge bases page.",
+    "documents": "{count, plural, =0 {No documents} one {# document} other {# documents}}",
+    "imageTitle": "Image generation",
+    "imageDescription": "Lets the model create images in its answer.",
+    "imageSwitch": "Generate images",
+    "imageModel": "With {model}",
+    "imageReady": "Available",
+    "imageEmpty": "Image generation is not set up. An administrator can enable it with an image model on a media MCP server.",
+    "reasoningTitle": "Reasoning",
+    "reasoningDescription": "More reasoning can improve hard answers but takes longer and costs more.",
+    "reasoningLevel": "{level, select, off {Off} low {Low} medium {Medium} high {High} other {Off}}",
+    "reasoningIgnored": "{model} does not reason, so this setting has no effect.",
+    "systemTitle": "System prompt",
+    "systemDescription": "Instructions the model follows in every answer of this chat.",
+    "systemPlaceholder": "For example: Answer briefly and in plain language.",
+    "systemHint": "Saved when you leave the field."
+  }
+}

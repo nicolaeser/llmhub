@@ -180,6 +180,8 @@ export const PROBLEMS = {
   MCP_INSTANCE_SLUG_TAKEN: { status: 409, title: "This MCP instance slug is already in use on this server" },
   MCP_BUILD_BUSY: { status: 409, title: "This MCP build is still running" },
   MCP_DOCS_PURGED: { status: 410, title: "The crawled documentation of this MCP build is no longer stored" },
+  CHAT_BUSY: { status: 409, title: "An answer is already running in this conversation" },
+  VISION_UNSUPPORTED: { status: 422, title: "The chosen model cannot read images" },
   SETUP_TICKET_INVALID: { status: 401, title: "Setup command expired or was already used" },
   SETUP_TOOL_UNSUPPORTED: { status: 422, title: "Automatic setup is not available for this tool" },
   MODEL_REQUIRED: { status: 422, title: "Choose a model first" },

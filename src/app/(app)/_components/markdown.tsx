@@ -44,10 +44,10 @@ function markPii(parent: { children: RootContent[] }) {
 
 const remarkPii = () => (tree: Root) => markPii(tree);
 
-const PLUGINS = [remarkGfm];
+export const MARKDOWN_PLUGINS = [remarkGfm];
 const PII_PLUGINS = [remarkGfm, remarkPii];
 
-function safeHref(href: string): string | null {
+export function safeHref(href: string): string | null {
   if (href.startsWith("/") && !href.startsWith("//") && !href.includes("\\")) {
     return href;
   }
@@ -116,11 +116,14 @@ function MdImage({ src, alt }: Md<"img">) {
   );
 }
 
+export function codeBlockOf(node: MdNode | undefined): { language: string; text: string } {
+  const code = firstElement(node, "code");
+  return { language: codeLanguage(code), text: code ? textOf(code).replace(/\n$/, "") : "" };
+}
+
 function MdPre({ node }: Md<"pre">) {
   const t = useTranslations("Markdown");
-  const code = firstElement(node, "code");
-  const language = codeLanguage(code);
-  const text = code ? textOf(code).replace(/\n$/, "") : "";
+  const { language, text } = codeBlockOf(node);
   return (
     <Card variant="secondary" className="gap-0 p-0">
       <div className="flex items-center justify-between gap-2 py-1 pr-1 pl-3">
@@ -233,7 +236,7 @@ function MdInput({ type, checked }: Md<"input">) {
   );
 }
 
-const COMPONENTS: Components = {
+export const MARKDOWN_COMPONENTS: Components = {
   h1: ({ children }) => (
     <h2 className="text-lg font-semibold tracking-tight">{children}</h2>
   ),
@@ -284,7 +287,7 @@ export default function Markdown({
     <div
       className={`min-w-0 space-y-3 text-sm leading-relaxed break-words ${muted ? "text-muted" : "text-foreground"}`}
     >
-      <ReactMarkdown remarkPlugins={pii ? PII_PLUGINS : PLUGINS} components={COMPONENTS}>
+      <ReactMarkdown remarkPlugins={pii ? PII_PLUGINS : MARKDOWN_PLUGINS} components={MARKDOWN_COMPONENTS}>
         {text}
       </ReactMarkdown>
     </div>

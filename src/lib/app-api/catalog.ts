@@ -1884,6 +1884,69 @@ const DEVELOPER: AppApiOperation[] = [
   ),
 ];
 
+const CHAT: AppApiOperation[] = [
+  op(
+    "GET",
+    "/chat/setup",
+    P.CHAT_USE,
+    "Chat setup: the models, MCP servers, knowledge bases, image generation and attachment limits the account may use",
+  ),
+  op(
+    "GET",
+    "/chat/conversations",
+    P.CHAT_USE,
+    "Own chat conversations, pinned first then newest, 30 per page (cursor, q searches titles)",
+  ),
+  op(
+    "POST",
+    "/chat/conversations",
+    P.CHAT_USE,
+    "Start an own chat conversation with a model and optional settings and title",
+  ),
+  op(
+    "GET",
+    "/chat/conversations/{id}",
+    P.CHAT_USE,
+    "One own chat conversation with all messages, oldest first",
+  ),
+  op(
+    "PATCH",
+    "/chat/conversations/{id}",
+    P.CHAT_USE,
+    "Rename, pin, or change the model or settings of an own chat conversation",
+  ),
+  op(
+    "DELETE",
+    "/chat/conversations/{id}",
+    P.CHAT_USE,
+    "Delete an own chat conversation and its attachments",
+  ),
+  op(
+    "POST",
+    "/chat/conversations/{id}/messages",
+    P.CHAT_USE,
+    "Send, retry, or edit a chat message and stream the answer as server-sent events (long running, billed to the account)",
+  ),
+  op(
+    "POST",
+    "/chat/conversations/{id}/stop",
+    P.CHAT_USE,
+    "Stop the running answer of an own chat conversation",
+  ),
+  op(
+    "POST",
+    "/chat/attachments",
+    P.CHAT_USE,
+    "Upload a chat attachment (multipart field file, images and documents up to 20 MB); unused uploads are removed after 24 hours",
+  ),
+  op(
+    "GET",
+    "/chat/attachments/{id}/content",
+    P.CHAT_USE,
+    "The bytes of an own chat attachment, or its preview image with variant=thumb (cacheable privately for a day)",
+  ),
+];
+
 const CONNECT: AppApiOperation[] = [
   op(
     "GET",
@@ -2042,6 +2105,7 @@ export const APP_API_CATALOG: readonly AppApiOperation[] = [
   ...MCP_TOKENS,
   ...SETTINGS,
   ...DEVELOPER,
+  ...CHAT,
   ...CONNECT,
   ...NOTIFICATIONS,
   ...TOOLS,

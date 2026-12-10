@@ -7,6 +7,7 @@ import {
   KeyRound,
   LayoutDashboard,
   Library,
+  MessagesSquare,
   Network,
   Plug,
   Settings,
@@ -25,6 +26,7 @@ export const NAV: NavSection[] = [
     items: [
       { ...sectionAccess("/overview", "platform"), labelKey: "items.overview", icon: LayoutDashboard },
       { ...sectionAccess("/overview", "company"), labelKey: "items.overview", icon: LayoutDashboard },
+      { ...sectionAccess("/chat", "both"), labelKey: "items.chat", icon: MessagesSquare },
     ],
   },
   {

@@ -53,38 +53,246 @@ export function decodeEntities(text: string): string {
   });
 }
 
+type Search = (from: number) => number;
+type MatchEnd = (at: number) => number;
+type RunMarkup = { open: string; close: string; tab: string | null; breaks: string[]; paragraphEnd: string };
+
+const SLASH = 0x2f;
+const GREATER_THAN = 0x3e;
+const SKIPPED_HTML_BLOCKS = ["script", "style", "noscript", "template", "svg"];
+const SKIPPED_HTML_BLOCK_INITIALS = new Set(SKIPPED_HTML_BLOCKS.map((name) => name.charCodeAt(0)));
+const BREAKING_HTML_TAGS = new Set([
+  "p", "div", "section", "article", "header", "footer", "li", "ul", "ol", "tr", "table",
+  "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre", "dt", "dd",
+]);
+const LONGEST_BREAKING_HTML_TAG = Math.max(...[...BREAKING_HTML_TAGS].map((name) => name.length));
+const WORD_RUNS: RunMarkup = { open: "<w:t", close: "</w:t>", tab: "<w:tab/>", breaks: ["<w:br", "<w:cr"], paragraphEnd: "</w:p>" };
+const DRAWING_RUNS: RunMarkup = { open: "<a:t", close: "</a:t>", tab: null, breaks: ["<a:br"], paragraphEnd: "</a:p>" };
+
+function isPatternSpace(code: number): boolean {
+  return (
+    code === 0x20 ||
+    (code >= 0x09 && code <= 0x0d) ||
+    code === 0xa0 ||
+    code === 0x1680 ||
+    (code >= 0x2000 && code <= 0x200a) ||
+    code === 0x2028 ||
+    code === 0x2029 ||
+    code === 0x202f ||
+    code === 0x205f ||
+    code === 0x3000 ||
+    code === 0xfeff
+  );
+}
+
+function isWordCode(code: number): boolean {
+  return (code >= 0x30 && code <= 0x39) || (code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a) || code === 0x5f;
+}
+
+function asciiLowerCode(code: number): number {
+  return code >= 0x41 && code <= 0x5a ? code + 0x20 : code;
+}
+
+function startsWithIgnoringAsciiCase(text: string, at: number, lowerWord: string): boolean {
+  if (at + lowerWord.length > text.length) return false;
+  for (let offset = 0; offset < lowerWord.length; offset++) {
+    if (asciiLowerCode(text.charCodeAt(at + offset)) !== lowerWord.charCodeAt(offset)) return false;
+  }
+  return true;
+}
+
+function forwardSearch(find: Search): Search {
+  let searchedFrom = Number.POSITIVE_INFINITY;
+  let found = -1;
+  return (from) => {
+    if (from >= searchedFrom && (found === -1 || found >= from)) return found;
+    searchedFrom = from;
+    found = find(from);
+    return found;
+  };
+}
+
+function nextIndexOf(text: string, token: string): Search {
+  return forwardSearch((from) => text.indexOf(token, from));
+}
+
+function replaceMarkup(text: string, matchEnd: MatchEnd, replacement: string): string {
+  const parts: string[] = [];
+  let kept = 0;
+  for (let at = text.indexOf("<"); at !== -1; ) {
+    const end = matchEnd(at);
+    if (end === -1) {
+      at = text.indexOf("<", at + 1);
+      continue;
+    }
+    parts.push(text.slice(kept, at), replacement);
+    kept = end;
+    at = text.indexOf("<", end);
+  }
+  if (!parts.length) return text;
+  parts.push(text.slice(kept));
+  return parts.join("");
+}
+
+function withoutComments(html: string): string {
+  const nextCommentEnd = nextIndexOf(html, "-->");
+  return replaceMarkup(
+    html,
+    (at) => {
+      if (!html.startsWith("<!--", at)) return -1;
+      const close = nextCommentEnd(at + 4);
+      return close === -1 ? -1 : close + 3;
+    },
+    " ",
+  );
+}
+
+function closingTagEnd(html: string, at: number, lowerName: string): number {
+  if (html.charCodeAt(at + 1) !== SLASH || !startsWithIgnoringAsciiCase(html, at + 2, lowerName)) return -1;
+  let end = at + 2 + lowerName.length;
+  while (isPatternSpace(html.charCodeAt(end))) end += 1;
+  return html.charCodeAt(end) === GREATER_THAN ? end + 1 : -1;
+}
+
+function closingTagSearch(html: string, lowerName: string): Search {
+  return forwardSearch((from) => {
+    for (let at = html.indexOf("</", from); at !== -1; at = html.indexOf("</", at + 1)) {
+      if (closingTagEnd(html, at, lowerName) !== -1) return at;
+    }
+    return -1;
+  });
+}
+
+function withoutSkippedBlocks(html: string): string {
+  const closers = SKIPPED_HTML_BLOCKS.map((name) => ({ name, next: closingTagSearch(html, name) }));
+  return replaceMarkup(
+    html,
+    (at) => {
+      if (!SKIPPED_HTML_BLOCK_INITIALS.has(asciiLowerCode(html.charCodeAt(at + 1)))) return -1;
+      for (const closer of closers) {
+        const after = at + 1 + closer.name.length;
+        if (!startsWithIgnoringAsciiCase(html, at + 1, closer.name) || isWordCode(html.charCodeAt(after))) continue;
+        const close = closer.next(after);
+        return close === -1 ? -1 : closingTagEnd(html, close, closer.name);
+      }
+      return -1;
+    },
+    " ",
+  );
+}
+
+function withBreakingTagsAsNewlines(html: string): string {
+  const nextGreaterThan = nextIndexOf(html, ">");
+  return replaceMarkup(
+    html,
+    (at) => {
+      const nameStart = html.charCodeAt(at + 1) === SLASH ? at + 2 : at + 1;
+      let nameEnd = nameStart;
+      while (nameEnd - nameStart <= LONGEST_BREAKING_HTML_TAG && isWordCode(html.charCodeAt(nameEnd))) nameEnd += 1;
+      if (nameEnd === nameStart || !BREAKING_HTML_TAGS.has(html.slice(nameStart, nameEnd).toLowerCase())) return -1;
+      const close = nextGreaterThan(nameEnd);
+      return close === -1 ? -1 : close + 1;
+    },
+    "\n",
+  );
+}
+
+function withTagsAsSpaces(html: string): string {
+  const nextGreaterThan = nextIndexOf(html, ">");
+  return replaceMarkup(
+    html,
+    (at) => {
+      const close = nextGreaterThan(at + 1);
+      return close > at + 1 ? close + 1 : -1;
+    },
+    " ",
+  );
+}
+
 export function htmlText(html: string): string {
-  return decodeEntities(
-    html
-      .replace(/<!--[\s\S]*?-->/g, " ")
-      .replace(/<(script|style|noscript|template|svg)\b[\s\S]*?<\/\1\s*>/gi, " ")
-      .replace(/<br\s*\/?>/gi, "\n")
-      .replace(/<\/?(p|div|section|article|header|footer|li|ul|ol|tr|table|h[1-6]|blockquote|pre|dt|dd)\b[^>]*>/gi, "\n")
-      .replace(/<\/t[dh]\s*>/gi, "\t")
-      .replace(/<[^>]+>/g, " "),
-  )
+  const visible = withoutSkippedBlocks(withoutComments(html));
+  const lines = withBreakingTagsAsNewlines(visible.replace(/<br\s*\/?>/gi, "\n"));
+  const cells = lines.replace(/<\/t[dh]\s*>/gi, "\t");
+  return decodeEntities(withTagsAsSpaces(cells))
     .replace(/[ \t\f\v]+/g, " ")
     .replace(/ *\n */g, "\n");
 }
 
-function wordXmlText(xml: string): string {
+function elementTextAt(
+  xml: string,
+  at: number,
+  open: string,
+  close: string,
+  nextGreaterThan: Search,
+  nextLessThan: Search,
+): { text: string; end: number } | null {
+  if (!xml.startsWith(open, at)) return null;
+  const afterName = at + open.length;
+  const code = xml.charCodeAt(afterName);
+  if (code !== GREATER_THAN && !isPatternSpace(code)) return null;
+  const tagEnd = nextGreaterThan(afterName);
+  if (tagEnd === -1) return null;
+  const textEnd = nextLessThan(tagEnd + 1);
+  if (textEnd === -1 || !xml.startsWith(close, textEnd)) return null;
+  return { text: xml.slice(tagEnd + 1, textEnd), end: textEnd + close.length };
+}
+
+function elementTexts(xml: string, open: string, close: string): string[] {
+  const nextGreaterThan = nextIndexOf(xml, ">");
+  const nextLessThan = nextIndexOf(xml, "<");
+  const texts: string[] = [];
+  for (let at = xml.indexOf("<"); at !== -1; ) {
+    const element = elementTextAt(xml, at, open, close, nextGreaterThan, nextLessThan);
+    if (element) texts.push(element.text);
+    at = xml.indexOf("<", element ? element.end : at + 1);
+  }
+  return texts;
+}
+
+function selfClosingBreakEnd(xml: string, at: number, breaks: string[], nextGreaterThan: Search): number {
+  for (const name of breaks) {
+    const afterName = at + name.length;
+    if (!xml.startsWith(name, at) || isWordCode(xml.charCodeAt(afterName))) continue;
+    const close = nextGreaterThan(afterName);
+    return close > afterName && xml.charCodeAt(close - 1) === SLASH ? close + 1 : -1;
+  }
+  return -1;
+}
+
+function runText(xml: string, markup: RunMarkup): string {
+  const nextGreaterThan = nextIndexOf(xml, ">");
+  const nextLessThan = nextIndexOf(xml, "<");
   const out: string[] = [];
-  const pattern = /<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>|<w:tab\/>|<w:(?:br|cr)\b[^>]*\/>|<\/w:p>/g;
-  for (const match of xml.matchAll(pattern)) {
-    const token = match[0];
-    if (match[1] !== undefined) out.push(decodeEntities(match[1]));
-    else if (token.startsWith("<w:tab")) out.push("\t");
-    else out.push("\n");
+  for (let at = xml.indexOf("<"); at !== -1; ) {
+    const element = elementTextAt(xml, at, markup.open, markup.close, nextGreaterThan, nextLessThan);
+    if (element) {
+      out.push(decodeEntities(element.text));
+      at = xml.indexOf("<", element.end);
+      continue;
+    }
+    if (markup.tab !== null && xml.startsWith(markup.tab, at)) {
+      out.push("\t");
+      at = xml.indexOf("<", at + markup.tab.length);
+      continue;
+    }
+    if (xml.startsWith(markup.paragraphEnd, at)) {
+      out.push("\n");
+      at = xml.indexOf("<", at + markup.paragraphEnd.length);
+      continue;
+    }
+    const breakEnd = selfClosingBreakEnd(xml, at, markup.breaks, nextGreaterThan);
+    if (breakEnd !== -1) out.push("\n");
+    at = xml.indexOf("<", breakEnd === -1 ? at + 1 : breakEnd);
   }
   return out.join("");
 }
 
+function wordXmlText(xml: string): string {
+  return runText(xml, WORD_RUNS);
+}
+
 function drawingXmlText(xml: string): string {
-  const out: string[] = [];
-  for (const match of xml.matchAll(/<a:t(?:\s[^>]*)?>([^<]*)<\/a:t>|<\/a:p>|<a:br\b[^>]*\/>/g)) {
-    out.push(match[1] !== undefined ? decodeEntities(match[1]) : "\n");
-  }
-  return out.join("");
+  return runText(xml, DRAWING_RUNS);
 }
 
 function numbered(entries: ZipEntry[], pattern: RegExp): string[] {
@@ -117,23 +325,50 @@ function pptxText(bytes: Uint8Array, entries: ZipEntry[]): string | null {
     .join("\n\n");
 }
 
+function enclosedBodies(xml: string, open: string, close: string): string[] {
+  const bodies: string[] = [];
+  for (let at = xml.indexOf(open); at !== -1; ) {
+    const end = xml.indexOf(close, at + open.length);
+    if (end === -1) break;
+    bodies.push(xml.slice(at + open.length, end));
+    at = xml.indexOf(open, end + close.length);
+  }
+  return bodies;
+}
+
+function attributedBodies(xml: string, open: string, close: string): { attributes: string; body: string }[] {
+  const elements: { attributes: string; body: string }[] = [];
+  for (let at = xml.indexOf(open); at !== -1; ) {
+    const afterName = at + open.length;
+    if (isWordCode(xml.charCodeAt(afterName))) {
+      at = xml.indexOf(open, at + 1);
+      continue;
+    }
+    const tagEnd = xml.indexOf(">", afterName);
+    if (tagEnd === -1) break;
+    const end = xml.indexOf(close, tagEnd + 1);
+    if (end === -1) break;
+    elements.push({ attributes: xml.slice(afterName, tagEnd), body: xml.slice(tagEnd + 1, end) });
+    at = xml.indexOf(open, end + close.length);
+  }
+  return elements;
+}
+
 function xlsxText(bytes: Uint8Array, entries: ZipEntry[]): string | null {
   const sheets = numbered(entries, /^xl\/worksheets\/sheet(\d+)\.xml$/);
   if (!sheets.length) return null;
-  const shared = [...(readZipText(bytes, entries, "xl/sharedStrings.xml") ?? "").matchAll(/<si>([\s\S]*?)<\/si>/g)].map(
-    (match) => decodeEntities([...match[1]!.matchAll(/<t(?:\s[^>]*)?>([^<]*)<\/t>/g)].map((t) => t[1]).join("")),
+  const shared = enclosedBodies(readZipText(bytes, entries, "xl/sharedStrings.xml") ?? "", "<si>", "</si>").map((body) =>
+    decodeEntities(elementTexts(body, "<t", "</t>").join("")),
   );
   return sheets
     .map((name) => {
       const xml = readZipText(bytes, entries, name) ?? "";
-      const rows = [...xml.matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>/g)].map((row) =>
-        [...row[1]!.matchAll(/<c\b([^>]*)>([\s\S]*?)<\/c>/g)]
+      const rows = attributedBodies(xml, "<row", "</row>").map((row) =>
+        attributedBodies(row.body, "<c", "</c>")
           .map((cell) => {
-            const attrs = cell[1] ?? "";
-            const inner = cell[2] ?? "";
-            const value = /<v>([^<]*)<\/v>/.exec(inner)?.[1];
-            if (/\bt="s"/.test(attrs) && value !== undefined) return shared[Number(value)] ?? "";
-            const inline = [...inner.matchAll(/<t(?:\s[^>]*)?>([^<]*)<\/t>/g)].map((t) => t[1]).join("");
+            const value = /<v>([^<]*)<\/v>/.exec(cell.body)?.[1];
+            if (/\bt="s"/.test(cell.attributes) && value !== undefined) return shared[Number(value)] ?? "";
+            const inline = elementTexts(cell.body, "<t", "</t>").join("");
             return decodeEntities(inline || value || "");
           })
           .join("\t"),
@@ -158,17 +393,32 @@ function joinPath(base: string, href: string): string {
   return parts.join("/");
 }
 
+function* openingTags(xml: string, lowerName: string, lowerPrefix = ""): Generator<string> {
+  for (let at = xml.indexOf("<"); at !== -1; ) {
+    const nameStart = startsWithIgnoringAsciiCase(xml, at + 1, lowerPrefix) ? at + 1 + lowerPrefix.length : at + 1;
+    const afterName = nameStart + lowerName.length;
+    if (!startsWithIgnoringAsciiCase(xml, nameStart, lowerName) || isWordCode(xml.charCodeAt(afterName))) {
+      at = xml.indexOf("<", at + 1);
+      continue;
+    }
+    const tagEnd = xml.indexOf(">", afterName);
+    if (tagEnd === -1) return;
+    yield xml.slice(at, tagEnd + 1);
+    at = xml.indexOf("<", tagEnd + 1);
+  }
+}
+
 export function epubSpine(packageXml: string, packagePath: string): string[] {
   const manifest = new Map<string, { href: string; media: string }>();
-  for (const match of packageXml.matchAll(/<(?:opf:)?item\b[^>]*>/gi)) {
-    const id = attributeOf(match[0], "id");
-    const href = attributeOf(match[0], "href");
-    if (id && href) manifest.set(id, { href, media: attributeOf(match[0], "media-type").toLowerCase() });
+  for (const tag of openingTags(packageXml, "item", "opf:")) {
+    const id = attributeOf(tag, "id");
+    const href = attributeOf(tag, "href");
+    if (id && href) manifest.set(id, { href, media: attributeOf(tag, "media-type").toLowerCase() });
   }
   const spine: string[] = [];
-  for (const match of packageXml.matchAll(/<(?:opf:)?itemref\b[^>]*>/gi)) {
+  for (const tag of openingTags(packageXml, "itemref", "opf:")) {
     if (spine.length >= MAX_EPUB_CHAPTERS) break;
-    const item = manifest.get(attributeOf(match[0], "idref"));
+    const item = manifest.get(attributeOf(tag, "idref"));
     if (!item || (item.media && !item.media.includes("html"))) continue;
     spine.push(joinPath(packagePath, item.href));
   }
@@ -179,7 +429,7 @@ function epubText(bytes: Uint8Array): Extraction {
   if (!isZip(bytes)) return failure("invalid_file", "the .epub file is not a valid EPUB archive");
   const entries = zipEntries(bytes);
   const container = readZipText(bytes, entries, "META-INF/container.xml", EPUB_META_BYTES);
-  const rootfile = container ? /<rootfile\b[^>]*>/i.exec(container)?.[0] : undefined;
+  const rootfile = container ? openingTags(container, "rootfile").next().value : undefined;
   const packagePath = rootfile ? attributeOf(rootfile, "full-path") : "";
   const packageXml = packagePath ? readZipText(bytes, entries, packagePath, EPUB_META_BYTES) : null;
   if (!container || !packageXml) return failure("invalid_file", "the .epub file has no readable package document");

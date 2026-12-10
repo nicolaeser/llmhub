@@ -29,7 +29,7 @@ Must not use remembered HeroUI v2, `HeroUIProvider`, `classNames` objects, `isLo
 | Page | `bg-background` |
 | Panel | `Card` (fill comes from `--surface`, edge and depth from `--surface-shadow`) |
 | Nested panel | `Card variant="secondary"` |
-| Raised panel | `shadow-overlay` on the account card, the chart tooltip, and the large `BrandMark` only |
+| Raised panel | `shadow-overlay` on the account card, the chart tooltip, the large `BrandMark`, and the chat composer only |
 | Subtle fill / hover | `bg-default` or `bg-foreground/5` |
 | Border on layout chrome | `border-border` |
 | Primary text | `text-foreground` |
@@ -37,7 +37,7 @@ Must not use remembered HeroUI v2, `HeroUIProvider`, `classNames` objects, `isLo
 | Status | `text-success` / `text-warning` / `text-danger` / `text-accent` |
 | Charts | See Charts below |
 
-There is no `default-N` scale. Must not use raw Tailwind palette colors (`text-zinc-500`, `bg-indigo-600`, …), `text-white`, `text-black`, or gradients. The brand mark (`src/components/brand/brand-mark.tsx`, hub-and-nodes glyph) uses `bg-accent text-accent-foreground`; `src/app/icon.svg`, `src/app/apple-icon.tsx`, `src/app/favicon.ico`, and the usage PDF header in `src/lib/export/usage-pdf.ts` carry the same glyph and must change with it. They cannot read CSS variables: `src/app/icon.svg`, `src/app/apple-icon.tsx`, and the three PNG frames in `src/app/favicon.ico` hardcode the light `--accent` (`oklch(0.535 0.22 276)`) as `#5252e8`, and `COLORS` in `src/lib/export/pdf.ts` holds sRGB copies of the light tokens (`accent` is `[82, 82, 232]`, `ink` is `--foreground`, `muted` is `--muted`). The embed widget document (`src/lib/embed/document.ts`) is served without the console stylesheet and copies the light and dark `--background`, `--surface`, `--foreground`, `--muted`, `--default`, `--accent`, `--warning`, `--danger`, and `--border` values. Update them in the same change as `src/styles/globals.css`. Primary actions use the default `Button` variant.
+There is no `default-N` scale. Must not use raw Tailwind palette colors (`text-zinc-500`, `bg-indigo-600`, …), `text-white`, `text-black`, or gradients (the chat artwork under Chat workspace is the one exception). The brand mark (`src/components/brand/brand-mark.tsx`, hub-and-nodes glyph) uses `bg-accent text-accent-foreground`; `src/app/icon.svg`, `src/app/apple-icon.tsx`, `src/app/favicon.ico`, and the usage PDF header in `src/lib/export/usage-pdf.ts` carry the same glyph and must change with it. They cannot read CSS variables: `src/app/icon.svg`, `src/app/apple-icon.tsx`, and the three PNG frames in `src/app/favicon.ico` hardcode the light `--accent` (`oklch(0.535 0.22 276)`) as `#5252e8`, and `COLORS` in `src/lib/export/pdf.ts` holds sRGB copies of the light tokens (`accent` is `[82, 82, 232]`, `ink` is `--foreground`, `muted` is `--muted`). The embed widget document (`src/lib/embed/document.ts`) is served without the console stylesheet and copies the light and dark `--background`, `--surface`, `--foreground`, `--muted`, `--default`, `--accent`, `--warning`, `--danger`, and `--border` values. Update them in the same change as `src/styles/globals.css`. Primary actions use the default `Button` variant.
 
 ## Color
 
@@ -77,7 +77,7 @@ Status colors keep their meaning and are never reused as a categorical series; a
 
 - Use Geist via `--font-geist-sans` / `--font-geist-mono` from `src/app/layout.tsx`.
 - Use the Tailwind type scale `text-xs` through `text-2xl` in the console. Must not write `text-[Npx]` or `text-[Nrem]`.
-- Exactly one `h1` per route. Console page titles come from `PageHeader` (`text-xl font-semibold tracking-tight` next to an `md` `IconTile`); stat values are `text-xl` that grows to `text-2xl` from a 13rem card; account screens use `text-2xl`, and the `<accent>` chunk of an account heading is `text-muted`. Panel headings are `Card.Title`.
+- Exactly one `h1` per route (on `/chat` it is the conversation title in the thread header, see Chat workspace). Console page titles come from `PageHeader` (`text-xl font-semibold tracking-tight` next to an `md` `IconTile`); stat values are `text-xl` that grows to `text-2xl` from a 13rem card; account screens use `text-2xl`, and the `<accent>` chunk of an account heading is `text-muted`. Panel headings are `Card.Title`.
 - Account routes emit `main` from `account-shell`. Console routes use the `(app)` layout `main`. Must not nest `<main>` in `<main>`.
 - Do not use marketing em-dashes in product UI copy.
 
@@ -145,7 +145,17 @@ The console must be understandable without documentation.
 
 Must not clip with `overflow-hidden`. Chat transcripts and nav lists scroll with `overflow-y-auto` on the pane.
 
-Motion comes from HeroUI components (overlays, skeleton shimmer, spinners) and respects `prefers-reduced-motion`. `FormDialog` and `ConfirmDialog` use the `blur` backdrop; `Skeleton` reads the `--skeleton-animation` token, so the shimmer stops for reduced motion without per-call props. Must not add page-level animations, custom keyframes, or an animation library.
+Motion comes from HeroUI components (overlays, skeleton shimmer, spinners) and respects `prefers-reduced-motion`. `FormDialog` and `ConfirmDialog` use the `blur` backdrop; `Skeleton` reads the `--skeleton-animation` token, so the shimmer stops for reduced motion without per-call props. Must not add page-level animations, custom keyframes, or an animation library. The chat artwork under Chat workspace is the one exception, and it adds no CSS.
+
+## Chat workspace
+
+`/chat` (`src/app/(app)/chat/`) is the console's one full-height workspace. Everything above applies; these are its only exceptions.
+
+- Full height: a page root with `data-fill-page` makes the `(app)` layout's `main` drop its padding and width cap (`has-[[data-fill-page]]:` utilities in `src/app/(app)/layout.tsx`). The page then owns its panes: the conversation rail (`w-72` from `lg`, a left `Drawer` below), the thread header, the transcript (its own `overflow-y-auto` pane, content at `max-w-3xl`), and the docked composer. It has no `PageHeader`; the conversation title in the thread header is the `h1`. Must not use `data-fill-page` on another route without adding it here.
+- Artwork: inline SVG gradients (`linearGradient`, `radialGradient`, `feGaussianBlur`) and SMIL animation (`animate`, `animateTransform`) are allowed only in `_components/chat-aurora.tsx` (the `hero` light behind an empty conversation and the `line` band on the composer while an answer streams) and `_components/chat-illustration.tsx`. Paint comes from tokens (`var(--accent)`, `var(--accent-foreground)`, `var(--foreground)`, `var(--surface)`, `var(--background)`, `var(--muted)`) and from accent neighbours derived with relative color at most 50 degrees of hue away; never from status tokens or literal colors. Artwork is decorative (`aria-hidden`, `pointer-events-none`), stays behind content, uses a `useId` per gradient id, and renders no SMIL element while `useMediaQuery(REDUCED_MOTION)` matches. Edge fades may use Tailwind mask utilities in these two files.
+- Everything else stays banned there too: no change to `src/styles/globals.css`, no `@keyframes`, no `style={}`, no `bg-gradient-*` or `bg-linear-*` classes, no animation library. Other motion is Tailwind transitions behind `motion-safe:` (enter transitions through the `starting:` variant), the built-in `motion-safe:animate-pulse` / `animate-spin` / `animate-ping`, and HeroUI's own motion.
+- Messages: user messages are right-aligned in a `bg-default` bubble (`rounded-2xl`, at most 85 % of the column); assistant messages are unboxed with a small brand avatar and the model label, and render their parts in stored order (text, reasoning `Disclosure`, tool `Card variant="secondary"`, image gallery with a `Modal` lightbox, document chips, numbered citation chips with a `Popover`, usage footer in `text-xs text-muted tabular-nums`).
+- Code highlighting uses `lowlight` and maps scopes to token text colors only (`text-accent`, `text-success`, `text-warning`, `text-danger`, `text-muted`, `text-foreground`); must not add a highlight theme or inline colors.
 
 ## Verification
 

@@ -724,13 +724,15 @@ export type McpChatRun = {
   steps: McpChatStep[];
 };
 
+export type McpStreamEnd = { toolLimit: boolean };
+
 export type McpStreamSink = {
   start(): string[];
   chunk(chunk: JsonMap): string[];
   toolStart(call: McpToolCall, bound: McpBoundTool): { index: number; events: string[] };
   toolEnd(index: number, record: McpCallRecord): string[];
-  finish(): string[];
-  fail(message: string): string[];
+  finish(end?: McpStreamEnd): string[];
+  fail(message: string, code?: string): string[];
   done(transcript: JsonMap[]): Promise<void>;
 };
 

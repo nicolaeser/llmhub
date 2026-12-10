@@ -11,7 +11,7 @@
   "noRole": "Keine Rolle",
   "actionsMenu": "Aktionen für {role}",
   "templateName": "{key, select, admin {Admin} operator {Operator} finance {Finance} viewer {Viewer} other {Rolle}}",
-  "templateDescription": "{key, select, admin {Voller Zugriff inklusive Rollen, Einstellungen und Benutzersicherheit.} operator {Betreibt das Gateway: API-Keys, Anbieter, Modelle, Unternehmen und Benutzer. Keine Rollen oder Einstellungen.} finance {Nutzung, Logs, Chargeback, Margen und Aufschläge aller. Sonst nur lesend.} viewer {Lesende Konsole mit eigenen API-Keys, eigener Nutzung und Playground.} other {}}",
+  "templateDescription": "{key, select, admin {Voller Zugriff inklusive Rollen, Einstellungen und Benutzersicherheit.} operator {Betreibt das Gateway: API-Keys, Anbieter, Modelle, Unternehmen und Benutzer. Keine Rollen oder Einstellungen.} finance {Nutzung, Logs, Chargeback, Margen und Aufschläge aller sowie Chat. Sonst nur lesend.} viewer {Lesende Konsole mit eigenen API-Keys, eigener Nutzung, Playground und Chat.} other {}}",
   "members": "{count, plural, =0 {Keine Mitglieder} one {# Mitglied} other {# Mitglieder}}",
   "permissionCount": "{count, plural, one {# Berechtigung} other {# Berechtigungen}}",
   "level": "{level, select, view {Lesen} work {Arbeiten} sensitive {Sensibel} other {}}",
@@ -123,6 +123,10 @@
     "playgroundUse": {
       "label": "Playground nutzen",
       "description": "Anfragen aus Playground und API-Referenz senden."
+    },
+    "chatUse": {
+      "label": "Chat nutzen",
+      "description": "In der Konsole und der mobilen App mit den verfügbaren Modellen, Tools und Wissensdatenbanken chatten. Unterhaltungen sieht nur die jeweilige Person."
     },
     "integrationsRead": {
       "label": "Integrationen ansehen",

@@ -35,6 +35,8 @@ export type AppPermissionAnyOf = {
 
 export type AppPermissionRule = Permission | readonly Permission[] | AppPermissionAnyOf | null;
 
+export type AppRouteCache = "private";
+
 export type AppRouteSpec<B, Q, P> = {
   permission: AppPermissionRule;
   platformOnly?: boolean;
@@ -46,6 +48,7 @@ export type AppRouteSpec<B, Q, P> = {
   status?: 200 | 204;
   allowRecheck?: boolean;
   anyRole?: boolean;
+  cache?: AppRouteCache;
 };
 
 export type AppRouteMeta = {
@@ -153,6 +156,7 @@ export type InstanceMetadata = {
     mcpBuildBudgets: boolean;
     mcpInstanceToolRefresh: boolean;
     jevSource: boolean;
+    chat: boolean;
   };
 };
 

@@ -28,6 +28,7 @@ import { purgeLateShareActivity } from "@/lib/connect/share-purge";
 import { pruneOAuth } from "@/lib/oauth/prune";
 import { crossedThresholds, forecastBudget } from "@/lib/usage/forecast";
 import { purgeStoredObjects } from "@/lib/gateway/storage/objects";
+import { purgeChatAttachments } from "@/lib/chat/attachments";
 import { purgeIdempotencyKeys } from "@/lib/gateway/storage/idempotency";
 import { runPendingIngests } from "@/lib/rag/ingest";
 import { expireVectorStores, purgeOrphanUploads } from "@/lib/rag/stores";
@@ -195,6 +196,7 @@ export async function runMaintenanceSweep(
   result.vectorStores = await runSweepJob("vector_stores", () => expireVectorStores(now));
   result.storedObjects += await runSweepJob("orphan_uploads", () => purgeOrphanUploads(now));
   result.storedObjects += await runSweepJob("log_attachments", () => pruneOrphanAttachments(now));
+  result.storedObjects += await runSweepJob("chat_attachments", () => purgeChatAttachments(now));
   result.vectorFiles = await runSweepJob("vector_ingests", () => runPendingIngests());
   result.vectorFiles += await runSweepJob("vector_index", () => syncVectorIndex(now));
   result.knowledgeSources = await runSweepJob("knowledge_sources", () => runDueSources(now));

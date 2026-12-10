@@ -42,6 +42,7 @@ export type Permission =
   | "settings:read"
   | "settings:manage"
   | "playground:use"
+  | "chat:use"
   | "integrations:read"
   | "integrations:manage"
   | "integrations:publish"

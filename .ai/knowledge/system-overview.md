@@ -17,7 +17,7 @@ LLM Hub is a Next.js 16 App Router app: OpenAI- and Anthropic-compatible `/api/v
 
 - `src/app/(app)/` — authenticated console. Layout requires a session.
 - `src/app/account/` — login, register, password reset. Public except when a session already exists.
-- `src/app/internal-api/` — health, ready, version, the console live stream (`live`), the signed updater bridge (`updater`), account HTTP, playground chat, API reference try-out, log/usage export, the MCP Anything draft and build uploads, first-admin setup.
+- `src/app/internal-api/` — health, ready, version, the console live stream (`live`), the signed updater bridge (`updater`), account HTTP, playground chat, the console chat's message stream and attachments (`chat/`, see [chat.md](chat.md)), API reference try-out, log/usage export, the MCP Anything draft and build uploads, first-admin setup.
 - `src/app/api/v1/` — OpenAI-compatible gateway. Virtual keys only (plus console try-tokens). `src/app/api/subscription/v1/` serves the same API from signed-in subscription accounts.
 - `src/app/api/connect/v1/` — LLM Hub Connect. Connect tokens of other hubs only; see [hub-connect.md](hub-connect.md).
 - `src/app/api/mgmt/` — management API over the console actions. Management keys only.
@@ -37,6 +37,7 @@ LLM Hub is a Next.js 16 App Router app: OpenAI- and Anthropic-compatible `/api/v
 - Model template (`ModelTemplate`, "model preset" in the English UI, on the Models page): reusable model-access rule set (aliases, glob patterns, providers, data regions, ZDR, no-training, maximum retention) attached to keys; matching aliases are resolved at authentication time.
 - Request log: one `RequestLog` row per metered gateway request, including cache hits, upstream failures, and PII blocks (tenancy, endpoint, routing, status, tokens, cost, PII markers). Prompt and response bodies live in `RequestLogContent`.
 - Request label: an allowlisted `key:value` pair a client attaches to a request for chargeback (`RequestLog.labels`, rolled up in `UsageLabelDaily`); the platform and each company keep their own key allowlist. The older single `tag` stays alongside.
+- Chat: a console user's own persistent conversations with models, MCP tools, and knowledge bases (`/chat`, `ChatConversation`), private to that user and also served on `/api/app/v1/chat`; see [chat.md](chat.md).
 - Agent session: the request log rows of one Claude Code, Codex, or other agent run, grouped by the client's session id, with totals for cost, tokens, requests, account switches, and errors, listed on the Logs page's Sessions tab and opened as a chat or request timeline on `/logs/session`.
 - New-model mode (`ProviderConnection.newModels`): per provider, whether first-seen models follow the catalog's default rules (`auto`), are routed at once (`active`), or start disabled (`disabled`).
 - LLM Hub Connect: sharing subscription accounts with another hub. The sharing hub keeps a share (`ConnectShare`, one invite, its accounts, a reserve, and an ownerless metering key); the connected hub keeps a link (`ConnectLink`) and one mirrored account per shared account (`ProviderConnection` with `ConnectAccount`, no sign-in of its own). See [hub-connect.md](hub-connect.md).
