@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { deflateRawSync } from "node:zlib";
 import { decodeText, extensionOf, extractDocument, htmlText, ocrText } from "@/lib/rag/extract";
-import { readZipText, zipEntries } from "@/lib/rag/zip";
+import { readZipEntry, readZipText, zipEntries } from "@/lib/rag/zip";
 
-function zip(files: Record<string, string>, deflate = true): Uint8Array {
+function zip(files: Record<string, string>, deflate = true, declaredSizes: Record<string, number> = {}): Uint8Array {
   const locals: Buffer[] = [];
   const centrals: Buffer[] = [];
   let offset = 0;
@@ -22,7 +22,7 @@ function zip(files: Record<string, string>, deflate = true): Uint8Array {
     central.writeUInt32LE(0x02014b50, 0);
     central.writeUInt16LE(deflate ? 8 : 0, 10);
     central.writeUInt32LE(data.length, 20);
-    central.writeUInt32LE(raw.length, 24);
+    central.writeUInt32LE(declaredSizes[name] ?? raw.length, 24);
     central.writeUInt16LE(nameBytes.length, 28);
     central.writeUInt32LE(offset, 42);
     locals.push(local, nameBytes, data);
@@ -152,4 +152,36 @@ test("zip entries above the caller's cap are not inflated", () => {
   const entries = zipEntries(bytes);
   assert.equal(readZipText(bytes, entries, "big.txt", 1024), null);
   assert.equal(readZipText(bytes, entries, "big.txt", 8192)?.length, 4096);
+});
+
+test("zip entries inflate no further than their declared size", () => {
+  const content = "x".repeat(64 * 1024);
+  const deflated = zip({ "a.txt": content });
+  const entry = zipEntries(deflated)[0]!;
+  assert.equal(readZipEntry(deflated, entry)?.toString(), content);
+  assert.equal(readZipEntry(deflated, { ...entry, uncompressedSize: 1024 }), null);
+  assert.equal(readZipEntry(deflated, { ...entry, uncompressedSize: content.length - 1 }), null);
+  assert.equal(readZipEntry(deflated, { ...entry, uncompressedSize: content.length + 1 })?.toString(), content);
+  assert.equal(readZipEntry(deflated, entry, 1024), null);
+  assert.equal(readZipEntry(deflated, { ...entry, uncompressedSize: 200 * 1024 * 1024 + 1 }), null);
+  const stored = zip({ "a.txt": content }, false);
+  assert.equal(readZipEntry(stored, zipEntries(stored)[0]!)?.toString(), content);
+});
+
+test("deflated zip entries declared empty are not inflated", () => {
+  const bytes = zip({ "empty.txt": "payload" });
+  const entry = zipEntries(bytes)[0]!;
+  const corrupted = Buffer.from(bytes);
+  corrupted.fill(0xff, 30 + "empty.txt".length, 30 + "empty.txt".length + entry.compressedSize);
+  assert.equal(readZipEntry(corrupted, entry), null);
+  assert.deepEqual(readZipEntry(corrupted, { ...entry, uncompressedSize: 0 }), Buffer.alloc(0));
+});
+
+test("office documents whose entries inflate beyond their declared size are rejected", () => {
+  const body = `<w:p><w:t>${"a".repeat(32 * 1024)}</w:t></w:p>`;
+  const honest = extractDocument({ filename: "a.docx", contentType: "", payload: zip({ "word/document.xml": body }) });
+  assert.equal(honest.kind === "text" ? honest.text.length : 0, 32 * 1024 + 1);
+  const lying = zip({ "word/document.xml": body }, true, { "word/document.xml": 16 });
+  const result = extractDocument({ filename: "a.docx", contentType: "", payload: lying });
+  assert.equal(result.kind === "error" ? result.error.code : "", "invalid_file");
 });

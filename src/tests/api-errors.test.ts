@@ -263,6 +263,10 @@ test("every error code the HTTP surfaces can emit is in the problem catalog", ()
       "models/feature-model-test.ts",
       "updates/updater.ts",
       "auth/roles.ts",
+      "chat/conversations.ts",
+      "chat/attachments.ts",
+      "chat/run.ts",
+      "chat/setup.ts",
     ].map((file) => path.join(root, "src/lib", file)),
   ];
   const codes = new Set<string>();
@@ -310,6 +314,8 @@ test("every error code the HTTP surfaces can emit is in the problem catalog", ()
     ROLE_IN_USE: 409,
     ROLE_PROTECTED: 403,
     ROLE_NOT_TEMPLATE: 422,
+    CHAT_BUSY: 409,
+    VISION_UNSUPPORTED: 422,
   };
   for (const [code, status] of Object.entries(expected)) {
     assert.equal(isProblemCode(code), true, code);

@@ -13,6 +13,7 @@ import { ApiProblem, fieldErrors, problemFromError } from "@/lib/http/problem";
 import { mobileAppSettings, roleAllowed } from "@/lib/settings/mobile-app";
 import type {
   AppPermissionRule,
+  AppRouteCache,
   AppRouteContext,
   AppRouteHandler,
   AppRouteMeta,
@@ -26,14 +27,18 @@ const MAX_BODY_BYTES = 1024 * 1024;
 const NO_STORE = "no-store";
 const CHALLENGE = 'Bearer realm="llmhub-app"';
 
-function sealed(res: Response): Response {
-  res.headers.set("cache-control", NO_STORE);
+const PRIVATE_CACHE = /(?:^|,)\s*private\s*(?:,|$)/i;
+
+function sealed(res: Response, cache?: AppRouteCache): Response {
+  const own = res.headers.get("cache-control") ?? "";
+  const keep = cache === "private" && res.ok && PRIVATE_CACHE.test(own);
+  if (!keep) res.headers.set("cache-control", NO_STORE);
   if (res.status === 401) res.headers.set("www-authenticate", CHALLENGE);
   return res;
 }
 
-function respond(result: unknown, status: 200 | 204 | undefined): Response {
-  if (result instanceof Response) return sealed(result);
+function respond(result: unknown, status: 200 | 204 | undefined, cache?: AppRouteCache): Response {
+  if (result instanceof Response) return sealed(result, cache);
   if (status === 204) return sealed(new NextResponse(null, { status: 204 }));
   return sealed(NextResponse.json({ data: result ?? null }));
 }
@@ -147,7 +152,7 @@ export function appRoute<B = undefined, Q = undefined, P = Record<string, string
       const form = await parseForm(req, spec.form);
       const body = await parseBody(req, spec.body);
       const result = await runAsPrincipal(principal, () => handler({ req, principal, params, query, body, form }));
-      return respond(result, spec.status);
+      return respond(result, spec.status, spec.cache);
     } catch (err) {
       return failure(req, err);
     }

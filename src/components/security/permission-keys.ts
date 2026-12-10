@@ -23,6 +23,7 @@ export const PERMISSION_KEYS = {
   "settings:read": "settingsRead",
   "settings:manage": "settingsManage",
   "playground:use": "playgroundUse",
+  "chat:use": "chatUse",
   "integrations:read": "integrationsRead",
   "integrations:manage": "integrationsManage",
   "integrations:publish": "integrationsPublish",

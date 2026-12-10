@@ -802,6 +802,7 @@ model StoredObject {
   createdAt   DateTime @default(now())
 
   vectorFiles VectorStoreFile[]
+  chatAttachments ChatAttachment[]
 
   @@index([kind, owner])
 }
@@ -1647,4 +1648,73 @@ model EmbedWidget {
 
   @@index([orgId])
   @@index([createdById])
+}
+
+model ChatConversation {
+  id            String    @id @default(cuid())
+  userId        String
+  title         String    @default("")
+  titleSource   String    @default("none")
+  model         String
+  pinned        Boolean   @default(false)
+  settings      Json      @default("{}")
+  preview       String    @default("")
+  messageCount  Int       @default(0)
+  runId         String    @default("")
+  runLeaseUntil DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @default(now())
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  messages    ChatMessage[]
+  attachments ChatAttachment[]
+
+  @@index([userId, pinned, updatedAt])
+}
+
+model ChatMessage {
+  id             String           @id @default(cuid())
+  conversationId String
+  seq            Int
+  role           String
+  model          String           @default("")
+  parts          Json             @default("[]")
+  transcript     Json             @default("[]")
+  usage          Json             @default("{}")
+  finish         String           @default("")
+  error          Json             @default("{}")
+  createdAt      DateTime         @default(now())
+  conversation   ChatConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  attachments ChatAttachment[]
+
+  @@unique([conversationId, seq])
+}
+
+model ChatAttachment {
+  id             String            @id @default(cuid())
+  userId         String
+  conversationId String?
+  messageId      String?
+  objectId       String
+  name           String
+  mimeType       String
+  size           Int
+  kind           String
+  origin         String            @default("upload")
+  width          Int?
+  height         Int?
+  thumb          Bytes?
+  text           String?
+  textState      String            @default("")
+  createdAt      DateTime          @default(now())
+  user           User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  conversation   ChatConversation? @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  message        ChatMessage?      @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  object         StoredObject      @relation(fields: [objectId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([conversationId])
+  @@index([messageId, createdAt])
+  @@index([objectId])
 }

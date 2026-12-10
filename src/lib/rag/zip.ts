@@ -55,8 +55,9 @@ export function readZipEntry(bytes: Uint8Array, entry: ZipEntry, maxBytes = MAX_
   const data = buf.subarray(start, start + entry.compressedSize);
   if (entry.method === STORED) return data.length > cap ? null : Buffer.from(data);
   if (entry.method !== DEFLATED) return null;
+  if (entry.uncompressedSize === 0) return Buffer.alloc(0);
   try {
-    return inflateRawSync(data, { maxOutputLength: cap });
+    return inflateRawSync(data, { maxOutputLength: entry.uncompressedSize });
   } catch {
     return null;
   }

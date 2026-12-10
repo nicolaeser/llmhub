@@ -1,0 +1,122 @@
+{
+  "remoteRunning": "In einem anderen Tab oder auf einem anderen Gerät wird gerade noch eine Antwort geschrieben.",
+  "setupFailed": "Der Chat konnte nicht geladen werden",
+  "openFailed": "Diese Unterhaltung konnte nicht geöffnet werden",
+  "notFound": {
+    "title": "Unterhaltung nicht gefunden",
+    "description": "Sie wurde vielleicht gelöscht. Hier kannst du einen neuen Chat beginnen."
+  },
+  "modelMissing": {
+    "title": "{model} ist nicht mehr verfügbar",
+    "description": "Wähle ein anderes Modell, um die Unterhaltung fortzusetzen."
+  },
+  "noModels": {
+    "title": "Noch kein Chat-Modell verfügbar",
+    "description": "{canManage, select, true {Der Chat braucht mindestens ein Chat-Modell. Füge einen Anbieter und ein Modell hinzu, dann erscheint es hier sofort.} other {Der Chat braucht mindestens ein Chat-Modell. Bitte einen Admin, eines für dich hinzuzufügen.}}",
+    "action": "Modelle öffnen"
+  },
+  "drop": {
+    "title": "Dateien zum Anhängen hier ablegen",
+    "description": "Bis zu {count, plural, one {# Datei} other {# Dateien}} mit je {megabytes, number} MB: Bilder, PDFs, Office- und Textdateien."
+  },
+  "errors": {
+    "title": "{code, select, CHAT_BUSY {Es läuft bereits eine Antwort} VISION_UNSUPPORTED {Dieses Modell kann keine Bilder lesen} BUDGET_EXCEEDED {Budget aufgebraucht} RATE_LIMIT_EXCEEDED {Zu viele Anfragen} PAYLOAD_TOO_LARGE {Zu groß zum Senden} NOT_FOUND {Unterhaltung nicht gefunden} OFFLINE {Du bist offline} INTERRUPTED {Die Antwort wurde unterbrochen} other {Die Nachricht konnte nicht gesendet werden}}",
+    "hint": "{code, select, CHAT_BUSY {Warte, bis die aktuelle Antwort fertig ist, oder stoppe sie, und sende dann erneut.} VISION_UNSUPPORTED {Wähle ein Modell, das Bilder versteht, oder entferne die Bilder.} BUDGET_EXCEEDED {Dein Budget für diesen Zeitraum ist ausgeschöpft. Bitte einen Admin, es zu erhöhen.} RATE_LIMIT_EXCEEDED {Warte einen Moment und sende dann erneut.} PAYLOAD_TOO_LARGE {Kürze die Nachricht oder hänge weniger oder kleinere Dateien an.} NOT_FOUND {Sie wurde vielleicht gelöscht. Beginne einen neuen Chat.} OFFLINE {Prüfe deine Verbindung. Deine Nachricht steht noch im Eingabefeld.} INTERRUPTED {Die Verbindung ist abgebrochen. Der bereits empfangene Teil ist gespeichert; du kannst die Antwort neu erzeugen.} other {Versuche es gleich noch einmal.}}"
+  },
+  "upload": {
+    "rejected": "{count, plural, one {{name} wurde nicht angehängt} other {# Dateien wurden nicht angehängt}}",
+    "reason": "{reason, select, type {Dieser Dateityp wird nicht unterstützt. Verwende Bilder, PDFs, Office- oder Textdateien.} size {Dateien dürfen bis zu {megabytes, number} MB groß und nicht leer sein.} count {Eine Nachricht kann bis zu {limit, plural, one {# Anhang} other {# Anhänge}} enthalten.} other {Die Datei wurde nicht angenommen.}}",
+    "failed": "{name} konnte nicht hochgeladen werden"
+  },
+  "header": {
+    "newChat": "Neuer Chat",
+    "loading": "Unterhaltung wird geladen",
+    "menu": "Aktionen für die Unterhaltung",
+    "action": "{action, select, new {Neuer Chat} rename {Umbenennen} pin {{pinned, select, true {Lösen} other {Anheften}}} delete {Löschen} other {Öffnen}}",
+    "openList": "Unterhaltungen anzeigen",
+    "pinned": "Angeheftet",
+    "running": "Antwort wird geschrieben",
+    "tools": "Tools und Einstellungen, {count, plural, =0 {keine aktiv} one {# aktiv} other {# aktiv}}",
+    "toolsLabel": "Tools"
+  },
+  "sidebar": {
+    "conversations": "Unterhaltungen",
+    "newChat": "Neuer Chat",
+    "shortcut": "{apple, select, true {⌘⇧O} other {Strg+Umschalt+O}}",
+    "search": "Unterhaltungen durchsuchen",
+    "searchPlaceholder": "Chats durchsuchen",
+    "untitled": "Neuer Chat",
+    "running": "Antwort wird geschrieben",
+    "meta": "{time} · {preview}",
+    "menu": "Aktionen für {title}",
+    "action": "{action, select, rename {Umbenennen} pin {{pinned, select, true {Lösen} other {Anheften}}} delete {Löschen} other {Öffnen}}",
+    "group": "{group, select, pinned {Angeheftet} today {Heute} yesterday {Gestern} week {Letzte 7 Tage} other {Älter}}",
+    "loadMore": "Ältere Unterhaltungen anzeigen",
+    "loadFailed": "Die Unterhaltungen konnten nicht geladen werden",
+    "empty": "{searching, select, true {Keine passenden Unterhaltungen} other {Noch keine Unterhaltungen}}",
+    "emptyHint": "{searching, select, true {Kein Titel enthält diesen Text. Versuche ein anderes Wort.} other {Deine Chats werden hier gespeichert, im Web und in der mobilen App.}}",
+    "deleteTitle": "{title} löschen?",
+    "deleteDescription": "Die Unterhaltung und ihre Anhänge werden endgültig entfernt."
+  },
+  "rename": {
+    "title": "Unterhaltung umbenennen",
+    "description": "Ein kurzer Titel hilft dir, sie wiederzufinden.",
+    "label": "Titel",
+    "placeholder": "Zum Beispiel: Entwurf Quartalsbericht",
+    "required": "Gib einen Titel ein.",
+    "submit": "Umbenennen"
+  },
+  "model": {
+    "title": "Modell wählen",
+    "search": "Modelle durchsuchen",
+    "none": "Kein Modell",
+    "open": "Modell: {model}{missing, select, true { (nicht verfügbar)} other {}}",
+    "missing": "{model} ist nicht mehr verfügbar. Wähle ein anderes Modell.",
+    "otherProvider": "Sonstige",
+    "context": "{tokens, number, ::compact-short} Kontext",
+    "capability": "{capability, select, vision {Bilder} tools {Tools} reasoning {Reasoning} other {Sonstiges}}"
+  },
+  "composer": {
+    "composer": "Nachricht verfassen",
+    "label": "Nachricht",
+    "placeholder": "{isNew, select, true {Frag einfach} other {Antwort schreiben}}",
+    "attachments": "Anhänge",
+    "uploading": "{name} wird hochgeladen",
+    "attach": "Dateien anhängen",
+    "attachHint": "Bilder oder Dokumente anhängen, bis zu {count, plural, one {# Datei} other {# Dateien}}",
+    "tools": "Tools und Einstellungen, {count, plural, =0 {keine aktiv} one {# aktiv} other {# aktiv}}",
+    "toolsLabel": "Tools",
+    "offline": "Offline",
+    "counter": "{length, number} / {max, number}",
+    "send": "Nachricht senden",
+    "stop": "Antwort stoppen",
+    "hint": "Enter sendet, Umschalt+Enter beginnt eine neue Zeile. Antworten können falsch sein; prüfe wichtige Fakten."
+  },
+  "tools": {
+    "title": "Tools und Einstellungen",
+    "description": "{isNew, select, true {Lege fest, was das Modell nutzen darf. Die Einstellungen werden mit dem Chat gespeichert, sobald du die erste Nachricht sendest.} other {Lege fest, was das Modell in diesem Chat nutzen darf. Änderungen gelten ab der nächsten Nachricht.}}",
+    "mcpTitle": "MCP-Server",
+    "mcpDescription": "Tools, die das Modell beim Antworten aufrufen darf.",
+    "mcpEmpty": "Für dich sind noch keine MCP-Server freigegeben. Ein Admin kann Server auf der Seite MCP-Server zuweisen.",
+    "serverMeta": "{tools, plural, =0 {Keine Tools} one {# Tool} other {# Tools}}{hasInstance, select, true { · {instance}} other {}}",
+    "needsSignIn": "Deine Anmeldung fehlt. <link>Bei MCP-Server anmelden</link>",
+    "knowledgeTitle": "Wissensbasen",
+    "knowledgeDescription": "Dokumente, die das Modell durchsuchen und zitieren darf.",
+    "knowledgeEmpty": "Für dich ist keine Wissensbasis verfügbar. Ein Admin kann dir auf der Seite Wissensbasen eine freigeben.",
+    "documents": "{count, plural, =0 {Keine Dokumente} one {# Dokument} other {# Dokumente}}",
+    "imageTitle": "Bilderzeugung",
+    "imageDescription": "Erlaubt dem Modell, in seiner Antwort Bilder zu erstellen.",
+    "imageSwitch": "Bilder erzeugen",
+    "imageModel": "Mit {model}",
+    "imageReady": "Verfügbar",
+    "imageEmpty": "Die Bilderzeugung ist nicht eingerichtet. Ein Admin kann sie mit einem Bildmodell auf einem Medien-MCP-Server aktivieren.",
+    "reasoningTitle": "Reasoning",
+    "reasoningDescription": "Mehr Reasoning kann schwierige Antworten verbessern, dauert aber länger und kostet mehr.",
+    "reasoningLevel": "{level, select, off {Aus} low {Niedrig} medium {Mittel} high {Hoch} other {Aus}}",
+    "reasoningIgnored": "{model} nutzt kein Reasoning, daher hat diese Einstellung keine Wirkung.",
+    "systemTitle": "Systemprompt",
+    "systemDescription": "Anweisungen, die das Modell in jeder Antwort dieses Chats befolgt.",
+    "systemPlaceholder": "Zum Beispiel: Antworte kurz und in einfacher Sprache.",
+    "systemHint": "Wird gespeichert, sobald du das Feld verlässt."
+  }
+}

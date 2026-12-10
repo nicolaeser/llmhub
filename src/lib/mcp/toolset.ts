@@ -447,7 +447,13 @@ export async function loadMcpServers(chain: McpChain) {
   const offered = scoped.where(offeredTo(conditions));
   const anyOffered = await offered.select("id").first();
   if (!anyOffered) {
-    return { servers: [], records: new Map<string, McpServerRecord>(), connections: new Map<string, McpInstanceConnection[]>(), lackingCredentials: [] };
+    return {
+      servers: [],
+      records: new Map<string, McpServerRecord>(),
+      connections: new Map<string, McpInstanceConnection[]>(),
+      lackingCredentials: [],
+      granted: [],
+    };
   }
   const rows = await offered
     .select(
@@ -536,7 +542,7 @@ export async function loadMcpServers(chain: McpChain) {
   );
   const servers = granted.filter((server) => records.has(server.serverId));
   const lackingCredentials = granted.filter((server) => !records.has(server.serverId)).map((server) => server.serverId);
-  return { servers, records, connections, lackingCredentials };
+  return { servers, records, connections, lackingCredentials, granted };
 }
 
 function changed(record: McpServerRecord, connection: McpConnection | null): connection is McpConnection {

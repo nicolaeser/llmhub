@@ -1,6 +1,7 @@
 import { gatewayPath } from "@/lib/gateway/api-paths";
 import { withChatInstruction, withMessagesInstruction } from "@/lib/gateway/protocols/leading-system";
 import { vaultOf } from "@/lib/gateway/safety/pii-vault";
+import { CHAT_ENDPOINT } from "@/lib/chat/constants";
 import type { JsonMap, RequestTrace } from "@/types/gateway";
 
 export const PII_RESTORE_INSTRUCTION = [
@@ -16,7 +17,7 @@ export const PII_RESTORE_INSTRUCTION = [
 const PLAYGROUND_CHAT_PATH = "/internal-api/playground/chat";
 
 const BATCH_ENDPOINT_PREFIX = "batch:";
-const CONVERSATION_ENDPOINTS = new Set(["/v1/chat/completions", "/v1/responses", "/v1/messages", PLAYGROUND_CHAT_PATH]);
+const CONVERSATION_ENDPOINTS = new Set(["/v1/chat/completions", "/v1/responses", "/v1/messages", PLAYGROUND_CHAT_PATH, CHAT_ENDPOINT]);
 
 export function isConversationEndpoint(endpoint: string): boolean {
   const path = endpoint.startsWith(BATCH_ENDPOINT_PREFIX) ? endpoint.slice(BATCH_ENDPOINT_PREFIX.length) : endpoint;

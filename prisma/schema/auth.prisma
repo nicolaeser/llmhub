@@ -54,6 +54,8 @@ model User {
   mcpDocsCrawls           McpDocsCrawl[]
   mcpDocsBuilds           McpDocsBuild[]
   mcpAssignments          McpAssignment[]
+  chatConversations       ChatConversation[]
+  chatAttachments         ChatAttachment[]
 
   @@index([roleId])
   @@index([orgId])

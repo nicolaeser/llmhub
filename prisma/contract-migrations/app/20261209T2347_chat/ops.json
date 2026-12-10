@@ -1,0 +1,749 @@
+[
+  {
+    "id": "table.ChatAttachment",
+    "label": "Create table \"ChatAttachment\"",
+    "summary": "Creates table \"ChatAttachment\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "ChatAttachment"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"ChatAttachment\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"ChatAttachment\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"ChatAttachment\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"ChatAttachment\"",
+        "sql": "CREATE TABLE \"public\".\"ChatAttachment\" (\n  \"conversationId\" text,\n  \"createdAt\" timestamp(3) DEFAULT (now()) NOT NULL,\n  \"height\" int4,\n  \"id\" text NOT NULL,\n  \"kind\" text NOT NULL,\n  \"messageId\" text,\n  \"mimeType\" text NOT NULL,\n  \"name\" text NOT NULL,\n  \"objectId\" text NOT NULL,\n  \"origin\" text DEFAULT 'upload' NOT NULL,\n  \"size\" int4 NOT NULL,\n  \"text\" text,\n  \"textState\" text DEFAULT '' NOT NULL,\n  \"thumb\" bytea,\n  \"userId\" text NOT NULL,\n  \"width\" int4,\n  PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"ChatAttachment\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"ChatAttachment\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"ChatAttachment\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.ChatConversation",
+    "label": "Create table \"ChatConversation\"",
+    "summary": "Creates table \"ChatConversation\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "ChatConversation"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"ChatConversation\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"ChatConversation\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"ChatConversation\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"ChatConversation\"",
+        "sql": "CREATE TABLE \"public\".\"ChatConversation\" (\n  \"createdAt\" timestamp(3) DEFAULT (now()) NOT NULL,\n  \"id\" text NOT NULL,\n  \"messageCount\" int4 DEFAULT 0 NOT NULL,\n  \"model\" text NOT NULL,\n  \"pinned\" bool DEFAULT false NOT NULL,\n  \"preview\" text DEFAULT '' NOT NULL,\n  \"runId\" text DEFAULT '' NOT NULL,\n  \"runLeaseUntil\" timestamp(3),\n  \"settings\" jsonb DEFAULT '{}'::jsonb NOT NULL,\n  \"title\" text DEFAULT '' NOT NULL,\n  \"titleSource\" text DEFAULT 'none' NOT NULL,\n  \"updatedAt\" timestamp(3) DEFAULT (now()) NOT NULL,\n  \"userId\" text NOT NULL,\n  PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"ChatConversation\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"ChatConversation\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"ChatConversation\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "table.ChatMessage",
+    "label": "Create table \"ChatMessage\"",
+    "summary": "Creates table \"ChatMessage\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "table",
+        "name": "ChatMessage"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure table \"ChatMessage\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"ChatMessage\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "table \"ChatMessage\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create table \"ChatMessage\"",
+        "sql": "CREATE TABLE \"public\".\"ChatMessage\" (\n  \"conversationId\" text NOT NULL,\n  \"createdAt\" timestamp(3) DEFAULT (now()) NOT NULL,\n  \"error\" jsonb DEFAULT '{}'::jsonb NOT NULL,\n  \"finish\" text DEFAULT '' NOT NULL,\n  \"id\" text NOT NULL,\n  \"model\" text DEFAULT '' NOT NULL,\n  \"parts\" jsonb DEFAULT '[]'::jsonb NOT NULL,\n  \"role\" text NOT NULL,\n  \"seq\" int4 NOT NULL,\n  \"transcript\" jsonb DEFAULT '[]'::jsonb NOT NULL,\n  \"usage\" jsonb DEFAULT '{}'::jsonb NOT NULL,\n  PRIMARY KEY (\"id\")\n)",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify table \"ChatMessage\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3))) AS \"result\"",
+        "params": [
+          "\"public\".\"ChatMessage\"",
+          "r",
+          "p"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "table \"ChatMessage\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "index.ChatAttachment.ChatAttachment_conversationId_idx",
+    "label": "Create index \"ChatAttachment_conversationId_idx\" on \"ChatAttachment\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "ChatAttachment_conversationId_idx",
+        "table": "ChatAttachment"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"ChatAttachment_conversationId_idx\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"ChatAttachment_conversationId_idx\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"ChatAttachment_conversationId_idx\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"ChatAttachment_conversationId_idx\"",
+        "sql": "CREATE INDEX \"ChatAttachment_conversationId_idx\" ON \"public\".\"ChatAttachment\" (\"conversationId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"ChatAttachment_conversationId_idx\" exists on \"ChatAttachment\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"ChatAttachment_conversationId_idx\"",
+          "i",
+          "I",
+          "\"public\".\"ChatAttachment\"",
+          "btree",
+          "[\"conversationId\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.ChatAttachment.ChatAttachment_messageId_createdAt_idx",
+    "label": "Create index \"ChatAttachment_messageId_createdAt_idx\" on \"ChatAttachment\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "ChatAttachment_messageId_createdAt_idx",
+        "table": "ChatAttachment"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"ChatAttachment_messageId_createdAt_idx\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"ChatAttachment_messageId_createdAt_idx\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"ChatAttachment_messageId_createdAt_idx\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"ChatAttachment_messageId_createdAt_idx\"",
+        "sql": "CREATE INDEX \"ChatAttachment_messageId_createdAt_idx\" ON \"public\".\"ChatAttachment\" (\"messageId\", \"createdAt\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"ChatAttachment_messageId_createdAt_idx\" exists on \"ChatAttachment\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"ChatAttachment_messageId_createdAt_idx\"",
+          "i",
+          "I",
+          "\"public\".\"ChatAttachment\"",
+          "btree",
+          "[\"messageId\",\"createdAt\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.ChatAttachment.ChatAttachment_objectId_idx",
+    "label": "Create index \"ChatAttachment_objectId_idx\" on \"ChatAttachment\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "ChatAttachment_objectId_idx",
+        "table": "ChatAttachment"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"ChatAttachment_objectId_idx\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"ChatAttachment_objectId_idx\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"ChatAttachment_objectId_idx\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"ChatAttachment_objectId_idx\"",
+        "sql": "CREATE INDEX \"ChatAttachment_objectId_idx\" ON \"public\".\"ChatAttachment\" (\"objectId\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"ChatAttachment_objectId_idx\" exists on \"ChatAttachment\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"ChatAttachment_objectId_idx\"",
+          "i",
+          "I",
+          "\"public\".\"ChatAttachment\"",
+          "btree",
+          "[\"objectId\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.ChatAttachment.ChatAttachment_userId_createdAt_idx",
+    "label": "Create index \"ChatAttachment_userId_createdAt_idx\" on \"ChatAttachment\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "ChatAttachment_userId_createdAt_idx",
+        "table": "ChatAttachment"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"ChatAttachment_userId_createdAt_idx\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"ChatAttachment_userId_createdAt_idx\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"ChatAttachment_userId_createdAt_idx\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"ChatAttachment_userId_createdAt_idx\"",
+        "sql": "CREATE INDEX \"ChatAttachment_userId_createdAt_idx\" ON \"public\".\"ChatAttachment\" (\"userId\", \"createdAt\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"ChatAttachment_userId_createdAt_idx\" exists on \"ChatAttachment\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"ChatAttachment_userId_createdAt_idx\"",
+          "i",
+          "I",
+          "\"public\".\"ChatAttachment\"",
+          "btree",
+          "[\"userId\",\"createdAt\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.ChatConversation.ChatConversation_userId_pinned_updatedAt_idx",
+    "label": "Create index \"ChatConversation_userId_pinned_updatedAt_idx\" on \"ChatConversation\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "ChatConversation_userId_pinned_updatedAt_idx",
+        "table": "ChatConversation"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"ChatConversation_userId_pinned_updatedAt_idx\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"ChatConversation_userId_pinned_updatedAt_idx\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"ChatConversation_userId_pinned_updatedAt_idx\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"ChatConversation_userId_pinned_updatedAt_idx\"",
+        "sql": "CREATE INDEX \"ChatConversation_userId_pinned_updatedAt_idx\" ON \"public\".\"ChatConversation\" (\"userId\", \"pinned\", \"updatedAt\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"ChatConversation_userId_pinned_updatedAt_idx\" exists on \"ChatConversation\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"ChatConversation_userId_pinned_updatedAt_idx\"",
+          "i",
+          "I",
+          "\"public\".\"ChatConversation\"",
+          "btree",
+          "[\"userId\",\"pinned\",\"updatedAt\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "index.ChatMessage.ChatMessage_conversationId_seq_key",
+    "label": "Create index \"ChatMessage_conversationId_seq_key\" on \"ChatMessage\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "ChatMessage_conversationId_seq_key",
+        "table": "ChatMessage"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"ChatMessage_conversationId_seq_key\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"ChatMessage_conversationId_seq_key\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"ChatMessage_conversationId_seq_key\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"ChatMessage_conversationId_seq_key\"",
+        "sql": "CREATE UNIQUE INDEX \"ChatMessage_conversationId_seq_key\" ON \"public\".\"ChatMessage\" (\"conversationId\", \"seq\")",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"ChatMessage_conversationId_seq_key\" exists on \"ChatMessage\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND \"i\".\"indisunique\" AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"ChatMessage_conversationId_seq_key\"",
+          "i",
+          "I",
+          "\"public\".\"ChatMessage\"",
+          "btree",
+          "[\"conversationId\",\"seq\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.ChatAttachment.ChatAttachment_conversationId_fkey",
+    "label": "Add foreign key \"ChatAttachment_conversationId_fkey\" on \"ChatAttachment\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "ChatAttachment_conversationId_fkey",
+        "table": "ChatAttachment"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"ChatAttachment_conversationId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "ChatAttachment_conversationId_fkey",
+          "public",
+          "\"public\".\"ChatAttachment\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"ChatAttachment_conversationId_fkey\" on \"ChatAttachment\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"ChatAttachment_conversationId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"ChatAttachment\"\nADD CONSTRAINT \"ChatAttachment_conversationId_fkey\"\nFOREIGN KEY (\"conversationId\")\nREFERENCES \"public\".\"ChatConversation\" (\"id\")\nON DELETE CASCADE\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"ChatAttachment_conversationId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "ChatAttachment_conversationId_fkey",
+          "public",
+          "\"public\".\"ChatAttachment\"",
+          "f",
+          "[\"conversationId\"]",
+          "\"public\".\"ChatConversation\"",
+          "[\"id\"]",
+          "c",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.ChatAttachment.ChatAttachment_messageId_fkey",
+    "label": "Add foreign key \"ChatAttachment_messageId_fkey\" on \"ChatAttachment\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "ChatAttachment_messageId_fkey",
+        "table": "ChatAttachment"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"ChatAttachment_messageId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "ChatAttachment_messageId_fkey",
+          "public",
+          "\"public\".\"ChatAttachment\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"ChatAttachment_messageId_fkey\" on \"ChatAttachment\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"ChatAttachment_messageId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"ChatAttachment\"\nADD CONSTRAINT \"ChatAttachment_messageId_fkey\"\nFOREIGN KEY (\"messageId\")\nREFERENCES \"public\".\"ChatMessage\" (\"id\")\nON DELETE CASCADE\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"ChatAttachment_messageId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "ChatAttachment_messageId_fkey",
+          "public",
+          "\"public\".\"ChatAttachment\"",
+          "f",
+          "[\"messageId\"]",
+          "\"public\".\"ChatMessage\"",
+          "[\"id\"]",
+          "c",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.ChatAttachment.ChatAttachment_objectId_fkey",
+    "label": "Add foreign key \"ChatAttachment_objectId_fkey\" on \"ChatAttachment\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "ChatAttachment_objectId_fkey",
+        "table": "ChatAttachment"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"ChatAttachment_objectId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "ChatAttachment_objectId_fkey",
+          "public",
+          "\"public\".\"ChatAttachment\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"ChatAttachment_objectId_fkey\" on \"ChatAttachment\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"ChatAttachment_objectId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"ChatAttachment\"\nADD CONSTRAINT \"ChatAttachment_objectId_fkey\"\nFOREIGN KEY (\"objectId\")\nREFERENCES \"public\".\"StoredObject\" (\"id\")\nON DELETE CASCADE\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"ChatAttachment_objectId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "ChatAttachment_objectId_fkey",
+          "public",
+          "\"public\".\"ChatAttachment\"",
+          "f",
+          "[\"objectId\"]",
+          "\"public\".\"StoredObject\"",
+          "[\"id\"]",
+          "c",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.ChatAttachment.ChatAttachment_userId_fkey",
+    "label": "Add foreign key \"ChatAttachment_userId_fkey\" on \"ChatAttachment\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "ChatAttachment_userId_fkey",
+        "table": "ChatAttachment"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"ChatAttachment_userId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "ChatAttachment_userId_fkey",
+          "public",
+          "\"public\".\"ChatAttachment\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"ChatAttachment_userId_fkey\" on \"ChatAttachment\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"ChatAttachment_userId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"ChatAttachment\"\nADD CONSTRAINT \"ChatAttachment_userId_fkey\"\nFOREIGN KEY (\"userId\")\nREFERENCES \"public\".\"User\" (\"id\")\nON DELETE CASCADE\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"ChatAttachment_userId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "ChatAttachment_userId_fkey",
+          "public",
+          "\"public\".\"ChatAttachment\"",
+          "f",
+          "[\"userId\"]",
+          "\"public\".\"User\"",
+          "[\"id\"]",
+          "c",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.ChatConversation.ChatConversation_userId_fkey",
+    "label": "Add foreign key \"ChatConversation_userId_fkey\" on \"ChatConversation\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "ChatConversation_userId_fkey",
+        "table": "ChatConversation"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"ChatConversation_userId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "ChatConversation_userId_fkey",
+          "public",
+          "\"public\".\"ChatConversation\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"ChatConversation_userId_fkey\" on \"ChatConversation\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"ChatConversation_userId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"ChatConversation\"\nADD CONSTRAINT \"ChatConversation_userId_fkey\"\nFOREIGN KEY (\"userId\")\nREFERENCES \"public\".\"User\" (\"id\")\nON DELETE CASCADE\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"ChatConversation_userId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "ChatConversation_userId_fkey",
+          "public",
+          "\"public\".\"ChatConversation\"",
+          "f",
+          "[\"userId\"]",
+          "\"public\".\"User\"",
+          "[\"id\"]",
+          "c",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "foreignKey.ChatMessage.ChatMessage_conversationId_fkey",
+    "label": "Add foreign key \"ChatMessage_conversationId_fkey\" on \"ChatMessage\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "foreignKey",
+        "name": "ChatMessage_conversationId_fkey",
+        "table": "ChatMessage"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure FK \"ChatMessage_conversationId_fkey\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "ChatMessage_conversationId_fkey",
+          "public",
+          "\"public\".\"ChatMessage\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "FK \"ChatMessage_conversationId_fkey\" on \"ChatMessage\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add FK \"ChatMessage_conversationId_fkey\"",
+        "sql": "ALTER TABLE \"public\".\"ChatMessage\"\nADD CONSTRAINT \"ChatMessage_conversationId_fkey\"\nFOREIGN KEY (\"conversationId\")\nREFERENCES \"public\".\"ChatConversation\" (\"id\")\nON DELETE CASCADE\nON UPDATE CASCADE"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify FK \"ChatMessage_conversationId_fkey\" exists with the planned columns, referenced table and actions",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4 AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"conkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"conrelid\" AND key_attribute.attnum = key_column.attnum) = ($5)::jsonb AND \"c\".\"confrelid\" = to_regclass($6) AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"c\".\"confkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"c\".\"confrelid\" AND key_attribute.attnum = key_column.attnum) = ($7)::jsonb AND \"c\".\"confdeltype\" = $8 AND \"c\".\"confupdtype\" = $9)) AS \"result\"",
+        "params": [
+          "ChatMessage_conversationId_fkey",
+          "public",
+          "\"public\".\"ChatMessage\"",
+          "f",
+          "[\"conversationId\"]",
+          "\"public\".\"ChatConversation\"",
+          "[\"id\"]",
+          "c",
+          "c"
+        ]
+      }
+    ]
+  }
+]

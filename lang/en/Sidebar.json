@@ -17,6 +17,7 @@
   },
   "items": {
     "overview": "Overview",
+    "chat": "Chat",
     "companies": "Companies",
     "company": "Company",
     "keys": "API keys",

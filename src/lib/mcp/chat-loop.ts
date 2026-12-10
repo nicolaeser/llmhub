@@ -479,7 +479,7 @@ export async function streamMcpChat(input: {
             if (!chunk) continue;
             const err = asRecord(chunk.error);
             if (err && !Array.isArray(chunk.choices)) {
-              emit(sink.fail(typeof err.message === "string" ? err.message : "upstream error"));
+              emit(sink.fail(typeof err.message === "string" ? err.message : "upstream error", typeof err.code === "string" ? err.code : undefined));
               failed = true;
               break;
             }
@@ -501,7 +501,7 @@ export async function streamMcpChat(input: {
             const finish = round.finish === "tool_calls" && !callerCalls.length ? "stop" : (round.finish ?? "stop");
             emit(sink.chunk({ ...base, choices: [{ index: 0, delta: {}, finish_reason: finish }] }));
             if (usage) emit(sink.chunk({ ...base, choices: [], usage }));
-            emit(sink.finish());
+            emit(sink.finish({ toolLimit: last && step > 0 && toolset.tools.length > 0 }));
             break;
           }
           transcript.push(round.assistant(calls));
@@ -520,7 +520,7 @@ export async function streamMcpChat(input: {
       } catch (err) {
         const gate = err instanceof GateError ? err : null;
         if (!gate) logger.error("mcp.loop_failed", errorFields(err));
-        emit(sink.fail(gate?.message ?? "the MCP tool loop failed"));
+        emit(sink.fail(gate?.message ?? "the MCP tool loop failed", gate?.code));
       }
       await toolset.executor.close();
       await sink.done(transcript).catch((err) => {

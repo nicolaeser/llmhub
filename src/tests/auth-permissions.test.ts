@@ -12,6 +12,7 @@ import {
   sortPermissions,
 } from "@/lib/auth/permissions";
 import { canGrant, canManage, grantActor } from "@/lib/auth/grants";
+import { withChatPermission } from "@/lib/bootstrap/chat-permission";
 import {
   companyOf,
   inCompany,
@@ -64,6 +65,22 @@ test("every role template may use MCP for itself, company users may hold it, and
   assert.equal(COMPANY_PERMISSIONS.includes("mcp:connect"), true);
   assert.deepEqual(effectivePermissions({ isOwner: false, rolePermissions: ["mcp:connect"], orgId: "org-1" }), ["mcp:connect"]);
   assert.equal(effectivePermissions({ isOwner: true, rolePermissions: [], orgId: null }).includes("mcp:connect"), true);
+});
+
+test("every role template may chat, company users may hold it, and the owner has it", () => {
+  for (const [key, list] of Object.entries(roleTemplates)) assert.equal(list.includes("chat:use"), true, key);
+  assert.deepEqual(permissionCatalog["chat:use"], { domain: "tools", level: "work" });
+  assert.equal(COMPANY_PERMISSIONS.includes("chat:use"), true);
+  assert.deepEqual(effectivePermissions({ isOwner: false, rolePermissions: ["chat:use"], orgId: "org-1" }), ["chat:use"]);
+  assert.equal(effectivePermissions({ isOwner: true, rolePermissions: [], orgId: null }).includes("chat:use"), true);
+});
+
+test("the chat adoption adds chat:use to any role that lacks it and keeps the catalog order", () => {
+  assert.deepEqual(withChatPermission(["settings:read", "keys:read"]), ["keys:read", "settings:read", "chat:use"]);
+  assert.deepEqual(withChatPermission(["playground:use", "mcp:read"]), ["playground:use", "chat:use", "mcp:read"]);
+  assert.deepEqual(withChatPermission([]), ["chat:use"]);
+  assert.deepEqual(withChatPermission(["unknown:perm"]), ["chat:use"]);
+  assert.equal(withChatPermission(["keys:read", "chat:use"]), null);
 });
 
 test("operator cannot manage roles, settings, user security, or MCP catalog", () => {

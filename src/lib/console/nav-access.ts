@@ -16,6 +16,7 @@ const OVERVIEW_PERMISSIONS = {
 export const CONSOLE_SECTIONS: readonly ConsoleSectionAccess[] = [
   { href: "/overview", scope: "platform", permission: OVERVIEW_PERMISSIONS.platform },
   { href: "/overview", scope: "company", permission: OVERVIEW_PERMISSIONS.company },
+  { href: "/chat", scope: "both", permission: PERMISSIONS.CHAT_USE },
   { href: "/companies", scope: "platform", permission: PERMISSIONS.TENANCY_READ },
   { href: "/companies", scope: "company", permission: PERMISSIONS.TENANCY_READ },
   { href: "/keys", scope: "both", permission: PERMISSIONS.KEYS_READ },

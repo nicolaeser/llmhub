@@ -15,6 +15,8 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/internal-api/usage/export": ["./src/lib/export/fonts/*"],
     "/internal-api/logs/\\[id\\]/export": ["./src/lib/export/fonts/*"],
+    "/api/app/v1/chat/**": ["./node_modules/sharp/**/*", "./node_modules/@img/**/*"],
+    "/internal-api/chat/**": ["./node_modules/sharp/**/*", "./node_modules/@img/**/*"],
   },
   poweredByHeader: false,
   turbopack: {

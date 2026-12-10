@@ -450,7 +450,7 @@ test("success answers use the data envelope and are never cached", async () => {
   ).data;
   assert.equal(described.product, "llmhub");
   assert.equal(described.appAccess, true);
-  assert.equal(described.api.revision, 9);
+  assert.equal(described.api.revision, 10);
   assert.deepEqual(touched(), ["IdentityProvider", "Setting"]);
 });
 
@@ -670,7 +670,12 @@ test("upload routes take multipart bodies only", async () => {
   );
   assert.deepEqual(
     uploads.map((route) => `${route.method} ${route.key}`).sort(),
-    ["POST v1/knowledge/[id]/files", "POST v1/mcp-servers/builds", "POST v1/mcp-servers/drafts"],
+    [
+      "POST v1/chat/attachments",
+      "POST v1/knowledge/[id]/files",
+      "POST v1/mcp-servers/builds",
+      "POST v1/mcp-servers/drafts",
+    ],
   );
   for (const route of uploads) {
     setRequest();
@@ -688,6 +693,60 @@ test("upload routes take multipart bodies only", async () => {
     );
     assert.deepEqual(touched(), ["Session", "Setting"], route.key);
   }
+});
+
+test("a route that opts into private caching keeps a private Cache-Control of a successful answer only", async () => {
+  const { appRoute } = await import("@/lib/app-api/http");
+  const token = appToken();
+  const cases = [
+    { cache: "private", status: 200, sent: "private, max-age=86400", kept: "private, max-age=86400" },
+    { cache: "private", status: 206, sent: "private, max-age=60", kept: "private, max-age=60" },
+    { cache: "private", status: 200, sent: null, kept: "no-store" },
+    { cache: "private", status: 200, sent: "public, max-age=86400", kept: "no-store" },
+    { cache: "private", status: 404, sent: "private, max-age=86400", kept: "no-store" },
+    { cache: undefined, status: 200, sent: "private, max-age=86400", kept: "no-store" },
+  ] as const;
+  for (const entry of cases) {
+    setRequest();
+    signedInWith(token, appRow([]));
+    const route = appRoute({ permission: null, cache: entry.cache }, async () =>
+      new Response("bytes", {
+        status: entry.status,
+        headers: entry.sent ? { "cache-control": entry.sent } : {},
+      }),
+    );
+    const res = await route(
+      new Request("http://localhost:3000/api/app/v1/example", {
+        headers: { authorization: `Bearer ${token}` },
+      }),
+      { params: Promise.resolve({}) },
+    );
+    const label = `${entry.cache} ${entry.status} ${entry.sent}`;
+    assert.equal(res.status, entry.status, label);
+    assert.equal(res.headers.get("cache-control"), entry.kept, label);
+  }
+
+  setRequest();
+  signedInWith(token, appRow([]));
+  const failing = appRoute({ permission: null, cache: "private" }, async () => {
+    throw new ApiProblem("NOT_FOUND");
+  });
+  const refused = await failing(
+    new Request("http://localhost:3000/api/app/v1/example", {
+      headers: { authorization: `Bearer ${token}` },
+    }),
+    { params: Promise.resolve({}) },
+  );
+  assert.equal(refused.status, 404);
+  assert.equal((await problem(refused)).code, "NOT_FOUND");
+
+  setRequest();
+  recordedDb.reset({});
+  const anonymous = await failing(new Request("http://localhost:3000/api/app/v1/example"), {
+    params: Promise.resolve({}),
+  });
+  assert.equal(anonymous.status, 401);
+  assert.equal(anonymous.headers.get("cache-control"), "no-store");
 });
 
 test("mobile app settings normalize to their defaults and keep the lock delay in range", () => {
@@ -849,6 +908,7 @@ test("the instance description lists every capability key the app reads", async 
     data: { capabilities: Record<string, boolean>; api: { revision: number } };
   };
   assert.deepEqual(Object.keys(data.capabilities).sort(), [
+    "chat",
     "connect",
     "connectPurge",
     "digest",
@@ -876,7 +936,8 @@ test("the instance description lists every capability key the app reads", async 
       data.capabilities.mcpBuildBudgets,
       data.capabilities.mcpInstanceToolRefresh,
       data.capabilities.jevSource,
+      data.capabilities.chat,
     ],
-    [true, true, true, true, true, true, true, true, true, true, true],
+    [true, true, true, true, true, true, true, true, true, true, true, true],
   );
 });

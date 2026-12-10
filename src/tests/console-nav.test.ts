@@ -35,6 +35,9 @@ test("the console lands on the first NAV item the user may open", () => {
   assert.equal(homePath([PERMISSIONS.PLAYGROUND_USE]), "/developer");
   assert.equal(homePath([PERMISSIONS.ROLES_MANAGE]), "/users");
   assert.equal(homePath([PERMISSIONS.PRICING_READ]), "/usage");
+  assert.equal(homePath([PERMISSIONS.CHAT_USE]), "/chat");
+  assert.equal(homePath([PERMISSIONS.CHAT_USE, PERMISSIONS.PLAYGROUND_USE]), "/chat");
+  assert.equal(homePath([PERMISSIONS.CHAT_USE, PERMISSIONS.KEYS_READ]), "/overview");
   assert.equal(homePath([]), "/account");
 });
 
@@ -46,11 +49,14 @@ test("the company scope lands on the first company page and never on a platform 
   assert.equal(homePath([PERMISSIONS.PRICING_READ], "company"), "/usage");
   assert.equal(homePath([PERMISSIONS.ROLES_MANAGE], "company"), "/account");
   assert.equal(homePath([PERMISSIONS.SETTINGS_READ], "company"), "/guardrails");
+  assert.equal(homePath([PERMISSIONS.CHAT_USE], "company"), "/chat");
+  assert.equal(homePath([PERMISSIONS.CHAT_USE, PERMISSIONS.KEYS_READ], "company"), "/overview");
 });
 
 test("platform and company scopes show their own navigation", () => {
   assert.deepEqual(hrefs("platform"), [
     "/overview",
+    "/chat",
     "/companies",
     "/keys",
     "/users",
@@ -66,6 +72,7 @@ test("platform and company scopes show their own navigation", () => {
   ]);
   assert.deepEqual(hrefs("company"), [
     "/overview",
+    "/chat",
     "/companies",
     "/keys",
     "/guardrails",
@@ -124,6 +131,9 @@ test("a page opens exactly when its navigation entry is visible", () => {
   assert.equal(canOpen([PERMISSIONS.PROVIDERS_READ], "/overview", "platform"), true);
   assert.equal(canOpen([PERMISSIONS.PROVIDERS_READ], "/overview", "company"), false);
   assert.equal(canOpen([PERMISSIONS.KEYS_READ], "/overview", "company"), true);
+  assert.equal(canOpen([PERMISSIONS.CHAT_USE], "/chat", "platform"), true);
+  assert.equal(canOpen([PERMISSIONS.CHAT_USE], "/chat", "company"), true);
+  assert.equal(canOpen([PERMISSIONS.PLAYGROUND_USE], "/chat", "platform"), false);
   for (const scope of ["platform", "company"] as const) {
     for (const granted of [[], [PERMISSIONS.KEYS_READ], [PERMISSIONS.SPEND_READ], [...permissions]]) {
       for (const href of hrefs(scope, granted)) assert.equal(canOpen(granted, href, scope), true, `${scope} ${href}`);
@@ -151,7 +161,7 @@ test("platform-only paths are exactly the pages without a company entry", () => 
   for (const href of ["/settings", "/users", "/providers", "/models", "/providers/health", "/settings/x"]) {
     assert.equal(platformOnlyPath(href), true, href);
   }
-  for (const href of ["/overview", "/companies", "/keys", "/guardrails", "/knowledge", "/mcp", "/usage", "/logs", "/developer", "/account", "/modelsx"]) {
+  for (const href of ["/overview", "/chat", "/companies", "/keys", "/guardrails", "/knowledge", "/mcp", "/usage", "/logs", "/developer", "/account", "/modelsx"]) {
     assert.equal(platformOnlyPath(href), false, href);
   }
   const companyHrefs = new Set(hrefs("company"));
@@ -169,6 +179,7 @@ test("the root path sends signed-in users to their console home and others to si
     [[PERMISSIONS.KEYS_READ], "/overview"],
     [[PERMISSIONS.SPEND_READ], "/overview"],
     [[PERMISSIONS.PLAYGROUND_USE], "/developer"],
+    [[PERMISSIONS.CHAT_USE], "/chat"],
     [[], "/account"],
   ] as const) {
     recordedDb.handlers = { Session: { first: () => sessionRow([...granted]) } };
@@ -289,13 +300,13 @@ test("every NAV entry has a page and labels in both locales", () => {
 
 test("the console keeps a short navigation in each scope", () => {
   for (const scope of ["platform", "company"] as const) {
-    assert.ok(hrefs(scope).length <= 13, scope);
+    assert.ok(hrefs(scope).length <= 14, scope);
   }
   for (const section of NAV.filter((section) => !section.untitled)) assert.ok(section.items.length >= 2, section.id);
   for (const scope of ["platform", "company"] as const) {
     const home = visibleNav(permissions, scope)[0];
     assert.equal(home?.untitled, true, scope);
-    assert.deepEqual(home?.items.map((item) => item.href), ["/overview"], scope);
+    assert.deepEqual(home?.items.map((item) => item.href), ["/overview", "/chat"], scope);
   }
 });
 

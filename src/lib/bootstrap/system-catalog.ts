@@ -7,6 +7,7 @@ import { adoptKnowledgePermissions } from "@/lib/bootstrap/knowledge-permissions
 import { adoptMcpAccessRework } from "@/lib/bootstrap/mcp-access";
 import { adoptMcpInstances } from "@/lib/bootstrap/mcp-instances";
 import { adoptJevSource } from "@/lib/bootstrap/jev-source";
+import { adoptChatPermission } from "@/lib/bootstrap/chat-permission";
 import { adoptIdentityProviders } from "@/lib/auth/identity-provider-adoption";
 import { backfillDocumentBytes } from "@/lib/rag/limits";
 
@@ -47,6 +48,7 @@ async function upsertCatalog(): Promise<void> {
   await adoptMcpInstances();
   await adoptJevSource();
   await adoptIdentityProviders();
+  await adoptChatPermission();
   await backfillDocumentBytes();
   await ensureRedactorProvider();
 }
