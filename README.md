@@ -707,7 +707,7 @@ Content-Type: application/json
 
 ## Local development
 
-Use Node.js 24 or newer and a local PostgreSQL database dedicated to development. Copy `.env.example` to `.env`, set `NODE_ENV=development`, choose a database name such as `llmhub_dev` in `DATABASE_URL`, and generate your own `APP_SECRET` of at least 32 characters. Install dependencies with `npm ci` and apply the existing migrations with `npm run db:migrate`, then start with `npm run dev`. Open `/internal-api/setup` deliberately to create the first operator; login and registration do not redirect there automatically.
+Use Node.js 26 or newer and a local PostgreSQL database dedicated to development. Copy `.env.example` to `.env`, set `NODE_ENV=development`, choose a database name such as `llmhub_dev` in `DATABASE_URL`, and generate your own `APP_SECRET` of at least 32 characters. Install dependencies with `npm ci` and apply the existing migrations with `npm run db:migrate`, then start with `npm run dev`. Open `/internal-api/setup` deliberately to create the first operator; login and registration do not redirect there automatically.
 
 For disposable mock product data, run:
 
