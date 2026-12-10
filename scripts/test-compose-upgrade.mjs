@@ -58,7 +58,7 @@ try {
   const registryPort = (await inspect(registry)).NetworkSettings.Ports["5000/tcp"][0].HostPort;
   reference = `127.0.0.1:${registryPort}/llmhub:latest`;
   await eventually(async () => (await globalThis.fetch(`http://127.0.0.1:${registryPort}/v2/`)).ok, "local registry");
-  await writeFile(path.join(directory, "Dockerfile"), `FROM node:24-alpine\nLABEL ${ownerKey}=${project}\nRUN mkdir /login-journal && chown node:node /login-journal && chmod 700 /login-journal\nVOLUME ["/login-journal"]\nUSER node\nCMD ["node", "-e", "setInterval(()=>{},1000)"]\n`);
+  await writeFile(path.join(directory, "Dockerfile"), `FROM node:26-alpine\nLABEL ${ownerKey}=${project}\nRUN mkdir /login-journal && chown node:node /login-journal && chmod 700 /login-journal\nVOLUME ["/login-journal"]\nUSER node\nCMD ["node", "-e", "setInterval(()=>{},1000)"]\n`);
   await docker("build", "-t", oldTag, directory);
   await docker("tag", oldTag, reference);
   await docker("push", reference);
