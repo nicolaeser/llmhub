@@ -495,7 +495,7 @@ export async function callKnowledge(
   } catch (err) {
     if (err instanceof ToolInputError) return failure(err.message);
     if (isClientClosed(err) || (signal.aborted && !(err instanceof GateError))) return failure(`${tool} stopped because the request ended or ran out of time.`);
-    if (err instanceof GateError) return failure(`${tool} failed: ${err.message}`);
+    if (err instanceof GateError) return { ...failure(`${tool} failed: ${err.message}`), cause: err };
     logger.warn("mcp.knowledge_failed", { tool, ...errorFields(err) });
     return failure(`${tool} failed.`);
   }

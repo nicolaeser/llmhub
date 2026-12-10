@@ -14,10 +14,11 @@ import MessageMarkdown from "./message-markdown";
 import ReasoningBlock from "./reasoning-block";
 import ToolCard from "./tool-card";
 import UsageFooter from "./usage-footer";
+import { chatErrorText, type SendErrorCode } from "./chat-view";
 import {
   answerText,
+  cutOffToolCall,
   editorRows,
-  explainedError,
   isLongText,
   messageBlocks,
   streamStage,
@@ -31,12 +32,14 @@ type ChatMessageProps = {
   message: ChatMessage;
   streaming: boolean;
   canAct: boolean;
-  revealActions: boolean;
+  isLast: boolean;
   attachmentHref: AttachmentHref;
   modelLabel?: (model: string) => string;
   onRetry: (assistantMessageId: string) => void;
   onEdit: (userMessageId: string, text: string) => void;
 };
+
+const FAULT_CODES: readonly SendErrorCode[] = ["UPSTREAM_ERROR", "INTERNAL_ERROR", "other"];
 
 const ACTIONS_CLASS =
   "flex items-center gap-0.5 motion-safe:transition-opacity pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:group-focus-within:opacity-100";
@@ -94,7 +97,7 @@ function UserEditor({
 function UserMessage({
   message,
   canAct,
-  revealActions,
+  isLast,
   attachmentHref,
   onEdit,
 }: Omit<ChatMessageProps, "streaming" | "onRetry" | "modelLabel">) {
@@ -127,6 +130,7 @@ function UserMessage({
       ) : text ? (
         <div className="flex max-w-[85%] min-w-0 flex-col items-end gap-1">
           <div
+            dir="auto"
             className={`max-w-full rounded-2xl bg-default px-4 py-2.5 text-base leading-7 break-words whitespace-pre-wrap text-foreground ${long && !expanded ? "line-clamp-12" : ""}`}
           >
             {text}
@@ -139,7 +143,7 @@ function UserMessage({
         </div>
       ) : null}
       {!editing && text ? (
-        <div className={`absolute top-full right-0 ${actionsClass(revealActions)}`}>
+        <div className={`absolute top-full right-0 ${actionsClass(isLast)}`}>
           <CopyButton text={text} label={t("copyMessage")} />
           {canAct ? (
             <Button isIconOnly size="sm" variant="ghost" aria-label={t("edit")} onPress={() => setEditing(true)}>
@@ -155,15 +159,17 @@ function UserMessage({
 function Block({
   block,
   live,
+  cutOffCall,
   attachmentHref,
 }: {
   block: ThreadBlock;
   live: boolean;
+  cutOffCall: string | null;
   attachmentHref: AttachmentHref;
 }) {
   if (block.kind === "text") return <MessageMarkdown text={block.text} streaming={live} />;
   if (block.kind === "reasoning") return <ReasoningBlock part={block.part} live={live} />;
-  if (block.kind === "tool") return <ToolCard part={block.part} />;
+  if (block.kind === "tool") return <ToolCard part={block.part} stopped={block.part.callId === cutOffCall} />;
   if (block.kind === "images") return <ImageGallery items={block.items} attachmentHref={attachmentHref} />;
   return (
     <div className="flex flex-wrap gap-2">
@@ -189,8 +195,9 @@ function Pending() {
   );
 }
 
-function Ending({ message, canAct, onRetry }: { message: ChatMessage; canAct: boolean; onRetry: () => void }) {
+function Ending({ message, canRetry, onRetry }: { message: ChatMessage; canRetry: boolean; onRetry: () => void }) {
   const t = useTranslations("ChatThread");
+  const tErrors = useTranslations("Chat.errors");
   const finish = message.finish;
   if (finish === "stopped") {
     return (
@@ -202,25 +209,21 @@ function Ending({ message, canAct, onRetry }: { message: ChatMessage; canAct: bo
   }
   if (finish !== "error" && finish !== "length" && finish !== "tool_limit") return null;
   const failed = finish === "error";
-  const code = message.error?.code ?? "";
-  const description = failed
-    ? explainedError(code)
-      ? t("error.hint", { code })
-      : (message.error?.detail ?? "")
-    : t("endingHint", { finish });
+  const problem = chatErrorText(message.error?.code, "answer");
+  const fault = failed && FAULT_CODES.includes(problem.code);
   const retry = (className: string) =>
-    canAct ? (
-      <Button size="sm" variant={failed ? "danger-soft" : "secondary"} onPress={onRetry} className={className}>
+    canRetry ? (
+      <Button size="sm" variant={fault ? "danger-soft" : "secondary"} onPress={onRetry} className={className}>
         <RotateCcw size={14} aria-hidden />
         {t("error.retry")}
       </Button>
     ) : null;
   return (
-    <Alert status={failed ? "danger" : "warning"}>
+    <Alert status={fault ? "danger" : "warning"}>
       <Alert.Indicator />
       <Alert.Content>
-        <Alert.Title>{failed ? t("error.title", { code }) : t("ending", { finish })}</Alert.Title>
-        {description ? <Alert.Description className="break-words">{description}</Alert.Description> : null}
+        <Alert.Title>{failed ? tErrors("title", problem) : t("ending", { finish })}</Alert.Title>
+        <Alert.Description>{failed ? tErrors("hint", problem) : t("endingHint", { finish })}</Alert.Description>
         {retry("mt-2 self-start sm:hidden")}
       </Alert.Content>
       {retry("max-sm:hidden")}
@@ -232,7 +235,7 @@ function AssistantMessage({
   message,
   streaming,
   canAct,
-  revealActions,
+  isLast,
   attachmentHref,
   modelLabel,
   onRetry,
@@ -242,6 +245,8 @@ function AssistantMessage({
   const { blocks, citations } = messageBlocks(message.parts);
   const copy = answerText(message.parts);
   const lastIndex = message.parts.length - 1;
+  const cutOffCall = cutOffToolCall(message);
+  const canRetry = canAct && isLast;
   const retry = () => onRetry(message.id);
 
   return (
@@ -260,6 +265,7 @@ function AssistantMessage({
               key={block.key}
               block={block}
               live={streaming && "partIndex" in block && block.partIndex === lastIndex}
+              cutOffCall={cutOffCall}
               attachmentHref={attachmentHref}
             />
           ))}
@@ -267,12 +273,12 @@ function AssistantMessage({
         </div>
       ) : null}
       <CitationList citations={citations} />
-      {streaming ? null : <Ending message={message} canAct={canAct} onRetry={retry} />}
+      {streaming ? null : <Ending message={message} canRetry={canRetry} onRetry={retry} />}
       {streaming ? null : (
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-          <div className={actionsClass(revealActions)}>
+          <div className={actionsClass(isLast)}>
             {copy ? <CopyButton text={copy} label={t("actions.copyAnswer")} /> : null}
-            {canAct && message.finish !== "error" ? (
+            {canRetry && message.finish !== "error" ? (
               <Button isIconOnly size="sm" variant="ghost" aria-label={t("actions.retry")} onPress={retry}>
                 <RotateCcw size={14} aria-hidden />
               </Button>
@@ -291,7 +297,7 @@ function ChatMessageView(props: ChatMessageProps) {
       <UserMessage
         message={props.message}
         canAct={props.canAct}
-        revealActions={props.revealActions}
+        isLast={props.isLast}
         attachmentHref={props.attachmentHref}
         onEdit={props.onEdit}
       />
@@ -306,6 +312,6 @@ export default memo(
     before.message === after.message &&
     before.streaming === after.streaming &&
     before.canAct === after.canAct &&
-    before.revealActions === after.revealActions &&
+    before.isLast === after.isLast &&
     before.modelLabel === after.modelLabel,
 );

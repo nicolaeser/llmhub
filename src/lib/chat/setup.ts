@@ -14,7 +14,7 @@ import {
   CHAT_MAX_MESSAGE_CHARS,
 } from "@/lib/chat/constants";
 import { chatKnowledgeList } from "@/lib/chat/knowledge";
-import { chatModelCapabilities } from "@/lib/chat/model-capabilities";
+import { chatModelCapabilities, knownModelLimit } from "@/lib/chat/model-capabilities";
 import { chatServerGrants, kindOf, listedTools, type ChatServerGrants } from "@/lib/chat/toolset";
 import type { AuthenticatedSession } from "@/types/auth";
 import type { ChatModel, ChatServer, ChatSettingsResolved, ChatSetup } from "@/types/chat";
@@ -24,7 +24,7 @@ type RouteRow = {
   kind: string;
   model: string;
   providerId: string | null;
-  provider: { name: string; kind: string; internal: boolean } | null;
+  provider: { kind: string; internal: boolean } | null;
 };
 
 async function chatChoicesFor(session: AuthenticatedSession) {
@@ -36,11 +36,6 @@ export async function chatModelIds(session: AuthenticatedSession): Promise<strin
   return (await chatChoicesFor(session)).map((choice) => choice.alias);
 }
 
-function providerName(routes: readonly RouteRow[]): string | null {
-  const names = new Set(routes.map((route) => route.provider?.name || route.kind).filter(Boolean));
-  return names.size === 1 ? [...names][0]! : null;
-}
-
 function contextOf(targets: readonly FactTarget[]): number | null {
   const known = targets.map((target) => target.facts?.contextLength ?? 0).filter((length) => length > 0);
   return known.length ? Math.min(...known) : null;
@@ -50,9 +45,9 @@ export async function loadChatModels(session: AuthenticatedSession): Promise<Cha
   const choices = await chatChoicesFor(session);
   if (!choices.length) return [];
   const groups = await db.orm.public.ModelGroup.where((group) => group.alias.in(choices.map((choice) => choice.alias)))
-    .select("alias", "displayName")
+    .select("alias", "displayName", "vendor")
     .include("deployments", (deployments) =>
-      deployments.select("kind", "model", "providerId").include("provider", (provider) => provider.select("name", "kind", "internal")),
+      deployments.select("kind", "model", "providerId").include("provider", (provider) => provider.select("kind", "internal")),
     )
     .all();
   const byAlias = new Map(groups.map((group) => [group.alias, group]));
@@ -68,12 +63,15 @@ export async function loadChatModels(session: AuthenticatedSession): Promise<Cha
   await attachModelFacts([...targets.values()].flat());
   return choices.map((choice) => {
     const routes = routesByAlias.get(choice.alias) ?? [];
-    const names = [...routes.map((route) => route.model), choice.alias, byAlias.get(choice.alias)?.displayName ?? ""];
+    const group = byAlias.get(choice.alias);
+    const capabilities = chatModelCapabilities([...routes.map((route) => route.model), choice.alias, group?.displayName ?? ""]);
     return {
       id: choice.alias,
       label: choice.label || choice.alias,
-      provider: providerName(routes),
-      ...chatModelCapabilities(names),
+      provider: group?.vendor.trim() || null,
+      ...capabilities,
+      vision: knownModelLimit(choice.alias, "vision") ? false : capabilities.vision,
+      tools: knownModelLimit(choice.alias, "tools") ? false : capabilities.tools,
       contextTokens: contextOf(targets.get(choice.alias) ?? []),
     };
   });

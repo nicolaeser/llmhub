@@ -10,12 +10,15 @@ import { runAsPrincipal } from "@/lib/auth/delegation";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { attachmentView, uploadAttachment } from "@/lib/chat/attachments";
 import { CHAT_AGENT, CHAT_ENDPOINT, CHAT_MAX_USER_RUNS, CHAT_OBJECT_KIND, CHAT_STOP_GRACE_MS, CHAT_TITLE_AGENT } from "@/lib/chat/constants";
-import { createConversation, getConversation } from "@/lib/chat/conversations";
+import { createConversation, getConversation, updateConversation } from "@/lib/chat/conversations";
+import { CHAT_ERRORS } from "@/lib/chat/error-codes";
+import { forgetModelLimits, knownModelLimit } from "@/lib/chat/model-capabilities";
+import { CHAT_TITLE_GRACE_MS, fallbackTitle } from "@/lib/chat/title";
 import { chatPrincipal, sendChatMessage, stopChat, stoppingRunId } from "@/lib/chat/run";
 import { documentNote, imageNote } from "@/lib/chat/history";
 import { chatRequestBody, modelImage } from "@/lib/chat/request";
 import { chatModelInfo, loadChatSetup } from "@/lib/chat/setup";
-import { chatServerGrants, chatToolsetFor } from "@/lib/chat/toolset";
+import { CHAT_TOOL_NOTE, chatServerGrants, chatToolsetFor } from "@/lib/chat/toolset";
 import { stopLocalCatalogTasks } from "@/lib/gateway/catalog/catalog-tasks";
 import { GateError } from "@/lib/gateway/errors";
 import { ApiProblem } from "@/lib/http/problem";
@@ -35,11 +38,23 @@ import { sessionOf, TestData } from "./support/fixtures";
 
 const UPSTREAM = "https://chat-engine-upstream.test/v1";
 const stem = uniqueName("chat");
-const aliases = { chat: `${stem}-chat`, text: `${stem}-text`, image: `${stem}-img` };
+const aliases = {
+  chat: `${stem}-chat`,
+  text: `${stem}-text`,
+  image: `${stem}-img`,
+  flaky: `${stem}-flaky`,
+  plain: `${stem}-plain`,
+  mute: `${stem}-mute`,
+  down: `${stem}-down`,
+};
+const KEY_TEXT = "Incorrect API key provided: sk-live-abcdef123456. You can find your API key at https://platform.example.test/keys.";
+const QUOTA_TEXT = "You exceeded your current quota for organization org-9f3kq2 (key sk-live-abcdef123456).";
+const LEAKS = /sk-live|org-9f3kq2|Incorrect API key|current quota|example\.test|does not support tools/i;
 const data = new TestData();
 const ids = { provider: "", orgA: "", orgB: "" };
 const serverIds: Record<string, string> = {};
 const serverNames: Record<string, string> = {};
+let providerName = "";
 let owner: AuthenticatedSession;
 let alice: AuthenticatedSession;
 let bob: AuthenticatedSession;
@@ -50,9 +65,12 @@ const PIXEL = sharp({ create: { width: 8, height: 8, channels: 3, background: "#
 type Upstream = { url: string; body: JsonMap };
 const upstream: Upstream[] = [];
 const mcpCalls: { tool: string; args: JsonMap; auth: string }[] = [];
-type Step = { chunks: JsonMap[]; hang?: boolean; fail?: boolean };
+type Refusal = { status: number; message: string; code?: string; retryAfter?: number };
+type Step = { chunks: JsonMap[]; hang?: boolean; fail?: boolean; refuse?: Refusal; failure?: JsonMap; stall?: boolean; unreachable?: boolean };
 let plan: (body: JsonMap) => Step = () => ({ chunks: textChunks("Hello there.") });
 let titleText = "Weather in Bern";
+let titleReply: (() => Promise<Response>) | null = null;
+let imageRefusal: Refusal | null = null;
 let imagePayload: () => Promise<Buffer> = () => PIXEL;
 let leakedFileId = "";
 
@@ -92,6 +110,7 @@ function streamResponse(step: Step, signal: AbortSignal | null | undefined): Res
           controller.error(new Error("upstream broke"));
           return;
         }
+        if (step.failure) controller.enqueue(encoder.encode(`data: ${JSON.stringify({ error: step.failure })}\n\n`));
         if (step.hang) {
           signal?.addEventListener("abort", () => controller.error(new DOMException("aborted", "AbortError")), { once: true });
           return;
@@ -104,6 +123,20 @@ function streamResponse(step: Step, signal: AbortSignal | null | undefined): Res
   );
 }
 
+function stalled(signal: AbortSignal | null | undefined): Promise<Response> {
+  return new Promise((_resolve, reject) => {
+    const abort = () => reject(new DOMException("This operation was aborted", "AbortError"));
+    if (signal?.aborted) abort();
+    else signal?.addEventListener("abort", abort, { once: true });
+  });
+}
+
+function refusal(input: Refusal): Response {
+  return Response.json(
+    { error: { message: input.message, type: "invalid_request_error", code: input.code ?? null } },
+    { status: input.status, headers: input.retryAfter ? { "retry-after": String(input.retryAfter) } : {} },
+  );
+}
 
 const originalFetch = globalThis.fetch;
 globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
@@ -113,6 +146,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   upstream.push({ url, body });
   if (url === `${UPSTREAM}/chat/completions`) {
     if (body.stream !== true) {
+      if (titleReply) return titleReply();
       return Response.json({
         id: "chatcmpl-title",
         object: "chat.completion",
@@ -122,9 +156,13 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
         usage: { prompt_tokens: 2, completion_tokens: 2, total_tokens: 4 },
       });
     }
-    return streamResponse(plan(body), init?.signal);
+    const step = plan(body);
+    if (step.unreachable) throw new TypeError("fetch failed", { cause: Object.assign(new Error("connect ECONNREFUSED 10.4.2.17:8443"), { code: "ECONNREFUSED" }) });
+    if (step.stall) return stalled(init?.signal);
+    return step.refuse ? refusal(step.refuse) : streamResponse(step, init?.signal);
   }
   if (url === `${UPSTREAM}/images/generations`) {
+    if (imageRefusal) return refusal(imageRefusal);
     return Response.json({ created: 1, data: [{ b64_json: (await imagePayload()).toString("base64"), revised_prompt: "a red fox, studio light" }] });
   }
   return Response.json({ error: { message: "offline" } }, { status: 404 });
@@ -276,13 +314,19 @@ before(async () => {
   );
   stopLocalCatalogTasks();
   ids.provider = created.provider.id;
-  for (const [alias, model] of [
-    [aliases.chat, "gpt-4o-mini"],
-    [aliases.text, "o3-mini"],
-    [aliases.image, "gpt-image-1"],
+  providerName = created.provider.name;
+  for (const [alias, model, vendor] of [
+    [aliases.chat, "gpt-4o-mini", ""],
+    [aliases.text, "o3-mini", ""],
+    [aliases.image, "gpt-image-1", ""],
+    [aliases.flaky, "gpt-4o-mini", "Acme AI"],
+    [aliases.plain, "tiny-plain", ""],
+    [aliases.mute, "o1-mini", ""],
+    [aliases.down, "gpt-4o-mini", ""],
   ] as const) {
     await db.orm.public.ModelGroup.create({
       alias,
+      vendor,
       deployments: (relation) => relation.create([{ kind: "openai_compat", providerId: ids.provider, model }]),
     });
   }
@@ -651,7 +695,7 @@ test("a user over budget gets the gateway's 429 before anything is stored", asyn
     const calls = upstream.length;
     await assert.rejects(
       send(bob, id, { text: "Hello", model: aliases.text, settings: { system: "Refused system prompt" } }),
-      (err: unknown) => err instanceof GateError && err.status === 429 && err.code === "budget_exceeded",
+      (err: unknown) => err instanceof GateError && err.status === 429 && err.code === "budget_exceeded" && err.message === CHAT_ERRORS.BUDGET_EXCEEDED.detail,
     );
     assert.equal(upstream.length, calls);
     const saved = await stored(bob, id);
@@ -815,7 +859,7 @@ test("a person may run only a few answers at once in this process", async () => 
   }
 });
 
-test("a failed first answer gets no title, and the retry that succeeds names the conversation", async () => {
+test("a failed first answer keeps the first words as a working title without a title event, and the retry that succeeds names the conversation", async () => {
   plan = () => ({ chunks: [chunk({ role: "assistant", content: "Par" })], fail: true });
   titleText = "Trains to Bern";
   const id = await conversation(alice);
@@ -827,7 +871,7 @@ test("a failed first answer gets no title, and the retry that succeeds names the
   assert.ok(failed.some((event) => event.event === "error"));
   assert.ok(!failed.some((event) => event.event === "title"));
   assert.equal(titleCalls(), before);
-  assert.equal((await db.orm.public.ChatConversation.where({ id }).select("titleSource").first())?.titleSource, "none");
+  assert.deepEqual(await titleOf(id), { title: fallbackTitle("How do I get to Bern?"), titleSource: "none" });
   plan = () => ({ chunks: textChunks("Take the train.") });
   const retried = await turn(alice, id, { text: "", retryOf: message.id });
   assert.deepEqual(retried.find((event) => event.event === "title")?.data, { title: "Trains to Bern" });
@@ -925,4 +969,437 @@ test("attachments are inlined newest first within one byte budget, older PDFs an
   assert.equal((tightMessages[4]!.content as JsonMap[])[0]!.type, "image_url");
   assert.deepEqual((tightMessages[4]!.content as JsonMap[])[1], { type: "text", text: documentNote("new.pdf", "budget") });
   assert.deepEqual((tightMessages[2]!.content as JsonMap[])[0], { type: "text", text: documentNote("recent.pdf", "budget") });
+});
+
+function streamCalls(): Upstream[] {
+  return upstream.filter((call) => call.url.endsWith("/chat/completions") && call.body.stream === true);
+}
+
+async function refused(session: AuthenticatedSession, conversationId: string, body: JsonMap): Promise<GateError> {
+  let caught: unknown = null;
+  await send(session, conversationId, body).then(
+    (res) => new EventReader(res).rest(),
+    (err: unknown) => {
+      caught = err;
+    },
+  );
+  assert.ok((caught as unknown) instanceof GateError, `expected a refusal, got ${String(caught)}`);
+  return caught as GateError;
+}
+
+async function titleOf(id: string): Promise<{ title: string; titleSource: string }> {
+  const row = await db.orm.public.ChatConversation.where({ id }).select("title", "titleSource").first();
+  return { title: row?.title ?? "", titleSource: row?.titleSource ?? "" };
+}
+
+async function waitForTitle(id: string, wanted: string): Promise<string> {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const { title } = await titleOf(id);
+    if (title === wanted) return title;
+    await new Promise((resolve) => setTimeout(resolve, 30));
+  }
+  return (await titleOf(id)).title;
+}
+
+test("an upstream refusal is a fixed 502 that shows neither the upstream's status nor its words, and the cause stays in the request log", async () => {
+  const id = await conversation(alice);
+  for (const refuse of [
+    { status: 401, message: KEY_TEXT, code: "invalid_api_key" },
+    { status: 403, message: "Project proj_123 does not have access to this model." },
+    { status: 404, message: `The model gpt-4o-mini does not exist for sk-live-abcdef123456.`, code: "model_not_found" },
+  ]) {
+    plan = () => ({ chunks: [], refuse });
+    const err = await refused(alice, id, { text: "Hello" });
+    assert.deepEqual([err.status, err.code, err.message], [502, "upstream_error", CHAT_ERRORS.UPSTREAM_ERROR.detail], String(refuse.status));
+    assert.doesNotMatch(JSON.stringify([err.message, err.code, err.param]), LEAKS);
+  }
+  const saved = await stored(alice, id);
+  assert.deepEqual([saved.messageCount, saved.running, saved.messages?.length], [0, false, 0]);
+  const logs = await db.orm.public.RequestLog.where({ userId: alice.user.id, sessionId: id }).select("status", "outcome").all();
+  assert.deepEqual(logs.map((log) => [log.status, log.outcome]).sort(), [
+    [401, "error"],
+    [403, "error"],
+    [404, "error"],
+  ]);
+  plan = () => ({ chunks: textChunks("Back.") });
+  assert.equal(endMessage(await turn(alice, id, { text: "Hello again" })).finish, "stop");
+});
+
+test("a rate-limited or failing provider is a 502 and then an unavailable model, never the caller's own 429", async () => {
+  const id = await conversation(alice, aliases.flaky);
+  plan = () => ({ chunks: [], refuse: { status: 429, message: QUOTA_TEXT, code: "rate_limit_exceeded", retryAfter: 120 } });
+  const first = await refused(alice, id, { text: "Hello" });
+  assert.deepEqual([first.status, first.code, first.message], [502, "upstream_error", CHAT_ERRORS.UPSTREAM_ERROR.detail]);
+  const calls = streamCalls().length;
+  const second = await refused(alice, id, { text: "Hello" });
+  assert.deepEqual([second.status, second.code, second.message], [503, "no_healthy_deployment", CHAT_ERRORS.NO_HEALTHY_DEPLOYMENT.detail]);
+  assert.equal(streamCalls().length, calls);
+  assert.doesNotMatch(JSON.stringify([first.message, second.message]), LEAKS);
+  assert.equal((await stored(alice, id)).messageCount, 0);
+});
+
+test("an upstream error inside the stream is sent and stored with the fixed text of its code", async () => {
+  const id = await conversation(alice);
+  plan = () => ({ chunks: [chunk({ role: "assistant", content: "Par" })], failure: { message: QUOTA_TEXT, type: "insufficient_quota", code: "budget_exceeded" } });
+  const events = await turn(alice, id, { text: "How do I get to Bern?" });
+  const expected = { code: "UPSTREAM_ERROR", detail: CHAT_ERRORS.UPSTREAM_ERROR.detail };
+  assert.deepEqual(events.find((event) => event.event === "error")?.data, expected);
+  const message = endMessage(events);
+  assert.deepEqual([message.finish, message.error], ["error", expected]);
+  assert.doesNotMatch(JSON.stringify(events), LEAKS);
+  const row = await db.orm.public.ChatMessage.where({ id: message.id }).select("error", "transcript", "parts").first();
+  assert.deepEqual(row?.error, expected);
+  assert.doesNotMatch(JSON.stringify(row), LEAKS);
+  assert.deepEqual((await stored(alice, id)).messages?.at(-1)?.error, expected);
+});
+
+test("a model that rejects tools answers without them, the client is told, and later sends skip the tools", async () => {
+  forgetModelLimits();
+  const tool = mcpToolName(serverNames.tools!, "echo");
+  plan = (body) =>
+    offered(body).length ? { chunks: [], refuse: { status: 400, message: "tiny-plain does not support tools. Remove the tools parameter." } } : { chunks: textChunks("Plain answer.") };
+  try {
+    assert.equal((await runAsPrincipal(alice, () => chatModelInfo(alice, aliases.plain)))?.tools, null);
+    const id = await conversation(alice, aliases.plain, { serverIds: [serverIds.tools], imageGeneration: true });
+    let before = streamCalls().length;
+    const events = await turn(alice, id, { text: "Hello" });
+    const sent = streamCalls().slice(before);
+    assert.deepEqual(sent.map((call) => offered(call.body).includes(tool)), [true, false]);
+    assert.equal(sent[1]!.body.tools, undefined);
+    assert.deepEqual((sent[1]!.body.messages as JsonMap[]).map((message) => message.role), ["user"]);
+    assert.equal((events[0]!.data as JsonMap).toolsOmitted, true);
+    const message = endMessage(events);
+    assert.deepEqual([message.finish, message.error], ["stop", null]);
+    assert.equal(message.parts[0]?.type === "text" && message.parts[0].text, "Plain answer.");
+    assert.equal(typeof message.usage?.costUsd, "number");
+    assert.doesNotMatch(JSON.stringify(events), LEAKS);
+    assert.equal((await runAsPrincipal(alice, () => chatModelInfo(alice, aliases.plain)))?.tools, false);
+    before = streamCalls().length;
+    const again = await turn(alice, id, { text: "Once more" });
+    assert.deepEqual(streamCalls().slice(before).map((call) => offered(call.body).length), [0]);
+    assert.equal((again[0]!.data as JsonMap).toolsOmitted, true);
+    assert.equal(endMessage(again).finish, "stop");
+    const bare = await conversation(alice, aliases.plain);
+    const quiet = await turn(alice, bare, { text: "No tools chosen" });
+    assert.equal("toolsOmitted" in (quiet[0]!.data as JsonMap), false);
+  } finally {
+    forgetModelLimits();
+  }
+});
+
+test("a model known to lack tool support never gets tools, and a refused retry reports the first refusal", async () => {
+  forgetModelLimits();
+  plan = () => ({ chunks: textChunks("No tools needed.") });
+  const mute = await conversation(alice, aliases.mute, { serverIds: [serverIds.tools], imageGeneration: true });
+  let before = streamCalls().length;
+  const events = await turn(alice, mute, { text: "Hello" });
+  assert.deepEqual(streamCalls().slice(before).map((call) => offered(call.body).length), [0]);
+  assert.equal((events[0]!.data as JsonMap).toolsOmitted, true);
+  assert.equal(endMessage(events).finish, "stop");
+
+  plan = () => ({ chunks: [], refuse: { status: 400, message: "tiny-plain does not support this request." } });
+  const id = await conversation(alice, aliases.plain, { serverIds: [serverIds.tools], imageGeneration: false });
+  before = streamCalls().length;
+  const err = await refused(alice, id, { text: "Hello" });
+  assert.deepEqual([err.status, err.code, err.message], [502, "upstream_error", CHAT_ERRORS.UPSTREAM_ERROR.detail]);
+  assert.deepEqual(streamCalls().slice(before).map((call) => offered(call.body).length > 0), [true, false]);
+  assert.equal((await runAsPrincipal(alice, () => chatModelInfo(alice, aliases.plain)))?.tools, null);
+  assert.equal((await stored(alice, id)).messageCount, 0);
+
+  const bare = await conversation(alice, aliases.plain);
+  before = streamCalls().length;
+  await refused(alice, bare, { text: "Hello" });
+  assert.equal(streamCalls().length - before, 1);
+});
+
+test("a reasoning effort the model refuses is left out on the retry when its support is unknown", async () => {
+  plan = (body) =>
+    body.reasoning_effort ? { chunks: [], refuse: { status: 400, message: "Unsupported parameter: reasoning_effort." } } : { chunks: textChunks("Thought about it.") };
+  const id = await conversation(alice, aliases.plain, { serverIds: [], imageGeneration: false, reasoning: "high" });
+  const before = streamCalls().length;
+  const events = await turn(alice, id, { text: "Think hard" });
+  assert.deepEqual(streamCalls().slice(before).map((call) => call.body.reasoning_effort ?? null), ["high", null]);
+  assert.equal("toolsOmitted" in (events[0]!.data as JsonMap), false);
+  assert.equal(endMessage(events).finish, "stop");
+  assert.equal((await stored(alice, id)).settings.reasoning, "high");
+});
+
+test("tools come with the chat's own note instead of the gateway's client instruction, and the user's prompt follows it", async () => {
+  plan = () => ({ chunks: textChunks("Hi.") });
+  const withTools = await conversation(alice, aliases.chat, { serverIds: [serverIds.tools], imageGeneration: false });
+  await turn(alice, withTools, { text: "Hello" });
+  let sent = streamCalls().at(-1)!.body;
+  assert.ok(offered(sent).length > 0);
+  assert.deepEqual((sent.messages as JsonMap[])[0], { role: "system", content: CHAT_TOOL_NOTE });
+  assert.doesNotMatch(JSON.stringify(sent.messages), /Tools from the gateway/);
+  const prompted = await conversation(alice, aliases.chat, { serverIds: [serverIds.tools], imageGeneration: false, system: "Always answer in French." });
+  await turn(alice, prompted, { text: "Hello" });
+  sent = streamCalls().at(-1)!.body;
+  assert.deepEqual((sent.messages as JsonMap[])[0], { role: "system", content: `${CHAT_TOOL_NOTE}\n\nAlways answer in French.` });
+  const bare = await conversation(alice, aliases.chat, { serverIds: [], imageGeneration: false, system: "Always answer in French." });
+  await turn(alice, bare, { text: "Hello" });
+  sent = streamCalls().at(-1)!.body;
+  assert.deepEqual((sent.messages as JsonMap[])[0], { role: "system", content: "Always answer in French." });
+  assert.equal(sent.tools, undefined);
+});
+
+test("a failing image model shows a fixed tool error to the user and to the model", async () => {
+  const tool = mcpToolName(serverNames.media!, "generate_image");
+  imageRefusal = { status: 401, message: KEY_TEXT, code: "invalid_api_key" };
+  let toldModel = "";
+  try {
+    plan = (body) => {
+      const result = ((body.messages as JsonMap[]) ?? []).find((entry) => entry.role === "tool");
+      if (!result) return { chunks: toolChunks(tool, { prompt: "a fox" }) };
+      toldModel = String(result.content);
+      return { chunks: textChunks("I could not draw it.") };
+    };
+    const id = await conversation(alice, aliases.chat, { serverIds: [], imageGeneration: true });
+    const events = await turn(alice, id, { text: "Draw a fox" });
+    const ended = events.find((event) => event.event === "tool.end")!.data;
+    assert.deepEqual([ended.status, ended.output], ["error", "generate_image failed: the service behind this tool could not answer."]);
+    assert.match(toldModel, /generate_image failed: the service behind this tool could not answer\./);
+    assert.doesNotMatch(toldModel, LEAKS);
+    assert.doesNotMatch(JSON.stringify(events), LEAKS);
+    assert.doesNotMatch(JSON.stringify(await db.orm.public.ChatMessage.where({ conversationId: id }).select("parts", "transcript", "error").all()), LEAKS);
+    assert.equal(endMessage(events).finish, "stop");
+  } finally {
+    imageRefusal = null;
+  }
+});
+
+test("a slow title model does not hold the answer: the first words name the conversation and the late title replaces them", async () => {
+  plan = () => ({ chunks: textChunks("Take the train.") });
+  const question = "How do I get from Zurich to Bern on a Sunday morning without changing trains?";
+  const reply = (text: string) =>
+    Response.json({ id: "chatcmpl-title", object: "chat.completion", created: 1, model: "gpt-4o-mini", choices: [{ index: 0, message: { role: "assistant", content: text }, finish_reason: "stop" }] });
+  const delay = CHAT_TITLE_GRACE_MS + 1_200;
+  try {
+    titleReply = () => new Promise((resolve) => setTimeout(resolve, delay, reply("Sunday trains to Bern")));
+    const id = await conversation(alice);
+    const reader = new EventReader(await send(alice, id, { text: question }));
+    await reader.until("usage");
+    const settled = Date.now();
+    const events = await reader.rest();
+    assert.ok(Date.now() - settled < CHAT_TITLE_GRACE_MS + 400, `the answer was held for ${Date.now() - settled} ms`);
+    assert.deepEqual(events.map((event) => event.event).slice(-3), ["usage", "title", "message.end"]);
+    assert.deepEqual(events.find((event) => event.event === "title")?.data, { title: fallbackTitle(question) });
+    assert.deepEqual(await titleOf(id), { title: fallbackTitle(question), titleSource: "auto" });
+    assert.equal(await waitForTitle(id, "Sunday trains to Bern"), "Sunday trains to Bern");
+    assert.equal((await titleOf(id)).titleSource, "auto");
+
+    const renamed = await conversation(alice);
+    await turn(alice, renamed, { text: question });
+    await runAsPrincipal(alice, () => updateConversation(renamed, { title: "My own name" }));
+    await new Promise((resolve) => setTimeout(resolve, delay + 300));
+    assert.deepEqual(await titleOf(renamed), { title: "My own name", titleSource: "user" });
+
+    titleReply = async () => refusal({ status: 401, message: KEY_TEXT, code: "invalid_api_key" });
+    const failing = await conversation(alice);
+    const failed = await turn(alice, failing, { text: question });
+    assert.deepEqual(failed.find((event) => event.event === "title")?.data, { title: fallbackTitle(question) });
+    assert.equal(endMessage(failed).finish, "stop");
+    assert.doesNotMatch(JSON.stringify(failed), LEAKS);
+  } finally {
+    titleReply = null;
+  }
+});
+
+test("the setup names the public vendor of a model and never the provider connection", async () => {
+  const setup = await runAsPrincipal(alice, () => loadChatSetup());
+  const byId = new Map(setup.models.map((model) => [model.id, model]));
+  assert.equal(byId.get(aliases.flaky)?.provider, "Acme AI");
+  assert.equal(byId.get(aliases.chat)?.provider, null);
+  assert.ok(providerName.length > 0);
+  assert.equal(JSON.stringify(setup).includes(providerName), false);
+  assert.doesNotMatch(JSON.stringify(setup), /chat-engine-upstream|sk-upstream|127\.0\.0\.1|llmhub:media/);
+  assert.deepEqual([byId.get(aliases.mute)?.tools, byId.get(aliases.plain)?.tools], [false, null]);
+});
+
+test("an answer with nothing to show is an incomplete answer, a cut one is length, and a filtered one keeps its code", async () => {
+  const incomplete = { code: "INCOMPLETE", detail: CHAT_ERRORS.INCOMPLETE.detail };
+  plan = () => ({ chunks: [chunk({ role: "assistant" }), chunk({}, "stop"), usageChunk(5, 0)] });
+  const empty = await conversation(alice);
+  const nothing = await turn(alice, empty, { text: "Say nothing" });
+  assert.deepEqual(nothing.map((event) => event.event), ["message.start", "usage", "error", "message.end"]);
+  assert.deepEqual([endMessage(nothing).finish, endMessage(nothing).error, endMessage(nothing).parts], ["error", incomplete, []]);
+  assert.equal((await titleOf(empty)).titleSource, "none");
+  plan = () => ({ chunks: textChunks("Now text.") });
+  const after = await turn(alice, empty, { text: "And now?" });
+  assert.equal(endMessage(after).finish, "stop");
+  assert.ok(after.some((event) => event.event === "title"));
+
+  plan = () => ({ chunks: [chunk({ role: "assistant", reasoning_content: "Only thinking." }), chunk({}, "stop"), usageChunk(5, 4)] });
+  const thought = endMessage(await turn(alice, await conversation(alice), { text: "Think" }));
+  assert.deepEqual([thought.finish, thought.error, thought.parts.map((part) => part.type)], ["error", incomplete, ["reasoning"]]);
+
+  plan = () => ({ chunks: [chunk({ role: "assistant", reasoning_content: "Thinking a lot." }), chunk({}, "length"), usageChunk(5, 4)] });
+  const cut = endMessage(await turn(alice, await conversation(alice), { text: "Long" }));
+  assert.deepEqual([cut.finish, cut.error], ["length", null]);
+
+  plan = () => ({ chunks: [chunk({ role: "assistant", content: "Bad wo" }), chunk({}, "content_filter"), usageChunk(5, 4)] });
+  const filtered = endMessage(await turn(alice, await conversation(alice), { text: "Filter" }));
+  assert.deepEqual([filtered.finish, filtered.error], ["error", { code: "CONTENT_FILTERED", detail: CHAT_ERRORS.CONTENT_FILTERED.detail }]);
+});
+
+test("a stop before the first byte ends the send without storing anything, and an unreachable provider is a fixed 502", async () => {
+  plan = () => ({ chunks: [], stall: true });
+  const id = await conversation(alice);
+  const pending = refused(alice, id, { text: "Are you there?" });
+  for (let attempt = 0; attempt < 100 && !(await stored(alice, id)).running; attempt++) await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal((await stored(alice, id)).running, true);
+  await runAsPrincipal(alice, () => stopChat(id));
+  const stopped = await pending;
+  assert.deepEqual([stopped.status, stopped.code, stopped.message], [499, "client_closed_request", CHAT_ERRORS.CLIENT_CLOSED_REQUEST.detail]);
+  const saved = await stored(alice, id);
+  assert.deepEqual([saved.running, saved.messageCount, saved.messages?.length], [false, 0, 0]);
+  plan = () => ({ chunks: textChunks("Here.") });
+  assert.equal(endMessage(await turn(alice, id, { text: "And now?" })).finish, "stop");
+
+  plan = () => ({ chunks: [], unreachable: true });
+  const down = await conversation(alice, aliases.down);
+  const err = await refused(alice, down, { text: "Hello" });
+  assert.deepEqual([err.status, err.code, err.message], [502, "upstream_error", CHAT_ERRORS.UPSTREAM_ERROR.detail]);
+  assert.doesNotMatch(err.message, /ECONNREFUSED|10\.4\.2\.17|fetch failed/);
+  assert.equal((await stored(alice, down)).messageCount, 0);
+});
+
+test("an unreachable MCP server among the selected ones fails only its own tool call", async () => {
+  const closed = createServer();
+  await new Promise<void>((resolve) => closed.listen(0, "127.0.0.1", resolve));
+  const deadPort = (closed.address() as AddressInfo).port;
+  await new Promise((resolve) => closed.close(resolve));
+  const dead = await mcpServer("dead", { url: `http://127.0.0.1:${deadPort}/mcp` });
+  await assign(dead, { userId: alice.user.id });
+  const deadTool = mcpToolName(serverNames.dead!, "echo");
+  const liveTool = mcpToolName(serverNames.tools!, "echo");
+  try {
+    plan = (body) => {
+      const results = ((body.messages as JsonMap[]) ?? []).filter((entry) => entry.role === "tool");
+      if (results.length) return { chunks: textChunks("One of the two servers answered.") };
+      return {
+        chunks: [
+          chunk({ role: "assistant", tool_calls: [{ index: 0, id: "call_dead", type: "function", function: { name: deadTool, arguments: "{}" } }] }),
+          chunk({ tool_calls: [{ index: 1, id: "call_live", type: "function", function: { name: liveTool, arguments: JSON.stringify({ text: "hi" }) } }] }),
+          chunk({}, "tool_calls"),
+          usageChunk(5, 2),
+        ],
+      };
+    };
+    const id = await conversation(alice, aliases.chat, { serverIds: [dead, serverIds.tools], imageGeneration: false });
+    const events = await turn(alice, id, { text: "Ask both servers" });
+    const ends = new Map(events.filter((event) => event.event === "tool.end").map((event) => [String(event.data.callId), event.data]));
+    assert.deepEqual([ends.get("call_dead")?.status, ends.get("call_dead")?.output], ["error", "The tool call failed (MCP_UNREACHABLE)."]);
+    assert.deepEqual([ends.get("call_live")?.status, ends.get("call_live")?.output], ["ok", "echo: hi"]);
+    assert.doesNotMatch(JSON.stringify(events), new RegExp(`127\\.0\\.0\\.1|${deadPort}`));
+    assert.deepEqual([endMessage(events).finish, endMessage(events).error], ["stop", null]);
+  } finally {
+    await db.orm.public.McpServer.where({ id: dead }).deleteAndCount();
+    delete serverIds.dead;
+  }
+});
+
+test("a stop from another process reaches a send that still waits for the first byte, and the lease is renewed while it waits", async () => {
+  plan = () => ({ chunks: [], stall: true });
+  const id = await conversation(alice);
+  const pending = refused(alice, id, { text: "Are you there?" });
+  for (let attempt = 0; attempt < 100 && !(await stored(alice, id)).running; attempt++) await new Promise((resolve) => setTimeout(resolve, 20));
+  const claimed = await db.orm.public.ChatConversation.where({ id }).select("runId", "runLeaseUntil").first();
+  assert.ok(claimed?.runId && claimed.runLeaseUntil);
+  await db.orm.public.ChatConversation.where({ id, runId: claimed.runId }).updateAndCount({
+    runId: stoppingRunId(claimed.runId),
+    runLeaseUntil: new Date(Date.now() + CHAT_STOP_GRACE_MS),
+  });
+  const stopped = await pending;
+  assert.deepEqual([stopped.status, stopped.code], [499, "client_closed_request"]);
+  const row = await db.orm.public.ChatConversation.where({ id }).select("runId", "messageCount").first();
+  assert.deepEqual([row?.runId, row?.messageCount], ["", 0]);
+});
+
+test("a PDF the model's route refuses becomes a note, the answer still comes, and later sends leave the file out", async () => {
+  forgetModelLimits();
+  const tool = mcpToolName(serverNames.tools!, "echo");
+  const carriesFile = (body: JsonMap) => JSON.stringify(body.messages).includes('"type":"file"');
+  const note = documentNote("plan.pdf", "unsupported");
+  const uploadPdf = async () => {
+    const form = new FormData();
+    form.set("file", new File([new Uint8Array(Buffer.from("%PDF-1.4\n1 0 obj\n<< >>\nendobj\n%%EOF\n"))], "plan.pdf", { type: "application/pdf" }));
+    return runAsPrincipal(alice, () => uploadAttachment(form));
+  };
+  plan = (body) =>
+    carriesFile(body) ? { chunks: [], refuse: { status: 400, message: "File content is not supported on /v1/chat/completions." } } : { chunks: textChunks("I cannot read that PDF.") };
+  try {
+    const id = await conversation(alice);
+    let before = streamCalls().length;
+    const events = await turn(alice, id, { text: "Summarize this", attachmentIds: [(await uploadPdf()).id] });
+    let sent = streamCalls().slice(before);
+    assert.deepEqual(sent.map((call) => carriesFile(call.body)), [true, false]);
+    assert.deepEqual((sent[1]!.body.messages as JsonMap[]).at(-1)!.content, [
+      { type: "text", text: note },
+      { type: "text", text: "Summarize this" },
+    ]);
+    assert.deepEqual((events[0]!.data as { user: ChatMessage }).user.parts.map((part) => part.type), ["file", "text"]);
+    assert.equal("toolsOmitted" in (events[0]!.data as JsonMap), false);
+    assert.deepEqual([endMessage(events).finish, endMessage(events).error], ["stop", null]);
+    assert.equal(typeof endMessage(events).usage?.costUsd, "number");
+    assert.equal(knownModelLimit(aliases.chat, "files"), true);
+    before = streamCalls().length;
+    assert.equal(endMessage(await turn(alice, id, { text: "And now?" })).finish, "stop");
+    sent = streamCalls().slice(before);
+    assert.deepEqual(sent.map((call) => carriesFile(call.body)), [false]);
+    assert.ok(JSON.stringify(sent[0]!.body.messages).includes(note));
+
+    forgetModelLimits();
+    const withTools = await conversation(alice, aliases.chat, { serverIds: [serverIds.tools], imageGeneration: false });
+    before = streamCalls().length;
+    const laddered = await turn(alice, withTools, { text: "Summarize this", attachmentIds: [(await uploadPdf()).id] });
+    sent = streamCalls().slice(before);
+    assert.deepEqual(sent.map((call) => [offered(call.body).includes(tool), carriesFile(call.body)]), [
+      [true, true],
+      [false, true],
+      [false, false],
+    ]);
+    assert.equal((laddered[0]!.data as JsonMap).toolsOmitted, true);
+    assert.equal(endMessage(laddered).finish, "stop");
+    assert.deepEqual([knownModelLimit(aliases.chat, "files"), knownModelLimit(aliases.chat, "tools")], [true, false]);
+    before = streamCalls().length;
+    const next = await turn(alice, withTools, { text: "Use the tool then" });
+    sent = streamCalls().slice(before);
+    assert.deepEqual(sent.map((call) => [offered(call.body).includes(tool), carriesFile(call.body)]), [[true, false]]);
+    assert.equal("toolsOmitted" in (next[0]!.data as JsonMap), false);
+  } finally {
+    forgetModelLimits();
+  }
+});
+
+test("an image a model of unknown vision refuses becomes a note, and the model is then known not to see images", async () => {
+  forgetModelLimits();
+  const carriesImage = (body: JsonMap) => JSON.stringify(body.messages).includes('"type":"image_url"');
+  plan = (body) =>
+    carriesImage(body) ? { chunks: [], refuse: { status: 400, message: "This model does not support image input." } } : { chunks: textChunks("I cannot see images.") };
+  const uploadImage = async () => {
+    const form = new FormData();
+    form.set("file", new File([new Uint8Array(await PIXEL)], "dot.png", { type: "image/png" }));
+    return runAsPrincipal(alice, () => uploadAttachment(form));
+  };
+  try {
+    assert.equal((await chatModelInfo(alice, aliases.plain))?.vision, null);
+    const id = await conversation(alice, aliases.plain);
+    const before = streamCalls().length;
+    const events = await turn(alice, id, { text: "What is this?", attachmentIds: [(await uploadImage()).id] });
+    assert.deepEqual(streamCalls().slice(before).map((call) => carriesImage(call.body)), [true, false]);
+    assert.equal(endMessage(events).finish, "stop");
+    assert.equal((await chatModelInfo(alice, aliases.plain))?.vision, false);
+    const again = await uploadImage();
+    await assert.rejects(
+      send(alice, id, { text: "And this?", attachmentIds: [again.id] }),
+      (err: unknown) => err instanceof Error && err.message === "VISION_UNSUPPORTED",
+    );
+    plan = () => ({ chunks: textChunks("Still here.") });
+    const calls = streamCalls().length;
+    assert.equal(endMessage(await turn(alice, id, { text: "Just text" })).finish, "stop");
+    assert.deepEqual(streamCalls().slice(calls).map((call) => carriesImage(call.body)), [false]);
+  } finally {
+    forgetModelLimits();
+  }
 });

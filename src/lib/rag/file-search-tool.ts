@@ -335,7 +335,7 @@ async function searchOutcome(ctx: FileSearchContext, args: JsonMap): Promise<Mcp
     return { text: searchResultText(hits), isError: false, item: fileSearchItem(queries, hits, ctx.include) };
   } catch (err) {
     if (!(err instanceof GateError)) throw err;
-    return { text: `file_search failed: ${err.message}`, isError: true, item: fileSearchItem(queries, null, ctx.include, "failed") };
+    return { text: `file_search failed: ${err.message}`, isError: true, item: fileSearchItem(queries, null, ctx.include, "failed"), cause: err };
   }
 }
 

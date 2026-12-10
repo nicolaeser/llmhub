@@ -1,4 +1,5 @@
 import { CHAT_DISPLAY_BYTES, CHAT_FINISH_REASONS, CHAT_MAX_PREVIEW } from "@/lib/chat/constants";
+import { chatError } from "@/lib/chat/error-codes";
 import type { Row } from "@/lib/db/types";
 import { cutText } from "@/lib/chat/text";
 import type {
@@ -113,7 +114,7 @@ function finishOf(raw: string): ChatFinish | null {
 function errorOf(raw: unknown): ChatMessageError | null {
   const rec = recordOf(raw);
   if (!rec || !Object.keys(rec).length) return null;
-  return { code: text(rec.code) || "ERROR", detail: text(rec.detail) };
+  return chatError(text(rec.code));
 }
 
 export function messageView(row: Row<"ChatMessage">): ChatMessage {

@@ -1,5 +1,5 @@
 {
-  "remoteRunning": "An answer is still being written in another tab or on another device.",
+  "remoteRunning": "This answer is being written in the background or on another device. It appears here when it is done.",
   "setupFailed": "The chat could not be loaded",
   "openFailed": "This conversation could not be opened",
   "notFound": {
@@ -20,12 +20,13 @@
     "description": "Up to {count, plural, one {# file} other {# files}}, {megabytes, number} MB each: images, PDFs, Office files, and text files."
   },
   "errors": {
-    "title": "{code, select, CHAT_BUSY {An answer is already running} VISION_UNSUPPORTED {This model cannot read images} BUDGET_EXCEEDED {Budget used up} RATE_LIMIT_EXCEEDED {Too many requests} PAYLOAD_TOO_LARGE {Too large to send} NOT_FOUND {Conversation not found} OFFLINE {You are offline} INTERRUPTED {The answer was interrupted} other {The message could not be sent}}",
-    "hint": "{code, select, CHAT_BUSY {Wait for the current answer to finish or stop it, then send again.} VISION_UNSUPPORTED {Choose a model that understands images, or remove the images.} BUDGET_EXCEEDED {Your budget for this period is spent. Ask an administrator to raise it.} RATE_LIMIT_EXCEEDED {Wait a moment, then send again.} PAYLOAD_TOO_LARGE {Shorten the message or attach fewer or smaller files.} NOT_FOUND {It may have been deleted. Start a new chat.} OFFLINE {Check your connection. Your message is still in the composer.} INTERRUPTED {The connection broke off. The part that arrived is saved; you can retry the answer.} other {Try again in a moment.}}"
+    "title": "{code, select, CHAT_BUSY {An answer is already running} VISION_UNSUPPORTED {This model cannot read images} BUDGET_EXCEEDED {Budget used up} RATE_LIMIT_EXCEEDED {Too many requests} CONCURRENCY_LIMIT_EXCEEDED {Too many answers at once} GUARDRAIL_BLOCKED {Blocked by a guardrail} PII_BLOCKED {Blocked by the personal data policy} UPSTREAM_ERROR {{phase, select, answer {The model stopped with an error} other {The model could not answer}}} UPSTREAM_BUSY {The model is busy right now} NO_HEALTHY_DEPLOYMENT {This model is not available right now} MODEL_UNAVAILABLE {You cannot use this model} CONTEXT_LENGTH_EXCEEDED {Too long for this model} VALIDATION {{phase, select, answer {The answer could not be completed} other {This message cannot be sent as it is}}} PAYLOAD_TOO_LARGE {Too large to send} NOT_FOUND {Conversation not found} FORBIDDEN {You no longer have access to Chat} UNAUTHORIZED {Your session has ended} INTERRUPTED {The answer was interrupted} CONTENT_FILTERED {The answer was blocked} INCOMPLETE {The answer ended early} INTERNAL_ERROR {Something went wrong on the server} OFFLINE {You are offline} REQUEST_FAILED {LLM Hub did not respond} other {{phase, select, answer {The answer could not be completed} other {The message could not be sent}}}}",
+    "hint": "{code, select, CHAT_BUSY {Wait for the current answer to finish or stop it, then send again.} VISION_UNSUPPORTED {Choose a model that understands images, or remove the images.} BUDGET_EXCEEDED {Your budget for this period is spent. Ask an administrator to raise it.} RATE_LIMIT_EXCEEDED {Wait a moment, then try again.} CONCURRENCY_LIMIT_EXCEEDED {Wait until one of your running answers has finished, then try again.} GUARDRAIL_BLOCKED {The guardrail policy does not allow this content. Rephrase it, or ask an administrator about the policy.} PII_BLOCKED {The policy for personal data does not allow this content. Remove the personal data, or ask an administrator about the policy.} UPSTREAM_ERROR {The provider behind this model reported an error or took too long. Try again, or choose another model. If it keeps happening, tell an administrator.} UPSTREAM_BUSY {The provider behind this model is overloaded or limiting requests. Try again in a moment, or choose another model.} NO_HEALTHY_DEPLOYMENT {It is paused after repeated errors or not connected. Try again in a minute, or choose another model.} MODEL_UNAVAILABLE {Choose another model, or ask an administrator for access.} CONTEXT_LENGTH_EXCEEDED {The conversation and its attachments exceed what this model can read. Start a new chat, attach less, or choose a model with a larger context window.} VALIDATION {{phase, select, answer {The request was not accepted. Try again.} other {Check the text and the attachments. If you attached files a while ago, remove them and attach them again.}}} PAYLOAD_TOO_LARGE {Shorten the message or attach fewer or smaller files.} NOT_FOUND {It may have been deleted. Start a new chat.} FORBIDDEN {Your permission to use Chat was removed. Ask an administrator if you need it back.} UNAUTHORIZED {Sign in again to continue.} INTERRUPTED {The connection dropped. The part that arrived is saved; you can generate the answer again.} CONTENT_FILTERED {A content filter of the model or the guardrail policy stopped this answer. Rephrase your message and try again.} INCOMPLETE {The model stopped before it finished. Try again.} INTERNAL_ERROR {The error is in LLM Hub, not in your message. Try again. If it keeps happening, tell an administrator.} OFFLINE {{phase, select, answer {Check your connection. The part that arrived is saved.} other {Check your connection, then send again.}}} REQUEST_FAILED {The server could not be reached or is restarting. Try again in a moment.} other {Try again in a moment. If it keeps happening, tell an administrator.}}",
+    "signIn": "Sign in again"
   },
   "upload": {
     "rejected": "{count, plural, one {{name} was not added} other {# files were not added}}",
-    "reason": "{reason, select, type {This file type is not supported. Use images, PDFs, Office files, or text files.} size {Files can be up to {megabytes, number} MB and must not be empty.} count {A message can carry up to {limit, plural, one {# attachment} other {# attachments}}.} other {The file was not accepted.}}",
+    "reason": "{reason, select, type {This file type is not supported. Use images, PDFs, Office files, or text files.} size {Files can be up to {megabytes, number} MB and must not be empty.} count {A message can carry up to {limit, plural, one {# attachment} other {# attachments}}.} unreadable {The file is damaged, or it is not a type the chat can read. Use images, PDFs, Office files, or text files.} other {The file was not accepted.}}",
     "failed": "{name} could not be uploaded"
   },
   "header": {
@@ -74,7 +75,7 @@
     "missing": "{model} is no longer available. Choose another model.",
     "otherProvider": "Other",
     "context": "{tokens, number, ::compact-short} context",
-    "capability": "{capability, select, vision {Vision} tools {Tools} reasoning {Reasoning} other {Other}}"
+    "hint": "{capability, select, vision {{has, select, true {Reads images} other {No images}}} tools {{has, select, true {Tools} other {No tools}}} other {Reasoning}}"
   },
   "composer": {
     "composer": "Message composer",
@@ -98,8 +99,18 @@
     "mcpTitle": "MCP servers",
     "mcpDescription": "Tools the model may call while it answers.",
     "mcpEmpty": "No MCP servers are shared with you yet. An administrator can assign servers on the MCP servers page.",
-    "serverMeta": "{tools, plural, =0 {No tools} one {# tool} other {# tools}}{hasInstance, select, true { · {instance}} other {}}",
-    "needsSignIn": "Needs your sign-in. <link>Sign in on MCP servers</link>",
+    "mcpSearch": "Search servers",
+    "mcpNoMatch": "No server matches this search.",
+    "mcpShowAll": "Show all {count, number} servers",
+    "mcpAll": "{on, select, true {All on} other {All off}}",
+    "serverMeta": "{tools, plural, =0 {No tools} one {# tool} other {# tools}}{instances, plural, =0 {} one { · Instance {names}} other { · Instances {names}}}",
+    "moreInstances": "{count, plural, one {# more} other {# more}}",
+    "needsSignIn": "Not connected yet: this server needs a sign-in with your own account. <link>Sign in on the server page</link>",
+    "needsAdmin": "Not connected yet: this server needs a sign-in with your own account. Ask an administrator to set it up for you.",
+    "toolless": {
+      "title": "{model} cannot use tools",
+      "description": "MCP servers, knowledge bases, and image generation are skipped while this model is selected. Choose another model to use them."
+    },
     "knowledgeTitle": "Knowledge bases",
     "knowledgeDescription": "Documents the model may search and cite.",
     "knowledgeEmpty": "No knowledge bases are available to you. An administrator can share one with you on the Knowledge bases page.",

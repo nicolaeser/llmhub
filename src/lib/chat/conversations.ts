@@ -8,6 +8,7 @@ import { parseJsonOrNull } from "@/lib/utils/json";
 import { requireChat } from "@/lib/chat/access";
 import { removeChatObject } from "@/lib/chat/attachments";
 import { CHAT_MAX_ID, CHAT_PAGE_SIZE } from "@/lib/chat/constants";
+import { chatError } from "@/lib/chat/error-codes";
 import { messageView } from "@/lib/chat/messages";
 import { mergeSettings, storedSettings } from "@/lib/chat/settings";
 import { chatModelIds, defaultChatSettings } from "@/lib/chat/setup";
@@ -23,7 +24,7 @@ type SummaryRow = Pick<
 
 export type ConversationCursor = { pinned: boolean; updatedAt: Date; id: string };
 
-export const INTERRUPTED_ERROR = { code: "INTERRUPTED", detail: "The answer was interrupted." } as const;
+export const INTERRUPTED_ERROR = chatError("INTERRUPTED");
 
 const SUMMARY_COLUMNS = ["id", "title", "model", "pinned", "preview", "messageCount", "createdAt", "updatedAt"] as const;
 

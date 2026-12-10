@@ -627,7 +627,7 @@ export async function callMedia(
   } catch (err) {
     if (err instanceof ToolInputError) return failure(err.message);
     if (isClientClosed(err) || (signal.aborted && !(err instanceof GateError))) return failure(`${tool} stopped because the request ended or ran out of time.`);
-    if (err instanceof GateError) return failure(gateFailure(tool, handler.kind, spec[handler.kind].model, err));
+    if (err instanceof GateError) return { ...failure(gateFailure(tool, handler.kind, spec[handler.kind].model, err)), cause: err };
     logger.warn("mcp.media_failed", { tool, ...errorFields(err) });
     return failure(`${tool} failed.`);
   }

@@ -1,6 +1,7 @@
 import type {
   ChatAttachment,
   ChatConversation,
+  ChatConversationPage,
   ChatConversationSummary,
   ChatLimits,
   ChatMessage,
@@ -103,6 +104,14 @@ export function patchConversation(
   return rows.map((row) => (row.id === id ? { ...row, ...patch } : row)).sort(compareConversations);
 }
 
+export function shownConversations(
+  rows: readonly ChatConversationSummary[],
+  openId: string | null,
+  running: ReadonlySet<string>,
+): ChatConversationSummary[] {
+  return rows.filter((row) => row.messageCount > 0 || row.title !== "" || row.id === openId || running.has(row.id));
+}
+
 export function mergeConversationPage(
   rows: readonly ChatConversationSummary[],
   page: readonly ChatConversationSummary[],
@@ -111,11 +120,52 @@ export function mergeConversationPage(
   return [...rows, ...page.filter((row) => !known.has(row.id))];
 }
 
+export function refreshConversationPage(
+  current: ChatConversationPage,
+  fresh: ChatConversationPage,
+  keep: ReadonlySet<string>,
+): ChatConversationPage {
+  const listed = new Set(fresh.rows.map((row) => row.id));
+  const last = fresh.rows[fresh.rows.length - 1];
+  const beyond = (row: ChatConversationSummary) => Boolean(fresh.nextCursor && last && compareConversations(row, last) > 0);
+  const kept = current.rows.filter((row) => !listed.has(row.id) && (keep.has(row.id) || beyond(row)));
+  const rows = [...fresh.rows.map(summaryOf), ...kept].sort(compareConversations);
+  const paged = current.rows.length > fresh.rows.length && fresh.nextCursor !== null;
+  return { rows, nextCursor: paged ? current.nextCursor : fresh.nextCursor };
+}
+
+function sameMessage(a: ChatMessage, b: ChatMessage): boolean {
+  return a === b || JSON.stringify(a) === JSON.stringify(b);
+}
+
+export function reuseMessages(current: readonly ChatMessage[] | undefined, next: ChatMessage[]): ChatMessage[] {
+  if (!current?.length) return next;
+  const known = new Map(current.map((message) => [message.id, message]));
+  let unchanged = current.length === next.length;
+  const merged = next.map((message, index) => {
+    const before = known.get(message.id);
+    const kept = before && sameMessage(before, message) ? before : message;
+    if (kept !== current[index]) unchanged = false;
+    return kept;
+  });
+  return unchanged ? (current as ChatMessage[]) : merged;
+}
+
 export function withConversation(
   current: ChatConversation | undefined,
   next: ChatConversation,
 ): ChatConversation {
-  return { ...next, messages: next.messages ?? current?.messages ?? [] };
+  return {
+    ...next,
+    messages: next.messages ? reuseMessages(current?.messages, next.messages) : (current?.messages ?? []),
+  };
+}
+
+const TITLED_FINISHES: readonly ChatMessage["finish"][] = ["stop", "length", "tool_limit"];
+
+export function titlePending(conversation: ChatConversation): boolean {
+  if (conversation.title || conversation.running) return false;
+  return (conversation.messages ?? []).some((message) => message.role === "assistant" && TITLED_FINISHES.includes(message.finish));
 }
 
 export function defaultSettings(setup: ChatSetup): ChatSettingsResolved {
@@ -139,7 +189,8 @@ export function usableSettings(settings: ChatSettingsResolved, setup: ChatSetup)
   };
 }
 
-export function activeToolCount(settings: ChatSettingsResolved, setup: ChatSetup): number {
+export function activeToolCount(settings: ChatSettingsResolved, setup: ChatSetup, model: string | null = null): number {
+  if (setup.models.find((entry) => entry.id === model)?.tools === false) return 0;
   const usable = usableSettings(settings, setup);
   return usable.serverIds.length + usable.knowledgeIds.length + (usable.imageGeneration ? 1 : 0);
 }
@@ -155,6 +206,11 @@ export function userMessageBefore(messages: readonly ChatMessage[], assistantId:
     if (messages[at].role === "user") return messages[at];
   }
   return null;
+}
+
+export function openAnswerId(messages: readonly ChatMessage[]): string | null {
+  const last = messages[messages.length - 1];
+  return last && last.role === "assistant" && last.finish === null ? last.id : null;
 }
 
 export function optimisticUser(
@@ -180,6 +236,29 @@ export function optimisticUser(
 
 export function userAttachments(message: ChatMessage): ChatAttachment[] {
   return message.parts.flatMap((part) => (part.type === "file" || part.type === "image" ? [part.attachment] : []));
+}
+
+export type SentMessage = { text: string; attachmentIds: readonly string[]; retryOf?: string; editOf?: string };
+
+function carries(message: ChatMessage, sent: SentMessage): boolean {
+  if (message.role !== "user" || messageText(message) !== sent.text) return false;
+  const held = new Set(userAttachments(message).map((attachment) => attachment.id));
+  return sent.attachmentIds.every((id) => held.has(id));
+}
+
+export function sendLanded(
+  stored: readonly ChatMessage[],
+  loaded: readonly ChatMessage[],
+  sent: SentMessage,
+): boolean {
+  const known = new Set(stored.map((message) => message.id));
+  if (sent.retryOf) return known.has(sent.retryOf) && !loaded.some((message) => message.id === sent.retryOf);
+  if (sent.editOf) {
+    const at = loaded.findIndex((message) => message.id === sent.editOf);
+    const answer = at === -1 ? undefined : loaded[at + 1];
+    return at !== -1 && messageText(loaded[at]) === sent.text && Boolean(answer) && !known.has(answer!.id);
+  }
+  return loaded.some((message) => !known.has(message.id) && carries(message, sent));
 }
 
 const PREVIEW_CHARS = 160;
@@ -208,6 +287,82 @@ export function messageText(message: ChatMessage): string {
     .flatMap((part) => (part.type === "text" ? [part.text] : []))
     .join("\n\n")
     .trim();
+}
+
+export type UploadStatus = "uploading" | "ready" | "failed";
+
+export type PendingUpload = {
+  key: string;
+  attachment: ChatAttachment;
+  status: UploadStatus;
+  progress: number;
+  preview: string | null;
+};
+
+export type ChatDraft = { text: string; uploads: PendingUpload[] };
+
+export const EMPTY_DRAFT: ChatDraft = { text: "", uploads: [] };
+
+export function draftEmpty(draft: ChatDraft | undefined): boolean {
+  return !draft || (!draft.text && !draft.uploads.length);
+}
+
+export function mergeDrafts(returned: ChatDraft, current: ChatDraft | undefined): ChatDraft {
+  if (draftEmpty(current)) return returned;
+  const typed = current!;
+  const held = new Set(returned.uploads.map((upload) => upload.key));
+  return {
+    text: returned.text && typed.text ? `${returned.text}\n${typed.text}` : returned.text || typed.text,
+    uploads: [...returned.uploads, ...typed.uploads.filter((upload) => !held.has(upload.key))],
+  };
+}
+
+export function withUpload(
+  drafts: Record<string, ChatDraft>,
+  uploadKey: string,
+  patch: Partial<PendingUpload>,
+): Record<string, ChatDraft> {
+  const owner = Object.keys(drafts).find((key) => drafts[key].uploads.some((upload) => upload.key === uploadKey));
+  if (owner === undefined) return drafts;
+  const draft = drafts[owner];
+  return {
+    ...drafts,
+    [owner]: { ...draft, uploads: draft.uploads.map((upload) => (upload.key === uploadKey ? { ...upload, ...patch } : upload)) },
+  };
+}
+
+export const DRAFT_STASH_KEY = "llmhub.chat.drafts";
+
+const DRAFT_STASH_TTL_MS = 3_600_000;
+
+export function stashDrafts(owner: string, drafts: Record<string, ChatDraft>, now: number): string | null {
+  const texts = Object.entries(drafts).flatMap(([key, draft]) => (draft.text.trim() ? [[key, draft.text] as const] : []));
+  if (!owner || !texts.length) return null;
+  return JSON.stringify({ owner, at: now, texts: Object.fromEntries(texts) });
+}
+
+export function stashedDrafts(raw: string | null, owner: string, now: number): Record<string, ChatDraft> {
+  if (!raw || !owner) return {};
+  let stash: unknown;
+  try {
+    stash = JSON.parse(raw);
+  } catch {
+    return {};
+  }
+  const record = stash && typeof stash === "object" ? (stash as Record<string, unknown>) : {};
+  const fresh = typeof record.at === "number" && now >= record.at && now - record.at <= DRAFT_STASH_TTL_MS;
+  if (record.owner !== owner || !fresh || !record.texts || typeof record.texts !== "object") return {};
+  const drafts: Record<string, ChatDraft> = {};
+  for (const [key, text] of Object.entries(record.texts)) {
+    if (typeof text === "string" && text) drafts[key] = { text, uploads: [] };
+  }
+  return drafts;
+}
+
+export const BUSY_RETRY_DELAYS_MS: readonly number[] = [250, 500, 1000];
+
+export function busyRetryDelay(attempt: number): number | null {
+  return BUSY_RETRY_DELAYS_MS[attempt] ?? null;
 }
 
 export type FileRejection = "type" | "size" | "count";
@@ -264,13 +419,18 @@ export function attachmentKind(type: string): ChatAttachment["kind"] {
   return type.startsWith("image/") ? "image" : "document";
 }
 
-export type ChatProblem = { code: string; detail: string };
+const STATUS_CODES: Readonly<Record<number, string>> = {
+  401: "UNAUTHORIZED",
+  403: "FORBIDDEN",
+  404: "NOT_FOUND",
+  413: "PAYLOAD_TOO_LARGE",
+  429: "RATE_LIMIT_EXCEEDED",
+};
 
-export function problemOf(body: unknown, status: number): ChatProblem {
+export function problemCode(body: unknown, status: number): string {
   const record = body && typeof body === "object" ? (body as Record<string, unknown>) : {};
-  const code = typeof record.code === "string" && record.code ? record.code : status === 413 ? "PAYLOAD_TOO_LARGE" : "REQUEST_FAILED";
-  const detail = typeof record.detail === "string" ? record.detail : "";
-  return { code, detail };
+  if (typeof record.code === "string" && record.code) return record.code;
+  return STATUS_CODES[status] ?? "REQUEST_FAILED";
 }
 
 export const SEND_ERROR_CODES = [
@@ -278,17 +438,84 @@ export const SEND_ERROR_CODES = [
   "VISION_UNSUPPORTED",
   "BUDGET_EXCEEDED",
   "RATE_LIMIT_EXCEEDED",
+  "CONCURRENCY_LIMIT_EXCEEDED",
+  "GUARDRAIL_BLOCKED",
+  "PII_BLOCKED",
+  "UPSTREAM_ERROR",
+  "UPSTREAM_BUSY",
+  "NO_HEALTHY_DEPLOYMENT",
+  "MODEL_UNAVAILABLE",
+  "CONTEXT_LENGTH_EXCEEDED",
+  "VALIDATION",
   "PAYLOAD_TOO_LARGE",
   "NOT_FOUND",
-  "OFFLINE",
+  "FORBIDDEN",
+  "UNAUTHORIZED",
   "INTERRUPTED",
+  "CONTENT_FILTERED",
+  "INCOMPLETE",
+  "INTERNAL_ERROR",
+  "OFFLINE",
+  "REQUEST_FAILED",
 ] as const;
 
 export type SendErrorCode = (typeof SEND_ERROR_CODES)[number] | "other";
 
-export function sendErrorCode(code: string): SendErrorCode {
-  if (code === "CONCURRENCY_LIMIT_EXCEEDED" || code === "RATE_LIMITED") return "RATE_LIMIT_EXCEEDED";
-  return SEND_ERROR_CODES.find((known) => known === code) ?? "other";
+const SEND_ERROR_ALIASES: Readonly<Record<string, SendErrorCode>> = {
+  RATE_LIMITED: "RATE_LIMIT_EXCEEDED",
+  UPSTREAM_TIMEOUT: "UPSTREAM_ERROR",
+  UPSTREAM_OVERLOADED: "UPSTREAM_BUSY",
+  UPSTREAM_RATE_LIMITED: "UPSTREAM_BUSY",
+  PROVIDER_BUSY: "UPSTREAM_BUSY",
+  OVERLOADED: "UPSTREAM_BUSY",
+  NO_PROVIDER_KEY: "NO_HEALTHY_DEPLOYMENT",
+  MODEL_ACCESS_DENIED: "MODEL_UNAVAILABLE",
+  MODEL_NOT_FOUND: "MODEL_UNAVAILABLE",
+  INVALID_PARAMETER: "VALIDATION",
+  INVALID_JSON: "VALIDATION",
+  INVALID_REQUEST: "VALIDATION",
+  BAD_REQUEST: "VALIDATION",
+  UNSUPPORTED_MEDIA_TYPE: "VALIDATION",
+  SERVER_RESTARTING: "REQUEST_FAILED",
+  CLIENT_CLOSED_REQUEST: "INTERRUPTED",
+};
+
+export function sendErrorCode(code: string | null | undefined): SendErrorCode {
+  const key = (code ?? "").trim().toUpperCase();
+  return SEND_ERROR_ALIASES[key] ?? SEND_ERROR_CODES.find((known) => known === key) ?? "other";
+}
+
+export type ChatErrorPhase = "send" | "answer";
+
+export type ChatErrorText = { code: SendErrorCode; phase: ChatErrorPhase };
+
+export function chatErrorText(code: string | null | undefined, phase: ChatErrorPhase): ChatErrorText {
+  return { code: sendErrorCode(code), phase };
+}
+
+export type UploadFailure = "unreadable" | "size" | null;
+
+export function uploadFailure(code: string): UploadFailure {
+  const known = sendErrorCode(code);
+  if (known === "VALIDATION") return "unreadable";
+  if (known === "PAYLOAD_TOO_LARGE") return "size";
+  return null;
+}
+
+const SIGNED_OUT_CODES: readonly SendErrorCode[] = ["UNAUTHORIZED"];
+const ACCESS_CODES: readonly SendErrorCode[] = ["UNAUTHORIZED", "FORBIDDEN"];
+const STALE_SETUP_CODES: readonly SendErrorCode[] = ["VALIDATION", "MODEL_UNAVAILABLE"];
+
+export function signedOutError(code: string): boolean {
+  return SIGNED_OUT_CODES.includes(sendErrorCode(code));
+}
+
+export function accessError(code: string): boolean {
+  return ACCESS_CODES.includes(sendErrorCode(code));
+}
+
+export function staleSetupError(code: string): boolean {
+  return STALE_SETUP_CODES.includes(sendErrorCode(code));
 }
 
 export function attachmentFromUpload(body: unknown): ChatAttachment | null {

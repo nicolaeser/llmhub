@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import sharp from "sharp";
 import { CHAT_DISPLAY_BYTES, CHAT_ENDPOINT } from "@/lib/chat/constants";
+import { CHAT_ERRORS } from "@/lib/chat/error-codes";
 import {
   answerReserve,
   assistantMessages,
@@ -25,6 +26,7 @@ import {
   HUB_TOOL_START,
   parsePipeBlock,
   pipeBlocks,
+  type ChatSinkFailure,
   type ChatSinkState,
 } from "@/lib/chat/stream";
 import { cleanTitle, fallbackTitle } from "@/lib/chat/title";
@@ -110,11 +112,16 @@ function record(bound: McpBoundTool, outcome: McpCallRecord["outcome"], args = "
 test("the loop sink forwards chunks, tool events, failures, the tool limit, and the transcript", async () => {
   const state: ChatSinkState = { toolLimit: false, transcript: null };
   let done = 0;
+  const failures: ChatSinkFailure[] = [];
   const sink = chatLoopSink({
     label: (bound) => ({ server: bound.serverId, serverName: bound.serverName, tool: bound.tool.name, title: bound.tool.title }),
     imageTool: () => false,
     state,
     onDone: () => (done += 1),
+    failureCode: (failure) => {
+      failures.push(failure);
+      return failure.cause === undefined ? "UPSTREAM_ERROR" : "GUARDRAIL_BLOCKED";
+    },
   });
   assert.deepEqual(sink.start(), []);
   assert.deepEqual(sink.chunk({ id: "c", choices: [] }), []);
@@ -133,7 +140,15 @@ test("the loop sink forwards chunks, tool events, failures, the tool limit, and 
     item: { results: [{ file_id: "f1", filename: "travel.md", score: 0.9, text: "Train tickets", attributes: {} }] },
   });
   assert.deepEqual(parsePipeBlock(sink.toolEnd(1, search)[0]!.trim())?.data.results, [{ file_id: "f1", filename: "travel.md", text: "Train tickets" }]);
-  assert.deepEqual(parsePipeBlock(sink.fail("blocked", "guardrail_blocked")[0]!.trim()), { event: HUB_FAIL, data: { message: "blocked", code: "guardrail_blocked" } });
+  const cause = new Error("blocked");
+  assert.deepEqual(parsePipeBlock(sink.fail("an upstream text with sk-secret", "guardrail_blocked", cause)[0]!.trim()), { event: HUB_FAIL, data: { code: "GUARDRAIL_BLOCKED" } });
+  const relayed = sink.fail("Incorrect API key provided: sk-live-1234", "invalid_api_key");
+  assert.deepEqual(parsePipeBlock(relayed[0]!.trim()), { event: HUB_FAIL, data: { code: "UPSTREAM_ERROR" } });
+  assert.doesNotMatch(relayed.join(""), /sk-live|Incorrect/);
+  assert.deepEqual(failures, [
+    { message: "an upstream text with sk-secret", code: "guardrail_blocked", cause },
+    { message: "Incorrect API key provided: sk-live-1234", code: "invalid_api_key", cause: undefined },
+  ]);
   assert.deepEqual(sink.finish({ toolLimit: true }), []);
   assert.equal(state.toolLimit, true);
   await sink.done([{ role: "assistant", content: "ok" }]);
@@ -248,7 +263,7 @@ test("failures end running tools as denied or error and map to error codes", () 
   assert.equal(denied.parts[0]?.type === "tool" && denied.parts[0].status, "denied");
   assert.deepEqual(denied.outcome({ stopped: false, toolLimit: false }), {
     finish: "error",
-    error: { code: "GUARDRAIL_BLOCKED", detail: "an MCP tool result was blocked by the guardrail policy" },
+    error: { code: "GUARDRAIL_BLOCKED", detail: CHAT_ERRORS.GUARDRAIL_BLOCKED.detail },
   });
   const failed = new ChatTurnBuilder();
   failed.chunk(delta({ content: "Half" }));
@@ -256,7 +271,14 @@ test("failures end running tools as denied or error and map to error codes", () 
   failed.take({ event: HUB_FAIL, data: { message: "upstream\nstream   stalled" } });
   failed.close(false);
   assert.equal(failed.parts[1]?.type === "tool" && failed.parts[1].status, "error");
-  assert.deepEqual(failed.outcome({ stopped: false, toolLimit: false }).error, { code: "UPSTREAM_ERROR", detail: "upstream stream stalled" });
+  assert.deepEqual(failed.outcome({ stopped: false, toolLimit: false }).error, { code: "UPSTREAM_ERROR", detail: CHAT_ERRORS.UPSTREAM_ERROR.detail });
+  const foreign = new ChatTurnBuilder();
+  foreign.take({ event: HUB_FAIL, data: { message: "You exceeded your quota for org-1 (key sk-live-1234)", code: "insufficient_quota" } });
+  assert.deepEqual(foreign.outcome({ stopped: false, toolLimit: false }).error, { code: "UPSTREAM_ERROR", detail: CHAT_ERRORS.UPSTREAM_ERROR.detail });
+  const crashed = new ChatTurnBuilder();
+  crashed.fail("INTERNAL_ERROR");
+  crashed.fail("BUDGET_EXCEEDED");
+  assert.deepEqual(crashed.outcome({ stopped: false, toolLimit: false }).error, { code: "INTERNAL_ERROR", detail: CHAT_ERRORS.INTERNAL_ERROR.detail });
   const stopped = new ChatTurnBuilder();
   stopped.take({ event: HUB_FAIL, data: { message: "aborted", code: "client_closed" } });
   assert.deepEqual(stopped.outcome({ stopped: true, toolLimit: false }), { finish: "stopped", error: null });
@@ -269,6 +291,30 @@ test("failures end running tools as denied or error and map to error codes", () 
   const unfinished = new ChatTurnBuilder();
   unfinished.chunk(delta({ content: "a" }));
   assert.equal(unfinished.outcome({ stopped: false, toolLimit: false }).error?.code, "INCOMPLETE");
+});
+
+test("an answer that ends with nothing to show is incomplete, while tools, images, or a cut answer still count", () => {
+  const incomplete = { finish: "error", error: { code: "INCOMPLETE", detail: CHAT_ERRORS.INCOMPLETE.detail } };
+  const empty = new ChatTurnBuilder();
+  empty.chunk(delta({ role: "assistant" }, "stop"));
+  empty.close(false);
+  assert.deepEqual(empty.outcome({ stopped: false, toolLimit: false }), incomplete);
+  assert.deepEqual(empty.outcome({ stopped: true, toolLimit: false }), { finish: "stopped", error: null });
+  const thought = new ChatTurnBuilder();
+  thought.chunk(delta({ reasoning_content: "Hm." }));
+  thought.chunk(delta({}, "stop"));
+  thought.close(false);
+  assert.deepEqual(thought.outcome({ stopped: false, toolLimit: false }), incomplete);
+  const cut = new ChatTurnBuilder();
+  cut.chunk(delta({ reasoning_content: "Hm." }, "length"));
+  assert.deepEqual(cut.outcome({ stopped: false, toolLimit: false }), { finish: "length", error: null });
+  const acted = new ChatTurnBuilder();
+  acted.take({ event: HUB_TOOL_START, data: { index: 0, callId: "c", tool: "t", arguments: "{}" } });
+  acted.take({ event: HUB_TOOL_END, data: { index: 0, status: "ok", output: "done" } });
+  acted.chunk(delta({}, "stop"));
+  acted.close(false);
+  assert.deepEqual(acted.outcome({ stopped: false, toolLimit: false }), { finish: "stop", error: null });
+  assert.deepEqual(new ChatTurnBuilder().outcome({ stopped: false, toolLimit: true }), { finish: "tool_limit", error: null });
 });
 
 test("transcripts are sealed so every tool call has its result and partial answers are kept", () => {

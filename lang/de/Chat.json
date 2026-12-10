@@ -1,5 +1,5 @@
 {
-  "remoteRunning": "In einem anderen Tab oder auf einem anderen Gerät wird gerade noch eine Antwort geschrieben.",
+  "remoteRunning": "Diese Antwort wird im Hintergrund oder auf einem anderen Gerät geschrieben. Sie erscheint hier, sobald sie fertig ist.",
   "setupFailed": "Der Chat konnte nicht geladen werden",
   "openFailed": "Diese Unterhaltung konnte nicht geöffnet werden",
   "notFound": {
@@ -20,12 +20,13 @@
     "description": "Bis zu {count, plural, one {# Datei} other {# Dateien}} mit je {megabytes, number} MB: Bilder, PDFs, Office- und Textdateien."
   },
   "errors": {
-    "title": "{code, select, CHAT_BUSY {Es läuft bereits eine Antwort} VISION_UNSUPPORTED {Dieses Modell kann keine Bilder lesen} BUDGET_EXCEEDED {Budget aufgebraucht} RATE_LIMIT_EXCEEDED {Zu viele Anfragen} PAYLOAD_TOO_LARGE {Zu groß zum Senden} NOT_FOUND {Unterhaltung nicht gefunden} OFFLINE {Du bist offline} INTERRUPTED {Die Antwort wurde unterbrochen} other {Die Nachricht konnte nicht gesendet werden}}",
-    "hint": "{code, select, CHAT_BUSY {Warte, bis die aktuelle Antwort fertig ist, oder stoppe sie, und sende dann erneut.} VISION_UNSUPPORTED {Wähle ein Modell, das Bilder versteht, oder entferne die Bilder.} BUDGET_EXCEEDED {Dein Budget für diesen Zeitraum ist ausgeschöpft. Bitte einen Admin, es zu erhöhen.} RATE_LIMIT_EXCEEDED {Warte einen Moment und sende dann erneut.} PAYLOAD_TOO_LARGE {Kürze die Nachricht oder hänge weniger oder kleinere Dateien an.} NOT_FOUND {Sie wurde vielleicht gelöscht. Beginne einen neuen Chat.} OFFLINE {Prüfe deine Verbindung. Deine Nachricht steht noch im Eingabefeld.} INTERRUPTED {Die Verbindung ist abgebrochen. Der bereits empfangene Teil ist gespeichert; du kannst die Antwort neu erzeugen.} other {Versuche es gleich noch einmal.}}"
+    "title": "{code, select, CHAT_BUSY {Es läuft bereits eine Antwort} VISION_UNSUPPORTED {Dieses Modell kann keine Bilder lesen} BUDGET_EXCEEDED {Budget aufgebraucht} RATE_LIMIT_EXCEEDED {Zu viele Anfragen} CONCURRENCY_LIMIT_EXCEEDED {Zu viele Antworten gleichzeitig} GUARDRAIL_BLOCKED {Von einer Leitplanke blockiert} PII_BLOCKED {Von der PII-Richtlinie blockiert} UPSTREAM_ERROR {{phase, select, answer {Das Modell hat mit einem Fehler abgebrochen} other {Das Modell konnte nicht antworten}}} UPSTREAM_BUSY {Das Modell ist gerade ausgelastet} NO_HEALTHY_DEPLOYMENT {Dieses Modell ist gerade nicht verfügbar} MODEL_UNAVAILABLE {Du kannst dieses Modell nicht verwenden} CONTEXT_LENGTH_EXCEEDED {Zu lang für dieses Modell} VALIDATION {{phase, select, answer {Die Antwort konnte nicht abgeschlossen werden} other {Diese Nachricht kann so nicht gesendet werden}}} PAYLOAD_TOO_LARGE {Zu groß zum Senden} NOT_FOUND {Unterhaltung nicht gefunden} FORBIDDEN {Du hast keinen Zugriff mehr auf den Chat} UNAUTHORIZED {Deine Sitzung ist abgelaufen} INTERRUPTED {Die Antwort wurde unterbrochen} CONTENT_FILTERED {Die Antwort wurde blockiert} INCOMPLETE {Die Antwort endete vorzeitig} INTERNAL_ERROR {Auf dem Server ist etwas schiefgelaufen} OFFLINE {Du bist offline} REQUEST_FAILED {LLM Hub hat nicht geantwortet} other {{phase, select, answer {Die Antwort konnte nicht abgeschlossen werden} other {Die Nachricht konnte nicht gesendet werden}}}}",
+    "hint": "{code, select, CHAT_BUSY {Warte, bis die aktuelle Antwort fertig ist, oder stoppe sie, und sende dann erneut.} VISION_UNSUPPORTED {Wähle ein Modell, das Bilder versteht, oder entferne die Bilder.} BUDGET_EXCEEDED {Dein Budget für diesen Zeitraum ist ausgeschöpft. Bitte einen Admin, es zu erhöhen.} RATE_LIMIT_EXCEEDED {Warte einen Moment und versuche es dann erneut.} CONCURRENCY_LIMIT_EXCEEDED {Warte, bis eine deiner laufenden Antworten fertig ist, und versuche es dann erneut.} GUARDRAIL_BLOCKED {Die Leitplanken-Richtlinie lässt diesen Inhalt nicht zu. Formuliere ihn um oder frag einen Admin nach der Richtlinie.} PII_BLOCKED {Die Richtlinie für personenbezogene Daten lässt diesen Inhalt nicht zu. Entferne die personenbezogenen Daten oder frag einen Admin nach der Richtlinie.} UPSTREAM_ERROR {Der Anbieter hinter diesem Modell hat einen Fehler gemeldet oder zu lange gebraucht. Versuche es erneut oder wähle ein anderes Modell. Wenn es wieder passiert, gib einem Admin Bescheid.} UPSTREAM_BUSY {Der Anbieter hinter diesem Modell ist überlastet oder begrenzt gerade Anfragen. Versuche es gleich noch einmal oder wähle ein anderes Modell.} NO_HEALTHY_DEPLOYMENT {Es ist nach wiederholten Fehlern pausiert oder nicht verbunden. Versuche es in einer Minute erneut oder wähle ein anderes Modell.} MODEL_UNAVAILABLE {Wähle ein anderes Modell oder bitte einen Admin um Zugriff.} CONTEXT_LENGTH_EXCEEDED {Die Unterhaltung mit ihren Anhängen ist größer als das Kontextfenster dieses Modells. Beginne einen neuen Chat, hänge weniger an oder wähle ein Modell mit größerem Kontextfenster.} VALIDATION {{phase, select, answer {Die Anfrage wurde nicht angenommen. Versuche es erneut.} other {Prüfe den Text und die Anhänge. Wenn du Dateien schon vor längerer Zeit angehängt hast, entferne sie und hänge sie neu an.}}} PAYLOAD_TOO_LARGE {Kürze die Nachricht oder hänge weniger oder kleinere Dateien an.} NOT_FOUND {Sie wurde vielleicht gelöscht. Beginne einen neuen Chat.} FORBIDDEN {Deine Berechtigung für den Chat wurde entfernt. Wende dich an einen Admin, wenn du sie wieder brauchst.} UNAUTHORIZED {Melde dich erneut an, um weiterzumachen.} INTERRUPTED {Die Verbindung ist abgebrochen. Der bereits empfangene Teil ist gespeichert; du kannst die Antwort neu erzeugen.} CONTENT_FILTERED {Ein Inhaltsfilter des Modells oder die Leitplanken-Richtlinie hat diese Antwort gestoppt. Formuliere deine Nachricht um und versuche es erneut.} INCOMPLETE {Das Modell hat aufgehört, bevor es fertig war. Versuche es erneut.} INTERNAL_ERROR {Der Fehler liegt bei LLM Hub, nicht an deiner Nachricht. Versuche es erneut. Wenn es wieder passiert, gib einem Admin Bescheid.} OFFLINE {{phase, select, answer {Prüfe deine Verbindung. Der bereits empfangene Teil ist gespeichert.} other {Prüfe deine Verbindung und sende dann erneut.}}} REQUEST_FAILED {Der Server war nicht erreichbar oder startet gerade neu. Versuche es gleich noch einmal.} other {Versuche es gleich noch einmal. Wenn es wieder passiert, gib einem Admin Bescheid.}}",
+    "signIn": "Erneut anmelden"
   },
   "upload": {
     "rejected": "{count, plural, one {{name} wurde nicht angehängt} other {# Dateien wurden nicht angehängt}}",
-    "reason": "{reason, select, type {Dieser Dateityp wird nicht unterstützt. Verwende Bilder, PDFs, Office- oder Textdateien.} size {Dateien dürfen bis zu {megabytes, number} MB groß und nicht leer sein.} count {Eine Nachricht kann bis zu {limit, plural, one {# Anhang} other {# Anhänge}} enthalten.} other {Die Datei wurde nicht angenommen.}}",
+    "reason": "{reason, select, type {Dieser Dateityp wird nicht unterstützt. Verwende Bilder, PDFs, Office- oder Textdateien.} size {Dateien dürfen bis zu {megabytes, number} MB groß und nicht leer sein.} count {Eine Nachricht kann bis zu {limit, plural, one {# Anhang} other {# Anhänge}} enthalten.} unreadable {Die Datei ist beschädigt oder kein Typ, den der Chat lesen kann. Verwende Bilder, PDFs, Office- oder Textdateien.} other {Die Datei wurde nicht angenommen.}}",
     "failed": "{name} konnte nicht hochgeladen werden"
   },
   "header": {
@@ -74,7 +75,7 @@
     "missing": "{model} ist nicht mehr verfügbar. Wähle ein anderes Modell.",
     "otherProvider": "Sonstige",
     "context": "{tokens, number, ::compact-short} Kontext",
-    "capability": "{capability, select, vision {Bilder} tools {Tools} reasoning {Reasoning} other {Sonstiges}}"
+    "hint": "{capability, select, vision {{has, select, true {Liest Bilder} other {Keine Bilder}}} tools {{has, select, true {Tools} other {Keine Tools}}} other {Reasoning}}"
   },
   "composer": {
     "composer": "Nachricht verfassen",
@@ -98,8 +99,18 @@
     "mcpTitle": "MCP-Server",
     "mcpDescription": "Tools, die das Modell beim Antworten aufrufen darf.",
     "mcpEmpty": "Für dich sind noch keine MCP-Server freigegeben. Ein Admin kann Server auf der Seite MCP-Server zuweisen.",
-    "serverMeta": "{tools, plural, =0 {Keine Tools} one {# Tool} other {# Tools}}{hasInstance, select, true { · {instance}} other {}}",
-    "needsSignIn": "Deine Anmeldung fehlt. <link>Bei MCP-Server anmelden</link>",
+    "mcpSearch": "Server durchsuchen",
+    "mcpNoMatch": "Kein Server passt zu dieser Suche.",
+    "mcpShowAll": "Alle {count, number} Server anzeigen",
+    "mcpAll": "{on, select, true {Alle an} other {Alle aus}}",
+    "serverMeta": "{tools, plural, =0 {Keine Tools} one {# Tool} other {# Tools}}{instances, plural, =0 {} one { · Instanz {names}} other { · Instanzen {names}}}",
+    "moreInstances": "{count, plural, one {# weitere} other {# weitere}}",
+    "needsSignIn": "Noch nicht verbunden: Dieser Server braucht eine Anmeldung mit deinem eigenen Konto. <link>Auf der Serverseite anmelden</link>",
+    "needsAdmin": "Noch nicht verbunden: Dieser Server braucht eine Anmeldung mit deinem eigenen Konto. Bitte einen Admin, sie für dich einzurichten.",
+    "toolless": {
+      "title": "{model} kann keine Tools nutzen",
+      "description": "MCP-Server, Wissensbasen und Bilderzeugung werden übersprungen, solange dieses Modell gewählt ist. Wähle ein anderes Modell, um sie zu nutzen."
+    },
     "knowledgeTitle": "Wissensbasen",
     "knowledgeDescription": "Dokumente, die das Modell durchsuchen und zitieren darf.",
     "knowledgeEmpty": "Für dich ist keine Wissensbasis verfügbar. Ein Admin kann dir auf der Seite Wissensbasen eine freigeben.",

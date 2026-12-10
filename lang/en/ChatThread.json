@@ -1,13 +1,13 @@
 {
   "log": "Conversation",
   "jump": "Jump to latest",
+  "footnotes": "Footnotes",
+  "announce": "{finish, select, error {The answer could not be completed.} stopped {The answer was stopped.} length {The answer reached the length limit.} tool_limit {The answer reached the tool limit.} other {The answer is complete.}}",
   "assistant": "Assistant",
   "stage": "{stage, select, thinking {Thinking…} reasoning {Thinking…} tool {Using tools…} writing {Writing…} other {Working…}}",
   "ending": "{finish, select, stopped {Stopped} length {Reached the length limit} tool_limit {Reached the tool limit} other {Ended}}",
   "endingHint": "{finish, select, length {The model reached its maximum answer length. Retry, or ask it to continue.} tool_limit {The answer used all tool steps allowed for one turn. Retry, or ask it to continue.} other {You stopped this answer.}}",
   "error": {
-    "title": "{code, select, INTERRUPTED {The answer was interrupted} CONTENT_FILTERED {A guardrail blocked this answer} INCOMPLETE {The answer ended early} INTERNAL_ERROR {The answer could not be saved} other {The answer could not be completed}}",
-    "hint": "{code, select, INTERRUPTED {The connection dropped. The part that arrived is saved; you can generate the answer again.} CONTENT_FILTERED {The guardrail policy stopped this answer. Rephrase your message or ask an admin about the policy.} INCOMPLETE {The model stopped before it finished. Try again.} INTERNAL_ERROR {Something went wrong while saving. Try again.} other {}}",
     "retry": "Retry"
   },
   "actions": {
@@ -29,7 +29,7 @@
   },
   "tool": {
     "title": "{kind, select, search {Knowledge search} image {Image generation} other {{title}}}",
-    "status": "{status, select, running {Running} ok {Done} error {Failed} denied {Blocked} other {Unknown}}",
+    "status": "{status, select, running {Running} ok {Done} error {Failed} denied {Blocked} stopped {Stopped} other {Unknown}}",
     "arguments": "Input",
     "output": "Result",
     "noArguments": "No input",
@@ -37,7 +37,14 @@
     "noOutput": "No result",
     "denied": "A guardrail or the personal data policy blocked this result.",
     "cut": "Shortened for display",
-    "copyOutput": "Copy result"
+    "copyOutput": "Copy result",
+    "copyInput": "Copy input",
+    "failed": "The tool reported an error. The model was told and answered without this result.",
+    "queries": "Searched for",
+    "hits": "{count, plural, one {# passage found} other {# passages found}}",
+    "prompt": "Prompt",
+    "images": "{count, plural, =0 {No image was created} one {# image created} other {# images created}}",
+    "revised": "Prompt used by the image model"
   },
   "image": {
     "open": "Open image {name}",
@@ -47,7 +54,9 @@
     "next": "Next image",
     "download": "Download",
     "prompt": "Prompt",
-    "close": "Close"
+    "close": "Close",
+    "missing": "Image {name} is no longer available",
+    "missingShort": "Image unavailable"
   },
   "citations": {
     "label": "Sources",

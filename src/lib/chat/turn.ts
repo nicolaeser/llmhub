@@ -1,4 +1,5 @@
 import { asRecord } from "@/lib/gateway/core";
+import { chatError, chatErrorCode, type ChatErrorCode } from "@/lib/chat/error-codes";
 import { displayText } from "@/lib/chat/messages";
 import { cutTextWithEllipsis } from "@/lib/chat/text";
 import { HUB_FAIL, HUB_TOOL_END, HUB_TOOL_START, type PipeBlock } from "@/lib/chat/stream";
@@ -17,8 +18,7 @@ import type {
 import type { JsonMap } from "@/types/gateway";
 
 export const CHAT_SNIPPET_CHARS = 600;
-const ERROR_DETAIL_CHARS = 300;
-const DENIED_CODES = new Set(["guardrail_blocked", "pii_blocked"]);
+const DENIED_CODES: ReadonlySet<ChatErrorCode> = new Set<ChatErrorCode>(["GUARDRAIL_BLOCKED", "PII_BLOCKED"]);
 
 export type TurnImage = { fileId: string; prompt: string | null };
 
@@ -26,7 +26,7 @@ export type TurnSearchHit = { fileId: string; filename: string; text: string };
 
 export type TurnToolEnd = { events: ChatStreamEvent[]; images: TurnImage[]; hits: TurnSearchHit[] };
 
-export type TurnFailure = { code: string; message: string };
+export type TurnFailure = { code: ChatErrorCode };
 
 export type TurnOutcome = { finish: ChatFinish; error: ChatMessageError | null };
 
@@ -34,10 +34,6 @@ type ToolSlot = { part: ChatToolPart; startedAt: number; prompt: string | null }
 
 function text(value: unknown): string {
   return typeof value === "string" ? value : "";
-}
-
-export function errorDetail(message: string): string {
-  return cutTextWithEllipsis(message.replace(/\s+/g, " ").trim(), ERROR_DETAIL_CHARS) || "The answer failed.";
 }
 
 function promptOf(argumentsJson: string): string | null {
@@ -104,7 +100,7 @@ export class ChatTurnBuilder {
       return { events: end.events, end };
     }
     if (block.event === HUB_FAIL) {
-      this.fail({ code: text(block.data.code), message: text(block.data.message) });
+      this.fail(text(block.data.code));
       return { events: [] };
     }
     if (block.event) return { events: [] };
@@ -243,8 +239,8 @@ export class ChatTurnBuilder {
     return events;
   }
 
-  fail(failure: TurnFailure): void {
-    this.failure ??= { code: failure.code, message: failure.message };
+  fail(code: string): void {
+    this.failure ??= { code: chatErrorCode(code) };
   }
 
   close(stopped: boolean): void {
@@ -263,15 +259,11 @@ export class ChatTurnBuilder {
 
   outcome(input: { stopped: boolean; toolLimit: boolean }): TurnOutcome {
     if (input.stopped) return { finish: "stopped", error: null };
-    if (this.failure) {
-      return { finish: "error", error: { code: (this.failure.code || "upstream_error").toUpperCase(), detail: errorDetail(this.failure.message) } };
-    }
-    if (this.finishReason === "content_filter") {
-      return { finish: "error", error: { code: "CONTENT_FILTERED", detail: "The answer was blocked by the guardrail policy." } };
-    }
+    if (this.failure) return { finish: "error", error: chatError(this.failure.code) };
+    if (this.finishReason === "content_filter") return { finish: "error", error: chatError("CONTENT_FILTERED") };
     if (input.toolLimit) return { finish: "tool_limit", error: null };
     if (this.finishReason === "length") return { finish: "length", error: null };
-    if (!this.finishReason) return { finish: "error", error: { code: "INCOMPLETE", detail: "The answer ended before it was complete." } };
+    if (!this.finishReason || !this.parts.some((part) => part.type !== "reasoning")) return { finish: "error", error: chatError("INCOMPLETE") };
     return { finish: "stop", error: null };
   }
 }

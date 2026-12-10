@@ -125,12 +125,15 @@ export default function ChatComposer({
           className="flex flex-col items-stretch shadow-overlay"
         >
           {draft.uploads.length ? (
-            <ul aria-label={t("attachments")} className="flex flex-wrap gap-2 px-3 pt-3">
+            <ul
+              aria-label={t("attachments")}
+              className="flex gap-2 px-3 pt-3 pb-1 max-sm:overflow-x-auto sm:max-h-44 sm:flex-wrap sm:overflow-y-auto"
+            >
               {draft.uploads.map((upload) => {
                 const ready = upload.status === "ready";
                 const image = upload.attachment.kind === "image";
                 return (
-                  <li key={upload.key} className="flex max-w-full min-w-0 flex-col gap-1">
+                  <li key={upload.key} className="flex max-w-full min-w-0 flex-col gap-1 max-sm:max-w-[85%] max-sm:shrink-0">
                     <AttachmentChip
                       attachment={upload.attachment}
                       href={ready ? attachmentHref(upload.attachment.id) : null}
