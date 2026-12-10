@@ -1,4 +1,4 @@
-FROM node:26.14.0-trixie-slim AS base
+FROM node:26.15.0-trixie-slim AS base
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1 \
     CHECKPOINT_DISABLE=1 \
