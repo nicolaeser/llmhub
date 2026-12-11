@@ -1,6 +1,7 @@
 import { gateway, resetGateway } from "./support/gateway-harness";
 import { recordedDb, type DbCall } from "./support/recorded-db";
 import { matchesWhere } from "./support/db-match";
+import { limitSnapshotModel, seedSnapshot, snapshotRows } from "./support/limit-snapshot-fake";
 import assert from "node:assert/strict";
 import test, { beforeEach } from "node:test";
 import {
@@ -18,7 +19,7 @@ const ACCOUNT = "provider-claude-kickoff";
 const NOW = Date.parse("2026-10-27T12:00:00Z");
 const HOUR = 3_600_000;
 
-type Snapshot = { limits: SubscriptionLimits | null; fetchedAt: Date | null; kickoffAt: Date | null };
+type Snapshot = { limits: SubscriptionLimits | null; fetchedAt: Date | null; kickoffAt: Date | null; version: number };
 
 let snapshot: Snapshot;
 let kickoffModel = ALIAS;
@@ -102,6 +103,7 @@ beforeEach(() => {
     ]),
     fetchedAt: new Date(NOW - 5 * 60_000),
     kickoffAt: null,
+    version: 1,
   };
   recordedDb.handlers = {
     AccountRouting: {
@@ -208,6 +210,74 @@ test("a read right after the reset still kicks off the next window", async () =>
   assert.equal(await runWindowKickoffs(NOW), 1);
   assert.equal(messageCalls().length, 1);
   assert.equal(snapshot.kickoffAt?.getTime(), NOW);
+});
+
+test("a poll that replaces the elapsed window keeps the grace period and starts the next window once", async () => {
+  const { refreshDueLimits } = await import("@/lib/providers/limit-refresh");
+  const { runWindowKickoffs } = await import("@/lib/providers/window-kickoff");
+  const now = Date.now();
+  const reset = now - 10_000;
+  seedSnapshot(ACCOUNT, {
+    limits: limits([window({ usedPercent: 100, limitReached: true, resetsAt: at(reset) })], now - HOUR),
+    fetchedAt: new Date(now - HOUR),
+    nextAt: new Date(now),
+    kickoffAt: new Date(now - 5 * HOUR),
+  });
+  recordedDb.handlers.ProviderLimitSnapshot = limitSnapshotModel();
+  recordedDb.handlers.ProviderConnection = {
+    all: () => [{ id: ACCOUNT, kind: "claude", enabled: true, login: { version: 1 }, limitSnapshot: snapshotRows.get(ACCOUNT) }],
+  };
+  const reply = gateway.reply;
+  gateway.reply = (call) => {
+    if (call.url.endsWith("/api/oauth/profile")) return Response.json({ account: { has_claude_max: true } });
+    if (call.url.endsWith("/api/oauth/usage")) return Response.json({ five_hour: null, seven_day: null });
+    return reply(call);
+  };
+  assert.equal(await refreshDueLimits(now), 1);
+  const ready = reset + KICKOFF_RESET_GRACE_MS;
+  assert.equal(await runWindowKickoffs(ready - 1), 0);
+  const sent = await Promise.all([runWindowKickoffs(ready), runWindowKickoffs(ready)]);
+  assert.deepEqual(sent.sort(), [0, 1]);
+  assert.equal(await runWindowKickoffs(ready + 60_000), 0);
+  assert.equal(messageCalls().length, 1);
+});
+
+test("a newer limit observation between the read and claim cancels the pending kickoff", async () => {
+  const { runWindowKickoffs } = await import("@/lib/providers/window-kickoff");
+  recordedDb.handlers.ProviderConnection = {
+    all: () => {
+      const read = { ...snapshot };
+      snapshot.version++;
+      snapshot.limits = limits([window({ usedPercent: 10, resetsAt: at(NOW + HOUR) })]);
+      return [{ id: ACCOUNT, kind: "claude", limitSnapshot: read }];
+    },
+  };
+  assert.equal(await runWindowKickoffs(NOW), 0);
+  assert.equal(messageCalls().length, 0);
+  assert.equal(snapshot.kickoffAt, null);
+});
+
+test("a retained reset applies only to its model and respects new traffic, other limits and previous kickoffs", () => {
+  const model = "gemini-2.5-flash";
+  const reset = NOW - 4 * 60_000;
+  const options = { kickoffResets: [{ at: reset, scope: model, exactScope: true, windowSeconds: 0 }] };
+  const unused = limits([window({ scope: model, exactScope: true, windowSeconds: 0, resetsAt: at(NOW + HOUR) })]);
+  assert.equal(windowKickoffDue(unused, model, null, NOW, options), true);
+  assert.equal(windowKickoffDue(unused, model + "-lite", null, NOW, options), false);
+  assert.equal(windowKickoffDue(unused, model, reset, NOW, options), false);
+  assert.equal(windowKickoffDue({ ...unused, observedAt: at(reset + 1) }, model, null, NOW, options), false);
+  const full = window({ usedPercent: 100, limitReached: true, windowSeconds: 604_800, resetsAt: at(NOW + HOUR) });
+  assert.equal(windowKickoffDue(limits([...unused.windows, full]), model, null, NOW, options), false);
+});
+
+test("a known Claude session omitted from a full read starts hourly unless newer traffic arrived", async () => {
+  const { runWindowKickoffs } = await import("@/lib/providers/window-kickoff");
+  snapshot.limits = { ...limits([]), sessionWindow: true, observedAt: at(NOW + 1) };
+  assert.equal(await runWindowKickoffs(NOW + 60_000), 0);
+  snapshot.limits = { ...limits([]), sessionWindow: true };
+  assert.equal(await runWindowKickoffs(NOW + 60_000), 1);
+  assert.equal(await runWindowKickoffs(NOW + 120_000), 0);
+  assert.equal(messageCalls().length, 1);
 });
 
 test("the sweep pings an account whose window reset with the chosen model, once per reset", async () => {

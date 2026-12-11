@@ -1,4 +1,4 @@
-import type { LimitWindow, SubscriptionLimits } from "@/types/providers";
+import type { KickoffReset, LimitWindow, SubscriptionLimits } from "@/types/providers";
 
 const FULL_PERCENT = 100;
 const UNKNOWN_PRESSURE = 50;
@@ -138,13 +138,8 @@ export function accountRecoveryAt(limits: SubscriptionLimits | null, now = Date.
 }
 
 function readTime(value: string | undefined): number {
-  return value ? Date.parse(value) : NaN;
-}
-
-function fullReadTime(limits: SubscriptionLimits): number {
-  const fetched = readTime(limits.fetchedAt);
-  const observed = readTime(limits.observedAt);
-  return Number.isFinite(observed) && observed > fetched ? NaN : fetched;
+  const at = value ? Date.parse(value) : NaN;
+  return Number.isFinite(at) ? at : -Infinity;
 }
 
 function notStarted(window: LimitWindow, reset: number, readAt: number): boolean {
@@ -158,30 +153,33 @@ function idleRetryDue(lastKickoff: number | null, now: number): boolean {
   return lastKickoff === null || now - lastKickoff >= KICKOFF_IDLE_RETRY_MS;
 }
 
-export function idleKickoffDue(
-  limits: SubscriptionLimits | null,
-  model: string,
-  lastKickoff: number | null,
-  now = Date.now(),
-): boolean {
-  return limits !== null && !quotaExhausted(limits, model, now) && idleRetryDue(lastKickoff, now);
-}
-
 export function windowKickoffDue(
   limits: SubscriptionLimits | null,
   model: string,
   lastKickoff: number | null,
   now = Date.now(),
+  options: { kickoffResets?: KickoffReset[]; probeSession?: boolean } = {},
 ): boolean {
   if (!limits || quotaExhausted(limits, model, now)) return false;
-  const readAt = fullReadTime(limits);
-  return limits.windows
-    .filter((window) => applies(window, model))
-    .some((window) => {
-      const reset = window.resetsAt ? Date.parse(window.resetsAt) : NaN;
-      if (Number.isFinite(reset) && reset <= now) {
-        return reset + KICKOFF_RESET_GRACE_MS <= now && (lastKickoff === null || lastKickoff < reset);
-      }
-      return notStarted(window, reset, readAt) && idleRetryDue(lastKickoff, now);
-    });
+  const observed = readTime(limits.observedAt);
+  const since = Math.max(lastKickoff ?? -Infinity, observed);
+  const readAt = readTime(limits.fetchedAt);
+  let idle = options.probeSession === true;
+  let pending = Infinity;
+  for (const window of limits.windows) {
+    if (!applies(window, model)) continue;
+    const reset = window.resetsAt ? Date.parse(window.resetsAt) : NaN;
+    if (reset <= now) {
+      if (reset > since) pending = Math.min(pending, reset);
+    } else if (notStarted(window, reset, readAt)) {
+      idle = true;
+    }
+  }
+  for (const reset of options.kickoffResets ?? []) {
+    if (reset.at > since && reset.at <= now && scopeApplies(reset.scope, model, reset.exactScope)) {
+      pending = Math.min(pending, reset.at);
+    }
+  }
+  if (Number.isFinite(pending)) return pending + KICKOFF_RESET_GRACE_MS <= now;
+  return idle && observed <= readAt && idleRetryDue(lastKickoff, now);
 }

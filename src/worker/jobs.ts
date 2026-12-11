@@ -216,7 +216,7 @@ export async function runMaintenanceSweep(
   result.subAddLinks = await runSweepJob("sub_add_links", async () => (await pruneSubAddLinks("worker", now.getTime())).length);
   result.limits = await runSweepJob("subscription_limits", () => refreshDueLimits(now.getTime() + Date.now() - startedAt));
   result.resets = await runSweepJob("auto_resets", () => runAutoResets(now.getTime()));
-  result.kickoffs = await runSweepJob("window_kickoffs", () => runWindowKickoffs(now.getTime()));
+  result.kickoffs = await runSweepJob("window_kickoffs", () => runWindowKickoffs(now.getTime() + Date.now() - startedAt));
   result.connectLinks = await runSweepJob("connect_links", () => syncDueConnectLinks(now.getTime()));
   result.connectPurged = await runSweepJob("connect_share_purge", () => purgeLateShareActivity(now.getTime()));
   result.oauth = await runSweepJob("oauth", () => pruneOAuth(now));

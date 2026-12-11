@@ -8,8 +8,8 @@ export const CLAUDE_MODEL_LIMIT_KEY = "iguana_necktie";
 export const CLAUDE_MODEL_LIMIT_SCOPE = "Fable";
 export const CLAUDE_SCOPED_LIMIT_KEY = "weekly_scoped";
 export const CLAUDE_WINDOWS = [
-  { key: "five_hour", scope: "", windowSeconds: CLAUDE_FIVE_HOUR_SECONDS },
-  { key: "seven_day", scope: "", windowSeconds: CLAUDE_WEEK_SECONDS },
+  { key: "five_hour", kind: "session", scope: "", windowSeconds: CLAUDE_FIVE_HOUR_SECONDS },
+  { key: "seven_day", kind: "weekly_all", scope: "", windowSeconds: CLAUDE_WEEK_SECONDS },
   { key: "seven_day_sonnet", scope: "Sonnet", windowSeconds: CLAUDE_WEEK_SECONDS },
   { key: "seven_day_opus", scope: "Opus", windowSeconds: CLAUDE_WEEK_SECONDS },
   { key: "seven_day_oauth_apps", scope: "OAuth apps", windowSeconds: CLAUDE_WEEK_SECONDS },
@@ -78,10 +78,22 @@ function weeklyShares(payload: JsonMap): Map<number, { used: number | null; allo
   return shares;
 }
 
+function listedPlanUsage(limits: unknown[], kind: string): JsonMap | null {
+  for (const raw of limits) {
+    const limit = asRecord(raw);
+    if (limit?.kind !== kind || limit.scope != null || limit.is_active === false) continue;
+    const used = percent(limit.percent);
+    if (used === null || (limit.resets_at !== null && !Number.isFinite(Date.parse(asString(limit.resets_at))))) continue;
+    return { percent: used, resets_at: limit.resets_at };
+  }
+  return null;
+}
+
 export function claudeWindows(payload: JsonMap): LimitWindow[] {
   const windows: LimitWindow[] = [];
+  const limits = Array.isArray(payload.limits) ? payload.limits : [];
   for (const spec of CLAUDE_WINDOWS) {
-    const usage = asRecord(payload[spec.key]);
+    const usage = asRecord(payload[spec.key]) ?? ("kind" in spec ? listedPlanUsage(limits, spec.kind) : null);
     if (!usage) continue;
     const creditPool = spec.key === CLAUDE_MODEL_LIMIT_KEY && usage.limit_dollars !== undefined;
     windows.push(
@@ -94,7 +106,6 @@ export function claudeWindows(payload: JsonMap): LimitWindow[] {
     );
   }
   const shares = weeklyShares(payload);
-  const limits = Array.isArray(payload.limits) ? payload.limits : [];
   limits.forEach((raw, index) => {
     const limit = asRecord(raw);
     const model = asString(asRecord(asRecord(limit?.scope)?.model)?.display_name);
@@ -129,8 +140,8 @@ function resetAfter(window: LimitWindow, now: number): boolean {
   return Number.isFinite(reset) && reset > now;
 }
 
-export function sessionUnknown(limits: SubscriptionLimits): boolean {
-  return limits.sessionWindow === undefined && !limits.windows.some(isSessionWindow);
+export function sessionMayBeIdle(limits: SubscriptionLimits): boolean {
+  return limits.sessionWindow !== false && !limits.windows.some(isSessionWindow);
 }
 
 export function withKnownSession(fetched: SubscriptionLimits, previous: SubscriptionLimits | null): SubscriptionLimits {

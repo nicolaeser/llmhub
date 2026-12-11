@@ -366,9 +366,13 @@ export type LimitAccount = { id: string; kind: string; apiKey: string };
 
 export type LimitPollAccount = LimitAccount & { enabled: boolean; loginVersion: number };
 
+export type KickoffReset = Pick<LimitWindow, "scope" | "exactScope" | "windowSeconds"> & { at: number };
+
 export type StoredLimitSnapshot = {
   providerId: string;
   limits: SubscriptionLimits | null;
+  kickoffResets: KickoffReset[];
+  kickoffAt: number | null;
   resets: StoredResetView | null;
   resetsAt: number | null;
   error: string;
