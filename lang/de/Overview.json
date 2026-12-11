@@ -1,82 +1,110 @@
 {
   "title": "Übersicht",
-  "subtitle": "Was eingerichtet ist, wie die Anfragen laufen und was du dir ansehen solltest.",
+  "subtitle": "Prüfe die Aktivität, Zugriffe und Warnungen deines Gateways.",
+  "updated": "Aktualisiert am {when} UTC.",
+  "widgets": "Widgets",
+  "live": "Live-Anfragen",
+  "outcomes": {
+    "title": "Anfragen heute",
+    "logs": "Protokolle",
+    "succeeded": "Erfolgreich",
+    "failed": "Fehlgeschlagen",
+    "rate": "Erfolgsquote"
+  },
   "stats": {
     "spendToday": "Ausgaben heute",
     "requestsToday": "Anfragen heute",
     "activeKeys": "Aktive API-Keys",
     "providersOnline": "Anbieter online",
-    "errorsToday": "Fehlgeschlagen heute",
     "weekSpend": "{amount, number, money} in den letzten 7 Tagen",
     "weekRequests": "{count, number, integer} in den letzten 7 Tagen",
     "keysTotal": "{count, plural, one {# Key} other {# Keys}} insgesamt",
     "providersTotal": "{count, number, integer} verbunden",
-    "utc": "Tage werden in UTC gezählt."
+    "tokensToday": "Token heute",
+    "weekTokens": "{count, number, compact} in den letzten 7 Tagen"
   },
   "setup": {
-    "title": "Erste Schritte",
-    "description": "Du richtest das einmal ein. Jeder Schritt baut auf dem vorherigen auf.",
-    "progress": "{done, number, integer} von {total, number, integer} erledigt",
-    "complete": "Einrichtung abgeschlossen",
+    "title": "Einrichtung",
+    "summary": "{complete, select, true {Einrichtung abgeschlossen} other {Einrichtung}}",
+    "progress": "{done, number, integer} von {total, number, integer}",
     "status": "{done, select, true {Erledigt} other {Offen}}",
+    "next": "Als Nächstes",
     "open": "Öffnen",
+    "openNamed": "Schritt „{name}“ öffnen",
     "steps": {
       "provider": {
         "title": "Anbieter verbinden",
-        "hint": "Hinterlege einen API-Key oder melde dich bei OpenAI, Anthropic oder einem anderen Anbieter an.",
-        "action": "Anbieter verbinden"
+        "hint": "Melde dich bei einem Anbieter an oder hinterlege seinen API-Key, um Modelle zu nutzen.",
+        "action": "Anbieter öffnen"
       },
       "model": {
         "title": "Modelle freigeben",
         "hint": "Lege fest, welche Modelle das Gateway deinen Anwendungen anbietet.",
-        "action": "Modelle auswählen"
+        "action": "Modelle öffnen"
       },
       "company": {
         "title": "Unternehmen anlegen",
-        "hint": "Unternehmen bündeln Abteilungen, Projekte, Personen und ihre Budgets.",
-        "action": "Unternehmen anlegen"
+        "hint": "Bündle Projekte, Personen und Budgets in einem Unternehmen.",
+        "action": "Unternehmen öffnen"
       },
       "key": {
         "title": "API-Key erstellen",
-        "hint": "Anwendungen senden Anfragen mit einem Key. Jeder Key gehört zu einem Projekt oder einer Person.",
-        "action": "Key erstellen"
+        "hint": "Deine Apps brauchen einen API-Key für Anfragen über das Gateway.",
+        "action": "API-Keys öffnen"
       },
       "request": {
         "title": "Erste Anfrage senden",
-        "hint": "Teste ein Modell in der Spielwiese oder rufe /api/v1 mit deinem Key auf.",
-        "action": "Ausprobieren"
+        "hint": "{logs, select, true {Rufe /api/v1 mit deinem API-Key auf und prüfe die Anfrage in den Protokollen.} other {Teste ein Modell in der Spielwiese oder rufe /api/v1 mit deinem API-Key auf.}}",
+        "action": "{logs, select, true {Protokolle ansehen} other {Spielwiese öffnen}}"
       }
     }
   },
   "attention": {
-    "title": "Braucht Aufmerksamkeit",
-    "description": "Budgets kurz vor dem Limit, fehlerhafte Anbieter und fehlgeschlagene Anfragen von heute.",
-    "empty": "Gerade braucht nichts deine Aufmerksamkeit.",
-    "budget": "{target, select, company {Unternehmen {name}} other {API-Key {name}}} hat {ratio, number, percent} des Budgets verbraucht",
-    "provider": "{name} {cooling, select, true {ist nach wiederholten Fehlern pausiert} other {hatte zuletzt {failures, plural, one {# fehlgeschlagene Anfrage} other {# fehlgeschlagene Anfragen}}}}",
-    "errors": "{count, plural, one {# Anfrage ist heute fehlgeschlagen} other {# Anfragen sind heute fehlgeschlagen}}",
-    "open": "Ansehen"
+    "title": "Handlungsbedarf",
+    "count": "{capped, select, true {Top {count, number, integer}} other {{count, number, integer}}}",
+    "more": "{count, plural, one {# weitere Warnung} other {# weitere Warnungen}}",
+    "empty": "Keine aktuellen Warnungen",
+    "description": "Geprüft wurden {checks}.",
+    "budgets": "Budgets mit mindestens {ratio, number, percent} Verbrauch",
+    "providers": "Anbieterprobleme",
+    "requests": "heute fehlgeschlagene Anfragen",
+    "budget": "{target, select, company {Unternehmen · {name}} other {API-Key · {name}}}",
+    "budgetUsed": "{reached, select, true {Budget ausgeschöpft} other {Budget fast erreicht}} · {ratio, number, percent} verbraucht",
+    "provider": "{cooling, select, true {Anbieter nach wiederholten Fehlern pausiert} other {Zuletzt {failures, plural, one {# Fehler beim Anbieter} other {# Fehler beim Anbieter}}}}",
+    "errors": "{count, plural, one {# fehlgeschlagene Anfrage} other {# fehlgeschlagene Anfragen}}",
+    "today": "Heute (UTC)"
+  },
+  "activity": {
+    "title": "Letzte 7 Tage",
+    "metric": "Nutzungskennzahl",
+    "chart": "{metric} pro Tag (UTC)",
+    "range": "{range} (UTC)",
+    "total": {
+      "requests": "<value>{total, number, integer}</value> {total, plural, one {Anfrage} other {Anfragen}}",
+      "spend": "<value>{total, number, money}</value> ausgegeben",
+      "tokens": "<value>{total, number, integer}</value> {total, plural, one {Token} other {Token}}"
+    },
+    "details": "Nutzung ansehen",
+    "empty": "Keine Aktivität in den letzten 7 Tagen",
+    "emptyHint": "Sende eine Anfrage, um hier die täglichen Anfragen, Ausgaben und verbrauchten Token zu sehen."
   },
   "concepts": {
-    "title": "So hängt LLM Hub zusammen",
-    "description": "Die Bausteine, die du am häufigsten brauchst.",
-    "open": "Öffnen",
-    "openNamed": "{name} öffnen",
+    "title": "Schnellzugriff",
     "company": {
       "title": "Unternehmen",
-      "body": "Ein Kunde oder Geschäftsbereich. Es bündelt Abteilungen, Projekte und Personen und kann ein eigenes Budget haben."
+      "body": "Prüfe die Ausgabenlimits für Abteilungen und Projekte."
     },
     "key": {
-      "title": "API-Key",
-      "body": "Der Zugang, mit dem eine Anwendung das Gateway aufruft. Er bestimmt Modelle, Budget und Limits."
+      "title": "API-Keys",
+      "body": "Lege fest, welche Modelle deine Apps nutzen dürfen."
     },
     "preset": {
-      "title": "Modellvorlage",
-      "body": "Eine benannte Auswahl an Modellen, die viele Keys teilen, statt Modelle für jeden Key einzeln zu wählen."
+      "title": "Modellvorlagen",
+      "body": "Nutze dieselbe Modellauswahl für mehrere API-Keys."
     },
     "guardrail": {
-      "title": "Leitplanke",
-      "body": "Eine Regel, die jede Anfrage prüft, zum Beispiel um personenbezogene Daten zu maskieren oder Geheimnisse zu blockieren."
+      "title": "Leitplanken",
+      "body": "Lege Regeln zum Schutz sensibler Daten fest."
     }
   }
 }

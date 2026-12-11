@@ -1,82 +1,110 @@
 {
   "title": "Overview",
-  "subtitle": "What is set up, how requests are going, and what needs a look.",
+  "subtitle": "Check gateway activity, access, and alerts.",
+  "updated": "Gateway activity as of {when} UTC.",
+  "widgets": "Widgets",
+  "live": "Live requests",
+  "outcomes": {
+    "title": "Request outcomes today",
+    "logs": "View logs",
+    "succeeded": "Successful",
+    "failed": "Failed",
+    "rate": "Success rate"
+  },
   "stats": {
     "spendToday": "Spend today",
     "requestsToday": "Requests today",
     "activeKeys": "Active API keys",
     "providersOnline": "Providers online",
-    "errorsToday": "Failed requests today",
     "weekSpend": "{amount, number, money} in the last 7 days",
     "weekRequests": "{count, number, integer} in the last 7 days",
     "keysTotal": "{count, plural, one {# key} other {# keys}} in total",
     "providersTotal": "{count, number, integer} connected",
-    "utc": "Days are counted in UTC."
+    "tokensToday": "Tokens today",
+    "weekTokens": "{count, number, compact} in the last 7 days"
   },
   "setup": {
-    "title": "Get started",
-    "description": "Set these up once. Each step builds on the one before.",
-    "progress": "{done, number, integer} of {total, number, integer} done",
-    "complete": "Setup complete",
+    "title": "Setup checklist",
+    "summary": "{complete, select, true {Setup complete} other {Setup checklist}}",
+    "progress": "{done, number, integer} of {total, number, integer}",
     "status": "{done, select, true {Done} other {To do}}",
+    "next": "Next",
     "open": "Open",
+    "openNamed": "Open setup step “{name}”",
     "steps": {
       "provider": {
         "title": "Connect a provider",
-        "hint": "Add an API key or sign in to OpenAI, Anthropic, or another upstream.",
-        "action": "Connect provider"
+        "hint": "Sign in to a provider or add its API key to make models available.",
+        "action": "Open providers"
       },
       "model": {
         "title": "Enable models",
         "hint": "Choose which models the gateway offers to your apps.",
-        "action": "Choose models"
+        "action": "Open models"
       },
       "company": {
         "title": "Add a company",
-        "hint": "Companies hold departments, projects, people, and their budgets.",
-        "action": "Add company"
+        "hint": "Group projects, people and budgets under one company.",
+        "action": "Open companies"
       },
       "key": {
         "title": "Create an API key",
-        "hint": "Apps send requests with a key. Each key belongs to a project or a person.",
-        "action": "Create key"
+        "hint": "Your apps need an API key to send requests through the gateway.",
+        "action": "Open API keys"
       },
       "request": {
-        "title": "Send a first request",
-        "hint": "Try a model in the playground or call /api/v1 with your key.",
-        "action": "Try it"
+        "title": "Send your first request",
+        "hint": "{logs, select, true {Call /api/v1 with your API key, then check the logs for your request.} other {Try a model in the playground or call /api/v1 with your API key.}}",
+        "action": "{logs, select, true {View logs} other {Open playground}}"
       }
     }
   },
   "attention": {
     "title": "Needs attention",
-    "description": "Budgets near their cap, failing providers, and failed requests today.",
-    "empty": "Nothing needs attention right now.",
-    "budget": "{target, select, company {Company {name}} other {API key {name}}} used {ratio, number, percent} of its budget",
-    "provider": "{name} {cooling, select, true {is paused after repeated errors} other {failed {failures, plural, one {# request} other {# requests}} recently}}",
-    "errors": "{count, plural, one {# request failed today} other {# requests failed today}}",
-    "open": "View"
+    "count": "{capped, select, true {Top {count, number, integer}} other {{count, number, integer}}}",
+    "more": "{count, plural, one {# more alert} other {# more alerts}}",
+    "empty": "No active alerts",
+    "description": "We checked for {checks}.",
+    "budgets": "budgets at {ratio, number, percent} or more",
+    "providers": "provider issues",
+    "requests": "failed requests today",
+    "budget": "{target, select, company {Company · {name}} other {API key · {name}}}",
+    "budgetUsed": "{reached, select, true {Budget exhausted} other {Near budget limit}} · {ratio, number, percent} used",
+    "provider": "{cooling, select, true {Provider paused after repeated errors} other {{failures, plural, one {# recent provider failure} other {# recent provider failures}}}}",
+    "errors": "{count, plural, one {# failed request} other {# failed requests}}",
+    "today": "Today (UTC)"
+  },
+  "activity": {
+    "title": "Last 7 days",
+    "metric": "Usage metric",
+    "chart": "{metric} by day (UTC)",
+    "range": "{range} (UTC)",
+    "total": {
+      "requests": "<value>{total, number, integer}</value> {total, plural, one {request} other {requests}}",
+      "spend": "<value>{total, number, money}</value> spent",
+      "tokens": "<value>{total, number, integer}</value> {total, plural, one {token} other {tokens}}"
+    },
+    "details": "View usage",
+    "empty": "No activity in the last 7 days",
+    "emptyHint": "Send a request to see daily request counts, spend, and token usage here."
   },
   "concepts": {
-    "title": "How LLM Hub fits together",
-    "description": "The building blocks you will use most.",
-    "open": "Open",
-    "openNamed": "Open {name}",
+    "title": "Quick links",
     "company": {
-      "title": "Company",
-      "body": "A customer or business unit. It groups departments, projects, and people and can have its own budget."
+      "title": "Company budgets",
+      "body": "Review spending limits for teams and projects."
     },
     "key": {
-      "title": "API key",
-      "body": "The credential an app uses to call the gateway. It decides which models, budget, and limits apply."
+      "title": "API keys",
+      "body": "Control which models your apps can use."
     },
     "preset": {
-      "title": "Model preset",
-      "body": "A named set of models that many keys can share instead of picking models key by key."
+      "title": "Model presets",
+      "body": "Share a set of models across API keys."
     },
     "guardrail": {
-      "title": "Guardrail",
-      "body": "A rule that checks every request, for example to mask personal data or block secrets."
+      "title": "Guardrails",
+      "body": "Set rules to protect sensitive data."
     }
   }
 }

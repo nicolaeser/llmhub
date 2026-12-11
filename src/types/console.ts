@@ -51,7 +51,9 @@ export type OverviewStepId = "provider" | "model" | "company" | "key" | "request
 
 export type OverviewStep = { id: OverviewStepId; done: boolean; href: string | null };
 
-export type OverviewTotals = { spend: number; requests: number; errors: number };
+export type OverviewTotals = { spend: number; requests: number; errors: number; tokens: number };
+
+export type OverviewDay = OverviewTotals & { day: string };
 
 export type OverviewAttention =
   | { kind: "errors"; id: string; count: number; href: string | null }
@@ -61,9 +63,14 @@ export type OverviewAttention =
 export type OverviewConcept = "company" | "key" | "preset" | "guardrail";
 
 export type OverviewPage = {
+  at: number;
+  canEmbed: boolean;
   steps: OverviewStep[];
   today: OverviewTotals | null;
   week: OverviewTotals | null;
+  daily: OverviewDay[] | null;
+  usageHref: string | null;
+  logsHref: string | null;
   keys: { active: number; total: number } | null;
   providers: { online: number; total: number } | null;
   attention: OverviewAttention[];

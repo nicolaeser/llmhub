@@ -166,6 +166,25 @@ export async function usageTotals(days: number, scope: SpendScope = {}) {
   };
 }
 
+export async function dailyUsageTotals(scope: SpendScope, from: string, to: string) {
+  const rows = await usageDaily({ match: [scope], day: { gte: from, lte: to } })
+    .groupBy("day")
+    .aggregate((aggregate) => ({
+      requests: aggregate.sum("requests"),
+      errors: aggregate.sum("errors"),
+      cost: aggregate.sum("cost"),
+      promptTokens: aggregate.sum("promptTokens"),
+      completionTokens: aggregate.sum("completionTokens"),
+    }));
+  return rows.map((row) => ({
+    day: row.day,
+    requests: Number(row.requests ?? 0),
+    errors: Number(row.errors ?? 0),
+    cost: money(row.cost),
+    tokens: Number(row.promptTokens ?? 0) + Number(row.completionTokens ?? 0),
+  }));
+}
+
 export async function usageNames(rows: UsageSlice[]): Promise<Record<string, string>> {
   const ids = (pick: (row: UsageSlice) => string) => [...new Set(rows.map(pick).filter(Boolean))];
   const orgIds = ids((row) => row.orgId);
