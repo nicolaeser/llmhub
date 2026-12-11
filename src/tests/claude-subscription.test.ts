@@ -416,6 +416,9 @@ test("rejected headers mark the claimed window reached and odd or missing values
     planWindow(FIVE_HOURS, 100, new Date(RESET_5H * 1000).toISOString(), true),
     planWindow(WEEK, 30, null),
   ]);
+  assert.deepEqual(claudeHeaderWindows(unified({ "5h-status": "rejected", "5h-reset": String(RESET_5H) })), [
+    planWindow(FIVE_HOURS, 100, new Date(RESET_5H * 1000).toISOString(), true),
+  ]);
   const weekly = claudeHeaderWindows(
     unified({ "5h-utilization": "0.2", "7d-utilization": "1", "7d-status": "rejected", "7d-reset": "2031-03-17T12:00:00Z" }),
   );

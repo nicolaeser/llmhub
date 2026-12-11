@@ -885,18 +885,53 @@ test("Claude usage maps the five hour, weekly, and model weekly windows", async 
   assert.deepEqual(claudeLimits({}, "", 0).windows, []);
 });
 
+test("Claude plan limits in the list fill missing legacy windows and keep scoped shares aligned", async () => {
+  const { claudeLimits } = await import("@/lib/gateway/upstreams/subscription-limits");
+  const session = { kind: "session", percent: 12.5, resets_at: "2026-10-12T15:00:00Z", scope: null, is_active: true };
+  const week = { kind: "weekly_all", percent: 100, resets_at: "2026-10-15T09:00:00Z", scope: null, is_active: true };
+  const scoped = { kind: "weekly_scoped", percent: 25, scope: { model: { display_name: "Opus" } } };
+  const payload = {
+    five_hour: null,
+    limits: [week, scoped, session, { ...session, percent: 98 }],
+    weekly_scoped_shares: [{ limit_index: 1, used_percent_of_weekly: 5 }],
+  };
+  const { windows } = claudeLimits(payload, "pro", 0);
+  assert.deepEqual(windows.map((row) => [row.key, row.usedPercent, row.resetsAt, row.windowSeconds, row.limitReached]), [
+    ["five_hour", 12.5, "2026-10-12T15:00:00.000Z", 18_000, false],
+    ["seven_day", 100, "2026-10-15T09:00:00.000Z", 604_800, true],
+    ["weekly_scoped", 25, null, 604_800, false],
+  ]);
+  assert.equal(windows[2]?.usedPercentOfWeekly, 5);
+  const mixed = claudeLimits({ ...payload, seven_day: { utilization: 30, resets_at: week.resets_at } }, "pro", 0);
+  assert.deepEqual(mixed.windows.map((row) => row.usedPercent), [12.5, 30, 25]);
+});
+
+test("inactive, scoped and malformed Claude plan entries cannot create an idle session", async () => {
+  const { claudeLimits } = await import("@/lib/gateway/upstreams/subscription-limits");
+  const session = { kind: "session", percent: 0, resets_at: null };
+  const limits = [
+    null,
+    { ...session, is_active: false },
+    { ...session, scope: { model: { display_name: "Sonnet" } } },
+    { ...session, percent: "0" },
+    { ...session, resets_at: "unknown" },
+    { kind: "weekly_all", percent: 100, resets_at: null },
+  ];
+  assert.deepEqual(claudeLimits({ limits }, "pro", 0).windows.map((row) => [row.key, row.limitReached]), [["seven_day", true]]);
+});
+
 test("a Claude five hour window reported as null is unstarted only for a plan known to have one", async () => {
   const { claudeLimits } = await import("@/lib/gateway/upstreams/subscription-limits");
-  const { sessionUnknown, withKnownSession } = await import("@/lib/gateway/upstreams/claude-usage");
+  const { sessionMayBeIdle, withKnownSession } = await import("@/lib/gateway/upstreams/claude-usage");
   const week = { utilization: 12, resets_at: "2026-10-15T09:00:00Z" };
   const session = { utilization: 40, resets_at: "2026-10-12T15:00:00Z" };
   const idle = claudeLimits({ five_hour: null, seven_day: week }, "pro", 0);
   assert.deepEqual(idle.windows.map((window) => window.key), ["seven_day"]);
-  assert.equal(sessionUnknown(idle), true);
+  assert.equal(sessionMayBeIdle(idle), true);
   assert.equal(withKnownSession(idle, null), idle);
   const running = claudeLimits({ five_hour: session, seven_day: week }, "pro", 0);
   assert.equal(running.sessionWindow, undefined);
-  assert.equal(sessionUnknown(running), false);
+  assert.equal(sessionMayBeIdle(running), false);
   assert.equal(withKnownSession(idle, running), idle);
   const known = { ...running, sessionWindow: true };
   assert.equal(withKnownSession(running, known).sessionWindow, true);
@@ -915,11 +950,13 @@ test("a Claude five hour window reported as null is unstarted only for a plan kn
   const invented = { ...idle, windows: carried.windows };
   assert.equal(withKnownSession(idle, invented), idle);
   const without = withKnownSession(idle, { ...idle, sessionWindow: false });
+  assert.equal(sessionMayBeIdle(without), false);
   assert.equal(without.sessionWindow, false);
   assert.deepEqual(without.windows.map((window) => window.key), ["seven_day"]);
   const reported = withKnownSession(running, { ...idle, sessionWindow: false });
   assert.deepEqual([reported.sessionWindow, reported.windows.map((window) => window.key)], [false, ["five_hour", "seven_day"]]);
   const weekless = withKnownSession(claudeLimits({ five_hour: null }, "", 0), known);
+  assert.equal(sessionMayBeIdle(weekless), true);
   assert.deepEqual([weekless.sessionWindow, weekless.windows], [true, []]);
 });
 

@@ -12,17 +12,19 @@ import type { JsonValue, RowInput } from "@/lib/db/types";
 import { asRecord } from "@/lib/gateway/core";
 import { isResetKind } from "@/lib/gateway/routing/auto-reset-policy";
 import { accountRecoveryAt, hasExhaustedQuota } from "@/lib/gateway/routing/quota";
-import { sessionEvidence, withKnownSession, withSessionEvidence } from "@/lib/gateway/upstreams/claude-usage";
+import { CLAUDE_FIVE_HOUR_SECONDS, withKnownSession, withSessionEvidence } from "@/lib/gateway/upstreams/claude-usage";
 import {
   hidesIdleSession,
   limitsFromHeaders,
   limitsFromTraffic,
   PROVIDER_CATALOG,
   reportsLimits,
+  startsWindows,
 } from "@/lib/gateway/upstreams/provider-kinds";
 import {
   claudeHeaderWindows,
   claudeModelLimitReached,
+  claudeSessionEvidence,
   codexHeaderWindows,
   isObservedWindow,
   limitsUpdatedAt,
@@ -49,6 +51,7 @@ import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
 import { notifyLive } from "@/lib/updates/live-topics";
 import type {
+  KickoffReset,
   LimitAccount,
   LimitFetchFailure,
   LimitPollAccount,
@@ -129,6 +132,7 @@ export function isStreamingActive(providerId: string, now = Date.now(), windowMs
 type SnapshotRow = {
   providerId: string;
   limits: unknown;
+  kickoffAt: Date | null;
   resets: unknown;
   resetsAt: Date | null;
   error: string;
@@ -154,10 +158,21 @@ function json(value: object): JsonValue {
   return JSON.parse(JSON.stringify(value)) as JsonValue;
 }
 
-export function limitsOf(value: unknown): SubscriptionLimits | null {
+export function snapshotLimitsOf(value: unknown): Pick<StoredLimitSnapshot, "limits" | "kickoffResets"> {
   const record = asRecord(value);
-  if (!record || !Array.isArray(record.windows) || typeof record.fetchedAt !== "string") return null;
-  return record as unknown as SubscriptionLimits;
+  if (!record || !Array.isArray(record.windows) || typeof record.fetchedAt !== "string") {
+    return { limits: null, kickoffResets: [] };
+  }
+  const { kickoffResets, ...limits } = record;
+  return { limits: limits as unknown as SubscriptionLimits, kickoffResets: Array.isArray(kickoffResets) ? kickoffResets : [] };
+}
+
+export function limitsOf(value: unknown): SubscriptionLimits | null {
+  return snapshotLimitsOf(value).limits;
+}
+
+function storedLimitsJson(limits: SubscriptionLimits, kickoffResets: KickoffReset[]): JsonValue {
+  return json(kickoffResets.length ? { ...limits, kickoffResets } : limits);
 }
 
 function resetsOf(value: unknown): ResetCredits | null {
@@ -169,7 +184,8 @@ function resetsOf(value: unknown): ResetCredits | null {
 export function storedOf(row: SnapshotRow): StoredLimitSnapshot {
   return {
     providerId: row.providerId,
-    limits: limitsOf(row.limits),
+    ...snapshotLimitsOf(row.limits),
+    kickoffAt: time(row.kickoffAt),
     resets: resetsOf(row.resets),
     resetsAt: time(row.resetsAt),
     error: row.error,
@@ -388,11 +404,56 @@ function pausedPollAt(now: number, random: () => number, earliest = now): number
   return Math.max(earliest, now + jittered(PAUSED_POLL_MS, random));
 }
 
-function successData(account: LimitPollAccount, limits: SubscriptionLimits, now: number, random: () => number) {
+function windowKey(window: Pick<LimitWindow, "scope" | "exactScope" | "windowSeconds">): string {
+  return `${window.windowSeconds}:${window.exactScope ? "exact" : "family"}:${window.scope}`;
+}
+
+function pendingKickoffResets(
+  kind: string,
+  previous: StoredLimitSnapshot,
+  limits: SubscriptionLimits,
+  now: number,
+): KickoffReset[] {
+  if (!startsWindows(kind) || !previous.limits || previous.fetchedAt === null || planChanged(previous.limits, limits)) return [];
+  const since = Math.max(previous.kickoffAt ?? -Infinity, observedTime(limits));
+  const readAt = Math.max(now, Date.parse(limits.fetchedAt));
+  const resets = new Map(previous.kickoffResets.map((reset) => [windowKey(reset), reset]));
+  for (const window of previous.limits.windows) {
+    if (window.accountBucket || !window.resetsAt) continue;
+    const at = Date.parse(window.resetsAt);
+    if (at > since && at <= readAt) {
+      const { scope, exactScope, windowSeconds } = window;
+      resets.set(windowKey(window), { at, scope, exactScope, windowSeconds });
+    }
+  }
+  if (!resets.size) return [];
+  const readings = new Map(
+    limits.windows.filter((window) => !window.accountBucket).map((window) => [windowKey(window), window]),
+  );
+  return [...resets.values()].filter((reset) => {
+    if (reset.at <= since) return false;
+    const current = readings.get(windowKey(reset));
+    if (!current) {
+      return (
+        hidesIdleSession(kind) && limits.sessionWindow !== false && !reset.scope && reset.windowSeconds === CLAUDE_FIVE_HOUR_SECONDS
+      );
+    }
+    return current.usedPercent === 0 && !current.limitReached && (!current.resetsAt || Date.parse(current.resetsAt) > readAt);
+  });
+}
+
+function successData(
+  account: LimitPollAccount,
+  limits: SubscriptionLimits,
+  previous: StoredLimitSnapshot,
+  now: number,
+  random: () => number,
+) {
   const streaming = isStreamingActive(account.id, now);
   const nextAt = account.enabled ? nextPollAt(account.kind, limits, now, random, streaming) : pausedPollAt(now, random);
+  const kickoffResets = pendingKickoffResets(account.kind, previous, limits, now);
   return {
-    limits: json(limits),
+    limits: storedLimitsJson(limits, kickoffResets),
     error: "",
     fetchedAt: new Date(now),
     checkedAt: new Date(now),
@@ -452,7 +513,7 @@ async function storeFetched(
   let limits = fetched && withLatestObservation(account.kind, fetched, previous, latest, now);
   for (let attempt = 0; latest && attempt < POLL_WRITE_ATTEMPTS; attempt++) {
     const planChange = planChangeOf(latest, fetched);
-    const data = limits ? successData(account, limits, now, random) : failureData(account, failure, latest, now, random);
+    const data = limits ? successData(account, limits, latest, now, random) : failureData(account, failure, latest, now, random);
     const written = await atomic.increment(
       db,
       "ProviderLimitSnapshot",
@@ -821,7 +882,7 @@ export async function storeObservedLimits(
       merged.sessionWindow !== base.sessionWindow ||
       observedChanged(base.windows, merged.windows.filter(isObservedWindow));
     if (!changed && now - observedTime(base) < OBSERVED_WRITE_GAP_MS) return false;
-    const pushTo = trafficPollAt(stored, merged, now);
+    const pushTo = windows.length ? trafficPollAt(stored, merged, now) : null;
     const written = await atomic.increment(
       db,
       "ProviderLimitSnapshot",
@@ -926,7 +987,7 @@ export async function storeModelLimit(providerId: string, reached: LimitWindow, 
       "ProviderLimitSnapshot",
       { providerId, version: stored.version },
       { version: 1 },
-      { limits: json(marked) },
+      { limits: storedLimitsJson(marked, stored.kickoffResets) },
     );
     if (!written) continue;
 
@@ -951,7 +1012,7 @@ function markModelLimit(providerId: string, reached: LimitWindow, now: number): 
 export function observeClaudeLimits(providerId: string, headers: Headers, now = Date.now()): Promise<boolean> {
   try {
     const windows = claudeHeaderWindows(headers);
-    const plan = observeLimitWindows(providerId, windows, now, sessionEvidence(windows));
+    const plan = observeLimitWindows(providerId, windows, now, claudeSessionEvidence(headers, windows));
     const reached = claudeModelLimitReached(headers);
     if (!reached) return plan;
     return Promise.all([plan, markModelLimit(providerId, reached, now)]).then(([windows, model]) => windows || model);
@@ -975,8 +1036,8 @@ export function observeLimitWindows(
   session?: boolean,
 ): Promise<boolean> {
   try {
-    if (!windows.length) return Promise.resolve(false);
-    observedAt.set(providerId, now);
+    if (!windows.length && session !== true) return Promise.resolve(false);
+    if (windows.length) observedAt.set(providerId, now);
     const cached = limitsSnapshot(providerId);
     const merged = cached ? withSessionEvidence(withObservedWindows(cached, windows, now), session, now) : null;
     if (merged) rememberLimits(providerId, merged);

@@ -197,6 +197,8 @@ function stored(change: Partial<StoredLimitSnapshot> = {}): StoredLimitSnapshot 
   return {
     providerId: "p",
     limits: null,
+    kickoffResets: [],
+    kickoffAt: null,
     resets: null,
     resetsAt: null,
     error: "",
@@ -1355,6 +1357,70 @@ function planWindows(limits: SubscriptionLimits | null | undefined): [number, nu
     .sort((a, b) => a.windowSeconds - b.windowSeconds)
     .map((window) => [window.windowSeconds, window.usedPercent, window.resetsAt]);
 }
+
+test("Claude five-hour headers without utilization do not turn an account into a weekly-only plan", async () => {
+  const { observeClaudeLimits, refreshLimits, readStoredSnapshot } = await import("@/lib/gateway/upstreams/limit-store");
+  const now = Date.now();
+  const target = await seededClaude(now, { limits: { ...claudeSnapshotLimits(now - MINUTE), windows: [] } });
+  const headers = weeklyHeaders(0.25, now);
+  headers.set("anthropic-ratelimit-unified-5h-status", "allowed");
+  headers.set("anthropic-ratelimit-unified-5h-reset", String(Math.floor((now + MINUTE) / 1000)));
+  assert.equal(await observeClaudeLimits(target.id, headers, now), true);
+  assert.equal((await readStoredSnapshot(target.id))?.limits?.sessionWindow, true);
+  respond(() => claudeIdleUsage());
+  const polled = await refreshLimits(target, { kind: "live" }, { now: now + 2 * MINUTE });
+  assert.deepEqual(planWindows(polled.limits).at(0), [18_000, 0, null]);
+
+  const partial = await seededClaude(now, { nextAt: new Date(now + MINUTE) });
+  const statusOnly = new Headers({ "anthropic-ratelimit-unified-5h-status": "allowed" });
+  assert.equal(await observeClaudeLimits(partial.id, statusOnly, now), true);
+  const stored = await readStoredSnapshot(partial.id);
+  assert.equal(stored?.limits?.sessionWindow, true);
+  assert.equal(stored?.nextAt, now + MINUTE);
+});
+
+test("a Claude reset during the limits request survives a separate model rejection", async () => {
+  const { refreshLimits, readStoredSnapshot, storeModelLimit } = await import("@/lib/gateway/upstreams/limit-store");
+  const now = Date.now() - MINUTE;
+  const at = now + 10_000;
+  const target = await seededClaude(now, { limits: claudeSnapshotLimits(at - 3 * HOUR) });
+  respond(() => claudeIdleUsage());
+  const polled = await refreshLimits(target, { kind: "live" }, { now });
+  assert.deepEqual(polled.snapshot?.kickoffResets, [{ at, scope: "", windowSeconds: 18_000 }]);
+  const reached = {
+    scope: "Fable",
+    usedPercent: 100,
+    limitReached: true,
+    windowSeconds: 604_800,
+    resetsAt: new Date(now + 12 * HOUR).toISOString(),
+  };
+  assert.equal(await storeModelLimit(target.id, reached, now + MINUTE), true);
+  assert.deepEqual((await readStoredSnapshot(target.id))?.kickoffResets, polled.snapshot?.kickoffResets);
+});
+
+test("a poll retains an unused reset for kickoff without exposing it in the current limits", async () => {
+  const { refreshLimits, readLimitSnapshots } = await import("@/lib/gateway/upstreams/limit-store");
+  const now = Date.now();
+  const target = await account();
+  const at = now - 4 * MINUTE;
+  seedSnapshot(target.id, {
+    limits: limitsAt(100, at, now - 10 * MINUTE),
+    fetchedAt: new Date(now - 10 * MINUTE),
+    nextAt: new Date(now),
+  });
+  respond(() => usage(0, 18_000 - 240));
+  const first = await refreshLimits(target, { kind: "scheduled" }, { now });
+  assert.deepEqual(first.snapshot?.kickoffResets, [{ at, scope: "", windowSeconds: 18_000 }]);
+  assert.equal(first.limits?.windows[0]?.usedPercent, 0);
+  const [view] = await readLimitSnapshots([target.id]);
+  assert.ok(view?.limits);
+  assert.equal("kickoffResets" in view.limits, false);
+  const repeated = await refreshLimits(target, { kind: "live" }, { now: now + MINUTE });
+  assert.deepEqual(repeated.snapshot?.kickoffResets, first.snapshot?.kickoffResets);
+  respond(() => usage(1));
+  const started = await refreshLimits(target, { kind: "live" }, { now: now + 2 * MINUTE });
+  assert.deepEqual(started.snapshot?.kickoffResets, []);
+});
 
 test("an idle Claude account shows a five hour window only when its plan is known to have one", async () => {
   const { refreshLimits, readStoredSnapshot } = await import("@/lib/gateway/upstreams/limit-store");

@@ -3,6 +3,7 @@ import {
   CLAUDE_MODEL_LIMIT_SCOPE,
   CLAUDE_WEEK_SECONDS,
   isModelLimitWindow,
+  sessionEvidence,
 } from "@/lib/gateway/upstreams/claude-usage";
 import type { LimitWindow, SubscriptionLimits } from "@/types/providers";
 
@@ -55,7 +56,8 @@ export function claudeHeaderWindows(headers: Headers): LimitWindow[] {
   for (const spec of OBSERVED_WINDOWS) {
     const used = usedPercent(unified(headers, `${spec.key}-utilization`));
     const claimed = claim === spec.claim;
-    if (used === null && !(rejected && claimed)) continue;
+    const denied = unifiedStatus(unified(headers, `${spec.key}-status`)) === "rejected" || (rejected && claimed);
+    if (used === null && !denied) continue;
     const percent = used ?? FULL_PERCENT;
     const reset = resetTime(unified(headers, `${spec.key}-reset`)) ?? (claimed ? claimReset : null);
     windows.push({
@@ -63,13 +65,19 @@ export function claudeHeaderWindows(headers: Headers): LimitWindow[] {
       usedPercent: percent,
       windowSeconds: spec.windowSeconds,
       resetsAt: reset === null ? null : new Date(reset).toISOString(),
-      limitReached:
-        unifiedStatus(unified(headers, `${spec.key}-status`)) === "rejected" ||
-        (rejected && claimed) ||
-        percent >= FULL_PERCENT,
+      limitReached: denied || percent >= FULL_PERCENT,
     });
   }
   return windows;
+}
+
+export function claudeSessionEvidence(headers: Headers, windows: LimitWindow[]): boolean | undefined {
+  if (
+    unified(headers, "representative-claim") === "five_hour" ||
+    unifiedStatus(unified(headers, "5h-status")) ||
+    resetTime(unified(headers, "5h-reset")) !== null
+  ) return true;
+  return sessionEvidence(windows);
 }
 
 function codexPercent(value: string): number | null {
