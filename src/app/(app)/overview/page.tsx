@@ -1,35 +1,26 @@
 "use client";
 
-import { buttonVariants } from "@heroui/react";
-import { Activity, AppWindow, CircleDollarSign, KeyRound, LayoutDashboard, OctagonAlert, Plug } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { Button, buttonVariants, Spinner, Tooltip } from "@heroui/react";
+import { AppWindow, LayoutDashboard, Radio, RefreshCw } from "lucide-react";
+import { useFormatter, useTranslations } from "next-intl";
 import PageHeader from "@/components/console/page-header";
 import PageStatus, { LoadError } from "@/components/console/page-status";
-import StatCard from "@/components/console/stat-card";
-import type { NumberFormatName } from "@/i18n/formats";
 import { Link } from "@/i18n/routing";
 import { useActionData } from "@/lib/hooks/use-action-data";
-import type { Tone } from "@/types/console";
-import type { LucideIcon } from "lucide-react";
 import { loadOverviewAction } from "./_action";
+import ActivityChart from "./_components/activity-chart";
 import AttentionList from "./_components/attention-list";
 import ConceptCards from "./_components/concept-cards";
+import GatewayStats from "./_components/gateway-stats";
+import RequestOutcomes from "./_components/request-outcomes";
 import SetupChecklist from "./_components/setup-checklist";
 import UpdateStatus from "./_components/update-status";
 
-type Stat = {
-  id: string;
-  label: string;
-  value: number;
-  format?: NumberFormatName;
-  hint?: string;
-  icon: LucideIcon;
-  tone: Tone;
-};
-
 export default function OverviewPage() {
   const t = useTranslations("Overview");
+  const tCommon = useTranslations("Common");
   const tEmbed = useTranslations("Embed");
+  const format = useFormatter();
   const state = useActionData(loadOverviewAction);
   const data = state.data;
 
@@ -46,104 +37,80 @@ export default function OverviewPage() {
     );
   }
 
-  const stats: Stat[] = [];
-  if (data.today && data.week) {
-    stats.push(
-      {
-        id: "spend",
-        label: t("stats.spendToday"),
-        value: data.today.spend,
-        format: "money",
-        hint: t("stats.weekSpend", { amount: data.week.spend }),
-        icon: CircleDollarSign,
-        tone: "accent",
-      },
-      {
-        id: "requests",
-        label: t("stats.requestsToday"),
-        value: data.today.requests,
-        hint: t("stats.weekRequests", { count: data.week.requests }),
-        icon: Activity,
-        tone: data.today.requests > 0 ? "success" : "neutral",
-      },
-    );
-  }
-  if (data.keys) {
-    stats.push({
-      id: "keys",
-      label: t("stats.activeKeys"),
-      value: data.keys.active,
-      hint: t("stats.keysTotal", { count: data.keys.total }),
-      icon: KeyRound,
-      tone: data.keys.active > 0 ? "accent" : "neutral",
-    });
-  }
-  if (data.providers) {
-    stats.push({
-      id: "providers",
-      label: t("stats.providersOnline"),
-      value: data.providers.online,
-      hint: t("stats.providersTotal", { count: data.providers.total }),
-      icon: Plug,
-      tone: data.providers.total === 0 ? "neutral" : data.providers.online < data.providers.total ? "warning" : "success",
-    });
-  } else if (data.today) {
-    stats.push({
-      id: "errors",
-      label: t("stats.errorsToday"),
-      value: data.today.errors,
-      icon: OctagonAlert,
-      tone: data.today.errors > 0 ? "danger" : "neutral",
-    });
-  }
+  const setup = data.steps.length ? <SetupChecklist steps={data.steps} /> : null;
+  const needsSetup = data.steps.some((step) => !step.done);
+  const stats = <GatewayStats data={data} />;
+  const attention = <AttentionList data={data} />;
+  const outcomes = data.today && data.today.requests > 0 ? (
+    <RequestOutcomes today={data.today} logsHref={data.logsHref} />
+  ) : null;
+  const when = format.dateTime(data.at, {
+    day: "numeric",
+    month: "short",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: "UTC",
+  });
 
   return (
     <div>
       <PageHeader
         icon={LayoutDashboard}
         title={t("title")}
-        subtitle={t("subtitle")}
+        subtitle={<span role="status">{t("updated", { when })}</span>}
         actions={
-          stats.length ? (
-            <Link href="/overview/widgets" className={buttonVariants({ variant: "secondary" })}>
-              <AppWindow size={16} aria-hidden />
-              {tEmbed("page.open")}
-            </Link>
-          ) : null
+          <div className="flex flex-wrap items-center gap-2">
+            <Tooltip delay={300} closeDelay={0}>
+              <Button
+                variant="secondary"
+                isIconOnly
+                aria-label={tCommon("refresh")}
+                isPending={state.pending}
+                onPress={state.reload}
+              >
+                {({ isPending }) => isPending ? <Spinner color="current" size="sm" /> : <RefreshCw size={16} aria-hidden />}
+              </Button>
+              <Tooltip.Content placement="bottom">{tCommon("refresh")}</Tooltip.Content>
+            </Tooltip>
+            {data.canEmbed ? (
+              <Link href="/overview/widgets" className={buttonVariants({ variant: "secondary" })}>
+                <AppWindow size={16} aria-hidden />
+                <span className="sm:hidden">{t("widgets")}</span>
+                <span className="hidden sm:inline">{tEmbed("page.open")}</span>
+              </Link>
+            ) : null}
+            {data.logsHref && !needsSetup ? (
+              <Link href={`${data.logsHref}?tab=live`} className={buttonVariants()}>
+                <Radio size={16} aria-hidden />
+                {t("live")}
+              </Link>
+            ) : null}
+          </div>
         }
       />
       <div className="space-y-5">
         <LoadError state={state} />
         <UpdateStatus />
-        {stats.length ? (
-          <div className="space-y-2">
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-              {stats.map((stat) => (
-                <StatCard
-                  key={stat.id}
-                  label={stat.label}
-                  value={stat.value}
-                  format={stat.format}
-                  hint={stat.hint}
-                  icon={stat.icon}
-                  tone={stat.tone}
-                />
-              ))}
+        {needsSetup ? setup : null}
+        {data.daily && data.week ? (
+          <>
+            {stats}
+            <div className="grid gap-5 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+              <ActivityChart daily={data.daily} week={data.week} usageHref={data.usageHref} />
+              <div className={outcomes ? "grid min-w-0 gap-5 lg:grid-cols-2 xl:grid-cols-1" : "grid min-w-0"}>
+                {outcomes}
+                {attention}
+              </div>
             </div>
-            {data.today ? <p className="text-xs text-muted">{t("stats.utc")}</p> : null}
+          </>
+        ) : (
+          <div className={data.keys || data.providers ? "grid gap-5 lg:grid-cols-2" : undefined}>
+            {stats}
+            {attention}
           </div>
-        ) : null}
-        <div className="grid items-start gap-5 xl:grid-cols-5">
-          {data.steps.length ? (
-            <div className="min-w-0 xl:col-span-3">
-              <SetupChecklist steps={data.steps} />
-            </div>
-          ) : null}
-          <div className={data.steps.length ? "min-w-0 xl:col-span-2" : "min-w-0 xl:col-span-5"}>
-            <AttentionList items={data.attention} />
-          </div>
-        </div>
+        )}
         <ConceptCards concepts={data.concepts} />
+        {!needsSetup ? setup : null}
       </div>
     </div>
   );

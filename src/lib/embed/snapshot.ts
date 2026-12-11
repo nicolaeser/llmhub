@@ -5,7 +5,7 @@ import { accessKey, effectivePermissions, hasPerm, PERMISSIONS, permissions as a
 import { companyOf, spendScope } from "@/lib/auth/scope";
 import { failingProviders } from "@/lib/console/overview-view";
 import { metricAllowed, targetRequired } from "@/lib/embed/catalog";
-import { periodWindow, seriesValues, type UsageDay } from "@/lib/embed/periods";
+import { periodWindow, seriesValues } from "@/lib/embed/periods";
 import { periodElapsed } from "@/lib/gateway/billing/period";
 import { loadProviderHealth } from "@/lib/gateway/routing/health-report";
 import { readLimitSnapshot } from "@/lib/gateway/upstreams/limit-store";
@@ -13,7 +13,7 @@ import { reportsLimits } from "@/lib/gateway/upstreams/provider-kinds";
 import { keyState } from "@/lib/keys/pause";
 import { keyHolds, listKeys } from "@/lib/keys/view";
 import { activeBoosts, budgetView, HOLDER_FIELDS } from "@/lib/tenancy/budgets";
-import { money } from "@/lib/utils/money";
+import { dailyUsageTotals } from "@/lib/usage/usage-totals";
 import type { AuthenticatedSession } from "@/types/auth";
 import type { ScopeKind } from "@/types/console";
 import type { EmbedConfig, EmbedReading, EmbedSnapshot } from "@/types/embed";
@@ -73,30 +73,9 @@ export function actorMayRead(session: AuthenticatedSession, config: Pick<EmbedCo
   return !targetRequired(config.metric, scope) || Boolean(config.target);
 }
 
-async function usageDays(session: AuthenticatedSession, from: string, to: string): Promise<UsageDay[]> {
-  const scope = spendScope(session);
-  const rows = await db.orm.public.UsageDaily.where({ orgId: scope.orgId, userId: scope.userId })
-    .where((row, { fns }) => fns.and(row.day.gte(from), row.day.lte(to)))
-    .groupBy("day")
-    .aggregate((aggregate) => ({
-      requests: aggregate.sum("requests"),
-      errors: aggregate.sum("errors"),
-      cost: aggregate.sum("cost"),
-      promptTokens: aggregate.sum("promptTokens"),
-      completionTokens: aggregate.sum("completionTokens"),
-    }));
-  return rows.map((row) => ({
-    day: row.day,
-    requests: Number(row.requests ?? 0),
-    errors: Number(row.errors ?? 0),
-    cost: money(row.cost),
-    tokens: Number(row.promptTokens ?? 0) + Number(row.completionTokens ?? 0),
-  }));
-}
-
 async function usageReading(session: AuthenticatedSession, config: MetricQuery, now: Date): Promise<EmbedReading> {
   const window = periodWindow(config.period, now);
-  const days = await usageDays(session, window.seriesFrom, window.to);
+  const days = await dailyUsageTotals(spendScope(session), window.seriesFrom, window.to);
   return seriesValues(config.metric, days, window);
 }
 

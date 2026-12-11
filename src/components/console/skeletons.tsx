@@ -439,57 +439,40 @@ function ChatSkeleton() {
   );
 }
 
-function ChecklistSkeleton({ rows }: { rows: number }) {
-  return (
-    <Card className="gap-4">
-      <div className="flex items-start justify-between gap-3">
-        <div className="w-full min-w-0 space-y-2">
-          <Skeleton className="h-4 w-32 rounded-lg" />
-          <Skeleton className="h-3 w-64 max-w-full rounded-lg" />
-        </div>
-        <Skeleton className="h-5 w-20 shrink-0 rounded-2xl" />
-      </div>
-      <div>
-        {times(rows).map((row) => (
-          <div key={row}>
-            {row ? <Separator /> : null}
-            <div className="flex items-center gap-3 py-3">
-              <Skeleton className="size-6 shrink-0 rounded-full" />
-              <Skeleton className={`h-3.5 rounded-lg ${CELL_WIDTHS[row % CELL_WIDTHS.length]}`} />
-            </div>
-          </div>
-        ))}
-      </div>
-    </Card>
-  );
-}
-
 function DashboardSkeleton() {
   return (
     <div className="space-y-5">
-      <div className="grid items-start gap-5 xl:grid-cols-5">
-        <div className="min-w-0 xl:col-span-3">
-          <ChecklistSkeleton rows={5} />
-        </div>
-        <div className="min-w-0 xl:col-span-2">
-          <ChecklistSkeleton rows={1} />
+      <div className="grid gap-5 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <ChartCardSkeleton />
+        <div className="grid gap-5 lg:grid-cols-2 xl:grid-cols-1">
+          <Card className="gap-4">
+            <Skeleton className="h-4 w-40 max-w-full rounded-lg" />
+            <div className="flex items-center gap-5">
+              <Skeleton className="size-24 shrink-0 rounded-full" />
+              <TextSkeleton lines={2} />
+            </div>
+          </Card>
+          <Card>
+            <Skeleton className="h-4 w-32 rounded-lg" />
+            <ListSkeleton rows={1} />
+          </Card>
         </div>
       </div>
       <div className="space-y-3">
-        <div className="space-y-2">
-          <Skeleton className="h-4 w-48 max-w-full rounded-lg" />
-          <Skeleton className="h-3 w-64 max-w-full rounded-lg" />
-        </div>
+        <Skeleton className="h-5 w-28 rounded-lg" />
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           {times(4).map((card) => (
-            <Card key={card} className="gap-3">
-              <Skeleton className="size-7 rounded-xl" />
-              <Skeleton className="h-4 w-24 rounded-lg" />
+            <Card key={card}>
+              <div className="flex items-center gap-2">
+                <Skeleton className="size-7 shrink-0 rounded-xl" />
+                <Skeleton className="h-4 w-2/5 rounded-lg" />
+              </div>
               <TextSkeleton lines={2} />
             </Card>
           ))}
         </div>
       </div>
+      <Skeleton className="h-16 w-full rounded-xl" />
     </div>
   );
 }

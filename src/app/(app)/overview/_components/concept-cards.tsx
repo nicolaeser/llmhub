@@ -1,6 +1,6 @@
 "use client";
 
-import { buttonVariants, Card } from "@heroui/react";
+import { Card } from "@heroui/react";
 import { ArrowRight, Building2, KeyRound, Network, Shield, type LucideIcon } from "lucide-react";
 import { useId } from "react";
 import { useTranslations } from "next-intl";
@@ -18,36 +18,28 @@ const ICONS: Record<OverviewConcept, LucideIcon> = {
 export default function ConceptCards({ concepts }: { concepts: readonly { id: OverviewConcept; href: string | null }[] }) {
   const t = useTranslations("Overview.concepts");
   const headingId = useId();
+  const links = concepts.flatMap(({ id, href }) => href ? [{ id, href }] : []);
+  if (!links.length) return null;
+  const columns = links.length === 4 ? "sm:grid-cols-2 xl:grid-cols-4" : links.length === 3 ? "lg:grid-cols-3" : "sm:grid-flow-col sm:auto-cols-fr";
 
   return (
     <section aria-labelledby={headingId} className="space-y-3">
-      <div>
-        <h2 id={headingId} className="text-base font-semibold tracking-tight text-foreground">
-          {t("title")}
-        </h2>
-        <p className="text-sm text-muted">{t("description")}</p>
-      </div>
-      <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {concepts.map((concept) => (
-          <li key={concept.id} className="flex">
-            <Card className="w-full gap-3">
-              <IconTile icon={ICONS[concept.id]} size="sm" />
-              <Card.Header className="gap-1">
-                <Card.Title>{t(`${concept.id}.title`)}</Card.Title>
-                <Card.Description>{t(`${concept.id}.body`)}</Card.Description>
+      <h2 id={headingId} className="text-base font-semibold tracking-tight text-foreground">
+        {t("title")}
+      </h2>
+      <ul className={`grid gap-3 ${columns}`}>
+        {links.map(({ id, href }) => (
+          <li key={id} className="flex min-w-0">
+            <Card<"a">
+              render={(props) => <Link {...props} href={href} />}
+              className="group w-full gap-2"
+            >
+              <Card.Header className="flex-row items-center gap-2">
+                <IconTile icon={ICONS[id]} size="sm" />
+                <Card.Title className="group-hover:text-accent motion-safe:transition-colors">{t(`${id}.title`)}</Card.Title>
+                <ArrowRight size={16} aria-hidden className="ml-auto shrink-0 text-muted group-hover:text-accent" />
               </Card.Header>
-              {concept.href ? (
-                <Card.Footer className="mt-auto">
-                  <Link
-                    href={concept.href}
-                    aria-label={t("openNamed", { name: t(`${concept.id}.title`) })}
-                    className={buttonVariants({ size: "sm", variant: "ghost" })}
-                  >
-                    {t("open")}
-                    <ArrowRight size={14} aria-hidden />
-                  </Link>
-                </Card.Footer>
-              ) : null}
+              <Card.Description>{t(`${id}.body`)}</Card.Description>
             </Card>
           </li>
         ))}

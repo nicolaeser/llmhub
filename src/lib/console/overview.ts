@@ -5,20 +5,48 @@ import { requireActor } from "@/lib/auth/guards";
 import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
 import { companyOf, spendScope } from "@/lib/auth/scope";
 import { failingProviders, capRatio, nearCap, orderSteps, rankAttention } from "@/lib/console/overview-view";
+import { periodWindow } from "@/lib/embed/periods";
+import { mayEmbed } from "@/lib/embed/widgets";
 import { loadModelPolicies } from "@/lib/gateway/access/model-access";
 import { loadProviderHealth } from "@/lib/gateway/routing/health-report";
 import { keyState } from "@/lib/keys/pause";
 import { keyHolds, listKeys } from "@/lib/keys/view";
 import { budgetRatio, companyHref } from "@/lib/tenancy/company-view";
 import { loadCompany, loadCompanyDirectory } from "@/lib/tenancy/structure";
-import { usageToday } from "@/lib/usage/usage-today";
-import { usageTotals } from "@/lib/usage/usage-totals";
+import { dailyUsageTotals } from "@/lib/usage/usage-totals";
 import type { Permission } from "@/types/auth";
-import type { OverviewAttention, OverviewPage, OverviewStep, ScopeKind } from "@/types/console";
+import type { OverviewAttention, OverviewDay, OverviewPage, OverviewStep, ScopeKind } from "@/types/console";
+import type { SpendScope } from "@/types/structure";
 
 export type PageAccess = (permissions: readonly Permission[], pathname: string, scope: ScopeKind) => boolean;
 
 const HEALTH_MINUTES = 15;
+
+async function overviewUsage(scope: SpendScope, now: Date) {
+  const { days, from, to } = periodWindow("7d", now);
+  const rows = await dailyUsageTotals(scope, from, to);
+  const byDay = new Map(rows.map((row) => [row.day, row]));
+  const daily: OverviewDay[] = days.map((day) => {
+    const row = byDay.get(day);
+    return {
+      day,
+      spend: row?.cost ?? 0,
+      requests: row?.requests ?? 0,
+      errors: row?.errors ?? 0,
+      tokens: row?.tokens ?? 0,
+    };
+  });
+  const week = { spend: 0, requests: 0, errors: 0, tokens: 0 };
+  for (const row of daily) {
+    week.spend += row.spend;
+    week.requests += row.requests;
+    week.errors += row.errors;
+    week.tokens += row.tokens;
+  }
+  week.spend = Number(week.spend.toFixed(10));
+  const { spend, requests, errors, tokens } = daily.at(-1)!;
+  return { daily, week, today: { spend, requests, errors, tokens } };
+}
 
 export async function loadOverview(canOpen: PageAccess): Promise<OverviewPage> {
   const session = await requireActor();
@@ -37,16 +65,16 @@ export async function loadOverview(canOpen: PageAccess): Promise<OverviewPage> {
   const readsSpend = can(PERMISSIONS.SPEND_READ);
   const spend = readsSpend ? spendScope(session) : null;
   const now = Date.now();
+  const nowDate = new Date(now);
 
-  const [providerCount, health, models, directory, ownCompany, keys, today, week, firstRequest] = await Promise.all([
+  const [providerCount, health, models, directory, ownCompany, keys, usage, firstRequest] = await Promise.all([
     readsProviders ? db.orm.public.ProviderConnection.aggregate((aggregate) => ({ providers: aggregate.count() })).then((row) => row.providers) : null,
     readsProviders ? loadProviderHealth(HEALTH_MINUTES) : null,
     readsModels ? loadModelPolicies() : null,
     readsCompanies && platform ? loadCompanyDirectory() : null,
     readsCompanies && company ? loadCompany(company) : null,
     readsKeys ? listKeys(session).then(async (rows) => ({ rows, held: await keyHolds(rows) })) : null,
-    spend ? usageToday(spend, now) : null,
-    spend ? usageTotals(7, spend) : null,
+    spend ? overviewUsage(spend, nowDate) : null,
     spend
       ? db.orm.public.UsageDaily.where(spend)
           .where((usage) => usage.requests.gt(0))
@@ -55,16 +83,18 @@ export async function loadOverview(canOpen: PageAccess): Promise<OverviewPage> {
       : null,
   ]);
 
+  const logsHref = linkTo("/logs");
   const steps: OverviewStep[] = [];
   if (providerCount !== null) steps.push({ id: "provider", done: providerCount > 0, href: linkTo("/providers") });
   if (models !== null) steps.push({ id: "model", done: models.length > 0, href: linkTo("/models") });
   if (directory !== null) steps.push({ id: "company", done: directory.rows.length > 0, href: linkTo("/companies") });
   if (keys !== null) steps.push({ id: "key", done: keys.rows.length > 0, href: linkTo("/keys") });
   if (spend !== null) {
+    const playground = can(PERMISSIONS.PLAYGROUND_USE) ? linkTo("/developer", "/developer?tab=playground") : null;
     steps.push({
       id: "request",
       done: firstRequest !== null,
-      href: linkTo("/developer", "/developer?tab=playground") ?? linkTo("/logs"),
+      href: playground ?? logsHref,
     });
   }
 
@@ -111,15 +141,19 @@ export async function loadOverview(canOpen: PageAccess): Promise<OverviewPage> {
       href: linkTo("/providers", "/providers?tab=health"),
     });
   }
-  if (today && today.errors > 0) {
-    attention.push({ kind: "errors", id: "errors:today", count: today.errors, href: linkTo("/logs") });
+  if (usage && usage.today.errors > 0) {
+    attention.push({ kind: "errors", id: "errors:today", count: usage.today.errors, href: logsHref });
   }
 
-  const nowDate = new Date(now);
   return {
+    at: now,
+    canEmbed: mayEmbed(session),
     steps: orderSteps(steps),
-    today: today ? { spend: today.spend, requests: today.requests, errors: today.errors } : null,
-    week: week ? { spend: week.spend7d, requests: week.requests7d, errors: week.errors7d } : null,
+    today: usage?.today ?? null,
+    week: usage?.week ?? null,
+    daily: usage?.daily ?? null,
+    usageHref: linkTo("/usage"),
+    logsHref,
     keys: keys
       ? {
           total: keys.rows.length,
