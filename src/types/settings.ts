@@ -40,6 +40,7 @@ export type GeneralSettingsInput = z.infer<typeof generalSettingsSchema>;
 export type GeneralSettings = Required<GeneralSettingsInput>;
 
 export type GeneralSettingsView = {
+  canReadUsage: boolean;
   settings: GeneralSettings;
   updates: UpdateStatus;
   updater: UpdaterView | null;

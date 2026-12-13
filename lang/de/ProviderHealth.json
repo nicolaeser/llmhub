@@ -24,10 +24,21 @@
     "trips": "Abkühlungen"
   },
   "state": "{state, select, cooling {Abkühlung} degraded {Fehler} healthy {Gesund} other {Inaktiv}}",
-  "ready": "Bereit {when}",
+  "ready": "{rejected, select, true {Anbieter hat die Anfrage abgelehnt. } other {}}Nächster Versuch möglich {when}",
+  "account": "Konto {id}",
+  "failedAt": "Letzter Fehlversuch {when}",
+  "reason": "{reason, select, limit {Anfragelimit oder Kontingent erreicht} rejected {{status, select, 401 {Anmeldung abgelehnt} 403 {Zugriff verweigert} other {Anfrage abgelehnt}}} depleted {Guthaben oder Tarifkontingent aufgebraucht} model {Modell nicht verfügbar} signed_out {Anmeldung erforderlich} connection {Verbindung zum Anbieter fehlgeschlagen} other {Vorübergehender Fehler beim Anbieter}}",
   "latencyValue": "{ms, number, integer} ms",
   "quiet": "{n, plural, one {Keine Upstream-Versuche in der letzten Minute.} other {Keine Upstream-Versuche in den letzten # Minuten.}}",
   "emptyTitle": "Noch keine Endpunkte",
   "empty": "Lege ein Modell mit mindestens einem Endpunkt an, um hier seinen Status zu sehen.",
+  "reset": {
+    "button": "Abkühlung aufheben",
+    "label": "Abkühlung für {model} bei {provider} aufheben",
+    "endpoint": "Nur diesen Endpunkt",
+    "account": "Alle Endpunkte dieses Abos",
+    "unknown": "Die Abo-Limits konnten nicht geprüft werden. Aktualisiere die Limits im Abo und versuche es erneut.",
+    "result": "{count, plural, =0 {Keine Abkühlung aufgehoben.} one {Abkühlung für einen Endpunkt aufgehoben.} other {Abkühlung für # Endpunkte aufgehoben.}}{blocked, plural, =0 {} one { Ein Endpunkt bleibt wegen eines Limits oder einer Wartefrist gesperrt.} other { # Endpunkte bleiben wegen eines Limits oder einer Wartefrist gesperrt.}}"
+  },
   "openModels": "Modelle öffnen"
 }

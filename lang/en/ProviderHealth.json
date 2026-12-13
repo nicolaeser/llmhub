@@ -24,10 +24,21 @@
     "trips": "Cooldowns"
   },
   "state": "{state, select, cooling {Cooling down} degraded {Errors} healthy {Healthy} other {Idle}}",
-  "ready": "Ready {when}",
+  "ready": "{rejected, select, true {Provider rejected the request. } other {}}Retry possible {when}",
+  "account": "Account {id}",
+  "failedAt": "Last failed attempt {when}",
+  "reason": "{reason, select, limit {Rate limit or quota reached} rejected {{status, select, 401 {Sign-in rejected} 403 {Access denied} other {Request rejected}}} depleted {Credits or plan quota exhausted} model {Model unavailable} signed_out {Sign-in required} connection {Connection to provider failed} other {Temporary provider error}}",
   "latencyValue": "{ms, number, integer} ms",
   "quiet": "{n, plural, one {No upstream attempts in the last minute.} other {No upstream attempts in the last # minutes.}}",
   "emptyTitle": "No endpoints yet",
   "empty": "Add a model with at least one endpoint to see its health here.",
+  "reset": {
+    "button": "Clear cooldown",
+    "label": "Clear cooldown for {model} on {provider}",
+    "endpoint": "Only this endpoint",
+    "account": "All endpoints on this subscription",
+    "unknown": "Could not verify the subscription limits. Refresh the limits on the subscription and try again.",
+    "result": "{count, plural, =0 {No cooldowns cleared.} one {Cleared the cooldown for one endpoint.} other {Cleared cooldowns for # endpoints.}}{blocked, plural, =0 {} one { One endpoint is still subject to a limit or waiting period.} other { # endpoints are still subject to limits or waiting periods.}}"
+  },
   "openModels": "Open models"
 }

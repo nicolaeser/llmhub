@@ -12,6 +12,7 @@ import { isActionFail } from "@/lib/http/action-result";
 import type { GeneralSettings } from "@/types/settings";
 import { loadGeneralSettingsAction, saveGeneralSettingsAction } from "../_action";
 import SaveBar, { SettingsLead } from "./save-bar";
+import LiveUpdateTest from "./live-update-test";
 import TabState from "./tab-state";
 
 export default function GeneralTab() {
@@ -79,6 +80,8 @@ export default function GeneralTab() {
           columns={2}
         />
       </SettingSection>
+
+      <LiveUpdateTest canReadUsage={view.canReadUsage} />
 
       <SettingSection title={t("env.title")} subtitle={t("env.subtitle")}>
         <div className="flex flex-col gap-3">

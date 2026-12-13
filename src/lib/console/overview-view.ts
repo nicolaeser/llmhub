@@ -1,5 +1,6 @@
 import type { DeploymentHealthView } from "@/types/provider-health";
-import type { OverviewAttention, OverviewStep, OverviewStepId } from "@/types/console";
+import type { UsageToday } from "@/types/live";
+import type { OverviewAttention, OverviewDay, OverviewPage, OverviewStep, OverviewStepId } from "@/types/console";
 
 export const BUDGET_WARN_RATIO = 0.8;
 export const ATTENTION_LIMIT = 6;
@@ -52,4 +53,33 @@ export function orderSteps(steps: readonly OverviewStep[]): OverviewStep[] {
 
 export function nextStep(steps: readonly OverviewStep[]): OverviewStep | null {
   return steps.find((step) => !step.done) ?? null;
+}
+
+export function overviewTotals(daily: OverviewDay[]) {
+  const week = { spend: 0, requests: 0, errors: 0, tokens: 0 };
+  for (const row of daily) {
+    week.spend += row.spend;
+    week.requests += row.requests;
+    week.errors += row.errors;
+    week.tokens += row.tokens;
+  }
+  week.spend = Number(week.spend.toFixed(10));
+  const { spend, requests, errors, tokens } = daily.at(-1)!;
+  return { daily, week, today: { spend, requests, errors, tokens } };
+}
+
+export function liveOverview(page: OverviewPage, usage: UsageToday | null): OverviewPage {
+  if (!usage || usage.at <= page.at || !page.daily || page.daily.at(-1)?.day !== usage.day) return page;
+  const { at, ...today } = usage;
+  const attention: OverviewAttention[] = page.attention.filter((item) => item.kind !== "errors");
+  if (today.errors > 0) {
+    attention.push({ kind: "errors", id: "errors:today", count: today.errors, href: page.logsHref });
+  }
+  return {
+    ...page,
+    at,
+    ...overviewTotals([...page.daily.slice(0, -1), today]),
+    attention: rankAttention(attention),
+    steps: page.steps.map((step) => step.id === "request" && today.requests > 0 ? { ...step, done: true } : step),
+  };
 }

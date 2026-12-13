@@ -214,6 +214,19 @@
     }
   },
   "kickoff": {
+    "diagnostics": {
+      "title": "Automatic window kickoff",
+      "refresh": "Check window kickoff again",
+      "model": "Selected model",
+      "next": "Next kickoff (estimated)",
+      "due": "On the next check",
+      "attempt": "Last attempt",
+      "success": "Last logged success",
+      "test": "Test now",
+      "hint": "Sends a short, real request to this account. It uses quota and may start a new window.",
+      "reason": "{reason, select, off {No model is selected for automatic kickoff.} paused {The account is paused.} shared {The sharing hub controls window kickoff.} login {The account is signed out.} cooling {The endpoint is cooling down.} ceiling {The configured usage ceiling has been reached.} unmapped {The selected model is unavailable for this account.} missing {Waiting for a full limit check.} limited {The selected model has reached a limit.} due {A window is ready to start.} grace {The short wait after reset is still in progress.} recent {A kickoff was already attempted. The next automatic retry waits for the hourly check.} traffic {A request has already arrived since the last limit check.} other {No new window is due yet.}}",
+      "result": "{result, select, sent {Test passed. The model responded.} failed {The test request failed. Check sign-in and endpoint health.} other {The account or settings changed. No request was sent.}}"
+    },
     "title": "Start the next window at reset",
     "description": "A usage window begins with the first request. When a window of an account has reset, LLM Hub sends “Only reply with ok.” to the chosen model on that account, so the next window starts right away and resets sooner. LLM Hub checks every minute, sends at most once per reset or once an hour while a window has not started, and skips paused, signed-out, and still limited accounts.",
     "label": "Window start for {provider}",

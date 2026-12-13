@@ -1,5 +1,9 @@
 export type HealthBackend = "redis" | "memory";
 
+export type CooldownReason = "limit" | "rejected" | "depleted" | "model" | "signed_out" | "connection" | "transient";
+export type CooldownCause = { reason: CooldownReason; status: number | null; retryAt?: number | null };
+export type CooldownDetail = Required<CooldownCause> & { at: number };
+
 export type HealthCounts = {
   ok: number;
   fail: number;
@@ -24,14 +28,20 @@ export type DeploymentHealthView = HealthSummary & {
   model: string;
   kind: string;
   provider: string;
+  providerId: string | null;
+  account: string;
+  cooldown: CooldownDetail | null;
+  rejected: boolean;
   cooldownUntil: number | null;
 };
 
 export type HealthReport = {
+  canManage: boolean;
   minutes: number;
   backend: HealthBackend;
   generatedAt: number;
   cooldownMs: number;
+  withTraffic: number;
   deployments: DeploymentHealthView[];
 };
 

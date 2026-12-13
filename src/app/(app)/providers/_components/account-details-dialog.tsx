@@ -19,7 +19,7 @@ import { useFormatter, useTranslations } from "next-intl";
 import IconTile from "@/components/console/icon-tile";
 import { PlanBadge } from "@/components/console/subscription-badge";
 import { limitsUpdatedAt, updatedFromTraffic } from "@/lib/gateway/upstreams/observed-limits";
-import { limitsFromTraffic } from "@/lib/gateway/upstreams/provider-kinds";
+import { limitsFromTraffic, startsWindows } from "@/lib/gateway/upstreams/provider-kinds";
 import type { AccountState, LimitSnapshot, ProviderView } from "@/types/providers";
 import type { Tone } from "@/types/console";
 import AccountKeyUsage from "./account-key-usage";
@@ -28,6 +28,7 @@ import { ACCOUNT_STATE_COLOR } from "./account-status";
 import BankedResets from "./banked-resets";
 import ConnectLoggingChip, { ConnectPiiChip } from "./connect-logging-chip";
 import { CeilingChip } from "./ceiling-mark";
+import KickoffDiagnostics from "./kickoff-diagnostics";
 import LimitMeter from "./limit-meter";
 import PolicyChips from "./policy-chips";
 import type { KeyUsageFeed } from "./use-key-usage";
@@ -256,6 +257,13 @@ export default function AccountDetailsDialog({
                       </ul>
                     ) : null}
                   </section>
+
+                  {startsWindows(row.kind) ? (
+                    <>
+                      <Separator />
+                      <KickoffDiagnostics key={row.id} id={row.id} canManage={canManage} />
+                    </>
+                  ) : null}
 
                   {keyUsage && reports && account.groups.length > 0 ? (
                     <>

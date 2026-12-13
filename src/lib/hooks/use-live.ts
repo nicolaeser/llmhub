@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useSyncExternalStore } from "react";
-import { liveLink, liveTopicValue, watchLiveLink, watchLiveTopic } from "@/lib/updates/live-client";
+import { liveDiagnostics, liveLink, liveTopicValue, serverLiveDiagnostics, watchLiveLink, watchLiveTopic } from "@/lib/updates/live-client";
 import { mergeLimits, newestOf, removedSince } from "@/lib/updates/live-events";
 import type { LiveLimitsView, LiveRequests, LiveTopic, LiveTopicValues, UsageToday } from "@/types/live";
 import type { LimitSnapshotList } from "@/types/providers";
@@ -13,6 +13,10 @@ export function useLiveTopic<T extends LiveTopic>(topic: T): LiveTopicValues[T] 
     () => liveTopicValue(topic),
     () => null,
   );
+}
+
+export function useLiveDiagnostics() {
+  return useSyncExternalStore(watchLiveLink, liveDiagnostics, serverLiveDiagnostics);
 }
 
 export function useLiveConnected(): boolean {

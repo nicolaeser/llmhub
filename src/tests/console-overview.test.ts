@@ -8,6 +8,7 @@ import {
   ATTENTION_LIMIT,
   capRatio,
   failingProviders,
+  liveOverview,
   nearCap,
   nextStep,
   orderSteps,
@@ -53,6 +54,18 @@ test("the overview uses one scoped weekly aggregate and fills missing UTC days i
   assert.equal(conditionOn(query.where, "day", "lte")?.value, "2027-01-01");
   assert.equal(recordedDb.called("UsageDaily", "aggregate").length, 0);
   assert.equal(page.at, now);
+  const { USAGE_FEED } = await import("@/lib/usage/usage-today");
+  const { applyLiveEvent } = await import("@/lib/updates/live-events");
+  const previous = { at: now, ...page.daily![6] };
+  const update = { at: now + 1, day: "2027-01-01", requests: 4, errors: 0, spend: 0.3, tokens: 150 };
+  const event = USAGE_FEED.change(previous, update);
+  const live = liveOverview(page, applyLiveEvent("usage", previous, event));
+  assert.deepEqual(live.week, { requests: 10, errors: 2, spend: 0.5, tokens: 400 });
+  assert.equal(live.today?.requests, 4);
+  assert.equal(live.daily?.at(-1)?.tokens, 150);
+  assert.deepEqual(live.attention, []);
+  assert.equal(liveOverview(live, update), live);
+  assert.equal(liveOverview(page, { ...update, day: "2027-01-02" }), page);
   assert.deepEqual(page.daily, [
     { day: "2026-12-26", requests: 6, errors: 2, spend: 0.2, tokens: 250 },
     ...["27", "28", "29", "30", "31"].map((day) => ({ day: `2026-12-${day}`, requests: 0, errors: 0, spend: 0, tokens: 0 })),
@@ -108,6 +121,10 @@ function deployment(input: Partial<DeploymentHealthView> & Pick<DeploymentHealth
     p95: null,
     trips: 0,
     cooldownUntil: null,
+    rejected: false,
+    account: "",
+    providerId: null,
+    cooldown: null,
     ...input,
   };
 }

@@ -88,6 +88,7 @@ import type {
   RunRouting,
   SessionAffinity,
 } from "@/types/routing";
+import type { CooldownCause } from "@/types/provider-health";
 import type { AccountAccess } from "@/types/providers";
 import type { DeploymentRule, RoutePolicy } from "@/types/model-templates";
 import { money } from "@/lib/utils/money";
@@ -623,8 +624,13 @@ export async function acquireGroup(
   };
 }
 
-export function markFailure(dep: Deployment, retryAt: number | null = null): void {
-  recordFailure(dep.id, Date.now(), retryAt);
+export function markFailure(
+  dep: Deployment,
+  retryAt: number | null = null,
+  status: number | null = null,
+  reason: CooldownCause["reason"] = status === 429 ? "limit" : "transient",
+): void {
+  recordFailure(dep.id, Date.now(), retryAt, { reason, status, retryAt });
 }
 
 export function markThrottled(dep: ResolvedDeployment, now = Date.now()): void {
@@ -634,7 +640,9 @@ export function markThrottled(dep: ResolvedDeployment, now = Date.now()): void {
 
 export function markLimited(dep: ResolvedDeployment, retryAt: number | null, now = Date.now()): void {
   const recovery = quotaRecovery(dep, now);
-  recordFailure(dep.id, now, recovery === null ? retryAt : Math.max(retryAt ?? 0, recovery));
+  recordFailure(dep.id, now, recovery === null ? retryAt : Math.max(retryAt ?? 0, recovery), {
+    reason: "limit", status: 429, retryAt,
+  });
   markThrottled(dep, now);
 }
 
@@ -643,13 +651,14 @@ export function markOverloaded(dep: Deployment): void {
 }
 
 export function markConnectionFailure(dep: ResolvedDeployment, now = Date.now()): void {
-  if (dep.provider?.connect) recordFailure(dep.id, now, now + COOLDOWN_MS);
-  else if (signInProvider(dep)) recordUncooledFailure(dep.id);
-  else recordFailure(dep.id);
+  const cause: CooldownCause = { reason: "connection", status: null };
+  if (dep.provider?.connect) recordFailure(dep.id, now, now + COOLDOWN_MS, cause);
+  else if (signInProvider(dep)) recordUncooledFailure(dep.id, now);
+  else recordFailure(dep.id, now, null, cause);
 }
 
-export function markRejected(dep: Deployment, until: number): void {
-  recordRejection(dep.id, until);
+export function markRejected(dep: Deployment, until: number, cause?: CooldownCause): void {
+  recordRejection(dep.id, until, Date.now(), cause);
 }
 
 export function markSuccess(dep: ResolvedDeployment, latencyMs?: number): void {
