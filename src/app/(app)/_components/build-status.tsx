@@ -17,7 +17,15 @@ import IconTile from "@/components/console/icon-tile";
 import { receiveAccess, recheckAccess, watchAccess } from "@/lib/auth/access-watch";
 import { WORKSPACE_EVENT } from "@/lib/auth/workspace-event";
 import { isActionFail } from "@/lib/http/action-result";
-import { onWantedLiveTopics, receiveLiveEvent, setLiveLink, wantedLiveTopics } from "@/lib/updates/live-client";
+import {
+  liveTopicValue,
+  onWantedLiveTopics,
+  receiveLiveEvent,
+  receiveLiveHeartbeat,
+  recordFallbackPoll,
+  setLiveLink,
+  wantedLiveTopics,
+} from "@/lib/updates/live-client";
 import { LIVE_TOPICS, liveUrl } from "@/lib/updates/live-events";
 import { finishedRunChime, requestUpdateChime } from "@/lib/updates/update-chime";
 import { parseJsonOrNull } from "@/lib/utils/json";
@@ -167,10 +175,12 @@ export default function BuildStatusProvider({
 
   useEffect(() => {
     if (typeof EventSource === "undefined") {
+      setLiveLink("unsupported");
       let lastPollAt = 0;
       const poll = () => {
         if (document.visibilityState === "hidden") return;
         lastPollAt = Date.now();
+        recordFallbackPoll("version");
         void fetchServedBuild().then((info) => {
           const now = Date.now();
           setReachable(Boolean(info));
@@ -208,6 +218,7 @@ export default function BuildStatusProvider({
 
     const probe = (now: number) => {
       lastProbeAt = now;
+      recordFallbackPoll("version");
       void fetchServedBuild().then((info) => setReachable(Boolean(info)));
     };
 
@@ -258,7 +269,10 @@ export default function BuildStatusProvider({
         markOpen();
         receiveAccess(liveAccessKeyOf(parseJsonOrNull(event.data)));
       });
-      next.addEventListener("ping", markOpen);
+      next.addEventListener("ping", (event) => {
+        markOpen();
+        receiveLiveHeartbeat(Number(event.data));
+      });
       next.addEventListener("restart", () => {
         setRestartAt((current) => current ?? Date.now());
         markLost();
@@ -317,7 +331,10 @@ export default function BuildStatusProvider({
     const topicsChanged = () => {
       clearTimeout(topicsTimer);
       topicsTimer = setTimeout(() => {
-        if (wantedLiveTopics().join(",") !== connectedTopics) reconnectVisible();
+        const wanted = wantedLiveTopics();
+        if (wanted.join(",") !== connectedTopics || wanted.some((topic) => liveTopicValue(topic) === null)) {
+          reconnectVisible();
+        }
       }, TOPICS_SETTLE_MS);
     };
 

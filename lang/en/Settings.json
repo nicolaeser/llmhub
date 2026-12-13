@@ -21,6 +21,25 @@
       "hint": "{protocol, select, http2 {Parallel requests to one host share a single connection with a 10 MB buffer. Several large prompts at the same time can fail with NGHTTP2_ENHANCE_YOUR_CALM.} other {Every request gets its own connection, so parallel requests cannot disturb one another.}}",
       "applies": "Applies to new requests as soon as you save. Requests that are already running finish on their current connection."
     },
+    "live": {
+      "title": "Live updates",
+      "subtitle": "Checks the connection and, if you can read spend, delivery of usage statistics. The test takes up to 35 seconds.",
+      "connection": "Live connection",
+      "state": "{link, select, open {Connected} lost {Disconnected} unsupported {Unsupported by browser} other {Connecting…}}",
+      "usage": "Last live usage data",
+      "heartbeat": "Last heartbeat",
+      "delay": "Estimated heartbeat delay",
+      "milliseconds": "{ms, number, integer} ms",
+      "disconnects": "Disconnections",
+      "lastDisconnect": "Last disconnection",
+      "polling": "Server status fallback polling",
+      "pollingState": "{active, select, true {Active} other {Inactive}}",
+      "lastPoll": "Last status poll",
+      "overviewPoll": "Last overview fallback poll",
+      "hint": "Values apply to this tab since its last reload. The delay estimate depends on how closely the server and browser clocks agree.",
+      "test": "Test live updates",
+      "result": "{status, select, running {Waiting for live data…} ok {Received usage statistics followed by a heartbeat.} heartbeatOnly {Connected. Checking statistics requires permission to read spend.} missingUsage {Connected, but no usage statistics arrived.} other {No timely heartbeat. Check whether the proxy buffers or blocks the event stream.}}"
+    },
     "env": {
       "title": "Environment",
       "subtitle": "These values come from process env. They are not edited in the console.",

@@ -12,6 +12,7 @@ import { DEFAULT_ACCOUNT_STRATEGY } from "@/lib/gateway/routing/account-access";
 import { autoResetPolicy, isResetKind } from "@/lib/gateway/routing/auto-reset-policy";
 import { reportsLimits, startsWindows } from "@/lib/gateway/upstreams/provider-kinds";
 import { setConsoleTimeZone, useConsoleTimeZone } from "@/lib/hooks/use-console-time-zone";
+import { setSearchParams, useSearchParam } from "@/lib/hooks/use-search-param";
 import { useLiveRequests } from "@/lib/hooks/use-live";
 import { isActionFail } from "@/lib/http/action-result";
 import type {
@@ -85,13 +86,19 @@ export default function SubscriptionAccounts({
   const [access, setAccess] = useState<ProviderView | null>(null);
   const [accessKey, setAccessKey] = useState(0);
   const [settingsKind, setSettingsKind] = useState<SignInKind | null>(null);
-  const [detailsId, setDetailsId] = useState<string | null>(null);
+  const detailsId = useSearchParam("account");
+  const details = rows.find((row) => row.id === detailsId) ?? null;
   const [relinking, setRelinking] = useState<ProviderView | null>(null);
   const [relinkKey, setRelinkKey] = useState(0);
   const [query, setQuery] = useState("");
   const accessState = useOverlayState();
   const settingsState = useOverlayState();
-  const detailsState = useOverlayState();
+  const detailsState = useOverlayState({
+    isOpen: details !== null,
+    onOpenChange(open) {
+      if (!open) setSearchParams({ account: null });
+    },
+  });
   const relinkState = useOverlayState();
   const rowActions = useProviderRowActions({ presets, onReplace: actions.replace, onRemove: actions.remove });
   const { items } = limits;
@@ -131,8 +138,7 @@ export default function SubscriptionAccounts({
   }
 
   function openDetails(row: ProviderView) {
-    setDetailsId(row.id);
-    detailsState.open();
+    setSearchParams({ account: row.id });
   }
 
   function openRelink(row: ProviderView) {
@@ -203,7 +209,6 @@ export default function SubscriptionAccounts({
     const all = rows.filter((row) => row.kind === spec.kind);
     return { kind: spec.kind, all, shown: all.filter(matches).sort(byAccountOrder) };
   }).filter((group) => group.shown.length > 0);
-  const details = detailsId ? (rows.find((row) => row.id === detailsId) ?? null) : null;
 
   return (
     <div className="space-y-6">

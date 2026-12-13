@@ -4,7 +4,7 @@ import { AuthError } from "@/lib/auth/errors";
 import { requireActor } from "@/lib/auth/guards";
 import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
 import { companyOf, spendScope } from "@/lib/auth/scope";
-import { failingProviders, capRatio, nearCap, orderSteps, rankAttention } from "@/lib/console/overview-view";
+import { failingProviders, capRatio, nearCap, orderSteps, overviewTotals, rankAttention } from "@/lib/console/overview-view";
 import { periodWindow } from "@/lib/embed/periods";
 import { mayEmbed } from "@/lib/embed/widgets";
 import { loadModelPolicies } from "@/lib/gateway/access/model-access";
@@ -36,16 +36,7 @@ async function overviewUsage(scope: SpendScope, now: Date) {
       tokens: row?.tokens ?? 0,
     };
   });
-  const week = { spend: 0, requests: 0, errors: 0, tokens: 0 };
-  for (const row of daily) {
-    week.spend += row.spend;
-    week.requests += row.requests;
-    week.errors += row.errors;
-    week.tokens += row.tokens;
-  }
-  week.spend = Number(week.spend.toFixed(10));
-  const { spend, requests, errors, tokens } = daily.at(-1)!;
-  return { daily, week, today: { spend, requests, errors, tokens } };
+  return overviewTotals(daily);
 }
 
 export async function loadOverview(canOpen: PageAccess): Promise<OverviewPage> {

@@ -244,13 +244,15 @@ function failureClass(err: unknown, account: string | null): FailureClass {
 
 function recordAttemptFailure(dep: ResolvedDeployment, failure: FailureClass, err: unknown, now = Date.now()): void {
   if (failure === "caller" || failure === "request" || failure === "context") return;
+  const status = err instanceof GateError ? err.status : null;
+  const retryAt = err instanceof GateError ? err.retryAt : null;
   if (failure === "overloaded") markOverloaded(dep);
   else if (failure === "connection") markConnectionFailure(dep);
-  else if (failure === "rejected") markRejected(dep, now + ACCOUNT_REJECTED_COOLDOWN_MS);
-  else if (failure === "depleted") markRejected(dep, now + DEPLETED_COOLDOWN_MS);
-  else if (failure === "model") markRejected(dep, now + MODEL_UNAVAILABLE_COOLDOWN_MS);
-  else if (failure === "limit") markLimited(dep, err instanceof GateError ? err.retryAt : null, now);
-  else markFailure(dep, err instanceof GateError ? err.retryAt : null);
+  else if (failure === "rejected") markRejected(dep, now + ACCOUNT_REJECTED_COOLDOWN_MS, { reason: failure, status });
+  else if (failure === "depleted") markRejected(dep, now + DEPLETED_COOLDOWN_MS, { reason: failure, status });
+  else if (failure === "model") markRejected(dep, now + MODEL_UNAVAILABLE_COOLDOWN_MS, { reason: failure, status });
+  else if (failure === "limit") markLimited(dep, retryAt, now);
+  else markFailure(dep, retryAt, status, failure);
 }
 
 function rotatesAccount(failure: FailureClass): boolean {

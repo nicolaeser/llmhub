@@ -21,6 +21,25 @@
       "hint": "{protocol, select, http2 {Parallele Anfragen an einen Host teilen sich eine Verbindung mit 10 MB Puffer. Mehrere große Prompts gleichzeitig können mit NGHTTP2_ENHANCE_YOUR_CALM scheitern.} other {Jede Anfrage bekommt eine eigene Verbindung, parallele Anfragen können sich also nicht in die Quere kommen.}}",
       "applies": "Gilt für neue Anfragen, sobald du speicherst. Laufende Anfragen enden auf ihrer bisherigen Verbindung."
     },
+    "live": {
+      "title": "Live-Updates",
+      "subtitle": "Prüft die Verbindung und mit Leserechten für Ausgaben auch den Empfang der Nutzungsstatistik. Der Test dauert bis zu 35 Sekunden.",
+      "connection": "Live-Verbindung",
+      "state": "{link, select, open {Verbunden} lost {Unterbrochen} unsupported {Im Browser nicht verfügbar} other {Verbinde …}}",
+      "usage": "Letzte Live-Nutzungsdaten",
+      "heartbeat": "Letztes Verbindungssignal",
+      "delay": "Geschätzte Signalverzögerung",
+      "milliseconds": "{ms, number, integer} ms",
+      "disconnects": "Verbindungsabbrüche",
+      "lastDisconnect": "Letzter Abbruch",
+      "polling": "Ersatzabfragen zum Serverstatus",
+      "pollingState": "{active, select, true {Aktiv} other {Inaktiv}}",
+      "lastPoll": "Letzte Statusabfrage",
+      "overviewPoll": "Letzte Ersatzabfrage der Übersicht",
+      "hint": "Die Werte gelten für diesen Tab seit dem letzten Laden. Die Verzögerung hängt davon ab, wie genau die Uhren von Server und Browser übereinstimmen.",
+      "test": "Live-Updates testen",
+      "result": "{status, select, running {Warte auf Live-Daten …} ok {Nutzungsstatistik und anschließendes Verbindungssignal empfangen.} heartbeatOnly {Verbindung aktiv. Für den Statistiktest fehlen Leserechte für Ausgaben.} missingUsage {Verbindung aktiv, aber keine Nutzungsstatistik empfangen.} other {Kein rechtzeitiges Verbindungssignal. Prüfe, ob der Proxy den Ereignisstrom puffert oder blockiert.}}"
+    },
     "env": {
       "title": "Umgebung",
       "subtitle": "Diese Werte kommen aus der Prozessumgebung. Sie werden nicht in der Konsole bearbeitet.",

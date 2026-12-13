@@ -1,3 +1,4 @@
+import { matchesWhere } from "./support/db-match";
 import { recordedDb } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -32,6 +33,7 @@ function caller(
 async function providerChanges(): Promise<Call[]> {
   const connections = await import("@/lib/providers/connections");
   const routing = await import("@/lib/providers/account-routing");
+  const { resetCooldown } = await import("@/lib/providers/reset-cooldown");
   const { redeemProviderReset } = await import("@/lib/providers/resets");
   const { importAuthFiles, importSignInFile } = await import("@/lib/providers/auth-import");
   const { importCliProxyAuthFiles, listCliProxyAuthFiles } = await import("@/lib/providers/cliproxy-import");
@@ -56,6 +58,7 @@ async function providerChanges(): Promise<Call[]> {
     ["loadAssignmentOptions", () => routing.loadAssignmentOptions()],
     ["saveAssignments", () => routing.saveAssignments({ providerId: "p1", restricted: true, targets: [] })],
     ["saveAntigravityConfig", () => routing.saveAntigravityConfig({ clientSecret: "secret" })],
+    ["resetCooldown", () => resetCooldown({ id: "p1", scope: "account" })],
     ["redeemProviderReset", () => redeemProviderReset({ id: "p1" })],
     ["importAuthFiles", () => importAuthFiles([{ name: "codex.json", content: "{}" }])],
     ["importSignInFile", () => importSignInFile("codex", "{}")],
@@ -425,4 +428,62 @@ test("the live limits topic is never subscribed in a company scope", async () =>
   while (!(await reader.read()).done);
   assert.doesNotMatch(text, /event: limits/);
   assert.deepEqual(loads, []);
+});
+
+test("health distinguishes recent traffic from older cooldowns and flags provider rejections", async () => {
+  const { loadProviderHealth } = await import("@/lib/gateway/routing/health-report");
+  const { recordFailure, recordRejection } = await import("@/lib/gateway/routing/provider-health");
+  const now = Date.now();
+  const ids = ["rejected", "limited", "idle"];
+  recordedDb.reset({
+    Deployment: {
+      all: () => ids.map((id) => ({
+        id,
+        kind: "claude",
+        groupAlias: "alias",
+        model: id,
+        provider: {
+          id: `provider-${id}`,
+          name: "Claude",
+          login: id === "rejected" ? { account: "local", tokens: "sensitive" } : null,
+          connect: id === "limited" ? { account: "shared" } : null,
+        },
+      })),
+    },
+  });
+  recordRejection("rejected", now + 30 * 60_000, now, { reason: "rejected", status: 403 });
+  recordFailure("limited", now - 20 * 60_000, now + 3_600_000);
+  const report = await runAsPrincipal(caller(["providers:read"]), () => loadProviderHealth(15));
+  assert.equal(report.canManage, false);
+  assert.equal(report.withTraffic, 1);
+  assert.deepEqual(report.deployments[0].cooldown, { reason: "rejected", status: 403, at: now, retryAt: null });
+  assert.equal(report.deployments[0].providerId, "provider-rejected");
+  assert.equal(report.deployments[0].account, "local");
+  assert.equal(report.deployments[1].account, "shared");
+  assert.doesNotMatch(JSON.stringify(report), /sensitive/);
+  const admin = await runAsPrincipal(caller(["providers:read", "providers:manage"]), () => loadProviderHealth(15));
+  assert.equal(admin.canManage, true);
+  assert.equal(report.deployments.filter((row) => row.cooldownUntil).length, 2);
+  assert.deepEqual(report.deployments.filter((row) => row.rejected).map((row) => row.id), ["rejected"]);
+});
+
+test("a single cooldown reset does not clear unrelated endpoints or expand to an API provider", async () => {
+  const { resetCooldown } = await import("@/lib/providers/reset-cooldown");
+  const { coolingDown, recordFailure } = await import("@/lib/gateway/routing/provider-health");
+  const manager = caller(["providers:manage"]);
+  const now = Date.now();
+  const ids = ["route-one", "route-two"];
+  for (const id of ids) recordFailure(id, now, now + 60_000);
+  const provider = { id: "provider", kind: "openai", usageCeiling: 100 };
+  recordedDb.reset({
+    Deployment: {
+      all: (call) => ids
+        .filter((id) => matchesWhere({ id, providerId: provider.id }, call.where))
+        .map((id) => ({ id, kind: provider.kind, model: "test", provider })),
+    },
+  });
+  await assert.rejects(runAsPrincipal(manager, () => resetCooldown({ id: provider.id, scope: "account" })), /VALIDATION/);
+  const result = await runAsPrincipal(manager, () => resetCooldown({ id: ids[0], scope: "endpoint" }));
+  assert.deepEqual(result, { cleared: [ids[0]], blocked: 0, unknown: false });
+  assert.deepEqual([...(await coolingDown(ids))], [ids[1]]);
 });

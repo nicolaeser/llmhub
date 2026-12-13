@@ -789,7 +789,7 @@ export async function forwardToModel(
         upstreamFailure = last;
         if (last.status === 429 && !last.requestScoped) limitReason = upstreamWords(last) ?? limitReason;
         if (providerDepleted(last)) {
-          markRejected(dep, Date.now() + DEPLETED_COOLDOWN_MS);
+          markRejected(dep, Date.now() + DEPLETED_COOLDOWN_MS, { reason: "depleted", status: last.status });
           if (depleted < group.mapped.length) {
             depleted++;
             attempt--;
@@ -798,12 +798,12 @@ export async function forwardToModel(
         }
         if (!retryableStatus(proxied.status)) throw last;
         if (proxied.status === 429) markThrottled(dep);
-        markFailure(dep, last.retryAt);
+        markFailure(dep, last.retryAt, last.status);
       } catch (err) {
         if (opts?.signal?.aborted) throw callerAborted(opts.signal);
         run.affinity?.failed.add(dep.id);
         if (err instanceof GateError && !retryableStatus(err.status)) throw err;
-        markFailure(dep, err instanceof GateError ? err.retryAt : null);
+        markFailure(dep, err instanceof GateError ? err.retryAt : null, err instanceof GateError ? err.status : null);
         last = err instanceof GateError ? err : new GateError(502, "upstream_error", "upstream request failed");
         upstreamFailure = last;
       } finally {

@@ -1,12 +1,16 @@
 "use client";
 
+import { useEffect } from "react";
 import { Button, buttonVariants, Spinner, Tooltip } from "@heroui/react";
 import { AppWindow, LayoutDashboard, Radio, RefreshCw } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import PageHeader from "@/components/console/page-header";
 import PageStatus, { LoadError } from "@/components/console/page-status";
 import { Link } from "@/i18n/routing";
+import { liveOverview } from "@/lib/console/overview-view";
+import { useLiveConnected, useLiveTopic } from "@/lib/hooks/use-live";
 import { useActionData } from "@/lib/hooks/use-action-data";
+import { recordFallbackPoll } from "@/lib/updates/live-client";
 import { loadOverviewAction } from "./_action";
 import ActivityChart from "./_components/activity-chart";
 import AttentionList from "./_components/attention-list";
@@ -16,13 +20,36 @@ import RequestOutcomes from "./_components/request-outcomes";
 import SetupChecklist from "./_components/setup-checklist";
 import UpdateStatus from "./_components/update-status";
 
+const FALLBACK_POLL_MS = 30_000;
+
 export default function OverviewPage() {
   const t = useTranslations("Overview");
   const tCommon = useTranslations("Common");
   const tEmbed = useTranslations("Embed");
   const format = useFormatter();
   const state = useActionData(loadOverviewAction);
-  const data = state.data;
+  const { data: seed, pending, reload } = state;
+  const usage = useLiveTopic("usage");
+  const connected = useLiveConnected();
+  const data = seed && liveOverview(seed, usage);
+  const day = seed?.daily?.at(-1)?.day;
+  const polling = Boolean(day && (!connected || !usage));
+  const rollover = Boolean(day && usage && usage.day > day && usage.at > (seed?.at ?? 0));
+
+  useEffect(() => {
+    if (pending || (!polling && !rollover)) return;
+    const refresh = () => {
+      if (document.visibilityState !== "visible") return;
+      if (polling) recordFallbackPoll("overview");
+      reload();
+    };
+    const timer = setTimeout(refresh, rollover && !state.error ? 0 : FALLBACK_POLL_MS);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [pending, polling, rollover, state.error, reload]);
 
   if (!data) {
     return (
@@ -57,7 +84,11 @@ export default function OverviewPage() {
       <PageHeader
         icon={LayoutDashboard}
         title={t("title")}
-        subtitle={<span role="status">{t("updated", { when })}</span>}
+        subtitle={
+          <span role="status">
+            {t("updated", { when })} {polling && t("polling", { seconds: FALLBACK_POLL_MS / 1000 })}
+          </span>
+        }
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Tooltip delay={300} closeDelay={0}>

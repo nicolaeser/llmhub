@@ -214,6 +214,19 @@
     }
   },
   "kickoff": {
+    "diagnostics": {
+      "title": "Automatischer Fensterstart",
+      "refresh": "Fensterstart erneut prüfen",
+      "model": "Gewähltes Modell",
+      "next": "Nächster Start (geschätzt)",
+      "due": "Beim nächsten Prüflauf",
+      "attempt": "Letzter Versuch",
+      "success": "Letzter protokollierter Erfolg",
+      "test": "Jetzt testen",
+      "hint": "Sendet eine echte kurze Anfrage an dieses Konto. Sie verbraucht Kontingent und kann ein neues Fenster starten.",
+      "reason": "{reason, select, off {Kein Modell für den automatischen Fensterstart ausgewählt.} paused {Das Konto ist pausiert.} shared {Der freigebende Hub steuert den Fensterstart.} login {Das Konto ist nicht angemeldet.} cooling {Der Endpunkt ist in Abkühlung.} ceiling {Die eingestellte Nutzungsgrenze ist erreicht.} unmapped {Das gewählte Modell ist für dieses Konto nicht verfügbar.} missing {Eine vollständige Limitabfrage steht noch aus.} limited {Ein Limit für das gewählte Modell ist erreicht.} due {Ein Fenster ist bereit für den Start.} grace {Die kurze Wartezeit nach dem Reset läuft noch.} recent {Ein Start wurde bereits versucht. Der nächste automatische Versuch wartet auf die stündliche Prüfung.} traffic {Seit der letzten Limitabfrage ist bereits eine Anfrage eingegangen.} other {Aktuell ist kein neues Fenster fällig.}}",
+      "result": "{result, select, sent {Test erfolgreich. Das Modell hat geantwortet.} failed {Die Testanfrage ist fehlgeschlagen. Prüfe die Anmeldung und den Endpunktstatus.} other {Das Konto oder die Einstellungen haben sich geändert. Es wurde keine Anfrage gesendet.}}"
+    },
     "title": "Nächstes Fenster beim Reset starten",
     "description": "Ein Nutzungsfenster beginnt mit der ersten Anfrage. Sobald ein Fenster eines Kontos zurückgesetzt ist, sendet LLM Hub „Only reply with ok.“ an das gewählte Modell dieses Kontos. So startet das nächste Fenster sofort und wird früher wieder zurückgesetzt. LLM Hub prüft jede Minute, sendet höchstens einmal pro Reset oder einmal pro Stunde, solange ein Fenster nicht gestartet ist, und überspringt pausierte, abgemeldete und noch limitierte Konten.",
     "label": "Fensterstart für {provider}",

@@ -11,7 +11,7 @@ import type { JsonValue, RowInput } from "@/lib/db/types";
 
 import { asRecord } from "@/lib/gateway/core";
 import { isResetKind } from "@/lib/gateway/routing/auto-reset-policy";
-import { accountRecoveryAt, hasExhaustedQuota } from "@/lib/gateway/routing/quota";
+import { accountRecoveryAt, hasExhaustedQuota, quotaExhausted } from "@/lib/gateway/routing/quota";
 import { CLAUDE_FIVE_HOUR_SECONDS, withKnownSession, withSessionEvidence } from "@/lib/gateway/upstreams/claude-usage";
 import {
   hidesIdleSession,
@@ -484,13 +484,22 @@ function failureData(
   };
 }
 
-async function clearAccountDeploymentsCooldown(providerId: string): Promise<void> {
+async function clearRecoveredCooldowns(providerId: string, limits: SubscriptionLimits, now: number): Promise<void> {
+  if (quotaExhausted(limits, "", now)) return;
   try {
-    const routes = await db.orm.public.Deployment.where({ providerId }).select("id").all();
-    if (routes.length) {
-      const { clearCooldowns } = await import("@/lib/gateway/routing/provider-health");
-      await clearCooldowns(routes.map((r) => r.id));
-    }
+    const routes = await db.orm.public.Deployment.where({ providerId }).select("id", "model").all();
+    const available = routes.filter((route) => !quotaExhausted(limits, route.model, now)).map((route) => route.id);
+    if (!available.length) return;
+    const { clearCooldowns, cooldownDetails, cooldownEnds, rejectedCooldowns } = await import("@/lib/gateway/routing/provider-health");
+    const cooling = await cooldownEnds(available, now);
+    if (!cooling.size) return;
+    const ids = [...cooling.keys()];
+    const [rejected, details] = await Promise.all([rejectedCooldowns(ids, now), cooldownDetails(cooling)]);
+    const recovered = ids.filter((id) => {
+      const cause = details.get(id);
+      return !rejected.has(id) && cause?.reason !== "depleted" && (cause?.retryAt ?? 0) <= now;
+    });
+    if (recovered.length) await clearCooldowns(recovered, now);
   } catch (err) {
     logger.warn("subscription.clear_cooldown_failed", { providerId, ...errorFields(err) });
   }
@@ -608,7 +617,7 @@ async function fetchHeld(
     }
     if (limits) {
       rememberLimits(account.id, limits);
-      if (!hasExhaustedQuota(limits, now)) void clearAccountDeploymentsCooldown(account.id);
+      if (written) await clearRecoveredCooldowns(account.id, limits, now);
     }
     if (written) notifyLive("limits");
     if (planChange) await followPlanChange(account, planChange);
@@ -948,8 +957,7 @@ export async function storeSharedLimits(providerId: string, limits: Subscription
   dropCachedLimits(providerId);
   if (limits) {
     rememberLimits(providerId, limits);
-    const lifted = (!current || hasExhaustedQuota(current, now)) && !hasExhaustedQuota(limits, now);
-    if (lifted) void clearAccountDeploymentsCooldown(providerId);
+    if (!current || hasExhaustedQuota(current, now)) await clearRecoveredCooldowns(providerId, limits, now);
   }
   notifyLive("limits");
   return true;

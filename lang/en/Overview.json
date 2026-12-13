@@ -2,6 +2,7 @@
   "title": "Overview",
   "subtitle": "Check gateway activity, access, and alerts.",
   "updated": "Gateway activity as of {when} UTC.",
+  "polling": "Waiting for live data. The overview refreshes every {seconds, number, integer} seconds.",
   "widgets": "Widgets",
   "live": "Live requests",
   "outcomes": {

@@ -359,3 +359,84 @@ test("the browser store only keeps topics someone watches and tells the connecti
   assert.equal(liveTopicValue("usage"), null);
   stopTopics();
 });
+
+test("the live diagnostic requires valid usage followed by a heartbeat and releases the subscription", async (t) => {
+  const { testLiveUpdates, receiveLiveHeartbeat, receiveLiveEvent, wantedLiveTopics } = await import("@/lib/updates/live-client");
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const results: string[] = [];
+  const finish = (result: string) => results.push(result);
+  const cleanup = testLiveUpdates(true, finish);
+  assert.deepEqual(wantedLiveTopics(), ["usage"]);
+  receiveLiveEvent("usage", { at: 1 });
+  receiveLiveHeartbeat();
+  assert.deepEqual(results, []);
+  receiveLiveEvent("usage", { at: 2, day: "2026-11-20", requests: 0, spend: 0, errors: 0, tokens: 0 });
+  assert.deepEqual(results, []);
+  receiveLiveHeartbeat();
+  assert.deepEqual(results, ["ok"]);
+  assert.deepEqual(wantedLiveTopics(), []);
+  testLiveUpdates(true, finish);
+  cleanup();
+  assert.deepEqual(wantedLiveTopics(), ["usage"]);
+  receiveLiveHeartbeat();
+  t.mock.timers.tick(35_000);
+  testLiveUpdates(true, finish);
+  t.mock.timers.tick(35_000);
+  testLiveUpdates(false, finish);
+  assert.deepEqual(wantedLiveTopics(), []);
+  receiveLiveHeartbeat();
+  const cancel = testLiveUpdates(true, finish);
+  cancel();
+  t.mock.timers.tick(35_000);
+  assert.deepEqual(results, ["ok", "missingUsage", "timeout", "heartbeatOnly"]);
+  assert.deepEqual(wantedLiveTopics(), []);
+});
+
+test("live diagnostics count only dropped connections, time valid updates and keep fallback polls separate", async (t) => {
+  const {
+    liveDiagnostics, liveLink, receiveLiveEvent, receiveLiveHeartbeat, recordFallbackPoll, serverLiveDiagnostics,
+    setLiveLink, watchLiveLink, watchLiveTopic,
+  } = await import("@/lib/updates/live-client");
+  const now = Date.parse("2026-11-20T12:00:00Z");
+  t.mock.method(Date, "now", () => now);
+  const initial = liveDiagnostics();
+  let notices = 0;
+  const stop = watchLiveLink(() => notices++);
+  setLiveLink("connecting");
+  setLiveLink("lost");
+  assert.equal(liveDiagnostics().disconnects, initial.disconnects);
+  setLiveLink("open");
+  const open = liveDiagnostics();
+  setLiveLink("open");
+  assert.equal(liveDiagnostics(), open);
+  setLiveLink("lost");
+  setLiveLink("lost");
+  assert.equal(liveDiagnostics().disconnects, initial.disconnects + 1);
+  assert.equal(liveDiagnostics().lastDisconnectAt, now);
+  recordFallbackPoll("version");
+  assert.equal(liveDiagnostics().lastVersionPollAt, now);
+  assert.equal(liveDiagnostics().lastOverviewPollAt, null);
+  recordFallbackPoll("overview");
+  setLiveLink("open");
+  assert.equal(liveDiagnostics().lastOverviewPollAt, now);
+  receiveLiveHeartbeat(now - 135);
+  assert.equal(liveDiagnostics().lastHeartbeatAt, now);
+  assert.equal(liveDiagnostics().heartbeatDelayMs, 135);
+  receiveLiveHeartbeat(now + 100);
+  assert.equal(liveDiagnostics().heartbeatDelayMs, null);
+  const stopUsage = watchLiveTopic("usage", () => undefined);
+  const before = liveDiagnostics();
+  receiveLiveEvent("usage", { at: 1 });
+  assert.equal(liveDiagnostics(), before);
+  receiveLiveEvent("usage", { at: 2, day: "2026-11-20", spend: 0, requests: 1, errors: 0, tokens: 0 });
+  stopUsage();
+  assert.equal(liveDiagnostics().lastUsageAt, now);
+  assert.equal(serverLiveDiagnostics().lastUsageAt, null);
+  assert.ok(notices > 0);
+  stop();
+  const stopped = notices;
+  setLiveLink("unsupported");
+  assert.equal(liveLink(), "unsupported");
+  assert.equal(notices, stopped);
+  setLiveLink("connecting");
+});

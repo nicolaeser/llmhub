@@ -263,6 +263,15 @@ test("one limited account and one rejected login report the real upstream failur
   assert.ok(failure instanceof GateError);
   assert.equal(failure.status, 401);
   assert.equal(failure.message, "OAuth access token has been revoked.");
+  const { cooldownDetails, cooldownEnds } = await import("@/lib/gateway/routing/provider-health");
+  const ids = ACCOUNTS.map((account) => `${alias}-${account.deployment}`);
+  const details = await cooldownDetails(await cooldownEnds(ids));
+  assert.equal(details.get(ids[0])?.status, 429);
+  assert.equal(details.get(ids[0])?.reason, "limit");
+  assert.ok(details.get(ids[0])?.retryAt);
+  assert.equal(details.get(ids[1])?.status, 401);
+  assert.equal(details.get(ids[1])?.reason, "rejected");
+  assert.doesNotMatch(JSON.stringify([...details.values()]), /revoked/);
 });
 
 test("an overflow group with free accounts takes over when the primary accounts are limited", async () => {

@@ -33,6 +33,7 @@ async function view(enterprise: Enterprise, permissions: readonly Permission[]):
       smtp: Boolean(env.SMTP_URL),
       redis: Boolean(env.REDIS_URL),
     },
+    canReadUsage: hasPerm(permissions, PERMISSIONS.SPEND_READ),
     canManage: hasPerm(permissions, PERMISSIONS.SETTINGS_MANAGE),
   };
 }

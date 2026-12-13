@@ -149,30 +149,39 @@ function notStarted(window: LimitWindow, reset: number, readAt: number): boolean
   return reset - readAt >= window.windowSeconds * 1000 - KICKOFF_UNSTARTED_SLACK_MS;
 }
 
-function idleRetryDue(lastKickoff: number | null, now: number): boolean {
-  return lastKickoff === null || now - lastKickoff >= KICKOFF_IDLE_RETRY_MS;
-}
+type KickoffOptions = { kickoffResets?: KickoffReset[]; probeSession?: boolean };
 
-export function windowKickoffDue(
+export type KickoffSchedule = {
+  reason: "missing" | "limited" | "due" | "grace" | "recent" | "running" | "traffic";
+  nextAt: number | null;
+};
+
+export function windowKickoffSchedule(
   limits: SubscriptionLimits | null,
   model: string,
   lastKickoff: number | null,
-  now = Date.now(),
-  options: { kickoffResets?: KickoffReset[]; probeSession?: boolean } = {},
-): boolean {
-  if (!limits || quotaExhausted(limits, model, now)) return false;
+  now: number,
+  options: KickoffOptions = {},
+): KickoffSchedule {
+  if (!limits) return { reason: "missing", nextAt: null };
+  if (quotaExhausted(limits, model, now)) {
+    const recovery = modelRecoveryAt(limits, model, now);
+    return { reason: "limited", nextAt: recovery === null ? null : recovery + KICKOFF_RESET_GRACE_MS };
+  }
   const observed = readTime(limits.observedAt);
   const since = Math.max(lastKickoff ?? -Infinity, observed);
   const readAt = readTime(limits.fetchedAt);
   let idle = options.probeSession === true;
   let pending = Infinity;
+  let upcoming = Infinity;
   for (const window of limits.windows) {
     if (!applies(window, model)) continue;
     const reset = window.resetsAt ? Date.parse(window.resetsAt) : NaN;
     if (reset <= now) {
       if (reset > since) pending = Math.min(pending, reset);
-    } else if (notStarted(window, reset, readAt)) {
-      idle = true;
+    } else {
+      if (reset > since) upcoming = Math.min(upcoming, reset);
+      if (notStarted(window, reset, readAt)) idle = true;
     }
   }
   for (const reset of options.kickoffResets ?? []) {
@@ -180,6 +189,23 @@ export function windowKickoffDue(
       pending = Math.min(pending, reset.at);
     }
   }
-  if (Number.isFinite(pending)) return pending + KICKOFF_RESET_GRACE_MS <= now;
-  return idle && observed <= readAt && idleRetryDue(lastKickoff, now);
+  if (Number.isFinite(pending)) {
+    const nextAt = pending + KICKOFF_RESET_GRACE_MS;
+    return { reason: nextAt <= now ? "due" : "grace", nextAt };
+  }
+  const nextAt = Number.isFinite(upcoming) ? upcoming + KICKOFF_RESET_GRACE_MS : null;
+  if (!idle || observed > readAt) return { reason: observed > readAt ? "traffic" : "running", nextAt };
+  const retry = lastKickoff === null ? now : lastKickoff + KICKOFF_IDLE_RETRY_MS;
+  if (retry <= now) return { reason: "due", nextAt: now };
+  return { reason: "recent", nextAt: Math.min(retry, nextAt ?? Infinity) };
+}
+
+export function windowKickoffDue(
+  limits: SubscriptionLimits | null,
+  model: string,
+  lastKickoff: number | null,
+  now = Date.now(),
+  options: KickoffOptions = {},
+): boolean {
+  return windowKickoffSchedule(limits, model, lastKickoff, now, options).reason === "due";
 }

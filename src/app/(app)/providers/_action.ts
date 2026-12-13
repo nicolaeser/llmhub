@@ -1,6 +1,7 @@
 "use server";
 
 import { runAction } from "@/lib/http/action-result";
+import { resetCooldown } from "@/lib/providers/reset-cooldown";
 import { loadProviderHealth } from "@/lib/gateway/routing/health-report";
 import {
   loadAccountRouting,
@@ -32,6 +33,7 @@ import {
   startSignIn,
   updateProvider,
 } from "@/lib/providers/connections";
+import { loadKickoffDiagnostics, testWindowKickoff } from "@/lib/providers/window-kickoff";
 import { redeemProviderReset } from "@/lib/providers/resets";
 import {
   deleteConnectLink,
@@ -129,6 +131,14 @@ export async function saveAutoResetAction(...args: Parameters<typeof saveAutoRes
   return runAction(() => saveAutoReset(...args));
 }
 
+export async function loadKickoffDiagnosticsAction(...args: Parameters<typeof loadKickoffDiagnostics>) {
+  return runAction(() => loadKickoffDiagnostics(...args));
+}
+
+export async function testWindowKickoffAction(...args: Parameters<typeof testWindowKickoff>) {
+  return runAction(() => testWindowKickoff(...args));
+}
+
 export async function saveWindowKickoffAction(...args: Parameters<typeof saveWindowKickoff>) {
   return runAction(() => saveWindowKickoff(...args));
 }
@@ -163,6 +173,10 @@ export async function loadAntigravityConfigAction(...args: Parameters<typeof loa
 
 export async function saveAntigravityConfigAction(...args: Parameters<typeof saveAntigravityConfig>) {
   return runAction(() => saveAntigravityConfig(...args));
+}
+
+export async function resetCooldownAction(...args: Parameters<typeof resetCooldown>) {
+  return runAction(() => resetCooldown(...args));
 }
 
 export async function loadProviderHealthAction(...args: Parameters<typeof loadProviderHealth>) {

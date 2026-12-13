@@ -47,7 +47,7 @@ recordedDb.base = {
   },
   Deployment: {
     all: (call: DbCall) =>
-      (deploymentsByProvider.get(String((call.where[0] as { providerId: string }).providerId)) ?? []).map((id) => ({ id })),
+      (deploymentsByProvider.get(String((call.where[0] as { providerId: string }).providerId)) ?? []).map((id) => ({ id, model: id })),
   },
   ProviderLogin: {
     first: (call: DbCall) => {
@@ -1620,4 +1620,31 @@ test("the per-process copy takes a newer read under another plan whole and merge
   assert.equal(newestLimits(upgraded, before), upgraded);
   const samePlan = { ...upgraded, plan: "pro" };
   assert.deepEqual(planWindows(newestLimits(before, samePlan)).map(([seconds, used]) => [seconds, used]), [[18_000, 90], [604_800, 5]]);
+});
+
+test("Claude limit refresh frees only recovered models and preserves upstream rejections, retry times and failure streaks", async () => {
+  const { refreshLimits, CLAUDE_MANUAL_REFRESH_GAP_MS } = await import("@/lib/gateway/upstreams/limit-store");
+  const { recordFailure, recordRejection, coolingDown } = await import("@/lib/gateway/routing/provider-health");
+  const target = await account("claude");
+  const ids = ["claude-opus-5-5", "claude-fable-5-2", "claude-sonnet", "haiku", "retry", "flaky"];
+  deploymentsByProvider.set(target.id, ids);
+  const now = Date.now();
+  recordFailure(ids[0], now, now + HOUR);
+  recordFailure(ids[1], now, now + HOUR, { reason: "limit", status: 429, retryAt: null });
+  recordRejection(ids[2], now + HOUR, now);
+  recordFailure(ids[3], now, now + HOUR, { reason: "limit", status: 429, retryAt: now + MINUTE });
+  recordFailure(ids[4], now, now + HOUR, { reason: "transient", status: 503, retryAt: now + HOUR });
+  recordFailure(ids[5], now);
+  respond(() => Response.json({
+    five_hour: { utilization: 0, resets_at: null },
+    seven_day_opus: { utilization: 100, resets_at: new Date(now + HOUR).toISOString() },
+  }));
+  await refreshLimits(target, { kind: "scheduled" }, { now, random: () => 0.5 });
+  assert.deepEqual([...(await coolingDown(ids, now))], [ids[0], ids[2], ids[3], ids[4]]);
+  recordFailure(ids[5], now + 1);
+  assert.equal((await coolingDown(ids, now + 1)).has(ids[5]), true);
+  const later = now + CLAUDE_MANUAL_REFRESH_GAP_MS;
+  const refreshed = await refreshLimits(target, { kind: "manual" }, { now: later, random: () => 0.5 });
+  assert.equal(refreshed.status, "fetched");
+  assert.deepEqual([...(await coolingDown(ids, later))], [ids[0], ids[2], ids[4]]);
 });

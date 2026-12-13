@@ -1,9 +1,14 @@
 import "server-only";
+import { z } from "zod";
+import { errorFields } from "@/lib/logging/format";
+import { parseJsonOrNull } from "@/lib/utils/json";
 import { redisUrl } from "@/lib/jobs/connection";
 import { logger } from "@/lib/logging/logger";
 import { sharedRedis, withRedisTimeout } from "@/lib/redis/client";
 import type {
   AdaptiveLimit,
+  CooldownCause,
+  CooldownDetail,
   HealthBackend,
   HealthCounts,
   DeploymentHealthState,
@@ -33,7 +38,7 @@ type HealthMemory = {
 
 const globalForHealth = globalThis as unknown as {
   __llmhubProviderHealth?: HealthMemory;
-  __llmhubCooldownSince?: Map<string, number>;
+  __llmhubCooldownDetails?: Map<string, CooldownDetail>;
   __llmhubRejectedUntil?: Map<string, number>;
   __llmhubAdaptiveLimits?: Map<string, AdaptiveLimit>;
 };
@@ -47,9 +52,9 @@ function memory(): HealthMemory {
   return globalForHealth.__llmhubProviderHealth;
 }
 
-function cooldownSince(): Map<string, number> {
-  globalForHealth.__llmhubCooldownSince ??= new Map();
-  return globalForHealth.__llmhubCooldownSince;
+function localDetails(): Map<string, CooldownDetail> {
+  globalForHealth.__llmhubCooldownDetails ??= new Map();
+  return globalForHealth.__llmhubCooldownDetails;
 }
 
 function rejectedUntil(): Map<string, number> {
@@ -63,6 +68,10 @@ function minuteKey(minute: number): string {
 
 function cooldownKey(id: string): string {
   return `${KEY_PREFIX}:cooldown:${id}`;
+}
+
+function detailKey(id: string): string {
+  return `${KEY_PREFIX}:detail:${id}`;
 }
 
 function clearedKey(id: string): string {
@@ -180,12 +189,49 @@ function count(fields: string[], now: number): void {
   void countShared(fields, minute);
 }
 
-async function shareCooldown(id: string, until: number, now: number): Promise<void> {
+const sharedDetail = z.object({
+  until: z.number(),
+  at: z.number().int().min(0).max(8_640_000_000_000_000),
+  status: z.number().int().min(100).max(599).nullable(),
+  retryAt: z.number().nullable(),
+  reason: z.enum(["limit", "rejected", "depleted", "model", "signed_out", "connection", "transient"]),
+});
+
+export async function cooldownDetails(ends: Map<string, number>): Promise<Map<string, CooldownDetail>> {
+  const details = new Map<string, CooldownDetail>();
+  for (const [id, until] of ends) {
+    const local = localDetails().get(id);
+    if (local && memory().cooldownUntil.get(id) === until) details.set(id, local);
+  }
+  if (!ends.size || !redisUrl()) return details;
+  const redis = await sharedRedis();
+  if (!redis) return details;
+  const ids = [...ends.keys()];
+  try {
+    const values = await withRedisTimeout(redis.mget(ids.map(detailKey)));
+    values.forEach((value, index) => {
+      if (!value) return;
+      const parsed = sharedDetail.safeParse(parseJsonOrNull(value));
+      const id = ids[index]!;
+      if (!parsed.success || parsed.data.until !== ends.get(id)) return;
+      const { at, reason, status, retryAt } = parsed.data;
+      if (at >= (details.get(id)?.at ?? 0)) details.set(id, { at, reason, status, retryAt });
+    });
+  } catch (err) {
+    logger.warn("provider_health.redis_fallback", errorFields(err));
+  }
+  return details;
+}
+
+async function shareCooldown(id: string, until: number, detail: CooldownDetail): Promise<void> {
   const redis = await sharedRedis();
   if (!redis) return;
   try {
-    const ttlMs = Math.max(1, Math.ceil(until - now));
-    await withRedisTimeout(redis.set(cooldownKey(id), String(until), "PX", ttlMs));
+    const ttlMs = Math.max(1, Math.ceil(until - detail.at));
+    await withRedisTimeout(Promise.all([
+      redis.set(cooldownKey(id), String(until), "PX", ttlMs),
+      redis.set(detailKey(id), JSON.stringify({ ...detail, until }), "PX", ttlMs),
+    ]));
   } catch (err) {
     logger.warn("provider_health.redis_fallback", { err: errText(err) });
   }
@@ -212,8 +258,13 @@ async function shareRejection(id: string, until: number, now: number): Promise<v
   }
 }
 
-export function recordRejection(id: string, until: number, now = Date.now()): void {
-  recordFailure(id, now, until);
+export function recordRejection(
+  id: string,
+  until: number,
+  now = Date.now(),
+  cause: CooldownCause = { reason: "rejected", status: null },
+): void {
+  recordFailure(id, now, until, cause);
   const held = memory().cooldownUntil.get(id) ?? until;
   rejectedUntil().set(id, held);
   if (redisUrl()) void shareRejection(id, held, now);
@@ -235,7 +286,12 @@ export async function rejectedCooldowns(ids: string[], now = Date.now()): Promis
   return rejected;
 }
 
-export function recordFailure(id: string, now = Date.now(), retryAt: number | null = null): void {
+export function recordFailure(
+  id: string,
+  now = Date.now(),
+  retryAt: number | null = null,
+  cause: CooldownCause = { reason: "transient", status: null },
+): void {
   const state = memory();
   const fails = (state.failCount.get(id) ?? 0) + 1;
   const fields = [`${id}|fail`];
@@ -244,9 +300,10 @@ export function recordFailure(id: string, now = Date.now(), retryAt: number | nu
     const until = limited ? Math.min(retryAt, now + MAX_LIMIT_COOLDOWN_MS) : now + COOLDOWN_MS;
     state.failCount.delete(id);
     state.cooldownUntil.set(id, until);
-    cooldownSince().set(id, now);
+    const detail = { at: now, reason: cause.reason, status: cause.status, retryAt: cause.retryAt ?? null };
+    localDetails().set(id, detail);
     fields.push(`${id}|trip`);
-    if (redisUrl()) void shareCooldown(id, until, now);
+    if (redisUrl()) void shareCooldown(id, until, detail);
   } else {
     state.failCount.set(id, fails);
   }
@@ -255,7 +312,7 @@ export function recordFailure(id: string, now = Date.now(), retryAt: number | nu
 
 function forgetLocalCooldown(id: string): void {
   memory().cooldownUntil.delete(id);
-  cooldownSince().delete(id);
+  localDetails().delete(id);
   rejectedUntil().delete(id);
 }
 
@@ -266,7 +323,7 @@ export async function cooldownEnds(ids: string[], now = Date.now()): Promise<Map
     const until = local.get(id) ?? 0;
     if (until > now) ends.set(id, until);
   }
-  if (!redisUrl()) return ends;
+  if (!ids.length || !redisUrl()) return ends;
   const redis = await sharedRedis();
   if (!redis) return ends;
   const held = [...ends.keys()];
@@ -279,7 +336,7 @@ export async function cooldownEnds(ids: string[], now = Date.now()): Promise<Map
     );
     cleared.forEach((value, index) => {
       const id = held[index]!;
-      if (value !== null && Number(value) >= (cooldownSince().get(id) ?? 0)) {
+      if (value !== null && Number(value) >= (localDetails().get(id)?.at ?? 0)) {
         forgetLocalCooldown(id);
         ends.delete(id);
       }
@@ -310,7 +367,7 @@ export async function clearCooldowns(ids: string[], now = Date.now()): Promise<v
   try {
     await withRedisTimeout(
       Promise.all([
-        redis.del(...ids.map(cooldownKey), ...ids.map(rejectedKey)),
+        redis.del(...ids.map(cooldownKey), ...ids.map(rejectedKey), ...ids.map(detailKey)),
         ...ids.map((id) => redis.set(clearedKey(id), String(now), "PX", MAX_LIMIT_COOLDOWN_MS)),
       ]),
     );
@@ -330,31 +387,25 @@ export async function deploymentHealth(
   const state = memory();
   let backend: HealthBackend = "memory";
   let hashes: Record<string, string | number>[] | null = null;
-  let shared: (string | null)[] = [];
+  const cooling = cooldownEnds(ids, now);
   const redis = redisUrl() ? await sharedRedis() : null;
   if (redis) {
     try {
-      [hashes, shared] = await withRedisTimeout(
-        Promise.all([
-          Promise.all(slots.map((slot) => redis.hgetall(minuteKey(slot)))),
-          ids.length ? redis.mget(ids.map(cooldownKey)) : Promise.resolve([]),
-        ]),
-      );
+      hashes = await withRedisTimeout(Promise.all(slots.map((slot) => redis.hgetall(minuteKey(slot)))));
       backend = "redis";
     } catch (err) {
       logger.warn("provider_health.redis_fallback", { err: errText(err) });
       hashes = null;
-      shared = [];
     }
   }
   const counts = foldHealth(
     hashes ?? slots.map((slot) => Object.fromEntries(state.minutes.get(slot) ?? [])),
   );
   const states = new Map<string, DeploymentHealthState>();
-  ids.forEach((id, index) => {
-    const until = Math.max(state.cooldownUntil.get(id) ?? 0, Number(shared[index]) || 0);
-    states.set(id, { ...(counts.get(id) ?? emptyCounts()), cooldownUntil: until > now ? until : null });
-  });
+  const ends = await cooling;
+  for (const id of ids) {
+    states.set(id, { ...(counts.get(id) ?? emptyCounts()), cooldownUntil: ends.get(id) ?? null });
+  }
   return { backend, states };
 }
 
@@ -444,7 +495,7 @@ export function resetProviderHealthMemory(): void {
   const state = memory();
   state.failCount.clear();
   state.cooldownUntil.clear();
-  cooldownSince().clear();
+  localDetails().clear();
   rejectedUntil().clear();
   state.minutes.clear();
 }

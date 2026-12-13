@@ -17,6 +17,9 @@ const fakeRedis = {
     for (const key of keys) if (store.delete(key)) removed += 1;
     return removed;
   },
+  async hgetall() {
+    return {};
+  },
   async hincrby() {
     return 1;
   },
@@ -51,7 +54,10 @@ test("a replica drops its own parked deployment once another replica cleared it"
   await settle();
   store.delete("llmhub:health:v1:cooldown:dep-b");
   store.set("llmhub:health:v1:cleared:dep-b", String(NOW + 10));
-  assert.equal((await coolingDown(["dep-b"], NOW + 20)).size, 0);
+  const { deploymentHealth } = await import("@/lib/gateway/routing/provider-health");
+  const report = await deploymentHealth(["dep-b"], 15, NOW + 20);
+  assert.equal(report.backend, "redis");
+  assert.equal(report.states.get("dep-b")?.cooldownUntil, null);
   assert.equal((await coolingDown(["dep-b"], NOW + 30)).size, 0);
 });
 
@@ -62,4 +68,22 @@ test("a failure recorded after the clear marker keeps the deployment parked", as
   await settle();
   store.delete("llmhub:health:v1:cooldown:dep-c");
   assert.deepEqual([...(await coolingDown(["dep-c"], NOW + 10))], ["dep-c"]);
+});
+
+test("replicas only show safe details for the matching cooldown and delete them on reset", async () => {
+  const { clearCooldowns, cooldownDetails, cooldownEnds, recordFailure, resetProviderHealthMemory } =
+    await import("@/lib/gateway/routing/provider-health");
+  const id = "shared-detail";
+  const key = `llmhub:health:v1:detail:${id}`;
+  const cause = { reason: "limit", status: 429, retryAt: NOW + HOUR } as const;
+  recordFailure(id, NOW, NOW + HOUR, cause);
+  await settle();
+  resetProviderHealthMemory();
+  const ends = await cooldownEnds([id], NOW + 1);
+  assert.deepEqual((await cooldownDetails(ends)).get(id), { at: NOW, ...cause });
+  assert.equal((await cooldownDetails(new Map([[id, NOW + 2 * HOUR]]))).size, 0);
+  store.set(key, JSON.stringify({ ...cause, until: NOW + HOUR, reason: "unexpected content", at: NOW }));
+  assert.equal((await cooldownDetails(ends)).size, 0);
+  await clearCooldowns([id], NOW + 2);
+  assert.equal(store.has(key), false);
 });
