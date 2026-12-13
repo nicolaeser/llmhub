@@ -304,7 +304,7 @@ export default function SubscriptionGroup({
       <div className="space-y-3">
         {account.needsSignIn ? signIn(row, account) : null}
         {account.summary.groups.map((group) => (
-          <LimitMeter key={group.id} group={group} compact keys={keys(group.id)} ceiling={account.ceiling} />
+          <LimitMeter key={group.id} account={account} group={group} compact keys={keys(group.id)} />
         ))}
         {showsResetSummary(account.limits?.resetCredits) ? (
           <ResetSummary

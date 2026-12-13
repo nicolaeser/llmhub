@@ -1,7 +1,11 @@
 import type { KickoffReset, LimitWindow, SubscriptionLimits } from "@/types/providers";
+import type { QuotaForecast } from "@/types/routing";
 
 const FULL_PERCENT = 100;
 const UNKNOWN_PRESSURE = 50;
+export const PACE_MIN_ELAPSED = 0.25;
+const MAX_READING_AGE_MS = 60 * 60_000;
+const CLOCK_SKEW_MS = 60_000;
 export const KICKOFF_RESET_GRACE_MS = 30_000;
 export const KICKOFF_IDLE_RETRY_MS = 60 * 60_000;
 export const KICKOFF_UNSTARTED_SLACK_MS = 2 * 60_000;
@@ -31,14 +35,20 @@ function liveWindows(limits: SubscriptionLimits, model: string, now: number): Li
     .filter((window) => applies(window, model))
     .map((window) => {
       const resetsAt = window.resetsAt ? Date.parse(window.resetsAt) : NaN;
-      if (Number.isFinite(resetsAt) && resetsAt <= now) return { ...window, usedPercent: 0, limitReached: false };
+      if (Number.isFinite(resetsAt) && resetsAt <= now) {
+        return { ...window, resetsAt: null, usedPercent: 0, limitReached: false };
+      }
       return window;
     });
 }
 
+function exhausted(window: LimitWindow): boolean {
+  return window.limitReached || window.usedPercent >= FULL_PERCENT;
+}
+
 export function quotaExhausted(limits: SubscriptionLimits | null, model: string, now = Date.now()): boolean {
   if (!limits) return false;
-  return liveWindows(limits, model, now).some((window) => window.limitReached || window.usedPercent >= FULL_PERCENT);
+  return liveWindows(limits, model, now).some(exhausted);
 }
 
 export function hasExhaustedQuota(limits: SubscriptionLimits | null, now = Date.now()): boolean {
@@ -47,27 +57,79 @@ export function hasExhaustedQuota(limits: SubscriptionLimits | null, now = Date.
     if (isAccountBucket(window)) return false;
     const resetsAt = window.resetsAt ? Date.parse(window.resetsAt) : NaN;
     if (Number.isFinite(resetsAt) && resetsAt <= now) return false;
-    return window.limitReached || window.usedPercent >= FULL_PERCENT;
+    return exhausted(window);
   });
 }
 
-export function quotaPressure(limits: SubscriptionLimits | null, model: string, now = Date.now()): number {
-  if (!limits) return UNKNOWN_PRESSURE;
-  const windows = liveWindows(limits, model, now);
+function pressureOf(windows: LimitWindow[]): number {
   if (!windows.length) return UNKNOWN_PRESSURE;
   return Math.max(...windows.map((window) => window.usedPercent));
 }
 
+export function quotaPressure(limits: SubscriptionLimits | null, model: string, now = Date.now()): number {
+  return limits ? pressureOf(liveWindows(limits, model, now)) : UNKNOWN_PRESSURE;
+}
+
+function bottleneckReset(windows: LimitWindow[]): number {
+  let pressure = -Infinity;
+  let reset = Infinity;
+  for (const window of windows) {
+    const at = readTime(window.resetsAt);
+    if (!Number.isFinite(at) || window.usedPercent < pressure) continue;
+    reset = window.usedPercent === pressure ? Math.min(at, reset) : at;
+    pressure = window.usedPercent;
+  }
+  return reset;
+}
+
 export function quotaBottleneckReset(limits: SubscriptionLimits | null, model: string, now = Date.now()): number {
-  if (!limits) return Infinity;
-  const windows = liveWindows(limits, model, now).filter((window) => window.resetsAt);
-  if (!windows.length) return Infinity;
-  const top = Math.max(...windows.map((window) => window.usedPercent));
-  const resets = windows
-    .filter((window) => window.usedPercent === top)
-    .map((window) => Date.parse(window.resetsAt!))
-    .filter((time) => Number.isFinite(time));
-  return resets.length ? Math.min(...resets) : Infinity;
+  return limits ? bottleneckReset(liveWindows(limits, model, now)) : Infinity;
+}
+
+export function windowReadAt(limits: SubscriptionLimits, scoped: boolean): number {
+  const fetched = readTime(limits.fetchedAt);
+  return scoped ? fetched : Math.max(fetched, readTime(limits.observedAt));
+}
+
+export function quotaForecast(
+  window: Pick<LimitWindow, "windowSeconds" | "resetsAt" | "limitReached" | "usedPercent">,
+  measuredAt: number,
+  now: number,
+  ceiling = FULL_PERCENT,
+): QuotaForecast | null {
+  const reset = readTime(window.resetsAt);
+  const span = window.windowSeconds * 1_000;
+  const used = window.usedPercent;
+  if (window.limitReached || !Number.isFinite(used) || used < 0 || used >= ceiling) return null;
+  if (!Number.isFinite(span) || span <= 0 || reset <= Math.max(now, measuredAt)) return null;
+  const age = now - measuredAt;
+  if (!Number.isFinite(age) || age < -CLOCK_SKEW_MS || age > Math.min(MAX_READING_AGE_MS, span / 4)) return null;
+  const elapsed = measuredAt - (reset - span);
+  if (elapsed < span * PACE_MIN_ELAPSED) return null;
+  return { reset, unusedPercent: Math.max(0, ceiling - (used * span) / elapsed) };
+}
+
+export function quotaScore(
+  limits: SubscriptionLimits | null,
+  model: string,
+  now: number,
+  ceiling = FULL_PERCENT,
+) {
+  const windows = limits ? liveWindows(limits, model, now) : [];
+  const forecasts: QuotaForecast[] = [];
+  if (limits) {
+    for (const window of windows) {
+      const forecast = quotaForecast(window, windowReadAt(limits, Boolean(window.scope)), now, ceiling);
+      if (forecast) forecasts.push(forecast);
+    }
+  }
+  return {
+    pressure: pressureOf(windows),
+    reset: bottleneckReset(windows),
+    exhausted: windows.some(exhausted),
+    ceiling: windows.length ? ceiling : FULL_PERCENT,
+    forecasts,
+  };
 }
 
 export function ceilingReset(
@@ -137,7 +199,7 @@ export function accountRecoveryAt(limits: SubscriptionLimits | null, now = Date.
   return Math.min(...resets);
 }
 
-function readTime(value: string | undefined): number {
+function readTime(value: string | null | undefined): number {
   const at = value ? Date.parse(value) : NaN;
   return Number.isFinite(at) ? at : -Infinity;
 }

@@ -306,6 +306,8 @@ Subscription accounts (Claude, ChatGPT/Codex, Kimi, SuperGrok, Antigravity, and 
 
 **Limits.**
 
+- Under **Providers → Subscriptions**, each limit shows how much quota is likely to go unused at reset. The estimate uses the average pace since the window started and excludes any reserve above the hub ceiling. For example, 20% used halfway through a window projects to 60% unused at reset, or 40% with an 80% ceiling. The estimate appears only for a positive remainder after at least a quarter of the window, with a recent reading and a known reset time.
+- **Smart** account distribution favors accounts with more quota likely to go unused per hour until reset. It checks each window that applies to the model, accounts for requests already running, and avoids accounts near their limit. Without a forecast it uses the remaining quota and reset time of the tightest limit.
 - A session stays on one account. When that account reaches its limit or loses its sign-in, the session moves to the next account with its full conversation.
 - When every account is at its limit, the error says when the first account is free again for that model (weekly limits included). Codex and Claude Code in gateway mode then continue on their own.
 - An optional window kickoff sends a one-line message with a chosen model as soon as an account's usage window resets, so the next window starts right away.
