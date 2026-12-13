@@ -6,11 +6,12 @@ import { useFormatter, useTranslations } from "next-intl";
 import { isAccountBucketGroup } from "@/lib/gateway/upstreams/limit-groups";
 import { USAGE_CEILING_MAX } from "@/schemas/providers";
 import type { LimitGroup } from "@/types/providers";
+import type { AccountRow } from "./account-rows";
 import CeilingMark from "./ceiling-mark";
 import KeyUsageBar, { KeyUsageLegend } from "./key-usage-bar";
 import type { SegmentNamer } from "./key-usage-labels";
 import type { BarSegment } from "./key-usage-view";
-import { exhaustionAt } from "./limit-timing";
+import { exhaustionAt, unusedAtReset } from "./limit-timing";
 import { groupTone, TONE_COLOR, TONE_FILL, TONE_STATE, TONE_TEXT, type LimitState } from "./limit-tone";
 import { useResetTime } from "./use-reset-time";
 
@@ -86,15 +87,15 @@ export function ceilingFor(group: Pick<LimitGroup, "id">, ceiling: number): numb
 }
 
 export default function LimitMeter({
+  account,
   group,
   compact = false,
   keys = null,
-  ceiling = USAGE_CEILING_MAX,
 }: {
+  account: AccountRow;
   group: LimitGroup;
   compact?: boolean;
   keys?: MeterKeys | null;
-  ceiling?: number;
 }) {
   const t = useTranslations("Subscriptions.limits");
   const tKeys = useTranslations("Subscriptions.keyUsage");
@@ -105,7 +106,8 @@ export default function LimitMeter({
   const pending = Number.isFinite(reset) && reset > now.getTime();
   const runsOut = exhaustionAt(group, now.getTime());
   const used = group.usedPercent;
-  const mark = ceilingFor(group, ceiling);
+  const mark = ceilingFor(group, account.ceiling);
+  const unused = unusedAtReset(group, account, now.getTime());
   const capped = mark !== null && !group.limitReached && used >= mark;
   const reached = group.limitReached || capped;
   const tone = groupTone({ ...group, limitReached: reached });
@@ -174,6 +176,10 @@ export default function LimitMeter({
       ) : null}
       {runsOut !== null && !capped ? (
         <p className="text-xs text-warning">{t("pace", { when: format.relativeTime(new Date(runsOut), now) })}</p>
+      ) : unused !== null && unused > 0 ? (
+        <p className="text-xs text-muted tabular-nums">
+          {t("unusedAtReset", { unused: unused / 100, capped: String(mark !== null) })}
+        </p>
       ) : null}
       {listed ? (
         <Disclosure>

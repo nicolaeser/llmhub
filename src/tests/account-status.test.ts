@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { accountState, partialLimits, recoveryAt } from "@/app/(app)/providers/_components/account-status";
+import { unusedAtReset } from "@/app/(app)/providers/_components/limit-timing";
+import { limitGroups } from "@/lib/gateway/upstreams/limit-groups";
 import type { AccountLimits, LimitSnapshot, LimitWindow, ProviderView } from "@/types/providers";
 
 const NOW = Date.parse("2026-10-12T12:00:00Z");
@@ -56,6 +58,18 @@ function plan(usedPercent: number, windowSeconds: number, hours: number): LimitW
 
 const antigravity = provider("antigravity");
 const claude = provider("claude");
+
+test("meters forecast each available window separately and omit unreliable data", () => {
+  const { limits } = entry([plan(20, 18_000, 2.5), plan(35, 604_800, 84)]);
+  const account = { state: "available", failure: "", ceiling: 80, limits } as const;
+  const groups = limitGroups("claude", limits, NOW);
+  assert.deepEqual(groups.map((group) => unusedAtReset(group, account, NOW)), [40, 10]);
+  const group = groups[0]!;
+  assert.equal(unusedAtReset(group, { ...account, state: "paused" }, NOW), null);
+  assert.equal(unusedAtReset(group, { ...account, failure: "UPSTREAM_FAILED" }, NOW), null);
+  assert.equal(unusedAtReset({ ...group, uniform: false }, account, NOW), null);
+  assert.equal(unusedAtReset(group, account, NOW + 3 * HOUR), null);
+});
 
 test("an antigravity account is limited once every visible group is exhausted", () => {
   const full = entry([

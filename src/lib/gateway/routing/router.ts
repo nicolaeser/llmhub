@@ -104,20 +104,30 @@ const UNKNOWN_HOURS_TO_RESET = 24;
 const UNKNOWN_PRESSURE = 50;
 const HOUR_MS = 3_600_000;
 
+function hoursToReset(reset: number, now: number): number {
+  if (!Number.isFinite(reset) || reset <= now) return UNKNOWN_HOURS_TO_RESET;
+  return Math.min(MAX_HOURS_TO_RESET, Math.max(MIN_HOURS_TO_RESET, (reset - now) / HOUR_MS));
+}
+
 function expiringValue(
   item: Deployment,
   scores: QuotaScores,
   inflight: Map<string, number>,
   now: number,
-): { pressure: number; value: number } {
+) {
   const score = scores.get(item.id);
-  const pressure = score?.pressure ?? UNKNOWN_PRESSURE;
-  const reset = score?.reset ?? Infinity;
-  const hours = Number.isFinite(reset)
-    ? Math.min(MAX_HOURS_TO_RESET, Math.max(MIN_HOURS_TO_RESET, (reset - now) / HOUR_MS))
-    : UNKNOWN_HOURS_TO_RESET;
-  const headroom = Math.max(0, 100 - pressure) / 100;
-  return { pressure, value: headroom / hours / (1 + (inflight.get(item.id) ?? 0)) };
+  const ceiling = score?.ceiling ?? 100;
+  const used = score?.pressure ?? UNKNOWN_PRESSURE;
+  const pressure = (used / ceiling) * 100;
+  const headroom = Math.max(0, ceiling - used);
+  const load = inflight.get(item.id) ?? 0;
+  const fallback = headroom / hoursToReset(score?.reset ?? Infinity, now) / (1 + load);
+  let value = 0;
+  for (const forecast of score?.forecasts ?? []) {
+    const unused = Math.min(headroom, forecast.unusedPercent);
+    value = Math.max(value, unused / hoursToReset(forecast.reset, now) / (1 + load));
+  }
+  return { pressure, value: score?.forecasts?.length ? value : fallback, fallback, load };
 }
 
 export function pickQuotaSmart(
@@ -130,6 +140,6 @@ export function pickQuotaSmart(
   const rated = items.map((item) => ({ item, ...expiringValue(item, scores, inflight, now) }));
   const roomy = rated.filter((entry) => entry.pressure < SAFE_PRESSURE);
   return [...(roomy.length ? roomy : rated)].sort(
-    (a, b) => b.value - a.value || (inflight.get(a.item.id) ?? 0) - (inflight.get(b.item.id) ?? 0) || b.item.weight - a.item.weight,
+    (a, b) => b.value - a.value || b.fallback - a.fallback || a.load - b.load || b.item.weight - a.item.weight,
   )[0]!.item;
 }

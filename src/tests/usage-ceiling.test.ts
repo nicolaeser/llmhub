@@ -282,10 +282,10 @@ test("a ceiling never triggers a banked reset, because no upstream limit answer 
   }
 });
 
-test("a session pinned to an account moves on once that account reaches its ceiling", async () => {
+test("a new forecast redirects new requests but a pinned session moves only at the ceiling", async () => {
   const request: JsonMap = { model: "gpt-test", prompt_cache_key: "ceiling-session", input: "hi" };
   const forget = await remember({
-    "cap-a": liveLimits(40, Date.now() + 2 * HOUR),
+    "cap-a": liveLimits(20, Date.now() + 2 * HOUR),
     "cap-b": liveLimits(20, Date.now() + 3 * HOUR),
   });
   try {
@@ -295,9 +295,14 @@ test("a session pinned to an account moves on once that account reaches its ceil
     const session = runSession(request);
     assert.equal((await readPin("codex", session))?.providerId, "cap-a");
     const { rememberLimits } = await import("@/lib/gateway/upstreams/subscription-limits");
+    rememberLimits("cap-a", liveLimits(40, Date.now() + 2 * HOUR));
+    const newRequest = await route([]);
+    assert.equal(newRequest.dep.provider_id, "cap-b");
+    await route(served, request);
+    assert.deepEqual(served, ["cap-a", "cap-a"]);
     rememberLimits("cap-a", liveLimits(81, Date.now() + 2 * HOUR));
     await route(served, request);
-    assert.deepEqual(served, ["cap-a", "cap-b"]);
+    assert.deepEqual(served, ["cap-a", "cap-a", "cap-b"]);
     assert.equal((await readPin("codex", session))?.providerId, "cap-b");
   } finally {
     forget();

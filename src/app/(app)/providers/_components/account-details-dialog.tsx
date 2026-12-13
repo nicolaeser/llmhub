@@ -226,7 +226,7 @@ export default function AccountDetailsDialog({
                     {account.groups.length > 0 ? (
                       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                         {account.groups.map((group) => (
-                          <LimitMeter key={group.id} group={group} ceiling={account.ceiling} />
+                          <LimitMeter key={group.id} account={account} group={group} />
                         ))}
                       </div>
                     ) : null}

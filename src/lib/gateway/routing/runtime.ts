@@ -30,13 +30,7 @@ import {
   pickRoundRobin,
   pickWeighted,
 } from "@/lib/gateway/routing/router";
-import {
-  ceilingHoldUntil,
-  modelRecoveryAt,
-  quotaBottleneckReset,
-  quotaExhausted,
-  quotaPressure,
-} from "@/lib/gateway/routing/quota";
+import { ceilingHoldUntil, modelRecoveryAt, quotaScore } from "@/lib/gateway/routing/quota";
 import { hydrateLimits } from "@/lib/gateway/upstreams/limit-store";
 import { limitsSnapshot } from "@/lib/gateway/upstreams/subscription-limits";
 import {
@@ -339,12 +333,9 @@ async function withinQuota(
   const open = items.filter((dep) => {
     const provider = limitedProvider(dep);
     if (!provider) return true;
-    const limits = limitsSnapshot(provider.id);
-    scores.set(dep.id, {
-      pressure: quotaPressure(limits, dep.model, now),
-      reset: quotaBottleneckReset(limits, dep.model, now),
-    });
-    return !quotaExhausted(limits, dep.model, now);
+    const score = quotaScore(limitsSnapshot(provider.id), dep.model, now, ceilingOf(dep));
+    scores.set(dep.id, score);
+    return !score.exhausted;
   });
   return { items: open.length ? open : items, scores };
 }

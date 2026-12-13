@@ -5,7 +5,9 @@ import {
   modelRecoveryAt,
   quotaBottleneckReset,
   quotaExhausted,
+  quotaForecast,
   quotaPressure,
+  quotaScore,
 } from "@/lib/gateway/routing/quota";
 import { accessOf, accountAllowed, isAccountStrategy } from "@/lib/gateway/routing/account-access";
 import {
@@ -140,6 +142,51 @@ test("the bottleneck reset follows the tightest window", () => {
   assert.equal(quotaBottleneckReset(null, "m", NOW), Infinity);
 });
 
+test("the forecast extrapolates from the reading and excludes quota above the ceiling", () => {
+  const half = window({ usedPercent: 20, resetsAt: iso(2.5) });
+  assert.deepEqual(quotaForecast(half, NOW, NOW + 60_000), { reset: Date.parse(iso(2.5)), unusedPercent: 60 });
+  assert.equal(quotaForecast(half, NOW, NOW, 70)?.unusedPercent, 30);
+  assert.equal(quotaForecast(half, NOW, NOW, 30)?.unusedPercent, 0);
+  assert.equal(quotaForecast(half, NOW, NOW, 20), null);
+  assert.equal(quotaForecast({ ...half, usedPercent: 0 }, NOW, NOW)?.unusedPercent, 100);
+  assert.equal(quotaForecast({ ...half, usedPercent: 60 }, NOW, NOW)?.unusedPercent, 0);
+});
+
+test("forecasts wait for a quarter of a known live window and reject stale readings", () => {
+  const current = window({ usedPercent: 10, resetsAt: iso(3.75) });
+  assert.equal(quotaForecast(current, NOW, NOW)?.unusedPercent, 60);
+  for (const change of [
+    { resetsAt: iso(4) }, { resetsAt: iso(0) }, { resetsAt: null }, { resetsAt: "unknown" },
+    { windowSeconds: 0 }, { limitReached: true }, { usedPercent: NaN }, { usedPercent: 100 },
+  ]) {
+    assert.equal(quotaForecast({ ...current, ...change }, NOW, NOW), null);
+  }
+  assert.equal(quotaForecast(current, NOW, Date.parse(iso(2))), null);
+  assert.equal(quotaForecast(current, NaN, NOW), null);
+  assert.equal(quotaForecast(current, Date.parse(iso(1)), NOW), null);
+  const renewed = quotaScore(limits([window({ resetsAt: iso(-1), usedPercent: 100 })]), "m", NOW);
+  assert.equal(renewed.reset, Infinity);
+  assert.equal(renewed.exhausted, false);
+  assert.deepEqual(renewed.forecasts, []);
+});
+
+test("only applicable windows count and traffic readings only update plan forecasts", () => {
+  const session = window({ usedPercent: 20, resetsAt: iso(2.5) });
+  const snapshot = limits([
+    session,
+    { ...session, scope: "Opus" },
+    { ...session, scope: "Sonnet" },
+    { ...session, scope: "claude-opus", exactScope: true },
+    { ...session, accountBucket: "display" },
+  ]);
+  snapshot.fetchedAt = iso(-0.5);
+  snapshot.observedAt = iso(0);
+  const score = quotaScore(snapshot, "claude-opus-4", NOW);
+  assert.deepEqual(score.forecasts.map((forecast) => forecast.unusedPercent), [60, 50]);
+  snapshot.fetchedAt = iso(-2);
+  assert.deepEqual(quotaScore(snapshot, "claude-opus-4", NOW).forecasts, [score.forecasts[0]]);
+});
+
 test("recovery waits for every full plan wide window to reset", () => {
   const full = limits([
     window({ usedPercent: 100, limitReached: true, resetsAt: iso(3) }),
@@ -270,6 +317,33 @@ test("smart treats unknown limits as average and breaks ties by load, then weigh
   assert.equal(pickQuotaSmart([deployment("a"), deployment("b", 5)], unknown, new Map(), NOW).id, "b");
   assert.equal(pickQuotaSmart([deployment("a"), deployment("b", 5)], unknown, new Map([["b", 1]]), NOW).id, "a");
   assert.throws(() => pickQuotaSmart([], unknown, new Map(), NOW));
+});
+
+test("smart finds a short window behind a tighter weekly limit without changing soonest reset", () => {
+  const soon = limits([
+    window({ usedPercent: 20, resetsAt: iso(1) }),
+    window({ usedPercent: 65, windowSeconds: 604_800, resetsAt: iso(72) }),
+  ]);
+  const later = limits([window({ usedPercent: 30, resetsAt: iso(2) })]);
+  const items = [deployment("later"), deployment("soon")];
+  const scores: QuotaScores = new Map([
+    ["soon", quotaScore(soon, "m", NOW)],
+    ["later", quotaScore(later, "m", NOW)],
+  ]);
+  assert.equal(pickQuotaExpiring(items, scores, new Map()).id, "later");
+  assert.equal(pickQuotaSmart(items, scores, new Map(), NOW).id, "soon");
+  assert.equal(pickQuotaSmart(items, scores, new Map([["soon", 1]]), NOW).id, "later");
+  scores.set("soon", quotaScore(soon, "m", NOW, 75));
+  assert.equal(pickQuotaSmart(items, scores, new Map(), NOW).id, "later");
+});
+
+test("smart favors unused quota over a sooner window already on pace to run out", () => {
+  const items = [deployment("busy"), deployment("spare")];
+  const scores: QuotaScores = new Map([
+    ["busy", quotaScore(limits([window({ usedPercent: 80, resetsAt: iso(1) })]), "m", NOW)],
+    ["spare", quotaScore(limits([window({ usedPercent: 40, windowSeconds: 604_800, resetsAt: iso(72) })]), "m", NOW)],
+  ]);
+  assert.equal(pickQuotaSmart(items, scores, new Map(), NOW).id, "spare");
 });
 
 test("account strategies are validated by name", () => {
