@@ -86,6 +86,14 @@ export const autoResetBodySchema = bodyOf(autoResetInputSchema, ["kind"]);
 
 export const kickoffSchema = z.object({ model: z.string().trim().max(200) }).strict();
 
+export const cooldownResetSchema = z
+  .object({ id: z.string().trim().min(1).max(200), scope: z.enum(["endpoint", "account"]) })
+  .strict();
+
+export const kickoffTestSchema = z
+  .object({ model: z.string().max(200), lastAttempt: z.number().int().nonnegative().nullable() })
+  .strict();
+
 export const refreshCapSchema = z.object({ cap: z.number().int() }).strict();
 
 export const apiFallbackSchema = z.object({ enabled: z.boolean() }).strict();

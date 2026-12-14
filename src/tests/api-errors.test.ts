@@ -267,6 +267,9 @@ test("every error code the HTTP surfaces can emit is in the problem catalog", ()
       "chat/attachments.ts",
       "chat/run.ts",
       "chat/setup.ts",
+      "embed/widgets.ts",
+      "providers/reset-cooldown.ts",
+      "providers/window-kickoff.ts",
     ].map((file) => path.join(root, "src/lib", file)),
   ];
   const codes = new Set<string>();
@@ -316,6 +319,10 @@ test("every error code the HTTP surfaces can emit is in the problem catalog", ()
     ROLE_NOT_TEMPLATE: 422,
     CHAT_BUSY: 409,
     VISION_UNSUPPORTED: 422,
+    EMBED_LIMIT_REACHED: 409,
+    EMBED_TARGET_REQUIRED: 422,
+    EMBED_ORIGIN_INVALID: 422,
+    EMBED_EXPIRY_INVALID: 422,
   };
   for (const [code, status] of Object.entries(expected)) {
     assert.equal(isProblemCode(code), true, code);
