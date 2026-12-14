@@ -158,6 +158,9 @@ export type InstanceMetadata = {
     jevSource: boolean;
     chat: boolean;
     totpEnrollment: boolean;
+    cooldownReset: boolean;
+    kickoffDiagnostics: boolean;
+    embedWidgets: boolean;
   };
 };
 

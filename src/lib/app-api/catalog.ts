@@ -134,6 +134,42 @@ const OVERVIEW: AppApiOperation[] = [
     null,
     "Console overview: next steps, attention items and today's figures with console links",
   ),
+  op(
+    "GET",
+    "/embed-widgets",
+    null,
+    "Embed widgets the session may manage, with allowed metrics and targets (needs canEmbed)",
+  ),
+  op(
+    "POST",
+    "/embed-widgets",
+    null,
+    "Create an embed widget; answers its URL once",
+  ),
+  op(
+    "PUT",
+    "/embed-widgets/{id}",
+    null,
+    "Replace the settings of an own embed widget",
+  ),
+  op(
+    "DELETE",
+    "/embed-widgets/{id}",
+    null,
+    "Delete an embed widget (own, or any with settings:manage on the platform)",
+  ),
+  op(
+    "POST",
+    "/embed-widgets/{id}/rotate",
+    null,
+    "Issue a new URL for an own embed widget; the old one stops working",
+  ),
+  op(
+    "PUT",
+    "/embed-widgets/{id}/enabled",
+    null,
+    "Turn an embed widget on or off (only its creator turns it on)",
+  ),
 ];
 
 const USAGE: AppApiOperation[] = [
@@ -722,6 +758,13 @@ const PROVIDERS: AppApiOperation[] = [
     platform,
   ),
   op(
+    "POST",
+    "/providers/health/cooldowns/reset",
+    P.PROVIDERS_MANAGE,
+    "Clear the cooldown of a deployment or of every deployment of a subscription account where no limit holds it",
+    platform,
+  ),
+  op(
     "PATCH",
     "/providers/{id}",
     P.PROVIDERS_MANAGE,
@@ -775,6 +818,20 @@ const PROVIDERS: AppApiOperation[] = [
     "/providers/{id}/resets/redeem",
     P.PROVIDERS_MANAGE,
     "Redeem a usage reset for a subscription account (calls the provider)",
+    platform,
+  ),
+  op(
+    "GET",
+    "/providers/{id}/kickoff",
+    P.PROVIDERS_READ,
+    "Window kickoff diagnostics of a subscription account (model, last attempt and success, reason, next run)",
+    platform,
+  ),
+  op(
+    "POST",
+    "/providers/{id}/kickoff/test",
+    P.PROVIDERS_MANAGE,
+    "Send a window kickoff now when the diagnostics allow it (calls the provider)",
     platform,
   ),
   op(

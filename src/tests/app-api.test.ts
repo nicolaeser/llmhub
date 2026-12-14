@@ -46,6 +46,10 @@ const SELF_SERVICE = new Set([
   "v1/auth/sign-out",
   "v1/auth/sso/recheck",
   "v1/usage/tabs",
+  "v1/embed-widgets",
+  "v1/embed-widgets/[id]",
+  "v1/embed-widgets/[id]/rotate",
+  "v1/embed-widgets/[id]/enabled",
   "v1/updates",
   "v1/account/security",
   "v1/account/password",
@@ -452,7 +456,7 @@ test("success answers use the data envelope and are never cached", async () => {
   ).data;
   assert.equal(described.product, "llmhub");
   assert.equal(described.appAccess, true);
-  assert.equal(described.api.revision, 11);
+  assert.equal(described.api.revision, 12);
   assert.deepEqual(touched(), ["IdentityProvider", "Setting"]);
 });
 
@@ -831,6 +835,41 @@ test("conditional permission rules depend on the platform or company view of the
   );
 });
 
+test("cooldown resets and embed widgets keep the console's platform and embed rules", async () => {
+  const token = appToken();
+  const all = await routes();
+  const find = (method: string, key: string) => {
+    const route = all.find((entry) => entry.method === method && entry.key === key);
+    assert.ok(route, `${method} ${key}`);
+    return route;
+  };
+  const reset = find("POST", "v1/providers/health/cooldowns/reset");
+  const widgets = find("GET", "v1/embed-widgets");
+  const target = JSON.stringify({ id: "dep1", scope: "endpoint" });
+
+  setRequest();
+  signedInWith(token, appRow(["providers:manage"], { orgId: "orgabcdef12" }));
+  const company = await call(reset, { authorization: `Bearer ${token}` }, target);
+  assert.equal(company.status, 403);
+  assert.match((await problem(company)).code, /^(FORBIDDEN|PLATFORM_ONLY)$/);
+  assert.deepEqual(touched(), ["Session", "Setting"]);
+
+  signedInWith(token, appRow(["providers:manage"]));
+  const unknown = await call(reset, { authorization: `Bearer ${token}` }, target);
+  assert.deepEqual([unknown.status, (await problem(unknown)).code], [404, "NOT_FOUND"]);
+  assert.ok(touched().includes("Deployment"), "a platform manager reaches the reset service");
+
+  signedInWith(token, appRow([]));
+  const outsider = await call(widgets, { authorization: `Bearer ${token}` });
+  assert.deepEqual([outsider.status, (await problem(outsider)).code], [403, "FORBIDDEN"]);
+  assert.deepEqual(touched(), ["Session", "Setting"]);
+
+  signedInWith(token, appRow(["settings:manage"]));
+  const overseer = await call(widgets, { authorization: `Bearer ${token}` });
+  assert.equal(overseer.status, 200);
+  assert.ok(touched().includes("EmbedWidget"), "a platform settings manager lists embed widgets");
+});
+
 test("a role outside the allowed list is refused on every route except sign-out, and owners are always allowed", async () => {
   const token = appToken();
   const enterprise = JSON.stringify({
@@ -913,8 +952,11 @@ test("the instance description lists every capability key the app reads", async 
     "chat",
     "connect",
     "connectPurge",
+    "cooldownReset",
     "digest",
+    "embedWidgets",
     "jevSource",
+    "kickoffDiagnostics",
     "live",
     "mcpBuildBudgets",
     "mcpBuilds",
@@ -941,7 +983,10 @@ test("the instance description lists every capability key the app reads", async 
       data.capabilities.jevSource,
       data.capabilities.chat,
       data.capabilities.totpEnrollment,
+      data.capabilities.cooldownReset,
+      data.capabilities.kickoffDiagnostics,
+      data.capabilities.embedWidgets,
     ],
-    [true, true, true, true, true, true, true, true, true, true, true, true, true],
+    [true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true],
   );
 });

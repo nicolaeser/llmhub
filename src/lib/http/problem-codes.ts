@@ -194,6 +194,10 @@ export const PROBLEMS = {
   ROLE_IN_USE: { status: 409, title: "This role is still assigned to users" },
   ROLE_PROTECTED: { status: 403, title: "Built-in roles cannot be modified or deleted" },
   ROLE_NOT_TEMPLATE: { status: 422, title: "The referenced role is not a template" },
+  EMBED_LIMIT_REACHED: { status: 409, title: "You reached the limit of embed widgets" },
+  EMBED_TARGET_REQUIRED: { status: 422, title: "Choose a company or account the widget may show" },
+  EMBED_ORIGIN_INVALID: { status: 422, title: "Allowed origins must be http or https origins" },
+  EMBED_EXPIRY_INVALID: { status: 422, title: "The expiry must lie in the future and within a year" },
 } as const satisfies Record<string, ProblemSpec>;
 
 const STATUS_TITLES: Record<number, string> = {
