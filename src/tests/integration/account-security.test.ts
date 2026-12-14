@@ -5,13 +5,17 @@ import { AuthError } from "@/lib/auth/errors";
 import { verifyPassword } from "@/lib/auth/password";
 import { permissions } from "@/lib/auth/permissions";
 import {
+  cancelOwnTotpEnrollment,
   changeOwnPassword,
+  confirmOwnTotpEnrollment,
   confirmTotpReplacement,
   regenerateRecoveryCodes,
   removeOwnPasskey,
+  startOwnTotpEnrollment,
   startPasskeyRegistration,
   startTotpReplacement,
 } from "@/lib/auth/account-security";
+import { verifySecondFactor } from "@/lib/auth/second-factor";
 import { resetUserTwoFactor, setUserPassword } from "@/lib/auth/users";
 import { closeDatabase, uniqueName } from "./support/database";
 import { enrollTotp, givePassword, secondFactorFailures, totpCode, wrongTotpCode } from "./support/factors";
@@ -39,6 +43,47 @@ async function signedInUser(data: TestData, options: { permissions?: typeof perm
   const session = sessionOf(user, { permissions: options.permissions, sessionId: current.id });
   return { user, session, current, ...factors };
 }
+
+test("an account without an authenticator sets one up from its session and gets recovery codes", async () => {
+  const data = new TestData();
+  try {
+    const user = await data.user();
+    const current = await db.orm.public.Session.create({
+      userId: user.id,
+      tokenHash: uniqueName("token"),
+      secondFactor: "SSO",
+      expiresAt: new Date(Date.now() + 86_400_000),
+    });
+    const session = sessionOf(user, { sessionId: current.id });
+
+    await assert.rejects(startTotpReplacement(session, { code: "123456" }), authError("TWO_FACTOR_ENROLLMENT_REQUIRED"));
+
+    const abandoned = await startOwnTotpEnrollment(session);
+    assert.deepEqual(await cancelOwnTotpEnrollment(session), { cancelled: true });
+    await assert.rejects(
+      confirmOwnTotpEnrollment(session, { code: await totpCode(abandoned.secret) }),
+      authError("TWO_FACTOR_CHANGED"),
+    );
+
+    const enrollment = await startOwnTotpEnrollment(session);
+    await assert.rejects(
+      confirmOwnTotpEnrollment(session, { code: await wrongTotpCode(enrollment.secret) }),
+      authError("INVALID_SECOND_FACTOR"),
+    );
+    const { recoveryCodes } = await confirmOwnTotpEnrollment(session, { code: await totpCode(enrollment.secret) });
+    assert.equal(recoveryCodes.length, 10);
+
+    const stored = await db.orm.public.UserTotp.where({ userId: user.id }).firstOrThrow();
+    assert.ok(stored.enabledAt);
+    assert.equal(stored.pendingSecret, null);
+    assert.equal(await verifySecondFactor(user.id, { method: "recovery", code: recoveryCodes[0] }), "RECOVERY");
+    await assert.rejects(startOwnTotpEnrollment(session), authError("TWO_FACTOR_ALREADY_ENABLED"));
+    const events = await db.orm.public.UserSecurityEvent.where({ userId: user.id, action: "2fa.enrolled" }).all();
+    assert.equal(events.length, 1);
+  } finally {
+    await data.cleanup();
+  }
+});
 
 test("replacing the authenticator needs a step-up code and a code from the new secret", async () => {
   const data = new TestData();

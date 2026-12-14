@@ -107,6 +107,7 @@ export default function AccountPage() {
                     <PasskeysCard
                       passkeys={overview.passkeys}
                       available={overview.passkeysAvailable}
+                      twoFactorEnabled={Boolean(overview.twoFactor.enabledAt)}
                       onChange={setOverview}
                     />
                   </div>

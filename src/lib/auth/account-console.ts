@@ -1,7 +1,9 @@
 import "server-only";
 import {
+  cancelOwnTotpEnrollment,
   cancelTotpReplacement,
   changeOwnPassword,
+  confirmOwnTotpEnrollment,
   confirmTotpReplacement,
   finishPasskeyRegistration,
   regenerateRecoveryCodes,
@@ -10,6 +12,7 @@ import {
   revokeOtherSessions,
   revokeOwnSession,
   securityOverview,
+  startOwnTotpEnrollment,
   startPasskeyRegistration,
   startTotpReplacement,
 } from "@/lib/auth/account-security";
@@ -33,6 +36,19 @@ export async function restoreAccountCredentials() {
 
 export async function changeAccountPassword(input: unknown) {
   return overviewAfter((session) => changeOwnPassword(session, input));
+}
+
+export async function beginTotpEnrollment() {
+  return startOwnTotpEnrollment(await requireInteractiveSession());
+}
+
+export async function confirmAccountTotpEnrollment(input: unknown) {
+  const { recoveryCodes } = await confirmOwnTotpEnrollment(await requireInteractiveSession(), input);
+  return { recoveryCodes, overview: await securityOverview(await requireInteractiveSession()) };
+}
+
+export async function cancelAccountTotpEnrollment() {
+  return overviewAfter((session) => cancelOwnTotpEnrollment(session));
 }
 
 export async function beginTotpReplacement(input: unknown) {

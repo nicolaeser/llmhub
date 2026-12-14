@@ -1,6 +1,5 @@
 import "server-only";
 import db from "@/lib/db/prisma";
-import { isUniqueViolation } from "@/lib/db/errors";
 import { atomic } from "@/lib/db/sql";
 import { AuthError, parseAuthInput } from "@/lib/auth/errors";
 import { digest, randomToken } from "@/lib/crypto";
@@ -39,13 +38,8 @@ import {
   reserveAttempts,
   secondFactorThrottle,
 } from "@/lib/auth/throttle";
-import {
-  matchTotp,
-  newTotpSecret,
-  openTotpSecret,
-  sealTotpSecret,
-  totpEnrollment,
-} from "@/lib/auth/totp";
+import { matchTotp, openTotpSecret, totpEnrollment } from "@/lib/auth/totp";
+import { enablePendingTotp, pendingEnrollmentSecret, stageTotpEnrollment } from "@/lib/auth/totp-enrollment";
 import { localSignInAccess, recordEmergencySignIn } from "@/lib/auth/local-sign-in";
 import { securityEvent, userActor } from "@/lib/auth/security-events";
 import { clientBucket } from "@/lib/http/client-ip";
@@ -68,12 +62,10 @@ import type {
   TotpEnrollment,
 } from "@/types/security";
 
-const ENROLLMENT_WINDOW_MS = 15 * 60 * 1000;
 const MINUTE_MS = 60 * 1000;
 const CLIENT_SIGN_INS_PER_MINUTE = 30;
 const CLIENT_FAILURES = 10;
 const ACCOUNT_FAILURES = 50;
-const ENROLLMENT_STARTS = 10;
 const CLIENT_PASSKEY_LOGINS_PER_MINUTE = 20;
 const PASSKEY_LOGINS_PER_MINUTE = 120;
 const secondFactorMethods: readonly SecondFactorMethod[] = ["TOTP", "RECOVERY", "PASSKEY"];
@@ -190,26 +182,7 @@ async function completeSignIn(
 
 export async function startEnrollment(transport: SignInTransport = webSignIn): Promise<TotpEnrollment> {
   const challenge = await currentLoginChallenge("ENROLL", transport);
-  const userId = challenge.userId;
-  await assertRequestRate(`totp-enroll:${userId}`, ENROLLMENT_STARTS, ENROLLMENT_WINDOW_MS);
-  const secret = newTotpSecret();
-  const pendingSecret = sealTotpSecret(userId, secret);
-  const pendingAt = new Date();
-  const existing = await db.orm.public.UserTotp.where({ userId }).select("enabledAt").first();
-  if (existing?.enabledAt) throw new AuthError("TWO_FACTOR_ALREADY_ENABLED");
-  let stored = false;
-  if (!existing) {
-    try {
-      await db.orm.public.UserTotp.create({ userId, pendingSecret, pendingAt });
-      stored = true;
-    } catch (error) {
-      if (!isUniqueViolation(error)) throw error;
-    }
-  }
-  if (!stored) {
-    const count = await db.orm.public.UserTotp.where({ userId, enabledAt: null }).updateAndCount({ pendingSecret, pendingAt });
-    if (count !== 1) throw new AuthError("TWO_FACTOR_ALREADY_ENABLED");
-  }
+  const secret = await stageTotpEnrollment(challenge.userId);
   return {
     ...(await totpEnrollment(challenge.user.email, secret)),
     expiresAt: challenge.expiresAt.toISOString(),
@@ -224,16 +197,7 @@ export async function confirmEnrollment(
   const challenge = await currentLoginChallenge("ENROLL", transport);
   const userId = challenge.userId;
   await reserveChallengeAttempt(challenge.id);
-  const row = await db.orm.public.UserTotp.where({ userId }).select("pendingSecret", "pendingAt", "enabledAt").first();
-  if (
-    !row?.pendingSecret ||
-    !row.pendingAt ||
-    row.enabledAt ||
-    Date.now() - row.pendingAt.getTime() > ENROLLMENT_WINDOW_MS
-  ) {
-    throw new AuthError("TWO_FACTOR_CHANGED");
-  }
-  const pendingSecret = row.pendingSecret;
+  const pendingSecret = await pendingEnrollmentSecret(userId);
   const step = await guardSecondFactor(userId, () =>
     matchTotp(openTotpSecret(userId, pendingSecret), code, null),
   );
@@ -252,16 +216,7 @@ export async function confirmEnrollment(
   }
   const { codes, hashes } = newRecoveryCodes();
   const enrolled = await db.transaction(async (tx) => {
-    const updated = await tx.orm.public.UserTotp.where({ userId, pendingSecret, enabledAt: null }).updateAndCount({
-      secret: pendingSecret,
-      enabledAt: new Date(),
-      lastTimeStep: step,
-      pendingSecret: null,
-      pendingAt: null,
-    });
-    if (!updated) return false;
-    await tx.orm.public.RecoveryCode.where({ userId }).deleteAndCount();
-    await tx.orm.public.RecoveryCode.createAndCount(hashes.map((codeHash) => ({ userId, codeHash })));
+    if (!(await enablePendingTotp(tx, userId, pendingSecret, step, hashes))) return false;
     if (session) {
       await tx.orm.public.Session.create({
         userId,

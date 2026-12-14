@@ -40,7 +40,13 @@
     "replaceTitle": "Set up the new authenticator",
     "activate": "Activate new authenticator",
     "replaced": "Authenticator replaced. Other sessions were signed out.",
-    "newCodesTitle": "New recovery codes"
+    "newCodesTitle": "New recovery codes",
+    "setup": "Set up authenticator",
+    "setupHint": "Your account has no authenticator yet. Add one to get recovery codes, add passkeys, and sign in with your password.",
+    "setupTitle": "Set up your authenticator",
+    "setupActivate": "Activate authenticator",
+    "enrolled": "Authenticator set up. Save your recovery codes.",
+    "recoveryCodesTitle": "Your recovery codes"
   },
   "passkeys": {
     "title": "Passkeys",
@@ -63,7 +69,8 @@
     "removeLabel": "Remove {name}",
     "removeStepUp": "Confirm with your authenticator to remove {name}.",
     "added": "Passkey added",
-    "removed": "Passkey removed"
+    "removed": "Passkey removed",
+    "needsAuthenticator": "Set up an authenticator first to add passkeys."
   },
   "sessions": {
     "title": "Active sessions",

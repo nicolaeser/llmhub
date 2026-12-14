@@ -40,10 +40,12 @@ import {
 export default function PasskeysCard({
   passkeys,
   available,
+  twoFactorEnabled,
   onChange,
 }: {
   passkeys: PasskeyView[];
   available: boolean;
+  twoFactorEnabled: boolean;
   onChange: (overview: SecurityOverview) => void;
 }) {
   const t = useTranslations("Account.passkeys");
@@ -111,7 +113,7 @@ export default function PasskeysCard({
     });
   }
 
-  const canAdd = available && browserSupport;
+  const canAdd = available && browserSupport && twoFactorEnabled;
 
   return (
     <Card className="gap-4">
@@ -136,6 +138,8 @@ export default function PasskeysCard({
         </Alert>
       ) : !browserSupport ? (
         <p className="text-sm text-muted">{t("unsupported")}</p>
+      ) : !twoFactorEnabled ? (
+        <p className="text-sm text-muted">{t("needsAuthenticator")}</p>
       ) : null}
       {passkeys.length ? (
         <ul className="divide-y divide-border">

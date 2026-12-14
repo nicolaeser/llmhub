@@ -3,9 +3,12 @@
 import { loadMobileAppEntry } from "@/lib/console/mobile-app-entry";
 import {
   beginPasskeyRegistration,
+  beginTotpEnrollment,
   beginTotpReplacement,
+  cancelAccountTotpEnrollment,
   cancelAccountTotpReplacement,
   changeAccountPassword,
+  confirmAccountTotpEnrollment,
   confirmAccountTotpReplacement,
   createOwnManagementKey,
   finishAccountPasskeyRegistration,
@@ -31,6 +34,18 @@ export async function restoreOwnCredentialsAction(...args: Parameters<typeof res
 
 export async function changePasswordAction(...args: Parameters<typeof changeAccountPassword>) {
   return runAction(() => changeAccountPassword(...args));
+}
+
+export async function startTotpEnrollmentAction() {
+  return runAction(() => beginTotpEnrollment());
+}
+
+export async function confirmTotpEnrollmentAction(...args: Parameters<typeof confirmAccountTotpEnrollment>) {
+  return runAction(() => confirmAccountTotpEnrollment(...args));
+}
+
+export async function cancelTotpEnrollmentAction() {
+  return runAction(() => cancelAccountTotpEnrollment());
 }
 
 export async function startTotpReplacementAction(...args: Parameters<typeof beginTotpReplacement>) {
