@@ -592,6 +592,24 @@ const ACCOUNT: AppApiOperation[] = [
   ),
   op(
     "POST",
+    "/account/totp/enrollment",
+    null,
+    "Start setting up an authenticator on an account without one; answers the secret once",
+  ),
+  op(
+    "DELETE",
+    "/account/totp/enrollment",
+    null,
+    "Cancel an authenticator setup",
+  ),
+  op(
+    "POST",
+    "/account/totp/enrollment/confirm",
+    null,
+    "Confirm the new authenticator; answers the recovery codes once",
+  ),
+  op(
+    "POST",
     "/account/totp/replacement",
     null,
     "Start replacing the authenticator; answers the new secret once",

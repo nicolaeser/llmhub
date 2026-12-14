@@ -40,7 +40,13 @@
     "replaceTitle": "Neuen Authenticator einrichten",
     "activate": "Neuen Authenticator aktivieren",
     "replaced": "Authenticator ersetzt. Andere Sitzungen wurden abgemeldet.",
-    "newCodesTitle": "Neue Wiederherstellungscodes"
+    "newCodesTitle": "Neue Wiederherstellungscodes",
+    "setup": "Authenticator einrichten",
+    "setupHint": "Für dein Konto ist noch kein Authenticator eingerichtet. Richte einen ein, um Wiederherstellungscodes zu erhalten, Passkeys hinzuzufügen und dich mit Passwort anzumelden.",
+    "setupTitle": "Authenticator einrichten",
+    "setupActivate": "Authenticator aktivieren",
+    "enrolled": "Authenticator eingerichtet. Speichere deine Wiederherstellungscodes.",
+    "recoveryCodesTitle": "Deine Wiederherstellungscodes"
   },
   "passkeys": {
     "title": "Passkeys",
@@ -63,7 +69,8 @@
     "removeLabel": "{name} entfernen",
     "removeStepUp": "Bestätige mit deinem Authenticator, um {name} zu entfernen.",
     "added": "Passkey hinzugefügt",
-    "removed": "Passkey entfernt"
+    "removed": "Passkey entfernt",
+    "needsAuthenticator": "Richte zuerst einen Authenticator ein, um Passkeys hinzuzufügen."
   },
   "sessions": {
     "title": "Aktive Sitzungen",

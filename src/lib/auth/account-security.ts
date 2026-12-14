@@ -31,6 +31,13 @@ import {
   totpEnrollment,
 } from "@/lib/auth/totp";
 import {
+  TOTP_ENROLLMENT_WINDOW_MS,
+  discardPendingEnrollment,
+  enablePendingTotp,
+  pendingEnrollmentSecret,
+  stageTotpEnrollment,
+} from "@/lib/auth/totp-enrollment";
+import {
   recordSecurityEvent,
   securityEvent,
   securityEventViews,
@@ -167,6 +174,38 @@ export async function changeOwnPassword(session: AuthenticatedSession, raw: unkn
   if (!changed) throw new AuthError("PASSWORD_CHANGED");
   await clearFailedAttempts(throttleKey);
   return { changed: true as const };
+}
+
+export async function startOwnTotpEnrollment(session: AuthenticatedSession): Promise<TotpEnrollment> {
+  const userId = session.user.id;
+  const secret = await stageTotpEnrollment(userId);
+  return {
+    ...(await totpEnrollment(session.user.email, secret)),
+    expiresAt: new Date(Date.now() + TOTP_ENROLLMENT_WINDOW_MS).toISOString(),
+  };
+}
+
+export async function confirmOwnTotpEnrollment(session: AuthenticatedSession, raw: unknown) {
+  const { code } = parseAuthInput(totpCodeSchema, raw);
+  const userId = session.user.id;
+  const pendingSecret = await pendingEnrollmentSecret(userId);
+  const step = await guardSecondFactor(userId, () =>
+    matchTotp(openTotpSecret(userId, pendingSecret), code, null),
+  );
+  const { codes, hashes } = newRecoveryCodes();
+  const meta = await requestMeta();
+  const enrolled = await db.transaction(async (tx) => {
+    if (!(await enablePendingTotp(tx, userId, pendingSecret, step, hashes))) return false;
+    await tx.orm.public.UserSecurityEvent.create({ userId, ...securityEvent(userActor(userId), "2fa.enrolled", meta.ipAddress) });
+    return true;
+  });
+  if (!enrolled) throw new AuthError("TWO_FACTOR_CHANGED");
+  return { recoveryCodes: codes };
+}
+
+export async function cancelOwnTotpEnrollment(session: AuthenticatedSession) {
+  await discardPendingEnrollment(session.user.id);
+  return { cancelled: true as const };
 }
 
 export async function startTotpReplacement(

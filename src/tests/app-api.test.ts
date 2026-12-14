@@ -49,6 +49,8 @@ const SELF_SERVICE = new Set([
   "v1/updates",
   "v1/account/security",
   "v1/account/password",
+  "v1/account/totp/enrollment",
+  "v1/account/totp/enrollment/confirm",
   "v1/account/totp/replacement",
   "v1/account/totp/replacement/confirm",
   "v1/account/recovery-codes",
