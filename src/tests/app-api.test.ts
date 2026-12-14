@@ -452,7 +452,7 @@ test("success answers use the data envelope and are never cached", async () => {
   ).data;
   assert.equal(described.product, "llmhub");
   assert.equal(described.appAccess, true);
-  assert.equal(described.api.revision, 10);
+  assert.equal(described.api.revision, 11);
   assert.deepEqual(touched(), ["IdentityProvider", "Setting"]);
 });
 
@@ -924,6 +924,7 @@ test("the instance description lists every capability key the app reads", async 
     "policy",
     "push",
     "search",
+    "totpEnrollment",
   ]);
   assert.deepEqual(
     [
@@ -939,7 +940,8 @@ test("the instance description lists every capability key the app reads", async 
       data.capabilities.mcpInstanceToolRefresh,
       data.capabilities.jevSource,
       data.capabilities.chat,
+      data.capabilities.totpEnrollment,
     ],
-    [true, true, true, true, true, true, true, true, true, true, true, true],
+    [true, true, true, true, true, true, true, true, true, true, true, true, true],
   );
 });

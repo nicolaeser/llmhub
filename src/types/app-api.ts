@@ -157,6 +157,7 @@ export type InstanceMetadata = {
     mcpInstanceToolRefresh: boolean;
     jevSource: boolean;
     chat: boolean;
+    totpEnrollment: boolean;
   };
 };
 
