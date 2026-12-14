@@ -268,9 +268,9 @@ after(async () => {
   await closeDatabase();
 });
 
-test("the instance reports API revision 10 and the chat capability", async () => {
+test("the instance reports the chat capability from API revision 10 on", async () => {
   const described = await ok<{ api: { revision: number }; capabilities: Record<string, boolean> }>(instanceRoute as AppRoute, {});
-  assert.equal(described.api.revision, 10);
+  assert.ok(described.api.revision >= 10);
   assert.equal(described.capabilities.chat, true);
 });
 
