@@ -63,6 +63,7 @@ export type ScreenOptions = {
   pool?: PublicPool;
   auth?: Request;
   gate?: (req: Request) => Promise<Principal>;
+  read?: (req: Request) => Promise<JsonMap>;
   prepare?: (gated: GatedRequest) => Promise<GatedRequest>;
 };
 

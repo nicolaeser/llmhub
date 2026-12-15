@@ -84,16 +84,26 @@ test("the app API surface is the catalog: same operations, same summaries, style
 });
 
 test("chat completions, Responses, and Messages document the session affinity headers", () => {
-  const documented = OPENAPI_PATHS.filter((row) => row.headers?.length).map((row) => `${row.method} ${row.path}`);
+  const affinity = OPENAPI_PATHS.filter((row) => row.headers?.some((header) => header.name === "x-session-affinity"));
+  const documented = affinity.map((row) => `${row.method} ${row.path}`);
   assert.deepEqual(documented.sort(), [
     "POST /api/v1/chat/completions",
     "POST /api/v1/messages",
     "POST /api/v1/responses",
   ]);
-  for (const row of OPENAPI_PATHS.filter((entry) => entry.headers?.length)) {
+  for (const row of affinity) {
     assert.deepEqual(row.headers, [
       { name: "x-session-affinity", direction: "request" },
       { name: "x-llmhub-deployment", direction: "response" },
     ]);
   }
+});
+
+test("System One documents image and long context opt-ins and uses the selected alias", () => {
+  const row = OPENAPI_PATHS.find((entry) => entry.path === "/api/v1/systemone");
+  assert.deepEqual(row?.headers, [
+    { name: "typesafe-danger-zone-images", direction: "request" },
+    { name: "typesafe-danger-zone-long-context", direction: "request" },
+  ]);
+  assert.match(exampleRequestBody("POST", "/api/v1/systemone", "triage") ?? "", /"model": "triage"/);
 });

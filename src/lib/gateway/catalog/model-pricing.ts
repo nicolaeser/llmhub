@@ -4,7 +4,7 @@ import { REPORTED_COST_KINDS } from "@/lib/gateway/billing/cost";
 import { splitTag } from "@/lib/gateway/catalog/model-catalog";
 import { minuteClock, PRICE_WINDOW_FIELDS, priceAt, priceWindowRates } from "@/lib/gateway/billing/price-schedule";
 import { routePool } from "@/lib/gateway/routing/route-pool";
-import { attachModelFacts } from "@/lib/gateway/routing/model-facts";
+import { attachModelFacts, systemOneFacts } from "@/lib/gateway/routing/model-facts";
 import { modeSupport } from "@/lib/gateway/dispatch/service-mode";
 import { extraNamesOf, hiddenExtraNamesOf } from "@/lib/gateway/catalog/model-names";
 import { variantsOf } from "@/lib/gateway/catalog/model-variants";
@@ -120,8 +120,10 @@ export async function pricedModels(at: Date, aliases?: string[]): Promise<Public
         at,
       );
     const extraNames = extraNamesOf(group.extraNames);
+    const systemOne = targets[index].filter((route) => route.pool === "api").map(systemOneFacts).find(Boolean);
     return {
       alias: group.alias,
+      ...(systemOne ? { systemOne } : {}),
       vendor: group.vendor,
       displayName: group.displayName,
       tags: [splitTag(group.alias).tag].filter(Boolean),

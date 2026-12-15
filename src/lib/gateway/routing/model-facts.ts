@@ -17,13 +17,18 @@ type FactIndex = {
 let current: FactIndex | null = null;
 let loading: Promise<FactIndex> | null = null;
 
+export function systemOneFacts(route: FactTarget): ModelFacts["systemOne"] {
+  return route.facts?.systemOne ?? (route.kind === "typesafe" ? { releaseDate: "", text: false } : undefined);
+}
+
 export function factsByModel(discovered: unknown): ReadonlyMap<string, ModelFacts> {
   const models = new Map<string, ModelFacts>();
   for (const model of discoveredOf(discovered)) {
-    if (!model.serviceTiers && !model.accessPrograms && !model.variants && !model.generation && model.contextLength <= 0) {
+    if (!model.systemOne && !model.serviceTiers && !model.accessPrograms && !model.variants && !model.generation && model.contextLength <= 0) {
       continue;
     }
     const facts: ModelFacts = {};
+    if (model.systemOne) facts.systemOne = model.systemOne;
     if (model.serviceTiers) facts.serviceTiers = model.serviceTiers;
     if (model.accessPrograms) facts.accessPrograms = model.accessPrograms;
     if (model.variants) facts.variants = model.variants;

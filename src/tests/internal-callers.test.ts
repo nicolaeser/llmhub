@@ -399,7 +399,7 @@ test("a decision model on an OpenAI-compatible custom host serves /api/v1/system
   const request = {
     model: "acme-decider",
     state: { ticket: "refund" },
-    questions: { approve: { type: "noul", instructions: "Approve the refund?" } },
+    questions: { same_model: { type: "choice", criteria: { "llama-3.3-70b-instruct": "Llama", none: "Other" } } },
   };
   try {
     resetGateway();

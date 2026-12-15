@@ -1,6 +1,7 @@
 import { APP_API_CATALOG } from "@/lib/app-api/catalog";
 import { APP_API_PREFIX, gatewayPath, MANAGEMENT_PREFIX } from "@/lib/gateway/api-paths";
 import { ANTHROPIC_VERSION_2023, ANTHROPIC_VERSION_2026 } from "@/lib/gateway/protocols/anthropic-version";
+import { SYSTEM_ONE_OPT_INS } from "@/lib/gateway/protocols/systemone-headers";
 import type { OpenApiHeader, OpenApiMethod, OpenApiPath, TryTarget } from "@/types/api-ref";
 
 export const ANTHROPIC_VERSION = ANTHROPIC_VERSION_2026;
@@ -148,7 +149,7 @@ export function exampleRequestBody(
       state: "I was charged twice. Please help.",
       questions: {
         billing: { type: "noul", instructions: "Is this message about billing?" },
-        tone: { type: "choice", instructions: "What is the tone?", criteria: { calm: null, angry: null } },
+        tone: { type: "choice", instructions: "What is the tone?", criteria: { calm: "Neutral request", angry: "Expresses frustration" } },
       },
     },
     "/v1/moderations": { model: alias, input: "Hello" },
@@ -250,7 +251,13 @@ const GATEWAY_PATHS: OpenApiPath[] = [
   { method: "POST", path: "/api/v1/responses/input_tokens", summary: "Count Responses input tokens", style: "openai" },
   { method: "POST", path: "/api/v1/messages", summary: "Create an Anthropic Messages response", style: "anthropic", headers: SESSION_AFFINITY_HEADERS },
   { method: "POST", path: "/api/v1/messages/count_tokens", summary: "Count Anthropic Messages input tokens", style: "anthropic" },
-  { method: "POST", path: "/api/v1/systemone", summary: "Answer typed decision questions (TypeSafe Jev)", style: "openai" },
+  {
+    method: "POST",
+    path: "/api/v1/systemone",
+    summary: "Answer System One questions with Jev or another decision model",
+    style: "openai",
+    headers: SYSTEM_ONE_OPT_INS.map((name) => ({ name, direction: "request" })),
+  },
   { method: "POST", path: "/api/v1/integrations/mcp", summary: "Call a published integration tool over MCP", style: "openai" },
   { method: "POST", path: "/api/v1/mcp", summary: "Answer MCP clients of the removed combined endpoint with a JSON-RPC error that points to /api/v1/mcp/{serverId}", style: "openai" },
   { method: "GET", path: "/api/v1/mcp", summary: "List the caller's MCP endpoints: one per MCP server, one per readable knowledge base, all knowledge bases, and the LLM Hub system endpoint when allowed", style: "openai" },

@@ -67,7 +67,7 @@ import {
   recordUncooledFailure,
   rejectedCooldowns,
 } from "@/lib/gateway/routing/provider-health";
-import { attachModelFacts } from "@/lib/gateway/routing/model-facts";
+import { attachModelFacts, systemOneFacts } from "@/lib/gateway/routing/model-facts";
 import { attachConnectAccounts, lacksOwnCredential } from "@/lib/gateway/routing/connect-accounts";
 import type { CostFilter } from "@/types/billing";
 import type {
@@ -157,8 +157,9 @@ export async function loadGroup(requested: string): Promise<ResolvedModelGroup> 
       .include("group", (group) => group.select("mergeSystemMessages"))
       .where((route) => route.group.some((group) => group.enabled.eq(true)))
       .all();
-    const mapped = rows.map((row) => ({ ...mapDeployment(row), merge_system_messages: row.group?.mergeSystemMessages ?? false }));
-    await attachModelFacts(mapped);
+    const targets = rows.map((row) => ({ ...mapDeployment(row), merge_system_messages: row.group?.mergeSystemMessages ?? false }));
+    await attachModelFacts(targets);
+    const mapped = targets.filter((route) => systemOneFacts(route)?.text !== false);
     await attachConnectAccounts(mapped);
     return {
       alias: "auto",

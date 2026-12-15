@@ -41,7 +41,7 @@ function isEventStream(res: Response): boolean {
 
 export async function gateModelRequest(req: Request, options: ScreenOptions = {}): Promise<GatedRequest> {
   const authenticated = options.gate ? await options.gate(req) : await gateRequest(options.auth ?? req, options.pool);
-  const read = { principal: authenticated, raw: await readBody(req) };
+  const read = { principal: authenticated, raw: await (options.read ?? readBody)(req) };
   const requestedModel = noteRequestedModel(authenticated, read.raw);
   const { principal: gated, raw } = options.prepare ? await options.prepare(read) : read;
   if (gated.trace) {

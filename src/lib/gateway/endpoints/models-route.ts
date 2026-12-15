@@ -157,6 +157,26 @@ function listResponse(data: JsonMap[]): Response {
   });
 }
 
+function systemOneList(models: PublicModel[], allowed: (alias: string) => boolean, created: Date, sdk: boolean): Response {
+  const owners = nameIndex(models, new Set(models.map((model) => model.alias)));
+  const available = models.filter((model) => model.systemOne && listedIn(model, "api") && allowed(model.alias));
+  if (!sdk) {
+    return listResponse(available.flatMap((model) => [
+      routedEntry(model, model.alias, "api", "api", created),
+      ...nameEntries(model, owners, "api", "api", created, false),
+    ]));
+  }
+  return NextResponse.json({
+    models: available.flatMap((model) =>
+      [model.alias, ...ownedNames(model, owners, false)].map((name) => ({
+        name,
+        description: model.displayName || model.alias,
+        release_date: model.systemOne?.releaseDate ?? "",
+      })),
+    ),
+  });
+}
+
 export function listModelsRoute(pool: PublicPool) {
   return async (req: Request): Promise<Response> => {
     try {
@@ -165,6 +185,10 @@ export function listModelsRoute(pool: PublicPool) {
       const models = [...(await pricedModels(created)), AUTO_MODEL];
       const allowed = (alias: string) => modelPermitted(principal, alias);
       const query = new URL(req.url).searchParams;
+      const typeSafe = req.headers.has("x-typesafe-sdk");
+      if (pool === "api" && (typeSafe || query.get("output_modalities") === "decisions")) {
+        return systemOneList(models, allowed, created, typeSafe);
+      }
       if (query.has(CODEX_VERSION_PARAM)) {
         const aliases = modelEntries(models, pool, allowed, created, { extraNames: false });
         const named = extraNameEntries(models, pool, allowed, created);

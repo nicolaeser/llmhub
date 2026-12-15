@@ -12,7 +12,7 @@ import { isSignInKind, PROVIDER_CATALOG, speaksMuse } from "@/lib/gateway/upstre
 import { CLAUDE_OAUTH_BETAS } from "@/lib/gateway/upstreams/claude";
 import { ANTHROPIC_VERSION_2023, ANTHROPIC_VERSION_HEADER } from "@/lib/gateway/protocols/anthropic-version";
 import { CODEX_CLIENT_VERSION, codexModelFacts } from "@/lib/gateway/upstreams/codex";
-import { asRecord, asString } from "@/lib/gateway/core";
+import { asRecord, asString, asStringArray } from "@/lib/gateway/core";
 import { providerAuth } from "@/lib/gateway/upstreams/credentials";
 import { GateError } from "@/lib/gateway/errors";
 import { readJsonOr } from "@/lib/utils/json";
@@ -29,6 +29,7 @@ import type {
   DiscoveredModel,
   ModelPrice,
   RepricedModel,
+  SystemOneModel,
   UpstreamAuth,
 } from "@/types/providers";
 
@@ -38,20 +39,16 @@ const PRICE_EPSILON = 1e-9;
 
 const UNCHANGED: DiscoveredDiff = { added: [], removed: [], repriced: [], changed: false };
 
-function modelsUrl(kind: string, base: string): string {
+function modelsUrl(kind: string, base: string, listing: "models" | "embeddings"): string {
   let b = base.trim().replace(/\/$/, "");
   if (!b) {
     b = (PROVIDER_CATALOG.find((k) => k.kind === kind)?.default_base_url ?? "").replace(/\/$/, "");
   }
   if (!b) throw new Error("BASE_URL_REQUIRED");
   if (kind === "codex") return `${b}/models?client_version=${CODEX_CLIENT_VERSION}`;
-  if (b.endsWith("/models")) return b;
-  if (b.endsWith("/v1")) return `${b}/models`;
-  return `${b}/v1/models`;
-}
-
-function embeddingModelsUrl(kind: string, base: string): string {
-  return `${modelsUrl(kind, base).replace(/\/models$/, "")}/embeddings/models`;
+  if (!b.endsWith("/models")) b += b.endsWith("/v1") ? "/models" : "/v1/models";
+  if (listing === "embeddings") return b.replace(/\/models$/, "/embeddings/models");
+  return OPENROUTER_KINDS.has(kind) ? `${b}?output_modalities=text,decisions` : b;
 }
 
 async function fetchAntigravityModels(auth: UpstreamAuth): Promise<DiscoveredModel[]> {
@@ -111,6 +108,15 @@ async function fetchOpenRouterModels(row: ProviderSyncRecord, auth: UpstreamAuth
   return [...listed, ...embeddings.filter((model) => !known.has(model.id))];
 }
 
+function systemOneModel(kind: string, model: Record<string, unknown>, nativeList: boolean): SystemOneModel | null {
+  const outputs = asStringArray(asRecord(model.architecture)?.output_modalities ?? model.output_modalities);
+  const native = nativeList && typeof model.name === "string" && typeof model.release_date === "string";
+  if (kind !== "typesafe" && !native && !outputs.includes("decisions")) return null;
+  const created = typeof model.created === "number" ? new Date(model.created * 1000) : null;
+  const releaseDate = asString(model.release_date) || (created?.toJSON() ?? "").slice(0, 10);
+  return { releaseDate, text: outputs.includes("text") };
+}
+
 export async function fetchProviderModels(
   kind: string,
   baseUrl: string,
@@ -118,7 +124,7 @@ export async function fetchProviderModels(
   authHeaders: Record<string, string> = {},
   listing: "models" | "embeddings" = "models",
 ): Promise<DiscoveredModel[]> {
-  const url = listing === "embeddings" ? embeddingModelsUrl(kind, baseUrl) : modelsUrl(kind, baseUrl);
+  const url = modelsUrl(kind, baseUrl, listing);
   const headers: Record<string, string> = { ...authHeaders, Accept: "application/json" };
   if (apiKey) {
     if (kind === "anthropic") {
@@ -129,7 +135,7 @@ export async function fetchProviderModels(
     }
   }
   if (kind === "claude") headers["anthropic-beta"] = CLAUDE_OAUTH_BETAS.join(",");
-  if (kind === "openrouter" || kind === "openrouter_eu") {
+  if (OPENROUTER_KINDS.has(kind)) {
     headers["HTTP-Referer"] = env.NEXT_PUBLIC_APP_URL;
     headers["X-Title"] = "LLM Hub";
   }
@@ -153,6 +159,7 @@ export async function fetchProviderModels(
     const id = asString(m.id) || asString(m.slug) || asString(m.name);
     if (!id || (kind === "codex" && m.visibility !== undefined && m.visibility !== "list")) continue;
     const pricing = parsePricing(m.pricing);
+    const systemOne = systemOneModel(kind, m, list === rec?.models);
     out.push({
       id,
       name: asString(m.display_name) || asString(m.name) || id,
@@ -161,6 +168,7 @@ export async function fetchProviderModels(
       costInputPer1k: pricing?.in ?? 0,
       costOutputPer1k: pricing?.out ?? 0,
       priceSource: pricing ? "provider" : "none",
+      ...(systemOne ? { systemOne } : {}),
       ...(kind === "codex" ? codexModelFacts(m) : {}),
     });
   }

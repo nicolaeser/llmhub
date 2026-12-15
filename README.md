@@ -133,8 +133,24 @@ To use LLM Hub from your own code or tools, set the base URL to:
 
 - `https://hub.example.com/api/v1` for OpenAI SDKs and OpenAI-compatible tools.
 - `https://hub.example.com/api` for Anthropic SDKs and Claude Code. They add `/v1/messages` themselves.
+- `https://hub.example.com/api` for the TypeSafe SDKs. They add `/v1/systemone` and `/v1/models` themselves.
 
 The **Developer** page in the console has step-by-step guides for Claude Code, Codex, Cursor, and other tools.
+
+### System One decisions
+
+Connect TypeSafe or OpenRouter and enable an alias for Jev or another [System One](https://docs.typesafe.ai/api/system-one) model. Use the alias in `model` and authenticate with your LLM Hub key. This example assumes the alias is `jev-latest`.
+
+```bash
+curl https://hub.example.com/api/v1/systemone \
+  -H "Authorization: Bearer $LLMHUB_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"jev-latest","state":"I was charged twice.","questions":{"billing":{"type":"noul","instructions":"Is this about billing?"}}}'
+```
+
+Read the probability from `answers.billing.noul`. The endpoint accepts `noul`, `choice`, `score`, and `box` questions in one non-streaming request. Send JSON or [multipart images](https://docs.typesafe.ai/images), optionally compressed with gzip or zstd. TypeSafe uses `TypeSafe-Danger-Zone-Images: true` for images and `TypeSafe-Danger-Zone-Long-Context: true` for extended context. Feature availability depends on the selected model.
+
+Use the SDK's `models.list()` or `GET /api/v1/models?output_modalities=decisions` to find aliases available to your key. The list includes TypeSafe deployments and providers that advertise decision support during discovery. You can also call a configured alias on a compatible custom server directly.
 
 ### Check that it runs
 
@@ -146,8 +162,8 @@ The **Developer** page in the console has step-by-step guides for Claude Code, C
 
 ## Features
 
-- **One API for many providers.** `/api/v1` supports chat completions, completions, Responses, Anthropic Messages (with token counting), embeddings, moderations, rerank, OCR, images, audio, files, batches, videos, and vector stores with search.
-- **Providers.** OpenAI, Anthropic, OpenRouter (global and EU), xAI, the Kimi API Platform (global and China), the Meta Model API, the Google Gemini API, Google Vertex AI, and any OpenAI-compatible endpoint. Vertex AI works with a service account key (with project and location) or an express mode API key, and serves Gemini, Claude, Imagen, and partner models.
+- **One API for many providers.** `/api/v1` supports chat completions, completions, Responses, Anthropic Messages (with token counting), [System One decisions](#system-one-decisions), embeddings, moderations, rerank, OCR, images, audio, files, batches, videos, and vector stores with search.
+- **Providers.** OpenAI, Anthropic, OpenRouter (global and EU), TypeSafe, xAI, the Kimi API Platform (global and China), the Meta Model API, the Google Gemini API, Google Vertex AI, and any OpenAI-compatible endpoint. Vertex AI works with a service account key (with project and location) or an express mode API key, and serves Gemini, Claude, Imagen, and partner models.
 - **Routing.** A model group maps one name (alias) to several deployments. It picks one by least in-flight requests, weighted random, lowest cost, priority, round robin, or remaining quota. Fallbacks and cooldowns handle failing providers, and a health view shows their state. Optional [session affinity](#session-affinity) keeps each conversation on one replica of a self-hosted model, so its prompt cache is reused. A model catalog finds new provider models every two hours and keeps aliases up to date.
 - **Subscription accounts.** You can also connect ChatGPT, Claude, SuperGrok, Google Antigravity, Kimi Code (kimi.com or kimi.ai), Meta Muse Code, and Devin plans. See [Subscription sign-ins](#subscription-sign-ins).
 - **LLM Hub Connect.** Share subscription accounts with another LLM Hub, for example a friend's, without handing over the sign-in. Each side keeps its own limits view and statistics. See [LLM Hub Connect](#llm-hub-connect).

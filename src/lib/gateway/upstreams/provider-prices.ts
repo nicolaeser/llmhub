@@ -43,6 +43,7 @@ export function discoveredOf(v: unknown): DiscoveredModel[] {
     const id = asString(rec.id);
     if (!id) continue;
     const generation = generationOf(rec.generation);
+    const systemOne = asRecord(rec.systemOne);
     out.push({
       id,
       name: asString(rec.name) || asString(rec.display_name) || id,
@@ -57,6 +58,7 @@ export function discoveredOf(v: unknown): DiscoveredModel[] {
         asNumber(rec.cost_output_per_1k, 0),
       ),
       priceSource: asString(rec.priceSource) || asString(rec.price_source) || "none",
+      ...(systemOne ? { systemOne: { releaseDate: asString(systemOne.releaseDate), text: systemOne.text === true } } : {}),
       ...(Array.isArray(rec.serviceTiers) ? { serviceTiers: asStringArray(rec.serviceTiers) } : {}),
       ...(Array.isArray(rec.accessPrograms) ? { accessPrograms: asStringArray(rec.accessPrograms) } : {}),
       ...(Array.isArray(rec.variants) ? { variants: asStringArray(rec.variants) } : {}),

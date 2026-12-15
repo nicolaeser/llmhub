@@ -1,4 +1,5 @@
 import { asRecord } from "@/lib/gateway/core";
+import { gatewayPath } from "@/lib/gateway/api-paths";
 import { costOf } from "@/lib/gateway/billing/cost";
 import { GateError } from "@/lib/gateway/errors";
 import { groupBilling } from "@/lib/gateway/billing/price-schedule";
@@ -35,9 +36,12 @@ export function estimateCost(
   body: JsonMap,
   tokens: RequestTokens,
   at: Date,
+  endpoint = "",
 ): number {
   if (routePool(dep) === "subscription") return 0;
-  const served = applyProviderServiceMode(dep.kind, body, group.strategy, dep.model).body;
+  const served = gatewayPath(endpoint) === "/v1/systemone"
+    ? body
+    : applyProviderServiceMode(dep.kind, body, group.strategy, dep.model).body;
   const usage: Partial<TokenUsage> = {
     prompt_tokens: tokens.prompt,
     completion_tokens: tokens.completion,
@@ -78,7 +82,7 @@ export function costFilter(principal: Principal, body: JsonMap | null | undefine
   const at = new Date();
   return {
     cap,
-    estimate: (dep, group) => estimateCost(dep, group, body, tokens, at),
+    estimate: (dep, group) => estimateCost(dep, group, body, tokens, at, trace.endpoint),
     hold: ceilings.length ? { principal, body, ceilings, output: snapshotOutput(body), holds: [] } : null,
   };
 }
