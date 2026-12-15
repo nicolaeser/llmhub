@@ -260,7 +260,7 @@ test("the builder crawls protected docs deeply, drafts each operation from its s
     ["GET /api/v1/tickets", "GET /api/v1/users", "POST /api/v1/tickets"],
   );
   assert.match(prompt, /POST \/api\/v1\/tickets creates a ticket from title, group, and customer\./);
-  assert.match(prompt, new RegExp(`Found on: ${base.replace(/[.]/g, "\\.")}/docs/tickets/create\\.html`));
+  assert.ok(prompt.includes(`Found on: ${base}/docs/tickets/create.html`));
   const results = messagesOf(batch + 1).filter((message) => message.role === "tool").map((message) => String(message.content));
   assert.equal(results.length, 5);
   assert.match(results[0]!, /GET \/api\/v1\/tickets returns the tickets/);
