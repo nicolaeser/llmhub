@@ -699,6 +699,7 @@ export async function forwardToModel(
   let upstreamFailure: GateError | null = null;
   const cost = costFilter(principal, body);
   const access = accessOf(principal);
+  const sharedModel = principal.connect?.model;
   const pool = opts?.pool ?? "api";
   const run: RunRouting = { session: "", tried: new Set(), affinity: runAffinity(principal, body, opts?.headers) };
   const filtered = aliases.filter((name) => name && name !== "auto");
@@ -735,7 +736,7 @@ export async function forwardToModel(
         acquired = await acquireGroup(
           group,
           principal.routeLimits[alias],
-          inPool,
+          (dep) => inPool(dep) && (!sharedModel || dep.model === sharedModel),
           requestRoutingOverride(body),
           cost,
           access,

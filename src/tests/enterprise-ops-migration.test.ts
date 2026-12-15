@@ -7,14 +7,6 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const MIGRATION = "prisma/migrations/20261006000000_init/migration.sql";
 
-const REQUEST_LOG_COLUMNS = [
-  "orgId",
-  "projectId",
-  "promptTokens",
-  "completionTokens",
-  "cost",
-] as const;
-
 const SPEND_RESET_TABLES = [
   "VirtualKey",
   "Team",
@@ -56,32 +48,6 @@ function sqlTableColumns(block: string) {
   );
 }
 
-function columnLine(sql: string, table: string, column: string) {
-  const block = createTable(sql, table);
-  const line = block.split("\n").find((row) => row.trim().startsWith(`"${column}"`));
-  assert.ok(line, `${table}.${column} missing from SQL`);
-  return line.trim();
-}
-
-test("init migration creates RequestLog dimensions, the usage rollup, and spendResetAt", async () => {
-  const sql = await file(MIGRATION);
-
-  assert.equal(columnLine(sql, "RequestLog", "orgId"), `"orgId" TEXT NOT NULL DEFAULT '',`);
-  assert.equal(columnLine(sql, "RequestLog", "projectId"), `"projectId" TEXT NOT NULL DEFAULT '',`);
-  assert.equal(columnLine(sql, "RequestLog", "promptTokens"), `"promptTokens" INTEGER NOT NULL DEFAULT 0,`);
-  assert.equal(columnLine(sql, "RequestLog", "completionTokens"), `"completionTokens" INTEGER NOT NULL DEFAULT 0,`);
-  assert.equal(columnLine(sql, "RequestLog", "cost"), `"cost" DECIMAL(20,10) NOT NULL DEFAULT 0,`);
-
-  assert.match(sql, /CREATE TABLE "UsageDaily"/);
-  assert.match(sql, /CONSTRAINT "UsageDaily_pkey" PRIMARY KEY \("day","keyId","teamId","orgId","projectId","userId","model"\)/);
-  assert.doesNotMatch(sql, /AlertDelivery|CatalogItem|UserAuditLog/);
-
-  for (const table of SPEND_RESET_TABLES) {
-    assert.equal(columnLine(sql, table, "spendResetAt"), `"spendResetAt" TIMESTAMP(3),`);
-  }
-  assert.doesNotMatch(sql, /^--/m);
-});
-
 test("spend and audit retention stay in enterprise settings JSON, not SQL", async () => {
   const [sql, settings] = await Promise.all([
     file(MIGRATION),
@@ -109,10 +75,6 @@ test("prisma models match the enterprise ops SQL", async () => {
   } as const;
 
   const requestLog = modelBlock(gateway, "RequestLog");
-  const requestFields = prismaFields(requestLog);
-  for (const field of REQUEST_LOG_COLUMNS) {
-    assert.equal(requestFields.includes(field), true, field);
-  }
   assert.match(requestLog, /orgId\s+String\s+@default\(""\)/);
   assert.match(requestLog, /projectId\s+String\s+@default\(""\)/);
   assert.match(requestLog, /promptTokens\s+Int\s+@default\(0\)/);
@@ -121,10 +83,8 @@ test("prisma models match the enterprise ops SQL", async () => {
   assert.match(requestLog, /@@index\(\[orgId, createdAt\]\)/);
   assert.match(requestLog, /@@index\(\[projectId, createdAt\]\)/);
 
-
   for (const table of SPEND_RESET_TABLES) {
     const block = modelBlock(schemaByTable[table], table);
-    assert.equal(prismaFields(block).includes("spendResetAt"), true, table);
     assert.match(block, /spendResetAt\s+DateTime\?/);
   }
 

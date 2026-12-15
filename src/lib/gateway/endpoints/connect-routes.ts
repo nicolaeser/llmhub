@@ -11,6 +11,7 @@ import { dispatchChat, streamChat } from "@/lib/gateway/dispatch/chat";
 import { countTokensRoute } from "@/lib/gateway/endpoints/count-tokens-route";
 import { messagesRoute } from "@/lib/gateway/endpoints/messages-route";
 import { gatewayRoute, screenModelRequest } from "@/lib/gateway/endpoints/pipeline";
+import { systemOneRoute } from "@/lib/gateway/endpoints/systemone-route";
 import { GateError } from "@/lib/gateway/errors";
 import { ceilingReset } from "@/lib/gateway/routing/quota";
 import { restoreClientChatStream, restoreClientJson } from "@/lib/gateway/safety/restore-client";
@@ -113,3 +114,14 @@ export const connectChatRoute = gatewayRoute(async (req) => {
 export const connectMessagesRoute = messagesRoute("subscription", { screen: CONNECT_SCREEN, mcp: false });
 
 export const connectCountTokensRoute = countTokensRoute("subscription", { screen: CONNECT_SCREEN });
+
+export const connectSystemOneRoute = systemOneRoute({
+  gate: async (req) => {
+    const principal = await gateConnectRequest(req);
+    if (principal.connect?.pool !== "api") {
+      throw new GateError(400, "unsupported_endpoint", "System One requires a shared API provider");
+    }
+    return principal;
+  },
+  prepare: connectRequest,
+});

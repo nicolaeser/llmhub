@@ -51,12 +51,12 @@ jobs:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: type=raw,value=${{ steps.version.outputs.version }}
 
-  quality:
+  integration:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: read
-    services:
+    services: &postgres
       postgres:
         image: postgres:18-alpine
         env:
@@ -70,18 +70,20 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
-    env:
+    env: &database
       DATABASE_URL: postgresql://llmhub:llmhub@localhost:5432/llmhub
       NODE_ENV: development
       APP_SECRET: test-app-secret-aaaaaaaaaaaaaaaaaaaa
       CHECKPOINT_DISABLE: "1"
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - &setup-node
+        uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
-      - run: npm ci --no-audit --no-fund
+      - &install
+        run: npm ci --no-audit --no-fund
       - name: Check migration order
         env:
           BASE_REF: ${{ github.base_ref }}
@@ -104,11 +106,36 @@ jobs:
         run: npx prisma migration check
       - name: Check schema drift
         run: npx prisma db verify --strict
-      - run: npm run test:migrations
-      - run: npm test
+      - run: npm run test:integration
         env:
           NODE_OPTIONS: --test-reporter=./src/tests/failure-reporter.mjs
-      - run: npm run test:integration
+
+  migrations:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    services: *postgres
+    env: *database
+    steps:
+      - uses: actions/checkout@v7
+      - *setup-node
+      - *install
+      - run: npm run test:migrations
+
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      NODE_ENV: development
+      CHECKPOINT_DISABLE: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - *setup-node
+      - *install
+      - run: npm test
         env:
           NODE_OPTIONS: --test-reporter=./src/tests/failure-reporter.mjs
       - run: npm run i18n:check
@@ -120,6 +147,18 @@ jobs:
       - run: npm run lint
         env:
           NODE_OPTIONS: --max-old-space-size=8192
+
+  quality:
+    if: always()
+    needs: [integration, migrations, checks]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require all quality checks to pass
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: jq -e 'all(.[]; .result == "success")' <<< "$RESULTS"
 
   image:
     if: inputs.publish

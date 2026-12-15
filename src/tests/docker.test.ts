@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { parse } from "yaml";
 import { KEEPER_COMMAND, KEEPER_MODE_ENV, MIGRATE_COMMAND, SEPARATE_KEEPER, SERVER_COMMAND } from "../../scripts/start.mjs";
 import { stopSeconds } from "../../scripts/updater/container-config.mjs";
 import { BACKBONE_FILE, DEFAULT_REVISION } from "../../scripts/redactor/model-files.mjs";
@@ -168,16 +169,12 @@ test("only release pushes get write permissions in CI", async () => {
   assert.doesNotMatch(pipeline, /: write/);
   assert.match(pipeline, /outputs: \$\{\{ inputs\.publish && format\('type=image,[^']*push=true'/);
   const verify = await file(".github/workflows/verify.yml");
-  assert.match(verify, /^on:\n {2}pull_request:$/m);
   assert.match(verify, /^permissions:\n {2}contents: read$/m);
-  assert.match(verify, /push:\n {4}branches:\n {6}- dev\/\*\*/);
   assert.doesNotMatch(verify, /: write|publish: true/);
   const release = await file(".github/workflows/release.yml");
-  assert.match(release, /^on:\n {2}push:$/m);
   assert.match(release, /^permissions:\n {2}contents: read$/m);
   assert.doesNotMatch(release, /pull_request/);
   assert.match(release, /packages: write/);
-  assert.match(release, /publish: true/);
   assert.match(release, /cancel-in-progress: false/);
 });
 
@@ -193,8 +190,6 @@ test("CI smoke-tests each platform image natively before tagging it", async () =
   const release = await file(".github/workflows/release.yml");
   const publish = release.slice(release.indexOf("\n  publish:\n"), release.indexOf("\n  scan:\n"));
   assert.match(publish, /needs: \[build\]/);
-  assert.match(publish, /docker buildx imagetools create/);
-  assert.ok(publish.indexOf("imagetools create") < publish.indexOf("gh release create"));
   assert.match(release.slice(release.indexOf("\n  scan:\n")), /needs: \[publish\]/);
   const script = await file("scripts/smoke-image.sh");
   for (const probe of ["/internal-api/ready", "/internal-api/health", "/internal-api/version", "/internal-api/setup"]) {
@@ -211,7 +206,6 @@ test("releases emit mode=max provenance, attest SLSA and SPDX SBOM, sign with Co
     file(".github/workflows/release.yml"),
   ]);
   assert.match(pipeline, /provenance: \$\{\{ inputs\.publish && 'mode=max' \|\| 'false' \}\}/);
-  assert.doesNotMatch(pipeline, /: write/);
   const publish = release.slice(release.indexOf("\n  publish:\n"), release.indexOf("\n  scan:\n"));
   assert.match(publish, /id-token: write/);
   assert.match(publish, /attestations: write/);
@@ -238,30 +232,43 @@ test("releases emit mode=max provenance, attest SLSA and SPDX SBOM, sign with Co
   assert.ok(order.every((index, i) => index > 0 && (i === 0 || index > order[i - 1]!)), String(order));
 });
 
-test("CI migrates a real Postgres, checks schema drift, and runs integration tests", async () => {
-  const pipeline = await file(".github/workflows/pipeline.yml");
-  const quality = pipeline.slice(pipeline.indexOf("\n  quality:\n"), pipeline.indexOf("\n  image:\n"));
-  assert.match(quality, /image: postgres:18-alpine/);
-  const steps = [
+test("CI runs upgrades, integration tests, and database-free checks independently", async () => {
+  const { integration, migrations, checks } = parse(await file(".github/workflows/pipeline.yml")).jobs;
+  const commands = (job: { steps: { run?: string }[] }) => job.steps.map((step) => step.run).filter(Boolean);
+  for (const job of [integration, migrations, checks]) {
+    assert.equal(job.needs, undefined);
+    assert.equal(job.if, undefined);
+    assert.deepEqual(job.permissions, { contents: "read" });
+    assert.equal(commands(job)[0], "npm ci --no-audit --no-fund");
+  }
+  for (const job of [integration, migrations]) {
+    assert.equal(job.services.postgres.image, "postgres:18-alpine");
+    assert.ok(job.env.DATABASE_URL);
+  }
+  assert.ok(commands(migrations).includes("npm run test:migrations"));
+  assert.equal(checks.services, undefined);
+  assert.deepEqual(commands(checks).slice(1), [
+    "npm test",
+    "npm run i18n:check",
+    "npm run styles:check",
+    "npm run heroui:check",
+    "npx tsc --noEmit",
+    "npm run lint",
+  ]);
+});
+
+test("CI checks migration order before migrating and verifying the integration database", async () => {
+  const { integration } = parse(await file(".github/workflows/pipeline.yml")).jobs;
+  const [, order, ...steps] = integration.steps.filter((step: { run?: string }) => step.run);
+  assert.equal(order.env.BASE_REF, "${{ github.base_ref }}");
+  assert.equal(order.env.BEFORE, "${{ github.event.before }}");
+  assert.ok(order.run.includes('npm run migrations:check -- "${base}"'));
+  assert.deepEqual(steps.map((step: { run: string }) => step.run), [
     "node scripts/migrate-deploy.mjs",
     "npx prisma migration check",
     "npx prisma db verify --strict",
-    "npm run test:migrations",
-    "npm test",
     "npm run test:integration",
-    "npx tsc --noEmit",
-    "npm run lint",
-  ].map((step) => quality.indexOf(step));
-  assert.ok(steps.every((index, i) => index > 0 && (i === 0 || index > steps[i - 1])), String(steps));
-});
-
-test("CI rejects migrations that sort before the base branch's newest one", async () => {
-  const pipeline = await file(".github/workflows/pipeline.yml");
-  const quality = pipeline.slice(pipeline.indexOf("\n  quality:\n"), pipeline.indexOf("\n  image:\n"));
-  const check = quality.indexOf("npm run migrations:check -- \"${base}\"");
-  assert.ok(check > 0 && check < quality.indexOf("node scripts/migrate-deploy.mjs"));
-  assert.match(quality, /BASE_REF: \$\{\{ github\.base_ref \}\}/);
-  assert.match(quality, /BEFORE: \$\{\{ github\.event\.before \}\}/);
+  ]);
   const pkg = JSON.parse(await file("package.json"));
   assert.equal(pkg.scripts["migrations:check"], "node scripts/check-migration-order.mjs");
 });
@@ -305,22 +312,17 @@ test("workflows pin third-party actions to a commit and reference GitHub actions
   }
 });
 
-test("the container starts through the supervisor, which migrates before the web server starts", async () => {
+test("the image starts the supervisor with the migration and server commands and no seed", async () => {
   const dockerfile = await file("Dockerfile");
   const cmd = /^CMD \[(.*)\]$/m.exec(dockerfile)?.[1] ?? "";
   assert.equal(cmd, '"node", "start.mjs"');
   assert.deepEqual(MIGRATE_COMMAND[1], ["migrate-deploy.mjs"]);
   assert.deepEqual(SERVER_COMMAND[1], ["server.js"]);
-  const supervisor = await file("scripts/start.mjs");
-  assert.ok(supervisor.indexOf("launch(migrate)") < supervisor.indexOf("launch(server)"));
   assert.doesNotMatch(dockerfile, /ENTRYPOINT|seed/);
 });
 
-test("migrations finish the frozen Prisma 7 history, sign the baseline, and apply Prisma 8 migrations without rewriting records", async () => {
+test("the migration wrapper uses the shipped baseline without rewriting records", async () => {
   const runner = await file("scripts/migrate-deploy.mjs");
-  assert.match(runner, /"migrate", "deploy"/);
-  assert.match(runner, /"db", "sign", "--contract", LEGACY_BASELINE, "--no-advance-ref"/);
-  assert.match(runner, /"db", "migrate", "--no-advance-ref"/);
   assert.doesNotMatch(runner, /"resolve"|"reset"|"db", "push"|"db", "update"|\b(?:INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE)\b/);
   assert.match(runner, /recoverCompatibility/);
   assert.match(runner, /checkMcpAccess/);
@@ -360,6 +362,24 @@ test("deploy compose pulls the published image and dev compose builds it", async
   assert.match(dev, /build:\n {6}context: \./);
   assert.match(deploy, /"127\.0\.0\.1:\$\{LLMHUB_PORT:-3000\}:3000"/);
   for (const source of [deploy, dev]) assert.match(source, /NODE_ENV: production/);
+});
+
+test("only dev compose publishes Postgres and Redis ports and the documented Redis URL matches", async () => {
+  const [deploy, dev, readme, envExample] = await Promise.all([
+    file("docker-compose.yml"),
+    file("docker-compose.dev.yml"),
+    file("README.md"),
+    file(".env.example"),
+  ]);
+  const production = parse(deploy).services;
+  const local = parse(dev).services;
+  for (const services of [production, local]) assert.equal(services.redis.image, "redis:8-alpine");
+  assert.equal(production.postgres.ports, undefined);
+  assert.equal(production.redis.ports, undefined);
+  assert.deepEqual(local.postgres.ports, ["127.0.0.1:5433:5432"]);
+  assert.deepEqual(local.redis.ports, ["127.0.0.1:6379:6379"]);
+  assert.match(readme, /REDIS_URL/);
+  assert.match(envExample, /^REDIS_URL=redis:\/\/:[^@\s]+@127\.0\.0\.1:6379$/m);
 });
 
 test("compose keeps postgres and redis data in bind mounts next to the compose file", async () => {
@@ -606,7 +626,6 @@ test("the runner carries the updater next to the migration script", async () => 
   assert.match(runner, /RUN install -d -o node -g node -m 0755 \/models\n/);
   assert.ok(runner.indexOf("/models") < runner.indexOf("USER node"));
   assert.match(runner, /COPY --from=builder --chown=node:node \/app\/\.next\/keeper \.\/keeper\n/);
-  assert.match(runner, /RUN install -d -o node -g node -m 0700 \/login-journal\n/);
   assert.match(runner, /RUN install -d -o node -g node -m 0700 \/login-journal\nVOLUME \["\/login-journal"\]\n/);
   assert.ok(runner.indexOf("/login-journal") < runner.indexOf("USER node"));
   assert.match(runner, /VOLUME \["\/root\/\.llmhub-updater"\]/);

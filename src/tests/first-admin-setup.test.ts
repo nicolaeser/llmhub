@@ -123,21 +123,18 @@ test("boot seeds the role templates and settings defaults without creating users
   assert.deepEqual(recordedDb.called("User"), []);
 });
 
-test("boot only ensures the catalog and the image migrates without seeding", async () => {
-  const [instrumentation, dockerfile, config, legacyConfig, pkg] = await Promise.all([
+test("boot ensures the catalog and leaves seeding to the development command", async () => {
+  const [instrumentation, config, legacyConfig, pkg] = await Promise.all([
     file("src/instrumentation.ts"),
-    file("Dockerfile"),
     file("prisma.config.ts"),
     file("prisma7.config.ts"),
     file("package.json"),
   ]);
   assert.match(instrumentation, /ensureSystemCatalog\(\)/);
   assert.doesNotMatch(instrumentation, /migrate/);
-  assert.match(dockerfile, /^CMD \["node", "start\.mjs"\]$/m);
-  assert.match(await file("scripts/start.mjs"), /\["migrate-deploy\.mjs"\]/);
   assert.match(config, /dir: "prisma\/contract-migrations"/);
   assert.match(legacyConfig, /path: "prisma\/migrations"/);
-  for (const source of [dockerfile, config, legacyConfig]) assert.doesNotMatch(source, /seed/);
+  for (const source of [config, legacyConfig]) assert.doesNotMatch(source, /seed/);
   const scripts = JSON.parse(pkg).scripts;
   assert.equal(scripts["seed-dev"], "node scripts/seed-dev.mjs");
   for (const name of ["dev", "build", "start", "postinstall", "db:migrate"]) {

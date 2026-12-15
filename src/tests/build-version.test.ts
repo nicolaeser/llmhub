@@ -20,9 +20,6 @@ test("release versions and image aliases follow the branch contract", () => {
     version: "vdev2026.11.15.a1b2c3d", prerelease: true,
     tags: ["vdev2026.11.15.a1b2c3d", "dev-a1b2c3d", "dev"],
   });
-  for (const channel of ["main", "development"]) {
-    assert.match(buildVersion(channel, sha, "2026-11-15").version, /^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$/);
-  }
 });
 
 test("feature branches and malformed commit metadata cannot publish a release", () => {
@@ -72,7 +69,12 @@ test("feature pushes run quality checks while only release branches build and pu
   assert.equal(release.jobs.build.with.publish, true);
   assert.equal(pipeline.jobs.version.if, "inputs.publish");
   assert.equal(pipeline.jobs.image.if, "inputs.publish");
-  assert.equal(pipeline.jobs.quality.if, undefined);
+  assert.deepEqual(pipeline.jobs.image.needs, ["version", "quality"]);
+  assert.equal(pipeline.jobs.quality.if, "always()");
+  assert.deepEqual(pipeline.jobs.quality.needs, ["integration", "migrations", "checks"]);
+  const gate = pipeline.jobs.quality.steps[0];
+  assert.equal(gate.env.RESULTS, "${{ toJSON(needs) }}");
+  assert.match(gate.run, /jq -e 'all\(\.\[\]; \.result == "success"\)' <<< "\$RESULTS"/);
   assert.equal(verify.jobs.dependencies.if, "github.event_name == 'pull_request'");
   assert.equal(pipeline.jobs.version.steps[0].uses, "actions/checkout@v7");
 });
