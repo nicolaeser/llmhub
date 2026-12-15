@@ -158,7 +158,7 @@ test("one malformed grant, a duplicate id, or a bad timestamp rejects the whole 
 });
 
 test("Claude labels lose control characters and stop at 120 characters", () => {
-  assert.equal(sanitizeLabel("Launch\u0000 reset‮\n"), "Launch reset");
+  assert.equal(sanitizeLabel("Launch\u0000 reset\u202e\n"), "Launch reset");
   assert.equal(sanitizeLabel("x".repeat(300)).length, 120);
   const parsed = parseClaudeResets(block({}, [grant({ label: `\u0007${"y".repeat(200)}` })]));
   assert.equal(parsed?.grants[0]?.label, "y".repeat(120));

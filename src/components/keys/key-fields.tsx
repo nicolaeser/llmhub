@@ -621,7 +621,7 @@ export function IpAllowlistField({
   return (
     <TextField fullWidth value={value} onChange={onChange} isDisabled={isDisabled} isInvalid={invalid.length > 0}>
       <Label>{t("fields.allowedIps")}</Label>
-      <TextArea rows={3} placeholder="203.0.113.10" />
+      <TextArea rows={3} placeholder="2001:db8::10" />
       {invalid.length ? (
         <FieldError>{t("fields.allowedIpsInvalid", { ips: format.list(invalid, { type: "conjunction" }) })}</FieldError>
       ) : (

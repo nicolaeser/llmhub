@@ -305,7 +305,7 @@ test("another person, the owner, and unknown ids get NOT_FOUND for a conversatio
 test("an uploaded image keeps its true size and type and serves the original and a stripped preview", async () => {
   const session = await chatSession();
   const original = await png(1024, 640);
-  const uploaded = await as(session, async () => uploadAttachment(form(original, "../shots/screen‮.png", "text/plain")));
+  const uploaded = await as(session, async () => uploadAttachment(form(original, "../shots/screen\u202e.png", "text/plain")));
   assert.deepEqual(
     { ...uploaded, id: "" },
     { id: "", name: "screen.png", mimeType: "image/png", size: original.byteLength, kind: "image", width: 1024, height: 640 },

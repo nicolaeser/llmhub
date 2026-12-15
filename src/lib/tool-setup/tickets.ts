@@ -44,6 +44,7 @@ function parseOrigin(raw: string | undefined): string | null {
     if ((parsed.protocol !== "http:" && parsed.protocol !== "https:") || parsed.username || parsed.password) {
       return null;
     }
+    if (!/^[a-z0-9._:[\]-]+$/i.test(parsed.host)) return null;
     return parsed.origin;
   } catch {
     return null;
@@ -255,8 +256,18 @@ export async function createSetupTicket(raw: unknown): Promise<CreatedSetupTicke
     },
   });
 
-  const commandSh = `curl -fsSL -X POST -H "Authorization: Bearer ${ticket}" "${origin}/api/setup/sh" | sh`;
-  const commandPs1 = `& ([scriptblock]::Create((Invoke-RestMethod -Method Post -Uri "${origin}/api/setup/ps1" -Headers @{ Authorization = "Bearer ${ticket}" })))`;
+  const name = `llmhub-setup-${plan.tool}`;
+  const commandSh = [
+    "(umask 077",
+    "dir=$(mktemp -d)",
+    `curl -q -fsSL --max-redirs 0 -X POST -H 'Authorization: Bearer ${ticket}' '${origin}/api/setup/sh' -o "$dir/${name}.sh"`,
+    `printf '%s\\n' "$dir/${name}.sh")`,
+  ].join(" && ");
+  const commandPs1 = [
+    `$file = Join-Path $HOME ('${name}-' + [guid]::NewGuid() + '.ps1')`,
+    `Invoke-WebRequest -UseBasicParsing -Method Post -Uri '${origin}/api/setup/ps1' -Headers @{ Authorization = 'Bearer ${ticket}' } -MaximumRedirection 0 -OutFile $file -ErrorAction Stop`,
+    "$file",
+  ].join("; ");
   const scriptSh = renderSetupScript(plan, "sh");
   const scriptPs1 = renderSetupScript(plan, "ps1");
 

@@ -12,7 +12,6 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "postinstall": "prisma contract emit",
     "prebuild": "npm run i18n:check && npm run styles:check && npm run heroui:check",
     "test": "NODE_ENV=development node --import tsx --import ./src/tests/register-server-only.mjs --import ./src/tests/setup.ts --test 'src/tests/*.test.ts'",
     "test:integration": "NODE_ENV=development node --import tsx --import ./src/tests/register-server-only.mjs --import ./src/tests/integration/support/register.mjs --import ./src/tests/integration/setup.ts --test --test-concurrency=1 'src/tests/integration/**/*.test.ts'",

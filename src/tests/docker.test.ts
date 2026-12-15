@@ -107,9 +107,13 @@ test("the Prisma CLI stage keeps the project overrides so its closure gets the p
   assert.match(stage, /overrides: pkg\.overrides/);
 });
 
-test("the dependency stage skips the postinstall contract emit that the builder runs with the schema", async () => {
+test("installation runs no project hooks and the builder emits the contract with the schema", async () => {
   const [dockerfile, pkg] = await Promise.all([file("Dockerfile"), file("package.json")]);
-  assert.equal(JSON.parse(pkg).scripts.postinstall, "prisma contract emit");
+  const { scripts } = JSON.parse(pkg);
+  for (const hook of ["preinstall", "install", "postinstall", "prepublish", "preprepare", "prepare", "postprepare"]) {
+    assert.equal(scripts[hook], undefined, hook);
+  }
+  assert.equal(scripts["db:generate"], "prisma contract emit");
   const deps = dockerfile.slice(dockerfile.indexOf("AS deps"), dockerfile.indexOf("AS prismacli"));
   assert.match(deps, /npm ci --ignore-scripts/);
   const builder = dockerfile.slice(dockerfile.indexOf("AS builder"), dockerfile.indexOf("AS runner"));
@@ -239,7 +243,7 @@ test("CI runs upgrades, integration tests, and database-free checks independentl
     assert.equal(job.needs, undefined);
     assert.equal(job.if, undefined);
     assert.deepEqual(job.permissions, { contents: "read" });
-    assert.equal(commands(job)[0], "npm ci --no-audit --no-fund");
+    assert.deepEqual(commands(job).slice(0, 2), ["npm ci --ignore-scripts --no-audit --no-fund", "npm run db:generate"]);
   }
   for (const job of [integration, migrations]) {
     assert.equal(job.services.postgres.image, "postgres:18-alpine");
@@ -247,7 +251,7 @@ test("CI runs upgrades, integration tests, and database-free checks independentl
   }
   assert.ok(commands(migrations).includes("npm run test:migrations"));
   assert.equal(checks.services, undefined);
-  assert.deepEqual(commands(checks).slice(1), [
+  assert.deepEqual(commands(checks).slice(2), [
     "npm test",
     "npm run i18n:check",
     "npm run styles:check",
@@ -259,7 +263,7 @@ test("CI runs upgrades, integration tests, and database-free checks independentl
 
 test("CI checks migration order before migrating and verifying the integration database", async () => {
   const { integration } = parse(await file(".github/workflows/pipeline.yml")).jobs;
-  const [, order, ...steps] = integration.steps.filter((step: { run?: string }) => step.run);
+  const [, , order, ...steps] = integration.steps.filter((step: { run?: string }) => step.run);
   assert.equal(order.env.BASE_REF, "${{ github.base_ref }}");
   assert.equal(order.env.BEFORE, "${{ github.event.before }}");
   assert.ok(order.run.includes('npm run migrations:check -- "${base}"'));

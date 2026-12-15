@@ -431,8 +431,19 @@ test("server URLs must be https unless internal, and metadata addresses are alwa
   assert.equal(verdict("https://0.0.0.0/", true), "MCP_URL_BLOCKED");
 });
 
+test("protocol assignments and benchmarking subnets require internal access", () => {
+  for (let octet = 0; octet < 256; octet++) {
+    const protocol = `192.0.${octet}.1`;
+    const benchmark = `198.${octet}.0.1`;
+    assert.equal(addressAllowed(protocol, false), octet !== 0, protocol);
+    assert.equal(addressAllowed(benchmark, false), octet !== 18 && octet !== 19, benchmark);
+    assert.equal(addressAllowed(protocol, true), true, protocol);
+    assert.equal(addressAllowed(benchmark, true), true, benchmark);
+  }
+});
+
 test("resolved addresses are checked against the same rules", () => {
-  assert.equal(addressAllowed("93.184.216.34", false), true);
+  assert.equal(addressAllowed("192.0.2.1", false), true);
   assert.equal(addressAllowed("192.168.1.5", false), false);
   assert.equal(addressAllowed("192.168.1.5", true), true);
   assert.equal(addressAllowed("169.254.10.10", true), false);

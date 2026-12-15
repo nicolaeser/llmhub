@@ -240,6 +240,7 @@ export default function QuickSetupCard({
                 <Clock size={14} aria-hidden className="shrink-0" />
                 <span>{t("expiresIn", { minutes: remainingMinutes, seconds: remainingSecPart })}</span>
               </p>
+              <p className="text-xs text-muted">{t("downloadHint", { shell: setupShell })}</p>
             </>
           )}
         </div>
