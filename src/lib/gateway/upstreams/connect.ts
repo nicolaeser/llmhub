@@ -22,6 +22,7 @@ const CONNECT_PATHS = new Map([
   ["/v1/chat/completions", "/chat/completions"],
   ["/v1/messages", "/messages"],
   ["/v1/messages/count_tokens", "/messages/count_tokens"],
+  ["/systemone", "/systemone"],
 ]);
 
 const tokens = new Map<string, { at: number; token: string | null }>();

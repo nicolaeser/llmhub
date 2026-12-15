@@ -101,6 +101,7 @@ const modelSchema = z.object({
   costInputPer1k: count,
   costOutputPer1k: count,
   priceSource: text(40),
+  systemOne: z.object({ releaseDate: text(64), text: z.boolean() }).optional(),
   serviceTiers: z.array(text(80)).max(20).optional(),
   accessPrograms: z.array(text(80)).max(20).optional(),
   variants: z.array(text(80)).max(40).optional(),

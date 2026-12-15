@@ -75,18 +75,6 @@ test(
 );
 
 test(
-  "service_tier maps to fast and priority routing",
-  async () => {
-    const { requestRoutingOverride } = await import("@/lib/gateway/dispatch/service-mode");
-    assert.equal(requestRoutingOverride({ service_tier: "priority" }), "priority");
-    assert.equal(requestRoutingOverride({ service_tier: "fast" }), "fast");
-    assert.equal(requestRoutingOverride({ service_tier: "flex" }), "cost_lowest");
-    assert.equal(requestRoutingOverride({ service_tier: "auto" }), "");
-    assert.equal(requestRoutingOverride({}), "");
-  },
-);
-
-test(
   "pickLeastInflight selects the lowest inflight count",
   async () => {
     const { pickLeastInflight } = await import("@/lib/gateway/routing/router");

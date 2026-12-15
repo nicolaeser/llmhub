@@ -5,6 +5,7 @@ import { recordedDb, type DbCall } from "./support/recorded-db";
 import { matchesWhere } from "./support/db-match";
 import { digest, seal } from "@/lib/crypto";
 import { sealTokens } from "@/lib/gateway/upstreams/credentials";
+import { connectStateSchema } from "@/schemas/connect";
 import type { JsonMap } from "@/types/gateway";
 
 type Call = { url: string; headers: Record<string, string>; body: JsonMap | null; redirect?: string };
@@ -174,6 +175,7 @@ async function hostHandler(url: string): Promise<(req: Request) => Promise<Respo
   const path = new URL(url).pathname;
   if (path === "/api/connect/v1/messages") return (await import("@/app/api/connect/v1/messages/route")).POST;
   if (path === "/api/connect/v1/chat/completions") return (await import("@/app/api/connect/v1/chat/completions/route")).POST;
+  if (path === "/api/connect/v1/systemone") return (await import("@/app/api/connect/v1/systemone/route")).POST;
   if (path === "/api/connect/v1/messages/count_tokens") {
     return (await import("@/app/api/connect/v1/messages/count_tokens/route")).POST;
   }
@@ -196,6 +198,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
     return handle(new Request(url, { method: init?.method ?? "POST", headers: init?.headers, body: init?.body as string | undefined }));
   }
   if (url === ANTHROPIC || url === ANTHROPIC_API || url === `${ANTHROPIC_API}/count_tokens`) return anthropic(call);
+  if (url === `${UPSTREAM}/systemone`) return gateway.reply(call);
   if (parsedUrl.origin === new URL(UPSTREAM).origin) return chatReply("ok");
   throw new Error(`unexpected upstream call to ${url}`);
 }) as typeof fetch;
@@ -1287,6 +1290,85 @@ test("the state lists a shared API provider by name, without limits, only while 
     hidden.accounts.map((account) => account.id),
     [HOST_ACCOUNT],
   );
+});
+
+test("Connect preserves System One discovery for routed decision models even with a specialty name", async () => {
+  const kind = "openai_compat";
+  share = apiShare({ accounts: [{ providerId: HOST_API, provider: { kind, internal: false } }] });
+  const systemOne = { releaseDate: "2026-10-01", text: false };
+  const discovered = [{ id: "moderation-v1", systemOne }, { id: "embedding-v1" }, { id: "unrouted", systemOne }];
+  recordedDb.handlers.ProviderConnection = {
+    all: () => [{ id: HOST_API, kind, name: "Decisions", enabled: true, internal: false, discovered }],
+  };
+  recordedDb.handlers.Deployment = {
+    all: () => ["moderation-v1", "embedding-v1"].map((model) => ({ providerId: HOST_API, model, groupAlias: HOST_ALIAS })),
+  };
+  const { GET } = await import("@/app/api/connect/v1/state/route");
+  const state = connectStateSchema.parse(await (await GET(connectRequest("/api/connect/v1/state", null))).json());
+  assert.deepEqual(state.accounts[0].models.map(({ id, systemOne }) => ({ id, systemOne })), [discovered[0]]);
+});
+
+test("System One crosses both hubs on the shared API provider and exact upstream model, metered once on each hub", async () => {
+  const kind = "openai_compat";
+  const model = "decisions-v2";
+  share = apiShare({ accounts: [{ providerId: HOST_API, provider: { kind, internal: false } }] });
+  const guest = provider(GUEST_API, { kind, baseUrl: `${HOST}/api/connect/v1`, login: null });
+  const host = provider(HOST_API, { kind, baseUrl: UPSTREAM, apiKey: seal(SHARED_API_KEY), login: null });
+  const shared = { ...route("decision-host", host, kind), model };
+  gateway.groups.set("triage", groupRow("triage", { deployments: [{ ...route("decision-guest", guest, kind), model }] }));
+  gateway.groups.set(HOST_ALIAS, groupRow(HOST_ALIAS, {
+    deployments: [
+      { ...shared, id: "different-model", model: "decisions-v1", weight: 50 },
+      { ...shared, id: "private-provider", providerId: OTHER_ACCOUNT, provider: { ...host, id: OTHER_ACCOUNT }, weight: 50 },
+      shared,
+    ],
+  }));
+  recordedDb.handlers.Deployment = {
+    all: (call) => {
+      const where = shorthand(call);
+      return where.providerId === HOST_API && where.model === model ? hostAliases : [];
+    },
+  };
+  gateway.key = virtualKeyRow({ models: ["triage"], allowedEndpoints: ["systemone"] });
+  const questions = { severity: { type: "choice", instructions: "How urgent?", criteria: { low: "Notice", high: "Outage" } } };
+  const body = { model: "triage", state: "Service unavailable", questions };
+  const reply = { model, answers: { severity: { type: "choice", choice: "high" } }, usage: { input_tokens: 14, output_tokens: 1 } };
+  gateway.reply = () => Response.json(reply);
+  const { POST } = await import("@/app/api/v1/systemone/route");
+  const res = await POST(guestRequest("/api/v1/systemone", body, {
+    "typesafe-danger-zone-long-context": "true",
+    "x-llmhub-connect-account": OTHER_ACCOUNT,
+  }));
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), reply);
+  assert.deepEqual(calls.map((call) => call.url), [`${HOST}/api/connect/v1/systemone`, `${UPSTREAM}/systemone`]);
+  const [toHost, toVendor] = calls;
+  assert.equal(toHost.redirect, "error");
+  assert.equal(toHost.headers.authorization, `Bearer ${TOKEN}`);
+  assert.equal(toHost.headers["x-llmhub-connect-account"], HOST_API);
+  assert.equal(toVendor.headers.authorization, `Bearer ${SHARED_API_KEY}`);
+  assert.equal(toVendor.headers["x-llmhub-connect-account"], undefined);
+  assert.equal(toVendor.headers["typesafe-danger-zone-long-context"], "true");
+  assert.deepEqual(toHost.body, { ...body, model });
+  assert.deepEqual(toVendor.body, { ...body, model });
+  assert.deepEqual(logged().map((row) => [row.keyId, row.providerId, row.promptTokens, row.completionTokens]), [
+    [SHARE_KEY, HOST_API, 14, 1],
+    [gateway.key.id, GUEST_API, 14, 1],
+  ]);
+});
+
+test("Connect System One refuses API keys, subscription accounts and unshared models before dispatch", async () => {
+  share = apiShare();
+  const { POST } = await import("@/app/api/connect/v1/systemone/route");
+  const path = "/api/connect/v1/systemone";
+  const body = { model: "unshared", state: "ping", questions: { ok: { type: "noul" } } };
+  assert.equal((await POST(connectRequest(path, body, { authorization: `Bearer ${API_KEY}` }))).status, 401);
+  const subscription = await POST(connectRequest(path, body));
+  assert.equal(subscription.status, 400);
+  assert.equal((await subscription.json()).error.code, "unsupported_endpoint");
+  assert.equal((await POST(connectRequest(path, body, { "x-llmhub-connect-account": HOST_API }))).status, 404);
+  assert.equal((await POST(connectRequest(path, body, { "x-llmhub-connect-account": OTHER_ACCOUNT }))).status, 403);
+  assert.deepEqual(calls, []);
 });
 
 test("a mirrored API provider on the connected hub runs through the sharing hub, which alone holds the key", async () => {

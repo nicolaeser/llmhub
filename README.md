@@ -152,6 +152,10 @@ Read the probability from `answers.billing.noul`. The endpoint accepts `noul`, `
 
 Use the SDK's `models.list()` or `GET /api/v1/models?output_modalities=decisions` to find aliases available to your key. The list includes TypeSafe deployments and providers that advertise decision support during discovery. You can also call a configured alias on a compatible custom server directly.
 
+For a model shared through [LLM Hub Connect](#llm-hub-connect), update both hubs. The owner must share the API provider with a budget. Keep using `/api/v1/systemone` and the alias on the connected hub. Both hubs check access and record usage. Subscription accounts cannot serve System One.
+
+The [Jev AI credential test in n8n](https://github.com/Venomous-101/n8n-nodes-jev-ai/blob/main/credentials/JevAiApi.credentials.ts) appends `/systemone` to the base URL and always requests `jev-latest`. Use `https://hub.example.com/api/v1` for this node. Set **Model** to the alias your key can use. If you also want the test to use that model, add `jev-latest` under **Models → Routing → Additional names** only if the name is free and should route there for all clients on this hub.
+
 ### Check that it runs
 
 | Address | What it tells you |

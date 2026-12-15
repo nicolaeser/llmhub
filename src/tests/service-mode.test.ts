@@ -86,10 +86,12 @@ test("generic OpenAI-compat maps injected fast to priority", () => {
   assert.equal(mapped.body.service_tier, "priority");
 });
 
-test("requestRoutingOverride still drives local endpoint pick", () => {
+test("service tiers override local routing unless automatic or absent", () => {
   assert.equal(requestRoutingOverride({ service_tier: "fast" }), "fast");
   assert.equal(requestRoutingOverride({ service_tier: "priority" }), "priority");
   assert.equal(requestRoutingOverride({ service_tier: "flex" }), "cost_lowest");
+  assert.equal(requestRoutingOverride({ service_tier: "auto" }), "");
+  assert.equal(requestRoutingOverride({}), "");
 });
 
 test("Anthropic fast mode is only sent to Opus models that support it", () => {

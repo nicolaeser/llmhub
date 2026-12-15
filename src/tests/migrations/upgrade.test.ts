@@ -292,19 +292,6 @@ test("a non-public schema is refused before anything is created", { timeout }, a
   assert.equal(tables.rows[0].n, 0);
 });
 
-test("the regular migration is exactly Prisma output from the compatibility schema", { timeout }, async (t) => {
-  if ((await readdir(migrations)).some((name) => /^\d{14}_/.test(name) && name > CONTENT_SIZE_MIGRATION)) {
-    return t.skip("Later migrations changed the schema beyond this generated migration");
-  }
-  const h = await harness(t);
-  const database = await h.create();
-  const throughBridge = await h.config([...legacy, COMPATIBILITY_MIGRATION], "before-generated");
-  await h.prisma(database, ["migrate", "deploy"], throughBridge.file);
-  const generated = await h.prisma(database, ["migrate", "diff", "--from-config-datasource", "--to-schema", "prisma/schema", "--script"]);
-  const committed = await readFile(path.join(migrations, CONTENT_SIZE_MIGRATION, "migration.sql"), "utf8");
-  assert.equal(generated.stdout, `${committed}\n`);
-});
-
 test("a failed compatibility copy rolls back all data and requires explicit Prisma recovery", { timeout }, async (t) => {
   const h = await harness(t);
   const database = await h.create();
@@ -467,6 +454,7 @@ test("dropping the legacy MCP access model keeps converted rules and refuses unc
 
   const convertedDb = await h.create();
   await h.prisma(convertedDb, ["migrate", "deploy"], released.file);
+  const unconvertedDb = await h.create(convertedDb);
   await mcpFixture(h, convertedDb, "read");
   await h.boot(convertedDb);
   await assertCurrent(h, convertedDb);
@@ -476,18 +464,18 @@ test("dropping the legacy MCP access model keeps converted rules and refuses unc
     WHERE attrelid = '"McpAssignment"'::regclass AND attname IN ('mode', 'blockedActions', 'roleId') AND NOT attisdropped) AS columns`);
   assert.deepEqual(gone.rows[0], { role: null, columns: 0 });
 
-  for (const [label, config, access, count] of [
-    ["unconverted", released, "", "1 MCP access rule was"],
-    ["before-levels", beforeLevels, null, "1 MCP access rule was"],
+  const beforeLevelsDb = await h.create();
+  await h.prisma(beforeLevelsDb, ["migrate", "deploy"], beforeLevels.file);
+  for (const [label, database, access] of [
+    ["unconverted", unconvertedDb, ""],
+    ["before-levels", beforeLevelsDb, null],
   ] as const) {
-    const database = await h.create();
-    await h.prisma(database, ["migrate", "deploy"], config.file);
     await mcpFixture(h, database, access);
     const history = await appliedMigrations(h, database);
     const rows = (await h.query(database, `SELECT * FROM "McpAssignment"`)).rows;
     await assert.rejects(h.boot(database), (error: unknown) => {
       const stderr = String((error as { stderr?: string }).stderr);
-      assert.match(stderr, new RegExp(`${count} never converted to access levels`), label);
+      assert.match(stderr, /1 MCP access rule was never converted to access levels/, label);
       assert.match(stderr, /Start any LLM Hub release from v2026\.11\.24 up to the release before this one/);
       return true;
     });

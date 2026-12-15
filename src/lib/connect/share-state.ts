@@ -128,7 +128,7 @@ export async function connectState(share: ConnectShareAuth, principal: Principal
           status: sharedStatus(share, provider),
           limits: null,
           models: discoveredOf(provider.discovered).filter(
-            (model) => models.has(model.id) && modelRole([model.id, model.name]) === "chat",
+            (model) => models.has(model.id) && (model.systemOne || modelRole([model.id, model.name]) === "chat"),
           ),
         },
       ];

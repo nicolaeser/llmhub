@@ -738,25 +738,6 @@ test("revalidation ends access and clears the role when the provider refuses the
   }
 });
 
-test("revalidation ends access when the provider sends no known app role anymore", async () => {
-  const data = new TestData();
-  const email = `${uniqueName("sso")}@example.test`;
-  try {
-    await data.user();
-    await withRolesFromProvider(["operator"], async () => {
-      await signInAs(email);
-      const user = await db.orm.public.User.where({ email }).firstOrThrow();
-      data.ownUser(user.id);
-      provider.appRoles = [];
-      assert.equal(await revalidateSsoSessions(afterInterval()), 1);
-      assert.equal(await count(db.orm.public.Session.where({ userId: user.id })), 0);
-      assert.equal((await db.orm.public.User.where({ id: user.id }).firstOrThrow()).roleId, null);
-    });
-  } finally {
-    await data.cleanup();
-  }
-});
-
 test("a demotion found at revalidation takes effect on the next request", async () => {
   const data = new TestData();
   const email = `${uniqueName("sso")}@example.test`;
@@ -908,7 +889,7 @@ test("access removed at the identity provider disables personal keys until the p
   }
 });
 
-test("an administrator enables disabled keys again only through the explicit action", async () => {
+test("losing all provider roles ends the session and leaves keys disabled until an administrator restores them", async () => {
   const data = new TestData();
   const email = `${uniqueName("sso")}@example.test`;
   try {
@@ -921,6 +902,8 @@ test("an administrator enables disabled keys again only through the explicit act
       const accepted = await personalCredentials(user.id);
       provider.appRoles = [];
       assert.equal(await revalidateSsoSessions(afterInterval()), 1);
+      assert.equal(await count(db.orm.public.Session.where({ userId: user.id })), 0);
+      assert.equal((await db.orm.public.User.where({ id: user.id }).firstOrThrow()).roleId, null);
       assert.deepEqual(await accepted(), ALL_REFUSED);
       const listed = (await usersConsole(managing)).users.find((row) => row.id === user.id);
       assert.equal(listed?.credentialsSuspended, true);
