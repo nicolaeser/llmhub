@@ -44,6 +44,7 @@ import type {
   McpCapabilities,
   McpChain,
   McpInstanceConnection,
+  McpInstanceDraft,
   McpInstanceList,
   McpInstanceSaved,
   McpInstanceTestResult,
@@ -358,6 +359,24 @@ function testedKind(server: ServerRow): boolean {
   return kind === "remote" || kind === "hosted";
 }
 
+function draftRecord(server: ServerRow, existing: InstanceRow | null, draft: McpInstanceDraft): McpServerRecord {
+  const authHeader = installedAuthName(draft.authType, authUsesName(draft.authType) ? draft.authHeader : "", server);
+  const kept = existing && existing.authType === draft.authType ? existing.authSecret : "";
+  return {
+    ...instanceTarget(serverRecord(server), existing?.id ?? "", draft.baseUrl || existing?.baseUrl || server.url),
+    authType: draft.authType,
+    authHeader,
+    authSecret: secretFor(draft.authType, { secret: draft.secret }, kept),
+  };
+}
+
+async function probeDraft(server: ServerRow, existing: InstanceRow | null, draft: McpInstanceDraft): Promise<McpInstanceTestResult> {
+  const record = draftRecord(server, existing, draft);
+  const verdict = checkServerUrl(record.url, record.internal);
+  const probed = verdict.ok ? await probeRecord(record) : failedProbe(verdict.code);
+  return { ...probed, instanceId: existing?.id ?? null, checkedAt: new Date().toISOString() };
+}
+
 async function probeInstance(server: ServerRow, instance: InstanceRow & { serverId?: string }): Promise<McpInstanceTestResult> {
   const record = applyInstallation(server, serverRecord(server), instance);
   const result = record ? await probeRecord(record) : failedProbe("MCP_AUTH_REQUIRED");
@@ -494,18 +513,7 @@ export async function testMcpInstance(raw: unknown): Promise<McpInstanceTestResu
   if (!testedKind(server)) throw new Error("VALIDATION");
   let result: McpInstanceTestResult;
   if (input.draft) {
-    const draft = input.draft;
-    const authHeader = installedAuthName(draft.authType, authUsesName(draft.authType) ? draft.authHeader : "", server);
-    const kept = existing && existing.authType === draft.authType ? existing.authSecret : "";
-    const record: McpServerRecord = {
-      ...instanceTarget(serverRecord(server), existing?.id ?? "", draft.baseUrl || existing?.baseUrl || server.url),
-      authType: draft.authType,
-      authHeader,
-      authSecret: secretFor(draft.authType, { secret: draft.secret }, kept),
-    };
-    const verdict = checkServerUrl(record.url, record.internal);
-    const probed = verdict.ok ? await probeRecord(record) : failedProbe(verdict.code);
-    result = { ...probed, instanceId: existing?.id ?? null, checkedAt: new Date().toISOString() };
+    result = await probeDraft(server, existing, input.draft);
   } else if (existing) {
     result = await probeInstance(server, existing);
   } else {

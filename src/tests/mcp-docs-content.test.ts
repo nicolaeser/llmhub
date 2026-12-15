@@ -94,6 +94,26 @@ test("ReadMe-style endpoint pages: lowercase method badge, path with :params, pa
   );
 });
 
+test("table cells escape backslashes and pipes so parameter hints read them back unchanged", () => {
+  const html = `<html><body><main><h1>Export</h1><p>POST /v1/exports</p>
+    <h2>Body Params</h2>
+    <table><tr><th>Name</th><th>Type</th><th>Description</th></tr>
+    <tr><td>folder</td><td>string</td><td>Target such as C:\\exports\\</td></tr>
+    <tr><td>format</td><td>string | null</td><td>One of csv|json, or a literal \\| sequence.</td></tr></table>
+    </main></body></html>`;
+  const page = parseDocsHtml(html, new URL("https://docs.example.com/reference/export"));
+  assert.ok(page.markdown.includes("| folder | string | Target such as C:\\\\exports\\\\ |"));
+  assert.ok(page.markdown.includes("| format | string \\| null | One of csv\\|json, or a literal \\\\\\| sequence. |"));
+  const hint = endpointHints(page.markdown, "https://docs.example.com/reference/export").find((entry) => entry.method === "POST")!;
+  assert.deepEqual(
+    hint.params.map((param) => [param.name, param.type, param.description]),
+    [
+      ["folder", "string", "Target such as C:\\exports\\"],
+      ["format", "string | null", "One of csv|json, or a literal \\| sequence."],
+    ],
+  );
+});
+
 test("Sphinx httpdomain: definition list entries with (param) paths and field lists become hints", () => {
   const html = `<html><body><div class="sphinxsidebar"><a href="genindex.html">Index</a></div>
     <div class="document"><div class="body" role="main"><section id="nodes-api"><h1>Nodes API<a class="headerlink" href="#nodes-api">¶</a></h1>

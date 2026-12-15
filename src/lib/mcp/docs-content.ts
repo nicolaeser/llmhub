@@ -358,7 +358,7 @@ class MarkdownWriter {
     }
     const table = this.tables.at(-1);
     if (table && (name === "td" || name === "th")) {
-      const cell = this.out.slice(table.cellStart).replace(/\s+/g, " ").replace(/\|/g, "\\|").trim();
+      const cell = this.out.slice(table.cellStart).replace(/\s+/g, " ").replace(/[\\|]/g, "\\$&").trim();
       this.out = this.out.slice(0, table.cellStart);
       (table.row ??= []).push(cell);
       return;
@@ -709,8 +709,8 @@ function splitRow(line: string): string[] {
   return line
     .trim()
     .replace(/^\||\|$/g, "")
-    .split(/(?<!\\)\|/)
-    .map((cell) => cell.replace(/\\\|/g, "|").trim());
+    .split(/(?<=(?:^|[^\\])(?:\\\\)*)\|/)
+    .map((cell) => cell.replace(/\\([\\|])/g, "$1").trim());
 }
 
 function cleanName(raw: string): string {
