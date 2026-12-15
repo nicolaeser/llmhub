@@ -539,6 +539,8 @@ export type ModelGeneration = {
   thinkingBudget?: number;
 };
 
+export type SystemOneModel = { releaseDate: string; text: boolean };
+
 export type DiscoveredModel = {
   id: string;
   name: string;
@@ -547,6 +549,7 @@ export type DiscoveredModel = {
   costInputPer1k: number;
   costOutputPer1k: number;
   priceSource: string;
+  systemOne?: SystemOneModel;
   serviceTiers?: string[];
   accessPrograms?: string[];
   variants?: string[];

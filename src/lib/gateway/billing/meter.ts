@@ -26,11 +26,14 @@ export function meter(principal: Principal, model: string, body: JsonMap = {}) {
       book(hit, usage, response, hit.status ?? 200, "ok"),
     cancelled: (hit: MeteredHit, usage: Partial<TokenUsage> = {}, response: unknown = hit.json) =>
       book(hit, usage, response, CLIENT_CLOSED_STATUS, "cancelled"),
-    fail: (err: unknown) =>
+    fail: (err: unknown, hit?: MeteredHit, usage?: Partial<TokenUsage>) =>
       recordUsageOrLog({
         ...base,
+        deployment: hit?.dep,
+        group: hit?.group,
+        usage,
         status: err instanceof GateError ? err.status : 502,
-        outcome: isClientClosed(err) ? "cancelled" : "error",
+        outcome: principal.trace?.guardBlocked ? "guardrail_blocked" : isClientClosed(err) ? "cancelled" : "error",
         latencyMs: Date.now() - started,
         error: err,
       }),

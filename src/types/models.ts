@@ -108,6 +108,7 @@ export type ModelPricing = TokenPricing & {
 
 export type PublicModel = {
   alias: string;
+  systemOne?: DiscoveredModel["systemOne"];
   vendor: string;
   displayName: string;
   tags: string[];

@@ -9,6 +9,7 @@ import {
   withinCacheBreakpointLimit,
 } from "@/lib/gateway/protocols/anthropic";
 import { withAnthropicModelParams } from "@/lib/gateway/protocols/anthropic-model-params";
+import { SYSTEM_ONE_OPT_INS } from "@/lib/gateway/protocols/systemone-headers";
 import { withSingleLeadingSystem } from "@/lib/gateway/protocols/leading-system";
 import { ANTHROPIC_VERSION_2023, ANTHROPIC_VERSION_HEADER, anthropicVersionOf } from "@/lib/gateway/protocols/anthropic-version";
 import { plainModel } from "@/lib/gateway/catalog/model-alias";
@@ -107,6 +108,7 @@ export function upstreamHeaders(
   dep: ResolvedDeployment,
   auth: UpstreamAuth,
   extra?: HeadersInit,
+  path = "",
 ): Record<string, string> {
   if (viaConnect(dep)) return connectHeaders(auth, extra);
   const headers: Record<string, string> = { "Content-Type": "application/json" };
@@ -127,7 +129,9 @@ export function upstreamHeaders(
     src.forEach((value, key) => {
       const name = key.toLowerCase();
       if (UNFORWARDED_CLIENT_HEADERS.has(name)) return;
-      if (!forwardAll && name !== "anthropic-beta") return;
+      if (path === "/systemone") {
+        if (value !== "true" || !SYSTEM_ONE_OPT_INS.includes(name)) return;
+      } else if (!forwardAll && name !== "anthropic-beta") return;
       headers[key] = value;
     });
   }
@@ -310,6 +314,10 @@ export function prepareBody(
 ): JsonMap {
   let payload: JsonMap = { ...body, model: dep.model || (typeof body.model === "string" ? plainModel(body.model) : body.model) };
   for (const key of GATEWAY_ONLY_KEYS) delete payload[key];
+  if (path === "/systemone") {
+    delete payload.stream;
+    return payload;
+  }
   if (viaConnect(dep)) return withHubServiceMode(payload, groupStrategy);
   if (dep.kind !== "codex" && !speaksMuse(dep.kind)) delete payload.web_search;
   payload = applyProviderServiceMode(dep.kind, payload, groupStrategy, asString(payload.model), dep.facts).body;
@@ -433,6 +441,7 @@ export async function proxyJson(input: {
   timeoutMs?: number;
   signal?: AbortSignal;
   rawBody?: BodyInit | null;
+  encodeBody?: (payload: JsonMap, kind: string) => Promise<BodyInit>;
   contentType?: string;
   groupStrategy?: string;
   headers?: Record<string, string>;
@@ -440,7 +449,9 @@ export async function proxyJson(input: {
   const method = input.method ?? "POST";
   const model = upstreamModel(input.dep, input.body);
   const url = joinPath(input.dep, input.path, model);
-  const headers = requestHeaders(input.dep, input.auth, input.body ?? {}, input.groupStrategy, input.headers);
+  const headers = input.path === "/systemone"
+    ? upstreamHeaders(input.dep, input.auth, input.headers, input.path)
+    : requestHeaders(input.dep, input.auth, input.body ?? {}, input.groupStrategy, input.headers);
   if (input.rawBody instanceof FormData) {
     delete headers["Content-Type"];
   } else if (input.contentType) {
@@ -470,7 +481,10 @@ export async function proxyJson(input: {
   }
   const init: RequestInit = { method, headers, signal, ...redirectPolicy(input.dep) };
   if (input.rawBody != null) init.body = input.rawBody;
-  else if (payload) init.body = upstreamBody(input.dep, input.auth, input.path, payload);
+  else if (payload && input.encodeBody) {
+    init.body = await input.encodeBody(payload, input.dep.kind);
+    if (init.body instanceof FormData) delete headers["Content-Type"];
+  } else if (payload) init.body = upstreamBody(input.dep, input.auth, input.path, payload);
   const parsed = await readUpstream(input.dep, await fetch(url, init));
   if (payload && parsed.status >= 200 && parsed.status < 300) requireVertexEmbeddingPredictions(input.dep.kind, input.path, payload, parsed.json);
   return decodeUpstream(input.dep, input.path, input.body, parsed, model);
@@ -672,6 +686,7 @@ export async function forwardToModel(
   opts?: {
     method?: string;
     rawBody?: BodyInit;
+    encodeBody?: (payload: JsonMap, kind: string) => Promise<BodyInit>;
     contentType?: string;
     binary?: boolean;
     headers?: Record<string, string>;
@@ -749,6 +764,7 @@ export async function forwardToModel(
           path,
           body,
           rawBody: withDeploymentModel(opts?.rawBody, dep.model),
+          encodeBody: opts?.encodeBody,
           contentType: opts?.contentType,
           method: opts?.method,
           groupStrategy: group.strategy,

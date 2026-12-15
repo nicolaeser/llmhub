@@ -7,7 +7,7 @@ export function bearerToken(req: Request): string {
     .trim();
 }
 
-const MAX_JSON_BYTES = 32 * 1024 * 1024;
+export const MAX_JSON_BYTES = 32 * 1024 * 1024;
 export const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
 
 function tooLarge(): Error {
@@ -22,7 +22,7 @@ export function assertContentLength(req: Request, limit: number): void {
   if (Number(req.headers.get("content-length") ?? 0) > limit) throw tooLarge();
 }
 
-async function readCapped(req: Request, limit: number): Promise<Buffer> {
+export async function readCapped(req: Request, limit: number): Promise<Buffer> {
   assertContentLength(req, limit);
   if (!req.body) return Buffer.alloc(0);
   const reader = req.body.getReader();

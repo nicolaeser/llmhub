@@ -98,6 +98,17 @@ test("estimateCost prices input and max output at the deployment rates", () => {
   assert.equal(estimateCost(dep, custom, {}, tokens, new Date()), 5);
 });
 
+test("System One cost limits omit chat priority pricing on decision routes", () => {
+  const dep = deployment("typesafe/jev", 1, 0, "openrouter");
+  const routes = group([dep], { strategy: "priority" });
+  const principal = traced({ max_request_cost: 1.5 });
+  capRequestCost(principal, NO_LIMITS, null);
+  const body = { state: "abc ".repeat(999), questions: { billing: { type: "noul" } } };
+  assert.equal(costFilter(principal, body)?.estimate(dep, routes), 2);
+  principal.trace!.endpoint = "/api/v1/systemone";
+  assert.equal(costFilter(principal, body)?.estimate(dep, routes), 1);
+});
+
 test("subscription routes are never priced by the estimate", () => {
   const codex = deployment("codex-1", 0, 0, "codex");
   const tokens = { prompt: 1_000_000, completion: 1_000_000 };

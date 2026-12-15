@@ -10,7 +10,7 @@ test("systemone accepts noul, choice, and score questions with free-form state",
     questions: {
       billing: { type: "noul", instructions: "Is this message about billing?" },
       tone: { type: "choice", instructions: "What is the tone?", criteria: { calm: null, angry: "Upset or hostile" } },
-      urgency: { type: "score", instructions: "How urgent?", criteria: ["Not urgent", "Somewhat", "Very urgent"] },
+      urgency: { type: "score", instructions: "How urgent?", criteria: ["Not urgent", null, "Very urgent"] },
       spam: { type: "noul", criteria: { true: "Unsolicited ads", false: null } },
     },
     providerOptions: { gateway: { zeroDataRetention: true } },
@@ -25,7 +25,7 @@ test("systemone rejects malformed decision requests with a field path", () => {
   const cases: [unknown, RegExp][] = [
     [{ model: "jev", state: "x", questions: {} }, /^questions: questions need at least one entry/],
     [{ model: "jev", questions: { a: { type: "noul" } } }, /^state/],
-    [{ model: "jev", state: "x", questions: { a: { type: "boolean" } } }, /^questions\.a\.type: question type must be noul, choice, or score/],
+    [{ model: "jev", state: "x", questions: { a: { type: "boolean" } } }, /^questions\.a\.type: question type must be noul, choice, score, or box/],
     [{ model: "jev", state: "x", questions: { a: { type: "choice", criteria: {} } } }, /^questions\.a\.criteria: choice criteria need at least one option/],
     [{ model: "jev", state: "x", questions: { a: { type: "score", criteria: [] } } }, /^questions\.a\.criteria/],
     [{ state: "x", questions: { a: { type: "noul" } } }, /^model/],

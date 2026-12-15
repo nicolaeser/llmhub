@@ -1,7 +1,7 @@
 import type { PriceWindowRates } from "@/types/billing";
 import type { ConnectAccountRef } from "@/types/connect";
 import type { JsonMap } from "@/types/gateway";
-import type { AssignmentRow, ModelGeneration } from "@/types/providers";
+import type { AssignmentRow, ModelGeneration, SystemOneModel } from "@/types/providers";
 
 export type RoutePool = "api" | "subscription" | "internal";
 
@@ -82,6 +82,7 @@ export type ContextSource = "reported" | "borrowed";
 export type ContextWindow = { tokens: number; source: ContextSource; from?: string };
 
 export type ModelFacts = {
+  systemOne?: SystemOneModel;
   serviceTiers?: string[];
   accessPrograms?: string[];
   variants?: string[];

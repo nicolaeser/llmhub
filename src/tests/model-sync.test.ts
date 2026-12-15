@@ -253,11 +253,21 @@ test("diffDiscovered ignores reordering but notices metadata edits", async () =>
   assert.deepEqual(renamed.repriced, []);
 });
 
+test("TypeSafe discovery recognizes the native named models and aliases", async () => {
+  const { fetchProviderModels } = await load();
+  respondWith(() => Response.json({ models: [{ name: "jev-latest" }, { name: "jev-1.14", release_date: "2026-10-01" }] }));
+  const models = await fetchProviderModels("typesafe", "", "provider-key");
+  assert.equal(calls[0].url, "https://api.typesafe.ai/v1/models");
+  assert.equal(new Headers(calls[0].init?.headers).get("authorization"), "Bearer provider-key");
+  assert.deepEqual(models.map((entry) => entry.id), ["jev-latest", "jev-1.14"]);
+  assert.deepEqual(models[1].systemOne, { releaseDate: "2026-10-01", text: false });
+});
+
 test("fetchProviderModels maps OpenRouter pricing and sends attribution headers", async () => {
   const { fetchProviderModels } = await load();
   respondWith(() => modelsResponse(["openai/gpt-x"], { "openai/gpt-x": "0.000002" }));
   const models = await fetchProviderModels("openrouter", "https://openrouter.ai/api/v1", "sk-or");
-  assert.equal(calls[0].url, "https://openrouter.ai/api/v1/models");
+  assert.equal(calls[0].url, "https://openrouter.ai/api/v1/models?output_modalities=text,decisions");
   const headers = calls[0].init?.headers as Record<string, string>;
   assert.equal(headers.Authorization, "Bearer sk-or");
   assert.equal(headers["X-Title"], "LLM Hub");
@@ -726,7 +736,7 @@ test("provider discovery in the console runs the shared refresh as the signed-in
   assert.deepEqual(first.models.map((candidate) => candidate.id), ["openai/gpt-x", "anthropic/claude-x"]);
   assert.deepEqual(
     calls.map((call) => call.url),
-    ["https://openrouter.ai/api/v1/models", "https://openrouter.ai/api/v1/embeddings/models"],
+    ["https://openrouter.ai/api/v1/models?output_modalities=text,decisions", "https://openrouter.ai/api/v1/embeddings/models"],
   );
   assert.equal((calls[0].init?.headers as Record<string, string>)["X-Title"], "LLM Hub");
   assert.equal((db.providers.get(row.id)!.discovered as DiscoveredModel[]).length, 2);
@@ -825,7 +835,7 @@ test("a provider task fetches only that provider and keeps the regular refresh s
   const result = await runModelSync({ task: "provider", providerId: second.id });
   assert.deepEqual(
     calls.map((call) => call.url),
-    ["https://second.example.test/v1/models", "https://second.example.test/v1/embeddings/models"],
+    ["https://second.example.test/v1/models?output_modalities=text,decisions", "https://second.example.test/v1/embeddings/models"],
   );
   const after = JSON.parse(db.settings.get("model_catalog_state")!);
   assert.equal(after.refreshedAt, before.refreshedAt);
@@ -1014,6 +1024,22 @@ test("a provider that turns new models on waits for Jev before routing a model J
   assert.equal(db.entries.get(`${groq.id}|llama-3.3-70b-versatile`)?.source, "route");
 });
 
+test("the OpenRouter catalog routes Jev and other decision models with their full upstream ids", async () => {
+  const { refreshCatalog } = await import("@/lib/gateway/catalog/catalog-sync");
+  seedProvider([], { newModels: "active" });
+  respondWith((url) =>
+    new URL(url).searchParams.get("output_modalities") === "text,decisions"
+      ? modelsResponse(["openai/gpt-4o", "~typesafe/jev-latest", "cloudflare/clef-flash"])
+      : modelsResponse([]),
+  );
+  await refreshCatalog({ actor: "worker", force: true });
+  assert.deepEqual(Object.fromEntries(db.deployments.map((route) => [route.groupAlias, route.model])), {
+    "gpt-4o": "openai/gpt-4o",
+    "jev-latest": "~typesafe/jev-latest",
+    "clef-flash": "cloudflare/clef-flash",
+  });
+});
+
 test("OpenRouter discovery adds the models of its separate embeddings list", async () => {
   const { refreshProviderModels } = await load();
   const row = seedProvider([]);
@@ -1025,7 +1051,7 @@ test("OpenRouter discovery adds the models of its separate embeddings list", asy
   const { provider } = await refreshProviderModels(row, "worker");
   assert.deepEqual(
     calls.map((call) => call.url),
-    ["https://openrouter.ai/api/v1/models", "https://openrouter.ai/api/v1/embeddings/models"],
+    ["https://openrouter.ai/api/v1/models?output_modalities=text,decisions", "https://openrouter.ai/api/v1/embeddings/models"],
   );
   assert.equal((calls[1].init?.headers as Record<string, string>).Authorization, "Bearer sk-test");
   const models = provider.discovered as DiscoveredModel[];
@@ -1040,13 +1066,14 @@ test("OpenRouter discovery keeps known embedding models when only the embeddings
     baseUrl: "https://eu.openrouter.ai/api/v1",
   });
   respondWith((url) =>
-    url.endsWith("/embeddings/models") ? new Response("{}", { status: 502 }) : modelsResponse(["openai/gpt-4o"]),
+    url.endsWith("/embeddings/models") ? new Response("{}", { status: 502 }) : modelsResponse(["openai/gpt-4o", "liquid/d1.2"]),
   );
   const { provider, diff } = await refreshProviderModels(row, "worker");
+  assert.equal(calls[0].url, "https://eu.openrouter.ai/api/v1/models?output_modalities=text,decisions");
   assert.equal(calls[1].url, "https://eu.openrouter.ai/api/v1/embeddings/models");
   assert.deepEqual(
     (provider.discovered as DiscoveredModel[]).map((item) => item.id),
-    ["openai/gpt-4o", "openai/text-embedding-3-small"],
+    ["openai/gpt-4o", "liquid/d1.2", "openai/text-embedding-3-small"],
   );
   assert.deepEqual(diff.removed, ["openai/gpt-old"]);
 });

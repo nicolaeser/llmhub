@@ -35,7 +35,8 @@ async function holdSizing(
   const { perChoice, floorPerChoice } = outputWanted(body);
   const choices = requestChoices(body);
   const prompt = tokensForLength(promptLength(body));
-  const price = (completion: number) => estimateCost(dep, group, body, { prompt, completion: completion * choices }, at);
+  const price = (completion: number) =>
+    estimateCost(dep, group, body, { prompt, completion: completion * choices }, at, principal.trace?.endpoint);
   const wanted = price(perChoice);
   if (!(wanted > 0)) return { base: 0, wanted: 0, minimum: 0, perChoice, floorPerChoice };
   const percent = await markupPercent({
