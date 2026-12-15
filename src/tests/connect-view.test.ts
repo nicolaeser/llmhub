@@ -262,10 +262,16 @@ test("the invite dialog asks for confirmation only for unencrypted or private ad
   ]) {
     assert.equal(inviteTarget(url)?.privateAddress, true, url);
   }
-  for (const url of ["https://172.32.0.1", "https://100.128.0.1", "https://11.0.0.1", "https://[2001:db8::1]"]) {
-    assert.equal(inviteTarget(url)?.privateAddress, false, url);
-  }
+  assert.equal(inviteTarget("https://[2001:db8::1]")?.privateAddress, false);
   assert.equal(inviteTarget("not a url"), null);
+});
+
+test("the invite dialog matches the exact private IPv4 range boundaries", () => {
+  for (let octet = 0; octet < 256; octet++) {
+    assert.equal(inviteTarget(`https://${octet}.0.0.1`)?.privateAddress, octet === 10 || octet === 127);
+    assert.equal(inviteTarget(`https://172.${octet}.0.1`)?.privateAddress, octet >= 16 && octet <= 31);
+    assert.equal(inviteTarget(`https://100.${octet}.0.1`)?.privateAddress, octet >= 64 && octet <= 127);
+  }
 });
 
 const DAY_MS = 86_400_000;

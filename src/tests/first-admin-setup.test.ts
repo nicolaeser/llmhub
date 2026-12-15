@@ -137,7 +137,7 @@ test("boot ensures the catalog and leaves seeding to the development command", a
   for (const source of [config, legacyConfig]) assert.doesNotMatch(source, /seed/);
   const scripts = JSON.parse(pkg).scripts;
   assert.equal(scripts["seed-dev"], "node scripts/seed-dev.mjs");
-  for (const name of ["dev", "build", "start", "postinstall", "db:migrate"]) {
+  for (const name of ["dev", "build", "start", "db:generate", "db:migrate"]) {
     assert.doesNotMatch(scripts[name], /seed/);
   }
 });

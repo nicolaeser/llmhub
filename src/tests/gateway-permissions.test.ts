@@ -319,9 +319,10 @@ test("model readers without pricing access get no purchase costs", async () => {
 
 test("settings readers see only the origin of alert webhook URLs", async () => {
   const { loadLogging, visibleWebhookUrl } = await import("@/lib/settings/logging-alerts");
-  const url = "https://hooks.slack.com/services/T000/B000/secretpart";
+  const origin = "https://hooks.example.test";
+  const url = `${origin}/services/T000/B000/secretpart`;
   assert.equal(visibleWebhookUrl(url, true), url);
-  assert.equal(visibleWebhookUrl(url, false), "https://hooks.slack.com");
+  assert.equal(visibleWebhookUrl(url, false), origin);
   assert.equal(visibleWebhookUrl("not a url", false), "");
   const stored = {
     alert_webhooks: [{ id: "hook-1", url, secret: "", format: "slack", events: ["budget_threshold"] }],
@@ -331,7 +332,7 @@ test("settings readers see only the origin of alert webhook URLs", async () => {
   });
   const reader = await runAsPrincipal(caller([PERMISSIONS.SETTINGS_READ]), () => loadLogging());
   assert.equal(reader.canManage, false);
-  assert.equal(reader.alertWebhooks[0]?.url, "https://hooks.slack.com");
+  assert.equal(reader.alertWebhooks[0]?.url, origin);
   const manager = await runAsPrincipal(caller([PERMISSIONS.SETTINGS_READ, PERMISSIONS.SETTINGS_MANAGE]), () => loadLogging());
   assert.equal(manager.alertWebhooks[0]?.url, url);
 });

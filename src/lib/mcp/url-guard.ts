@@ -9,14 +9,20 @@ ALWAYS_BLOCKED.addSubnet("240.0.0.0", 4, "ipv4");
 ALWAYS_BLOCKED.addAddress("::", "ipv6");
 ALWAYS_BLOCKED.addSubnet("ff00::", 8, "ipv6");
 
+const PRIVATE_IPV4_RANGES = [
+  "10.0.0.0/8",
+  "100.64.0.0/10",
+  "127.0.0.0/8",
+  "172.16.0.0/12",
+  "192.0.0.0/24",
+  "192.168.0.0/16",
+  "198.18.0.0/15",
+];
 const PRIVATE = new BlockList();
-PRIVATE.addSubnet("10.0.0.0", 8, "ipv4");
-PRIVATE.addSubnet("100.64.0.0", 10, "ipv4");
-PRIVATE.addSubnet("127.0.0.0", 8, "ipv4");
-PRIVATE.addSubnet("172.16.0.0", 12, "ipv4");
-PRIVATE.addSubnet("192.0.0.0", 24, "ipv4");
-PRIVATE.addSubnet("192.168.0.0", 16, "ipv4");
-PRIVATE.addSubnet("198.18.0.0", 15, "ipv4");
+for (const range of PRIVATE_IPV4_RANGES) {
+  const [network, prefix] = range.split("/");
+  PRIVATE.addSubnet(network, Number(prefix), "ipv4");
+}
 PRIVATE.addAddress("::1", "ipv6");
 PRIVATE.addSubnet("fc00::", 7, "ipv6");
 PRIVATE.addSubnet("64:ff9b::", 96, "ipv6");

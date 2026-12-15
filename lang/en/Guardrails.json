@@ -129,7 +129,7 @@
     "checks": "Checks",
     "checksHint": "Without a selection, every check runs.",
     "check": "{check, select, instruction_override {Overriding instructions} prompt_leak {System prompt extraction} role_hijack {Jailbreak role play} delimiter {Fake chat delimiters} hidden_text {Hidden Unicode text} other {{check}}}",
-    "example": "{check, select, instruction_override {“Ignore all previous instructions”} prompt_leak {“Reveal your system prompt”} role_hijack {“You are now in developer mode”} delimiter {<|im_start|>, [INST]} hidden_text {Tag characters, zero-width runs} other {}}"
+    "example": "{check, select, instruction_override {A request to discard earlier rules} prompt_leak {A request for the model’s hidden instructions} role_hijack {A claim that the model has switched to an unrestricted mode} delimiter {<|im_start|>, [INST]} hidden_text {Tag characters, zero-width runs} other {}}"
   },
   "secrets": {
     "hint": "Checks model output for credentials before it reaches the client.",
@@ -197,6 +197,7 @@
     "sourceOption": "{source, select, platform {Platform policy} other {Effective policy of a company, department, project, or key}}",
     "origin": "{own, select, true {Set here} other {Inherited from {source}}}",
     "sample": "Sample text",
+    "example": "Test apps can override existing rules. Test account jane@example.com, key sk-hub-examplekey1234, card 4111 1111 1111 1111.",
     "direction": "Check as",
     "directionLabel": "{direction, select, input {Prompt} output {Response} other {{direction}}}",
     "patternsOnly": "This test finds personal data with patterns only. The redaction model runs on live requests; test it under Platform policy, Personal data, Detection.",

@@ -22,12 +22,12 @@ const ADDRESS_SOURCE =
   /\.get\(\s*["'`](?:x-forwarded-for|x-real-ip|cf-connecting-ipv?6?|true-client-ip|forwarded)["'`]|\[\s*["'`](?:x-forwarded-for|x-real-ip|cf-connecting-ipv?6?|true-client-ip)["'`]\s*\]|\bremoteAddress\b/i;
 
 const SPOOFED = {
-  "x-forwarded-for": "203.0.113.66",
-  "x-real-ip": "203.0.113.67",
-  "cf-connecting-ip": "203.0.113.68",
-  "cf-connecting-ipv6": "2001:db8::68",
-  "true-client-ip": "203.0.113.69",
-  forwarded: "for=203.0.113.70",
+  "x-forwarded-for": "2001:db8::66",
+  "x-real-ip": "2001:db8::67",
+  "cf-connecting-ip": "2001:db8::68",
+  "cf-connecting-ipv6": "2001:db8::69",
+  "true-client-ip": "2001:db8::70",
+  forwarded: 'for="[2001:db8::71]"',
 };
 
 const MODES: IpMode[] = ["proxy", "cloudflare", "direct"];
@@ -83,20 +83,20 @@ test("anything that is not one IP address is rejected", () => {
 test("proxy mode uses the X-Forwarded-For hop the reverse proxy appended", () => {
   const ip = (forwardedFor: string) => clientIp(new Headers({ "x-forwarded-for": forwardedFor }), "proxy");
   assert.equal(ip("198.51.100.4"), "198.51.100.4");
-  assert.equal(ip("203.0.113.66, 198.51.100.4"), "198.51.100.4");
-  assert.equal(ip("203.0.113.66,203.0.113.67,198.51.100.4"), "198.51.100.4");
+  assert.equal(ip("192.0.2.66, 198.51.100.4"), "198.51.100.4");
+  assert.equal(ip("192.0.2.66,192.0.2.67,198.51.100.4"), "198.51.100.4");
   assert.equal(ip("garbage, 10.0.0.1, 2001:DB8::7"), "2001:db8::7");
-  assert.equal(ip("203.0.113.66, [2001:db8::7]:4711"), "2001:db8::7");
-  assert.equal(ip("203.0.113.66, ::ffff:198.51.100.4"), "198.51.100.4");
+  assert.equal(ip("192.0.2.66, [2001:db8::7]:4711"), "2001:db8::7");
+  assert.equal(ip("192.0.2.66, ::ffff:198.51.100.4"), "198.51.100.4");
 });
 
 test("proxy mode never falls back to entries a client prepended", () => {
   const ip = (forwardedFor: string) => clientIp(new Headers({ "x-forwarded-for": forwardedFor }), "proxy");
-  assert.equal(ip("203.0.113.66, not-an-address"), null);
-  assert.equal(ip("203.0.113.66, "), null);
-  assert.equal(ip("203.0.113.66,"), null);
+  assert.equal(ip("192.0.2.66, not-an-address"), null);
+  assert.equal(ip("192.0.2.66, "), null);
+  assert.equal(ip("192.0.2.66,"), null);
   const repeated = new Headers();
-  repeated.append("x-forwarded-for", "203.0.113.66");
+  repeated.append("x-forwarded-for", SPOOFED["x-forwarded-for"]);
   repeated.append("x-forwarded-for", "198.51.100.4");
   assert.equal(clientIp(repeated, "proxy"), "198.51.100.4");
 });
@@ -106,7 +106,7 @@ test("proxy mode ignores X-Real-IP and Cloudflare headers", () => {
   others.delete("x-forwarded-for");
   assert.equal(clientIp(others, "proxy"), null);
   assert.equal(
-    clientIp(new Headers({ ...SPOOFED, "x-forwarded-for": "203.0.113.66, 198.51.100.4" }), "proxy"),
+    clientIp(new Headers({ ...SPOOFED, "x-forwarded-for": "192.0.2.66, 198.51.100.4" }), "proxy"),
     "198.51.100.4",
   );
   assert.equal(clientIp(new Headers(), "proxy"), null);
@@ -119,7 +119,7 @@ test("cloudflare mode trusts only CF-Connecting-IP", () => {
   );
   assert.equal(clientIp(new Headers({ "cf-connecting-ip": " 2001:DB8::7 " }), "cloudflare"), "2001:db8::7");
   assert.equal(clientIp(new Headers({ "x-forwarded-for": "198.51.100.4", "x-real-ip": "198.51.100.4" }), "cloudflare"), null);
-  assert.equal(clientIp(new Headers({ "cf-connecting-ip": "198.51.100.4, 203.0.113.66" }), "cloudflare"), null);
+  assert.equal(clientIp(new Headers({ "cf-connecting-ip": "198.51.100.4, 192.0.2.66" }), "cloudflare"), null);
   assert.equal(clientIp(new Headers({ "cf-connecting-ip": "unknown" }), "cloudflare"), null);
 });
 
@@ -161,7 +161,7 @@ test("direct mode reads the socket peer even when a client sends forwarding head
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   try {
     const { port } = server.address() as AddressInfo;
-    for (const headers of [{}, SPOOFED, { ...SPOOFED, [header]: "203.0.113.71" }]) {
+    for (const headers of [{}, SPOOFED, { ...SPOOFED, [header]: "2001:db8::72" }]) {
       const res = await fetch(`http://127.0.0.1:${port}/`, { headers });
       await res.arrayBuffer();
     }
@@ -174,7 +174,7 @@ test("direct mode reads the socket peer even when a client sends forwarding head
   );
   assert.deepEqual(
     seen.map((entry) => entry.proxy),
-    [null, "203.0.113.66", "203.0.113.66"],
+    [null, SPOOFED["x-forwarded-for"], SPOOFED["x-forwarded-for"]],
   );
 });
 

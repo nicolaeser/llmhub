@@ -17,7 +17,7 @@ export const PII_CATALOG: PiiEntity[] = [
   { id: "ADDRESS", label: "Postal address", category: "General", example: "12 Main St, Springfield", default: true, modelOnly: true },
   { id: "IBAN_CODE", label: "IBAN", category: "Finance", example: "DE89 3704 0044 0532 0130 00", default: true },
   { id: "ACCOUNT_NUMBER", label: "Account or customer number", category: "Finance", example: "Account 0012345678", default: true, modelOnly: true },
-  { id: "IP_ADDRESS", label: "Public IP address", category: "General", example: "8.8.8.8", default: true },
+  { id: "IP_ADDRESS", label: "Public IP address", category: "General", example: "2001:db8::1", default: true },
   { id: "PRIVATE_IP_ADDRESS", label: "Internal IP address", category: "General", example: "10.0.0.5", default: false },
   { id: "PHONE_NUMBER", label: "Phone", category: "General", example: "+1 415 555 2671", default: true },
   { id: "URL", label: "URL", category: "General", example: "https://example.com/secret", default: false },

@@ -51,6 +51,19 @@ test("authenticateBearer rejects setup tickets before any database lookup", asyn
   assert.deepEqual(recordedDb.calls, []);
 });
 
+test("setup commands reject a configured host containing shell punctuation before storing a ticket", async (t) => {
+  const previous = process.env.NEXT_PUBLIC_APP_URL;
+  t.after(() => {
+    if (previous === undefined) delete process.env.NEXT_PUBLIC_APP_URL;
+    else process.env.NEXT_PUBLIC_APP_URL = previous;
+  });
+  process.env.NEXT_PUBLIC_APP_URL = "https://invalid'host.example.test";
+  await signedIn();
+  recordedDb.reset({ Session: { first: () => sessionRow([PERMISSIONS.KEYS_READ]) } });
+  await assert.rejects(() => createSetupTicket({ tool: "claudeCode", mode: "llm", llm: { route: "api" } }), /INVALID_URL/);
+  assert.deepEqual(recordedDb.called("SetupTicket", "create"), []);
+});
+
 test("createSetupTicket enforces permissions, validates tools and MCP access, seals payload, and audits without secrets", async () => {
   await signedIn();
   recordedDb.reset({ Session: { first: () => sessionRow([]) } });
@@ -106,8 +119,14 @@ test("createSetupTicket enforces permissions, validates tools and MCP access, se
   });
 
   assert.equal(isSetupTicket(created.ticket), true);
-  assert.match(created.commandSh, /curl -fsSL -X POST -H "Authorization: Bearer lhs_/);
-  assert.match(created.commandPs1, /Invoke-RestMethod -Method Post/);
+  assert.ok(created.commandSh.includes(`-X POST -H 'Authorization: Bearer ${created.ticket}'`));
+  assert.match(created.commandSh, /umask 077 && dir=\$\(mktemp -d\)/);
+  assert.match(created.commandSh, /\/api\/setup\/sh' -o "\$dir\/llmhub-setup-claudeCode\.sh"/);
+  assert.doesNotMatch(created.commandSh, /\|/);
+  assert.ok(created.commandPs1.includes(`Authorization = 'Bearer ${created.ticket}'`));
+  assert.match(created.commandPs1, /Invoke-WebRequest -UseBasicParsing -Method Post -Uri '[^']+\/api\/setup\/ps1'/);
+  assert.match(created.commandPs1, /-MaximumRedirection 0 -OutFile \$file -ErrorAction Stop; \$file$/);
+  assert.doesNotMatch(created.commandPs1, /scriptblock|Invoke-Expression|\biex\b|[&|]/i);
   assert.match(created.scriptSh, /^#!\/usr\/bin\/env sh/);
   assert.match(created.scriptPs1, /\$PayloadB64 = '/);
 

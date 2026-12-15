@@ -114,9 +114,11 @@ test("applyGuardrails in PII flag mode records detections without mutating or bl
     failure: "patterns",
   };
   const caller = tracedPrincipal(pii);
+  const requestIp = "2001:db8::1";
+  const responseIp = "2001:db8::2";
   const prompt = {
     model: "gpt-4o",
-    messages: [{ role: "user", content: "Reach ada@acme.com at 8.8.8.8 please" }],
+    messages: [{ role: "user", content: `Reach ada@acme.com at ${requestIp} please` }],
   };
 
   const { body, output } = await applyGuardrails(structuredClone(prompt), caller);
@@ -124,11 +126,11 @@ test("applyGuardrails in PII flag mode records detections without mutating or bl
   assert.equal(caller.trace?.piiMode, "flag");
   assert.deepEqual([...(caller.trace?.piiInput ?? [])].sort(), ["EMAIL_ADDRESS", "IP_ADDRESS"]);
   assert.equal(JSON.stringify(caller.trace?.request).includes("ada@acme.com"), false);
-  assert.equal(JSON.stringify(caller.trace?.request).includes("8.8.8.8"), false);
+  assert.equal(JSON.stringify(caller.trace?.request).includes(requestIp), false);
   assert.equal(output?.piiFlagOnly, true);
 
   const screen = new OutputScreen(output!, caller.trace);
-  const replyText = "Contact grace@acme.com from 8.8.4.4";
+  const replyText = `Contact grace@acme.com from ${responseIp}`;
   assert.equal(screen.text(replyText), replyText);
   assert.equal(screen.blocked, false);
   assert.deepEqual([...(caller.trace?.piiOutput ?? [])].sort(), ["EMAIL_ADDRESS", "IP_ADDRESS"]);
@@ -158,6 +160,8 @@ test("applyGuardrails in PII flag mode records detections without mutating or bl
   assert.equal(String(logCreate.error).includes("ada@acme.com"), false);
   assert.equal(JSON.stringify(contentCreate.request).includes("ada@acme.com"), false);
   assert.equal(JSON.stringify(contentCreate.response).includes("grace@acme.com"), false);
+  assert.equal(JSON.stringify(contentCreate.request).includes(requestIp), false);
+  assert.equal(JSON.stringify(contentCreate.response).includes(responseIp), false);
 });
 
 test("testPolicies in PII flag mode reports entities without blocking or redacting text", async () => {

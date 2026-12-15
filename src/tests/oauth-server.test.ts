@@ -255,7 +255,7 @@ test("opaque tokens carry distinct prefixes", () => {
 test("client registration metadata is validated and cleaned", () => {
   const parsed = parseClientMetadata(
     {
-      client_name: " Claude‮ Code\u0007 ",
+      client_name: " Claude\u202e Code\u0007 ",
       redirect_uris: ["http://localhost:1234/callback", "http://localhost:1234/callback"],
       grant_types: ["authorization_code", "refresh_token"],
       response_types: ["code"],
