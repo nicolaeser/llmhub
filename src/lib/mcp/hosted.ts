@@ -1,6 +1,7 @@
 import { parseJsonOrNull } from "@/lib/utils/json";
 import { MAX_HOSTED_TOOLS, MCP_ACTIONS, MCP_HTTP_METHODS, hostedToolSchema, mcpDraftBaseSchema } from "@/schemas/mcp";
 import { basePathOf, joinBasePath } from "@/lib/mcp/base-url";
+import { McpError } from "@/lib/mcp/errors";
 import { checkServerUrl } from "@/lib/mcp/url-guard";
 import type { JsonMap } from "@/types/gateway";
 import type {
@@ -384,6 +385,41 @@ async function readLimited(response: Response, limit: number): Promise<string> {
   return text.length > 16_000 ? `${text.slice(0, 16_000)}\n[truncated]` : text;
 }
 
+const DNS_CODES = new Set(["ENOTFOUND", "EAI_AGAIN", "EAI_NONAME", "EAI_NODATA"]);
+
+const TLS_CODES = new Set([
+  "CERT_HAS_EXPIRED",
+  "CERT_NOT_YET_VALID",
+  "DEPTH_ZERO_SELF_SIGNED_CERT",
+  "SELF_SIGNED_CERT_IN_CHAIN",
+  "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+  "UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
+  "ERR_TLS_CERT_ALTNAME_INVALID",
+  "ERR_SSL_WRONG_VERSION_NUMBER",
+  "EPROTO",
+]);
+
+const ERROR_CODE = /^[A-Z0-9_]+$/;
+
+function systemCode(err: unknown): unknown {
+  const own = (err as { code?: unknown } | null)?.code;
+  return own ?? (err as { cause?: { code?: unknown } } | null)?.cause?.code;
+}
+
+export function hostedErrorCode(err: unknown): string {
+  const cause = (err as { cause?: unknown } | null)?.cause;
+  if (err instanceof McpError) return err.code;
+  if (cause instanceof McpError) return cause.code;
+  const name = err instanceof Error ? err.name : "";
+  if (name === "TimeoutError" || name === "AbortError") return "MCP_TIMEOUT";
+  const code = systemCode(err);
+  if (typeof code === "string" && DNS_CODES.has(code)) return "MCP_DNS_FAILED";
+  if (typeof code === "string" && (TLS_CODES.has(code) || code.startsWith("ERR_TLS") || code.startsWith("ERR_SSL"))) return "MCP_TLS_FAILED";
+  if (code === "ETIMEDOUT" || code === "UND_ERR_CONNECT_TIMEOUT") return "MCP_TIMEOUT";
+  if (err instanceof Error && ERROR_CODE.test(err.message)) return err.message;
+  return "MCP_UNREACHABLE";
+}
+
 const MIN_REDACTED_LENGTH = 6;
 
 function secretsOf(auth: McpHostedAuth): string[] {
@@ -434,7 +470,6 @@ export async function callHosted(
     if (!response.ok) return { text: text ? `HTTP ${response.status}: ${text}` : `HTTP ${response.status}`, isError: true };
     return { text: text || "The tool returned no content.", isError: false };
   } catch (err) {
-    const message = err instanceof Error && /^[A-Z0-9_]+$/.test(err.message) ? err.message : "MCP_UNREACHABLE";
-    return { text: message, isError: true };
+    return { text: hostedErrorCode(err), isError: true };
   }
 }

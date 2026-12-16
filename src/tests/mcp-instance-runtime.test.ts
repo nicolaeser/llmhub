@@ -213,6 +213,11 @@ test("instance readiness lists the caller's candidates with their state and last
       ["pve-02", "needs_my_credential"],
     ],
   );
+  const personCompany = instanceReadinessOf(candidateRow({ credentialMode: "person", credentialFallback: "company" }), CHAIN, [], new Set());
+  assert.equal(personCompany.some((item) => item.scope === "default"), false);
+  const { instanceCandidates } = await import("@/lib/mcp/readiness");
+  const withoutInstances = candidateRow({ credentialMode: "person", credentialFallback: "company", installations: [] });
+  assert.deepEqual(instanceCandidates(withoutInstances, CHAIN), []);
   const scoped = instanceReadinessOf(candidateRow(), CHAIN, usable, new Set(["i:inst-pve-01"]));
   assert.equal(scoped.find((item) => item.slug === "pve-01")?.state, "needs_scope");
 });

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buildHostedRequest, callHosted, cleanToolName, mergeTools, readDraft, readPick, withoutSecrets } from "@/lib/mcp/hosted";
+import { McpError } from "@/lib/mcp/errors";
 import type { HostedTool, McpFetch } from "@/types/mcp";
 
 const pet: HostedTool = {
@@ -179,6 +180,29 @@ test("callHosted sends the sealed header and refuses private addresses", async (
   );
   assert.deepEqual(blocked, { text: "MCP_URL_BLOCKED", isError: true });
   assert.equal(calls.length, 0);
+});
+
+test("callHosted names why a host could not be reached", async () => {
+  const failing = (err: unknown): McpFetch => async () => {
+    throw err;
+  };
+  const call = (fetchImpl: McpFetch) =>
+    callHosted("https://api.example.com/v1", false, { tools: [pet] }, "get_pet", { id: "7" }, AbortSignal.timeout(1000), fetchImpl, {
+      headers: {},
+      query: {},
+    });
+  const timeout = new DOMException("The operation was aborted due to timeout", "TimeoutError");
+  assert.deepEqual(await call(failing(timeout)), { text: "MCP_TIMEOUT", isError: true });
+  const dns = new TypeError("fetch failed", { cause: Object.assign(new Error("getaddrinfo ENOTFOUND api.example.com"), { code: "ENOTFOUND" }) });
+  assert.deepEqual(await call(failing(dns)), { text: "MCP_DNS_FAILED", isError: true });
+  const tls = new TypeError("fetch failed", { cause: Object.assign(new Error("certificate has expired"), { code: "CERT_HAS_EXPIRED" }) });
+  assert.deepEqual(await call(failing(tls)), { text: "MCP_TLS_FAILED", isError: true });
+  const connect = new TypeError("fetch failed", { cause: Object.assign(new Error("Connect Timeout Error"), { code: "UND_ERR_CONNECT_TIMEOUT" }) });
+  assert.deepEqual(await call(failing(connect)), { text: "MCP_TIMEOUT", isError: true });
+  const blocked = new TypeError("fetch failed", { cause: new McpError("MCP_URL_BLOCKED") });
+  assert.deepEqual(await call(failing(blocked)), { text: "MCP_URL_BLOCKED", isError: true });
+  const refused = new TypeError("fetch failed", { cause: Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" }) });
+  assert.deepEqual(await call(failing(refused)), { text: "MCP_UNREACHABLE", isError: true });
 });
 
 test("hosted servers sign calls with basic credentials or an API key in the address", async () => {

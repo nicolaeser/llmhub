@@ -12,6 +12,7 @@ import { chainIds, chainOf, classifyTools, defaultAccessOf, effectiveServers, ru
 import { instanceBoundTools, pickInstance, upstreamTool } from "@/lib/mcp/instance-arg";
 import { allocateTools, MAX_MCP_TOOLS, type McpToolDrop } from "@/lib/mcp/tool-names";
 import { guardedFetch } from "@/lib/mcp/transport";
+import { offersDefaultInstance } from "@/lib/mcp/default-instance";
 import { MCP_DEFAULT_INSTANCE_SLUG } from "@/lib/mcp/instance-slug";
 import { rememberedInstanceConnection, rememberInstanceConnection } from "@/lib/mcp/instance-connections";
 import { MCP_STATIC_AUTH_TYPES, authUsesName, installedAuthName } from "@/schemas/mcp";
@@ -322,7 +323,7 @@ export function visibleInstances(row: InstanceServerRow, chain: Pick<McpChain, "
   if (mode === "shared") {
     const shared = applyShared(row, base, false);
     if (shared) result.push(defaultConnection(row.name, "server", shared));
-  } else if (mode === "person" && !(fallback === "company" && company.length)) {
+  } else if (mode === "person" && offersDefaultInstance(mode, fallback)) {
     const mine = personalOn(row, base, own);
     if (mine) result.push(defaultConnection(row.name, "personal", mine));
     else if (fallback === "shared") {

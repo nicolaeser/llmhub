@@ -52,6 +52,10 @@ test("readiness names the caller-fixable reason only for servers the caller is g
   assert.deepEqual([company.state, company.nextAction], ["needs_company_credential", { kind: "ask_company_admin" }]);
   const platform = readinessOf("srv1", { ...NOTHING, lacking: true, row: row({ credentialMode: "company" }) }, NO_COMPANY);
   assert.deepEqual([platform.state, platform.nextAction], ["needs_company_credential", { kind: "ask_admin" }]);
+  const noInstance = readinessOf("srv1", { ...NOTHING, lacking: true, noInstance: true, row: row({ credentialMode: "person" }) }, SELF);
+  assert.deepEqual([noInstance.state, noInstance.nextAction], ["needs_company_credential", { kind: "ask_company_admin" }]);
+  const noInstanceToolless = readinessOf("srv1", { ...NOTHING, toolless: true, noInstance: true, row: row({ credentialMode: "person" }) }, NO_COMPANY);
+  assert.deepEqual([noInstanceToolless.state, noInstanceToolless.nextAction], ["needs_company_credential", { kind: "ask_admin" }]);
   const shared = readinessOf("srv1", { ...NOTHING, lacking: true, row: row({ authType: "bearer" }) }, SELF);
   assert.deepEqual([shared.state, shared.nextAction, shared.server?.signIn], ["needs_shared_signin", { kind: "ask_admin" }, "static"]);
 

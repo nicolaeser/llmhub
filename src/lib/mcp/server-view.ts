@@ -6,6 +6,7 @@ import { asStringArray } from "@/lib/gateway/core";
 import { assignmentViews, holderOrg, mcpSharedRules } from "@/lib/mcp/assignments";
 import { mcpAccess, seesMcp, visibleToCompany } from "@/lib/mcp/scope";
 import { installationViews, loginView } from "@/lib/mcp/catalog";
+import { offersDefaultInstance } from "@/lib/mcp/default-instance";
 import { instanceCount } from "@/lib/mcp/instance-count";
 import { eraOf, toolSpecs } from "@/lib/mcp/client";
 import { defaultAccessOf, toolActionsOf } from "@/lib/mcp/resolve";
@@ -20,6 +21,7 @@ import {
 
 import type { AuthenticatedSession } from "@/types/auth";
 import type {
+  McpCredentialFallback,
   McpInstallationStatusView,
   McpKnowledgeSpec,
   McpKnowledgeView,
@@ -133,13 +135,18 @@ function installationActive(row: ServerRow, companyId: string | null): boolean {
   return installation.authType === "none" || Boolean(installation.authSecret);
 }
 
+function ownCredentialReaches(row: ServerRow, fallback: McpCredentialFallback, companyId: string | null): boolean {
+  if (offersDefaultInstance("person", fallback)) return true;
+  return Boolean(companyId && row.installations.some((item) => item.orgId === companyId && item.enabled));
+}
+
 function statusOf(row: ServerRow, companyId: string | null = null, viewerUserId: string | null = null): McpServerStatus {
   if (!row.enabled) return "disabled";
   const mode = credentialModeOf(row);
   if (mode === "person") {
-    const own = viewerUserId ? (row.userCredentials ?? []).find((cred) => cred.userId === viewerUserId && cred.instanceKey === "") : undefined;
-    if (own && credentialActive(own)) return "connected";
     const fallback = credentialFallbackOf(row.credentialFallback);
+    const own = viewerUserId ? (row.userCredentials ?? []).find((cred) => cred.userId === viewerUserId && cred.instanceKey === "") : undefined;
+    if (own && credentialActive(own) && ownCredentialReaches(row, fallback, companyId)) return "connected";
     if (fallback === "company" && installationActive(row, companyId)) return "connected";
     if (fallback === "shared" && !needsSignIn(row)) {
       if (row.lastError) return "error";

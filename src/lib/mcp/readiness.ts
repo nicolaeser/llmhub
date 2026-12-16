@@ -11,6 +11,7 @@ import { canIssueMcpAccess, selfMcpChain } from "@/lib/mcp/access-tokens";
 import { classifyTools, defaultAccessOf, explainAccess, toolActionsOf } from "@/lib/mcp/resolve";
 import { opensMcp } from "@/lib/mcp/scope";
 import { grantOf } from "@/lib/mcp/tool-levels";
+import { offersDefaultInstance } from "@/lib/mcp/default-instance";
 import { MCP_DEFAULT_INSTANCE_SLUG } from "@/lib/mcp/instance-slug";
 import {
   chainConditions,
@@ -66,6 +67,7 @@ export type ReadinessFacts = {
   toolless: boolean;
   needsScope: boolean;
   hasPersonal?: boolean;
+  noInstance?: boolean;
   row: ReadinessRow | null;
 };
 
@@ -95,8 +97,9 @@ function scopeAction(row: ReadinessRow, chain: McpChain): McpReadinessAction {
   return ASK_ADMIN;
 }
 
-function lackingState(row: ReadinessRow, chain: McpChain): { state: McpReadinessState; nextAction: McpReadinessAction } {
+function lackingState(row: ReadinessRow, chain: McpChain, noInstance: boolean): { state: McpReadinessState; nextAction: McpReadinessAction } {
   const mode = credentialModeOf(row);
+  if (noInstance && mode !== "shared") return { state: "needs_company_credential", nextAction: chain.orgId ? ASK_COMPANY_ADMIN : ASK_ADMIN };
   if (mode === "person") {
     if (!personalPossible(chain)) return { state: "person_only", nextAction: ASK_ADMIN };
     return { state: "needs_my_credential", nextAction: scopeAction(row, chain) };
@@ -118,8 +121,9 @@ export function readinessOf(serverId: string, facts: ReadinessFacts, chain: McpC
     if (facts.needsScope) return { serverId, state: "needs_scope", nextAction: scopeAction(row, chain), server, grant };
     return { serverId, state: "ready", nextAction: NONE, server, grant };
   }
-  if (facts.lacking) return { serverId, ...lackingState(row, chain), server, grant: null };
-  if (facts.toolless && credentialModeOf(row) === "person" && !facts.hasPersonal) return { serverId, ...lackingState(row, chain), server, grant: null };
+  const noInstance = Boolean(facts.noInstance);
+  if (facts.lacking) return { serverId, ...lackingState(row, chain, noInstance), server, grant: null };
+  if (facts.toolless && credentialModeOf(row) === "person" && !facts.hasPersonal) return { serverId, ...lackingState(row, chain, noInstance), server, grant: null };
   if (facts.toolless) return { serverId, state: "no_tools", nextAction: ASK_ADMIN, server, grant: null };
   return unavailableReadiness(serverId);
 }
@@ -196,9 +200,8 @@ export function instanceCandidates(row: InstanceCandidateRow, chain: Pick<McpCha
   const ordered = [...row.installations].sort((a, b) => instanceSlugOf(a).localeCompare(instanceSlugOf(b)));
   const platform = ordered.filter((item) => !item.orgId);
   const company = installableMode(mode, fallback) && chain.orgId ? ordered.filter((item) => item.orgId === chain.orgId) : [];
-  const withDefault = mode === "shared" || (mode === "person" && !(fallback === "company" && company.length));
   return [
-    ...(withDefault ? [own] : []),
+    ...(offersDefaultInstance(mode, fallback) ? [own] : []),
     ...[...platform, ...company].map(
       (item): InstanceCandidate => ({
         id: item.id,
@@ -338,6 +341,7 @@ export async function mcpReadiness(chain: McpChain, serverIds?: readonly string[
   const rows = new Map([...details, ...toolless]);
   const ids = requested ?? [...rows.values()].sort((a, b) => a.name.localeCompare(b.name)).map((row) => row.id);
   return ids.map((id) => {
+    const candidate = candidates.get(id);
     const readiness = readinessOf(
       id,
       {
@@ -346,11 +350,11 @@ export async function mcpReadiness(chain: McpChain, serverIds?: readonly string[
         toolless: toolless.has(id),
         needsScope: allNeedScope(connections.get(id), gaps),
         hasPersonal: personal.has(id),
+        noInstance: candidate ? instanceCandidates(candidate, chain).length === 0 : false,
         row: rows.get(id) ?? null,
       },
       chain,
     );
-    const candidate = candidates.get(id);
     if (!readiness.server || !candidate) return readiness;
     return { ...readiness, instances: instanceReadinessOf(candidate, chain, connections.get(id) ?? [], gaps) };
   });

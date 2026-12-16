@@ -1,3 +1,4 @@
+import { offersDefaultInstance } from "@/lib/mcp/default-instance";
 import { instanceSlugFrom, instanceSlugValid, MCP_RESERVED_INSTANCE_SLUGS, uniqueInstanceSlug } from "@/lib/mcp/instance-slug";
 import type {
   McpCredentialFallback,
@@ -158,7 +159,7 @@ export function chooseInstancePerCall(count: Pick<McpInstanceCount, "enabled">, 
 }
 
 export function serverHasDefault(server: ServerMode & { url: string; kind: McpServerKind }): boolean {
-  return instancesSupported(server) && Boolean(server.url) && server.credentialMode !== "company";
+  return instancesSupported(server) && Boolean(server.url) && offersDefaultInstance(server.credentialMode, server.credentialFallback);
 }
 
 export type CompanyConnection = "connected" | "paused" | "missing";
