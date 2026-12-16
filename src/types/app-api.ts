@@ -155,6 +155,7 @@ export type InstanceMetadata = {
     mcpBuilds: boolean;
     mcpBuildBudgets: boolean;
     mcpInstanceToolRefresh: boolean;
+    mcpHostedVerify: boolean;
     jevSource: boolean;
     chat: boolean;
     totpEnrollment: boolean;

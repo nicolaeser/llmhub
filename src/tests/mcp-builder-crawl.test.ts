@@ -216,6 +216,10 @@ function discovering(body: JsonMap): boolean {
   return systemOf(body).startsWith("You find the HTTP operations");
 }
 
+function reviewing(body: JsonMap): boolean {
+  return systemOf(body).startsWith("You are Jev");
+}
+
 function listedOperations(prompt: string): { id: string; method: string; path: string }[] {
   return [...prompt.matchAll(/^### (op\d+): (GET|POST|PUT|PATCH|DELETE) (\S+)/gm)].map((match) => ({ id: match[1]!, method: match[2]!, path: match[3]! }));
 }
@@ -224,6 +228,7 @@ test("the builder crawls protected docs deeply, drafts each operation from its s
   const base = `http://127.0.0.1:${port}`;
   prepare((body) => {
     if (discovering(body)) return chatReply(JSON.stringify({ operations: [] }));
+    if (reviewing(body)) return chatReply(JSON.stringify({ reviews: [] }));
     const messages = body.messages as JsonMap[];
     if (Array.isArray(body.tools) && !messages.some((message) => message.role === "tool")) {
       const names = (body.tools as JsonMap[]).map((tool) => (tool.function as JsonMap).name);
@@ -298,13 +303,14 @@ test("a deployment that rejects tools gets the plain prompt instead", async () =
     result.tools.map((tool) => tool.name),
     ["list_tickets"],
   );
-  const bodies = gateway.upstream.map((call) => call.body!);
+  const bodies = gateway.upstream.map((call) => call.body!).filter((body) => !reviewing(body));
   const first = bodies.findIndex((body) => body.tools);
-  assert.ok(bodies[first]!.tools && bodies[first]!.max_tokens);
-  assert.ok(bodies[first + 1]!.tools && !bodies[first + 1]!.max_tokens);
-  assert.ok(!bodies[first + 2]!.tools && bodies[first + 2]!.max_tokens);
-  assert.equal(bodies.filter((body) => body.tools).length, 2);
-  assert.match(userText(first + 2), /GET \/api\/v1\/users lists agents/);
+  assert.ok(bodies[first]!.tools && bodies[first]!.max_tokens && bodies[first]!.response_format);
+  assert.ok(bodies[first + 1]!.tools && bodies[first + 1]!.max_tokens && !bodies[first + 1]!.response_format);
+  assert.ok(bodies[first + 2]!.tools && !bodies[first + 2]!.max_tokens);
+  assert.ok(!bodies[first + 3]!.tools && bodies[first + 3]!.max_tokens);
+  assert.equal(bodies.filter((body) => body.tools).length, 3);
+  assert.match(userText(first + 3), /GET \/api\/v1\/users lists agents/);
   assert.equal(result.coverage?.pending, 0);
 });
 
@@ -329,7 +335,7 @@ test("long documentation is drafted in batches until every operation is a tool",
   assert.equal(result.name, "Things");
   assert.equal(result.tools.length, count);
   assert.equal(result.coverage?.covered, count);
-  const batches = gateway.upstream.filter((call) => listedOperations(String((call.body!.messages as JsonMap[])[1]!.content)).length > 0);
+  const batches = gateway.upstream.filter((call) => !reviewing(call.body!) && listedOperations(String((call.body!.messages as JsonMap[])[1]!.content)).length > 0);
   assert.equal(batches.length, Math.ceil(count / 12));
   assert.equal(result.passes, batches.length);
   for (const call of batches) assert.ok(String((call.body!.messages as JsonMap[])[1]!.content).length < 80_000);

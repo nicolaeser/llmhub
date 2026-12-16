@@ -21,11 +21,12 @@ import {
   COVERAGE_PAGE,
   coverageRows,
   operationColor,
+  reviewColor,
   sourceLabel,
   type CoverageFilter,
 } from "./builder-build-view";
-
-const FILTERS: CoverageFilter[] = ["all", "covered", "skipped", "failed"];
+import BuilderJevIssues from "./builder-jev-issues";
+import BuilderJevSummary from "./builder-jev-summary";
 
 export default function BuilderCoverage({
   coverage,
@@ -34,8 +35,10 @@ export default function BuilderCoverage({
 }) {
   const t = useTranslations("Mcp");
   const tCommon = useTranslations("Common");
+  const unresolved = coverage.review?.unresolved ?? 0;
+  const filters: CoverageFilter[] = ["all", "covered", "skipped", "failed", ...(unresolved ? (["unresolved"] as const) : [])];
   const [filter, setFilter] = useState<CoverageFilter>(
-    coverage.failed ? "failed" : "all",
+    coverage.failed ? "failed" : unresolved ? "unresolved" : "all",
   );
   const [search, setSearch] = useState("");
   const [shown, setShown] = useState(COVERAGE_PAGE);
@@ -47,10 +50,11 @@ export default function BuilderCoverage({
     skipped: coverage.skipped,
     failed: coverage.failed,
     pending: coverage.pending,
+    unresolved,
   };
 
   function choose(key: string) {
-    const next = FILTERS.find((item) => item === key);
+    const next = filters.find((item) => item === key);
     if (!next) return;
     setFilter(next);
     setShown(COVERAGE_PAGE);
@@ -81,6 +85,15 @@ export default function BuilderCoverage({
             </Alert.Content>
           </Alert>
         ) : null}
+        {coverage.review ? <BuilderJevSummary summary={coverage.review} /> : null}
+        {unresolved ? (
+          <Alert status="warning">
+            <Alert.Indicator />
+            <Alert.Content>
+              <Alert.Description>{t("jev.unresolvedHint", { count: unresolved })}</Alert.Description>
+            </Alert.Content>
+          </Alert>
+        ) : null}
         {coverage.extraTools.length ? (
           <p className="text-sm text-muted">
             {t("coverage.extra", { count: coverage.extraTools.length })}
@@ -100,7 +113,7 @@ export default function BuilderCoverage({
               </Select.Trigger>
               <Select.Popover>
                 <ListBox aria-label={t("coverage.filter")}>
-                  {FILTERS.map((item) => {
+                  {filters.map((item) => {
                     const label = t("coverage.filterOption", { filter: item, count: counts[item] });
                     return (
                       <ListBox.Item key={item} id={item} textValue={label}>
@@ -122,7 +135,7 @@ export default function BuilderCoverage({
               selectedKeys={[filter]}
               onSelectionChange={(keys) => choose(String([...keys][0] ?? ""))}
             >
-              {FILTERS.map((item, index) => (
+              {filters.map((item, index) => (
                 <ToggleButton key={item} id={item}>
                   {index > 0 ? <ToggleButtonGroup.Separator /> : null}
                   {t("coverage.filterOption", {
@@ -163,6 +176,11 @@ export default function BuilderCoverage({
                 >
                   {t("coverage.status", { status: operation.status })}
                 </Chip>
+                {operation.review ? (
+                  <Chip size="sm" variant="soft" color={reviewColor(operation.review.status)}>
+                    {t("jev.status", { status: operation.review.status, rounds: operation.review.rounds })}
+                  </Chip>
+                ) : null}
                 <span className="font-mono text-xs break-all text-foreground">
                   {operation.method} {operation.path}
                 </span>
@@ -183,6 +201,7 @@ export default function BuilderCoverage({
                     : ""}
                 </p>
               ) : null}
+              {operation.review?.issues.length ? <BuilderJevIssues issues={operation.review.issues} /> : null}
               {operation.sources.length ? (
                 <p className="text-xs break-words text-muted">
                   {t("coverage.foundOn", {

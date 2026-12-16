@@ -1,5 +1,5 @@
 import { basePathOf, normalizeBaseUrl } from "@/lib/mcp/base-url";
-import { cleanParamName } from "@/lib/mcp/hosted";
+import { cleanParamName, cleanToolName } from "@/lib/mcp/hosted";
 import { MCP_HTTP_METHODS } from "@/schemas/mcp";
 import type { JsonMap } from "@/types/gateway";
 import type { HostedTool } from "@/types/mcp";
@@ -239,20 +239,44 @@ function specBasePath(document: JsonMap): string {
   return typeof document.basePath === "string" ? (normalizePath(document.basePath) ?? "") : "";
 }
 
+function specPath(raw: string): string | null {
+  let value = raw
+    .trim()
+    .replace(/\{([^{}]*)\}/g, (_match, inner: string) => `{${cleanParamName(inner) || "id"}}`)
+    .replace(/\/{2,}/g, "/");
+  if (value.length > 1) value = value.replace(/\/+$/, "");
+  if (!value.startsWith("/") || value.length > MAX_PATH || value.includes("..") || /\s/.test(value)) return null;
+  return value;
+}
+
+export function specOperationName(path: string): string {
+  const hash = path.indexOf("#");
+  return hash >= 0 ? path.slice(hash + 1) : "";
+}
+
+export function withoutOperationName(path: string): string {
+  const hash = path.indexOf("#");
+  return hash >= 0 ? path.slice(0, hash) : path;
+}
+
 export function specOperations(document: JsonMap): { method: McpHttpMethod; path: string; title: string }[] {
   const paths = document.paths && typeof document.paths === "object" ? (document.paths as JsonMap) : {};
   const base = specBasePath(document);
   const out: { method: McpHttpMethod; path: string; title: string }[] = [];
-  for (const [rawPath, item] of Object.entries(paths)) {
+  for (const [rawKey, item] of Object.entries(paths)) {
     if (!item || typeof item !== "object") continue;
-    const path = normalizePath(`${base}${rawPath.trim()}`) ?? normalizePath(rawPath.trim());
+    const [rawPath = "", ...rest] = rawKey.trim().split("#");
+    const fragment = rest.join("#").trim();
+    const path = specPath(`${base}${rawPath}`) ?? specPath(rawPath);
     if (!path) continue;
     for (const verb of SPEC_METHODS) {
       const operation = (item as JsonMap)[verb];
       if (!operation || typeof operation !== "object") continue;
       const record = operation as JsonMap;
       const title = [record.summary, record.operationId].find((value): value is string => typeof value === "string" && value.trim() !== "");
-      out.push({ method: verb.toUpperCase() as McpHttpMethod, path, title: (title ?? "").trim().slice(0, MAX_TITLE) });
+      const id = typeof record.operationId === "string" && record.operationId.trim() ? record.operationId : fragment;
+      const named = fragment ? `${path}#${cleanToolName(id)}` : path;
+      out.push({ method: verb.toUpperCase() as McpHttpMethod, path: named, title: (title ?? "").trim().slice(0, MAX_TITLE) });
     }
   }
   return out;

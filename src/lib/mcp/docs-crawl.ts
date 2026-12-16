@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
+import { apiDocumentText, type ApiDocumentText } from "@/lib/mcp/api-formats/document-text";
 import { parseDocsHtml } from "@/lib/mcp/docs-content";
 import {
+  apiFormatUrl,
   LLMS_PROBES,
   SEARCH_INDEX_PROBES,
   SITEMAP_PROBES,
@@ -31,7 +33,6 @@ import {
   isHtml,
   loadDocsPage,
 } from "@/lib/mcp/docs-source";
-import { readApiDocument } from "@/lib/mcp/openapi";
 import { MAX_ROBOTS_BYTES, emptyPolicy, parseRobots, robotsAllows } from "@/lib/rag/crawl/robots";
 import { MAX_SITEMAP_BYTES, parseSitemap } from "@/lib/rag/crawl/sitemap";
 import { normalizeUrl } from "@/lib/rag/crawl/urls";
@@ -107,7 +108,8 @@ const SPEC_FILE = /(?:openapi|swagger|api[-_]?docs?)[^/]*\.(?:json|ya?ml)$/i;
 const SPEC_PATH = /(?:^|\/)(?:openapi|swagger|api-docs)(?:\.(?:json|ya?ml))?$/i;
 const PASSWORD_FIELD = /<input\b[^>]*\btype\s*=\s*["']?password\b/i;
 const LOGIN_PATH = /(?:^|[/_.-])(?:log-?in|sign-?in|sign_in|anmelden|sso|saml|cas|auth|authorize|session|oauth2?)(?:$|[/_.-])/i;
-const TEXT_TYPES = /^(?:text\/|application\/(?:json|ld\+json|ya?ml|x-yaml|xml|markdown))/i;
+const TEXT_TYPES = /^(?:text\/|application\/(?:json|ld\+json|ya?ml|x-yaml|xml|markdown|graphql|[\w.-]+\+(?:json|xml|yaml)))/i;
+const CRAWL_SKIPPED_FORMATS = ["har"] as const;
 
 type CrawlItem = { url: URL; depth: number; order: number; spec: boolean };
 
@@ -138,7 +140,7 @@ export function crawlBudget(now = Date.now()): McpCrawlBudget {
 }
 
 export function specUrl(url: URL): boolean {
-  return SPEC_FILE.test(url.pathname) || SPEC_PATH.test(url.pathname);
+  return SPEC_FILE.test(url.pathname) || SPEC_PATH.test(url.pathname) || apiFormatUrl(url);
 }
 
 export function skippedUrl(url: URL): "asset" | "session" | null {
@@ -343,8 +345,9 @@ async function visit(site: McpDocsSite, session: McpDocsSession, item: CrawlItem
   }
   const raw = Buffer.from(response.bytes).toString("utf8");
   if (!isHtml(response.contentType, raw)) {
-    if (readApiDocument(raw)) {
-      site.specs.push({ url: final.href, text: withoutSecrets(raw, site.session.auth) });
+    const spec = apiDocumentText(raw, final.href, CRAWL_SKIPPED_FORMATS);
+    if (spec) {
+      site.specs.push({ url: final.href, text: withoutSecrets(spec.text, site.session.auth) });
       return;
     }
     if (!textual(response.contentType, raw)) {
@@ -891,10 +894,11 @@ class DocsCrawler {
       if (!fetched) continue;
       const text = decodeBody(fetched.bytes, fetched.contentType);
       if (isHtml(fetched.contentType, text.slice(0, 512))) continue;
-      if (readApiDocument(text)) {
+      const spec = apiDocumentText(text, fetched.url.href, CRAWL_SKIPPED_FORMATS);
+      if (spec) {
         found += 1;
         this.event({ url: url.href, source: "spec_probe", outcome: "found", urls: 1 });
-        this.indexSpec(site, { url: key.href, depth: 0 }, fetched, text, false);
+        this.indexSpec(site, { url: key.href, depth: 0 }, fetched, spec, false);
         continue;
       }
       const config = swaggerConfigUrls(parseJsonOrNull(text), fetched.url);
@@ -949,11 +953,10 @@ class DocsCrawler {
     this.record(item, kind, "indexed", reason, { ...base, text: clean, contentHash: hash });
   }
 
-  private indexSpec(site: DocsSite, item: Pick<McpDocsQueued, "url" | "depth">, fetched: McpDocsFetchOk, text: string, converted: boolean): void {
-    const document = readApiDocument(text);
-    const info = document && typeof document.info === "object" && document.info ? (document.info as Record<string, unknown>) : {};
+  private indexSpec(site: DocsSite, item: Pick<McpDocsQueued, "url" | "depth">, fetched: McpDocsFetchOk, spec: ApiDocumentText, converted: boolean): void {
+    const info = typeof spec.document.info === "object" && spec.document.info ? (spec.document.info as Record<string, unknown>) : {};
     const title = typeof info.title === "string" ? info.title : fetched.url.pathname.split("/").pop() ?? "";
-    this.indexText(site, item, fetched, text, title, "spec", converted ? "converted_spec" : "");
+    this.indexText(site, item, fetched, spec.text, title, "spec", converted || spec.converted ? "converted_spec" : "");
   }
 
   private embeddedSpecs(site: DocsSite, item: McpDocsQueued, fetched: McpDocsFetchOk, values: unknown[], label: string): number {
@@ -973,7 +976,7 @@ class DocsCrawler {
           this.known.set(url, "queued");
           this.count("queued", 1);
         }
-        this.indexSpec(site, { url, depth: item.depth }, fetched, text, spec.converted);
+        this.indexSpec(site, { url, depth: item.depth }, fetched, { document: spec.document, text, format: "openapi", converted: false }, spec.converted);
         count += 1;
       }
     }
@@ -1088,8 +1091,9 @@ class DocsCrawler {
       await this.handleHtml(site, item, fetched, body);
       return;
     }
-    if (readApiDocument(body)) {
-      this.indexSpec(site, item, fetched, body.trim(), false);
+    const spec = apiDocumentText(body.trim(), fetched.url.href, CRAWL_SKIPPED_FORMATS);
+    if (spec) {
+      this.indexSpec(site, item, fetched, spec, false);
       return;
     }
     const json = /json/.test(media) || /^\s*[[{]/.test(body) ? parseJsonOrNull(body) : null;

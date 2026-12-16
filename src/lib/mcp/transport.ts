@@ -56,7 +56,8 @@ export function guardedFetch(internal: boolean): McpFetch {
         },
       );
       req.on("error", (err) => reject(err instanceof McpError ? err : (err.cause instanceof McpError ? err.cause : err)));
-      if (init.body !== undefined) req.write(init.body);
+      if (init.bytes !== undefined) req.write(init.bytes);
+      else if (init.body !== undefined) req.write(init.body);
       req.end();
     });
 }

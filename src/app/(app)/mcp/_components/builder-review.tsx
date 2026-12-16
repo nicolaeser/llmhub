@@ -268,10 +268,10 @@ export default function BuilderReview({
         return (
           <Card key={tool.name} variant="secondary">
             <Card.Content className="gap-3">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0 space-y-1">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-medium text-foreground">{tool.title || tool.name}</span>
+                    <span className="min-w-0 font-medium wrap-anywhere text-foreground">{tool.title || tool.name}</span>
                     <Chip size="sm" variant="soft" color={methodColor(tool.method)}>
                       {tool.method}
                     </Chip>

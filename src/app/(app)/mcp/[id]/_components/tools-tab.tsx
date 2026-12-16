@@ -1,8 +1,8 @@
 "use client";
 
-import { useState, useTransition } from "react";
-import { Alert, Button, Card, Chip, Dropdown, SearchField, Spinner, Switch, Table, toast } from "@heroui/react";
-import { ChevronDown, ListChecks, ListPlus, RefreshCw, Sparkles, Wrench } from "lucide-react";
+import { useEffect, useState, useTransition } from "react";
+import { Alert, Button, Card, Chip, Dropdown, SearchField, Spinner, Switch, Table, toast, useOverlayState } from "@heroui/react";
+import { ChevronDown, Download, Info, ListChecks, ListPlus, RefreshCw, Settings2, ShieldCheck, Sparkles, Wrench } from "lucide-react";
 import { useTranslations } from "next-intl";
 import EmptyState from "@/components/console/empty-state";
 import RowCard, { RowCards, TABLE_FROM_LG } from "@/components/console/row-cards";
@@ -11,8 +11,10 @@ import { actionColor } from "@/components/mcp/access-labels";
 import { isActionFail } from "@/lib/http/action-result";
 import { isToolAction } from "@/lib/mcp/resolve";
 import { MCP_ACTIONS } from "@/schemas/mcp";
+import { OPENAPI_EXPORT_FORMATS } from "@/schemas/mcp-verify";
 import type { McpServerView, McpToolActions } from "@/types/mcp";
-import { refreshMcpServerAction, saveMcpPermissionsAction, updateMcpServerAction } from "../../_action";
+import type { McpHostedToolsView, McpVerifyResult, McpVerifySummary } from "@/types/mcp-verify";
+import { loadHostedToolsAction, refreshMcpServerAction, saveMcpPermissionsAction, updateMcpServerAction } from "../../_action";
 import {
   allowlistOf,
   disabledToolsOf,
@@ -23,6 +25,12 @@ import {
   toolRowsOf,
   type ToolRow,
 } from "../../_components/server-view";
+import ConnectionDialog from "./connection-dialog";
+import HostedToolDialog from "./hosted-tool-dialog";
+import { openApiHref, verificationCounts } from "./hosted-tool-view";
+import VerificationBadge from "./verification-badge";
+import VerifyDialog from "./verify-dialog";
+import VerifySummary from "./verify-summary";
 
 const SEARCH_FROM = 6;
 
@@ -35,12 +43,16 @@ type Bulk = (typeof BULK)[number];
 export default function ToolsTab({
   server,
   manages,
+  verified = null,
   onChanged,
+  onVerified,
   onExtend,
 }: {
   server: McpServerView;
   manages: boolean;
+  verified?: McpVerifySummary | null;
   onChanged: (server: McpServerView) => void;
+  onVerified?: (summary: McpVerifySummary | null) => void;
   onExtend?: () => void;
 }) {
   const t = useTranslations("Mcp");
@@ -64,6 +76,41 @@ export default function ToolsTab({
   const actionsChanged = !sameActions(actions, server.toolActions);
   const suggested = visible.filter((row) => row.hint && !row.action).length;
   const busy = saving || reloading;
+  const hostedManaged = manages && server.kind === "hosted";
+  const [hosted, setHosted] = useState<McpHostedToolsView | null>(null);
+  const [detail, setDetail] = useState<string | null>(null);
+  const verifyState = useOverlayState();
+  const connectionState = useOverlayState();
+  const details = new Map((hosted?.tools ?? []).map((tool) => [tool.name, tool]));
+  const checks = verificationCounts(server.toolVerification);
+
+  useEffect(() => {
+    if (!hostedManaged) return;
+    let active = true;
+    void loadHostedToolsAction({ serverId: server.id }).then((result) => {
+      if (active && !isActionFail(result)) setHosted(result);
+    });
+    return () => {
+      active = false;
+    };
+  }, [hostedManaged, server.id]);
+
+  function verifiedNow(result: McpVerifyResult) {
+    setHosted(result.hosted);
+    onVerified?.(result.summary);
+    onChanged(result.server);
+    toast(t("verify.done", { passed: result.summary.passed, failed: result.summary.failed }), {
+      variant: result.summary.failed ? "warning" : "success",
+    });
+  }
+
+  function exportSpec(format: string) {
+    const known = OPENAPI_EXPORT_FORMATS.find((item) => item === format);
+    if (!known) return;
+    const link = document.createElement("a");
+    link.href = openApiHref(server.id, known);
+    link.click();
+  }
 
   function reset(next: McpServerView) {
     setOff(new Set(disabledToolsOf(next)));
@@ -216,12 +263,31 @@ export default function ToolsTab({
     );
   }
 
+  function hostedFacts(row: ToolRow) {
+    if (!hostedManaged) return null;
+    const verification = server.toolVerification?.[row.name];
+    const known = details.has(row.name);
+    if (!verification && !known) return null;
+    return (
+      <div className="mt-1 flex flex-wrap items-center gap-2">
+        <VerificationBadge verification={verification} />
+        {known ? (
+          <Button size="sm" variant="ghost" onPress={() => setDetail(row.name)} aria-label={t("toolDetail.open", { name: row.name })}>
+            <Info size={14} aria-hidden />
+            {t("toolDetail.button")}
+          </Button>
+        ) : null}
+      </div>
+    );
+  }
+
   function toolName(row: ToolRow) {
     return (
       <div className="min-w-0">
         <p className="text-sm font-medium break-all text-foreground">{row.title || row.name}</p>
         {row.title ? <p className="font-mono text-xs break-all text-muted">{row.name}</p> : null}
         {row.description ? <p className="text-xs break-words text-muted">{row.description}</p> : null}
+        {hostedFacts(row)}
       </div>
     );
   }
@@ -237,6 +303,42 @@ export default function ToolsTab({
         )}
       </Button>
     ) : null;
+
+  const verifyButton = hostedManaged ? (
+    <Button size="sm" variant="secondary" isDisabled={busy || !server.enabled} onPress={verifyState.open}>
+      <ShieldCheck size={14} aria-hidden />
+      {t("verify.button")}
+    </Button>
+  ) : null;
+
+  const connectionButton = hostedManaged ? (
+    <Button size="sm" variant="secondary" isDisabled={busy || !hosted} onPress={connectionState.open}>
+      <Settings2 size={14} aria-hidden />
+      {t("connection.button")}
+    </Button>
+  ) : null;
+
+  const exportMenu = hostedManaged ? (
+    <Dropdown>
+      <Button size="sm" variant="secondary" isDisabled={busy}>
+        <Download size={14} aria-hidden />
+        {t("export.button")}
+        <ChevronDown size={14} aria-hidden />
+      </Button>
+      <Dropdown.Popover placement="bottom end">
+        <Dropdown.Menu aria-label={t("export.button")} onAction={(key) => exportSpec(String(key))}>
+          {OPENAPI_EXPORT_FORMATS.map((format) => {
+            const text = t("export.format", { format });
+            return (
+              <Dropdown.Item key={format} id={format} textValue={text}>
+                {text}
+              </Dropdown.Item>
+            );
+          })}
+        </Dropdown.Menu>
+      </Dropdown.Popover>
+    </Dropdown>
+  ) : null;
 
   const extendButton =
     manages && onExtend && server.kind === "hosted" ? (
@@ -301,9 +403,16 @@ export default function ToolsTab({
             </Dropdown>
           ) : null}
           {reloadButton}
+          {verifyButton}
+          {connectionButton}
+          {exportMenu}
           {extendButton}
         </div>
       </div>
+      {verified ? <VerifySummary summary={verified} onDismiss={() => onVerified?.(null)} /> : null}
+      {hostedManaged && !verified && server.toolVerification && (checks.passed || checks.failed) ? (
+        <p className="text-sm text-muted">{t("verify.stored", { passed: checks.passed, failed: checks.failed, untested: checks.untested })}</p>
+      ) : null}
       {manages && suggested ? (
         <Alert status="accent">
           <Alert.Indicator />
@@ -345,9 +454,19 @@ export default function ToolsTab({
               <RowCard
                 key={row.name}
                 title={<span className="break-all">{row.title || row.name}</span>}
-                description={row.title ? <span className="font-mono text-xs break-all">{row.name}</span> : undefined}
+                description={
+                  row.title || row.description ? (
+                    <span className="flex flex-col gap-1">
+                      {row.title ? <span className="font-mono text-xs break-all">{row.name}</span> : null}
+                      {row.description ? <span className="text-xs break-words">{row.description}</span> : null}
+                    </span>
+                  ) : undefined
+                }
                 aside={onSwitch(row)}
-                details={[{ label: t("server.tools.columns", { column: "classification" }), value: classification(row), wide: true }]}
+                details={[
+                  { label: t("server.tools.columns", { column: "classification" }), value: classification(row), wide: true },
+                  ...(hostedFacts(row) ? [{ label: t("server.tools.columns", { column: "check" }), value: hostedFacts(row), wide: true }] : []),
+                ]}
               />
             ))}
           </RowCards>
@@ -373,6 +492,28 @@ export default function ToolsTab({
           </Table>
         </>
       )}
+      {hostedManaged ? (
+        <>
+          <VerifyDialog state={verifyState} server={server} onVerified={verifiedNow} />
+          {hosted && connectionState.isOpen ? (
+            <ConnectionDialog
+              state={connectionState}
+              hosted={hosted}
+              onSaved={(next) => {
+                setHosted(next);
+                toast(t("connection.saved"), { variant: "success" });
+              }}
+            />
+          ) : null}
+          <HostedToolDialog
+            tool={detail ? (details.get(detail) ?? null) : null}
+            isOpen={detail !== null}
+            onOpenChange={(open) => {
+              if (!open) setDetail(null);
+            }}
+          />
+        </>
+      ) : null}
     </div>
   );
 }

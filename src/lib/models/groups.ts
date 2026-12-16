@@ -11,7 +11,7 @@ import { splitVariant, variantAlias, variantsOf } from "@/lib/gateway/catalog/mo
 import { forgetAccountPolicies } from "@/lib/gateway/routing/account-routing";
 import { forgetDeploymentPins } from "@/lib/gateway/routing/deployment-affinity";
 import { forgetModelNames } from "@/lib/gateway/routing/name-route";
-import { BUILDER_MODEL_KEY } from "@/schemas/mcp";
+import { BUILDER_JEV_MODEL_KEY, BUILDER_MODEL_KEY } from "@/schemas/mcp";
 import {
   asStringArray,
   KNOWN_BILLING_MODES,
@@ -550,9 +550,11 @@ async function rewriteAliasReferences(tx: Queryable, fromAlias: string, toAlias:
   await tx.orm.public.VectorStore.where({ embeddingModel: fromAlias }).updateAndCount({ embeddingModel: toAlias });
   await tx.orm.public.VectorStore.where({ rerankModel: fromAlias }).updateAndCount({ rerankModel: toAlias });
   await tx.orm.public.VectorStore.where({ ocrModel: fromAlias }).updateAndCount({ ocrModel: toAlias });
-  const builder = await tx.orm.public.Setting.where({ key: BUILDER_MODEL_KEY }).first();
-  if (builder && modelAlias(builder.value) === fromAlias) {
-    await tx.orm.public.Setting.where({ key: BUILDER_MODEL_KEY }).update({ value: toAlias });
+  for (const key of [BUILDER_MODEL_KEY, BUILDER_JEV_MODEL_KEY]) {
+    const setting = await tx.orm.public.Setting.where({ key }).first();
+    if (setting && modelAlias(setting.value) === fromAlias) {
+      await tx.orm.public.Setting.where({ key }).update({ value: toAlias });
+    }
   }
   const enterprise = await tx.orm.public.Setting.where({ key: SETTING_ENTERPRISE }).first();
   if (enterprise) {

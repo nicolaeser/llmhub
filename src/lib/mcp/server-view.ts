@@ -21,6 +21,8 @@ import {
 
 import type { AuthenticatedSession } from "@/types/auth";
 import type {
+  HostedSpec,
+  HostedVerification,
   McpCredentialFallback,
   McpInstallationStatusView,
   McpKnowledgeSpec,
@@ -180,6 +182,10 @@ function knowledgeView(spec: McpKnowledgeSpec, canManage: boolean): McpKnowledge
   };
 }
 
+export function verificationOf(spec: HostedSpec): Record<string, HostedVerification> {
+  return Object.fromEntries(spec.tools.flatMap((tool) => (tool.verification ? [[tool.name, tool.verification]] : [])));
+}
+
 export function viewOf(
   row: ServerRow,
   canManage = true,
@@ -219,6 +225,7 @@ export function viewOf(
     allowedTools: asStringArray(row.allowedTools),
     tools: toolSpecs(row.tools),
     toolActions: toolActionsOf(row.toolActions),
+    ...(record.kind === "hosted" && canManage ? { toolVerification: verificationOf(record.spec) } : {}),
     installations: canRead ? installationStatusViews(row, companyId) : [],
     instanceCount: instanceCount(row.installations, companyId, canRead),
     transport: record.transport,

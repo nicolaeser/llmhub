@@ -1,5 +1,5 @@
 import type { JsonMap } from "@/types/gateway";
-import type { HostedTool, McpBuilderTemplate, McpDocsFetched, McpDocsPage, McpDraft, McpDraftServer } from "@/types/mcp";
+import type { HostedSpec, HostedTool, McpBuilderTemplate, McpDocsFetched, McpDocsPage, McpDraft, McpDraftServer } from "@/types/mcp";
 import type { McpDocsCrawlView, McpDocsPageView } from "@/types/mcp-docs";
 
 export type McpHttpMethod = HostedTool["method"];
@@ -83,6 +83,71 @@ export type McpOperationReason =
   | "error"
   | "budget";
 
+export type McpJevCategory =
+  | "operation_wrong"
+  | "operation_invented"
+  | "method_wrong"
+  | "path_wrong"
+  | "base_url_wrong"
+  | "param_missing"
+  | "param_invented"
+  | "param_location"
+  | "param_type"
+  | "param_required"
+  | "query_style"
+  | "body_encoding"
+  | "body_shape"
+  | "header_missing"
+  | "auth_wrong"
+  | "action_wrong"
+  | "response_wrong"
+  | "description_poor";
+
+export type McpJevSeverity = "blocker" | "major" | "minor";
+
+export type McpJevIssue = {
+  category: McpJevCategory;
+  severity: McpJevSeverity;
+  field: string;
+  problem: string;
+  fix: string;
+  evidence: string;
+};
+
+export type McpReviewStatus = "passed" | "fixed" | "unresolved" | "unreviewed";
+
+export type McpOperationReview = {
+  status: McpReviewStatus;
+  rounds: number;
+  score: number;
+  issues: McpJevIssue[];
+};
+
+export type McpReviewLesson = {
+  category: McpJevCategory;
+  count: number;
+  advice: string | null;
+  adviceCount: number;
+};
+
+export type McpReviewSummary = {
+  enabled: boolean;
+  model: string;
+  passed: number;
+  fixed: number;
+  unresolved: number;
+  unreviewed: number;
+  categories: Partial<Record<McpJevCategory, number>>;
+  lessons: McpReviewLesson[];
+};
+
+export type McpReviewLedger = {
+  enabled: boolean;
+  model: string;
+  categories: Partial<Record<McpJevCategory, number>>;
+  fixes: Partial<Record<McpJevCategory, Record<string, number>>>;
+};
+
 export type McpOperation = {
   id: string;
   method: McpHttpMethod;
@@ -94,6 +159,7 @@ export type McpOperation = {
   code: McpOperationReason;
   reason: string;
   attempts: number;
+  review?: McpOperationReview;
 };
 
 export type McpEmptyPage = {
@@ -117,6 +183,7 @@ export type McpCoverage = {
   emptyPages: McpEmptyPage[];
   extraTools: string[];
   specs: string[];
+  review?: McpReviewSummary;
 };
 
 export type McpInventory = {
@@ -133,12 +200,16 @@ export type McpDiscoveredOperation = {
   url: string;
 };
 
+export type McpSpecExtras = Partial<Pick<HostedSpec, "headers" | "session">>;
+
 export type McpCoverageState = {
   server: McpDraftServer | null;
   tools: HostedTool[];
   operations: McpOperation[];
   extraTools: string[];
   passes: number;
+  review?: McpReviewLedger;
+  extras?: McpSpecExtras;
 };
 
 export type McpCoverageRun = {
@@ -157,7 +228,7 @@ export type McpCoverageRun = {
 
 export type McpBuildStatus = "waiting" | "queued" | "indexing" | "drafting" | "done" | "failed" | "cancelled";
 
-export type McpBuildPhase = "crawl" | "index" | "inventory" | "discover" | "server" | "draft" | "done";
+export type McpBuildPhase = "crawl" | "index" | "inventory" | "discover" | "server" | "draft" | "review" | "done";
 
 export type McpBuildBudget = {
   modelCalls: number;
@@ -182,11 +253,17 @@ export type McpBuildProgress = {
   usage: McpBuildUsage;
 };
 
+export type McpBuildReviewInput = {
+  enabled: boolean;
+  rounds: number;
+};
+
 export type McpBuildInput = {
   template: McpBuilderTemplate;
   instruction: string;
   address: string;
   budget: McpBuildBudget;
+  review: McpBuildReviewInput;
 };
 
 export type McpBuildDraftState = Omit<McpCoverageState, "operations">;

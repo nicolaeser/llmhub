@@ -13,7 +13,8 @@ import { loadKeyMcpAccess, saveKeyMcpAccess } from "@/lib/mcp/key-access";
 import { loadMcpCapabilities } from "@/lib/mcp/capabilities";
 import { diagnoseAccess } from "@/lib/mcp/diagnose";
 import { loadMcpReadiness } from "@/lib/mcp/readiness";
-import { setBuilderModel } from "@/lib/mcp/builder";
+import { saveBuilderJevModel, setBuilderModel } from "@/lib/mcp/builder";
+import { loadHostedTools, updateHostedConnection, verifyHostedServer } from "@/lib/mcp/hosted-manage";
 import {
   cancelMcpBuild,
   createServerFromBuild,
@@ -107,6 +108,10 @@ export async function saveMcpAssignmentsAction(...args: Parameters<typeof saveMc
 
 export async function setBuilderModelAction(model: string) {
   return runAction(() => setBuilderModel(model));
+}
+
+export async function setBuilderJevModelAction(model: string) {
+  return runAction(() => saveBuilderJevModel(model));
 }
 
 export async function createHostedMcpServerAction(input: unknown) {
@@ -295,4 +300,16 @@ export async function createServerFromBuildAction(input: unknown) {
 
 export async function extendServerFromBuildAction(input: unknown) {
   return runAction(() => extendServerFromBuild(input));
+}
+
+export async function verifyHostedServerAction(input: unknown) {
+  return runAction(() => verifyHostedServer(input));
+}
+
+export async function loadHostedToolsAction(input: unknown) {
+  return runAction(() => loadHostedTools(input));
+}
+
+export async function updateHostedConnectionAction(input: unknown) {
+  return runAction(() => updateHostedConnection(input));
 }

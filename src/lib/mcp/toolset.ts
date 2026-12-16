@@ -6,6 +6,7 @@ import { asStringArray } from "@/lib/gateway/core";
 import { hostedAuth, mcpAuthFor, mcpCapabilities, withQueryAuth } from "@/lib/mcp/auth";
 import { MCP_REQUEST_TIMEOUT_MS, McpClient, toolSpecs } from "@/lib/mcp/client";
 import { callHosted, hostedSpec } from "@/lib/mcp/hosted";
+import { hostedFileStore } from "@/lib/mcp/hosted-files";
 import { callKnowledge, KNOWLEDGE_TOOL_TIMEOUT_MS, knowledgeSpec } from "@/lib/mcp/knowledge-tools";
 import { callMedia, MEDIA_TOOL_TIMEOUT_MS, mediaSpec } from "@/lib/mcp/media";
 import { chainIds, chainOf, classifyTools, defaultAccessOf, effectiveServers, ruleAccessOf, toolActionsOf } from "@/lib/mcp/resolve";
@@ -605,7 +606,8 @@ export function createExecutor(
       if (record.kind === "media") return callMedia(record.media, bound.tool.name, target.args, principal, fetchFor(false), signal);
       if (record.kind === "knowledge") return callKnowledge(record.knowledge, bound.tool.name, target.args, principal, signal);
       if (record.kind === "hosted") {
-        return callHosted(record.url, record.internal, record.spec, bound.tool.name, target.args, signal, fetchFor(record.internal), hostedAuth(record));
+        const context = principal ? { files: hostedFileStore(principal) } : {};
+        return callHosted(record.url, record.internal, record.spec, bound.tool.name, target.args, signal, fetchFor(record.internal), hostedAuth(record), context);
       }
       return session(target.key, record).callTool(bound.tool.name, target.args, signal, upstreamTool(bound).inputSchema, hooks);
     },

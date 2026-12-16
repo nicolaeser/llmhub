@@ -1,0 +1,126 @@
+{
+  "kind": "spec",
+  "description": "OpenAPI 3.1 with deepObject and non-exploded query parameters, a header parameter, a form body, a multipart upload, and an API key header.",
+  "sources": [
+    {
+      "file": "openapi.yaml",
+      "url": "https://docs.forms.example.com/openapi.yaml"
+    }
+  ],
+  "expected": {
+    "baseUrl": "https://api.forms.example.com/v2",
+    "auth": {
+      "type": "header",
+      "header": "X-Shop-Key"
+    },
+    "operations": [
+      {
+        "method": "GET",
+        "path": "/orders",
+        "action": "read",
+        "params": [
+          {
+            "name": "filter",
+            "in": "query",
+            "required": false,
+            "type": "object",
+            "style": "deepObject",
+            "explode": true
+          },
+          {
+            "name": "tags",
+            "in": "query",
+            "required": false,
+            "type": "array",
+            "style": "form",
+            "explode": false
+          },
+          {
+            "name": "X-Request-Id",
+            "in": "header",
+            "required": true
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "type": "integer"
+          }
+        ],
+        "response": {
+          "items": "/data"
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/orders",
+        "action": "write",
+        "params": [
+          {
+            "name": "sku",
+            "in": "body",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "quantity",
+            "in": "body",
+            "required": true,
+            "type": "integer"
+          },
+          {
+            "name": "note",
+            "in": "body",
+            "required": false
+          }
+        ],
+        "body": {
+          "encoding": "form"
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/orders/{orderId}/attachments",
+        "action": "write",
+        "params": [
+          {
+            "name": "orderId",
+            "in": "path"
+          },
+          {
+            "name": "file",
+            "in": "body",
+            "required": true
+          },
+          {
+            "name": "caption",
+            "in": "body",
+            "required": false
+          }
+        ],
+        "body": {
+          "encoding": "multipart",
+          "files": [
+            "file"
+          ]
+        }
+      },
+      {
+        "method": "DELETE",
+        "path": "/orders/{orderId}",
+        "action": "delete",
+        "params": [
+          {
+            "name": "orderId",
+            "in": "path"
+          },
+          {
+            "name": "reason",
+            "in": "query",
+            "required": false
+          }
+        ]
+      }
+    ]
+  }
+}

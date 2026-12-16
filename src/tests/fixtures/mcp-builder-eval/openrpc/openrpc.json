@@ -1,0 +1,99 @@
+{
+ "openrpc": "1.2.6",
+ "info": {
+  "title": "Ledger Node RPC",
+  "version": "1.0.0",
+  "description": "Synthetic JSON-RPC node."
+ },
+ "servers": [
+  {
+   "name": "main",
+   "url": "https://rpc.node.example.com/v1/jsonrpc"
+  }
+ ],
+ "methods": [
+  {
+   "name": "node_getBlock",
+   "summary": "Get a block by number.",
+   "params": [
+    {
+     "name": "number",
+     "required": true,
+     "schema": {
+      "type": "integer"
+     }
+    },
+    {
+     "name": "full",
+     "schema": {
+      "type": "boolean"
+     }
+    }
+   ],
+   "result": {
+    "name": "block",
+    "schema": {
+     "$ref": "#/components/schemas/Block"
+    }
+   }
+  },
+  {
+   "name": "node_sendTransaction",
+   "summary": "Submit a signed transaction.",
+   "params": [
+    {
+     "$ref": "#/components/contentDescriptors/RawTx"
+    }
+   ],
+   "result": {
+    "name": "hash",
+    "schema": {
+     "type": "string"
+    }
+   }
+  },
+  {
+   "name": "node_cancelTransaction",
+   "params": [
+    {
+     "name": "hash",
+     "required": true,
+     "schema": {
+      "type": "string"
+     }
+    }
+   ],
+   "result": {
+    "name": "ok",
+    "schema": {
+     "type": "boolean"
+    }
+   }
+  }
+ ],
+ "components": {
+  "schemas": {
+   "Block": {
+    "type": "object",
+    "properties": {
+     "number": {
+      "type": "integer"
+     },
+     "hash": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  "contentDescriptors": {
+   "RawTx": {
+    "name": "raw",
+    "required": true,
+    "description": "Hex encoded signed transaction.",
+    "schema": {
+     "type": "string"
+    }
+   }
+  }
+ }
+}

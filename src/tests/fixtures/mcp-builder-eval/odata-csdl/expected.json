@@ -1,0 +1,245 @@
+{
+  "kind": "spec",
+  "description": "OData v4 CSDL $metadata with two entity sets (integer and string keys), an enum, a navigation property, a function import, and an action import.",
+  "sources": [
+    {
+      "file": "metadata.xml",
+      "url": "https://fleet.example.com/odata/v4/$metadata"
+    }
+  ],
+  "expected": {
+    "baseUrl": "https://fleet.example.com/odata/v4",
+    "operations": [
+      {
+        "method": "GET",
+        "path": "/Vehicles",
+        "action": "read",
+        "params": [
+          {
+            "name": "$filter",
+            "in": "query",
+            "required": false
+          },
+          {
+            "name": "$select",
+            "in": "query",
+            "required": false
+          },
+          {
+            "name": "$orderby",
+            "in": "query",
+            "required": false
+          },
+          {
+            "name": "$top",
+            "in": "query",
+            "required": false,
+            "type": "integer"
+          },
+          {
+            "name": "$skip",
+            "in": "query",
+            "required": false,
+            "type": "integer"
+          },
+          {
+            "name": "$count",
+            "in": "query",
+            "required": false,
+            "type": "boolean"
+          },
+          {
+            "name": "$expand",
+            "in": "query",
+            "required": false
+          }
+        ],
+        "response": {
+          "items": "/value"
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/Vehicles",
+        "action": "write",
+        "params": [
+          {
+            "name": "VehicleID",
+            "in": "body"
+          },
+          {
+            "name": "Plate",
+            "in": "body",
+            "required": true
+          },
+          {
+            "name": "Kind",
+            "in": "body"
+          },
+          {
+            "name": "InService",
+            "in": "body",
+            "type": "boolean"
+          }
+        ],
+        "exhaustive": false
+      },
+      {
+        "method": "GET",
+        "path": "/Vehicles({VehicleID})",
+        "action": "read",
+        "params": [
+          {
+            "name": "VehicleID",
+            "in": "path"
+          }
+        ],
+        "exhaustive": false
+      },
+      {
+        "method": "PATCH",
+        "path": "/Vehicles({VehicleID})",
+        "action": "write",
+        "params": [
+          {
+            "name": "VehicleID",
+            "in": "path"
+          }
+        ],
+        "exhaustive": false
+      },
+      {
+        "method": "DELETE",
+        "path": "/Vehicles({VehicleID})",
+        "action": "delete",
+        "params": [
+          {
+            "name": "VehicleID",
+            "in": "path"
+          }
+        ]
+      },
+      {
+        "method": "GET",
+        "path": "/Drivers",
+        "action": "read",
+        "params": [
+          {
+            "name": "$filter",
+            "in": "query",
+            "required": false
+          },
+          {
+            "name": "$select",
+            "in": "query",
+            "required": false
+          },
+          {
+            "name": "$orderby",
+            "in": "query",
+            "required": false
+          },
+          {
+            "name": "$top",
+            "in": "query",
+            "required": false,
+            "type": "integer"
+          },
+          {
+            "name": "$skip",
+            "in": "query",
+            "required": false,
+            "type": "integer"
+          },
+          {
+            "name": "$count",
+            "in": "query",
+            "required": false,
+            "type": "boolean"
+          }
+        ],
+        "response": {
+          "items": "/value"
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/Drivers",
+        "action": "write",
+        "params": [
+          {
+            "name": "Code",
+            "in": "body"
+          },
+          {
+            "name": "Name",
+            "in": "body"
+          }
+        ]
+      },
+      {
+        "method": "GET",
+        "path": "/Drivers('{Code}')",
+        "action": "read",
+        "params": [
+          {
+            "name": "Code",
+            "in": "path"
+          }
+        ],
+        "exhaustive": false
+      },
+      {
+        "method": "PATCH",
+        "path": "/Drivers('{Code}')",
+        "action": "write",
+        "params": [
+          {
+            "name": "Code",
+            "in": "path"
+          }
+        ],
+        "exhaustive": false
+      },
+      {
+        "method": "DELETE",
+        "path": "/Drivers('{Code}')",
+        "action": "delete",
+        "params": [
+          {
+            "name": "Code",
+            "in": "path"
+          }
+        ]
+      },
+      {
+        "method": "GET",
+        "path": "/NearestVehicles(Lat={Lat},Lon={Lon})",
+        "action": "read",
+        "params": [
+          {
+            "name": "Lat",
+            "in": "path"
+          },
+          {
+            "name": "Lon",
+            "in": "path"
+          }
+        ]
+      },
+      {
+        "method": "POST",
+        "path": "/ResetFleet",
+        "action": "write",
+        "params": [
+          {
+            "name": "Confirm",
+            "in": "body",
+            "required": true,
+            "type": "boolean"
+          }
+        ]
+      }
+    ]
+  }
+}

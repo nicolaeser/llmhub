@@ -4,6 +4,7 @@ import { attributeFilterSchema } from "@/schemas/rag";
 import type { McpRuleScope } from "@/types/mcp";
 
 export const BUILDER_MODEL_KEY = "mcp_builder_model";
+export const BUILDER_JEV_MODEL_KEY = "mcp_builder_jev_model";
 export const MCP_SCOPES = ["org", "team", "project", "member", "user", "key"] as const satisfies readonly McpRuleScope[];
 export const MCP_ACTIONS = ["read", "write", "delete"] as const;
 export const MCP_HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
@@ -90,13 +91,105 @@ export function urlToken(raw: string): { name: string; value: string; url: strin
   return null;
 }
 
+export const MAX_AUTH_HEADERS = 4;
+
+export function authHeaderNames(value: string): string[] {
+  return value
+    .split(",")
+    .map((name) => name.trim())
+    .filter(Boolean);
+}
+
+export function credentialHeaderNamesValid(value: string): boolean {
+  const names = authHeaderNames(value);
+  const distinct = new Set(names.map((name) => name.toLowerCase()));
+  return (
+    names.length > 0 &&
+    names.length <= MAX_AUTH_HEADERS &&
+    distinct.size === names.length &&
+    names.every((name) => AUTH_HEADER_NAME.test(name) && !RESERVED_HEADERS.has(name.toLowerCase()))
+  );
+}
+
 export function authNameValid(authType: string, value: string): boolean {
   const name = value.trim();
-  if (authType === "header") return AUTH_HEADER_NAME.test(name);
+  if (authType === "header") return credentialHeaderNamesValid(name);
   if (authType === "basic") return name.length > 0 && name.length <= 64 && !name.includes(":") && !hasControl(name);
   if (authType === "query") return AUTH_QUERY_NAME.test(name);
   return true;
 }
+
+export const HOSTED_PARAM_LOCATIONS = ["path", "query", "header", "cookie"] as const;
+export const HOSTED_QUERY_STYLES = ["form", "spaceDelimited", "pipeDelimited", "deepObject", "json"] as const;
+export const HOSTED_BODY_ENCODINGS = ["json", "form", "multipart", "xml", "text", "binary"] as const;
+export const HOSTED_RESPONSE_KINDS = ["json", "text", "binary"] as const;
+export const HOSTED_PAGINATION_KINDS = ["link", "cursor", "page", "offset"] as const;
+export const HOSTED_VERIFICATION_STATUSES = ["passed", "failed", "untested"] as const;
+export const MAX_HOSTED_PARAMS = 100;
+export const MAX_HOSTED_EXAMPLES = 3;
+
+const HOSTED_ARG_NAME = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+const HOSTED_WIRE_NAME = /^[A-Za-z0-9_.\-[\]$@:]{1,128}$/;
+const HOSTED_HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$/;
+const HOSTED_MEDIA_TYPE = /^[A-Za-z0-9!#$&^_.+-]{1,64}\/[A-Za-z0-9!#$&^_.+*-]{1,64}(?:\s*;\s*[A-Za-z0-9_-]{1,32}=[A-Za-z0-9_.+-]{1,64})*$/;
+const JSON_POINTER = /^(?:\/[^/]{0,128}){0,16}$/;
+
+export const HOSTED_ARG_HEADER_BLOCKLIST = new Set([...RESERVED_HEADERS, "authorization", "proxy-authorization"]);
+
+function plainHeaderValue(value: string): boolean {
+  return ![...value].some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127);
+}
+
+function staticHeaderAllowed(name: string): boolean {
+  const lower = name.toLowerCase();
+  return lower === "accept" || !HOSTED_ARG_HEADER_BLOCKLIST.has(lower);
+}
+
+const hostedHeaders = z
+  .record(z.string().regex(HOSTED_HEADER_NAME), z.string().max(1000).refine(plainHeaderValue, { message: "invalid characters" }))
+  .refine((headers) => Object.keys(headers).length <= 20 && Object.keys(headers).every(staticHeaderAllowed), {
+    message: "header not allowed",
+  });
+
+export const hostedParamSchema = z.object({
+  arg: z.string().trim().regex(HOSTED_ARG_NAME),
+  name: z.string().trim().regex(HOSTED_WIRE_NAME),
+  in: z.enum(HOSTED_PARAM_LOCATIONS),
+  style: z.enum(HOSTED_QUERY_STYLES).optional(),
+  explode: z.boolean().optional(),
+});
+
+export const hostedBodySchema = z.object({
+  encoding: z.enum(HOSTED_BODY_ENCODINGS),
+  contentType: z.string().trim().regex(HOSTED_MEDIA_TYPE).optional(),
+  root: z.string().trim().regex(HOSTED_ARG_NAME).optional(),
+  into: z.string().trim().regex(HOSTED_WIRE_NAME).optional(),
+  fixed: z.record(z.string(), z.unknown()).optional(),
+  fields: z.record(z.string().regex(HOSTED_ARG_NAME), z.string().regex(HOSTED_WIRE_NAME)).optional(),
+  files: z.array(z.string().regex(HOSTED_ARG_NAME)).max(20).optional(),
+});
+
+export const hostedResponseSchema = z.object({
+  kind: z.enum(HOSTED_RESPONSE_KINDS).optional(),
+  accept: z.string().trim().max(200).optional(),
+  outputSchema: z.record(z.string(), z.unknown()).optional(),
+  items: z.string().regex(JSON_POINTER).optional(),
+  pagination: z
+    .object({
+      kind: z.enum(HOSTED_PAGINATION_KINDS),
+      param: z.string().regex(HOSTED_ARG_NAME).optional(),
+      next: z.string().regex(JSON_POINTER).optional(),
+    })
+    .optional(),
+  headers: z.array(z.string().regex(HOSTED_HEADER_NAME)).max(10).optional(),
+});
+
+export const hostedVerificationSchema = z.object({
+  status: z.enum(HOSTED_VERIFICATION_STATUSES),
+  at: z.string().max(40),
+  httpStatus: z.number().int().min(100).max(599).optional(),
+  code: z.string().max(64).optional(),
+});
 
 export const hostedToolSchema = z
   .object({
@@ -110,9 +203,15 @@ export const hostedToolSchema = z
       .trim()
       .min(1)
       .max(512)
-      .regex(/^\/(?!\/)(?!.*\.\.)[A-Za-z0-9._~{}:/[\]-]*$/),
+      .regex(/^\/(?!\/)(?!.*\.\.)[A-Za-z0-9._~{}:/[\]()',=@$-]*$/),
     query: z.array(z.string().trim().regex(/^[A-Za-z0-9_.-]{1,64}$/)).max(50).default([]),
     inputSchema: z.record(z.string(), z.unknown()).default({}),
+    params: z.array(hostedParamSchema).max(MAX_HOSTED_PARAMS).optional(),
+    headers: hostedHeaders.optional(),
+    body: hostedBodySchema.optional(),
+    response: hostedResponseSchema.optional(),
+    examples: z.array(z.record(z.string(), z.unknown())).max(MAX_HOSTED_EXAMPLES).optional(),
+    verification: hostedVerificationSchema.optional(),
   })
   .superRefine((tool, ctx) => {
     if (JSON.stringify(tool.inputSchema).length > 32_000) {
@@ -125,7 +224,96 @@ export const hostedToolSchema = z
     for (const match of tool.path.matchAll(PATH_PARAM)) {
       if (!properties[match[1]!]) ctx.addIssue({ code: "custom", path: ["path"], message: "missing path parameter" });
     }
+    hostedWiringIssues(tool, properties).forEach((issue) => ctx.addIssue({ code: "custom", path: issue.path, message: issue.message }));
   });
+
+type HostedWiringIssue = { path: (string | number)[]; message: string };
+
+function hostedWiringIssues(
+  tool: { path: string; params?: z.infer<typeof hostedParamSchema>[]; body?: z.infer<typeof hostedBodySchema> },
+  properties: Record<string, unknown>,
+): HostedWiringIssue[] {
+  const issues: HostedWiringIssue[] = [];
+  const placeholders = new Set([...tool.path.matchAll(PATH_PARAM)].map((match) => match[1]!));
+  const wires = new Set<string>();
+  const args = new Set<string>();
+  (tool.params ?? []).forEach((param, index) => {
+    if (!(param.arg in properties)) issues.push({ path: ["params", index, "arg"], message: "unknown argument" });
+    if (args.has(param.arg)) issues.push({ path: ["params", index, "arg"], message: "argument mapped twice" });
+    args.add(param.arg);
+    const wire = `${param.in}\u0000${param.in === "header" ? param.name.toLowerCase() : param.name}`;
+    if (wires.has(wire)) issues.push({ path: ["params", index, "name"], message: "duplicate parameter" });
+    wires.add(wire);
+    if (param.in === "path" && !placeholders.has(param.arg)) issues.push({ path: ["params", index, "arg"], message: "path parameter not in path" });
+    if (param.in === "header" && HOSTED_ARG_HEADER_BLOCKLIST.has(param.name.toLowerCase())) {
+      issues.push({ path: ["params", index, "name"], message: "header not allowed" });
+    }
+    if (param.style && param.style !== "form" && param.in !== "query") issues.push({ path: ["params", index, "style"], message: "style needs a query parameter" });
+  });
+  const body = tool.body;
+  if (!body) return issues;
+  const inBody = (arg: string, path: (string | number)[]) => {
+    if (!(arg in properties)) issues.push({ path, message: "unknown argument" });
+    if (args.has(arg) || placeholders.has(arg)) issues.push({ path, message: "argument already used outside the body" });
+  };
+  if (body.root) inBody(body.root, ["body", "root"]);
+  (body.files ?? []).forEach((arg, index) => inBody(arg, ["body", "files", index]));
+  Object.keys(body.fields ?? {}).forEach((arg) => inBody(arg, ["body", "fields", arg]));
+  if (body.files?.length && body.encoding !== "multipart") issues.push({ path: ["body", "files"], message: "files need multipart encoding" });
+  if (body.encoding === "binary" && !body.root) issues.push({ path: ["body", "root"], message: "binary body needs a root argument" });
+  return issues;
+}
+
+const HOSTED_SESSION_PATH = /^\/(?!\/)(?!.*\.\.)[A-Za-z0-9._~:/[\]-]*$/;
+
+export const hostedSessionSchema = z
+  .object({
+    method: z.enum(["POST", "GET"]),
+    path: z.string().trim().min(1).max(512).regex(HOSTED_SESSION_PATH),
+    encoding: z.enum(["json", "form"]),
+    fields: z
+      .record(z.string().regex(HOSTED_WIRE_NAME), z.string().max(512).refine(plainHeaderValue, { message: "invalid characters" }))
+      .refine((fields) => Object.keys(fields).length <= 20, { message: "too many fields" }),
+    tokens: z
+      .record(
+        z.string().regex(HOSTED_ARG_NAME),
+        z.object({ from: z.enum(["body", "header", "cookie"]), name: z.string().trim().min(1).max(256) }),
+      )
+      .refine((tokens) => Object.keys(tokens).length >= 1 && Object.keys(tokens).length <= 10, { message: "one to ten tokens" }),
+    apply: z
+      .array(
+        z.object({
+          in: z.enum(["header", "cookie", "query"]),
+          name: z.string().trim().regex(HOSTED_WIRE_NAME),
+          prefix: z.string().max(64).refine(plainHeaderValue, { message: "invalid characters" }).optional(),
+          source: z.string().regex(HOSTED_ARG_NAME),
+        }),
+      )
+      .min(1)
+      .max(10),
+    ttlSeconds: z.number().int().min(60).max(86_400).optional(),
+  })
+  .superRefine((session, ctx) => {
+    for (const [key, token] of Object.entries(session.tokens)) {
+      const valid = token.from === "body" ? JSON_POINTER.test(token.name) : HOSTED_HEADER_NAME.test(token.name);
+      if (!valid) ctx.addIssue({ code: "custom", path: ["tokens", key, "name"], message: "invalid token name" });
+    }
+    session.apply.forEach((entry, index) => {
+      if (!(entry.source in session.tokens)) ctx.addIssue({ code: "custom", path: ["apply", index, "source"], message: "unknown token" });
+      if (entry.in !== "query" && !HOSTED_HEADER_NAME.test(entry.name)) {
+        ctx.addIssue({ code: "custom", path: ["apply", index, "name"], message: "invalid name" });
+      }
+      const lower = entry.name.toLowerCase();
+      if (entry.in === "header" && lower !== "authorization" && HOSTED_ARG_HEADER_BLOCKLIST.has(lower)) {
+        ctx.addIssue({ code: "custom", path: ["apply", index, "name"], message: "header not allowed" });
+      }
+    });
+  });
+
+export const hostedSpecFieldsSchema = z.object({
+  headers: hostedHeaders.optional(),
+  session: hostedSessionSchema.optional(),
+});
 
 export const mcpDraftBaseSchema = z.object({
   name: z.string().trim().min(1).max(48),
@@ -299,6 +487,8 @@ export const hostedServerSchema = z
         message: "invalid characters",
       }),
     tools: z.array(hostedToolSchema).min(1).max(MAX_HOSTED_TOOLS),
+    headers: hostedSpecFieldsSchema.shape.headers,
+    session: hostedSpecFieldsSchema.shape.session,
     template: z.boolean().default(false),
     credentialMode: z.enum(MCP_CREDENTIAL_MODES).default("shared"),
     credentialFallback: z.enum(MCP_CREDENTIAL_FALLBACKS).default("none"),
@@ -317,6 +507,9 @@ export const hostedServerSchema = z
     }
     if (value.authType !== "none" && needsSharedSecret && !value.secret.trim()) {
       ctx.addIssue({ code: "custom", path: ["secret"], message: "secret required" });
+    }
+    if (value.session && value.authType !== "basic") {
+      ctx.addIssue({ code: "custom", path: ["session"], message: "session login needs basic credentials" });
     }
   });
 
@@ -362,7 +555,7 @@ function checkConnection(
   const sharedBasic = mode === "shared" || (mode === "person" && fallback === "shared");
   const allowEmptyBasic = value.authType === "basic" && !sharedBasic && !value.authHeader;
   if (value.authType === "header") {
-    if (!AUTH_HEADER_NAME.test(value.authHeader) || RESERVED_HEADERS.has(value.authHeader.toLowerCase())) {
+    if (!credentialHeaderNamesValid(value.authHeader)) {
       ctx.addIssue({ code: "custom", path: ["authHeader"], message: "invalid header name" });
     }
   } else if (!allowEmptyBasic && !authNameValid(value.authType, value.authHeader)) {
@@ -506,7 +699,7 @@ const personalCredentialShape = {
 function checkPersonalCredential(value: { authType: string; authHeader: string }, ctx: z.RefinementCtx) {
   if (!value.authHeader) return;
   if (value.authType === "header") {
-    if (!AUTH_HEADER_NAME.test(value.authHeader) || RESERVED_HEADERS.has(value.authHeader.toLowerCase())) {
+    if (!credentialHeaderNamesValid(value.authHeader)) {
       ctx.addIssue({ code: "custom", path: ["authHeader"], message: "invalid header name" });
     }
   } else if (!authNameValid(value.authType, value.authHeader)) {

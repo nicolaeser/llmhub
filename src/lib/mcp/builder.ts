@@ -12,12 +12,14 @@ import { logger } from "@/lib/logging/logger";
 import { addressInText, basePathOf, normalizeBaseUrl, rebaseTools } from "@/lib/mcp/base-url";
 import {
   DRAFT_TIME_MS,
+  JEV_RESERVE_MS,
   coverageCounts,
   discoverOperations,
   draftCoverage,
   finishPending,
   turnOf,
 } from "@/lib/mcp/builder-agent";
+import { reviewSummary } from "@/lib/mcp/builder-judge";
 import { endpointHints } from "@/lib/mcp/docs-content";
 import { crawlBudget, crawlDocs, fetchSitePage, withoutSecrets } from "@/lib/mcp/docs-crawl";
 import { memoryDocsLibrary, operationContextReader, type Embed } from "@/lib/mcp/docs-index";
@@ -25,14 +27,16 @@ import {
   addDiscovered,
   inventoryCollector,
   operationKeyOf,
+  specOperationName,
   toolKey,
+  withoutOperationName,
   type InventoryPage,
 } from "@/lib/mcp/docs-inventory";
 import { sameSite } from "@/lib/mcp/docs-login";
 import { docsLink, linkedText } from "@/lib/mcp/docs-source";
 import { McpSourceError } from "@/lib/mcp/errors";
 import { PICK_SYSTEM, mergeTools, readPick, templateAllows } from "@/lib/mcp/hosted";
-import { importOpenApi, readApiDocument } from "@/lib/mcp/openapi";
+import { importOpenApi, readApiDocument, type ApiDocuments } from "@/lib/mcp/openapi";
 import { guardedFetch } from "@/lib/mcp/transport";
 import { requireMcpManager } from "@/lib/mcp/scope";
 import { featureModelChoices } from "@/lib/models/aliases";
@@ -40,6 +44,7 @@ import { featureModel } from "@/lib/models/feature-models";
 import { extensionOf, extractDocument } from "@/lib/rag/extract";
 import { embedTexts, ocrDocument } from "@/lib/rag/models";
 import {
+  BUILDER_JEV_MODEL_KEY,
   BUILDER_MODEL_KEY,
   MAX_BUILDER_FILES,
   MAX_BUILDER_FILE_BYTES,
@@ -52,6 +57,7 @@ import type { JsonMap } from "@/types/gateway";
 import type {
   HostedTool,
   McpApiAddress,
+  McpBuilderCallOptions,
   McpBuilderComplete,
   McpBuilderModel,
   McpBuilderTemplate,
@@ -68,7 +74,7 @@ import type {
   McpDraft,
   McpDraftServer,
 } from "@/types/mcp";
-import type { McpCoverage, McpCoverageState, McpDocsLibrary, McpInventory } from "@/types/mcp-build";
+import type { McpCoverage, McpCoverageState, McpDocsLibrary, McpInventory, McpSpecExtras } from "@/types/mcp-build";
 import type { McpDocsManualPage } from "@/types/mcp-docs";
 import type { Extraction } from "@/types/rag";
 
@@ -81,6 +87,7 @@ const CONTEXT_LIMIT = /context[ _-]?(?:length|window)|too many tokens|prompt is 
 const MODEL_INPUT_STATUSES = new Set([400, 413, 415, 422]);
 const DRAFT_CODES = new Set(["MCP_BUILDER_MODEL", "MCP_BUILDER_DRAFT", "MCP_BUILDER_EMPTY"]);
 const BUILDER_FEATURE = "mcp_builder";
+const IN_REQUEST_REVIEW_ROUNDS = 2;
 const OCR_ENDPOINT = "mcp_builder:upload";
 const EMBED_ENDPOINT = "mcp_builder:docs_index";
 
@@ -108,6 +115,8 @@ async function builderAlias(): Promise<string> {
   return (await builderModels()).some((model) => model.alias === alias) ? alias : "";
 }
 
+type CallMemo = { structured: boolean | null };
+
 function requestVariants(messages: JsonMap[], tools: JsonMap[] | null): JsonMap[] {
   const plain = [{ messages, max_tokens: DRAFT_MAX_TOKENS }, { messages }];
   if (!tools) return plain;
@@ -115,8 +124,19 @@ function requestVariants(messages: JsonMap[], tools: JsonMap[] | null): JsonMap[
   return messages.some((message) => message.role === "tool") ? withTools : [...withTools, ...plain];
 }
 
-async function complete(alias: string, messages: JsonMap[], tools: JsonMap[] | null = null): Promise<McpBuilderTurn> {
-  const variants = requestVariants(messages, tools);
+function formattedVariants(variants: JsonMap[], responseFormat: JsonMap | undefined, memo: CallMemo): JsonMap[] {
+  if (!responseFormat || memo.structured === false) return variants;
+  return [{ ...variants[0]!, response_format: responseFormat }, ...variants];
+}
+
+async function complete(
+  alias: string,
+  messages: JsonMap[],
+  tools: JsonMap[] | null = null,
+  options: McpBuilderCallOptions = {},
+  memo: CallMemo = { structured: null },
+): Promise<McpBuilderTurn> {
+  const variants = formattedVariants(requestVariants(messages, tools), options.responseFormat, memo);
   const principal = systemPrincipal(BUILDER_FEATURE);
   const usage = meter(principal, alias);
   let routed;
@@ -128,7 +148,8 @@ async function complete(alias: string, messages: JsonMap[], tools: JsonMap[] | n
         for (let at = 0; ; at += 1) {
           const body = variants[at]!;
           try {
-            return { json: await chatOnce(deployment, group, body, alias), tools: "tools" in body };
+            const json = await chatOnce(deployment, group, body, alias);
+            return { json, tools: "tools" in body, structured: "response_format" in body, formatRefused: at === 1 && "response_format" in variants[0]! };
           } catch (err) {
             if (at === variants.length - 1 || !(err instanceof GateError) || err.status !== 400 || contextLimited(err)) throw err;
           }
@@ -141,7 +162,12 @@ async function complete(alias: string, messages: JsonMap[], tools: JsonMap[] | n
     if (err instanceof GateError && err.code === "model_not_found") throw new Error("MCP_BUILDER_MODEL", { cause: err });
     throw err;
   }
-  const { json, tools: withTools } = routed.result;
+  const { json, tools: withTools, structured, formatRefused } = routed.result;
+  if (structured) memo.structured = true;
+  else if (formatRefused && memo.structured === null) {
+    memo.structured = false;
+    logger.info("mcp.builder_structured_unsupported", { alias });
+  }
   const tokens = usageFromUnknown(asRecord(json)?.usage, json);
   await usage.ok(routed, tokens);
   return { ...turnOf(json, withTools), usage: { inputTokens: tokens.prompt_tokens ?? 0, outputTokens: tokens.completion_tokens ?? 0 } };
@@ -269,10 +295,35 @@ export async function setBuilderModel(raw: unknown): Promise<{ model: string }> 
   return { model: alias };
 }
 
+export async function loadBuilderJevModel(): Promise<{ model: string; effective: string }> {
+  await requireMcpManager();
+  const model = await featureModel(BUILDER_FEATURE, "jev");
+  const builder = await builderAlias();
+  return { model, effective: await builderJevAlias(builder) };
+}
+
+export async function saveBuilderJevModel(raw: unknown): Promise<{ model: string }> {
+  await requireMcpManager();
+  const alias = modelAlias(parse(builderModelSchema, raw));
+  if (alias && !(await builderModels()).some((model) => model.alias === alias)) throw new Error("MCP_BUILDER_MODEL");
+  await db.orm.public.Setting.upsert({
+    create: { key: BUILDER_JEV_MODEL_KEY, value: alias },
+    update: { value: alias },
+    conflictOn: { key: BUILDER_JEV_MODEL_KEY },
+  });
+  return { model: alias };
+}
+
+export async function builderJevAlias(fallback: string): Promise<string> {
+  const alias = await featureModel(BUILDER_FEATURE, "jev");
+  if (alias && (await builderModels()).some((model) => model.alias === alias)) return alias;
+  return fallback;
+}
+
 export async function pickOperations(instruction: string, tools: HostedTool[], completeWith?: McpBuilderComplete): Promise<string[] | null> {
   const alias = completeWith ? "" : await builderAlias();
   if (!completeWith && !alias) return null;
-  const ask: McpBuilderComplete = completeWith ?? ((messages, offered) => complete(alias, messages, offered));
+  const ask: McpBuilderComplete = completeWith ?? builderComplete(alias);
   const operations = tools.map((tool) => `${tool.name} ${tool.method} ${tool.path} ${tool.title}`).join("\n");
   try {
     const answer = await ask([
@@ -300,10 +351,11 @@ export async function requireBuilderAlias(): Promise<string> {
 }
 
 export function builderComplete(alias: string): McpBuilderComplete {
-  return (messages, tools) => complete(alias, messages, tools);
+  const memo: CallMemo = { structured: null };
+  return (messages, tools, options) => complete(alias, messages, tools, options, memo);
 }
 
-export type SpecImport = { server: McpDraftServer; tools: HostedTool[]; picked: Set<string> | null; used: string[]; unused: string[] };
+export type SpecImport = { server: McpDraftServer; tools: HostedTool[]; picked: Set<string> | null; used: string[]; unused: string[]; extras?: McpSpecExtras };
 
 export async function importSpecs(
   specs: { url: string; document: JsonMap }[],
@@ -312,13 +364,16 @@ export async function importSpecs(
   address: McpApiAddress,
   limit: number,
   completeWith?: McpBuilderComplete,
+  documents?: ApiDocuments,
 ): Promise<SpecImport | null> {
+  const linked: ApiDocuments = documents ?? new Map(specs.map((spec) => [spec.url, spec.document]));
   let server: McpDraftServer | null = null;
+  let extras: McpSpecExtras | undefined;
   let tools: HostedTool[] = [];
   const used: string[] = [];
   const unused: string[] = [];
   for (const spec of specs) {
-    const imported = importOpenApi(spec.document, spec.url, address);
+    const imported = importOpenApi(spec.document, spec.url, address, linked);
     if (!imported.tools.length) {
       unused.push(spec.url);
       continue;
@@ -328,22 +383,32 @@ export async function importSpecs(
       continue;
     }
     server ??= imported.server;
+    extras ??= imported.spec && Object.keys(imported.spec).length ? imported.spec : undefined;
     used.push(spec.url);
     tools = mergeTools(tools, rebaseTools(server.baseUrl, imported.tools), limit);
   }
   if (!server || !tools.length) return null;
   const picked = template === "custom" ? await pickOperations(instruction, tools, completeWith) : null;
-  return { server, tools, picked: picked ? new Set(picked) : null, used, unused };
+  return { server, tools, picked: picked ? new Set(picked) : null, used, unused, ...(extras ? { extras } : {}) };
 }
 
 export function applySpecImport(state: McpCoverageState, imported: SpecImport, template: McpBuilderTemplate, basePath: string): void {
   state.server ??= imported.server;
+  state.extras ??= imported.extras;
   state.tools = mergeTools(state.tools, imported.tools, Number.MAX_SAFE_INTEGER);
   const serverBase = basePathOf(normalizeBaseUrl(state.server.baseUrl));
-  const byKey = new Map(imported.tools.map((tool) => [toolKey(tool, basePath, serverBase), tool]));
+  const byKey = new Map<string, HostedTool[]>();
+  for (const tool of imported.tools) {
+    const key = toolKey(tool, basePath, serverBase);
+    byKey.set(key, [...(byKey.get(key) ?? []), tool]);
+  }
+  const taken = new Set<string>();
   for (const operation of state.operations) {
     if (operation.status !== "pending" || !operation.sources.some((source) => source.origin === "spec")) continue;
-    const tool = byKey.get(operationKeyOf(operation, basePath, serverBase));
+    const named = specOperationName(operation.path);
+    const candidates = byKey.get(operationKeyOf({ method: operation.method, path: withoutOperationName(operation.path) }, basePath, serverBase)) ?? [];
+    const tool = (named ? candidates.find((entry) => entry.name === named) : undefined) ?? candidates.find((entry) => !taken.has(entry.name));
+    if (tool) taken.add(tool.name);
     if (!tool) {
       operation.status = "failed";
       operation.code = imported.tools.length >= MAX_HOSTED_TOOLS ? "limit" : "convert";
@@ -373,6 +438,7 @@ export function coverageOf(state: McpCoverageState, inventory: Pick<McpInventory
     emptyPages: inventory.emptyPages,
     extraTools: state.extraTools,
     specs: inventory.specs,
+    ...(state.review ? { review: reviewSummary(state.review, state.operations) } : {}),
   };
 }
 
@@ -520,6 +586,7 @@ export async function draftMcpServer(raw: unknown, uploads: McpBuilderUpload[] =
   if (needsModel) {
     const alias = await requireBuilderAlias();
     const ask = builderComplete(alias);
+    const reviewer = await builderJevAlias(alias);
     try {
       const urls = discoveryUrls(inventory.emptyPages, !state.operations.length);
       if (urls.length || attachments.length) {
@@ -550,6 +617,12 @@ export async function draftMcpServer(raw: unknown, uploads: McpBuilderUpload[] =
           deadline,
           contextOf: operationContextReader(library, state.operations),
           checkpoint: async () => true,
+          review: {
+            rounds: IN_REQUEST_REVIEW_ROUNDS,
+            model: reviewer,
+            jev: reviewer === alias ? ask : builderComplete(reviewer),
+            jevUntil: deadline - JEV_RESERVE_MS,
+          },
         },
         ask,
       );

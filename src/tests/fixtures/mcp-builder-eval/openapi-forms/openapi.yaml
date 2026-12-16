@@ -1,0 +1,132 @@
+openapi: 3.1.0
+info:
+  title: Forms Shop
+  description: Orders, uploads and sessions for the synthetic Forms Shop.
+servers:
+  - url: https://api.forms.example.com/v2
+security:
+  - shopKey: []
+components:
+  securitySchemes:
+    shopKey:
+      type: apiKey
+      in: header
+      name: X-Shop-Key
+  schemas:
+    Order:
+      type: object
+      properties:
+        id:
+          type: string
+        status:
+          type: string
+paths:
+  /orders:
+    get:
+      operationId: listOrders
+      summary: List orders
+      parameters:
+        - name: filter
+          in: query
+          style: deepObject
+          explode: true
+          schema:
+            type: object
+            properties:
+              status:
+                type: string
+              customer:
+                type: string
+        - name: tags
+          in: query
+          style: form
+          explode: false
+          schema:
+            type: array
+            items:
+              type: string
+        - name: X-Request-Id
+          in: header
+          required: true
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            maximum: 100
+      responses:
+        "200":
+          description: Orders
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Order"
+    post:
+      operationId: createOrder
+      summary: Create an order from a form
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [sku, quantity]
+              properties:
+                sku:
+                  type: string
+                quantity:
+                  type: integer
+                note:
+                  type: string
+      responses:
+        "201":
+          description: Created
+  /orders/{orderId}/attachments:
+    post:
+      operationId: uploadAttachment
+      summary: Upload an attachment to an order
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                caption:
+                  type: string
+      responses:
+        "201":
+          description: Stored
+  /orders/{orderId}:
+    delete:
+      operationId: cancelOrder
+      summary: Cancel an order
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: reason
+          in: query
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Cancelled

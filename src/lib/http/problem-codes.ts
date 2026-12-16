@@ -155,6 +155,7 @@ export const PROBLEMS = {
   MODEL_NOT_ROUTABLE: { status: 422, title: "Referenced model is not routable" },
   MODEL_ROLE: { status: 422, title: "Model does not match the required role" },
   MCP_SECRET_REQUIRED: { status: 422, title: "Authentication secret is required for this MCP server" },
+  MCP_SESSION_NEEDS_BASIC: { status: 422, title: "A login per request needs user name and password authentication" },
   DOMAIN_TAKEN: { status: 409, title: "This email domain is already claimed by another identity provider" },
   SLUG_TAKEN: { status: 409, title: "This identity provider slug is already in use" },
   CLIENT_SECRET_REQUIRED: { status: 422, title: "Client secret is required for this identity provider" },

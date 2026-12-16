@@ -20,7 +20,7 @@ import type {
   McpDraft,
   McpServerView,
 } from "@/types/mcp";
-import type { McpBuildView } from "@/types/mcp-build";
+import type { McpBuildReviewInput, McpBuildView } from "@/types/mcp-build";
 import {
   cancelMcpBuildAction,
   createServerFromBuildAction,
@@ -31,11 +31,13 @@ import {
   retryMcpBuildOperationsAction,
   retryMcpBuildPagesAction,
   reuseMcpBuildDocsAction,
+  setBuilderJevModelAction,
   setBuilderModelAction,
 } from "../_action";
 import BuilderAccess from "./builder-access";
 import BuilderBrief from "./builder-brief";
 import { BUILD_POLL_MS, buildOpen } from "./builder-build-view";
+import { DEFAULT_REVIEW } from "./builder-jev";
 import BuilderProgress from "./builder-progress";
 import BuilderReview, { type BuilderServer } from "./builder-review";
 import { sourcesReady } from "./builder-sources";
@@ -75,18 +77,22 @@ function startedBuild(body: unknown): McpBuildView | null {
 export default function BuilderDialog({
   state,
   model,
+  jevModel,
   models,
   canTestModels,
   extend = null,
   onModel,
+  onJevModel,
   onCreated,
 }: {
   state: ReturnType<typeof useOverlayState>;
   model: string;
+  jevModel: string;
   models: McpBuilderModel[];
   canTestModels: boolean;
   extend?: BuilderExtend | null;
   onModel: (model: string) => void;
+  onJevModel: (model: string) => void;
   onCreated: (server: McpServerView) => void;
 }) {
   const t = useTranslations("Mcp");
@@ -98,6 +104,7 @@ export default function BuilderDialog({
   const [instruction, setInstruction] = useState(initial);
   const [docs, setDocs] = useState("");
   const [address, setAddress] = useState(extend?.url ?? "");
+  const [review, setReview] = useState<McpBuildReviewInput>(DEFAULT_REVIEW);
   const [links, setLinks] = useState<McpDocsLinkRow[]>([]);
   const [files, setFiles] = useState<McpDocsFileRow[]>([]);
   const [sourceErrors, setSourceErrors] = useState<Record<string, string>>({});
@@ -204,6 +211,17 @@ export default function BuilderDialog({
     });
   }
 
+  function chooseJevModel(next: string) {
+    startModel(async () => {
+      const result = await setBuilderJevModelAction(next);
+      if (isActionFail(result)) {
+        showError(result.error);
+        return;
+      }
+      onJevModel(result.model);
+    });
+  }
+
   function markSource(pointer: string, code: string) {
     const match = /^#\/(links|files)\/(\d+)$/.exec(pointer);
     const rows = match?.[1] === "links" ? links : match?.[1] === "files" ? files : [];
@@ -223,7 +241,7 @@ export default function BuilderDialog({
         name: row.name,
         secret: row.secret,
       }));
-      body.append("request", JSON.stringify({ template, instruction, docs, links: sent, address, serverId: extend?.id ?? null }));
+      body.append("request", JSON.stringify({ template, instruction, docs, links: sent, address, serverId: extend?.id ?? null, review }));
       for (const row of files) body.append("file", row.file, row.file.name);
       let res: Response;
       try {
@@ -250,7 +268,7 @@ export default function BuilderDialog({
   function reuseDocs() {
     if (!extend) return;
     startDraft(async () => {
-      const result = await reuseMcpBuildDocsAction({ serverId: extend.id, template, instruction });
+      const result = await reuseMcpBuildDocsAction({ serverId: extend.id, template, instruction, review });
       if (isActionFail(result)) {
         showError(result.error);
         return;
@@ -391,10 +409,10 @@ export default function BuilderDialog({
                         <Alert.Description>
                           {t("build.resumeText", { tools: resumable.coverage?.covered ?? 0, total: resumable.coverage?.total ?? 0 })}
                         </Alert.Description>
+                        <Button size="sm" variant="secondary" className="mt-2" isDisabled={pending} onPress={resume}>
+                          {t("build.resume")}
+                        </Button>
                       </Alert.Content>
-                      <Button size="sm" variant="secondary" isDisabled={pending} onPress={resume}>
-                        {t("build.resume")}
-                      </Button>
                     </Alert>
                   ) : null}
 
@@ -403,18 +421,20 @@ export default function BuilderDialog({
                       <Alert.Indicator />
                       <Alert.Content>
                         <Alert.Description>{t("build.reuseHint")}</Alert.Description>
+                        <Button size="sm" variant="secondary" className="mt-2" isDisabled={pending || !instruction.trim()} onPress={reuseDocs}>
+                          {t("build.reuse")}
+                        </Button>
                       </Alert.Content>
-                      <Button size="sm" variant="secondary" isDisabled={pending || !instruction.trim()} onPress={reuseDocs}>
-                        {t("build.reuse")}
-                      </Button>
                     </Alert>
                   ) : null}
 
                   {step === "brief" ? (
                     <BuilderBrief
                       model={model}
+                      jevModel={jevModel}
                       models={models}
                       canTestModels={canTestModels}
+                      review={review}
                       template={template}
                       instruction={instruction}
                       address={address}
@@ -425,6 +445,8 @@ export default function BuilderDialog({
                       pending={pending}
                       drafting={drafting}
                       onModel={chooseModel}
+                      onJevModel={chooseJevModel}
+                      onReview={setReview}
                       onTemplate={setTemplate}
                       onInstruction={setInstruction}
                       onAddress={setAddress}

@@ -25,10 +25,12 @@ import {
   type StoredLogin,
 } from "@/lib/mcp/oauth-login-store";
 import { errorFields } from "@/lib/logging/format";
+import { authHeaderNames } from "@/schemas/mcp";
 import { logger } from "@/lib/logging/logger";
 import { parseJsonOrNull } from "@/lib/utils/json";
 import type { JsonMap } from "@/types/gateway";
 import type {
+  HostedSpec,
   McpAuth,
   McpFetch,
   McpHostedAuth,
@@ -52,6 +54,14 @@ function singleEntry(name: string, value: string): Record<string, string> {
   return Object.fromEntries([[name, value]]);
 }
 
+export function headerEntries(rawNames: string, secret: string): Record<string, string> {
+  const names = authHeaderNames(rawNames);
+  if (names.length <= 1) return singleEntry(names[0] ?? "", secret);
+  const values = secret.trim().split(/\s+/);
+  if (values.length !== names.length) return {};
+  return Object.fromEntries(names.flatMap((name, index) => (UNSAFE_PROP_NAMES.has(name) ? [] : [[name, values[index]!]])));
+}
+
 type OAuthRecord = Pick<
   McpServerRecord,
   "id" | "url" | "internal" | "authSecret" | "oauthGrant" | "oauthClientId" | "oauthScopes" | "installationId" | "credentialId"
@@ -70,11 +80,23 @@ export function authHeaders(server: Pick<McpServerRecord, "authType" | "authHead
   if (server.authType === "basic" && server.authHeader) {
     return { Authorization: `Basic ${Buffer.from(`${server.authHeader}:${secret}`, "utf8").toString("base64")}` };
   }
-  if (server.authType === "header" && server.authHeader) return singleEntry(server.authHeader, secret);
+  if (server.authType === "header" && server.authHeader) return headerEntries(server.authHeader, secret);
   return {};
 }
 
-export function hostedAuth(server: Pick<McpServerRecord, "authType" | "authHeader" | "authSecret">): McpHostedAuth {
+type HostedAuthSource = Pick<McpServerRecord, "authType" | "authHeader" | "authSecret"> &
+  Partial<Pick<McpServerRecord, "id" | "url" | "installationId" | "credentialId">> & { spec?: Pick<HostedSpec, "session"> };
+
+function sessionKey(server: HostedAuthSource, username: string, sealedSecret: string): string {
+  return [server.id ?? "", server.credentialId ?? server.installationId ?? "server", server.url ?? "", username, sealedSecret].join("\u0000");
+}
+
+export function hostedAuth(server: HostedAuthSource): McpHostedAuth {
+  if (server.authType === "basic" && server.spec?.session) {
+    const secret = server.authSecret ? open(server.authSecret) : "";
+    if (!secret || !server.authHeader) return { headers: {}, query: {} };
+    return { headers: {}, query: {}, login: { username: server.authHeader, password: secret, key: sessionKey(server, server.authHeader, server.authSecret ?? "") } };
+  }
   if (server.authType === "query") {
     const secret = server.authSecret ? open(server.authSecret) : "";
     return { headers: {}, query: secret && server.authHeader ? singleEntry(server.authHeader, secret) : {} };

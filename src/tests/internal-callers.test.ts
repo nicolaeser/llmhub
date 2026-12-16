@@ -15,7 +15,7 @@ import { formats } from "@/i18n/formats";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { GateError } from "@/lib/gateway/errors";
-import { BUILDER_MODEL_KEY } from "@/schemas/mcp";
+import { BUILDER_JEV_MODEL_KEY, BUILDER_MODEL_KEY } from "@/schemas/mcp";
 import type { AuthenticatedSession, Permission } from "@/types/auth";
 import type { JsonMap, Principal } from "@/types/gateway";
 import type { VirtualKeyView } from "@/types/keys";
@@ -230,7 +230,7 @@ test("the feature model registry reads every admin-chosen model from its setting
   recordedDb.reset(settingsWith({ [BUILDER_MODEL_KEY]: "chat-private" }));
   assert.deepEqual([...FEATURE_MODELS.keys()].sort(), ["cache", "catalog", "knowledge", "mcp_builder", "pii"]);
   assert.deepEqual(featureRoles("knowledge"), ["embedding", "ocr", "rerank"]);
-  assert.deepEqual(featureRoles("mcp_builder"), ["chat"]);
+  assert.deepEqual(featureRoles("mcp_builder"), ["chat", "jev"]);
   assert.deepEqual(featureRoles("catalog"), ["jev"]);
   assert.equal(await featureModel("mcp_builder", "chat"), "chat-private");
   assert.equal(await featureModel("catalog", "jev"), "jev-private");
@@ -320,6 +320,60 @@ test("the MCP builder drafts on internal routes, never a subscription, and is me
   await assert.rejects(runAsPrincipal(platformAdmin, () => setBuilderModel("chat-plan")), /MCP_BUILDER_MODEL/);
   assert.deepEqual(gateway.upstream, []);
   assert.deepEqual(await runAsPrincipal(platformAdmin, () => setBuilderModel("CHAT-PRIVATE")), { model: "chat-private" });
+});
+
+test("the MCP builder asks for structured output, falls back once on a 400, and reviews with its own Jev model", async () => {
+  const { draftMcpServer, saveBuilderJevModel } = await import("@/lib/mcp/builder");
+  const draft = JSON.stringify({
+    name: "Pets",
+    description: "Pet API",
+    baseUrl: "https://api.pets.example/v1",
+    internal: false,
+    authType: "none",
+    authHeader: "",
+    notes: "",
+    operations: [
+      {
+        operation: "op1",
+        name: "list_pets",
+        action: "read",
+        method: "get",
+        path: "/pets",
+        summary: "List pets",
+        description: "Lists pets.",
+        parameters: [{ name: "limit", in: "query", required: false, schema: { type: "integer" } }],
+      },
+    ],
+    skipped: [],
+  });
+  const review = JSON.stringify({ reviews: [{ operation: "op1", pass: true, score: 0.95, issues: [] }] });
+  const input = { template: "custom", instruction: "Read pets", docs: "GET /pets lists every pet. Query limit sets the page size." };
+  resetGateway();
+  recordedDb.reset(settingsWith({ [BUILDER_MODEL_KEY]: "chat-private", [BUILDER_JEV_MODEL_KEY]: "jev-private" }));
+  gateway.reply = (call) => {
+    if (call.body?.response_format) return Response.json({ error: { message: "response_format is not supported", type: "invalid_request_error" } }, { status: 400 });
+    return chatReply(new URL(call.url).hostname === "private-jev.test" ? review : draft);
+  };
+  const result = await runAsPrincipal(platformAdmin, () => draftMcpServer(input));
+  assert.deepEqual(result.tools.map((tool) => tool.name), ["list_pets"]);
+  const hosts = upstreamHosts();
+  assert.ok(hosts.every((host) => host === "private-chat.test" || host === "private-jev.test"), hosts.join());
+  for (const host of ["private-chat.test", "private-jev.test"]) {
+    const calls = gateway.upstream.filter((call) => new URL(call.url).hostname === host);
+    assert.ok(calls.length >= 2, host);
+    assert.equal(calls.filter((call) => call.body?.response_format).length, 1, host);
+    assert.ok(calls[0]!.body?.response_format);
+  }
+  const jevFormat = gateway.upstream.find((call) => new URL(call.url).hostname === "private-jev.test")!.body!.response_format as JsonMap;
+  assert.equal((jevFormat.json_schema as JsonMap).strict, true);
+  assert.equal(result.coverage?.review?.model, "jev-private");
+  assert.equal(result.coverage?.review?.passed, 1);
+  assert.equal(result.coverage?.operations[0]?.review?.status, "passed");
+
+  recordedDb.reset(settingsWith({ [BUILDER_MODEL_KEY]: "chat-private" }));
+  assert.deepEqual(await runAsPrincipal(platformAdmin, () => saveBuilderJevModel("JEV-PRIVATE")), { model: "jev-private" });
+  await assert.rejects(runAsPrincipal(platformAdmin, () => saveBuilderJevModel("chat-plan")), /MCP_BUILDER_MODEL/);
+  assert.deepEqual(await runAsPrincipal(platformAdmin, () => saveBuilderJevModel("")), { model: "" });
 });
 
 test("Jev runs through an internal alias when no key is stored and maps provider failures", async () => {

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   BATCH_OPERATIONS,
@@ -10,7 +11,8 @@ import {
   nextBatch,
   readBatchAnswer,
 } from "@/lib/mcp/builder-agent";
-import { applySpecImport, coverageOf, discoveryUrls, draftFromState, includedTools, markExamined } from "@/lib/mcp/builder";
+import { applySpecImport, coverageOf, discoveryUrls, draftFromState, importSpecs, includedTools, markExamined } from "@/lib/mcp/builder";
+import { readApiDocument } from "@/lib/mcp/openapi";
 import { endpointHints } from "@/lib/mcp/docs-content";
 import { memoryDocsLibrary, operationContextReader } from "@/lib/mcp/docs-index";
 import { addDiscovered, buildInventory } from "@/lib/mcp/docs-inventory";
@@ -274,4 +276,21 @@ test("search over the docs index ranks the matching section first", async () => 
     ["https://docs.acme.test/reference/warehouses.html"],
   );
   assert.equal((await library.read("https://docs.acme.test/reference/items.html#delete-item"))?.title, "Items | Acme Inventory");
+});
+
+test("operations that share one URL, such as GraphQL fields, are covered one by one", async () => {
+  const sdl = readFileSync(new URL("./fixtures/mcp-builder-eval/graphql-sdl/schema.graphql", import.meta.url), "utf8");
+  const document = readApiDocument(sdl);
+  assert.ok(document);
+  const specs = [{ url: "https://api.acme.test/graphql", document }];
+  const inventory = buildInventory({ pages: [], hints: [], specs, address: "" });
+  const imported = await importSpecs(specs, "full", "", {}, 1_000);
+  assert.ok(imported);
+  assert.ok(imported.tools.length > 1);
+  assert.equal(new Set(imported.tools.map((entry) => `${entry.method} ${entry.path}`)).size, 1);
+  assert.equal(inventory.operations.length, imported.tools.length);
+  const state: McpCoverageState = { server: null, tools: [], operations: inventory.operations, extraTools: [], passes: 0 };
+  applySpecImport(state, imported, "full", inventory.basePath);
+  assert.ok(state.operations.every((entry) => entry.status === "covered"));
+  assert.deepEqual(new Set(state.operations.map((entry) => entry.tool)), new Set(imported.tools.map((entry) => entry.name)));
 });

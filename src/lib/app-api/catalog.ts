@@ -1494,6 +1494,13 @@ const MCP: AppApiOperation[] = [
     platform,
   ),
   op(
+    "PUT",
+    "/mcp-servers/builder-jev-model",
+    { anyOf: [P.MCP_MANAGE] },
+    "Model that reviews drafted hosted MCP tools (empty uses the builder model)",
+    platform,
+  ),
+  op(
     "PATCH",
     "/mcp-servers/{id}",
     { anyOf: [P.MCP_MANAGE] },
@@ -1533,6 +1540,34 @@ const MCP: AppApiOperation[] = [
     "/mcp-servers/{id}/refresh",
     { anyOf: [P.MCP_MANAGE] },
     "Reload an MCP server's tools from its own connection, or from the first connected instance when it has none (calls the server)",
+    platform,
+  ),
+  op(
+    "POST",
+    "/mcp-servers/{id}/verify",
+    { anyOf: [P.MCP_MANAGE] },
+    "Check a hosted MCP server's read tools against the live API (GET only unless allowReadPosts; at most 25 calls), store each tool's verification and inferred output schema; answers the server, its hosted tools and a summary",
+    platform,
+  ),
+  op(
+    "GET",
+    "/mcp-servers/{id}/hosted-tools",
+    { anyOf: [P.MCP_MANAGE] },
+    "Hosted MCP server tool definitions: parameters with location and wire name, body encoding, response, examples and verification",
+    platform,
+  ),
+  op(
+    "PUT",
+    "/mcp-servers/{id}/hosted-connection",
+    { anyOf: [P.MCP_MANAGE] },
+    "Replace a hosted MCP server's static headers and its login per request (session needs user name and password authentication); answers the hosted tools view",
+    platform,
+  ),
+  op(
+    "GET",
+    "/mcp-servers/{id}/openapi",
+    { anyOf: [P.MCP_MANAGE] },
+    "Download a hosted MCP server as an OpenAPI 3.1 document (format json or yaml)",
     platform,
   ),
   op(
@@ -1653,7 +1688,7 @@ const MCP: AppApiOperation[] = [
     "GET",
     "/mcp-servers/builds/{id}",
     { anyOf: [P.MCP_MANAGE] },
-    "Progress of an own documentation build with its model budget use; coverage and draft once it has finished; docsStored is false once retention removed the crawled pages",
+    "Progress of an own documentation build with its model budget use; coverage with the reviewer summary and per-operation review, and the draft once it has finished; docsStored is false once retention removed the crawled pages",
     platform,
   ),
   op(

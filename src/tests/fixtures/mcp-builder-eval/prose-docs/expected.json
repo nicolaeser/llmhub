@@ -1,0 +1,140 @@
+{
+  "kind": "docs",
+  "description": "Two HTML pages that describe endpoints in prose, a parameter table, a definition list, and a curl example; no machine-readable spec.",
+  "address": "",
+  "sources": [
+    {
+      "file": "invoices.html",
+      "url": "https://ledger.example.com/docs/invoices.html"
+    },
+    {
+      "file": "customers.html",
+      "url": "https://ledger.example.com/docs/customers.html"
+    }
+  ],
+  "expected": {
+    "baseUrl": "https://ledger.example.com/api/v3",
+    "auth": {
+      "type": "header",
+      "header": "X-Ledger-Token"
+    },
+    "operations": [
+      {
+        "method": "GET",
+        "path": "/api/v3/invoices",
+        "action": "read",
+        "params": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "type": "integer"
+          }
+        ]
+      },
+      {
+        "method": "GET",
+        "path": "/api/v3/invoices/{invoiceId}",
+        "action": "read",
+        "params": [
+          {
+            "name": "invoiceId",
+            "in": "path"
+          }
+        ]
+      },
+      {
+        "method": "POST",
+        "path": "/api/v3/invoices",
+        "action": "write",
+        "params": [
+          {
+            "name": "customerId",
+            "in": "body",
+            "required": true
+          },
+          {
+            "name": "lines",
+            "in": "body",
+            "type": "array"
+          },
+          {
+            "name": "dueDate",
+            "in": "body",
+            "required": false
+          }
+        ],
+        "body": {
+          "encoding": "json"
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/api/v3/invoices/{invoiceId}/send",
+        "action": "write",
+        "params": [
+          {
+            "name": "invoiceId",
+            "in": "path"
+          }
+        ]
+      },
+      {
+        "method": "DELETE",
+        "path": "/api/v3/invoices/{invoiceId}",
+        "action": "delete",
+        "params": [
+          {
+            "name": "invoiceId",
+            "in": "path"
+          }
+        ]
+      },
+      {
+        "method": "GET",
+        "path": "/api/v3/customers/search",
+        "action": "read",
+        "params": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "type": "integer"
+          }
+        ]
+      },
+      {
+        "method": "PATCH",
+        "path": "/api/v3/customers/{customerId}",
+        "action": "write",
+        "params": [
+          {
+            "name": "customerId",
+            "in": "path"
+          },
+          {
+            "name": "name",
+            "in": "body"
+          },
+          {
+            "name": "email",
+            "in": "body"
+          }
+        ],
+        "body": {
+          "encoding": "json"
+        }
+      }
+    ]
+  }
+}

@@ -7,6 +7,7 @@ import { containsPattern } from "@/lib/db/like";
 import { systemPrincipal } from "@/lib/gateway/access/system-principal";
 import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
+import { apiDocumentText } from "@/lib/mcp/api-formats/document-text";
 import { docsSections, endpointHints } from "@/lib/mcp/docs-content";
 import { docsCrawlLimits, docsUrlKey, emptyDocsStats, runDocsCrawl, specUrl } from "@/lib/mcp/docs-crawl";
 import { sameSite } from "@/lib/mcp/docs-login";
@@ -195,14 +196,15 @@ function manualRows(crawlId: string, pages: McpDocsManualPage[]) {
   return pages.slice(0, MAX_MANUAL_PAGES).map((page, index) => {
     const name = [...page.name].filter((char) => char.charCodeAt(0) >= 32).join("").trim().slice(0, MAX_TITLE);
     const url = page.kind === "file" || name ? `upload:${index + 1}/${name || "file"}` : (pasted += 1) === 1 ? "text:pasted" : `text:pasted-${pasted}`;
-    const body = clean(page.text);
+    const spec = apiDocumentText(page.text);
+    const body = clean(spec ? spec.text : page.text);
     return {
       crawlId,
       url,
       title: name,
       status: "indexed",
-      reason: "",
-      kind: page.kind,
+      reason: spec?.converted ? "converted_spec" : "",
+      kind: spec ? "spec" : page.kind,
       text: body,
       bytes: Buffer.byteLength(body),
       contentHash: "",

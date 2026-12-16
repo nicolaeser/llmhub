@@ -38,6 +38,7 @@ import { routePool } from "@/lib/gateway/routing/route-pool";
 import { rebaseTools } from "@/lib/mcp/base-url";
 import { defaultAccessOf } from "@/lib/mcp/resolve";
 import {
+  BUILDER_JEV_MODEL_KEY,
   BUILDER_MODEL_KEY,
   authUsesName,
   hostedServerSchema,
@@ -78,9 +79,10 @@ export async function loadMcpServerList() {
     : company
       ? serverRows().where({ enabled: true, credentialMode: "person" }).where(visibleToCompany(company))
       : serverRows().where({ enabled: true, credentialMode: "person" });
-  const [rows, setting, models, mediaModels, knowledgeStores, companies] = await Promise.all([
+  const [rows, setting, jevSetting, models, mediaModels, knowledgeStores, companies] = await Promise.all([
     baseRows.orderBy((server) => server.name.asc()).all(),
     access.canManage ? db.orm.public.Setting.where({ key: BUILDER_MODEL_KEY }).first() : null,
+    access.canManage ? db.orm.public.Setting.where({ key: BUILDER_JEV_MODEL_KEY }).first() : null,
     access.canManage ? builderModels() : [],
     access.canManage ? mediaModelChoices() : [],
     access.canManage ? knowledgeStoreChoices(session) : [],
@@ -101,6 +103,7 @@ export async function loadMcpServerList() {
     companies,
     redirectUri: access.canManage ? mcpOAuthRedirectUri() : "",
     builderModel: setting?.value ?? "",
+    builderJevModel: jevSetting?.value ?? "",
     models,
     mediaModels,
     knowledgeStores,
@@ -207,7 +210,7 @@ export async function createHostedMcpServer(raw: unknown) {
       description: input.description,
       url: input.baseUrl,
       kind: "hosted",
-      spec: { tools: input.tools } as JsonValue,
+      spec: { tools: input.tools, ...(input.headers ? { headers: input.headers } : {}), ...(input.session ? { session: input.session } : {}) } as JsonValue,
       authType: input.authType,
       authHeader: authUsesName(input.authType) ? input.authHeader : "",
       authSecret: input.secret.trim() ? seal(input.secret.trim()) : "",

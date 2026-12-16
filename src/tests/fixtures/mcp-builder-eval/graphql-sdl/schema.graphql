@@ -1,0 +1,61 @@
+"""
+Synthetic recipe service.
+"""
+schema {
+  query: Query
+  mutation: Mutation
+}
+
+type Query {
+  "Fetch one recipe by id."
+  recipe(id: ID!): Recipe
+  "List recipes, optionally filtered."
+  recipes(first: Int = 20, after: String, filter: RecipeFilter): [Recipe!]!
+  searchIngredients(text: String!): [Ingredient!]!
+}
+
+type Mutation {
+  "Create a recipe."
+  createRecipe(input: RecipeInput!): Recipe!
+  rateRecipe(id: ID!, stars: Int!): Recipe
+  deleteRecipe(id: ID!): Boolean!
+}
+
+type Recipe {
+  id: ID!
+  title: String!
+  minutes: Int
+  difficulty: Difficulty
+  ingredients(limit: Int): [Ingredient!]!
+  author: Chef
+}
+
+type Ingredient {
+  name: String!
+  grams: Float
+}
+
+type Chef {
+  id: ID!
+  name: String
+  recipes: [Recipe!]!
+}
+
+input RecipeFilter {
+  difficulty: Difficulty
+  maxMinutes: Int
+}
+
+input RecipeInput {
+  title: String!
+  minutes: Int
+  difficulty: Difficulty = EASY
+}
+
+enum Difficulty {
+  EASY
+  MEDIUM
+  HARD
+}
+
+scalar DateTime
