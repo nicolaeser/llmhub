@@ -1,26 +1,11 @@
 import "server-only";
 import { hostedAuth } from "@/lib/mcp/auth";
-import { McpError } from "@/lib/mcp/errors";
-import { buildHostedRequest } from "@/lib/mcp/hosted";
+import { buildHostedRequest, hostedErrorCode } from "@/lib/mcp/hosted";
 import { guardedFetch } from "@/lib/mcp/transport";
 import { checkServerUrl } from "@/lib/mcp/url-guard";
 import type { HostedTool, McpFetch, McpHostedAuth, McpProbeResult, McpServerRecord } from "@/types/mcp";
 
 export const HOSTED_PROBE_TIMEOUT_MS = 10_000;
-
-const DNS_CODES = new Set(["ENOTFOUND", "EAI_AGAIN", "EAI_NONAME", "EAI_NODATA"]);
-
-const TLS_CODES = new Set([
-  "CERT_HAS_EXPIRED",
-  "CERT_NOT_YET_VALID",
-  "DEPTH_ZERO_SELF_SIGNED_CERT",
-  "SELF_SIGNED_CERT_IN_CHAIN",
-  "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
-  "UNABLE_TO_GET_ISSUER_CERT_LOCALLY",
-  "ERR_TLS_CERT_ALTNAME_INVALID",
-  "ERR_SSL_WRONG_VERSION_NUMBER",
-  "EPROTO",
-]);
 
 type Step = { status: number } | { error: string };
 
@@ -31,17 +16,6 @@ function requiredArgs(tool: HostedTool): string[] {
 
 export function safeProbeTool(tools: readonly HostedTool[]): HostedTool | null {
   return tools.find((tool) => tool.method === "GET" && tool.action === "read" && !tool.path.includes("{") && !requiredArgs(tool).length) ?? null;
-}
-
-function errorCodeOf(err: unknown): string {
-  if (err instanceof McpError) return err.code;
-  const code = (err as { code?: unknown; cause?: { code?: unknown } } | null)?.code ?? (err as { cause?: { code?: unknown } } | null)?.cause?.code;
-  const name = err instanceof Error ? err.name : "";
-  if (name === "TimeoutError" || name === "AbortError") return "MCP_TIMEOUT";
-  if (typeof code === "string" && DNS_CODES.has(code)) return "MCP_DNS_FAILED";
-  if (typeof code === "string" && (TLS_CODES.has(code) || code.startsWith("ERR_TLS") || code.startsWith("ERR_SSL"))) return "MCP_TLS_FAILED";
-  if (code === "ETIMEDOUT") return "MCP_TIMEOUT";
-  return "MCP_UNREACHABLE";
 }
 
 async function request(url: string, auth: McpHostedAuth, internal: boolean, fetchImpl: McpFetch): Promise<Step> {
@@ -58,7 +32,7 @@ async function request(url: string, auth: McpHostedAuth, internal: boolean, fetc
     await response.body?.cancel().catch(() => undefined);
     return { status: response.status };
   } catch (err) {
-    return { error: errorCodeOf(err) };
+    return { error: hostedErrorCode(err) };
   }
 }
 

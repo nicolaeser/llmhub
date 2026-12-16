@@ -179,6 +179,9 @@ test("chooseInstancePerCall and serverHasDefault decide when clients see the ins
   assert.equal(serverHasDefault(base), true);
   assert.equal(serverHasDefault({ ...base, url: "" }), false);
   assert.equal(serverHasDefault({ ...base, credentialMode: "company" }), false);
+  assert.equal(serverHasDefault({ ...base, credentialMode: "person" }), true);
+  assert.equal(serverHasDefault({ ...base, credentialMode: "person", credentialFallback: "shared" }), true);
+  assert.equal(serverHasDefault({ ...base, credentialMode: "person", credentialFallback: "company" }), false);
 });
 
 test("company helpers map instances to installations and summarize connection state", () => {

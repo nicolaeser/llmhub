@@ -214,10 +214,22 @@ test("personal mode with company fallback keeps the personal credential on the c
     (await visible(withoutPersonal, "org-a")).map((item) => [item.slug, item.credential]),
     [["acme", "instance"]],
   );
-  const noCompanyInstance = serverRow({ ...row, installations: [] });
+});
+
+test("personal mode with company fallback never offers the server URL as its own instance", async () => {
+  const row = serverRow({
+    credentialMode: "person",
+    credentialFallback: "company",
+    installations: [instance("acme", "org-a", { authType: "oauth" })],
+    userCredentials: [personal("cred-default", "")],
+  });
+  assert.deepEqual(await visible(serverRow({ ...row, installations: [] }), "org-a"), []);
+  assert.deepEqual(await visible(row, ""), []);
+  assert.deepEqual(await visible(row, "org-b"), []);
+  const signedIn = serverRow({ ...row, userCredentials: [personal("cred-acme", "acme")] });
   assert.deepEqual(
-    (await visible(noCompanyInstance, "org-a")).map((item) => [item.slug, item.credential]),
-    [["default", "personal"]],
+    (await visible(signedIn, "org-a")).map((item) => [item.slug, item.scope, item.credential]),
+    [["acme", "company", "personal"]],
   );
 });
 
