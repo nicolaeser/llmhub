@@ -5,7 +5,7 @@ import { CLIENT_CLOSED_STATUS, GateError, isClientClosed } from "@/lib/gateway/e
 import type { JsonMap, Principal, ProxyFirstResult } from "@/types/gateway";
 import type { TokenUsage } from "@/types/billing";
 
-type MeteredHit = Pick<ProxyFirstResult, "dep" | "group"> & Partial<Pick<ProxyFirstResult, "status" | "json">>;
+export type MeteredHit = Pick<ProxyFirstResult, "dep" | "group"> & Partial<Pick<ProxyFirstResult, "status" | "json">>;
 
 export function meter(principal: Principal, model: string, body: JsonMap = {}) {
   const started = Date.now();

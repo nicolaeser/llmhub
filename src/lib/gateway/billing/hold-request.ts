@@ -1,7 +1,7 @@
 import "server-only";
 import { markupPercent } from "@/lib/gateway/billing/billing";
 import { releaseHolds, reserveBudget } from "@/lib/gateway/billing/budget-hold";
-import { estimateCost } from "@/lib/gateway/billing/cost-cap";
+import { estimateCost, estimateMediaCost } from "@/lib/gateway/billing/cost-cap";
 import { applyMarkup } from "@/lib/gateway/billing/markup-policy";
 import {
   grantedOutput,
@@ -13,8 +13,11 @@ import {
 import { promptLength, tokensForLength } from "@/lib/gateway/billing/tokens";
 import { plainModel } from "@/lib/gateway/catalog/model-alias";
 import { GateError } from "@/lib/gateway/errors";
+import { cachedOperatorRates, operatorRates } from "@/lib/gateway/media/media-price-cache";
+import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
-import type { HoldOutcome, HoldPlan, HoldSizing } from "@/types/billing";
+import type { HoldOutcome, HoldPlan, HoldSizing, MediaCostPlan } from "@/types/billing";
+import type { MediaRate } from "@/types/media";
 import type { ResolvedDeployment, ResolvedModelGroup } from "@/types/routing";
 
 function amount(value: number): string {
@@ -25,12 +28,45 @@ function requestedModel(plan: HoldPlan, group: ResolvedModelGroup): string {
   return plainModel(typeof plan.body.model === "string" && plan.body.model ? plan.body.model : group.alias);
 }
 
+const UNSIZED_OPERATIONS = new Set(["audio.transcription", "audio.translation"]);
+
+async function holdRates(alias: string): Promise<MediaRate[] | null> {
+  try {
+    return await operatorRates(alias);
+  } catch (err) {
+    logger.warn("billing.media_price_failed", { model: alias, ...errorFields(err) });
+    return cachedOperatorRates(alias) ?? null;
+  }
+}
+
+async function mediaHoldSizing(
+  plan: HoldPlan,
+  media: MediaCostPlan,
+  dep: ResolvedDeployment,
+  group: ResolvedModelGroup,
+  at: Date,
+): Promise<HoldSizing> {
+  const { body, principal } = plan;
+  const listed = estimateMediaCost(dep, group, body, media, at, principal.trace?.endpoint ?? "", await holdRates(group.alias));
+  if (!(listed > 0)) return { base: 0, wanted: 0, minimum: 0, perChoice: 0, floorPerChoice: 0 };
+  const percent = await markupPercent({
+    orgId: principal.orgId,
+    teamId: principal.teamId,
+    projectId: principal.key?.project_id ?? "",
+    model: requestedModel(plan, group),
+  });
+  const wanted = percent ? applyMarkup(listed, percent) : listed;
+  const minimum = UNSIZED_OPERATIONS.has(media.operation) ? 0 : wanted;
+  return { base: wanted, wanted, minimum, perChoice: 0, floorPerChoice: 0 };
+}
+
 async function holdSizing(
   plan: HoldPlan,
   dep: ResolvedDeployment,
   group: ResolvedModelGroup,
   at: Date,
 ): Promise<HoldSizing> {
+  if (plan.media) return mediaHoldSizing(plan, plan.media, dep, group, at);
   const { body, principal } = plan;
   const { perChoice, floorPerChoice } = outputWanted(body);
   const choices = requestChoices(body);

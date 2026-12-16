@@ -36,6 +36,7 @@ import type { BudgetKind } from "@/types/structure";
 import type { MarkupTarget } from "@/types/pricing";
 import type { ResponseCacheColumns, ResponseCacheUsage } from "@/types/cache";
 import type { RequestLabel } from "@/types/usage";
+import type { MediaCapture, MediaCharge } from "@/types/media";
 
 const METERING_TRANSACTION = { timeout: 20_000 } as const;
 const METERING_ATTEMPTS = 3;
@@ -285,6 +286,7 @@ export async function recordUsage(input: {
   response?: unknown;
   error?: unknown;
   responseCache?: ResponseCacheUsage;
+  media?: MediaCharge;
 }): Promise<number> {
   const model = plainModel(input.model);
   const requestedModel = input.requestedModel ?? input.principal.trace?.requestedModel ?? modelAlias(input.model);
@@ -303,11 +305,13 @@ export async function recordUsage(input: {
   const orgId = input.principal.orgId;
   const projectId = input.principal.key?.project_id ?? "";
   const memberId = input.principal.memberId;
-  const purchaseCost = costOf(input.deployment, usage);
-  const listed = costOf(input.deployment, usage, billing);
+  const mediaListed = input.media?.listed ?? null;
+  const purchaseCost = mediaListed === null ? costOf(input.deployment, usage) : (input.media?.purchase ?? mediaListed);
+  const listed = mediaListed === null ? costOf(input.deployment, usage, billing) : mediaListed;
   const percent = listed ? await markupPercent({ orgId, teamId, projectId, model }) : 0;
   const cost = percent ? applyMarkup(listed, percent) : listed;
-  const cacheSavings = scaleByMarkup(cacheSavingsOf(input.deployment, usage, billing), percent);
+  const cacheSavings = mediaListed === null ? scaleByMarkup(cacheSavingsOf(input.deployment, usage, billing), percent) : 0;
+  const media = input.media ? mediaCapture(input.media, { purchase: purchaseCost, listed, markupPercent: percent, cost }) : undefined;
 
   const day = new Date().toISOString().slice(0, 10);
   const slice = { day, keyId, teamId, orgId, projectId, memberId, userId, model };
@@ -398,9 +402,25 @@ export async function recordUsage(input: {
     request: input.request,
     response: input.response,
     error: input.error,
+    ...(media ? { media } : {}),
   });
   await markUsed(input.principal, input.deployment);
   return cost;
+}
+
+function mediaCapture(
+  charge: MediaCharge,
+  amounts: Pick<MediaCapture, "purchase" | "listed" | "markupPercent" | "cost">,
+): MediaCapture {
+  return {
+    modality: charge.modality,
+    operation: charge.operation,
+    source: charge.source,
+    estimated: charge.estimated,
+    currency: "USD",
+    lines: charge.lines,
+    ...amounts,
+  };
 }
 
 export async function recordUsageOrLog(input: Parameters<typeof recordUsage>[0]): Promise<void> {

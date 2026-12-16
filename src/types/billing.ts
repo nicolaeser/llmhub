@@ -1,6 +1,7 @@
 import type { JsonMap, Principal } from "@/types/gateway";
 import type { ResolvedDeployment, ResolvedModelGroup } from "@/types/routing";
 import type { BudgetKind } from "@/types/structure";
+import type { MediaOperation } from "@/types/media";
 
 export type SpendHolder = {
   id: string;
@@ -100,12 +101,15 @@ export type OutputSnapshot = {
   thinking: unknown;
 };
 
+export type MediaCostPlan = { operation: MediaOperation; form?: FormData };
+
 export type HoldPlan = {
   principal: Principal;
   body: JsonMap;
   ceilings: BudgetCeiling[];
   output: OutputSnapshot;
   holds: string[];
+  media?: MediaCostPlan;
 };
 
 export type HoldSizing = {

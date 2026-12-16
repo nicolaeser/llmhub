@@ -554,6 +554,8 @@ export type DiscoveredModel = {
   accessPrograms?: string[];
   variants?: string[];
   generation?: ModelGeneration;
+  inputModalities?: string[];
+  outputModalities?: string[];
 };
 
 export type DiscoveredPage = { models: DiscoveredModel[]; next: string };

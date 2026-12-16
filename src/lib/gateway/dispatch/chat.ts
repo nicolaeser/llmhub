@@ -681,6 +681,7 @@ export async function openUpstreamStream(input: {
   form?: FormData;
   headers?: Record<string, string>;
   timeouts?: { headersMs?: number; idleMs?: number };
+  accept?: string;
 }): Promise<Response> {
   const auth = await deploymentAuth(input.dep);
   const wire = wireKind(input.dep);
@@ -693,7 +694,7 @@ export async function openUpstreamStream(input: {
   if (input.req.signal) signals.push(input.req.signal);
   const headers: Record<string, string> = {
     ...requestHeaders(input.dep, auth, input.payload, input.group.strategy, input.headers),
-    Accept: streamAccept(input.dep),
+    Accept: input.accept ?? streamAccept(input.dep),
   };
   if (input.form) delete headers["Content-Type"];
   try {

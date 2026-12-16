@@ -162,6 +162,7 @@ export type InstanceMetadata = {
     cooldownReset: boolean;
     kickoffDiagnostics: boolean;
     embedWidgets: boolean;
+    media: boolean;
   };
 };
 

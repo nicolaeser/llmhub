@@ -981,3 +981,38 @@ test("OpenRouter video requests send the length as an integer duration", async (
   assert.deepEqual(prepareBody(dep("openrouter_eu"), "/videos", { ...body, seconds: "long" }), { ...body, seconds: "long", model: "openai/sora-2" });
   assert.deepEqual(prepareBody(dep("openai"), "/videos", body), { ...body, model: "openai/sora-2" });
 });
+
+test("media tools are priced and captured like the gateway routes", async () => {
+  setup((call) => {
+    if (call.url.endsWith("/audio/speech")) return new Response(PIXEL, { headers: { "content-type": "audio/mpeg" } });
+    if (call.url.endsWith("/videos")) return Response.json({ id: "up-video", object: "video", status: "queued", seconds: "8", size: "1280x720" });
+    if (call.url.endsWith("/audio/transcriptions")) return Response.json({ text: "hello", usage: { type: "duration", seconds: 30 } });
+    return Response.json({});
+  });
+  for (const [alias, upstream] of [
+    [SPEECH_MODEL, "tts-1"],
+    [VIDEO_MODEL, "sora-2"],
+    [STT_MODEL, "whisper-1"],
+  ] as const) {
+    gateway.groups.set(alias, groupRow(alias, { deployments: [{ ...groupRow(upstream).deployments[0]!, id: `${alias}-route` }] }));
+  }
+  const { gateRequest } = await import("@/lib/gateway/access/gate");
+  const principal = await gateRequest(gatewayRequest("/api/v1/mcp", {}));
+  const spec = mediaSpec(FULL_SPEC);
+  assert.equal((await callMedia(spec, TEXT_TO_SPEECH_TOOL, { text: "Hello there" }, principal)).isError, false);
+  assert.equal((await callMedia(spec, GENERATE_VIDEO_TOOL, { prompt: "waves", seconds: "4" }, principal)).isError, false);
+  const transcript = await callMedia(spec, TRANSCRIBE_AUDIO_TOOL, { url: "https://cdn.example.com/a.wav" }, principal, async () =>
+    new Response(PIXEL, { headers: { "content-type": "audio/wav" } }),
+  );
+  assert.equal(transcript.isError, false, transcript.text);
+  const logs = await bookedLogs(3);
+  const captures = logs.map((log) => {
+    const media = log.media as JsonMap;
+    return [log.endpoint, media.operation, media.source, (media.lines as JsonMap[]).map((line) => [line.unit, line.quantity, line.cost])];
+  });
+  assert.deepEqual(captures, [
+    ["/api/v1/audio/speech", "audio.speech", "reference", [["character", 11, 0.000165]]],
+    ["/api/v1/videos", "video.generation", "reference", [["second", 8, 0.8]]],
+    ["/api/v1/audio/transcriptions", "audio.transcription", "reference", [["second", 30, 0.003]]],
+  ]);
+});

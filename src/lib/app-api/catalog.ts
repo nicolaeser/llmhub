@@ -2198,6 +2198,42 @@ const TOOLS: AppApiOperation[] = [
   ),
 ];
 
+const MEDIA: AppApiOperation[] = [
+  op(
+    "GET",
+    "/media/catalog",
+    P.MODELS_READ,
+    "Media models with operations, capabilities and prices, plus the media routes",
+    platform,
+  ),
+  op(
+    "PUT",
+    "/media/pricing/{alias}",
+    P.MODELS_MANAGE,
+    "Set the operator media price of a model (alias may contain slashes)",
+    platform,
+  ),
+  op(
+    "DELETE",
+    "/media/pricing/{alias}",
+    P.MODELS_MANAGE,
+    "Remove the operator media price so the reference rates apply again",
+    platform,
+  ),
+  op(
+    "GET",
+    "/media/usage",
+    P.SPEND_READ,
+    "Media requests, errors and cost by modality, operation, model and day in the spend scope",
+  ),
+  op(
+    "GET",
+    "/media/requests",
+    P.SPEND_READ,
+    "Media request log rows with their charged pricing, newest first, in the spend scope (purchase, list and markup only with pricing:read in the platform view)",
+  ),
+];
+
 export const APP_API_CATALOG: readonly AppApiOperation[] = [
   ...SIGN_IN,
   ...OVERVIEW,
@@ -2210,6 +2246,7 @@ export const APP_API_CATALOG: readonly AppApiOperation[] = [
   ...ACCOUNT,
   ...PROVIDERS,
   ...MODELS,
+  ...MEDIA,
   ...GUARDRAILS,
   ...MCP,
   ...MCP_TOKENS,

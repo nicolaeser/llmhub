@@ -697,7 +697,7 @@ export async function forwardToModel(
 ): Promise<ProxyFirstResult> {
   let last: GateError = new GateError(404, "model_not_found", "no deployment for model", { param: "model" });
   let upstreamFailure: GateError | null = null;
-  const cost = costFilter(principal, body);
+  const cost = costFilter(principal, body, opts?.rawBody instanceof FormData ? opts.rawBody : undefined);
   const access = accessOf(principal);
   const sharedModel = principal.connect?.model;
   const pool = opts?.pool ?? "api";
