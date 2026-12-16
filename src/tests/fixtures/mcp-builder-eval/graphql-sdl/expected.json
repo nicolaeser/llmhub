@@ -1,0 +1,131 @@
+{
+  "kind": "spec",
+  "description": "GraphQL SDL with queries, mutations, input objects, enums, defaults, and a list result; every field becomes a POST to the endpoint with a generated selection set.",
+  "sources": [
+    {
+      "file": "schema.graphql",
+      "url": "https://api.recipes.example.com/graphql"
+    }
+  ],
+  "expected": {
+    "baseUrl": "https://api.recipes.example.com",
+    "operations": [
+      {
+        "method": "POST",
+        "path": "/graphql",
+        "name": "get_recipe",
+        "action": "read",
+        "params": [
+          {
+            "name": "id",
+            "in": "body",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "body": {
+          "encoding": "json"
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/graphql",
+        "name": "list_recipes",
+        "action": "read",
+        "params": [
+          {
+            "name": "first",
+            "in": "body",
+            "required": false,
+            "type": "integer"
+          },
+          {
+            "name": "after",
+            "in": "body",
+            "required": false
+          },
+          {
+            "name": "filter",
+            "in": "body",
+            "required": false,
+            "type": "object"
+          }
+        ],
+        "body": {
+          "encoding": "json"
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/graphql",
+        "name": "search_ingredients",
+        "action": "read",
+        "params": [
+          {
+            "name": "text",
+            "in": "body",
+            "required": true
+          }
+        ],
+        "body": {
+          "encoding": "json"
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/graphql",
+        "name": "create_recipe",
+        "action": "write",
+        "params": [
+          {
+            "name": "input",
+            "in": "body",
+            "required": true,
+            "type": "object"
+          }
+        ],
+        "body": {
+          "encoding": "json"
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/graphql",
+        "name": "rate_recipe",
+        "action": "write",
+        "params": [
+          {
+            "name": "id",
+            "in": "body",
+            "required": true
+          },
+          {
+            "name": "stars",
+            "in": "body",
+            "required": true,
+            "type": "integer"
+          }
+        ],
+        "body": {
+          "encoding": "json"
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/graphql",
+        "name": "delete_recipe",
+        "action": "delete",
+        "params": [
+          {
+            "name": "id",
+            "in": "body",
+            "required": true
+          }
+        ],
+        "body": {
+          "encoding": "json"
+        }
+      }
+    ]
+  }
+}

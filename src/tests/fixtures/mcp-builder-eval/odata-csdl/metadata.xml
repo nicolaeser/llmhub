@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<edmx:Edmx Version="4.0" xmlns:edmx="http://docs.oasis-open.org/odata/ns/edmx">
+  <edmx:DataServices>
+    <Schema Namespace="Fleet.Model" Alias="Fleet" xmlns="http://docs.oasis-open.org/odata/ns/edm">
+      <EntityType Name="Vehicle">
+        <Key><PropertyRef Name="VehicleID"/></Key>
+        <Property Name="VehicleID" Type="Edm.Int32" Nullable="false"/>
+        <Property Name="Plate" Type="Edm.String" Nullable="false">
+          <Annotation Term="Core.Description" String="License plate &amp; region"/>
+        </Property>
+        <Property Name="Kind" Type="Fleet.Kind"/>
+        <Property Name="InService" Type="Edm.Boolean"/>
+        <NavigationProperty Name="Driver" Type="Fleet.Model.Driver"/>
+      </EntityType>
+      <EntityType Name="Driver">
+        <Key><PropertyRef Name="Code"/></Key>
+        <Property Name="Code" Type="Edm.String" Nullable="false"/>
+        <Property Name="Name" Type="Edm.String"/>
+      </EntityType>
+      <EnumType Name="Kind"><Member Name="Car"/><Member Name="Van"/><Member Name="Truck"/></EnumType>
+      <Function Name="NearestVehicles"><Parameter Name="Lat" Type="Edm.Double" Nullable="false"/><Parameter Name="Lon" Type="Edm.Double" Nullable="false"/><ReturnType Type="Collection(Fleet.Model.Vehicle)"/></Function>
+      <Action Name="ResetFleet"><Parameter Name="Confirm" Type="Edm.Boolean" Nullable="false"/></Action>
+      <EntityContainer Name="FleetService">
+        <EntitySet Name="Vehicles" EntityType="Fleet.Model.Vehicle"/>
+        <EntitySet Name="Drivers" EntityType="Fleet.Driver"/>
+        <FunctionImport Name="NearestVehicles" Function="Fleet.Model.NearestVehicles" EntitySet="Vehicles"/>
+        <ActionImport Name="ResetFleet" Action="Fleet.Model.ResetFleet"/>
+      </EntityContainer>
+    </Schema>
+  </edmx:DataServices>
+</edmx:Edmx>

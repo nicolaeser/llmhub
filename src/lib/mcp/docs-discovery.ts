@@ -1,3 +1,4 @@
+import { convertApiValue } from "@/lib/mcp/api-formats";
 import { htmlMarkdown } from "@/lib/mcp/docs-content";
 import { readApiDocument } from "@/lib/mcp/openapi";
 import { normalizeUrl } from "@/lib/rag/crawl/urls";
@@ -17,8 +18,9 @@ export const SPEC_PROBES_ROOT = [
   "api/openapi.json",
   "api/swagger.json",
   ".well-known/openapi.json",
+  "openrpc.json",
 ];
-export const SPEC_PROBES_FOLDER = ["openapi.json", "openapi.yaml", "swagger.json", "swagger.yaml", "api-docs"];
+export const SPEC_PROBES_FOLDER = ["openapi.json", "openapi.yaml", "swagger.json", "swagger.yaml", "api-docs", "$metadata"];
 export const SEARCH_INDEX_PROBES = ["search/search_index.json", "searchindex.js", "search-index.json"];
 export const LLMS_PROBES = ["llms.txt", "llms-full.txt"];
 export const SITEMAP_PROBES = ["sitemap.xml", "sitemap_index.xml"];
@@ -34,6 +36,8 @@ const HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"
 const SCHEMA_TYPES = new Set(["string", "integer", "number", "boolean", "array", "object", "null"]);
 const SPEC_NAME = /(?:openapi|swagger|api[-_]?docs?|api[-_]?spec|api[-_]?schema|apidoc|redoc|asyncapi|spec)[^/]*\.(?:json|ya?ml)$/i;
 const SPEC_PATH = /(?:^|\/)(?:openapi|swagger|api-docs|v[23]\/api-docs)(?:\.(?:json|ya?ml))?$/i;
+const FORMAT_FILE = /(?:\.postman_collection(?:\.json)?|postman[^/]*(?:\/[^/]+)?\.json|openrpc[^/]*\.(?:json|ya?ml)|insomnia[^/]*\.(?:json|ya?ml)|\.(?:graphqls?|gql)|(?:graphql|introspection)[^/]*\.json)$/i;
+const FORMAT_PATH = /\/\$metadata$/;
 const SPEC_STRING = /["'`]([^"'`\s<>(){}]{2,400})["'`]/g;
 const ASSIGNMENT = /(?:\b(?:var|let|const)\s+[A-Za-z_$][\w$]*|(?:window|self|globalThis)\.[A-Za-z_$][\w$]*|\b[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)\s*=\s*(?=[[{])|JSON\.parse\(\s*(?=["'`])/g;
 const SPEC_KEYWORDS = /"(?:openapi|swagger|paths|info|path|children|pageProps|props|docs|content|body|markdown|operations?|endpoints?)"\s*:/;
@@ -42,8 +46,12 @@ const TEXT_KEYS = /^(?:title|name|label|description|summary|content|body|text|ma
 const LIBRARY_SCRIPT = /(?:^|[/._-])(?:ext-all|ext-base|jquery|react(?:-dom)?|vue|angular|polyfills?|vendors?|runtime|framework|webpack|chunk-vendors|bootstrap|lodash|moment|highlight|prism|mathjax|katex|gtag|analytics|gtm|hotjar|sentry|intercom|segment|zone|core-js|swagger-ui-bundle|swagger-ui-standalone-preset|redoc\.standalone|mermaid|algolia|docsearch)(?:[._-][\w.-]*)?\.js$/i;
 const DOC_SCRIPT = /(?:api|doc|schema|spec|swagger|openapi|redoc|reference|endpoints?|routes?|search|nav|sidebar|manifest|config|initializer|data)/i;
 
+export function apiFormatUrl(url: URL): boolean {
+  return FORMAT_FILE.test(url.pathname) || FORMAT_PATH.test(url.pathname);
+}
+
 export function specLike(url: URL): boolean {
-  return SPEC_NAME.test(url.pathname) || SPEC_PATH.test(url.pathname);
+  return SPEC_NAME.test(url.pathname) || SPEC_PATH.test(url.pathname) || apiFormatUrl(url);
 }
 
 export function libraryScript(url: URL): boolean {
@@ -338,6 +346,11 @@ export function specsIn(value: unknown, title: string): EmbeddedSpec[] {
     if (!map) return;
     if ((typeof map.openapi === "string" || map.swagger !== undefined) && asMap(map.paths)) {
       found.push({ document: map, converted: false });
+      return;
+    }
+    const converted = depth <= 3 ? convertApiValue(map, { skip: ["har"] }) : null;
+    if (converted) {
+      found.push({ document: converted, converted: true });
       return;
     }
     for (const entry of Object.values(map)) {

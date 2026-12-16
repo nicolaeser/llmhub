@@ -1,0 +1,229 @@
+{
+ "info": {
+  "_postman_id": "0b7f6a52-1111-4c2e-9d0e-000000000001",
+  "name": "Library API",
+  "description": "Books and loans of the synthetic library.",
+  "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+ },
+ "auth": {
+  "type": "bearer",
+  "bearer": [
+   {
+    "key": "token",
+    "value": "{{token}}",
+    "type": "string"
+   }
+  ]
+ },
+ "variable": [
+  {
+   "key": "baseUrl",
+   "value": "https://api.library.example.com/v1"
+  },
+  {
+   "key": "token",
+   "value": ""
+  }
+ ],
+ "item": [
+  {
+   "name": "Books",
+   "description": "Book catalogue.",
+   "item": [
+    {
+     "name": "List books",
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Accept",
+        "value": "application/json"
+       },
+       {
+        "key": "Library-Version",
+        "value": "2024-05-01"
+       }
+      ],
+      "url": {
+       "raw": "{{baseUrl}}/books?author=Lem&page=1",
+       "host": [
+        "{{baseUrl}}"
+       ],
+       "path": [
+        "books"
+       ],
+       "query": [
+        {
+         "key": "author",
+         "value": "Lem",
+         "description": "Filter by author name"
+        },
+        {
+         "key": "page",
+         "value": "1"
+        },
+        {
+         "key": "genre",
+         "value": "",
+         "disabled": true,
+         "description": "Optional genre filter"
+        }
+       ]
+      }
+     },
+     "response": [
+      {
+       "name": "Books",
+       "code": 200,
+       "status": "OK",
+       "header": [
+        {
+         "key": "Content-Type",
+         "value": "application/json"
+        }
+       ],
+       "body": "{\"items\": [{\"id\": 7, \"title\": \"Solaris\"}], \"next\": null}"
+      }
+     ]
+    },
+    {
+     "name": "Get book",
+     "request": {
+      "method": "GET",
+      "header": [
+       {
+        "key": "Library-Version",
+        "value": "2024-05-01"
+       }
+      ],
+      "url": {
+       "raw": "{{baseUrl}}/books/:bookId",
+       "host": [
+        "{{baseUrl}}"
+       ],
+       "path": [
+        "books",
+        ":bookId"
+       ],
+       "variable": [
+        {
+         "key": "bookId",
+         "value": "7",
+         "description": "Book id"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "name": "Create book",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Content-Type",
+        "value": "application/json"
+       },
+       {
+        "key": "Library-Version",
+        "value": "2024-05-01"
+       }
+      ],
+      "url": "{{baseUrl}}/books",
+      "body": {
+       "mode": "raw",
+       "raw": "{\n  \"title\": \"Solaris\",\n  \"author\": \"Lem\",\n  \"year\": 1961\n}",
+       "options": {
+        "raw": {
+         "language": "json"
+        }
+       }
+      }
+     }
+    },
+    {
+     "name": "Upload cover",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Library-Version",
+        "value": "2024-05-01"
+       }
+      ],
+      "url": "{{baseUrl}}/books/{{bookId}}/cover",
+      "body": {
+       "mode": "formdata",
+       "formdata": [
+        {
+         "key": "image",
+         "type": "file",
+         "src": []
+        },
+        {
+         "key": "alt",
+         "value": "Front cover",
+         "type": "text"
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "Loans",
+   "item": [
+    {
+     "name": "Lend book",
+     "request": {
+      "method": "POST",
+      "header": [
+       {
+        "key": "Library-Version",
+        "value": "2024-05-01"
+       },
+       {
+        "key": "Content-Type",
+        "value": "application/x-www-form-urlencoded"
+       }
+      ],
+      "url": "{{baseUrl}}/loans",
+      "body": {
+       "mode": "urlencoded",
+       "urlencoded": [
+        {
+         "key": "bookId",
+         "value": "7",
+         "description": "Required. Book to lend"
+        },
+        {
+         "key": "memberId",
+         "value": "42",
+         "description": "Required. Member who borrows"
+        },
+        {
+         "key": "days",
+         "value": "14"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "name": "Return book",
+     "request": {
+      "method": "DELETE",
+      "header": [
+       {
+        "key": "Library-Version",
+        "value": "2024-05-01"
+       }
+      ],
+      "url": "{{baseUrl}}/loans/:loanId"
+     }
+    }
+   ]
+  }
+ ]
+}

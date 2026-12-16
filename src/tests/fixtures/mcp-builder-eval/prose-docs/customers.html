@@ -1,0 +1,11 @@
+<!doctype html>
+<html><head><title>Customers - Ledger API</title></head>
+<body><main>
+<h1>Customers</h1>
+<p>Customers own invoices. The customer endpoints live under the same base address.</p>
+<h2 id="search">Search customers</h2>
+<p>The search endpoint takes a free text query in <code>q</code> and returns up to 50 matches.</p>
+<dl><dt>Method</dt><dd>GET</dd><dt>Path</dt><dd>/customers/search</dd><dt>Query</dt><dd>q (required), limit (optional, integer)</dd></dl>
+<h2 id="update">Update a customer</h2>
+<p>Change the name or email of a customer with a PATCH to /customers/{customerId}. Send only the fields you change: <code>name</code>, <code>email</code>.</p>
+</main></body></html>

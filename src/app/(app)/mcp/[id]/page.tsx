@@ -13,6 +13,7 @@ import { useActionData } from "@/lib/hooks/use-action-data";
 import { instancesSupported } from "@/components/mcp/instance-view";
 import { setSearchParams, useSearchParam } from "@/lib/hooks/use-search-param";
 import type { McpServerView } from "@/types/mcp";
+import type { McpVerifySummary } from "@/types/mcp-verify";
 import { loadMcpServersAction, mcpReadinessAction } from "../_action";
 import BuilderDialog from "../_components/builder-dialog";
 import ConnectDrawer from "../_components/connect-drawer";
@@ -38,6 +39,7 @@ export default function McpServerRoute({ params }: { params: Promise<{ id: strin
   const readiness = useActionData(() => mcpReadinessAction({ serverIds: [id] }));
   const oauthResult = useSearchParam("oauth");
   const [dialogKey, setDialogKey] = useState(0);
+  const [verified, setVerified] = useState<McpVerifySummary | null>(null);
   const editState = useOverlayState();
   const extendState = useOverlayState();
   const { data, setData } = page;
@@ -127,7 +129,9 @@ export default function McpServerRoute({ params }: { params: Promise<{ id: strin
           key={`${server.id}:${server.updatedAt}`}
           server={server}
           manages={manages}
+          verified={verified}
           onChanged={replace}
+          onVerified={setVerified}
           onExtend={manages ? extend : undefined}
         />
       ),
@@ -231,10 +235,12 @@ export default function McpServerRoute({ params }: { params: Promise<{ id: strin
           key={`extend-${dialogKey}`}
           state={extendState}
           model={data.builderModel}
+          jevModel={data.builderJevModel}
           models={data.models}
           canTestModels={data.canTestModels}
           extend={{ id: server.id, name: server.name, url: server.url }}
           onModel={(builderModel) => setData((current) => ({ ...current, builderModel }))}
+          onJevModel={(builderJevModel) => setData((current) => ({ ...current, builderJevModel }))}
           onCreated={replace}
         />
       ) : null}

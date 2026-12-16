@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Attachments – Parcelhub API</title></head>
+<body>
+<nav><a href="orders.html">Orders</a> <a href="attachments.html">Attachments</a></nav>
+<main>
+<h1 id="attachments">Attachments</h1>
+<h2 id="upload-attachment">Upload an attachment</h2>
+<p>Attach a delivery note or photo to an order by uploading it as <code>multipart/form-data</code> to</p>
+<pre><code>POST /orders/{orderId}/attachments</code></pre>
+<p>The form has two parts: <code>file</code> (required, the file itself) and <code>caption</code> (optional text).</p>
+<pre><code class="language-bash">curl -X POST https://api.parcelhub.example.com/v4/orders/ord_51/attachments \
+  -H "X-Parcel-Key: $PARCEL_KEY" \
+  -F file=@note.pdf \
+  -F caption="Signed note"</code></pre>
+</main>
+</body>
+</html>

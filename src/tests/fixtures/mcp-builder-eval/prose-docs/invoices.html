@@ -1,0 +1,27 @@
+<!doctype html>
+<html><head><title>Invoices - Ledger API</title></head>
+<body><nav><a href="/docs/">Home</a> <a href="/docs/invoices.html">Invoices</a> <a href="/docs/customers.html">Customers</a></nav>
+<main>
+<h1>Invoices</h1>
+<p>All requests go to <code>https://ledger.example.com/api/v3</code>. Authenticate with the header <code>X-Ledger-Token</code>.</p>
+<h2 id="list">List invoices</h2>
+<p>Send a <strong>GET</strong> request to <code>/invoices</code> to page through invoices, newest first.</p>
+<table><thead><tr><th>Parameter</th><th>In</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td>status</td><td>query</td><td>string</td><td>Optional. One of draft, open, paid.</td></tr>
+<tr><td>page</td><td>query</td><td>integer</td><td>Optional. Page number, starting at 1.</td></tr>
+</tbody></table>
+<h2 id="get">Retrieve an invoice</h2>
+<p>To fetch a single invoice, call GET /invoices/{invoiceId} with the invoice number in the path.</p>
+<h2 id="create">Create an invoice</h2>
+<p>Create a draft by posting JSON to the invoices collection: <code>POST /invoices</code>. The body needs <code>customerId</code> (required) and <code>lines</code>, an array of objects with <code>description</code> and <code>amount</code>. <code>dueDate</code> is optional.</p>
+<pre><code class="language-bash">curl -X POST https://ledger.example.com/api/v3/invoices \
+  -H "Content-Type: application/json" \
+  -d '{"customerId": "c_1", "lines": [{"description": "Work", "amount": 100}]}'
+</code></pre>
+<h2 id="send">Send an invoice</h2>
+<p>Once an invoice is final you can email it to the customer. There is no body; the call is
+<code>POST /invoices/{invoiceId}/send</code> and it answers 202.</p>
+<h2 id="void">Void an invoice</h2>
+<p>Voiding deletes nothing but marks the invoice as void: <code>DELETE /invoices/{invoiceId}</code>.</p>
+</main></body></html>

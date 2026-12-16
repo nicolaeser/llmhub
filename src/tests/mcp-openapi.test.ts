@@ -101,15 +101,20 @@ test("importOpenApi turns every operation into a callable tool", () => {
   const [list, create, get] = imported.tools;
   assert.deepEqual(list!.inputSchema.properties, { limit: { type: "integer", maximum: 100, description: "Page size" } });
   assert.deepEqual(list!.query, ["limit"]);
-  assert.deepEqual(create!.query, ["dry-run"]);
+  assert.deepEqual(create!.query, ["dry_run"]);
+  assert.deepEqual(create!.params, [
+    { arg: "dry_run", name: "dry-run", in: "query" },
+    { arg: "X_Trace", name: "X-Trace", in: "header" },
+  ]);
+  assert.equal(list!.params, undefined);
   const fields = create!.inputSchema.properties as Record<string, Record<string, unknown>>;
-  assert.deepEqual(Object.keys(fields).sort(), ["dry-run", "name", "owner", "tag"]);
+  assert.deepEqual(Object.keys(fields).sort(), ["X_Trace", "dry_run", "name", "owner", "tag"]);
   assert.deepEqual(fields.owner, {});
   assert.deepEqual(create!.inputSchema.required, ["name"]);
   assert.deepEqual(get!.inputSchema.required, ["pet_id"]);
-  const request = buildHostedRequest(imported.server.baseUrl, create!, { name: "Ada", "dry-run": true, id: "x" });
+  const request = buildHostedRequest(imported.server.baseUrl, create!, { name: "Ada", id: "x" });
   assert.deepEqual(request, {
-    url: "https://eu.pets.example.com/v1/pets?dry-run=true",
+    url: "https://eu.pets.example.com/v1/pets",
     method: "POST",
     body: '{"name":"Ada"}',
   });

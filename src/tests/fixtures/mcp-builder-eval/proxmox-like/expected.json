@@ -1,0 +1,184 @@
+{
+  "kind": "spec",
+  "description": "Proxmox-style apiSchema tree embedded in a viewer script: nested children, several path parameters, protected calls, and the api2/json base path.",
+  "sources": [
+    {
+      "file": "apidoc.js",
+      "url": "https://pve.example.com:8006/pve-docs/api-viewer/apidoc.js"
+    }
+  ],
+  "expected": {
+    "baseUrl": "https://pve.example.com:8006/api2/json",
+    "operations": [
+      {
+        "method": "POST",
+        "path": "/access/ticket",
+        "params": [
+          {
+            "name": "username",
+            "in": "body",
+            "required": true
+          },
+          {
+            "name": "password",
+            "in": "body",
+            "required": true
+          },
+          {
+            "name": "realm",
+            "in": "body",
+            "required": false
+          }
+        ]
+      },
+      {
+        "method": "GET",
+        "path": "/nodes",
+        "action": "read",
+        "params": []
+      },
+      {
+        "method": "GET",
+        "path": "/nodes/{node}/qemu",
+        "action": "read",
+        "params": [
+          {
+            "name": "node",
+            "in": "path"
+          },
+          {
+            "name": "full",
+            "in": "query",
+            "required": false,
+            "type": "boolean"
+          }
+        ]
+      },
+      {
+        "method": "POST",
+        "path": "/nodes/{node}/qemu",
+        "action": "write",
+        "params": [
+          {
+            "name": "node",
+            "in": "path"
+          },
+          {
+            "name": "vmid",
+            "in": "body",
+            "required": true,
+            "type": "integer"
+          },
+          {
+            "name": "name",
+            "in": "body",
+            "required": false
+          },
+          {
+            "name": "memory",
+            "in": "body",
+            "required": false,
+            "type": "integer"
+          }
+        ]
+      },
+      {
+        "method": "GET",
+        "path": "/nodes/{node}/qemu/{vmid}",
+        "action": "read",
+        "params": [
+          {
+            "name": "node",
+            "in": "path"
+          },
+          {
+            "name": "vmid",
+            "in": "path"
+          }
+        ]
+      },
+      {
+        "method": "DELETE",
+        "path": "/nodes/{node}/qemu/{vmid}",
+        "action": "delete",
+        "params": [
+          {
+            "name": "node",
+            "in": "path"
+          },
+          {
+            "name": "vmid",
+            "in": "path"
+          },
+          {
+            "name": "purge",
+            "in": "query",
+            "required": false,
+            "type": "boolean"
+          }
+        ]
+      },
+      {
+        "method": "POST",
+        "path": "/nodes/{node}/qemu/{vmid}/status/start",
+        "action": "write",
+        "params": [
+          {
+            "name": "node",
+            "in": "path"
+          },
+          {
+            "name": "vmid",
+            "in": "path"
+          },
+          {
+            "name": "timeout",
+            "in": "body",
+            "required": false,
+            "type": "integer"
+          }
+        ]
+      },
+      {
+        "method": "GET",
+        "path": "/nodes/{node}/qemu/{vmid}/status/current",
+        "action": "read",
+        "params": [
+          {
+            "name": "node",
+            "in": "path"
+          },
+          {
+            "name": "vmid",
+            "in": "path"
+          }
+        ]
+      },
+      {
+        "method": "DELETE",
+        "path": "/nodes/{node}/qemu/{vmid}/snapshot/{snapname}",
+        "action": "delete",
+        "params": [
+          {
+            "name": "node",
+            "in": "path"
+          },
+          {
+            "name": "vmid",
+            "in": "path"
+          },
+          {
+            "name": "snapname",
+            "in": "path"
+          },
+          {
+            "name": "force",
+            "in": "query",
+            "required": false,
+            "type": "boolean"
+          }
+        ]
+      }
+    ]
+  }
+}

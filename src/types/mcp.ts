@@ -97,6 +97,58 @@ export type McpToolSpec = {
 
 export type McpToolActions = Record<string, McpToolAction>;
 
+export type HostedParamLocation = "path" | "query" | "header" | "cookie";
+
+export type HostedQueryStyle = "form" | "spaceDelimited" | "pipeDelimited" | "deepObject" | "json";
+
+export type HostedParam = {
+  arg: string;
+  name: string;
+  in: HostedParamLocation;
+  style?: HostedQueryStyle;
+  explode?: boolean;
+};
+
+export type HostedBodyEncoding = "json" | "form" | "multipart" | "xml" | "text" | "binary";
+
+export type HostedBody = {
+  encoding: HostedBodyEncoding;
+  contentType?: string;
+  root?: string;
+  into?: string;
+  fixed?: JsonMap;
+  fields?: Record<string, string>;
+  files?: string[];
+};
+
+export type HostedResponseKind = "json" | "text" | "binary";
+
+export type HostedPaginationKind = "link" | "cursor" | "page" | "offset";
+
+export type HostedPagination = {
+  kind: HostedPaginationKind;
+  param?: string;
+  next?: string;
+};
+
+export type HostedResponse = {
+  kind?: HostedResponseKind;
+  accept?: string;
+  outputSchema?: JsonMap;
+  items?: string;
+  pagination?: HostedPagination;
+  headers?: string[];
+};
+
+export type HostedVerificationStatus = "passed" | "failed" | "untested";
+
+export type HostedVerification = {
+  status: HostedVerificationStatus;
+  at: string;
+  httpStatus?: number;
+  code?: string;
+};
+
 export type HostedTool = {
   name: string;
   title: string;
@@ -106,10 +158,40 @@ export type HostedTool = {
   path: string;
   query: string[];
   inputSchema: JsonMap;
+  params?: HostedParam[];
+  headers?: Record<string, string>;
+  body?: HostedBody;
+  response?: HostedResponse;
+  examples?: JsonMap[];
+  verification?: HostedVerification;
+};
+
+export type HostedSessionTokenSource = {
+  from: "body" | "header" | "cookie";
+  name: string;
+};
+
+export type HostedSessionApply = {
+  in: "header" | "cookie" | "query";
+  name: string;
+  prefix?: string;
+  source: string;
+};
+
+export type HostedSessionLogin = {
+  method: "POST" | "GET";
+  path: string;
+  encoding: "json" | "form";
+  fields: Record<string, string>;
+  tokens: Record<string, HostedSessionTokenSource>;
+  apply: HostedSessionApply[];
+  ttlSeconds?: number;
 };
 
 export type HostedSpec = {
   tools: HostedTool[];
+  headers?: Record<string, string>;
+  session?: HostedSessionLogin;
 };
 
 export type McpBuilderTemplate = "readonly" | "writes" | "full" | "custom";
@@ -134,6 +216,7 @@ export type McpOpenApiImport = {
   server: McpDraftServer;
   tools: HostedTool[];
   operations: number;
+  spec?: Partial<Pick<HostedSpec, "headers" | "session">>;
 };
 
 export type McpDocsAuthType = "none" | "bearer" | "basic" | "header" | "query" | "cookie";
@@ -276,7 +359,9 @@ export type McpBuilderTurn = {
   usage?: { inputTokens: number; outputTokens: number };
 };
 
-export type McpBuilderComplete = (messages: JsonMap[], tools: JsonMap[] | null) => Promise<McpBuilderTurn>;
+export type McpBuilderCallOptions = { responseFormat?: JsonMap };
+
+export type McpBuilderComplete = (messages: JsonMap[], tools: JsonMap[] | null, options?: McpBuilderCallOptions) => Promise<McpBuilderTurn>;
 
 export type McpBuilderResult = {
   server: McpDraftServer;
@@ -515,9 +600,38 @@ export type McpBoundTool = {
   instanceArg?: string;
 };
 
+export type McpHostedLogin = {
+  username: string;
+  password: string;
+  key: string;
+};
+
 export type McpHostedAuth = {
   headers: Record<string, string>;
   query: Record<string, string>;
+  login?: McpHostedLogin;
+};
+
+export type HostedFilePart = {
+  filename: string;
+  contentType: string;
+  data: Uint8Array;
+};
+
+export type HostedFileStore = {
+  read(id: string): Promise<HostedFilePart | null>;
+  store(file: HostedFilePart): Promise<JsonMap>;
+};
+
+export type HostedCallContext = {
+  files?: HostedFileStore;
+};
+
+export type HostedRequestPreview = {
+  method: string;
+  url: string;
+  headers: Record<string, string>;
+  body: string;
 };
 
 export type McpToolOutcome = {
@@ -549,7 +663,7 @@ export type McpToolset = {
 
 export type McpFetch = (
   url: string,
-  init: { method: string; headers: Record<string, string>; body?: string; signal: AbortSignal },
+  init: { method: string; headers: Record<string, string>; body?: string; bytes?: Uint8Array; signal: AbortSignal },
 ) => Promise<Response>;
 
 export type McpSseEvent = {
@@ -596,6 +710,7 @@ export type McpServerView = {
   allowedTools: string[];
   tools: McpToolSpec[];
   toolActions: McpToolActions;
+  toolVerification?: Record<string, HostedVerification>;
   installations: McpInstallationStatusView[];
   instanceCount: McpInstanceCount;
   transport: McpTransport;

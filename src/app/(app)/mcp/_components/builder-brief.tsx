@@ -18,13 +18,17 @@ import ModelTestButton from "@/components/console/model-test";
 import { InternalBadge } from "@/components/console/subscription-badge";
 import { MCP_BUILDER_TEMPLATES } from "@/schemas/mcp";
 import type { McpBuilderModel, McpBuilderTemplate, McpDocsFileRow, McpDocsLinkRow } from "@/types/mcp";
+import type { McpBuildReviewInput } from "@/types/mcp-build";
 import { testFeatureModelAction } from "../_action";
+import BuilderJev from "./builder-jev";
 import BuilderSources from "./builder-sources";
 
 export default function BuilderBrief({
   model,
+  jevModel,
   models,
   canTestModels,
+  review,
   template,
   instruction,
   address,
@@ -35,6 +39,8 @@ export default function BuilderBrief({
   pending,
   drafting,
   onModel,
+  onJevModel,
+  onReview,
   onTemplate,
   onInstruction,
   onAddress,
@@ -44,8 +50,10 @@ export default function BuilderBrief({
   onSourceErrors,
 }: {
   model: string;
+  jevModel: string;
   models: McpBuilderModel[];
   canTestModels: boolean;
+  review: McpBuildReviewInput;
   template: McpBuilderTemplate;
   instruction: string;
   address: string;
@@ -56,6 +64,8 @@ export default function BuilderBrief({
   pending: boolean;
   drafting: boolean;
   onModel: (model: string) => void;
+  onJevModel: (model: string) => void;
+  onReview: (review: McpBuildReviewInput) => void;
   onTemplate: (template: McpBuilderTemplate) => void;
   onInstruction: (instruction: string) => void;
   onAddress: (address: string) => void;
@@ -94,6 +104,7 @@ export default function BuilderBrief({
         <Select
           fullWidth
           selectedKey={selected}
+          placeholder={t("builder.modelPlaceholder")}
           onSelectionChange={(key) => {
             const next = models.find((item) => item.alias === String(key))?.alias;
             if (next) onModel(next);
@@ -139,6 +150,16 @@ export default function BuilderBrief({
           test={(chosen) => testFeatureModelAction({ feature: "mcp_builder", role: "chat", model: chosen })}
         />
       ) : null}
+      <BuilderJev
+        jevModel={jevModel}
+        builderModel={model}
+        models={models}
+        canTestModels={canTestModels}
+        review={review}
+        pending={pending}
+        onJevModel={onJevModel}
+        onReview={onReview}
+      />
       <div className="space-y-2">
         <Label>{t("builder.template")}</Label>
         <ToggleButtonGroup

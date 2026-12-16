@@ -1,0 +1,71 @@
+{
+  "kind": "spec",
+  "description": "OpenRPC document: every method becomes a POST to the JSON-RPC endpoint with a fixed jsonrpc envelope; one parameter comes from a content descriptor reference.",
+  "sources": [
+    {
+      "file": "openrpc.json",
+      "url": "https://docs.node.example.com/openrpc.json"
+    }
+  ],
+  "expected": {
+    "baseUrl": "https://rpc.node.example.com",
+    "operations": [
+      {
+        "method": "POST",
+        "path": "/v1/jsonrpc",
+        "name": "node_get_block",
+        "action": "read",
+        "params": [
+          {
+            "name": "number",
+            "in": "body",
+            "required": true,
+            "type": "integer"
+          },
+          {
+            "name": "full",
+            "in": "body",
+            "required": false,
+            "type": "boolean"
+          }
+        ],
+        "body": {
+          "encoding": "json"
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/v1/jsonrpc",
+        "name": "node_send_transaction",
+        "action": "write",
+        "params": [
+          {
+            "name": "raw",
+            "in": "body",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "body": {
+          "encoding": "json"
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/v1/jsonrpc",
+        "name": "node_cancel_transaction",
+        "action": "delete",
+        "params": [
+          {
+            "name": "hash",
+            "in": "body",
+            "required": true
+          }
+        ],
+        "body": {
+          "encoding": "json"
+        }
+      }
+    ]
+  }
+}

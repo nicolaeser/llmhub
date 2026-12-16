@@ -1,0 +1,136 @@
+{
+  "kind": "spec",
+  "description": "HAR 1.2 browser recording: API calls mixed with an HTML page, a script, analytics, and another host; numeric and hex ids; bearer auth and session cookies that must never be copied.",
+  "sources": [
+    {
+      "file": "session.har",
+      "url": "upload:session.har"
+    }
+  ],
+  "expected": {
+    "baseUrl": "https://app.tasks.example.com",
+    "auth": {
+      "type": "bearer"
+    },
+    "operations": [
+      {
+        "method": "GET",
+        "path": "/api/projects",
+        "action": "read",
+        "params": [
+          {
+            "name": "page",
+            "in": "query",
+            "type": "integer"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "type": "integer"
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false
+          }
+        ]
+      },
+      {
+        "method": "GET",
+        "path": "/api/projects/{id}",
+        "action": "read",
+        "params": [
+          {
+            "name": "id",
+            "in": "path"
+          }
+        ]
+      },
+      {
+        "method": "GET",
+        "path": "/api/projects/{id}/tasks",
+        "action": "read",
+        "params": [
+          {
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "name": "done",
+            "in": "query",
+            "type": "boolean"
+          }
+        ]
+      },
+      {
+        "method": "POST",
+        "path": "/api/projects/{id}/tasks",
+        "action": "write",
+        "params": [
+          {
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "name": "title",
+            "in": "body",
+            "type": "string"
+          },
+          {
+            "name": "dueDate",
+            "in": "body",
+            "type": "string"
+          },
+          {
+            "name": "apiToken",
+            "in": "body"
+          }
+        ],
+        "body": {
+          "encoding": "json"
+        }
+      },
+      {
+        "method": "PATCH",
+        "path": "/api/tasks/{id}",
+        "action": "write",
+        "params": [
+          {
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "name": "done",
+            "in": "body",
+            "type": "boolean"
+          }
+        ],
+        "body": {
+          "encoding": "json"
+        }
+      },
+      {
+        "method": "DELETE",
+        "path": "/api/tasks/{id}",
+        "action": "delete",
+        "params": [
+          {
+            "name": "id",
+            "in": "path"
+          }
+        ]
+      },
+      {
+        "method": "GET",
+        "path": "/api/search",
+        "action": "read",
+        "params": [
+          {
+            "name": "q",
+            "in": "query"
+          }
+        ]
+      }
+    ]
+  }
+}

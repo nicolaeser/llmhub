@@ -16,9 +16,21 @@ export const buildBudgetSchema = z
   })
   .strict();
 
+export const DEFAULT_REVIEW_ROUNDS = 3;
+export const MIN_REVIEW_ROUNDS = 1;
+export const MAX_REVIEW_ROUNDS = 6;
+
+export const buildReviewSchema = z
+  .object({
+    enabled: z.boolean().default(true),
+    rounds: z.number().int().min(MIN_REVIEW_ROUNDS).max(MAX_REVIEW_ROUNDS).default(DEFAULT_REVIEW_ROUNDS),
+  })
+  .strict();
+
 export const buildStartSchema = builderDraftSchema.extend({
   serverId: z.string().trim().min(1).max(64).nullable().default(null),
   budget: buildBudgetSchema.optional(),
+  review: buildReviewSchema.optional(),
 });
 
 export const buildRefSchema = z.object({ id: buildId }).strict();
@@ -31,6 +43,7 @@ export const buildReuseSchema = z
     template: builderDraftSchema.shape.template,
     instruction: builderDraftSchema.shape.instruction,
     budget: buildBudgetSchema.optional(),
+    review: buildReviewSchema.optional(),
   })
   .strict();
 

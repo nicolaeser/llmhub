@@ -4,8 +4,19 @@ import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
 import { basePathOf, normalizeBaseUrl } from "@/lib/mcp/base-url";
 import { isBudgetError } from "@/lib/mcp/build-budget";
+import { DRAFT_RESPONSE_FORMAT, answerEntries, readOperationEntry } from "@/lib/mcp/builder-ir";
+import {
+  JEV_AGENT_STEPS,
+  JEV_RESPONSE_FORMAT,
+  emptyLedger,
+  judgeOperations,
+  lessonsOf,
+  recordIssues,
+  type JevItem,
+} from "@/lib/mcp/builder-judge";
+import { blocking, hasBlocker, issueScore, lintTool } from "@/lib/mcp/builder-lint";
 import { OPERATION_CONTEXT_CHARS, operationKeyOf, toolKey } from "@/lib/mcp/docs-inventory";
-import { extractJson, mergeTools, normalizeTool, readDraft, templateAllows } from "@/lib/mcp/hosted";
+import { extractJson, mergeTools, readDraft, templateAllows } from "@/lib/mcp/hosted";
 import { parseJsonOrNull } from "@/lib/utils/json";
 import { MCP_HTTP_METHODS } from "@/schemas/mcp";
 import type { JsonMap } from "@/types/gateway";
@@ -15,8 +26,10 @@ import type {
   McpCoverageState,
   McpDiscoveredOperation,
   McpDocsLibrary,
+  McpJevIssue,
   McpOperation,
   McpOperationReason,
+  McpReviewStatus,
 } from "@/types/mcp-build";
 
 export const DRAFT_TIME_MS = 270_000;
@@ -32,34 +45,47 @@ export const LIST_PAGE_SIZE = 100;
 export const SEARCH_RESULTS = 8;
 export const DISCOVER_BATCH_CHARS = 60_000;
 export const DISCOVER_PAGE_CHARS = 20_000;
+export const JEV_RESERVE_MS = 30_000;
+export const SPEC_LINT_CHUNK = 50;
+export const MAX_FINDINGS = 8;
+export const PREVIOUS_DRAFT_CHARS = 3_000;
+export const JEV_FAILURE_LIMIT = 3;
 
 const MAX_REASON = 300;
 const FATAL_STATUSES = new Set([400, 401, 403, 404, 413, 415, 422]);
 
-const RULES = `- action is read for safe reads, write for creates and updates, delete for deletes and irreversible changes.
-- path is relative to baseUrl, starts with /, and has no query string. Path parameters use {name}; that name is a string property in inputSchema.
-- Query and body fields are properties of inputSchema. For POST, PUT, and PATCH, list the query string fields in query.
-- Keep each description to one sentence and each inputSchema to the fields the call takes.
-- authType is none, bearer, basic, header, or query. authHeader is the header name when authType is header, the query parameter name when authType is query, and empty otherwise. Do not invent secrets or user names.
+const SERVER_RULES = `- authType is none, bearer, basic, header, or query. authHeader is the header name when authType is header (when the API needs several key headers together, their names separated by commas), the query parameter name when authType is query, and empty otherwise. Do not invent secrets or user names.
 - internal is true only when the base URL is http or on a private network.`;
+
+const OPERATION_RULES = `- Describe every tool as an OpenAPI 3.1 operation object plus "operation" (the listed id), "name" (snake_case tool name), "action", "method", and "path".
+- action is read for safe reads, write for creates and updates, delete for deletes and irreversible changes.
+- path is relative to baseUrl, starts with /, and has no query string. Path parameters use {name}.
+- parameters lists every path, query, header, and cookie parameter with "in" exactly as documented, a JSON Schema "schema", "required", and an "example" when the documentation shows one. Path parameters are required. For array or object query parameters set "style" (form, spaceDelimited, pipeDelimited, deepObject) and "explode" as documented.
+- requestBody is {"required":true,"content":{"<media type>":{"schema":{...},"example":{...}}}} with the documented media type: application/json, application/x-www-form-urlencoded, multipart/form-data (files as {"type":"string","format":"binary"}), application/xml, text/plain, or application/octet-stream. Keep the documented nesting; a body that is an array or a single value is the schema itself. GET and DELETE calls have no body unless the documentation says so.
+- responses holds the main 2xx response with its schema when documented. "x-llmhub-items" is the JSON pointer to the list in a list answer (for example "/data"). "x-llmhub-pagination" is {"kind":"cursor|page|offset|link","param":"argument that selects the page","next":"JSON pointer to the next cursor"}.
+- Never add the credential (Authorization, API key) as a parameter; the server login sends it. Other headers the calls need, such as a version header, are header parameters.
+- Use only what the documentation says. Do not invent operations, parameters, or fields.
+- Keep each description to one or two sentences.`;
 
 export const BATCH_SYSTEM = `You turn API documentation into MCP tools for one MCP server, one batch of operations at a time.
 Return one JSON object and nothing else. No markdown.
-Shape, with the server fields before tools:
-{"name":"short name","description":"what the API does","baseUrl":"https://api.example.com","internal":false,"authType":"none","authHeader":"","notes":"assumptions","tools":[{"operation":"op1","name":"list_pets","title":"List pets","description":"what the call does","action":"read","method":"GET","path":"/pets","query":[],"inputSchema":{"type":"object","properties":{"limit":{"type":"integer","description":"page size"}},"required":[]}}],"skipped":[{"operation":"op2","reason":"why it is not a tool"}]}
+Shape, with the server fields before operations:
+{"name":"short name","description":"what the API does","baseUrl":"https://api.example.com","internal":false,"authType":"none","authHeader":"","notes":"assumptions","operations":[{"operation":"op1","name":"list_pets","action":"read","method":"get","path":"/pets","summary":"List pets","description":"what the call does","parameters":[{"name":"limit","in":"query","required":false,"description":"page size","schema":{"type":"integer"},"example":20}],"responses":{"200":{"description":"pets","content":{"application/json":{"schema":{"type":"object","properties":{"data":{"type":"array","items":{"type":"object"}}}}}}}},"x-llmhub-items":"/data"}],"skipped":[{"operation":"op2","reason":"why it is not a tool"}]}
 Rules:
-- The request lists operations. Each has an id, a method, a path, and the documentation section it was found in. Return exactly one entry for every listed operation: a tool whose "operation" is that id, or an entry in "skipped" with a short reason.
+- The request lists operations. Each has an id, a method, a path, and the documentation section it was found in. Return exactly one entry for every listed operation: an entry in "operations" whose "operation" is that id, or an entry in "skipped" with a short reason.
 - Skip an operation only when the operator's request rules it out, or when the documentation shows that it is not an HTTP call a client makes (for example an example of another call, a webhook the API sends, or a removed alias). Never skip because the batch is long.
 - Read the method, path, parameters, and body fields from the section. When parameters, bodies, or types are described elsewhere, use search_docs, list_pages, and read_page before you answer. Your final answer is the JSON object, not a tool call.
 - When a listed path is a concrete example (for example /nodes/pve1), use the documented path parameters instead.
+- When reviewer findings are listed for an operation, fix every finding and keep what was right in the previous draft.
 - The server fields describe the whole API, not this batch.
-${RULES}`;
+${OPERATION_RULES}
+${SERVER_RULES}`;
 
 export const SERVER_SYSTEM = `You describe the API behind some documentation as one MCP server.
 Return one JSON object and nothing else. No markdown.
 Shape: {"name":"short name","description":"what the API does","baseUrl":"https://api.example.com","internal":false,"authType":"none","authHeader":"","notes":"assumptions"}
 Use search_docs and read_page to find the base URL and the authentication before you answer.
-${RULES}`;
+${SERVER_RULES}`;
 
 export const DISCOVER_SYSTEM = `You find the HTTP operations an API documentation describes.
 Return one JSON object and nothing else. No markdown.
@@ -139,6 +165,26 @@ type AgentContext = {
   deadline: number;
 };
 
+export type CoverageReview = {
+  rounds: number;
+  model: string;
+  jev: McpBuilderComplete | null;
+  jevUntil: number;
+};
+
+export type CoverageRun = McpCoverageRun & { review?: CoverageReview };
+
+type AgentOptions = { steps?: number; responseFormat?: JsonMap };
+
+type Drafted = { operation: McpOperation; tool: HostedTool; candidate: boolean };
+
+type ReviewContext = {
+  run: CoverageRun;
+  review: CoverageReview;
+  judge: AgentContext | null;
+  failures: number;
+};
+
 type BatchAnswer = {
   server: McpDraftServer | null;
   tools: { operation: string; tool: HostedTool | null }[];
@@ -187,6 +233,10 @@ export function turnOf(json: unknown, toolsAccepted: boolean): McpBuilderTurn {
 export function libraryTools(library: McpDocsLibrary): JsonMap[] | null {
   if (library.fetch) return [SEARCH_DOCS, LIST_PAGES, READ_PAGE, FETCH_PAGE];
   return library.pageCount > 0 ? [SEARCH_DOCS, LIST_PAGES, READ_PAGE] : null;
+}
+
+export function reviewerTools(library: McpDocsLibrary): JsonMap[] | null {
+  return library.pageCount > 0 ? [SEARCH_DOCS, READ_PAGE] : null;
 }
 
 function clipped(text: string, size: number): string {
@@ -254,15 +304,23 @@ export function userContent(text: string, attachments: JsonMap[]): string | Json
   return attachments.length ? [{ type: "text", text }, ...attachments] : text;
 }
 
-async function runAgent(ctx: AgentContext, system: string, prompt: string, attachments: JsonMap[] = []): Promise<McpBuilderTurn> {
+async function runAgent(
+  ctx: AgentContext,
+  system: string,
+  prompt: string,
+  attachments: JsonMap[] = [],
+  options: AgentOptions = {},
+): Promise<McpBuilderTurn> {
   const messages: JsonMap[] = [
     { role: "system", content: system },
     { role: "user", content: userContent(prompt, attachments) },
   ];
+  const steps = options.steps ?? MAX_AGENT_STEPS;
+  const call = options.responseFormat ? { responseFormat: options.responseFormat } : undefined;
   let room = MAX_AGENT_CHARS - prompt.length;
   for (let step = 1; ; step += 1) {
-    const offered = ctx.tools && step < MAX_AGENT_STEPS && room > 0 && Date.now() < ctx.deadline ? ctx.tools : null;
-    const turn = await ctx.complete(messages, offered);
+    const offered = ctx.tools && step < steps && room > 0 && Date.now() < ctx.deadline ? ctx.tools : null;
+    const turn = await ctx.complete(messages, offered, call);
     if (offered && !turn.toolsAccepted) ctx.tools = null;
     if (!offered || !turn.toolsAccepted || !turn.calls.length) return turn;
     messages.push(assistantStep(turn));
@@ -290,11 +348,10 @@ export function readBatchAnswer(answer: string, baseUrl: string): BatchAnswer {
   const reading = readDraft(answer);
   const base = reading.server?.baseUrl || baseUrl;
   if (!whole) return { server: reading.server, tools: reading.tools.map((tool) => ({ operation: "", tool })), skipped: [] };
-  const rawTools = Array.isArray(whole.tools) ? whole.tools : [];
   const rawSkipped = Array.isArray(whole.skipped) ? whole.skipped : [];
   return {
     server: reading.server,
-    tools: rawTools.map((raw) => ({ operation: text(asMap(raw)?.operation), tool: normalizeTool(raw, base) })),
+    tools: answerEntries(whole).map((raw) => ({ operation: text(asMap(raw)?.operation), tool: readOperationEntry(raw, base) })),
     skipped: rawSkipped.flatMap((raw) => {
       const record = asMap(raw);
       const operation = text(record?.operation);
@@ -327,9 +384,19 @@ export function applyTemplate(operations: McpOperation[], template: McpBuilderTe
   }
 }
 
+export function isRedraft(operation: McpOperation): boolean {
+  return operation.status === "pending" && Boolean(operation.review && operation.tool);
+}
+
 export function nextBatch(operations: McpOperation[]): McpOperation[] {
   const pending = operations.filter((operation) => operation.status === "pending");
   if (!pending.length) return [];
+  const redrafts = pending.filter(isRedraft);
+  if (redrafts.length) {
+    const page = redrafts[0]!.sources[0]?.url ?? "";
+    const ordered = [...redrafts.filter((operation) => (operation.sources[0]?.url ?? "") === page), ...redrafts.filter((operation) => (operation.sources[0]?.url ?? "") !== page)];
+    return ordered.slice(0, RETRY_BATCH_OPERATIONS);
+  }
   const fewest = Math.min(...pending.map((operation) => operation.attempts));
   const first = pending.find((operation) => operation.attempts === fewest)!;
   const size = first.attempts > 0 ? RETRY_BATCH_OPERATIONS : BATCH_OPERATIONS;
@@ -347,10 +414,27 @@ function sourceLine(operation: McpOperation): string {
   return where ? `Found on: ${where}` : "";
 }
 
+function findingLine(issue: McpJevIssue): string {
+  const where = issue.field ? ` at ${issue.field}` : "";
+  const fix = issue.fix ? ` Fix: ${issue.fix}` : "";
+  const evidence = issue.evidence ? ` Evidence: "${issue.evidence}"` : "";
+  return `- ${issue.severity} ${issue.category}${where}: ${issue.problem}${fix}${evidence}`;
+}
+
+function findingsBlock(operation: McpOperation, previous: HostedTool | undefined): string {
+  const issues = operation.review?.issues ?? [];
+  if (!issues.length) return "";
+  const ordered = [...issues.filter((issue) => issue.severity !== "minor"), ...issues.filter((issue) => issue.severity === "minor")];
+  const lines = ordered.slice(0, MAX_FINDINGS).map(findingLine);
+  const draft = previous ? `\nPrevious draft (compiled tool):\n${clipped(JSON.stringify(previous), PREVIOUS_DRAFT_CHARS)}` : "";
+  return `Reviewer findings for ${operation.id} (round ${(operation.review?.rounds ?? 0) + 1}):\n${lines.join("\n")}${draft}`;
+}
+
 export async function batchPrompt(
   run: Pick<McpCoverageRun, "instruction" | "address" | "contextOf">,
   batch: McpOperation[],
   done: string[],
+  previous: (operation: McpOperation) => HostedTool | undefined = () => undefined,
 ): Promise<string> {
   const contexts = await Promise.all(batch.map((operation) => run.contextOf(operation).catch(() => "")));
   const shown = new Map<string, string>();
@@ -364,7 +448,7 @@ export async function batchPrompt(
       room -= context.length;
     }
     const body = !context ? "No section text. Use search_docs to find it." : same ? `Same section as ${same}.` : context;
-    return [head, sourceLine(operation), body].filter(Boolean).join("\n");
+    return [head, sourceLine(operation), body, findingsBlock(operation, previous(operation))].filter(Boolean).join("\n");
   });
   const known = run.address ? `The API is reached at ${run.address}. Use it as baseUrl and keep tool paths relative to it.` : "";
   const existing = done.length ? `Tools that already exist (do not repeat them): ${done.join(", ")}.` : "";
@@ -393,14 +477,20 @@ export function applyBatchAnswer(
   batch: McpOperation[],
   answer: BatchAnswer,
   options: { basePath: string; address: string; limit: number; template: McpBuilderTemplate },
-): void {
+): Map<string, HostedTool> {
   state.server ??= answer.server;
   const base = serverBase(state, options.address);
   const byId = new Map(state.operations.map((operation) => [operation.id, operation]));
   const byKey = new Map(state.operations.map((operation) => [operationKeyOf(operation, options.basePath, base), operation]));
   const inBatch = new Set(batch.map((operation) => operation.id));
+  const redrafting = new Set(batch.filter(isRedraft).map((operation) => operation.id));
+  const candidates = new Map<string, HostedTool>();
   for (const { operation: id, tool } of answer.tools) {
     const target = (id && inBatch.has(id) ? byId.get(id) : undefined) ?? (tool ? byKey.get(toolKey(tool, options.basePath, base)) : undefined);
+    if (target && redrafting.has(target.id)) {
+      if (tool && templateAllows(options.template, tool.action) && !candidates.has(target.id)) candidates.set(target.id, tool);
+      continue;
+    }
     if (!tool) {
       if (target && target.status === "pending") target.code = "invalid";
       continue;
@@ -420,17 +510,26 @@ export function applyBatchAnswer(
   }
   for (const { operation: id, reason } of answer.skipped) {
     const target = byId.get(id);
-    if (target && inBatch.has(id) && target.status === "pending") mark(target, "skipped", "model", reason);
+    if (target && inBatch.has(id) && !redrafting.has(id) && target.status === "pending") mark(target, "skipped", "model", reason);
   }
   for (const operation of batch) {
+    if (redrafting.has(operation.id)) {
+      operation.status = "covered";
+      continue;
+    }
     if (operation.status !== "pending") continue;
     operation.attempts += 1;
     if (operation.attempts >= MAX_OPERATION_ATTEMPTS) mark(operation, "failed", operation.code === "invalid" ? "invalid" : "no_answer");
   }
+  return candidates;
 }
 
 function failBatch(batch: McpOperation[]): void {
   for (const operation of batch) {
+    if (isRedraft(operation)) {
+      operation.status = "covered";
+      continue;
+    }
     operation.attempts += 1;
     if (operation.attempts >= MAX_OPERATION_ATTEMPTS) mark(operation, "failed", "error");
   }
@@ -448,39 +547,184 @@ async function draftServer(ctx: AgentContext, run: McpCoverageRun): Promise<McpD
   }
 }
 
-export async function draftCoverage(run: McpCoverageRun, complete: McpBuilderComplete): Promise<McpCoverageState> {
+function specOnly(operation: McpOperation): boolean {
+  return operation.sources.length > 0 && operation.sources.every((source) => source.origin === "spec");
+}
+
+function toolNamed(state: McpCoverageState, name: string): HostedTool | undefined {
+  return name ? state.tools.find((tool) => tool.name === name) : undefined;
+}
+
+function reviewBase(run: CoverageRun): string {
+  return run.address || run.state.server?.baseUrl || "";
+}
+
+function lintContext(run: CoverageRun) {
+  return { basePath: run.basePath, serverBase: serverBase(run.state, run.address) };
+}
+
+function statusAfter(passed: boolean, judged: boolean, previous: McpOperation["review"], spec: boolean): McpReviewStatus {
+  if (!passed) return "unresolved";
+  if (previous?.status === "unresolved") return "fixed";
+  return judged || spec ? "passed" : "unreviewed";
+}
+
+function worseDraft(candidate: { issues: McpJevIssue[]; score: number }, previous: { issues: McpJevIssue[]; score: number }): boolean {
+  const candidatePasses = !blocking(candidate.issues);
+  const previousPasses = !blocking(previous.issues);
+  if (candidatePasses !== previousPasses) return previousPasses;
+  return candidate.score < previous.score;
+}
+
+function settleDraft(
+  ctx: ReviewContext,
+  drafted: Drafted,
+  issues: McpJevIssue[],
+  score: number,
+  judged: boolean,
+): void {
+  const { state } = ctx.run;
+  const { operation } = drafted;
+  const previous = operation.review;
+  const rounds = (previous?.rounds ?? 0) + 1;
+  state.review ??= emptyLedger(Boolean(ctx.review.jev), ctx.review.model);
+  recordIssues(state.review, issues);
+  let best = { issues, score };
+  const kept = state.tools.some((tool) => tool.name === operation.tool);
+  if (drafted.candidate && previous && kept && worseDraft({ issues, score }, previous)) best = { issues: previous.issues, score: previous.score };
+  else if (drafted.candidate && kept) state.tools = state.tools.map((tool) => (tool.name === operation.tool ? { ...drafted.tool, name: operation.tool } : tool));
+  else if (drafted.candidate) state.tools = mergeTools(state.tools, [{ ...drafted.tool, name: operation.tool }], Number.MAX_SAFE_INTEGER);
+  const passed = !blocking(best.issues);
+  operation.review = { status: statusAfter(passed, judged, previous, specOnly(operation)), rounds, score: best.score, issues: best.issues };
+  operation.status = !passed && rounds < ctx.review.rounds ? "pending" : "covered";
+}
+
+function missedRedraft(ctx: ReviewContext, operation: McpOperation): void {
+  const review = operation.review;
+  if (!review) return;
+  review.rounds += 1;
+  operation.status = review.rounds < ctx.review.rounds ? "pending" : "covered";
+}
+
+function jevAsk(ctx: ReviewContext) {
+  return async (system: string, prompt: string): Promise<string> => {
+    const turn = await runAgent(ctx.judge!, system, prompt, [], { steps: JEV_AGENT_STEPS, responseFormat: JEV_RESPONSE_FORMAT });
+    return turn.text;
+  };
+}
+
+async function reviewDrafts(ctx: ReviewContext, drafted: Drafted[]): Promise<boolean> {
+  if (!drafted.length) return false;
+  const { run, review } = ctx;
+  const lintCtx = lintContext(run);
+  const linted = drafted.map((entry) => ({ entry, lint: lintTool(entry.tool, entry.operation, lintCtx) }));
+  const jevOpen = () => Boolean(ctx.judge) && ctx.failures < JEV_FAILURE_LIMIT && Date.now() < review.jevUntil;
+  const wanted = linted.filter(({ entry, lint }) => (specOnly(entry.operation) ? hasBlocker(lint) : !hasBlocker(lint)));
+  let exhausted = false;
+  let verdicts = new Map<string, { score: number; issues: McpJevIssue[] }>();
+  if (wanted.length && jevOpen()) {
+    const items: JevItem[] = await Promise.all(
+      wanted.map(async ({ entry }) => ({ operation: entry.operation, tool: entry.tool, context: await run.contextOf(entry.operation).catch(() => "") })),
+    );
+    const outcome = await judgeOperations(items, jevAsk(ctx), reviewBase(run), run.state.server ?? undefined);
+    verdicts = outcome.verdicts;
+    exhausted = outcome.exhausted;
+    ctx.failures = !exhausted && !verdicts.size ? ctx.failures + 1 : 0;
+  }
+  for (const { entry, lint } of linted) {
+    const verdict = verdicts.get(entry.operation.id);
+    const issues = [...lint, ...(verdict?.issues ?? [])];
+    const score = verdict ? Math.min(verdict.score, issueScore(lint)) : issueScore(issues);
+    settleDraft(ctx, entry, issues, score, Boolean(verdict));
+  }
+  return exhausted;
+}
+
+async function reviewBatch(ctx: ReviewContext, batch: McpOperation[], candidates: Map<string, HostedTool>, redrafting: Set<string>): Promise<boolean> {
+  const drafted: Drafted[] = [];
+  for (const operation of batch) {
+    if (redrafting.has(operation.id)) {
+      const candidate = candidates.get(operation.id);
+      if (candidate) drafted.push({ operation, tool: candidate, candidate: true });
+      else missedRedraft(ctx, operation);
+      continue;
+    }
+    if (operation.status !== "covered" || operation.review) continue;
+    const tool = toolNamed(ctx.run.state, operation.tool);
+    if (tool) drafted.push({ operation, tool, candidate: false });
+  }
+  return reviewDrafts(ctx, drafted);
+}
+
+async function reviewImported(ctx: ReviewContext): Promise<"done" | "stopped" | "exhausted"> {
+  const { state } = ctx.run;
+  const open = state.operations.filter((operation) => operation.status === "covered" && !operation.review && operation.code !== "existing" && specOnly(operation));
+  for (let start = 0; start < open.length; start += SPEC_LINT_CHUNK) {
+    const drafted = open.slice(start, start + SPEC_LINT_CHUNK).flatMap((operation) => {
+      const tool = toolNamed(state, operation.tool);
+      return tool ? [{ operation, tool, candidate: false }] : [];
+    });
+    if (await reviewDrafts(ctx, drafted)) return "exhausted";
+    if (!(await ctx.run.checkpoint(state))) return "stopped";
+  }
+  return "done";
+}
+
+function reviewContext(run: CoverageRun, ctx: AgentContext): ReviewContext | null {
+  if (!run.review) return null;
+  run.state.review ??= emptyLedger(Boolean(run.review.jev), run.review.model);
+  const judge = run.review.jev ? { complete: run.review.jev, library: run.library, tools: reviewerTools(run.library), deadline: ctx.deadline } : null;
+  return { run, review: run.review, judge, failures: 0 };
+}
+
+export function batchSystem(lessons: string[]): string {
+  return lessons.length ? `${BATCH_SYSTEM}\nLessons the reviewer found in earlier batches of this API:\n${lessons.map((lesson) => `- ${lesson}`).join("\n")}` : BATCH_SYSTEM;
+}
+
+async function stopForBudget(run: CoverageRun): Promise<McpCoverageState> {
+  finishPending(run.state.operations, "budget");
+  await run.checkpoint(run.state);
+  return run.state;
+}
+
+export async function draftCoverage(run: CoverageRun, complete: McpBuilderComplete): Promise<McpCoverageState> {
   const { state } = run;
   const ctx: AgentContext = { complete, library: run.library, tools: libraryTools(run.library), deadline: run.deadline };
+  const reviewing = reviewContext(run, ctx);
   const { basePath } = run;
   applyTemplate(state.operations, run.template);
+  const imported = reviewing ? await reviewImported(reviewing) : "done";
+  if (imported === "exhausted") return stopForBudget(run);
+  if (imported === "stopped") return state;
   for (;;) {
     if (Date.now() >= run.deadline) break;
     const batch = nextBatch(state.operations);
     if (!batch.length) break;
-    if (state.tools.length >= run.limit) {
-      for (const operation of state.operations) if (operation.status === "pending") mark(operation, "skipped", "limit");
-      break;
+    if (state.tools.length >= run.limit && !batch.every(isRedraft)) {
+      for (const operation of state.operations) if (operation.status === "pending" && !isRedraft(operation)) mark(operation, "skipped", "limit");
+      continue;
     }
-    const prompt = await batchPrompt(run, batch, state.tools.map((tool) => tool.name));
+    const redrafting = new Set(batch.filter(isRedraft).map((operation) => operation.id));
+    const own = new Set(batch.map((operation) => operation.tool).filter(Boolean));
+    const done = state.tools.map((tool) => tool.name).filter((name) => !own.has(name));
+    const prompt = await batchPrompt(run, batch, done, (operation) => toolNamed(state, operation.tool));
+    let candidates = new Map<string, HostedTool>();
     try {
-      const turn = await runAgent(ctx, BATCH_SYSTEM, prompt, run.attachments);
+      const turn = await runAgent(ctx, batchSystem(lessonsOf(state.review)), prompt, run.attachments, { responseFormat: DRAFT_RESPONSE_FORMAT });
       state.passes += 1;
-      applyBatchAnswer(state, batch, readBatchAnswer(turn.text, run.address || state.server?.baseUrl || ""), {
+      candidates = applyBatchAnswer(state, batch, readBatchAnswer(turn.text, run.address || state.server?.baseUrl || ""), {
         basePath,
         address: run.address,
         limit: run.limit,
         template: run.template,
       });
     } catch (err) {
-      if (isBudgetError(err)) {
-        finishPending(state.operations, "budget");
-        await run.checkpoint(state);
-        return state;
-      }
+      if (isBudgetError(err)) return stopForBudget(run);
       logger.warn("mcp.builder_batch_failed", { operations: batch.length, ...errorFields(err) });
       if (!state.passes && !state.tools.length && fatalModelError(err)) throw err;
       failBatch(batch);
     }
+    if (reviewing && (await reviewBatch(reviewing, batch, candidates, redrafting))) return stopForBudget(run);
     if (!(await run.checkpoint(state))) return state;
   }
   if (!state.server && state.tools.length && Date.now() < run.deadline) {
@@ -568,5 +812,8 @@ export function coverageCounts(operations: McpOperation[]) {
 }
 
 export function finishPending(operations: McpOperation[], code: McpOperationReason): void {
-  for (const operation of operations) if (operation.status === "pending") mark(operation, "failed", code);
+  for (const operation of operations) {
+    if (isRedraft(operation)) operation.status = "covered";
+    else if (operation.status === "pending") mark(operation, "failed", code);
+  }
 }

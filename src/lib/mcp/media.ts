@@ -40,7 +40,7 @@ export const IMAGE_SIZES = ["auto", "1024x1024", "1536x1024", "1024x1536"] as co
 export const SPEECH_FORMATS = ["mp3", "wav", "opus", "aac", "flac"] as const;
 export const DEFAULT_VOICE = "alloy";
 
-const MEDIA_PURPOSE = "media";
+export const MEDIA_PURPOSE = "media";
 const MAX_PROMPT_CHARS = 8000;
 const REMOTE_FETCH_MS = 60_000;
 const IMAGE_TYPES: Record<string, string> = { png: "image/png", jpeg: "image/jpeg", jpg: "image/jpeg", webp: "image/webp" };

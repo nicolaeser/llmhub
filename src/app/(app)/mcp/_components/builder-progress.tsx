@@ -1,11 +1,12 @@
 "use client";
 
-import { Alert, Button, Chip, Disclosure, Label, ProgressBar } from "@heroui/react";
+import { Alert, Button, Card, Chip, Disclosure, Label, ProgressBar } from "@heroui/react";
 import { CircleAlert, FileSearch, FileText, Globe, RefreshCw, RotateCcw, SkipForward } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import StatCard from "@/components/console/stat-card";
 import type { McpBuildView } from "@/types/mcp-build";
 import { buildBusy, buildColor, buildMeter, buildOpen, canRetryOperations, canRetryPages, crawlCounts } from "./builder-build-view";
+import BuilderJevSummary from "./builder-jev-summary";
 
 export default function BuilderProgress({
   build,
@@ -80,6 +81,15 @@ export default function BuilderProgress({
             pending: coverage.pending,
           })}
         </p>
+      ) : null}
+      {coverage?.review ? (
+        <Card variant="secondary">
+          <Card.Content>
+            <BuilderJevSummary summary={coverage.review} />
+          </Card.Content>
+        </Card>
+      ) : !open && build.input.review && !build.input.review.enabled ? (
+        <p className="text-sm text-muted">{t("jev.off")}</p>
       ) : null}
       {build.progress.discovered ? <p className="text-sm text-muted">{t("build.discovered", { count: build.progress.discovered })}</p> : null}
       {build.progress.usage.modelCalls ? (

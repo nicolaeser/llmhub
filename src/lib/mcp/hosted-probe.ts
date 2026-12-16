@@ -1,6 +1,7 @@
 import "server-only";
 import { hostedAuth } from "@/lib/mcp/auth";
-import { buildHostedRequest, hostedErrorCode } from "@/lib/mcp/hosted";
+import { hostedErrorCode, probeHostedTool } from "@/lib/mcp/hosted";
+import { forgetHostedSession, hostedSessionTokens } from "@/lib/mcp/hosted-session";
 import { guardedFetch } from "@/lib/mcp/transport";
 import { checkServerUrl } from "@/lib/mcp/url-guard";
 import type { HostedTool, McpFetch, McpHostedAuth, McpProbeResult, McpServerRecord } from "@/types/mcp";
@@ -44,18 +45,32 @@ function result(error: string): McpProbeResult {
   return { connected: !error, tools: [], serverName: "", error, transport: null, protocolVersion: "", era: null };
 }
 
+async function sessionLogin(record: McpServerRecord, auth: McpHostedAuth, fetchImpl: McpFetch): Promise<string> {
+  if (!record.spec.session || !auth.login) return "";
+  try {
+    await hostedSessionTokens(record.url, record.internal, record.spec.session, auth.login, fetchImpl, AbortSignal.timeout(HOSTED_PROBE_TIMEOUT_MS), true);
+    return "";
+  } catch (err) {
+    return hostedErrorCode(err);
+  }
+}
+
 export async function probeHosted(record: McpServerRecord, fetchImpl: McpFetch = guardedFetch(record.internal)): Promise<McpProbeResult> {
   const auth = hostedAuth(record);
+  if (auth.login) forgetHostedSession(auth.login.key);
   const base = await request(record.url, auth, record.internal, fetchImpl);
   if ("error" in base) return result(base.error);
   const tool = safeProbeTool(record.spec.tools);
-  const built = tool ? buildHostedRequest(record.url, tool, {}) : null;
-  if (!built || "error" in built) {
+  if (!tool) {
+    if (record.spec.session && auth.login) return result(await sessionLogin(record, auth, fetchImpl));
     if (authRefused(base.status)) return result("MCP_AUTH_FAILED");
     return result(base.status >= 500 ? "MCP_HTTP_ERROR" : "");
   }
-  const operation = await request(built.url, auth, record.internal, fetchImpl);
-  if ("error" in operation) return result(operation.error);
+  const operation = await probeHostedTool(record.url, record.internal, record.spec, tool, {}, AbortSignal.timeout(HOSTED_PROBE_TIMEOUT_MS), fetchImpl, auth);
+  if ("error" in operation) {
+    if (operation.error === "VALIDATION") return result(authRefused(base.status) ? "MCP_AUTH_FAILED" : base.status >= 500 ? "MCP_HTTP_ERROR" : "");
+    return result(operation.error);
+  }
   if (authRefused(operation.status)) return result("MCP_AUTH_FAILED");
   return result(operation.status >= 200 && operation.status < 300 ? "" : "MCP_HTTP_ERROR");
 }

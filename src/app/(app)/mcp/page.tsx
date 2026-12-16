@@ -261,9 +261,11 @@ function McpServersPage({ capabilities }: { capabilities: McpCapabilities }) {
             key={`builder-${dialogKey}`}
             state={builderState}
             model={data.builderModel}
+            jevModel={data.builderJevModel}
             models={data.models}
             canTestModels={data.canTestModels}
             onModel={(builderModel) => setData((current) => ({ ...current, builderModel }))}
+            onJevModel={(builderJevModel) => setData((current) => ({ ...current, builderJevModel }))}
             onCreated={created}
           />
           {extending ? (
@@ -271,10 +273,12 @@ function McpServersPage({ capabilities }: { capabilities: McpCapabilities }) {
               key={`extend-${dialogKey}`}
               state={extendState}
               model={data.builderModel}
+              jevModel={data.builderJevModel}
               models={data.models}
               canTestModels={data.canTestModels}
               extend={{ id: extending.id, name: extending.name, url: extending.url }}
               onModel={(builderModel) => setData((current) => ({ ...current, builderModel }))}
+              onJevModel={(builderJevModel) => setData((current) => ({ ...current, builderJevModel }))}
               onCreated={replace}
             />
           ) : null}

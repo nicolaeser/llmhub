@@ -1,0 +1,144 @@
+{
+  "kind": "spec",
+  "description": "Postman Collection v2.1 with folders, a baseUrl variable, :param and {{param}} path variables, query parameters, raw JSON, formdata and urlencoded bodies, collection bearer auth, a constant version header, and a saved response.",
+  "sources": [
+    {
+      "file": "library.postman_collection.json",
+      "url": "upload:library.postman_collection.json"
+    }
+  ],
+  "expected": {
+    "baseUrl": "https://api.library.example.com/v1",
+    "auth": {
+      "type": "bearer"
+    },
+    "headers": {
+      "Library-Version": "2024-05-01"
+    },
+    "operations": [
+      {
+        "method": "GET",
+        "path": "/books",
+        "action": "read",
+        "params": [
+          {
+            "name": "author",
+            "in": "query",
+            "required": false
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "type": "integer"
+          },
+          {
+            "name": "genre",
+            "in": "query",
+            "required": false
+          }
+        ],
+        "response": {
+          "items": "/items"
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/books/{bookId}",
+        "action": "read",
+        "params": [
+          {
+            "name": "bookId",
+            "in": "path"
+          }
+        ]
+      },
+      {
+        "method": "POST",
+        "path": "/books",
+        "action": "write",
+        "params": [
+          {
+            "name": "title",
+            "in": "body",
+            "type": "string"
+          },
+          {
+            "name": "author",
+            "in": "body",
+            "type": "string"
+          },
+          {
+            "name": "year",
+            "in": "body",
+            "type": "integer"
+          }
+        ],
+        "body": {
+          "encoding": "json"
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/books/{bookId}/cover",
+        "action": "write",
+        "params": [
+          {
+            "name": "bookId",
+            "in": "path"
+          },
+          {
+            "name": "image",
+            "in": "body"
+          },
+          {
+            "name": "alt",
+            "in": "body"
+          }
+        ],
+        "body": {
+          "encoding": "multipart",
+          "files": [
+            "image"
+          ]
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/loans",
+        "action": "write",
+        "params": [
+          {
+            "name": "bookId",
+            "in": "body",
+            "required": true
+          },
+          {
+            "name": "memberId",
+            "in": "body",
+            "required": true
+          },
+          {
+            "name": "days",
+            "in": "body",
+            "required": false
+          }
+        ],
+        "body": {
+          "encoding": "form"
+        }
+      },
+      {
+        "method": "DELETE",
+        "path": "/loans/{loanId}",
+        "action": "delete",
+        "params": [
+          {
+            "name": "loanId",
+            "in": "path"
+          }
+        ]
+      }
+    ]
+  }
+}

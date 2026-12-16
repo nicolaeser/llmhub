@@ -25,7 +25,8 @@
     "db:migrate": "node scripts/migrate-deploy.mjs",
     "seed-dev": "node scripts/seed-dev.mjs",
     "keeper:build": "node scripts/build-keeper.mjs",
-    "test:updater:docker": "node scripts/test-updater-docker.mjs"
+    "test:updater:docker": "node scripts/test-updater-docker.mjs",
+    "mcp:eval": "NODE_ENV=development node --import tsx --import ./src/tests/register-server-only.mjs --import ./src/tests/setup.ts scripts/mcp-builder-eval.ts"
   },
   "dependencies": {
     "@heroui/react": "^3.2.9",

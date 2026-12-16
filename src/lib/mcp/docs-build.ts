@@ -6,7 +6,7 @@ import type { JsonValue } from "@/lib/db/types";
 import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
 import { normalizeBaseUrl, rebaseTools } from "@/lib/mcp/base-url";
-import { coverageCounts, discoverOperations, draftCoverage, fatalModelError } from "@/lib/mcp/builder-agent";
+import { coverageCounts, discoverOperations, draftCoverage, fatalModelError, isRedraft, type CoverageReview } from "@/lib/mcp/builder-agent";
 import {
   addressText,
   applySpecImport,
@@ -18,27 +18,31 @@ import {
   draftFailure,
   draftFromState,
   importSpecs,
+  builderJevAlias,
   markExamined,
   requireBuilderAlias,
   uploadPages,
 } from "@/lib/mcp/builder";
 import { endpointHints } from "@/lib/mcp/docs-content";
 import { crawlDocsLibrary, indexCrawlPages, operationContextReader } from "@/lib/mcp/docs-index";
-import { addDiscovered, inventoryCollector, operationKey, operationKeyOf, toolKey } from "@/lib/mcp/docs-inventory";
+import { addDiscovered, inventoryCollector, operationKey, operationKeyOf, specOperationName, toolKey, withoutOperationName } from "@/lib/mcp/docs-inventory";
 import { budgetedComplete, emptyUsage, isBudgetError } from "@/lib/mcp/build-budget";
 import { cancelCrawl, crawlDocsStored, crawlStatus, listCrawlPages, purgedAtOf, recrawl, retryFailed, startCrawl } from "@/lib/mcp/docs-job";
 import { docsLink } from "@/lib/mcp/docs-source";
 import { hostedSpec, toolSpecOf } from "@/lib/mcp/hosted";
-import { readApiDocument } from "@/lib/mcp/openapi";
+import { readApiDocument, type ApiDocuments } from "@/lib/mcp/openapi";
 import { requireMcpManager } from "@/lib/mcp/scope";
 import { loadRow } from "@/lib/mcp/server-view";
 import { createHostedMcpServer, presentMcpServer } from "@/lib/mcp/servers";
 import { forgetUpstream } from "@/lib/mcp/upstream";
-import { MAX_HOSTED_TOOLS } from "@/schemas/mcp";
+import { MAX_HOSTED_TOOLS, hostedSpecFieldsSchema } from "@/schemas/mcp";
 import {
   DEFAULT_BUILD_BUDGET,
+  DEFAULT_REVIEW_ROUNDS,
   MAX_BUILD_BUDGET,
+  MAX_REVIEW_ROUNDS,
   MIN_BUILD_BUDGET,
+  MIN_REVIEW_ROUNDS,
   buildExtendSchema,
   buildRefSchema,
   buildRetrySchema,
@@ -60,13 +64,16 @@ import type {
 import type {
   McpBuildBudget,
   McpBuildDraftState,
+  McpSpecExtras,
   McpBuildInput,
+  McpBuildReviewInput,
   McpBuildProgress,
   McpBuildStatus,
   McpBuildView,
   McpCoverageState,
   McpInventory,
   McpOperation,
+  McpReviewLedger,
 } from "@/types/mcp-build";
 import type { McpDocsManualPage } from "@/types/mcp-docs";
 
@@ -130,6 +137,15 @@ function inputOf(value: unknown): McpBuildInput {
     instruction: typeof record.instruction === "string" ? record.instruction : "",
     address: typeof record.address === "string" ? record.address : "",
     budget: budgetOf(record.budget),
+    review: reviewOf(record.review),
+  };
+}
+
+function reviewOf(value: unknown): McpBuildReviewInput {
+  const record = asObject(value) ?? {};
+  return {
+    enabled: record.enabled !== false,
+    rounds: limitOf(record.rounds, DEFAULT_REVIEW_ROUNDS, MIN_REVIEW_ROUNDS, MAX_REVIEW_ROUNDS),
   };
 }
 
@@ -154,13 +170,45 @@ function inventoryOf(value: unknown): McpInventory | null {
   };
 }
 
+function ledgerOf(value: unknown): McpReviewLedger | null {
+  const record = asObject(value);
+  if (!record) return null;
+  return {
+    enabled: record.enabled !== false,
+    model: typeof record.model === "string" ? record.model : "",
+    categories: (asObject(record.categories) ?? {}) as McpReviewLedger["categories"],
+    fixes: (asObject(record.fixes) ?? {}) as McpReviewLedger["fixes"],
+  };
+}
+
 function stateOf(value: unknown): McpBuildDraftState {
   const record = asObject(value) ?? {};
+  const review = ledgerOf(record.review);
   return {
     server: (asObject(record.server) as McpDraftServer | null) ?? null,
     tools: hostedSpec({ tools: record.tools }).tools,
     extraTools: Array.isArray(record.extraTools) ? (record.extraTools as string[]) : [],
     passes: typeof record.passes === "number" ? record.passes : 0,
+    ...(review ? { review } : {}),
+    ...extrasOf(record.extras),
+  };
+}
+
+function extrasOf(value: unknown): { extras?: McpSpecExtras } {
+  const parsed = hostedSpecFieldsSchema.safeParse(value);
+  if (!parsed.success) return {};
+  const extras: McpSpecExtras = {
+    ...(parsed.data.headers ? { headers: parsed.data.headers } : {}),
+    ...(parsed.data.session ? { session: parsed.data.session } : {}),
+  };
+  return Object.keys(extras).length ? { extras } : {};
+}
+
+function serverExtras(extras: McpSpecExtras | undefined, authType: unknown): McpSpecExtras {
+  if (!extras) return {};
+  return {
+    ...(extras.headers ? { headers: extras.headers } : {}),
+    ...(extras.session && authType === "basic" ? { session: extras.session } : {}),
   };
 }
 
@@ -282,7 +330,7 @@ export async function startMcpBuild(raw: unknown, uploads: McpBuilderUpload[] = 
   const build = await createBuild(
     session,
     crawlId,
-    { template: input.template, instruction: input.instruction, address: input.address, budget: budgetOf(input.budget) },
+    { template: input.template, instruction: input.instruction, address: input.address, budget: budgetOf(input.budget), review: reviewOf(input.review) },
     input.serverId,
   );
   logger.info("mcp.docs_build_started", { buildId: build.id, crawlId, links: links.length, pages: pages.length });
@@ -306,7 +354,7 @@ export async function reuseMcpBuildDocs(raw: unknown): Promise<{ build: McpBuild
   const build = await createBuild(
     session,
     crawl.id,
-    { template: parsed.data.template, instruction: parsed.data.instruction, address: server.url, budget: budgetOf(parsed.data.budget) },
+    { template: parsed.data.template, instruction: parsed.data.instruction, address: server.url, budget: budgetOf(parsed.data.budget), review: reviewOf(parsed.data.review) },
     server.id,
   );
   return { build: await buildView(build, false) };
@@ -390,6 +438,11 @@ export async function retryMcpBuildOperations(raw: unknown): Promise<{ build: Mc
   const input = parsed.data.budget ? { ...inputOf(row.input), budget: budgetOf(parsed.data.budget) } : null;
   let reopened = 0;
   for (const operation of inventory.operations) {
+    if (operation.status === "covered" && operation.review?.status === "unresolved" && operation.tool) {
+      Object.assign(operation, { status: "pending", review: { ...operation.review, rounds: 0 } });
+      reopened += 1;
+      continue;
+    }
     if (operation.status !== "failed") continue;
     Object.assign(operation, { status: "pending", code: "", reason: "", attempts: 0 });
     reopened += 1;
@@ -434,8 +487,9 @@ export async function createServerFromBuild(raw: unknown) {
   const row = await ownedBuild(session, buildId);
   if (statusOf(row.status) !== "done" || row.serverId) throw new Error("VALIDATION");
   const baseUrl = normalizeBaseUrl(typeof server.baseUrl === "string" ? server.baseUrl : "");
-  const tools = chosenTools(stateOf(row.draft), names, actions, baseUrl);
-  const created = await createHostedMcpServer({ ...server, tools });
+  const state = stateOf(row.draft);
+  const tools = chosenTools(state, names, actions, baseUrl);
+  const created = await createHostedMcpServer({ ...serverExtras(state.extras, server.authType), ...server, tools });
   await db.orm.public.McpDocsCrawl.where({ id: row.crawlId, serverId: null }).updateAndCount({ serverId: created.server.id });
   await db.orm.public.McpDocsBuild.where({ id: row.id }).updateAndCount({ serverId: created.server.id });
   return created;
@@ -472,15 +526,18 @@ export async function extendServerFromBuild(raw: unknown) {
   return { ...(await presentMcpServer(before.id)), added: added.length };
 }
 
-async function crawlSpecDocuments(crawlId: string): Promise<{ url: string; document: JsonMap }[]> {
-  const specs = await db.orm.public.McpDocsPage.where({ crawlId, status: "indexed", kind: "spec" })
+async function crawlSpecDocuments(crawlId: string): Promise<{ specs: { url: string; document: JsonMap }[]; documents: ApiDocuments }> {
+  const pages = await db.orm.public.McpDocsPage.where({ crawlId, status: "indexed", kind: "spec" })
     .orderBy((page) => page.url.asc())
     .select("url", "text")
     .all();
-  return specs.flatMap((spec) => {
-    const document = readApiDocument(spec.text);
-    return document ? [{ url: spec.url, document }] : [];
+  const documents = new Map<string, JsonMap | string>();
+  const specs = pages.flatMap((page) => {
+    const document = readApiDocument(page.text);
+    documents.set(page.url, document ?? page.text);
+    return document ? [{ url: page.url, document }] : [];
   });
+  return { specs, documents };
 }
 
 async function collectInventory(
@@ -507,8 +564,8 @@ async function collectInventory(
   const known = new Map(previous.operations.map((operation) => [operationKey(operation.method, operation.path), operation]));
   for (const operation of inventory.operations) {
     const before = known.get(operationKey(operation.method, operation.path));
-    if (before && before.status !== "pending") {
-      Object.assign(operation, { status: before.status, tool: before.tool, code: before.code, reason: before.reason, attempts: before.attempts });
+    if (before && (before.status !== "pending" || isRedraft(before))) {
+      Object.assign(operation, { status: before.status, tool: before.tool, code: before.code, reason: before.reason, attempts: before.attempts, ...(before.review ? { review: before.review } : {}) });
     }
   }
   const examined = new Set(previous.emptyPages.filter((page) => page.examined).map((page) => page.url));
@@ -516,17 +573,25 @@ async function collectInventory(
   const discovered = previous.operations.filter((operation) => operation.sources.every((source) => source.origin === "model"));
   inventory.operations.push(...addDiscovered(inventory.operations, discovered.map((operation) => ({ ...operation, url: operation.sources[0]?.url ?? "" })), inventory.basePath).map((operation) => {
     const before = known.get(operationKey(operation.method, operation.path));
-    return before ? { ...operation, status: before.status, tool: before.tool, code: before.code, reason: before.reason, attempts: before.attempts } : operation;
+    return before
+      ? { ...operation, status: before.status, tool: before.tool, code: before.code, reason: before.reason, attempts: before.attempts, ...(before.review ? { review: before.review } : {}) }
+      : operation;
   }));
   return inventory;
 }
 
 function markExisting(operations: McpOperation[], existing: HostedTool[], basePath: string, serverUrl: string): void {
   const serverBase = new URL(normalizeBaseUrl(serverUrl) || "http://invalid").pathname.replace(/\/+$/, "");
-  const byKey = new Map(existing.map((tool) => [toolKey(tool, basePath, serverBase), tool]));
+  const byKey = new Map<string, HostedTool[]>();
+  for (const tool of existing) {
+    const key = toolKey(tool, basePath, serverBase);
+    byKey.set(key, [...(byKey.get(key) ?? []), tool]);
+  }
   for (const operation of operations) {
     if (operation.status !== "pending") continue;
-    const tool = byKey.get(operationKeyOf(operation, basePath, serverBase));
+    const named = specOperationName(operation.path);
+    const candidates = byKey.get(operationKeyOf({ method: operation.method, path: withoutOperationName(operation.path) }, basePath, serverBase)) ?? [];
+    const tool = named ? candidates.find((entry) => entry.name === named) : candidates[0];
     if (tool) Object.assign(operation, { status: "covered", code: "existing", tool: tool.name });
   }
 }
@@ -577,12 +642,12 @@ async function indexPhase(ctx: RunContext): Promise<boolean> {
 
 async function inventoryPhase(ctx: RunContext, complete: McpBuilderComplete): Promise<boolean> {
   const input = inputOf(ctx.row.input);
-  const documents = await crawlSpecDocuments(ctx.row.crawlId);
+  const { specs, documents } = await crawlSpecDocuments(ctx.row.crawlId);
   const address = builderAddress(input.address, input.instruction);
-  const imported = documents.length
-    ? await importSpecs(documents, input.template, input.instruction, address, MAX_HOSTED_TOOLS, complete)
+  const imported = specs.length
+    ? await importSpecs(specs, input.template, input.instruction, address, MAX_HOSTED_TOOLS, complete, documents)
     : null;
-  const used = documents.filter((spec) => imported?.used.includes(spec.url));
+  const used = specs.filter((spec) => imported?.used.includes(spec.url));
   const inventory = await collectInventory(ctx.row, inventoryOf(ctx.row.inventory), used);
   const state = { ...stateOf(ctx.row.draft), operations: inventory.operations } satisfies McpCoverageState;
   if (ctx.row.serverId) {
@@ -600,7 +665,19 @@ async function inventoryPhase(ctx: RunContext, complete: McpBuilderComplete): Pr
 }
 
 function toDraftState(state: McpCoverageState): McpBuildDraftState {
-  return { server: state.server, tools: state.tools, extraTools: state.extraTools, passes: state.passes };
+  return {
+    server: state.server,
+    tools: state.tools,
+    extraTools: state.extraTools,
+    passes: state.passes,
+    ...(state.review ? { review: state.review } : {}),
+    ...(state.extras ? { extras: state.extras } : {}),
+  };
+}
+
+function draftingPhase(operations: McpOperation[]): McpBuildProgress["phase"] {
+  const pending = operations.filter((operation) => operation.status === "pending");
+  return pending.length && pending.every(isRedraft) ? "review" : "draft";
 }
 
 async function discoverPhase(ctx: RunContext, complete: McpBuilderComplete): Promise<"done" | "paused" | "lost"> {
@@ -641,7 +718,7 @@ async function discoverPhase(ctx: RunContext, complete: McpBuilderComplete): Pro
   return (await save(ctx, { progress: ctx.progress })) ? "done" : "lost";
 }
 
-async function draftPhase(ctx: RunContext, complete: McpBuilderComplete): Promise<"done" | "paused" | "lost"> {
+async function draftPhase(ctx: RunContext, complete: McpBuilderComplete, review: CoverageReview): Promise<"done" | "paused" | "lost"> {
   const inventory = inventoryOf(ctx.row.inventory)!;
   const input = inputOf(ctx.row.input);
   const library = await crawlDocsLibrary(ctx.row.crawlId, await docsEmbedder());
@@ -659,10 +736,12 @@ async function draftPhase(ctx: RunContext, complete: McpBuilderComplete): Promis
       attachments: [],
       deadline: ctx.sliceEnd,
       contextOf: operationContextReader(library, inventory.operations),
+      review,
       checkpoint: async (current) => {
         const counts = coverageCounts(current.operations);
         ctx.progress.done = counts.total - counts.pending;
         ctx.progress.total = counts.total;
+        ctx.progress.phase = draftingPhase(current.operations);
         alive = await save(ctx, { progress: ctx.progress, inventory: { ...inventory, operations: current.operations }, state: toDraftState(current) });
         return alive && Date.now() < ctx.sliceEnd;
       },
@@ -694,6 +773,19 @@ async function draftPhase(ctx: RunContext, complete: McpBuilderComplete): Promis
   return "lost";
 }
 
+async function buildReview(
+  settings: McpBuildReviewInput,
+  alias: string,
+  complete: McpBuilderComplete,
+  usage: McpBuildProgress["usage"],
+  budget: McpBuildBudget,
+): Promise<CoverageReview> {
+  if (!settings.enabled) return { rounds: settings.rounds, model: "", jev: null, jevUntil: 0 };
+  const reviewer = await builderJevAlias(alias);
+  const jev = reviewer === alias ? complete : budgetedComplete(builderComplete(reviewer), budget, usage);
+  return { rounds: settings.rounds, model: reviewer, jev, jevUntil: Number.POSITIVE_INFINITY };
+}
+
 export async function runClaimedBuild(row: BuildRow, token: string, sliceMs = BUILD_SLICE_MS): Promise<void> {
   const ctx: RunContext = { row, token, sliceEnd: Date.now() + sliceMs, progress: progressOf(row.progress) };
   try {
@@ -708,7 +800,9 @@ export async function runClaimedBuild(row: BuildRow, token: string, sliceMs = BU
     if (ctx.progress.phase === "crawl" || ctx.progress.phase === "index") {
       if (!(await indexPhase(ctx))) return;
     }
-    const complete = budgetedComplete(builderComplete(await requireBuilderAlias()), inputOf(row.input).budget, ctx.progress.usage);
+    const input = inputOf(row.input);
+    const alias = await requireBuilderAlias();
+    const complete = budgetedComplete(builderComplete(alias), input.budget, ctx.progress.usage);
     if (ctx.progress.phase === "inventory") {
       if (!(await inventoryPhase(ctx, complete))) return;
     }
@@ -717,8 +811,8 @@ export async function runClaimedBuild(row: BuildRow, token: string, sliceMs = BU
       if (outcome === "lost") return;
       if (outcome === "paused") return release(ctx, { progress: ctx.progress });
     }
-    if (ctx.progress.phase === "draft") {
-      const outcome = await draftPhase(ctx, complete);
+    if (ctx.progress.phase === "draft" || ctx.progress.phase === "review") {
+      const outcome = await draftPhase(ctx, complete, await buildReview(input.review, alias, complete, ctx.progress.usage, input.budget));
       if (outcome === "paused") return release(ctx, { progress: ctx.progress });
       return;
     }
