@@ -4,6 +4,8 @@ import path from "node:path";
 import { test } from "node:test";
 import { apiFormatOf, convertApiDocument, convertApiValue } from "@/lib/mcp/api-formats";
 import { apiDocumentText } from "@/lib/mcp/api-formats/document-text";
+import { looksLikeCsdl } from "@/lib/mcp/api-formats/odata";
+import { isPostman } from "@/lib/mcp/api-formats/postman";
 import { sanitizeExample, secretName, secretValue } from "@/lib/mcp/api-formats/shared";
 import { docsCrawlLimits, memoryDocsStore, runDocsCrawl, specUrl } from "@/lib/mcp/docs-crawl";
 import { specLike, specsIn } from "@/lib/mcp/docs-discovery";
@@ -453,4 +455,16 @@ test("crawled metadata and schema files are stored as converted OpenAPI specs, H
   const har = row(`${ROOT}/docs/session.har`);
   assert.notEqual(har?.kind === "spec" && har.status === "indexed", true);
   assert.ok(!(har?.text ?? "").includes("fixture-bearer-value"));
+});
+
+test("CSDL and Postman detection read the prolog and schema URL strictly and stay fast on hostile input", () => {
+  assert.equal(looksLikeCsdl(`<?xml version="1.0"?>\n<!-- generated -->\n<!-- twice --><edmx:Edmx Version="4.0">`), true);
+  assert.equal(looksLikeCsdl(`<!-- open comment <edmx:Edmx Version="4.0">`), false);
+  assert.equal(looksLikeCsdl(`<root><edmx:Edmx Version="4.0">`), false);
+  const started = performance.now();
+  assert.equal(looksLikeCsdl(`<!--${"--><!--".repeat(5_000)}`), false);
+  assert.ok(performance.now() - started < 200);
+  const schemaOnly = (schema: string) => isPostman({ info: { name: "x", schema }, item: [] });
+  assert.equal(schemaOnly("https://schema.getpostman.com/json/collection/v2.1.0/collection.json"), true);
+  assert.equal(schemaOnly("https://evil.example/?u=schema.getpostman.com/json/collection/v2.1.0/"), false);
 });

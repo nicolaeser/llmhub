@@ -1,5 +1,4 @@
 import "server-only";
-import { createHash } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { open, seal } from "@/lib/crypto";
 import { staticAuth } from "@/lib/mcp/client";
@@ -88,16 +87,15 @@ export function authHeaders(server: Pick<McpServerRecord, "authType" | "authHead
 type HostedAuthSource = Pick<McpServerRecord, "authType" | "authHeader" | "authSecret"> &
   Partial<Pick<McpServerRecord, "id" | "url" | "installationId" | "credentialId">> & { spec?: Pick<HostedSpec, "session"> };
 
-function sessionKey(server: HostedAuthSource, username: string, password: string): string {
-  const parts = [server.id ?? "", server.credentialId ?? server.installationId ?? "server", server.url ?? "", username, password];
-  return createHash("sha256").update(parts.join("\u0000")).digest("hex");
+function sessionKey(server: HostedAuthSource, username: string, sealedSecret: string): string {
+  return [server.id ?? "", server.credentialId ?? server.installationId ?? "server", server.url ?? "", username, sealedSecret].join("\u0000");
 }
 
 export function hostedAuth(server: HostedAuthSource): McpHostedAuth {
   if (server.authType === "basic" && server.spec?.session) {
     const secret = server.authSecret ? open(server.authSecret) : "";
     if (!secret || !server.authHeader) return { headers: {}, query: {} };
-    return { headers: {}, query: {}, login: { username: server.authHeader, password: secret, key: sessionKey(server, server.authHeader, secret) } };
+    return { headers: {}, query: {}, login: { username: server.authHeader, password: secret, key: sessionKey(server, server.authHeader, server.authSecret ?? "") } };
   }
   if (server.authType === "query") {
     const secret = server.authSecret ? open(server.authSecret) : "";

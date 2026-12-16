@@ -42,8 +42,23 @@ type Model = {
   version: string;
 };
 
+function withoutProlog(source: string): string {
+  let rest = source.trimStart();
+  if (rest.startsWith("<?xml")) {
+    const end = rest.indexOf("?>");
+    if (end < 0) return "";
+    rest = rest.slice(end + 2).trimStart();
+  }
+  while (rest.startsWith("<!--")) {
+    const end = rest.indexOf("-->", 4);
+    if (end < 0) return "";
+    rest = rest.slice(end + 3).trimStart();
+  }
+  return rest;
+}
+
 export function looksLikeCsdl(source: string): boolean {
-  return /^\s*(?:<\?xml[^>]*>\s*)?(?:<!--[\s\S]*?-->\s*)*<(?:[A-Za-z]+:)?Edmx\b/.test(source.slice(0, 4_000));
+  return /^<(?:[A-Za-z]+:)?Edmx\b/.test(withoutProlog(source.slice(0, 4_000)));
 }
 
 function attribute(node: XmlNode, name: string): string {

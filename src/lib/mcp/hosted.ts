@@ -376,15 +376,18 @@ function relaxedSchema(node: unknown, depth: number): unknown {
   const map = asMap(node);
   if (!map) return node;
   if (depth > 32) return {};
-  const out: JsonMap = {};
-  for (const [key, value] of Object.entries(map)) {
-    if (RELAXED_KEYS.has(key) || UNSAFE_KEYS.has(key)) continue;
-    if (SCHEMA_MAPS.has(key) && asMap(value)) {
-      out[key] = Object.fromEntries(Object.entries(asMap(value)!).map(([name, child]) => [name, relaxedSchema(child, depth + 1)]));
-    } else if (SCHEMA_ONE.has(key)) out[key] = relaxedSchema(value, depth + 1);
-    else if (SCHEMA_LISTS.has(key) && Array.isArray(value)) out[key] = value.map((child) => relaxedSchema(child, depth + 1));
-    else out[key] = value;
-  }
+  const relaxedValue = (key: string, value: unknown): unknown => {
+    const children = SCHEMA_MAPS.has(key) ? asMap(value) : null;
+    if (children) return Object.fromEntries(Object.entries(children).map(([name, child]) => [name, relaxedSchema(child, depth + 1)]));
+    if (SCHEMA_ONE.has(key)) return relaxedSchema(value, depth + 1);
+    if (SCHEMA_LISTS.has(key) && Array.isArray(value)) return value.map((child) => relaxedSchema(child, depth + 1));
+    return value;
+  };
+  const out: JsonMap = Object.fromEntries(
+    Object.entries(map)
+      .filter(([key]) => !RELAXED_KEYS.has(key) && !UNSAFE_KEYS.has(key))
+      .map(([key, value]) => [key, relaxedValue(key, value)]),
+  );
   if (out.type !== undefined) out.type = nullable(out.type);
   if (Array.isArray(out.enum) && !out.enum.includes(null)) out.enum = [...out.enum, null];
   return out;

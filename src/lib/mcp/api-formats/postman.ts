@@ -18,7 +18,7 @@ import type { JsonMap } from "@/types/gateway";
 
 const MAX_DEPTH = 12;
 const MAX_ITEMS = 5_000;
-const SCHEMA_URL = /schema\.getpostman\.com\/json\/collection\/v2/i;
+const SCHEMA_URL = /^https?:\/\/schema\.(?:get)?postman\.com\/json\/collection\/v2/i;
 
 export function isPostman(value: unknown): value is JsonMap {
   const root = asMap(value);

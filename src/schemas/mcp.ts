@@ -100,7 +100,7 @@ export function authHeaderNames(value: string): string[] {
     .filter(Boolean);
 }
 
-export function authHeaderNamesValid(value: string): boolean {
+export function credentialHeaderNamesValid(value: string): boolean {
   const names = authHeaderNames(value);
   const distinct = new Set(names.map((name) => name.toLowerCase()));
   return (
@@ -113,7 +113,7 @@ export function authHeaderNamesValid(value: string): boolean {
 
 export function authNameValid(authType: string, value: string): boolean {
   const name = value.trim();
-  if (authType === "header") return authHeaderNamesValid(name);
+  if (authType === "header") return credentialHeaderNamesValid(name);
   if (authType === "basic") return name.length > 0 && name.length <= 64 && !name.includes(":") && !hasControl(name);
   if (authType === "query") return AUTH_QUERY_NAME.test(name);
   return true;
@@ -555,7 +555,7 @@ function checkConnection(
   const sharedBasic = mode === "shared" || (mode === "person" && fallback === "shared");
   const allowEmptyBasic = value.authType === "basic" && !sharedBasic && !value.authHeader;
   if (value.authType === "header") {
-    if (!authHeaderNamesValid(value.authHeader)) {
+    if (!credentialHeaderNamesValid(value.authHeader)) {
       ctx.addIssue({ code: "custom", path: ["authHeader"], message: "invalid header name" });
     }
   } else if (!allowEmptyBasic && !authNameValid(value.authType, value.authHeader)) {
@@ -699,7 +699,7 @@ const personalCredentialShape = {
 function checkPersonalCredential(value: { authType: string; authHeader: string }, ctx: z.RefinementCtx) {
   if (!value.authHeader) return;
   if (value.authType === "header") {
-    if (!authHeaderNamesValid(value.authHeader)) {
+    if (!credentialHeaderNamesValid(value.authHeader)) {
       ctx.addIssue({ code: "custom", path: ["authHeader"], message: "invalid header name" });
     }
   } else if (!authNameValid(value.authType, value.authHeader)) {

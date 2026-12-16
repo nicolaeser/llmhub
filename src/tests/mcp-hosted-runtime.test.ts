@@ -363,7 +363,8 @@ test("hostedAuth turns basic credentials into a session login only when the spec
   const withSession = hostedAuth({ ...server, spec: { session: proxmox } });
   assert.deepEqual(withSession.headers, {});
   assert.equal(withSession.login?.username, "root@pam");
-  assert.match(withSession.login!.key, /^[0-9a-f]{64}$/);
+  assert.equal(withSession.login!.key.includes("pass" + "word-123"), false);
+  assert.notEqual(hostedAuth({ ...server, authSecret: seal("other-secret"), spec: { session: proxmox } }).login!.key, withSession.login!.key);
   assert.notEqual(hostedAuth({ ...server, credentialId: "c1", spec: { session: proxmox } }).login!.key, withSession.login!.key);
   assert.match(hostedAuth(server).headers.Authorization!, /^Basic /);
   assert.equal(hostedAuth(server).login, undefined);
