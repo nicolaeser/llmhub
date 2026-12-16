@@ -14,9 +14,14 @@ import { pricedModels } from "@/lib/gateway/catalog/model-pricing";
 import { canonicalModel, modelResolver } from "@/lib/gateway/routing/name-route";
 import { listedIn, routeOf, subscriptionDirectModel } from "@/lib/gateway/routing/route-pool";
 import { modelRole } from "@/lib/models/model-role";
+import { cachedMediaCatalog } from "@/lib/gateway/media/media-catalog";
+import { MEDIA_ROUTES } from "@/lib/gateway/media/media-routes";
+import { errorFields } from "@/lib/logging/format";
+import { logger } from "@/lib/logging/logger";
 import type { JsonMap } from "@/types/gateway";
 import type { PublicModel } from "@/types/models";
 import type { PublicPool } from "@/types/routing";
+import type { MediaCatalogModel, MediaModality } from "@/types/media";
 
 const GATEWAY_DISCOVERY_LIMIT = "1000";
 
@@ -147,6 +152,78 @@ export function gatewayDiscoveryEntries(entries: JsonMap[]): JsonMap[] {
     });
 }
 
+const MEDIA_MODALITIES: ReadonlySet<string> = new Set<MediaModality>(["image", "audio", "video"]);
+
+export function mediaModalityFilter(value: string | null): ReadonlySet<string> | null {
+  if (!value) return null;
+  const wanted = value.split(",").map((item) => item.trim().toLowerCase()).filter(Boolean);
+  return wanted.length && wanted.every((item) => MEDIA_MODALITIES.has(item)) ? new Set(wanted) : null;
+}
+
+export function mediaModelFields(model: MediaCatalogModel): JsonMap {
+  const { capabilities, pricing } = model;
+  return {
+    architecture: { modality: model.modality, input_modalities: capabilities.inputs, output_modalities: capabilities.outputs },
+    media: {
+      operations: model.operations,
+      endpoints: MEDIA_ROUTES.filter((route) => model.operations.includes(route.operation)).map((route) => ({
+        operation: route.operation,
+        method: route.method,
+        path: route.path,
+      })),
+      capabilities: {
+        sizes: capabilities.sizes,
+        qualities: capabilities.qualities,
+        formats: capabilities.formats,
+        voices: capabilities.voices,
+        durations: capabilities.durations,
+        resolutions: capabilities.resolutions,
+        max_images: capabilities.maxImages,
+        max_input_characters: capabilities.maxInputCharacters,
+        streaming: capabilities.streaming,
+      },
+      pricing: {
+        currency: "USD",
+        source: pricing.source,
+        as_of: pricing.asOf,
+        estimated: pricing.estimated,
+        rates: pricing.rates,
+      },
+    },
+  };
+}
+
+export function mediaNames(models: readonly PublicModel[], media: readonly MediaCatalogModel[]): Map<string, MediaCatalogModel> {
+  const byAlias = new Map(media.map((model) => [model.alias, model]));
+  const names = new Map<string, MediaCatalogModel>();
+  for (const model of models) {
+    const found = byAlias.get(model.alias);
+    if (!found) continue;
+    for (const name of [model.alias, ...model.extraNames, ...model.variants.map((route) => variantAlias(model.alias, route.variant))]) {
+      if (!names.has(name)) names.set(name, found);
+    }
+  }
+  return names;
+}
+
+export function withMediaFields(entries: JsonMap[], names: ReadonlyMap<string, MediaCatalogModel>, filter: ReadonlySet<string> | null): JsonMap[] {
+  return entries.flatMap((entry) => {
+    const media = names.get(String(entry.id));
+    if (filter && (!media || !filter.has(media.modality))) return [];
+    return [media ? { ...entry, ...mediaModelFields(media) } : entry];
+  });
+}
+
+async function publicMediaModels(required: boolean): Promise<MediaCatalogModel[]> {
+  try {
+    return (await cachedMediaCatalog()).models;
+  } catch (err) {
+    if (required) throw err;
+    logger.warn("models.media_catalog_failed", errorFields(err));
+    return [];
+  }
+}
+
 function listResponse(data: JsonMap[]): Response {
   return NextResponse.json({
     object: "list",
@@ -195,6 +272,10 @@ export function listModelsRoute(pool: PublicPool) {
         return NextResponse.json(codexCatalog(aliases, pool, await catalogFacts(), named));
       }
       const listed = modelEntries(models, pool, allowed, created);
+      if (pool === "api") {
+        const filter = mediaModalityFilter(query.get("output_modalities"));
+        return listResponse(withMediaFields(listed, mediaNames(models, await publicMediaModels(Boolean(filter))), filter));
+      }
       const gatewayDiscovery = pool === "subscription" && query.get("limit") === GATEWAY_DISCOVERY_LIMIT;
       if (!gatewayDiscovery) return listResponse(listed);
       const native = nativeAliasEntries(models, pool, allowed, created, await modelResolver());
@@ -240,7 +321,9 @@ export function retrieveModelRoute(pool: PublicPool) {
         (directId ? entries.find((candidate) => candidate.id === directId && candidate.route === "api") : undefined) ??
         (directOwnerId ? entries.find((candidate) => candidate.id === directOwnerId && candidate.route === "api") : undefined);
       if (!entry) throw new GateError(404, "model_not_found", "model not found", { param: "id" });
-      return NextResponse.json({ ...entry, id: requested });
+      if (pool !== "api") return NextResponse.json({ ...entry, id: requested });
+      const media = mediaNames(models, await publicMediaModels(false)).get(String(entry.id));
+      return NextResponse.json({ ...entry, ...(media ? mediaModelFields(media) : {}), id: requested });
     } catch (err) {
       return gateResponse(err, req);
     }

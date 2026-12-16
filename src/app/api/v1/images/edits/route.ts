@@ -4,7 +4,8 @@ import { asRecord } from "@/lib/gateway/core";
 import { resolveImageFiles } from "@/lib/gateway/storage/file-refs";
 import { allowModel, applyGuardrails, gateRequest, gateResponse, modelOf, modelChain } from "@/lib/gateway/access/gate";
 import { streamMedia, wantsStream } from "@/lib/gateway/endpoints/media-stream";
-import { meter } from "@/lib/gateway/billing/meter";
+import { measureImages } from "@/lib/gateway/media/image-usage";
+import { mediaMeter } from "@/lib/gateway/media/media-meter";
 import { readModelRequest } from "@/lib/gateway/endpoints/multipart";
 import { forwardToModel } from "@/lib/gateway/dispatch/upstream";
 
@@ -27,15 +28,17 @@ export async function POST(req: Request) {
         path: "/images/edits",
         body: clean,
         form: rawBody,
+        operation: "image.edit",
+        measure: (last) => measureImages("image.edit", clean, last),
       });
     }
-    const usage = meter(principal, model, body);
+    const usage = mediaMeter(principal, model, body, "image.edit");
     try {
       const hit = await forwardToModel(aliases, principal, "/images/edits", rawBody ? null : clean, {
         rawBody,
         contentType: rawBody ? undefined : contentType,
       });
-      await usage.ok(hit, usageFromUnknown(asRecord(hit.json)?.usage, hit.json));
+      await usage.ok(hit, measureImages("image.edit", clean, hit.json), hit.json, usageFromUnknown(asRecord(hit.json)?.usage, hit.json));
       return NextResponse.json(hit.json);
     } catch (err) {
       await usage.fail(err);

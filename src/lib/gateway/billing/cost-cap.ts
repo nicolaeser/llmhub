@@ -8,8 +8,14 @@ import { applyProviderServiceMode } from "@/lib/gateway/dispatch/service-mode";
 import { outputTokenLimit, promptLength, tokensForLength } from "@/lib/gateway/billing/tokens";
 import { requestChoices, snapshotOutput } from "@/lib/gateway/billing/output-fit";
 import { tighterCap } from "@/lib/utils/budget";
+import { cachedOperatorRates } from "@/lib/gateway/media/media-price-snapshot";
+import { mediaSpecFor } from "@/lib/gateway/media/media-models";
+import { plannedMeasure } from "@/lib/gateway/media/media-plan";
+import { pricedMeasure, withSpecDefaults } from "@/lib/gateway/media/media-rates";
+import { mediaRouteOf } from "@/lib/gateway/media/media-routes";
 import type { JsonMap, Principal } from "@/types/gateway";
-import type { BudgetLimits, CostCap, CostFilter, RequestTokens, TokenUsage } from "@/types/billing";
+import type { BudgetLimits, CostCap, CostFilter, MediaCostPlan, RequestTokens, TokenUsage } from "@/types/billing";
+import type { MediaRate } from "@/types/media";
 import type { ResolvedModelGroup, ResolvedDeployment } from "@/types/routing";
 
 export const MAX_COST_HEADER = "x-hub-max-cost";
@@ -52,6 +58,35 @@ export function estimateCost(
   return costOf(dep, usage, group.alias === "auto" ? undefined : groupBilling(group, at));
 }
 
+export function estimateMediaCost(
+  dep: ResolvedDeployment,
+  group: ResolvedModelGroup,
+  body: JsonMap,
+  media: MediaCostPlan,
+  at: Date,
+  endpoint: string,
+  operator: readonly MediaRate[] | null | undefined,
+): number {
+  if (routePool(dep) === "subscription") return 0;
+  const spec = mediaSpecFor([dep.model, group.alias]);
+  const planned = plannedMeasure(media.operation, body, spec, media.form);
+  const measure = spec ? withSpecDefaults(planned, spec.defaults) : planned;
+  for (const rates of [operator, spec?.rates]) {
+    if (!rates?.length) continue;
+    const priced = pricedMeasure(measure, rates);
+    if (priced.matched) return priced.total;
+  }
+  return estimateCost(dep, group, body, requestTokens(body), at, endpoint);
+}
+
+function formFields(form: FormData): JsonMap {
+  const fields: JsonMap = {};
+  for (const [key, value] of form.entries()) {
+    if (typeof value === "string") fields[key] = value;
+  }
+  return fields;
+}
+
 export function maxCostHeader(headers: Headers): number | null {
   const raw = headers.get(MAX_COST_HEADER);
   if (raw === null) return null;
@@ -72,8 +107,31 @@ export function capRequestCost(principal: Principal, budget: BudgetLimits, maxCo
   principal.trace.ceilings = budget.ceilings;
 }
 
-export function costFilter(principal: Principal, body: JsonMap | null | undefined): CostFilter | undefined {
+function mediaCostFilter(principal: Principal, body: JsonMap, media: MediaCostPlan): CostFilter | undefined {
+  const trace = principal.trace!;
+  const cap = trace.costCap ?? null;
+  const ceilings = trace.ceilings ?? [];
+  if (!cap && !ceilings.length) return undefined;
+  const at = new Date();
+  return {
+    cap,
+    estimate: (dep, group) =>
+      estimateMediaCost(dep, group, body, media, at, trace.endpoint, cachedOperatorRates(group.alias)),
+    hold: ceilings.length ? { principal, body, ceilings, output: snapshotOutput(body), holds: [], media } : null,
+  };
+}
+
+export function costFilter(
+  principal: Principal,
+  body: JsonMap | null | undefined,
+  form?: FormData,
+): CostFilter | undefined {
   const trace = principal.trace;
+  const operation = trace ? mediaRouteOf(trace.endpoint)?.operation : undefined;
+  if (trace && operation) {
+    const fields = body ?? (form ? formFields(form) : null);
+    return fields ? mediaCostFilter(principal, fields, { operation, ...(form ? { form } : {}) }) : undefined;
+  }
   if (!trace || !body) return undefined;
   const cap = trace.costCap ?? null;
   const ceilings = trace.ceilings ?? [];

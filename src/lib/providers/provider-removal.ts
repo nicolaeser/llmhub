@@ -16,6 +16,7 @@ type EmptiedGroup = {
   mergeSystemMessages: boolean;
   sessionAffinity: boolean;
   priceWindows: number;
+  mediaPrice?: boolean;
 };
 
 export function catalogOwnedGroups(emptied: EmptiedGroup[], referenced: Set<string>): string[] {
@@ -30,6 +31,7 @@ export function catalogOwnedGroups(emptied: EmptiedGroup[], referenced: Set<stri
         !group.overflowGroup &&
         asStringArray(group.fallbackGroups).length === 0 &&
         group.priceWindows === 0 &&
+        !group.mediaPrice &&
         !referenced.has(group.alias),
     )
     .map((group) => group.alias);
@@ -60,7 +62,15 @@ export async function removeProviderConnection(id: string) {
       .select("overflowGroup", "fallbackGroups")
       .all();
     const referenced = new Set(others.flatMap((group) => [group.overflowGroup, ...asStringArray(group.fallbackGroups)]));
-    const removedGroups = catalogOwnedGroups(emptied, referenced);
+    const emptiedAliases = emptied.map((group) => group.alias);
+    const priced = emptiedAliases.length
+      ? await tx.orm.public.MediaPrice.where((price) => price.alias.in(emptiedAliases)).select("alias").all()
+      : [];
+    const pricedAliases = new Set(priced.map((price) => price.alias));
+    const removedGroups = catalogOwnedGroups(
+      emptied.map((group) => ({ ...group, mediaPrice: pricedAliases.has(group.alias) })),
+      referenced,
+    );
     if (removedGroups.length) {
       await tx.orm.public.ModelGroup.where((group) => group.alias.in(removedGroups)).deleteAndCount();
     }

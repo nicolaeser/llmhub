@@ -63,9 +63,39 @@ export function discoveredOf(v: unknown): DiscoveredModel[] {
       ...(Array.isArray(rec.accessPrograms) ? { accessPrograms: asStringArray(rec.accessPrograms) } : {}),
       ...(Array.isArray(rec.variants) ? { variants: asStringArray(rec.variants) } : {}),
       ...(generation ? { generation } : {}),
+      ...storedModalities(rec),
     });
   }
   return out;
+}
+
+const MODALITY_LIMIT = 8;
+
+function modalityList(value: unknown): string[] | null {
+  if (!Array.isArray(value)) return null;
+  const list = [
+    ...new Set(
+      asStringArray(value)
+        .map((item) => item.trim().toLowerCase())
+        .filter((item) => item && item.length <= 20),
+    ),
+  ];
+  return list.slice(0, MODALITY_LIMIT);
+}
+
+function storedModalities(rec: Record<string, unknown>): Pick<DiscoveredModel, "inputModalities" | "outputModalities"> {
+  const input = modalityList(rec.inputModalities);
+  const output = modalityList(rec.outputModalities);
+  return { ...(input ? { inputModalities: input } : {}), ...(output ? { outputModalities: output } : {}) };
+}
+
+export function reportedModalities(raw: unknown): Pick<DiscoveredModel, "inputModalities" | "outputModalities"> {
+  const rec = asRecord(raw);
+  if (!rec) return {};
+  const architecture = asRecord(rec.architecture);
+  const input = modalityList(architecture?.input_modalities ?? rec.input_modalities);
+  const output = modalityList(architecture?.output_modalities ?? rec.output_modalities);
+  return { ...(input ? { inputModalities: input } : {}), ...(output ? { outputModalities: output } : {}) };
 }
 
 const CONTEXT_FIELDS = [

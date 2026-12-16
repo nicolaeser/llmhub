@@ -52,7 +52,7 @@ export function relayEvent(block: string, options: SseRelayOptions): string | nu
   return serialize(event, JSON.stringify(mapped));
 }
 
-function keepServerFor(task: Promise<void>): boolean {
+export function keepServerFor(task: Promise<void>): boolean {
   holdShutdown(task);
   try {
     after(task);

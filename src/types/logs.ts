@@ -1,6 +1,7 @@
 import type { Principal, SystemFeature } from "@/types/gateway";
 import type { Deployment } from "@/types/routing";
 import type { RequestLabel } from "@/types/usage";
+import type { MediaCapture } from "@/types/media";
 
 export type LogKind = "requests" | "sessions" | "spend" | "audit";
 
@@ -371,6 +372,7 @@ export type RequestLogEntry = {
   request?: unknown;
   response?: unknown;
   error?: unknown;
+  media?: MediaCapture;
 };
 
 export type ContentStoragePolicy = { now: Date; cutoff: Date | null; maxBytes: number };

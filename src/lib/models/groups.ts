@@ -11,6 +11,8 @@ import { splitVariant, variantAlias, variantsOf } from "@/lib/gateway/catalog/mo
 import { forgetAccountPolicies } from "@/lib/gateway/routing/account-routing";
 import { forgetDeploymentPins } from "@/lib/gateway/routing/deployment-affinity";
 import { forgetModelNames } from "@/lib/gateway/routing/name-route";
+import { forgetMediaPrices } from "@/lib/gateway/media/media-price-cache";
+import { forgetMediaCatalog } from "@/lib/gateway/media/media-catalog";
 import { BUILDER_JEV_MODEL_KEY, BUILDER_MODEL_KEY } from "@/schemas/mcp";
 import {
   asStringArray,
@@ -546,6 +548,8 @@ async function rewriteAliasReferences(tx: Queryable, fromAlias: string, toAlias:
   }
   await tx.orm.public.CatalogEntry.where({ alias: fromAlias }).updateAndCount({ alias: toAlias });
   await tx.orm.public.PriceMarkup.where({ model: fromAlias }).updateAndCount({ model: toAlias });
+  await tx.orm.public.MediaPrice.where({ alias: toAlias }).deleteAndCount();
+  await tx.orm.public.MediaPrice.where({ alias: fromAlias }).updateAndCount({ alias: toAlias });
   await tx.orm.public.AccountRouting.where({ kickoffModel: fromAlias }).updateAndCount({ kickoffModel: toAlias });
   await tx.orm.public.VectorStore.where({ embeddingModel: fromAlias }).updateAndCount({ embeddingModel: toAlias });
   await tx.orm.public.VectorStore.where({ rerankModel: fromAlias }).updateAndCount({ rerankModel: toAlias });
@@ -633,6 +637,7 @@ export async function createModelGroup(input: {
   const row = await findGroup(alias);
   if (!row) throw new Error("NOT_FOUND");
   forgetModelNames();
+  forgetMediaCatalog();
   await writeAudit({
     actor: session.user.id,
     action: "model.create",
@@ -785,9 +790,11 @@ export async function updateModelGroup(input: {
   });
   const after = await findGroup(targetAlias);
   forgetModelNames();
+  forgetMediaCatalog();
   if (renaming) {
     forgetAccountPolicies();
     forgetDeploymentPins();
+    forgetMediaPrices();
   }
   await writeAudit({
     actor: session.user.id,
@@ -810,6 +817,7 @@ export async function setModelGroupEnabled(input: { alias: string; enabled: bool
   const row = updated ? await findGroup(alias) : null;
   if (!row) throw new Error("NOT_FOUND");
   forgetModelNames();
+  forgetMediaCatalog();
   await writeAudit({
     actor: session.user.id,
     action: input.enabled ? "model.enable" : "model.disable",
@@ -827,10 +835,15 @@ export async function deleteModelGroup(alias: string) {
   if (!id) throw new Error("MISSING_ID");
   const row = await findGroup(id);
   if (!row) throw new Error("NOT_FOUND");
-  const deleted = await db.orm.public.ModelGroup.where({ alias: id }).delete();
-  if (!deleted) throw new Error("NOT_FOUND");
+  await db.transaction(async (tx) => {
+    const deleted = await tx.orm.public.ModelGroup.where({ alias: id }).delete();
+    if (!deleted) throw new Error("NOT_FOUND");
+    await tx.orm.public.MediaPrice.where({ alias: id }).deleteAndCount();
+  });
 
   forgetModelNames();
+  forgetMediaCatalog();
+  forgetMediaPrices();
   await writeAudit({
     actor: session.user.id,
     action: "model.delete",

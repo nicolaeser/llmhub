@@ -16,7 +16,7 @@ import { asRecord, asString, asStringArray } from "@/lib/gateway/core";
 import { providerAuth } from "@/lib/gateway/upstreams/credentials";
 import { GateError } from "@/lib/gateway/errors";
 import { readJsonOr } from "@/lib/utils/json";
-import { discoveredOf, parsePricing, reportedContext } from "@/lib/gateway/upstreams/provider-prices";
+import { discoveredOf, parsePricing, reportedContext, reportedModalities } from "@/lib/gateway/upstreams/provider-prices";
 import { errorFields } from "@/lib/logging/format";
 import { outboundBlocked } from "@/lib/http/outbound-guard";
 import { logger } from "@/lib/logging/logger";
@@ -170,6 +170,7 @@ export async function fetchProviderModels(
       priceSource: pricing ? "provider" : "none",
       ...(systemOne ? { systemOne } : {}),
       ...(kind === "codex" ? codexModelFacts(m) : {}),
+      ...reportedModalities(m),
     });
   }
   return out;

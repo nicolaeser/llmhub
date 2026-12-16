@@ -593,6 +593,15 @@ model PriceMarkup {
   @@index([projectId])
 }
 
+model MediaPrice {
+  id        String   @id @default(cuid())
+  alias     String   @unique
+  rates     Json
+  updatedBy String   @default("")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
 model Deployment {
   id         String              @id @default(cuid())
   groupAlias String
@@ -732,6 +741,7 @@ model RequestLog {
   guardInput       String[]           @default([])
   guardOutput      String[]           @default([])
   contentSkip      String             @default("")
+  media            Json?
   createdAt        DateTime           @default(now())
   contents         RequestLogContent[]
 

@@ -139,6 +139,7 @@ export async function writeRequestLog(entry: RequestLogEntry): Promise<void> {
         ...meta,
         cost: String(entry.cost),
         ...(piiRestore ? { piiRestore } : {}),
+        ...(entry.media ? { media: entry.media as unknown as JsonValue } : {}),
       });
       if (!content) return created;
       const contentRow = await tx.orm.public.RequestLogContent.create({ logId: created.id, ...content });
@@ -187,6 +188,7 @@ export async function writeRequestLog(entry: RequestLogEntry): Promise<void> {
       cache_read_tokens: meta.cacheReadTokens,
       cache_write_tokens: meta.cacheWriteTokens,
       cost: entry.cost,
+      ...(entry.media ? { media: entry.media } : {}),
       tag: meta.tag,
       labels: labelRecord(entry.labels ?? []),
       session_id: meta.sessionId,

@@ -6,11 +6,14 @@ import { allowEndpoint, allowModel, applyGuardrails, modelChain, withTrace } fro
 import { gatewayPath } from "@/lib/gateway/api-paths";
 import { assertBudget, usageFromUnknown } from "@/lib/gateway/billing/billing";
 import { capRequestCost } from "@/lib/gateway/billing/cost-cap";
-import { meter } from "@/lib/gateway/billing/meter";
+import type { MeteredHit } from "@/lib/gateway/billing/meter";
 import { estimateTokens } from "@/lib/gateway/billing/tokens";
 import { asRecord, ownerId } from "@/lib/gateway/core";
 import { forwardToModel } from "@/lib/gateway/dispatch/upstream";
-import { refreshVideo, storeVideo, videoRecord } from "@/lib/gateway/endpoints/videos";
+import { refreshVideo, storeVideo, videoMeasure, videoRecord } from "@/lib/gateway/endpoints/videos";
+import { measureSpeech, measureTranscription } from "@/lib/gateway/media/audio-usage";
+import { measureImages } from "@/lib/gateway/media/image-usage";
+import { mediaMeter } from "@/lib/gateway/media/media-meter";
 import { clientClosedError, GateError, isClientClosed } from "@/lib/gateway/errors";
 import { canReadObject, getObject, putObject } from "@/lib/gateway/storage/objects";
 import { errorFields } from "@/lib/logging/format";
@@ -26,8 +29,10 @@ import {
 import { guardedFetch } from "@/lib/mcp/transport";
 import { parseJsonOrNull } from "@/lib/utils/json";
 import { cancelQuietly } from "@/lib/utils/streams";
+import type { TokenUsage } from "@/types/billing";
 import type { JsonMap, Principal, StoredObjectRecord } from "@/types/gateway";
 import type { McpFetch, McpMediaKind, McpMediaSpec, McpToolOutcome, McpToolSpec } from "@/types/mcp";
+import type { MediaMeasure, MediaOperation } from "@/types/media";
 
 export const MEDIA_SERVER_URL = "llmhub:media";
 export const MEDIA_KINDS = ["image", "speech", "video", "transcription"] as const satisfies readonly McpMediaKind[];
@@ -324,20 +329,25 @@ async function guardedRequest(model: string, principal: Principal, body: JsonMap
   return { aliases: modelChain(principal, model, clean), clean };
 }
 
-type Meter = ReturnType<typeof meter>;
+type MeteredCall<T> = {
+  operation: MediaOperation;
+  run: () => Promise<T>;
+  measure: (hit: T) => MediaMeasure;
+  tokens?: (hit: T) => Partial<TokenUsage>;
+  response?: (hit: T) => unknown;
+};
 
-async function metered<T extends Parameters<Meter["ok"]>[0] & { json?: unknown }>(
+async function metered<T extends MeteredHit & { json?: unknown }>(
   principal: Principal,
   model: string,
   body: JsonMap,
-  run: () => Promise<T>,
-  usageOf: (hit: T) => Parameters<Meter["ok"]>[1] = (hit) => usageFromUnknown(asRecord(hit.json)?.usage, hit.json),
-  responseOf: (hit: T) => unknown = (hit) => hit.json,
+  call: MeteredCall<T>,
 ): Promise<T> {
-  const usage = meter(principal, model, body);
+  const usage = mediaMeter(principal, model, body, call.operation);
   try {
-    const hit = await run();
-    await usage.ok(hit, usageOf(hit), responseOf(hit));
+    const hit = await call.run();
+    const tokens = call.tokens ? call.tokens(hit) : usageFromUnknown(asRecord(hit.json)?.usage, hit.json);
+    await usage.ok(hit, call.measure(hit), call.response ? call.response(hit) : hit.json, tokens);
     return hit;
   } catch (err) {
     await usage.fail(err);
@@ -400,9 +410,11 @@ async function generateImage(ctx: MediaContext): Promise<McpToolOutcome> {
     body.size = args.size;
   }
   const { aliases, clean } = await guardedRequest(model, principal, body);
-  const hit = await metered(principal, model, body, () =>
-    forwardToModel(aliases, principal, "/images/generations", clean, { signal: ctx.signal, timeoutMs: MEDIA_TOOL_TIMEOUT_MS }),
-  );
+  const hit = await metered(principal, model, body, {
+    operation: "image.generation",
+    run: () => forwardToModel(aliases, principal, "/images/generations", clean, { signal: ctx.signal, timeoutMs: MEDIA_TOOL_TIMEOUT_MS }),
+    measure: (served) => measureImages("image.generation", clean, served.json),
+  });
   const response = asRecord(hit.json) ?? {};
   const format = typeof response.output_format === "string" ? response.output_format.toLowerCase() : "png";
   const contentType = IMAGE_TYPES[format] ?? "image/png";
@@ -431,13 +443,12 @@ async function textToSpeech({ spec, args, principal, signal }: MediaContext): Pr
   const instructions = text(args, "instructions", 1000);
   if (instructions) body.instructions = instructions;
   const { aliases, clean } = await guardedRequest(model, principal, body);
-  const hit = await metered(
-    principal,
-    model,
-    body,
-    () => forwardToModel(aliases, principal, "/audio/speech", clean, { binary: true, signal, timeoutMs: MEDIA_TOOL_TIMEOUT_MS }),
-    () => ({ prompt_tokens: estimateTokens(typeof clean.input === "string" ? clean.input : input) }),
-  );
+  const hit = await metered(principal, model, body, {
+    operation: "audio.speech",
+    run: () => forwardToModel(aliases, principal, "/audio/speech", clean, { binary: true, signal, timeoutMs: MEDIA_TOOL_TIMEOUT_MS }),
+    measure: () => measureSpeech(clean),
+    tokens: () => ({ prompt_tokens: estimateTokens(typeof clean.input === "string" ? clean.input : input) }),
+  });
   const contentType = mediaType(hit.contentType, "audio/", AUDIO_TYPES[format]!);
   const audio = await storeMedia(principal, model, { filename: `speech.${format}`, contentType, payload: hit.raw });
   return success({ audio, note: `Give the url to the user as a link. ${LINK_NOTE}` });
@@ -461,7 +472,11 @@ async function generateVideo({ spec, args, principal, signal }: MediaContext): P
   if (size) body.size = size;
   const { aliases, clean } = await guardedRequest(model, principal, body);
   if (signal.aborted) throw clientClosedError();
-  const hit = await metered(principal, model, body, () => forwardToModel(aliases, principal, "/videos", clean, { timeoutMs: MEDIA_TOOL_TIMEOUT_MS }));
+  const hit = await metered(principal, model, body, {
+    operation: "video.generation",
+    run: () => forwardToModel(aliases, principal, "/videos", clean, { timeoutMs: MEDIA_TOOL_TIMEOUT_MS }),
+    measure: (served) => videoMeasure("video.generation", clean, served),
+  });
   const stored = await storeVideo(principal, model, hit.json);
   return success({
     ...videoView(stored, String(stored.id)),
@@ -570,11 +585,9 @@ async function transcribeAudio(ctx: MediaContext): Promise<McpToolOutcome> {
   if (language) form.set("language", language);
   const body: JsonMap = { model, ...(language ? { language } : {}) };
   const aliases = modelChain(principal, model, {});
-  const hit = await metered(
-    principal,
-    model,
-    body,
-    async () => {
+  const hit = await metered(principal, model, body, {
+    operation: "audio.transcription",
+    run: async () => {
       const raw = await forwardToModel(aliases, principal, "/audio/transcriptions", null, {
         rawBody: form,
         binary: true,
@@ -584,9 +597,9 @@ async function transcribeAudio(ctx: MediaContext): Promise<McpToolOutcome> {
       const transcript = new TextDecoder().decode(raw.raw);
       return { ...raw, json: parseJsonOrNull(transcript), transcript };
     },
-    undefined,
-    (hit) => hit.json ?? hit.transcript,
-  );
+    measure: (served) => measureTranscription("audio.transcription", body, served.json ?? served.transcript),
+    response: (served) => served.json ?? served.transcript,
+  });
   const json = asRecord(hit.json);
   const transcript = typeof json?.text === "string" ? json.text : hit.transcript;
   return success({ text: transcript, ...(typeof json?.language === "string" ? { language: json.language } : {}) });
