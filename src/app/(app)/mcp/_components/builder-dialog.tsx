@@ -409,10 +409,10 @@ export default function BuilderDialog({
                         <Alert.Description>
                           {t("build.resumeText", { tools: resumable.coverage?.covered ?? 0, total: resumable.coverage?.total ?? 0 })}
                         </Alert.Description>
+                        <Button size="sm" variant="secondary" className="mt-2" isDisabled={pending} onPress={resume}>
+                          {t("build.resume")}
+                        </Button>
                       </Alert.Content>
-                      <Button size="sm" variant="secondary" isDisabled={pending} onPress={resume}>
-                        {t("build.resume")}
-                      </Button>
                     </Alert>
                   ) : null}
 
@@ -421,10 +421,10 @@ export default function BuilderDialog({
                       <Alert.Indicator />
                       <Alert.Content>
                         <Alert.Description>{t("build.reuseHint")}</Alert.Description>
+                        <Button size="sm" variant="secondary" className="mt-2" isDisabled={pending || !instruction.trim()} onPress={reuseDocs}>
+                          {t("build.reuse")}
+                        </Button>
                       </Alert.Content>
-                      <Button size="sm" variant="secondary" isDisabled={pending || !instruction.trim()} onPress={reuseDocs}>
-                        {t("build.reuse")}
-                      </Button>
                     </Alert>
                   ) : null}
 

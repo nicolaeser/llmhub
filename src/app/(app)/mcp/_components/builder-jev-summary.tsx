@@ -49,7 +49,12 @@ export default function BuilderJevSummary({ summary }: { summary: McpReviewSumma
           <p className="text-sm text-muted">{t("jev.lessonsTitle")}</p>
           <ul className="flex list-disc flex-col gap-1 pl-5 text-sm break-words text-foreground">
             {summary.lessons.map((lesson) => (
-              <li key={lesson}>{lesson}</li>
+              <li key={lesson.category}>
+                {t("jev.lesson", { category: lesson.category })}
+                {lesson.advice ? (
+                  <span className="block text-muted">{t("jev.lessonAdvice", { count: lesson.adviceCount, advice: lesson.advice })}</span>
+                ) : null}
+              </li>
             ))}
           </ul>
         </div>

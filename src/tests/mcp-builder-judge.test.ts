@@ -3,7 +3,7 @@ import test from "node:test";
 import { budgetedComplete, emptyUsage } from "@/lib/mcp/build-budget";
 import { BATCH_SYSTEM, draftCoverage, type CoverageRun } from "@/lib/mcp/builder-agent";
 import { DRAFT_RESPONSE_FORMAT } from "@/lib/mcp/builder-ir";
-import { JEV_RESPONSE_FORMAT, emptyLedger, lessonsOf, readJevAnswer, recordIssues } from "@/lib/mcp/builder-judge";
+import { JEV_RESPONSE_FORMAT, emptyLedger, lessonsOf, readJevAnswer, recordIssues, reviewLessons } from "@/lib/mcp/builder-judge";
 import { coverageOf } from "@/lib/mcp/builder";
 import { endpointHints } from "@/lib/mcp/docs-content";
 import { memoryDocsLibrary, operationContextReader } from "@/lib/mcp/docs-index";
@@ -251,7 +251,7 @@ test("categories seen three times become build-wide lessons in the drafting prom
   assert.match(later.system, /Lessons the reviewer found in earlier batches of this API:\n- Mark parameters required exactly as the documentation does\. Reviewer advice seen \d+ times: "Mark the documented parameters as required\."/);
   const summary = coverageOf(state, inventory).review!;
   assert.equal(summary.categories.param_required, state.operations.length);
-  assert.equal(summary.lessons.length, 1);
+  assert.deepEqual(summary.lessons, [{ category: "param_required", count: state.operations.length, advice: "Mark the documented parameters as required.", adviceCount: state.operations.length }]);
   assert.equal(summary.fixed, state.operations.length);
 });
 
@@ -301,4 +301,5 @@ test("Jev answers are read strictly: unknown categories drop, issues without evi
   assert.deepEqual(lessonsOf(ledger), [
     'Put each parameter where this API documents it: path, query, header, cookie, or body. Reviewer advice seen 3 times: "Send limit as a query parameter."',
   ]);
+  assert.deepEqual(reviewLessons(ledger), [{ category: "param_location", count: 3, advice: "Send limit as a query parameter.", adviceCount: 3 }]);
 });

@@ -123,6 +123,13 @@ export type McpOperationReview = {
   issues: McpJevIssue[];
 };
 
+export type McpReviewLesson = {
+  category: McpJevCategory;
+  count: number;
+  advice: string | null;
+  adviceCount: number;
+};
+
 export type McpReviewSummary = {
   enabled: boolean;
   model: string;
@@ -131,7 +138,7 @@ export type McpReviewSummary = {
   unresolved: number;
   unreviewed: number;
   categories: Partial<Record<McpJevCategory, number>>;
-  lessons: string[];
+  lessons: McpReviewLesson[];
 };
 
 export type McpReviewLedger = {

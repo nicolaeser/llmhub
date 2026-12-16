@@ -11,6 +11,7 @@ import type {
   McpJevSeverity,
   McpOperation,
   McpReviewLedger,
+  McpReviewLesson,
   McpReviewStatus,
   McpReviewSummary,
 } from "@/types/mcp-build";
@@ -290,16 +291,22 @@ export function recordIssues(ledger: McpReviewLedger, issues: readonly McpJevIss
   }
 }
 
-export function lessonsOf(ledger: McpReviewLedger | undefined): string[] {
+export function reviewLessons(ledger: McpReviewLedger | undefined): McpReviewLesson[] {
   if (!ledger) return [];
   return CATEGORY_KEYS.filter((category) => (ledger.categories[category] ?? 0) >= LESSON_THRESHOLD)
     .sort((a, b) => (ledger.categories[b] ?? 0) - (ledger.categories[a] ?? 0) || CATEGORY_KEYS.indexOf(a) - CATEGORY_KEYS.indexOf(b))
     .slice(0, MAX_LESSONS)
     .map((category) => {
       const top = Object.entries(ledger.fixes[category] ?? {}).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0];
-      const advice = top && top[1] >= 2 ? ` Reviewer advice seen ${top[1]} times: "${top[0]}"` : "";
-      return `${LESSON_TEXT[category]}${advice}`;
+      const repeated = top && top[1] >= 2 ? top : null;
+      return { category, count: ledger.categories[category] ?? 0, advice: repeated ? repeated[0] : null, adviceCount: repeated ? repeated[1] : 0 };
     });
+}
+
+export function lessonsOf(ledger: McpReviewLedger | undefined): string[] {
+  return reviewLessons(ledger).map(({ category, advice, adviceCount }) =>
+    advice ? `${LESSON_TEXT[category]} Reviewer advice seen ${adviceCount} times: "${advice}"` : LESSON_TEXT[category],
+  );
 }
 
 export function reviewSummary(ledger: McpReviewLedger, operations: readonly McpOperation[]): McpReviewSummary {
@@ -312,6 +319,6 @@ export function reviewSummary(ledger: McpReviewLedger, operations: readonly McpO
     unresolved: count("unresolved"),
     unreviewed: count("unreviewed"),
     categories: { ...ledger.categories },
-    lessons: lessonsOf(ledger),
+    lessons: reviewLessons(ledger),
   };
 }
