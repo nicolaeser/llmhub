@@ -1,6 +1,7 @@
 import { errorSummary } from "@/lib/logging/format";
 import type {
   AnthropicErrorBody,
+  AnthropicErrorDetails,
   AnthropicErrorType,
   GateErrorOptions,
   GatewayErrorCode,
@@ -56,6 +57,9 @@ export class GateError extends Error {
   readonly param: string | null;
   readonly retryAt: number | null;
   readonly requestScoped: boolean;
+  readonly details: AnthropicErrorDetails | null;
+  readonly upstreamRequestId: string | null;
+  readonly upstreamShouldRetry: boolean | null;
 
   constructor(
     readonly status: number,
@@ -69,6 +73,9 @@ export class GateError extends Error {
     this.param = options.param ?? null;
     this.retryAt = options.retryAt ?? null;
     this.requestScoped = options.requestScoped ?? false;
+    this.details = options.details ?? null;
+    this.upstreamRequestId = options.upstreamRequestId ?? null;
+    this.upstreamShouldRetry = options.upstreamShouldRetry ?? null;
   }
 
   get type(): GatewayErrorType {
@@ -91,6 +98,17 @@ export function upstreamBlockedError(): GateError {
   return new GateError(502, "upstream_url_blocked", "the upstream address is link-local or cloud metadata and was refused", {
     requestScoped: true,
   });
+}
+
+export const AUTO_MODE_CHECK_RETIRED = "auto_mode_gateway_check_retired";
+
+const REQUEST_SHAPE_STATUSES = new Set([400, 403, 422]);
+const CAPABILITY_REJECTION =
+  /capability_rejected:|auto_mode_gateway_check_retired|dangerous-tool-use-|\bsafeguards\b|unexpected value\(s\)|anthropic-beta/i;
+
+export function capabilityRejected(err: unknown): boolean {
+  if (!(err instanceof GateError) || !REQUEST_SHAPE_STATUSES.has(err.status)) return false;
+  return err.details?.error_code === AUTO_MODE_CHECK_RETIRED || CAPABILITY_REJECTION.test(err.message);
 }
 
 export function isConnectionFailure(err: unknown): err is TypeError {
@@ -158,10 +176,11 @@ export function anthropicErrorBody(
   status: number,
   message: string,
   requestId?: string,
+  details?: AnthropicErrorDetails | null,
 ): AnthropicErrorBody {
   return {
     type: "error",
-    error: { type: anthropicErrorType(status), message },
+    error: { type: anthropicErrorType(status), message, ...(details ? { details } : {}) },
     ...(requestId ? { request_id: requestId } : {}),
   };
 }

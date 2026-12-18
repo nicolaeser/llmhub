@@ -129,6 +129,29 @@ export function overlapsPlaceholder(text: string, span: Pick<PiiSpan, "start" | 
   return false;
 }
 
+export type KnownPiiValue = { entity: string; value: string };
+
+const KNOWN_VALUE_MIN_CHARS = 2;
+const WORD_CHAR = /[\p{L}\p{N}_]/u;
+
+function cutsWord(text: string, start: number, end: number): boolean {
+  const joinsBefore = WORD_CHAR.test(text[start] ?? "") && WORD_CHAR.test(text[start - 1] ?? "");
+  const joinsAfter = WORD_CHAR.test(text[end - 1] ?? "") && WORD_CHAR.test(text[end] ?? "");
+  return joinsBefore || joinsAfter;
+}
+
+export function knownValueSpans(text: string, known: readonly KnownPiiValue[]): PiiSpan[] {
+  const spans: PiiSpan[] = [];
+  for (const { entity, value } of known) {
+    if (value.length < KNOWN_VALUE_MIN_CHARS) continue;
+    for (let start = text.indexOf(value); start >= 0; start = text.indexOf(value, start + value.length)) {
+      const span: PiiSpan = { entity, start, end: start + value.length, score: 1, source: "model" };
+      if (!cutsWord(text, span.start, span.end) && !overlapsPlaceholder(text, span)) spans.push(span);
+    }
+  }
+  return spans;
+}
+
 function utf16Index(text: string): (point: number) => number | undefined {
   if (!/[\uD800-\uDFFF]/.test(text)) return (point) => (point <= text.length ? point : undefined);
   const offsets = [0];

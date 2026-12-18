@@ -5,7 +5,7 @@ import { outboundBlocked } from "@/lib/http/outbound-guard";
 import { DRAIN_RETRY_SECONDS, isDraining } from "@/lib/http/drain";
 import { authenticateBearer } from "@/lib/gateway/access/principal";
 import { defaultEntityIds } from "@/lib/gateway/safety/pii";
-import { redactWithPolicy } from "@/lib/gateway/safety/pii-detector";
+import { redactRequestBody } from "@/lib/gateway/safety/pii-detector";
 import { bindPiiVault, PiiVault } from "@/lib/gateway/safety/pii-vault";
 import { outputGuard, screenRequest } from "@/lib/gateway/safety/guardrails";
 import { alertPiiBlocked, alertUpstreamFailure } from "@/lib/alerts/notify";
@@ -63,9 +63,13 @@ export function wantsAnthropicErrors(req: Request): boolean {
   return gatewayPath(new URL(req.url).pathname).startsWith("/v1/messages") || req.headers.has("anthropic-version");
 }
 
+function upstreamRetryHint(gate: GateError): Record<string, string> {
+  return gate.upstreamShouldRetry === null ? {} : { "x-should-retry": String(gate.upstreamShouldRetry) };
+}
+
 export function retryHeaders(gate: GateError, now = Date.now()): Record<string, string> {
   if (gate.requestScoped) return { "x-should-retry": "false" };
-  if (gate.retryAt === null || (gate.status !== 429 && gate.status < 500)) return {};
+  if (gate.retryAt === null || (gate.status !== 429 && gate.status < 500)) return upstreamRetryHint(gate);
   const seconds = Math.max(1, Math.ceil((gate.retryAt - now) / 1000));
   return {
     "retry-after": String(seconds),
@@ -103,16 +107,28 @@ export function gateResponse(err: unknown, req: Request): NextResponse {
   void alertUpstreamFailure(err);
   const gate = toGateError(err);
   const requestId = newRequestId();
+  const upstreamId = gate.upstreamRequestId;
   if (gate.status >= 500 && gate.code !== "server_restarting") {
     const cause = connectionFailureReason(err);
-    logger.error("gateway.error", { requestId, code: gate.code, ...errorFields(err), ...(cause ? { errCause: cause } : {}) });
+    logger.error("gateway.error", {
+      requestId,
+      code: gate.code,
+      ...(upstreamId ? { upstreamRequestId: upstreamId } : {}),
+      ...errorFields(err),
+      ...(cause ? { errCause: cause } : {}),
+    });
   }
   const now = Date.now();
   const retry = retryHeaders(gate, now);
   if (wantsAnthropicErrors(req)) {
-    return NextResponse.json(anthropicErrorBody(gate.status, gate.message, requestId), {
+    return NextResponse.json(anthropicErrorBody(gate.status, gate.message, upstreamId ?? requestId, gate.details), {
       status: gate.status,
-      headers: { "request-id": requestId, "x-request-id": requestId, ...retry, ...usageLimitHeaders(gate, true, now) },
+      headers: {
+        "request-id": upstreamId ?? requestId,
+        "x-request-id": requestId,
+        ...retry,
+        ...usageLimitHeaders(gate, true, now),
+      },
     });
   }
   return NextResponse.json(openAIErrorBody(gate, now), {
@@ -290,10 +306,11 @@ export async function applyGuardrails(
   if (!pii.enabled) return { body: screened.body, output: outputGuard(guardrails, null) };
   const entities = pii.entities.length ? pii.entities : defaultEntityIds();
   const found = new Set<string>();
+  const sessionFound = new Set<string>();
   const vault = pii.mode === "restore" ? new PiiVault() : null;
   let redacted: JsonMap;
   try {
-    redacted = (await redactWithPolicy(screened.body, pii, found, vault)) as JsonMap;
+    redacted = await redactRequestBody(screened.body, pii, found, vault, sessionFound);
   } catch (err) {
     if (!(err instanceof GateError)) throw err;
     return rejectRequest(principal, body, err, "pii_blocked");
@@ -302,7 +319,7 @@ export async function applyGuardrails(
     trace.request = redacted;
     trace.piiMode = pii.mode;
     if (vault) bindPiiVault(trace, vault);
-    for (const id of found) trace.piiInput.add(id);
+    for (const id of [...found, ...sessionFound]) trace.piiInput.add(id);
   }
   if (pii.mode === "block" && found.size) {
     void alertPiiBlocked(principal, found);

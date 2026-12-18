@@ -3,6 +3,7 @@ import { recordUsageOrLog } from "@/lib/gateway/billing/billing";
 import { spendTag } from "@/lib/gateway/access/gate";
 import { GateError } from "@/lib/gateway/errors";
 import { screenRequest } from "@/lib/gateway/safety/guardrails";
+import { elideSafeguards } from "@/lib/gateway/request-logs/log-content";
 import { defaultEntityIds, redactJSON } from "@/lib/gateway/safety/pii";
 import { redactWithPolicy } from "@/lib/gateway/safety/pii-detector";
 import { vaultOf } from "@/lib/gateway/safety/pii-vault";
@@ -69,7 +70,8 @@ export async function traceStep(principal: Principal, body: JsonMap): Promise<vo
   const trace = principal.trace;
   if (!trace) return;
   const { pii } = await resolvePolicies(principal);
+  const logged = elideSafeguards(body);
   trace.request = pii.enabled
-    ? redactJSON(body, pii.entities.length ? pii.entities : defaultEntityIds(), "", new Set())
-    : body;
+    ? redactJSON(logged, pii.entities.length ? pii.entities : defaultEntityIds(), "", new Set())
+    : logged;
 }

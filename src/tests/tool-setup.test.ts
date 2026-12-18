@@ -92,6 +92,24 @@ test("declarative configs and scripts build cleanly for all supported tools", ()
   }
 });
 
+test("Claude Code and Claude Desktop setups never turn auto mode server checks off", () => {
+  const serverCheckOverrides = /CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS|CLAUDE_CODE_AUTO_MODE_SERVER|inferenceGatewayAutoModeServerChecks|autoModeEnabled/;
+  for (const tool of ["claudeCode", "claudeDesktop"] as const) {
+    for (const mode of ["llm", "combined"] as const) {
+      const plan = basePlan(tool, mode);
+      for (const cfg of buildToolConfigs(plan)) assert.doesNotMatch(cfg.content, serverCheckOverrides, `${tool} ${mode} ${cfg.id}`);
+      for (const shell of ["sh", "ps1"] as const) assert.doesNotMatch(renderSetupScript(plan, shell), serverCheckOverrides, `${tool} ${mode} ${shell}`);
+    }
+  }
+  const desktop = buildToolConfigs(basePlan("claudeDesktop", "llm")).find((cfg) => cfg.id === "claude-desktop-gateway");
+  assert.deepEqual(Object.keys(JSON.parse(desktop!.content) as Record<string, unknown>), [
+    "inferenceProvider",
+    "inferenceGatewayBaseUrl",
+    "inferenceGatewayApiKey",
+    "inferenceGatewayAuthScheme",
+  ]);
+});
+
 test("combined mode automatically injects X-LLMHub-MCP: off for Claude Code, Codex, and OpenCode", () => {
   const claudeCombined = buildToolConfigs(basePlan("claudeCode", "combined"));
   const claudeSettings = JSON.parse(claudeCombined[0]!.content) as { env: Record<string, string> };

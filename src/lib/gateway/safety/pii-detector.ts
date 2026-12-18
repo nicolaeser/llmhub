@@ -8,27 +8,32 @@ import { GateError } from "@/lib/gateway/errors";
 import {
   applyPiiSpans,
   defaultEntityIds,
+  joinSafeguards,
   mapScannedStrings,
+  mapSessionStrings,
   piiPatternSpans,
   redactCredentials,
   redactJSON,
   redactPii,
+  splitSafeguards,
 } from "@/lib/gateway/safety/pii";
 import {
   chunkText,
   createSlots,
+  knownValueSpans,
   mergePiiSpans,
   overlapsPlaceholder,
   parseDetections,
   PII_DETECT_PATH,
   worthDetecting,
+  type KnownPiiValue,
 } from "@/lib/gateway/safety/pii-spans";
 import { withActiveVault, type PiiVault } from "@/lib/gateway/safety/pii-vault";
 import { logger } from "@/lib/logging/logger";
 import { featureModel } from "@/lib/models/feature-models";
 import { getPiiDetector } from "@/lib/settings/enterprise";
-import type { Principal } from "@/types/gateway";
-import type { PiiModelSpan, PiiPolicy, PiiSpan } from "@/types/guardrails";
+import type { JsonMap, Principal } from "@/types/gateway";
+import type { PiiDetector, PiiModelSpan, PiiPolicy, PiiSpan } from "@/types/guardrails";
 
 export const PII_DETECT_CONCURRENCY = 2;
 export const PII_DETECT_QUEUE = 32;
@@ -180,14 +185,21 @@ export function piiDetectorUnavailable(): GateError {
   return new GateError(503, "pii_detector_unavailable", "PII detection is unavailable, so the request was blocked");
 }
 
-export async function redactWithPolicy(
+type PolicyScan = { value: unknown; via: PiiDetector; known: KnownPiiValue[] };
+
+function entitiesOf(pii: PiiPolicy): string[] {
+  return pii.entities.length ? pii.entities : defaultEntityIds();
+}
+
+async function scanWithPolicy(
   value: unknown,
   pii: PiiPolicy,
   found: Set<string>,
   vault: PiiVault | null,
-): Promise<unknown> {
-  const entities = pii.entities.length ? pii.entities : defaultEntityIds();
-  if (pii.detector !== "model" && pii.detector !== "both") return redactJSON(value, entities, "", found, vault);
+): Promise<PolicyScan> {
+  const entities = entitiesOf(pii);
+  const byPatterns = (): PolicyScan => ({ value: redactJSON(value, entities, "", found, vault), via: "patterns", known: [] });
+  if (pii.detector !== "model" && pii.detector !== "both") return byPatterns();
   const credentialFound = new Set<string>();
   const cleaned = new Map<string, string>();
   mapScannedStrings(value, (text) => {
@@ -209,20 +221,71 @@ export async function redactWithPolicy(
   } catch (err) {
     noteFailure(model, err);
     if (pii.failure === "block") throw piiDetectorUnavailable();
-    return redactJSON(value, entities, "", found, vault);
+    return byPatterns();
   }
   for (const id of credentialFound) found.add(id);
   const enabled = new Set(entities);
-  return withActiveVault(vault, () =>
+  const known = new Map<string, KnownPiiValue>();
+  const remember = (text: string, spans: PiiSpan[]): PiiSpan[] => {
+    for (const span of spans) {
+      const marked = text.slice(span.start, span.end);
+      known.set(`${span.entity}\0${marked}`, { entity: span.entity, value: marked });
+    }
+    return spans;
+  };
+  const redacted = withActiveVault(vault, () =>
     mapScannedStrings(value, (text) => {
       const clean = cleaned.get(text) ?? text;
       const spans: PiiSpan[] = (detected.get(clean) ?? [])
         .filter((span) => enabled.has(span.entity) && !overlapsPlaceholder(clean, span))
         .map((span) => ({ ...span, source: "model" }));
-      if (pii.detector === "model") return applyPiiSpans(clean, mergePiiSpans(spans), found);
+      if (pii.detector === "model") return applyPiiSpans(clean, remember(clean, mergePiiSpans(spans)), found);
       const patterns = piiPatternSpans(clean, entities);
-      if (!patterns) return redactPii(applyPiiSpans(clean, mergePiiSpans(spans), found), entities, found);
-      return applyPiiSpans(clean, mergePiiSpans([...spans, ...patterns]), found);
+      if (!patterns) return redactPii(applyPiiSpans(clean, remember(clean, mergePiiSpans(spans)), found), entities, found);
+      return applyPiiSpans(clean, remember(clean, mergePiiSpans([...spans, ...patterns])), found);
     }),
   );
+  return { value: redacted, via: pii.detector, known: [...known.values()] };
+}
+
+export async function redactWithPolicy(
+  value: unknown,
+  pii: PiiPolicy,
+  found: Set<string>,
+  vault: PiiVault | null,
+): Promise<unknown> {
+  return (await scanWithPolicy(value, pii, found, vault)).value;
+}
+
+function redactSafeguards(
+  safeguards: unknown,
+  entities: string[],
+  scan: PolicyScan,
+  found: Set<string>,
+  vault: PiiVault | null,
+): unknown {
+  return withActiveVault(vault, () =>
+    mapSessionStrings(safeguards, (text) => {
+      if (scan.via === "patterns") return redactPii(text, entities, found);
+      const clean = redactCredentials(text, entities, found);
+      const known = knownValueSpans(clean, scan.known);
+      const patterns = scan.via === "both" ? piiPatternSpans(clean, entities) : [];
+      if (!patterns) return redactPii(applyPiiSpans(clean, mergePiiSpans(known), found), entities, found);
+      return applyPiiSpans(clean, mergePiiSpans([...known, ...patterns]), found);
+    }),
+  );
+}
+
+export async function redactRequestBody(
+  body: JsonMap,
+  pii: PiiPolicy,
+  found: Set<string>,
+  vault: PiiVault | null,
+  sessionFound: Set<string>,
+): Promise<JsonMap> {
+  const split = splitSafeguards(body);
+  if (!split) return (await redactWithPolicy(body, pii, found, vault)) as JsonMap;
+  const scan = await scanWithPolicy(split.rest, pii, found, vault);
+  const safeguards = redactSafeguards(split.safeguards, entitiesOf(pii), scan, sessionFound, vault);
+  return joinSafeguards(body, scan.value as JsonMap, safeguards);
 }

@@ -1,15 +1,35 @@
 import { asRecord } from "@/lib/gateway/core";
 import { ANTHROPIC_VERSION_2023, ANTHROPIC_VERSION_HEADER } from "@/lib/gateway/protocols/anthropic-version";
+import { speaksAnthropic } from "@/lib/gateway/upstreams/provider-kinds";
 import type { JsonMap } from "@/types/gateway";
 
 export const CLAUDE_CODE_VERSION = "2.1.280";
 export const CLAUDE_CODE_IDENTITY = "You are Claude Code, Anthropic's official CLI for Claude.";
 export const CLAUDE_OAUTH_BETAS = ["claude-code-20250219", "oauth-2025-04-20"] as const;
 export const CLAUDE_CODE_BILLING_PREFIX = "x-anthropic-billing-header:";
+export const AUTO_MODE_SAFEGUARDS_BETA = "dangerous-tool-use-2026-09-03";
+export const AUTO_MODE_BETA_PREFIX = "dangerous-tool-use-";
 const CLAUDE_CODE_SYSTEM_PREFIXES = [
   "You are Claude Code, Anthropic's official CLI for Claude",
   "You are a Claude agent, built on Anthropic's Claude Agent SDK",
 ] as const;
+
+export function carriesAutoModeChecks(kind: string): boolean {
+  return speaksAnthropic(kind) || kind === "vertex";
+}
+
+export function isAutoModeBeta(beta: string): boolean {
+  return beta.trim().toLowerCase().startsWith(AUTO_MODE_BETA_PREFIX);
+}
+
+export function withoutAutoModeBetas(value: string): string {
+  const betas = value.split(",");
+  if (!betas.some(isAutoModeBeta)) return value;
+  return betas
+    .map((beta) => beta.trim())
+    .filter((beta) => beta && !isAutoModeBeta(beta))
+    .join(",");
+}
 
 export function claudeIdentityHeaders(): Record<string, string> {
   return {

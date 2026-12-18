@@ -18,7 +18,13 @@ import { noteServed, runAffinity } from "@/lib/gateway/routing/deployment-affini
 import { SESSION_AFFINITY_HEADER } from "@/lib/gateway/routing/session-fingerprint";
 import { cleanModelName, effectivePool, hiddenFrom, outsidePool, routable } from "@/lib/gateway/routing/route-pool";
 import { servesMessages, speaksAnthropic, speaksGoogle, speaksKimi, speaksMuse } from "@/lib/gateway/upstreams/provider-kinds";
-import { entitlementRefusal, withClaudeBetas, withClaudeIdentity } from "@/lib/gateway/upstreams/claude";
+import {
+  carriesAutoModeChecks,
+  entitlementRefusal,
+  withClaudeBetas,
+  withClaudeIdentity,
+  withoutAutoModeBetas,
+} from "@/lib/gateway/upstreams/claude";
 import {
   ANTIGRAVITY_STREAM_PATH,
   antigravityCompletion,
@@ -74,7 +80,9 @@ import {
 import { asRecord, asString, isUnavailableError, RouterError, routerGateError } from "@/lib/gateway/core";
 import { parseJsonOrNull } from "@/lib/utils/json";
 import { costFilter, costRejected } from "@/lib/gateway/billing/cost-cap";
+import { SAFEGUARDS_FIELD } from "@/lib/gateway/safety/pii";
 import type { DevinResetLookup } from "@/types/devin";
+import type { AnthropicErrorDetails, GateErrorOptions } from "@/types/errors";
 import type { JsonMap, Principal, ProxyFirstResult } from "@/types/gateway";
 import type { ResolvedDeployment, RoutePool, RouterWait, RunRouting } from "@/types/routing";
 import type { LimitWindow, UpstreamAuth } from "@/types/providers";
@@ -104,13 +112,26 @@ export function upstreamAnthropicVersion(dep: ResolvedDeployment, clientHeaders?
   return servesMessages(dep.kind) && requested ? ANTHROPIC_VERSION_2023 : null;
 }
 
+function autoModeClientHeaders(kind: string, extra?: HeadersInit): HeadersInit | undefined {
+  if (!extra || carriesAutoModeChecks(kind)) return extra;
+  const headers = new Headers(extra);
+  const betas = headers.get("anthropic-beta");
+  if (betas === null) return extra;
+  const kept = withoutAutoModeBetas(betas);
+  if (kept === betas) return extra;
+  if (kept) headers.set("anthropic-beta", kept);
+  else headers.delete("anthropic-beta");
+  return headers;
+}
+
 export function upstreamHeaders(
   dep: ResolvedDeployment,
   auth: UpstreamAuth,
   extra?: HeadersInit,
   path = "",
 ): Record<string, string> {
-  if (viaConnect(dep)) return connectHeaders(auth, extra);
+  const client = autoModeClientHeaders(dep.kind, extra);
+  if (viaConnect(dep)) return connectHeaders(auth, client);
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   if (dep.kind === "anthropic") {
     headers["x-api-key"] = auth.key;
@@ -124,8 +145,8 @@ export function upstreamHeaders(
     headers["X-Title"] = "LLM Hub";
   }
   const forwardAll = speaksAnthropic(dep.kind);
-  if (extra) {
-    const src = extra instanceof Headers ? extra : new Headers(extra);
+  if (client) {
+    const src = client instanceof Headers ? client : new Headers(client);
     src.forEach((value, key) => {
       const name = key.toLowerCase();
       if (UNFORWARDED_CLIENT_HEADERS.has(name)) return;
@@ -314,6 +335,7 @@ export function prepareBody(
 ): JsonMap {
   let payload: JsonMap = { ...body, model: dep.model || (typeof body.model === "string" ? plainModel(body.model) : body.model) };
   for (const key of GATEWAY_ONLY_KEYS) delete payload[key];
+  if (!carriesAutoModeChecks(dep.kind)) delete payload[SAFEGUARDS_FIELD];
   if (path === "/systemone") {
     delete payload.stream;
     return payload;
@@ -640,9 +662,33 @@ export function upstreamRetryAt(
   return googleRetryAt(error, now) ?? retryAfterAt(headers, now, random);
 }
 
+const UPSTREAM_REQUEST_ID_MAX = 200;
+const DETAILS_ERROR_CODE = /^[A-Za-z0-9_.:-]{1,128}$/;
+
+function upstreamRequestId(headers: Headers | undefined): string | null {
+  const value = headers?.get("request-id")?.trim() ?? "";
+  return value && value.length <= UPSTREAM_REQUEST_ID_MAX ? value : null;
+}
+
+function upstreamShouldRetry(headers: Headers | undefined): boolean | null {
+  const value = headers?.get("x-should-retry")?.trim().toLowerCase();
+  if (value === "true") return true;
+  return value === "false" ? false : null;
+}
+
+export function upstreamReply(headers: Headers | undefined): Pick<GateErrorOptions, "upstreamRequestId" | "upstreamShouldRetry"> {
+  return { upstreamRequestId: upstreamRequestId(headers), upstreamShouldRetry: upstreamShouldRetry(headers) };
+}
+
+function errorDetails(error: JsonMap | null): AnthropicErrorDetails | null {
+  const code = asRecord(error?.details)?.error_code;
+  return typeof code === "string" && DETAILS_ERROR_CODE.test(code) ? { error_code: code } : null;
+}
+
 export function upstreamError(status: number, json: unknown, headers?: Headers): GateError {
   const error = asRecord(errorEnvelope(json)?.error);
-  const passCode = status !== 401 && status !== 403 && typeof error?.code === "string" && error.code;
+  const keepsCodes = status !== 401 && status !== 403;
+  const passCode = keepsCodes && typeof error?.code === "string" && error.code;
   const sent = sentMessage(json);
   const message = sent || fallbackMessage(status);
   const requestScoped = status === 429 && entitlementRefusal(message);
@@ -652,6 +698,8 @@ export function upstreamError(status: number, json: unknown, headers?: Headers):
       upstreamCode: passCode || undefined,
       retryAt: requestScoped ? null : upstreamRetryAt(status, json, Date.now(), headers),
       requestScoped,
+      details: keepsCodes ? errorDetails(error) : null,
+      ...upstreamReply(headers),
     }),
     sent,
   );

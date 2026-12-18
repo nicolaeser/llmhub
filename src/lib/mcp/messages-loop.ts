@@ -199,6 +199,8 @@ class MessagesRound {
   stopSequence: unknown = null;
   usage: JsonMap = {};
   private blocks = new Map<number, McpMessagesBlock>();
+  private closingEvent: JsonMap = {};
+  private closingDelta: JsonMap = {};
 
   constructor(
     private readonly toolset: McpToolset,
@@ -213,6 +215,8 @@ class MessagesRound {
     }
     if (event.type === "message_delta") {
       const delta = asRecord(event.delta);
+      this.closingEvent = { ...this.closingEvent, ...event };
+      this.closingDelta = { ...this.closingDelta, ...delta };
       if (delta && "stop_reason" in delta) this.stop = delta.stop_reason;
       if (delta && "stop_sequence" in delta) this.stopSequence = delta.stop_sequence;
       for (const [key, value] of Object.entries(asRecord(event.usage) ?? {})) {
@@ -241,6 +245,15 @@ class MessagesRound {
     }
     if (event.type === "content_block_stop" && entry) return entry.mcp ? null : { ...event, index: entry.out };
     return event;
+  }
+
+  closing(stop: unknown, usage: JsonMap): JsonMap {
+    return {
+      ...this.closingEvent,
+      type: "message_delta",
+      delta: { ...this.closingDelta, stop_reason: stop ?? "end_turn", stop_sequence: this.stopSequence ?? null },
+      usage,
+    };
   }
 
   content(): JsonMap[] {
@@ -321,14 +334,7 @@ export async function streamMcpMessages(input: {
           if (!proceed) {
             const callerTools = uses.length - mcp.length;
             const stop = round.stop === "tool_use" && !callerTools ? "end_turn" : round.stop;
-            emit([
-              sseEvent("message_delta", {
-                type: "message_delta",
-                delta: { stop_reason: stop ?? "end_turn", stop_sequence: round.stopSequence ?? null },
-                usage,
-              }),
-              sseEvent("message_stop", { type: "message_stop" }),
-            ]);
+            emit([sseEvent("message_delta", round.closing(stop, usage)), sseEvent("message_stop", { type: "message_stop" })]);
             break;
           }
           const records = await executeCalls(ctx, mcp, request, deadline);

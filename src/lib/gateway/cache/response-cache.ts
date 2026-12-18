@@ -266,6 +266,7 @@ export function cacheBypassed(headers: Headers, body: Record<string, unknown>): 
   if (bypass === "true" || bypass === "1") return true;
   if (headers.get("cache-control")?.toLowerCase().includes("no-cache")) return true;
   if (body.stream === true) return true;
+  if (body.safeguards !== undefined) return true;
   const cache = body.cache;
   if (cache === false) return true;
   if (cache && typeof cache === "object" && !Array.isArray(cache)) {

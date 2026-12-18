@@ -30,6 +30,12 @@ export function sseData(payload: unknown): string {
   return `data: ${typeof payload === "string" ? payload : JSON.stringify(payload)}\n\n`;
 }
 
+function relayedPayload(payload: string, mapped: JsonMap): string {
+  const data = JSON.stringify(mapped);
+  if (data === payload || payload.includes("\n")) return data;
+  return JSON.stringify(parseJsonOrNull(payload)) === data ? payload : data;
+}
+
 export function relayEvent(block: string, options: SseRelayOptions): string | null {
   let event = "";
   const data: string[] = [];
@@ -49,7 +55,7 @@ export function relayEvent(block: string, options: SseRelayOptions): string | nu
   const type = event || (typeof json.type === "string" ? json.type : "");
   const mapped = options.map ? options.map(json, type) : json;
   if (mapped === null) return null;
-  return serialize(event, JSON.stringify(mapped));
+  return serialize(event, relayedPayload(payload, mapped));
 }
 
 export function keepServerFor(task: Promise<void>): boolean {

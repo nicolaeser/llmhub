@@ -197,6 +197,7 @@ export async function streamMessages(input: MessagesInput & { req: Request }): P
   let streamed = "";
   let stopped = false;
   let upstreamFailure: GateError | null = null;
+  const openedBlocks = new Set<unknown>();
   const incomplete = (failure: unknown): GateError | null => {
     if (stopped && !upstreamFailure) return null;
     if (upstreamFailure) return upstreamFailure;
@@ -224,8 +225,11 @@ export async function streamMessages(input: MessagesInput & { req: Request }): P
       const mapped = screenMessageEvent(json, screen);
       if (screen?.blocked) {
         if (event === "content_block_start" || event === "content_block_delta") return null;
+        if (event === "content_block_stop" && !openedBlocks.has(json.index)) return null;
         const delta = asRecord(mapped.delta);
         if (event === "message_delta" && delta) Object.assign(delta, { stop_reason: "refusal", stop_sequence: null });
+      } else if (event === "content_block_start") {
+        openedBlocks.add(json.index);
       }
       transcript.push(mapped, event);
       publishLive();

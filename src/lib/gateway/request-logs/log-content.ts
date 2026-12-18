@@ -1,6 +1,6 @@
 import { asArray, asRecord, asString } from "@/lib/gateway/core";
 import { attachmentRefOf } from "@/lib/gateway/request-logs/log-attachments";
-import { isOpaqueText } from "@/lib/gateway/safety/pii";
+import { isOpaqueText, SAFEGUARDS_FIELD } from "@/lib/gateway/safety/pii";
 import type { JsonMap } from "@/types/gateway";
 import type { LogPayload, TranscriptEntry } from "@/types/logs";
 
@@ -51,6 +51,13 @@ export function logPayload(value: unknown): LogPayload | null {
     if ((JSON.stringify(out)?.length ?? 0) <= MAX_CHARS) return { value: out, truncated: state.truncated };
   }
   return { value: "[payload too large]", truncated: true };
+}
+
+export function elideSafeguards(request: unknown): unknown {
+  const body = asRecord(request);
+  if (!body || !Object.hasOwn(body, SAFEGUARDS_FIELD)) return request;
+  const chars = JSON.stringify(body[SAFEGUARDS_FIELD])?.length ?? 0;
+  return { ...body, [SAFEGUARDS_FIELD]: `[safeguards · ${chars} chars]` };
 }
 
 type ChatSlot = {

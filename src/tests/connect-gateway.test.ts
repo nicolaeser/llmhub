@@ -1420,3 +1420,61 @@ test("a mirrored API provider that its hub withholds or no longer lists is never
   assert.equal(missing.status, 503);
   assert.deepEqual(calls, []);
 });
+
+const SAFEGUARD_RESULTS = { tool_use_verdicts: [{ tool_use_id: "toolu_01", decision: "allow", extra: { nested: true } }] };
+const TOOL_USE = { type: "tool_use", id: "toolu_01", name: "Bash", input: { command: "ls" } };
+
+test("auto mode verdicts and tool_use ids pass through both hubs in a streamed answer", async () => {
+  anthropic = () =>
+    streamReply([
+      STREAM_EVENTS[0]!,
+      ["ping", { type: "ping" }],
+      ["content_block_start", { type: "content_block_start", index: 0, content_block: { ...TOOL_USE, input: {} } }],
+      ["content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: '{"command":"ls"}' } }],
+      ["content_block_stop", { type: "content_block_stop", index: 0 }],
+      [
+        "message_delta",
+        { type: "message_delta", delta: { stop_reason: "tool_use", stop_sequence: null, safeguard_results: SAFEGUARD_RESULTS }, usage: { output_tokens: 7 } },
+      ],
+      ["message_stop", { type: "message_stop" }],
+    ]);
+  const { POST } = await import("@/app/api/subscription/v1/messages/route");
+  const res = await POST(
+    guestRequest("/api/subscription/v1/messages", { ...messages(GUEST_ALIAS), stream: true }, { "anthropic-version": "2023-06-01" }),
+  );
+  assert.equal(res.status, 200);
+  const events = (await res.text())
+    .split("\n\n")
+    .filter((block) => block.trim())
+    .map((block) => ({
+      event: /^event: (.*)$/m.exec(block)?.[1] ?? "",
+      data: JSON.parse(/^data: (.*)$/m.exec(block)?.[1] ?? "{}") as JsonMap,
+    }));
+  assert.deepEqual(
+    events.map((item) => item.event),
+    ["message_start", "ping", "content_block_start", "content_block_delta", "content_block_stop", "message_delta", "message_stop"],
+  );
+  assert.equal((events[2]!.data.content_block as JsonMap).id, TOOL_USE.id);
+  assert.equal(JSON.stringify((events[5]!.data.delta as JsonMap).safeguard_results), JSON.stringify(SAFEGUARD_RESULTS));
+});
+
+test("auto mode verdicts and tool_use ids pass through both hubs in a non-streamed answer", async () => {
+  anthropic = () =>
+    Response.json({
+      id: "msg_1",
+      type: "message",
+      role: "assistant",
+      model: UPSTREAM_MODEL,
+      content: [TOOL_USE],
+      stop_reason: "tool_use",
+      stop_sequence: null,
+      usage: { input_tokens: 11, output_tokens: 7 },
+      safeguard_results: SAFEGUARD_RESULTS,
+    });
+  const { POST } = await import("@/app/api/subscription/v1/messages/route");
+  const res = await POST(guestRequest("/api/subscription/v1/messages", messages(GUEST_ALIAS), { "anthropic-version": "2023-06-01" }));
+  assert.equal(res.status, 200);
+  const json = (await res.json()) as JsonMap;
+  assert.deepEqual(json.content, [TOOL_USE]);
+  assert.equal(JSON.stringify(json.safeguard_results), JSON.stringify(SAFEGUARD_RESULTS));
+});

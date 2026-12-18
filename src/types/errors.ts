@@ -24,11 +24,16 @@ export type AnthropicErrorType =
   | "timeout_error"
   | "overloaded_error";
 
+export type AnthropicErrorDetails = { error_code: string };
+
 export type GateErrorOptions = {
   param?: string | null;
   upstreamCode?: string;
   retryAt?: number | null;
   requestScoped?: boolean;
+  details?: AnthropicErrorDetails | null;
+  upstreamRequestId?: string | null;
+  upstreamShouldRetry?: boolean | null;
 };
 
 export type OpenAIErrorBody = {
@@ -44,7 +49,7 @@ export type OpenAIErrorBody = {
 
 export type AnthropicErrorBody = {
   type: "error";
-  error: { type: AnthropicErrorType; message: string };
+  error: { type: AnthropicErrorType; message: string; details?: AnthropicErrorDetails };
   request_id?: string;
 };
 
