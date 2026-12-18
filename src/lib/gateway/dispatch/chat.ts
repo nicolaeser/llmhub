@@ -4,6 +4,7 @@ import { recordUsage, recordUsageOrLog, usageFromUnknown } from "@/lib/gateway/b
 import { alertUpstreamFailure } from "@/lib/alerts/notify";
 import { spendTag } from "@/lib/gateway/access/gate";
 import {
+  capabilityRejected,
   CLIENT_CLOSED_STATUS,
   clientClosedError,
   connectionFailureReason,
@@ -71,6 +72,7 @@ import {
   upstreamBody,
   upstreamError,
   upstreamModel,
+  upstreamReply,
   upstreamRetryAt,
   upstreamWords,
   wireKind,
@@ -236,6 +238,7 @@ function failureClass(err: unknown, account: string | null): FailureClass {
   if (providerDepleted(err)) return "depleted";
   if (err.status === 429) return "limit";
   if (err.status === OVERLOADED_STATUS) return "overloaded";
+  if (capabilityRejected(err)) return "caller";
   if (account && ACCOUNT_REJECTED_STATUSES.has(err.status)) return "rejected";
   if (account && err.code === "no_provider_key") return "signed_out";
   if (account && err.status === 404 && MODEL_UNAVAILABLE.test(err.message)) return "model";
@@ -714,6 +717,7 @@ export async function openUpstreamStream(input: {
       if (json) throw upstreamError(res.status, json, res.headers);
       throw new GateError(res.status || 502, "upstream_error", text.slice(0, 512) || "upstream error", {
         retryAt: upstreamRetryAt(res.status, null, Date.now(), res.headers),
+        ...upstreamReply(res.headers),
       });
     }
     const body = withIdleTimeout(

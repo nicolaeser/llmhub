@@ -55,7 +55,8 @@
       "notes": {
         "models": "{route, select, subscription {/model listet jedes Chat-Modell, das dein Key nutzen darf.} other {/model listet die Claude-Modelle des Hubs; andere wählst du mit /model und dem genauen Namen.}} Die Zeilen ANTHROPIC_DEFAULT_… lassen Opus, Sonnet, Haiku und Fable auf das neueste passende Modell des Hubs zeigen.",
         "vscode": "In der VS-Code-Erweiterung trägst du dieselben Variablen unter claudeCode.environmentVariables ein.",
-        "gatewayMode": "Mit CLAUDE_CODE_USE_GATEWAY=1 liest Claude Code Limit-Resets vom Hub, sodass Apps wie T3 Code selbst weitermachen."
+        "gatewayMode": "Mit CLAUDE_CODE_USE_GATEWAY=1 liest Claude Code Limit-Resets vom Hub, sodass Apps wie T3 Code selbst weitermachen.",
+        "autoMode": "Der Auto-Modus braucht Claude Code 2.1.345 oder neuer. Der Hub reicht die Sicherheitsprüfungen des Anbieters durch, setze CLAUDE_CODE_AUTO_MODE_SERVER und CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS deshalb nicht."
       }
     },
     "codex": {
@@ -160,7 +161,8 @@
       "notes": {
         "claudeOnly": "Claude Desktop zeigt nur Claude-Modelle und blendet alle anderen aus.",
         "https": "Der Hub muss über HTTPS erreichbar sein. Einfaches http funktioniert nur auf einer Loopback-Adresse wie 127.0.0.1.",
-        "fleet": "Linux-Flotten: dieselbe Datei als root unter /etc/claude-desktop/managed-settings.json speichern, im Besitz von root und für andere nicht beschreibbar. Unter macOS und Windows erzeugt Export ein .mobileconfig- oder .reg-Profil für dein MDM."
+        "fleet": "Linux-Flotten: dieselbe Datei als root unter /etc/claude-desktop/managed-settings.json speichern, im Besitz von root und für andere nicht beschreibbar. Unter macOS und Windows erzeugt Export ein .mobileconfig- oder .reg-Profil für dein MDM.",
+        "autoMode": "Der Auto-Modus braucht Claude Desktop 19.9903.1 oder neuer. Lass <b>Server-side Auto mode checks</b> eingeschaltet; der Hub reicht die Prüfungen durch."
       }
     },
     "openWebui": {

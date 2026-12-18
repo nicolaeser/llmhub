@@ -780,3 +780,32 @@ export function redactJSON(value: unknown, entities?: string[], key = "", found?
   if (vault !== undefined) return withActiveVault(vault, () => redactJSON(value, entities, key, found));
   return mapScannedStrings(value, (text) => redactPii(text, entities, found), key);
 }
+
+export const SAFEGUARDS_FIELD = "safeguards";
+
+type JsonObject = Record<string, unknown>;
+
+export type SafeguardsSplit = { rest: JsonObject; safeguards: unknown };
+
+export function splitSafeguards(body: JsonObject): SafeguardsSplit | null {
+  if (!Object.hasOwn(body, SAFEGUARDS_FIELD)) return null;
+  const { [SAFEGUARDS_FIELD]: safeguards, ...rest } = body;
+  return { rest, safeguards };
+}
+
+export function joinSafeguards(original: JsonObject, rest: JsonObject, safeguards: unknown): JsonObject {
+  const out: JsonObject = {};
+  for (const key of Object.keys(original)) out[key] = key === SAFEGUARDS_FIELD ? safeguards : rest[key];
+  return out;
+}
+
+export function mapSessionStrings(value: unknown, map: (text: string) => string): unknown {
+  if (typeof value === "string") return isOpaqueText(value) ? value : map(value);
+  if (Array.isArray(value)) return value.map((item) => mapSessionStrings(item, map));
+  if (value && typeof value === "object") {
+    const out: JsonObject = {};
+    for (const [k, v] of Object.entries(value)) out[k] = mapSessionStrings(v, map);
+    return out;
+  }
+  return value;
+}

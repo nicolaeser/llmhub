@@ -1,5 +1,5 @@
 import { asRecord, stringifyContent } from "@/lib/gateway/core";
-import { isOpaqueText } from "@/lib/gateway/safety/pii";
+import { isOpaqueText, SAFEGUARDS_FIELD } from "@/lib/gateway/safety/pii";
 import type { JsonMap } from "@/types/gateway";
 import type { ContextDemand } from "@/types/routing";
 
@@ -14,6 +14,7 @@ const NON_PROMPT_KEYS: ReadonlySet<string> = new Set([
   "fallback",
   "signature",
   "encrypted_content",
+  SAFEGUARDS_FIELD,
 ]);
 const UNCOUNTED_CONTEXT_KEYS: ReadonlySet<string> = new Set([
   ...NON_PROMPT_KEYS,

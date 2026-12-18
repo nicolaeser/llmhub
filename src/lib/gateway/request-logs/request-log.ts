@@ -3,7 +3,7 @@ import db from "@/lib/db/prisma";
 import type { JsonValue } from "@/lib/db/types";
 import { asRecord } from "@/lib/gateway/core";
 import { connectionFailureReason } from "@/lib/gateway/errors";
-import { logPayload } from "@/lib/gateway/request-logs/log-content";
+import { elideSafeguards, logPayload } from "@/lib/gateway/request-logs/log-content";
 import { servedAffinity } from "@/lib/gateway/routing/deployment-affinity";
 import { defaultEntityIds, redactJSON, redactPii } from "@/lib/gateway/safety/pii";
 import { piiRestoreSummary, vaultOf } from "@/lib/gateway/safety/pii-vault";
@@ -62,7 +62,7 @@ export async function writeRequestLog(entry: RequestLogEntry): Promise<void> {
   const piiOutput = new Set(trace?.piiOutput ?? []);
   const scanned = Boolean(trace?.piiMode);
   const piiRestore = piiRestoreSummary(vaultOf(trace), entry.response);
-  let request = trace?.request ?? entry.request;
+  let request = elideSafeguards(trace?.request ?? entry.request);
   let response = entry.response;
   let error = errorText(entry.error);
   let tag = entry.tag;

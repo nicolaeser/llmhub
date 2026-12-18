@@ -170,7 +170,7 @@ function claudeCodeGuide(values: GuideValues, urls: ReturnType<typeof gatewayUrl
       { id: "status" },
       { id: "check" },
     ],
-    notes: ["models", "vscode", "gatewayMode"],
+    notes: ["models", "vscode", "gatewayMode", "autoMode"],
   };
 }
 
@@ -186,7 +186,7 @@ function claudeDesktopGuide(values: GuideValues, urls: ReturnType<typeof gateway
       { id: "apply", args: { key: KEY_PLACEHOLDER } },
       { id: "check" },
     ],
-    notes: ["claudeOnly", "https", "fleet"],
+    notes: ["claudeOnly", "https", "fleet", "autoMode"],
   };
 }
 

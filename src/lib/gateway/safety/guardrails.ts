@@ -1,4 +1,4 @@
-import { PII_CATALOG, redactPii, skipsScan } from "@/lib/gateway/safety/pii";
+import { joinSafeguards, PII_CATALOG, redactPii, skipsScan, splitSafeguards } from "@/lib/gateway/safety/pii";
 import type { JsonMap, RequestTrace } from "@/types/gateway";
 import type {
   CompiledRule,
@@ -325,7 +325,9 @@ export function screenRequest(
     hits,
     blocked: false,
   };
-  return { body: scanRequestValue(body, "", false, scan) as JsonMap, blocked: scan.blocked };
+  const split = splitSafeguards(body);
+  const screened = scanRequestValue(split?.rest ?? body, "", false, scan) as JsonMap;
+  return { body: split ? joinSafeguards(body, screened, split.safeguards) : screened, blocked: scan.blocked };
 }
 
 export function outputGuard(policy: GuardrailPolicy, pii: string[] | null, piiFlagOnly = false): OutputGuard | null {
