@@ -18,7 +18,7 @@ export function buildVersion(channel, commit, commitDate) {
   return {
     version,
     prerelease,
-    tags: prerelease ? [version, `dev-${short}`, "dev"] : [version, short, "latest"],
+    imageTag: prerelease ? "dev" : "latest",
   };
 }
 
@@ -29,5 +29,5 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   const metadata = buildVersion(process.env.CHANNEL, commit, date);
   if (!process.env.GITHUB_OUTPUT) throw new Error("GITHUB_OUTPUT is required");
   appendFileSync(process.env.GITHUB_OUTPUT,
-    `version=${metadata.version}\nprerelease=${metadata.prerelease}\ntags=${JSON.stringify(metadata.tags)}\n`);
+    `version=${metadata.version}\nprerelease=${metadata.prerelease}\nimage_tag=${metadata.imageTag}\n`);
 }

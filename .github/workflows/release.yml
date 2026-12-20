@@ -24,7 +24,6 @@ jobs:
       contents: read
       packages: write
     with:
-      channel: ${{ github.ref_name }}
       publish: true
     secrets:
       antigravity_client_secret: ${{ secrets.ANTIGRAVITY_CLIENT_SECRET }}
@@ -42,7 +41,7 @@ jobs:
       digest: ${{ steps.manifest.outputs.digest }}
     env:
       VERSION: ${{ needs.build.outputs.version }}
-      TAGS: ${{ needs.build.outputs.tags }}
+      IMAGE_TAG: ${{ needs.build.outputs.image_tag }}
     steps:
       - uses: actions/download-artifact@v8
         with:
@@ -62,18 +61,18 @@ jobs:
         id: manifest
         working-directory: ${{ runner.temp }}/digests
         run: |
-          mapfile -t tags < <(jq -r --arg image "${IMAGE}" '.[] | "--tag=\($image):\(.)"' <<<"${TAGS}")
           sources=()
           for digest in *; do
+            [[ "${digest}" =~ ^[0-9a-f]{64}$ ]] || exit 1
             sources+=("${IMAGE}@sha256:${digest}")
           done
           if [ "${#sources[@]}" -ne 2 ]; then
             echo "Expected 2 platform digests, got ${#sources[@]}" >&2
             exit 1
           fi
-          docker buildx imagetools create "${tags[@]}" "${sources[@]}"
-          docker buildx imagetools inspect "${IMAGE}:${VERSION}"
-          digest="$(docker buildx imagetools inspect "${IMAGE}:${VERSION}" --format '{{json .Manifest}}' | jq -r .digest)"
+          metadata="${RUNNER_TEMP}/manifest.json"
+          docker buildx imagetools create --tag "${IMAGE}:${IMAGE_TAG}" --metadata-file "${metadata}" "${sources[@]}"
+          digest="$(jq -er '."containerimage.descriptor".digest | select(test("^sha256:[0-9a-f]{64}$"))' "${metadata}")"
           echo "digest=${digest}" >> "${GITHUB_OUTPUT}"
           echo "platform_digests=${sources[*]}" >> "${GITHUB_OUTPUT}"
 
@@ -111,12 +110,9 @@ jobs:
       - name: Sign container images
         env:
           DIGEST: ${{ steps.manifest.outputs.digest }}
-        working-directory: ${{ runner.temp }}/digests
+          PLATFORM_DIGESTS: ${{ steps.manifest.outputs.platform_digests }}
         run: |
-          refs=()
-          for digest in *; do
-            refs+=("${IMAGE}@sha256:${digest}")
-          done
+          read -r -a refs <<<"${PLATFORM_DIGESTS}"
           cosign sign --yes "${IMAGE}@${DIGEST}" "${refs[@]}"
 
       - name: Publish GitHub release
@@ -138,8 +134,8 @@ jobs:
           fi
           body="$(
             printf 'Automated %s from `%s` on `%s`.\n\n## Container\n\n```text\n' "${kind}" "${GITHUB_SHA}" "${GITHUB_REF_NAME}"
-            jq -r --arg image "${IMAGE}" '.[] | "\($image):\(.)"' <<<"${TAGS}"
-            printf '%s@%s\n```\n' "${IMAGE}" "${DIGEST}"
+            printf '%s:%s\n%s@%s\n```\n' "${IMAGE}" "${IMAGE_TAG}" "${IMAGE}" "${DIGEST}"
+            printf '\nTo pin this release in `.env`, set `LLMHUB_TAG=%s@%s`.\n' "${IMAGE_TAG}" "${DIGEST}"
             printf '\n## Verification\n\n```bash\ngh attestation verify oci://%s@%s --owner %s\ncosign verify %s@%s --certificate-identity-regexp "^https://github.com/%s/.github/workflows/release.yml@" --certificate-oidc-issuer https://token.actions.githubusercontent.com\n```\n' "${IMAGE}" "${DIGEST}" "${GITHUB_REPOSITORY_OWNER}" "${IMAGE}" "${DIGEST}" "${GITHUB_REPOSITORY}"
           )"
           gh release create "${VERSION}" \

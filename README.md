@@ -56,7 +56,7 @@ Without curl, use `wget https://raw.githubusercontent.com/nicolaeser/llmhub/main
 The script asks a few questions, writes the settings file `.env`, and downloads `docker-compose.yml` next to it. Press Enter to keep the value it shows. It asks for:
 
 - **Domain.** `hub.example.com` becomes `https://hub.example.com`.
-- **Release channel.** `latest` for stable releases, `dev` for previews, or a fixed release tag.
+- **Release channel.** Choose `latest` for stable releases, `dev` for previews, or `pinned` for a [specific image](#pinned-tags).
 - **Port.** The port on `127.0.0.1` where the reverse proxy reaches the app (default `3000`).
 - **Client addresses.** Whether visitors come through your own reverse proxy or through Cloudflare (`IP_MODE`).
 - **Automatic updates.** Whether to install the updater container (see [Automatic updates](#automatic-updates)). The script then also downloads `docker-compose.au.yml`.
@@ -220,7 +220,7 @@ The compose files also read these values from `.env`. They set up the containers
 
 | Variable | Default from `generate-env.sh` | Purpose |
 | --- | --- | --- |
-| `LLMHUB_TAG` | `latest` | Image tag of `ghcr.io/nicolaeser/llmhub`. |
+| `LLMHUB_TAG` | `latest` | Image tag of `ghcr.io/nicolaeser/llmhub`, optionally pinned with `@sha256:<digest>`. |
 | `LLMHUB_PORT` | `3000` | Port on `127.0.0.1` for the reverse proxy. |
 | `POSTGRES_USER` | `llmhub` | Database user. |
 | `POSTGRES_DB` | `llmhub` | Database name. |
@@ -511,14 +511,14 @@ Restore with the same image version that made the backup, or a newer one. A newe
 
 ## Upgrading
 
-`docker-compose.yml` runs `ghcr.io/nicolaeser/llmhub:${LLMHUB_TAG}`, which is `latest` by default. For controlled upgrades, set `LLMHUB_TAG` in `.env` to a release tag instead, for example `v2026.10.12.abc1234`. Every release on the [releases page](https://github.com/nicolaeser/llmhub/releases) lists its tags and image digest. The `dev` tag follows the `development` branch and is published as a prerelease with a version such as `vdev2026.10.12.abc1234`. The `latest` tag follows `main`. Both dates come from the built commit, not the build time.
+`docker-compose.yml` runs `ghcr.io/nicolaeser/llmhub:${LLMHUB_TAG}`. The default tag `latest` follows `main`. The `dev` tag follows `development`. Each [GitHub release](https://github.com/nicolaeser/llmhub/releases) lists the channel tag and the multi-platform image digest. For a controlled upgrade, copy the release's `LLMHUB_TAG=…` line into `.env`. The digest fixes the image even when the channel advances.
 
 1. Back up the database and `.env` (see [Backup and restore](#backup-and-restore)).
-2. Change `LLMHUB_TAG` in `.env`.
+2. Set `LLMHUB_TAG` in `.env` to the desired channel or [pin a release](#pinned-tags).
 3. Run `docker compose pull && docker compose up -d`, using the same Compose file/options as your deployment. `pull` downloads the image; `up -d` replaces the containers. Existing Compose files remain supported. Download a newer file if you want its additional services or settings.
 4. Check `/internal-api/ready` and `/internal-api/version`.
 
-**Migrations.** Each container start applies new database migrations under a database lock before the server starts, so several replicas can start at the same time. When a migration fails, the container keeps running without the web server, logs `start.migration_failed`, and tries again after 10 seconds, 30 seconds, 1 minute, and 2 minutes, then every 5 minutes. The new updater reads migration status separately from health and preserves the replacement and backups when a database change makes container rollback unsafe. Migrations only go forward. To go back to an older version, restore the backup from before the upgrade and start the previous tag.
+**Migrations.** Each container start applies new database migrations under a database lock before the server starts, so several replicas can start at the same time. When a migration fails, the container keeps running without the web server, logs `start.migration_failed`, and tries again after 10 seconds, 30 seconds, 1 minute, and 2 minutes, then every 5 minutes. The new updater reads migration status separately from health and preserves the replacement and backups when a database change makes container rollback unsafe. Migrations only go forward. To go back to an older version, restore the backup from before the upgrade and start the previous image by digest.
 
 **Older compose files.** Compose files from before November 2026 keep working without changes. The app container then runs the keeper itself and keeps the login journal in the image's anonymous volume (see [Subscription sign-ins](#subscription-sign-ins)). Those files run Redis with an append-only file. The updater switches it to snapshots once (see [Automatic updates](#automatic-updates)); without the updater it stays as it is. Getting the current files is optional. They add the separate keeper container, the `login-journal` volume, and the snapshot settings for Redis. Download the current `generate-env.sh` and let it fetch them; it keeps your `.env` values:
 
@@ -629,7 +629,9 @@ Delete `redis-data/appendonlydir` before you ever start Redis with `--appendonly
 
 ### Pinned tags
 
-When `LLMHUB_TAG` is a release tag (`vYYYY.MM.DD.<sha7>` or `vdevYYYY.MM.DD.<sha7>`), a commit tag (`<sha7>`, `dev-<sha7>`), a legacy pinned tag (`dev-YYYY.MM.DD.<sha7>`, `sha-<sha7>`), or a digest, the updater reports the tag as pinned and never replaces the image. Set `LLMHUB_TAG` to `latest` or `dev` to get updates. Back up the database regularly while automatic updates are on, because a new image applies its migrations at start and migrations only go forward.
+Use `LLMHUB_TAG=latest@sha256:<digest>` for a stable release or `LLMHUB_TAG=dev@sha256:<digest>` for a preview. Replace `<digest>` with the 64 hexadecimal characters from the release's image digest. In `generate-env.sh`, choose `pinned` and paste just the value after `LLMHUB_TAG=`.
+
+The updater leaves digest pins and existing version or commit tags in place. CI no longer publishes dated versions or commit hashes as image tags. Set `LLMHUB_TAG` to `latest` or `dev` to resume updates. Back up the database regularly because migrations only go forward.
 
 ### Security
 
@@ -757,13 +759,13 @@ git fetch origin
 git switch -c dev/my-change origin/development
 ```
 
-| Branch | Purpose | Published image tags |
-| --- | --- | --- |
-| `dev/<topic>` | One feature or change; quality checks only | None |
-| `development` | Integrate finished features | `vdevYYYY.MM.DD.sha7`, `dev-sha7`, `dev` |
-| `main` | Release | `vYYYY.MM.DD.sha7`, `sha7`, `latest` |
+| Branch | Purpose | Image tag | GitHub release and `BUILD_ID` |
+| --- | --- | --- | --- |
+| `dev/<topic>` | Quality checks only | None | None |
+| `development` | Prerelease | `dev` | `vdevYYYY.MM.DD.sha7` |
+| `main` | Release | `latest` | `vYYYY.MM.DD.sha7` |
 
-`YYYY.MM.DD` is the built commit's committer date; `sha7` is that commit's first seven SHA characters, including the merge commit when CI builds a merge. Rebuilding the same commit keeps the same version. `scripts/build-version.mjs` enforces the format; CI publishes only from the two integration/release branches.
+`scripts/build-version.mjs` derives `YYYY.MM.DD` from the built commit's committer date and `sha7` from the first seven characters of its SHA. For a merge, CI uses the merge commit. Rebuilding the same commit on the same channel keeps the same version.
 
 Run `npm run lint`, `npm run typecheck`, `npm test`, `npm run i18n:check`, `npm run styles:check`, and `npm run heroui:check` before integration. Database integration tests use `npm run test:integration` against a disposable migrated database.
 

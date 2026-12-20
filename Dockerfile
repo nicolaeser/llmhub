@@ -1,10 +1,10 @@
 FROM node:26-trixie-slim AS base
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1 \
-    CHECKPOINT_DISABLE=1 \
-    NPM_CONFIG_UPDATE_NOTIFIER=false
+    CHECKPOINT_DISABLE=1
 
 FROM base AS deps
+ENV NPM_CONFIG_UPDATE_NOTIFIER=false
 COPY package.json package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --ignore-scripts --no-audit --no-fund
 
@@ -20,18 +20,23 @@ RUN --mount=type=cache,target=/root/.npm \
       fs.writeFileSync("package.json", JSON.stringify({ name: pkg.name, private: true, \
         dependencies: Object.fromEntries(keep.map((name) => [name, all[name]])), \
         overrides: pkg.overrides, allowScripts: { prisma: true, "@prisma/engines": true } }));' \
-  && npm install --omit=dev --no-audit --no-fund \
-  && node node_modules/prisma/dist/prisma.js --version \
+  && npm install --omit=dev --no-audit --no-fund --no-update-notifier \
   && node node_modules/@prisma/prisma7/build/prisma7.js --version
 
-FROM base AS builder
-COPY --from=deps /app/node_modules ./node_modules
-COPY . .
+FROM deps AS builder
+COPY prisma.config.ts ./
+COPY prisma/schema ./prisma/schema
+RUN npm run db:generate
+COPY next.config.ts postcss.config.mjs tsconfig.json ./
+COPY scripts/build-keeper.mjs scripts/check-*.mjs ./scripts/
+COPY lang ./lang
+COPY public ./public
+COPY src ./src
 ARG NEXT_PUBLIC_SENTRY_DSN=
 RUN NODE_OPTIONS=--max-old-space-size=8192 \
     DATABASE_URL=postgresql://build:build@localhost:5432/build \
     APP_SECRET=build-only-placeholder-not-a-secret-000000 \
-    sh -c "npx prisma contract emit && npm run build && npm run keeper:build"
+    npm run build && npm run keeper:build
 
 FROM base AS runner
 LABEL org.opencontainers.image.title="LLM Hub" \
@@ -43,6 +48,10 @@ ENV NODE_ENV=production \
     NEXT_MANUAL_SIG_HANDLE=true
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-v* \
       /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg
+RUN install -d -o node -g node -m 0755 /models \
+  && install -d -o node -g node -m 0700 /login-journal \
+  && install -d -o root -g root -m 0700 /root/.llmhub-updater
+VOLUME ["/login-journal", "/root/.llmhub-updater"]
 COPY --from=prismacli --chown=node:node /pc/node_modules ./node_modules
 COPY --from=builder --chown=node:node /app/.next/standalone ./
 COPY --from=builder --chown=node:node /app/.next/static ./.next/static
@@ -51,18 +60,12 @@ COPY --chown=node:node prisma/schema ./prisma/schema
 COPY --chown=node:node prisma/migrations ./prisma/migrations
 COPY --chown=node:node prisma/contract-migrations ./prisma/contract-migrations
 COPY --from=builder --chown=node:node /app/src/generated/prisma ./src/generated/prisma
-COPY --chown=node:node prisma7.config.ts ./
-COPY --chown=node:node prisma.config.ts scripts/start.mjs scripts/startup-status.mjs scripts/prisma-runner.mjs scripts/migrate-deploy.mjs scripts/updater.mjs scripts/redactor.mjs ./
-COPY --chown=node:node scripts/recover-compatibility.mjs ./
-COPY --chown=node:node scripts/mcp-access-preflight.mjs ./
+COPY --chown=node:node prisma.config.ts prisma7.config.ts \
+    scripts/start.mjs scripts/startup-status.mjs scripts/prisma-runner.mjs scripts/migrate-deploy.mjs \
+    scripts/recover-compatibility.mjs scripts/mcp-access-preflight.mjs scripts/updater.mjs scripts/redactor.mjs ./
 COPY --chown=node:node scripts/updater ./updater
 COPY --chown=node:node scripts/redactor ./redactor
 COPY --from=builder --chown=node:node /app/.next/keeper ./keeper
-RUN install -d -o node -g node -m 0755 /models
-RUN install -d -o node -g node -m 0700 /login-journal
-VOLUME ["/login-journal"]
-RUN install -d -o root -g root -m 0700 /root/.llmhub-updater
-VOLUME ["/root/.llmhub-updater"]
 ARG BUILD_ID=development
 ENV BUILD_ID=${BUILD_ID}
 RUN apt-get update \

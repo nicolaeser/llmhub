@@ -70,7 +70,7 @@ test("every stage builds on Debian trixie slim", async () => {
   const froms = [...dockerfile.matchAll(/^FROM (\S+) AS (\S+)$/gm)];
   assert.deepEqual(froms.map((match) => match[2]), ["base", "deps", "prismacli", "builder", "runner"]);
   assert.match(froms[0][1], /^node:\d+-trixie-slim$/);
-  for (const [, image] of froms.slice(1)) assert.equal(image, "base");
+  for (const [, image, stage] of froms.slice(1)) assert.equal(image, stage === "builder" ? "deps" : "base");
   assert.doesNotMatch(dockerfile, /apt-get install|apk |dumb-init|useradd|groupadd/);
 });
 
@@ -93,6 +93,8 @@ test("the runner only carries runtime files and runs as the node user", async ()
   const runner = dockerfile.slice(dockerfile.indexOf("AS runner"));
   assert.match(runner, /COPY --from=prismacli .*\/pc\/node_modules \.\/node_modules/);
   assert.match(runner, /COPY --from=builder .*\.next\/standalone/);
+  assert.match(runner, /COPY --from=builder --chown=node:node \/app\/\.next\/static \.\/\.next\/static/);
+  assert.match(runner, /COPY --from=builder --chown=node:node \/app\/public \.\/public/);
   assert.doesNotMatch(runner, /COPY --from=deps|npm (ci|install)|COPY \. /);
   assert.match(runner, /USER node/);
   assert.match(runner, /HEALTHCHECK[\s\S]*\/internal-api\/health/);
@@ -117,7 +119,10 @@ test("installation runs no project hooks and the builder emits the contract with
   const deps = dockerfile.slice(dockerfile.indexOf("AS deps"), dockerfile.indexOf("AS prismacli"));
   assert.match(deps, /npm ci --ignore-scripts/);
   const builder = dockerfile.slice(dockerfile.indexOf("AS builder"), dockerfile.indexOf("AS runner"));
-  assert.match(builder, /npx prisma contract emit && npm run build/);
+  assert.doesNotMatch(builder, /COPY \. |COPY --from=deps/);
+  assert.match(builder, /COPY prisma\.config\.ts \.\/\nCOPY prisma\/schema \.\/prisma\/schema\nRUN npm run db:generate\n/);
+  assert.ok(builder.indexOf("COPY src ./src") > builder.indexOf("RUN npm run db:generate"));
+  assert.ok(builder.indexOf("npm run build") > builder.indexOf("COPY src ./src"));
 });
 
 test("CI bakes the release version into the image as BUILD_ID", async () => {
@@ -130,13 +135,9 @@ test("CI bakes the release version into the image as BUILD_ID", async () => {
   assert.doesNotMatch(pipeline, /date -u/);
   assert.match(pipeline, /BUILD_ID: \$\{\{ needs\.version\.outputs\.version \}\}/);
   assert.match(pipeline, /build-args: \|\n {12}BUILD_ID=\$\{\{ env\.BUILD_ID \}\}/);
-  for (const [workflow, channel] of [
-    [".github/workflows/verify.yml", "github.base_ref || github.ref_name"],
-    [".github/workflows/release.yml", "github.ref_name"],
-  ]) {
+  for (const workflow of [".github/workflows/verify.yml", ".github/workflows/release.yml"]) {
     const source = await file(workflow);
     assert.equal(source.match(/uses: \.\/\.github\/workflows\/pipeline\.yml/g)?.length, 1, workflow);
-    assert.ok(source.includes(`channel: \${{ ${channel} }}`), workflow);
   }
 });
 
@@ -157,11 +158,10 @@ test("the Google OAuth client secret enters the image only as a BuildKit secret"
   assert.match(pipeline, /^ {4}secrets:\n {6}antigravity_client_secret:\n {8}required: false\n/m);
   assert.match(pipeline, /secrets: \|\n {12}antigravity_client_secret=\$\{\{ secrets\.antigravity_client_secret \}\}\n/);
   assert.doesNotMatch(pipeline.slice(pipeline.indexOf("build-args:"), pipeline.indexOf("secrets: |")), /antigravity/i);
-  for (const workflow of [".github/workflows/verify.yml", ".github/workflows/release.yml"]) {
-    const source = await file(workflow);
-    assert.match(source, /secrets:\n {6}antigravity_client_secret: \$\{\{ secrets\.ANTIGRAVITY_CLIENT_SECRET \}\}\n/, workflow);
-    assert.doesNotMatch(source, /secrets: inherit/, workflow);
-  }
+  const release = await file(".github/workflows/release.yml");
+  assert.match(release, /secrets:\n {6}antigravity_client_secret: \$\{\{ secrets\.ANTIGRAVITY_CLIENT_SECRET \}\}\n/);
+  assert.doesNotMatch(release, /secrets: inherit/);
+  assert.doesNotMatch(await file(".github/workflows/verify.yml"), /antigravity_client_secret|secrets: inherit/i);
 
   const [gitignore, dockerignore] = await Promise.all([file(".gitignore"), file(".dockerignore")]);
   assert.ok(gitignore.split("\n").includes("/antigravity-client-secret"));
@@ -171,7 +171,10 @@ test("the Google OAuth client secret enters the image only as a BuildKit secret"
 test("only release pushes get write permissions in CI", async () => {
   const pipeline = await file(".github/workflows/pipeline.yml");
   assert.doesNotMatch(pipeline, /: write/);
-  assert.match(pipeline, /outputs: \$\{\{ inputs\.publish && format\('type=image,[^']*push=true'/);
+  const { image } = parse(pipeline).jobs;
+  assert.equal(image.if, "inputs.publish");
+  const build = image.steps.find((step: { id?: string }) => step.id === "build");
+  assert.equal(build.with.outputs, "type=image,name=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }},push-by-digest=true,name-canonical=true,push=true");
   const verify = await file(".github/workflows/verify.yml");
   assert.match(verify, /^permissions:\n {2}contents: read$/m);
   assert.doesNotMatch(verify, /: write|publish: true/);
@@ -209,7 +212,8 @@ test("releases emit mode=max provenance, attest SLSA and SPDX SBOM, sign with Co
     file(".github/workflows/pipeline.yml"),
     file(".github/workflows/release.yml"),
   ]);
-  assert.match(pipeline, /provenance: \$\{\{ inputs\.publish && 'mode=max' \|\| 'false' \}\}/);
+  assert.match(pipeline, /provenance: mode=max/);
+  assert.match(pipeline, /sbom: true/);
   const publish = release.slice(release.indexOf("\n  publish:\n"), release.indexOf("\n  scan:\n"));
   assert.match(publish, /id-token: write/);
   assert.match(publish, /attestations: write/);
@@ -338,19 +342,25 @@ test("the migration wrapper uses the shipped baseline without rewriting records"
   assert.doesNotMatch(preflight, /\b(?:INSERT|UPDATE|DELETE|ALTER|DROP|CREATE|TRUNCATE)\b|"resolve"|runPrisma/);
 });
 
-test("the image ships the explicit compatibility recovery tool and its database driver", async () => {
+test("the image ships both migration histories, the recovery tool and all runtime entry points", async () => {
   const dockerfile = await file("Dockerfile");
   assert.match(dockerfile, /const keep = \["prisma", "@prisma\/orm-postgres", "@prisma\/orm-framework", "@prisma\/orm-family-sql", "@prisma\/orm-target-postgres", "@prisma\/orm-toolchain", "@prisma\/prisma7", "temporal-polyfill", "dotenv", "pg"\]/);
-  assert.match(dockerfile, /COPY --chown=node:node prisma\/contract-migrations \.\/prisma\/contract-migrations\n/);
-  assert.match(dockerfile, /COPY --from=builder --chown=node:node \/app\/src\/generated\/prisma \.\/src\/generated\/prisma\n/);
-  assert.match(dockerfile, /COPY --chown=node:node prisma7\.config\.ts \.\/\n/);
-  assert.match(dockerfile, /COPY --chown=node:node scripts\/recover-compatibility\.mjs \.\//);
-  assert.match(dockerfile, /COPY --chown=node:node scripts\/mcp-access-preflight\.mjs \.\//);
+  const runner = dockerfile.slice(dockerfile.indexOf("AS runner")).replace(/\\\n +/g, " ");
+  for (const dir of ["schema", "migrations", "contract-migrations"]) {
+    assert.ok(runner.includes("COPY --chown=node:node prisma/" + dir + " ./prisma/" + dir + "\n"), dir);
+  }
+  assert.match(runner, /COPY --from=builder --chown=node:node \/app\/src\/generated\/prisma \.\/src\/generated\/prisma\n/);
+  const files = [...runner.matchAll(/^COPY --chown=node:node (.+) \.\/$/gm)].flatMap((match) => match[1].split(" "));
+  for (const name of [
+    "prisma.config.ts", "prisma7.config.ts", "scripts/start.mjs", "scripts/startup-status.mjs",
+    "scripts/prisma-runner.mjs", "scripts/migrate-deploy.mjs", "scripts/recover-compatibility.mjs",
+    "scripts/mcp-access-preflight.mjs", "scripts/updater.mjs", "scripts/redactor.mjs",
+  ]) assert.ok(files.includes(name), name);
 });
 
 test("image context excludes secrets and local build output", async () => {
   const ignore = (await file(".dockerignore")).split("\n");
-  for (const entry of [".env*", ".git", "node_modules", ".next", "src/generated", "src/tests"]) {
+  for (const entry of ["**/.env*", "**/.npmrc", ".git", "node_modules", ".next", "src/generated", "src/tests", "scripts/updater-test", "scripts/loadtest", "docker-compose*.yml*"]) {
     assert.ok(ignore.includes(entry), entry);
   }
 });
@@ -363,7 +373,12 @@ test("deploy compose pulls the published image and dev compose builds it", async
   assert.match(deploy, /image: ghcr\.io\/nicolaeser\/llmhub:\$\{LLMHUB_TAG:-latest\}/);
   assert.doesNotMatch(deploy + dev, /:\?/);
   assert.doesNotMatch(deploy, /build:/);
-  assert.match(dev, /build:\n {6}context: \./);
+  const local = parse(dev).services;
+  assert.equal(local.app.build, ".");
+  assert.equal(local.app.image, "llmhub:dev");
+  for (const service of Object.keys(local)) {
+    assert.deepEqual(local[service].logging, { driver: "json-file", options: { "max-size": "10m", "max-file": "2" } }, service);
+  }
   assert.match(deploy, /"127\.0\.0\.1:\$\{LLMHUB_PORT:-3000\}:3000"/);
   for (const source of [deploy, dev]) assert.match(source, /NODE_ENV: production/);
 });
@@ -420,10 +435,10 @@ test("compose runs the optional pgvector database next to the main database with
     const app = services.get("app") ?? "";
     assert.match(vector, /^ {4}image: pgvector\/pgvector:pg18$/m);
     assert.match(vector, /^ {6}- \.\/vector-data:\/var\/lib\/postgresql$/m);
-    for (const name of ["POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB"]) {
-      assert.match(vector, new RegExp(`${name}: \\$\\{${name}\\}`), name);
-    }
-    assert.match(vector, /pg_isready -U \$\{POSTGRES_USER\} -d \$\{POSTGRES_DB\}/);
+    const config = parse(source).services;
+    assert.deepEqual(config.vector.environment, config.postgres.environment);
+    assert.deepEqual(config.vector.healthcheck, config.postgres.healthcheck);
+    assert.deepEqual(config.vector.healthcheck.test, ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]);
     assert.match(vector, /"shared_buffers=\d+MB"/);
     assert.match(vector, /"maintenance_work_mem=\d+MB"/);
     assert.match(
@@ -613,6 +628,16 @@ test("generate-env.sh --yes builds the production .env from the environment", { 
     assert.equal(invalidUpdate.status, 1);
     assert.match(invalidUpdate.stderr, /AUTO_UPDATE/);
     assert.equal((await stat(output)).mode & 0o777, 0o600);
+
+    const digest = `sha256:${"a".repeat(64)}`;
+    for (const tag of [`latest@${digest}`, `dev@${digest}`, "v2026.10.12.abc1234"]) {
+      const pinned = run(["--yes", "--force"], { LLMHUB_TAG: tag });
+      assert.equal(pinned.status, 0, pinned.stderr);
+      assert.equal((await readFile(output, "utf8")).split("\n").includes(`LLMHUB_TAG=${tag}`), true);
+    }
+    const invalidPin = run(["--yes", "--force"], { LLMHUB_TAG: "latest@sha256:abc1234" });
+    assert.equal(invalidPin.status, 1);
+    assert.match(invalidPin.stderr, /LLMHUB_TAG/);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -621,18 +646,15 @@ test("generate-env.sh --yes builds the production .env from the environment", { 
 test("the runner carries the updater next to the migration script", async () => {
   const dockerfile = await file("Dockerfile");
   const runner = dockerfile.slice(dockerfile.indexOf("AS runner"));
-  assert.match(
-    runner,
-    /COPY --chown=node:node prisma\.config\.ts scripts\/start\.mjs scripts\/startup-status\.mjs scripts\/prisma-runner\.mjs scripts\/migrate-deploy\.mjs scripts\/updater\.mjs scripts\/redactor\.mjs \.\//,
-  );
   assert.match(runner, /COPY --chown=node:node scripts\/updater \.\/updater\n/);
   assert.match(runner, /COPY --chown=node:node scripts\/redactor \.\/redactor\n/);
-  assert.match(runner, /RUN install -d -o node -g node -m 0755 \/models\n/);
+  assert.match(runner, /install -d -o node -g node -m 0755 \/models\b/);
   assert.ok(runner.indexOf("/models") < runner.indexOf("USER node"));
   assert.match(runner, /COPY --from=builder --chown=node:node \/app\/\.next\/keeper \.\/keeper\n/);
-  assert.match(runner, /RUN install -d -o node -g node -m 0700 \/login-journal\nVOLUME \["\/login-journal"\]\n/);
+  assert.match(runner, /install -d -o node -g node -m 0700 \/login-journal\b/);
   assert.ok(runner.indexOf("/login-journal") < runner.indexOf("USER node"));
-  assert.match(runner, /VOLUME \["\/root\/\.llmhub-updater"\]/);
+  assert.match(runner, /install -d -o root -g root -m 0700 \/root\/\.llmhub-updater\b/);
+  assert.match(runner, /VOLUME \["\/login-journal", "\/root\/\.llmhub-updater"\]/);
   const entry = await file("scripts/updater.mjs");
   assert.match(entry, /from "\.\/updater\/agent\.mjs"/);
   assert.match(entry, /--healthcheck/);
@@ -680,11 +702,10 @@ test("Redis snapshots atomically and keeps accepting writes when a snapshot fail
 });
 
 test("the auto-update overlay labels the app and keeper and adds the updater", async () => {
-  const [deploy, dev, au, dockerignore] = await Promise.all([
+  const [deploy, dev, au] = await Promise.all([
     file("docker-compose.yml"),
     file("docker-compose.dev.yml"),
     file("docker-compose.au.yml"),
-    file(".dockerignore"),
   ]);
   assert.doesNotMatch(deploy + dev, /docker\.sock|updater/);
   const target = '    labels:\n      llmhub.updater.target: "true"\n\n';
@@ -705,18 +726,15 @@ test("the auto-update overlay labels the app and keeper and adds the updater", a
   assert.match(updater, /test: \["CMD", "node", "updater\.mjs", "--healthcheck"\]/);
   assert.doesNotMatch(updater, /env_file|ports:|privileged|cap_add|build:/);
   assert.equal(au.split("\n").filter((line) => line.includes("docker.sock")).length, 1);
-  assert.ok(dockerignore.split("\n").includes("docker-compose.au.yml"));
 });
 
 test("the redaction model overlay runs PII-Tracer on an internal network next to the app", async () => {
-  const [deploy, au, rm, dockerignore] = await Promise.all([
+  const [deploy, au, rm] = await Promise.all([
     file("docker-compose.yml"),
     file("docker-compose.au.yml"),
     file("docker-compose.rm.yml"),
-    file(".dockerignore"),
   ]);
   assert.doesNotMatch(deploy + au, /redactor/);
-  assert.ok(dockerignore.split("\n").includes("docker-compose.rm.yml"));
   assert.match(rm, /^x-logging: &logging\n {2}driver: json-file\n {2}options:\n {4}max-size: "\d+m"\n {4}max-file: "\d+"\n/);
   assert.doesNotMatch(rm, /ports:|docker\.sock|privileged|cap_add|build:|:latest|user: "0:0"/);
   const services = composeServices(rm);
@@ -773,6 +791,8 @@ test("the redaction model overlay runs PII-Tracer on an internal network next to
   assert.match(rm, /\nnetworks:\n {2}redactor:\n {4}internal: true\n/);
   assert.match(rm, /\nvolumes:\n {2}redactor-models:\n?$/);
   const entry = await file("scripts/redactor.mjs");
+  assert.doesNotMatch(adapter, /LLMHUB_REDACTOR_MODEL_URL/);
+  assert.match(entry, /DEFAULT_MODEL_URL = "http:\/\/redactor-model:8080"/);
   assert.match(entry, /--healthcheck/);
   assert.match(entry, /"fetch"/);
 });

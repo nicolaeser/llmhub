@@ -71,8 +71,6 @@ services:
       redactor-model:
         condition: service_healthy
     command: ["node", "redactor.mjs"]
-    environment:
-      LLMHUB_REDACTOR_MODEL_URL: http://redactor-model:8080
     volumes:
       - redactor-models:/models:ro
     networks:
