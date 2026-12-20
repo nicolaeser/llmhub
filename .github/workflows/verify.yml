@@ -21,10 +21,6 @@ jobs:
     uses: ./.github/workflows/pipeline.yml
     permissions:
       contents: read
-    with:
-      channel: ${{ github.base_ref || github.ref_name }}
-    secrets:
-      antigravity_client_secret: ${{ secrets.ANTIGRAVITY_CLIENT_SECRET }}
 
   dependencies:
     if: github.event_name == 'pull_request'

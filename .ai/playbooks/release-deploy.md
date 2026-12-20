@@ -19,15 +19,15 @@ A `.env` file exists (`generate-env.sh` for self-hosting). Postgres is reachable
 
 ## Branch and version contract
 
-| Branch | Purpose | Published image tags |
-| --- | --- | --- |
-| `dev/<kebab-topic>` | One feature or change; quality checks only | None |
-| `development` | Integration of finished features | `vdevYYYY.MM.DD.sha7`, `dev-sha7`, `dev` |
-| `main` | Release | `vYYYY.MM.DD.sha7`, `sha7`, `latest` |
+| Branch | Purpose | Image tag | GitHub release and `BUILD_ID` |
+| --- | --- | --- | --- |
+| `dev/<kebab-topic>` | Quality checks only | None | None |
+| `development` | Prerelease | `dev` | `vdevYYYY.MM.DD.sha7` |
+| `main` | Release | `latest` | `vYYYY.MM.DD.sha7` |
 
 Start new work with `git fetch origin` and `git switch -c dev/<kebab-topic> origin/development`. If the integration branch does not exist, resolve that explicitly instead of silently branching from `main`. Preserve existing worktrees and uncommitted work. Creating commits, publishing branches, and merging follow the user's authorization.
 
-The date comes from the built commit's committer timestamp and the suffix is its first seven SHA characters. For a merged feature this is the merge commit, not the feature tip. `scripts/build-version.mjs` enforces `^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$`. Rebuilding the same commit must produce the same version. Only successful release pipelines move `dev` or `latest`; development releases are prereleases. Historical `dev-YYYY.MM.DD.sha7` and `sha-…` tags remain readable but are no longer published.
+The date comes from the built commit's committer timestamp and the suffix is its first seven SHA characters. For a merged feature this is the merge commit, not the feature tip. `scripts/build-version.mjs` enforces `^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$`. Rebuilding the same commit must produce the same version. Publish only the channel tag on the multi-platform manifest. Pin releases with the `LLMHUB_TAG` value from the release notes. Existing version and commit tags remain pinned.
 
 ## Procedure
 

@@ -13,7 +13,7 @@ BASE_COMPOSE=docker-compose.yml
 UPDATER_COMPOSE=docker-compose.au.yml
 OVERRIDE_COMPOSE=docker-compose.override.yml
 DOWNLOADED_COMPOSE=("$BASE_COMPOSE" "$UPDATER_COMPOSE" docker-compose.rm.yml)
-IMAGE_TAG='^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$'
+IMAGE_TAG='^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}(@sha256:[0-9a-f]{64})?$'
 URL_SAFE='^[A-Za-z0-9._~-]+$'
 SMTP_PATTERN='^(smtps?)://(([^:@/]*)(:([^@/]*))?@)?([^:@/]+)(:([0-9]+))?/?$'
 
@@ -356,18 +356,6 @@ percent() {
 
 unpercent() { printf '%b' "${1//%/\\x}"; }
 
-latest_release() {
-  local response
-  if command -v curl >/dev/null; then
-    response=$(curl -fsS --max-time 5 "https://api.github.com/repos/$REPOSITORY/releases/latest" 2>/dev/null) || return 0
-  elif command -v wget >/dev/null; then
-    response=$(wget -qO- -T 5 -t 1 "https://api.github.com/repos/$REPOSITORY/releases/latest" 2>/dev/null) || return 0
-  else
-    return 0
-  fi
-  sed -n 's/^ *"tag_name": *"\([^"]*\)".*/\1/p' <<<"$response"
-}
-
 release_tag() {
   local value channel
   if ! $INTERACTIVE; then
@@ -383,14 +371,11 @@ release_tag() {
   pick "Release channel" "$channel" \
     "latest|stable releases; docker compose pull fetches the newest" \
     "dev|prereleases from the development branch" \
-    "pinned|one release tag that changes only when you edit it"
+    "pinned|one image digest or an existing fixed image tag"
   if [[ $ANSWER == pinned ]]; then
-    if [[ $channel != pinned ]]; then
-      value=$(latest_release) || value=""
-      [[ $value =~ $IMAGE_TAG ]] || value=""
-    fi
-    note "Release tags are listed at https://github.com/$REPOSITORY/releases"
-    prompt "Release tag" "$value" required "regex:$IMAGE_TAG"
+    if [[ $channel != pinned ]]; then value=""; fi
+    note "Copy the value after LLMHUB_TAG= from https://github.com/$REPOSITORY/releases"
+    prompt "Pinned image (latest@sha256:… or dev@sha256:…)" "$value" required "regex:$IMAGE_TAG"
   fi
   remember LLMHUB_TAG "$ANSWER"
 }
@@ -436,7 +421,7 @@ compose_files() {
   note "The updater container replaces the app with each new image of the release channel and rolls back when it fails."
   note "It holds the Docker socket, which is root access to this server. It publishes no ports and gets only APP_SECRET."
   if [[ ! $(value_of LLMHUB_TAG) =~ ^(latest|dev)$ ]]; then
-    note "A pinned release tag never updates; choose latest or dev to receive updates."
+    note "A pinned image never updates. Choose latest or dev to receive updates."
   fi
   fallback=$(updater_default "$previous") || fail "AUTO_UPDATE must be yes or no"
   if confirm "Install the updater (docker-compose.au.yml)?" "$fallback"; then

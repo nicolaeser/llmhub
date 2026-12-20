@@ -1,7 +1,12 @@
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "2"
+
 services:
   app:
-    build:
-      context: .
+    build: .
     image: llmhub:dev
     depends_on:
       postgres:
@@ -17,15 +22,11 @@ services:
       VECTOR_DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@vector:5432/${POSTGRES_DB}
     ports:
       - "127.0.0.1:3000:3000"
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "2"
+    logging: *logging
 
   postgres:
     image: postgres:18-alpine
-    environment:
+    environment: &postgres-environment
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
@@ -33,38 +34,23 @@ services:
       - "127.0.0.1:5433:5432"
     volumes:
       - ./postgres-data:/var/lib/postgresql
-    healthcheck:
+    healthcheck: &postgres-healthcheck
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 5s
       timeout: 5s
       retries: 10
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "2"
+    logging: *logging
 
   vector:
     image: pgvector/pgvector:pg18
     command: ["postgres", "-c", "shared_buffers=64MB", "-c", "effective_cache_size=192MB", "-c", "work_mem=8MB", "-c", "maintenance_work_mem=128MB", "-c", "max_connections=40"]
-    environment:
-      POSTGRES_USER: ${POSTGRES_USER}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
-      POSTGRES_DB: ${POSTGRES_DB}
+    environment: *postgres-environment
     ports:
       - "127.0.0.1:5434:5432"
     volumes:
       - ./vector-data:/var/lib/postgresql
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "2"
+    healthcheck: *postgres-healthcheck
+    logging: *logging
 
   redis:
     image: redis:8-alpine
@@ -80,23 +66,14 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "2"
+    logging: *logging
 
   rustfs-init:
     image: busybox
-    restart: "no"
     volumes:
       - ./rustfs-data:/data
     command: ["chown", "-R", "10001:10001", "/data"]
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "2"
+    logging: *logging
 
   rustfs:
     image: rustfs/rustfs:latest
@@ -118,8 +95,4 @@ services:
       interval: 10s
       timeout: 5s
       retries: 100
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "2"
+    logging: *logging
