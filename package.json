@@ -36,7 +36,7 @@
     "@heroui/styles": "^3.2.9",
     "@internationalized/date": "^3.12.4",
     "@node-rs/argon2": "^2.2.2",
-    "@prisma/orm-family-sql": "8.0.0-rc.28",
+    "@prisma/orm-family-sql": "8.0.0-rc.29",
     "@prisma/orm-framework": "8.0.0-rc.28",
     "@prisma/orm-postgres": "8.0.0-rc.28",
     "@prisma/orm-target-postgres": "8.0.0-rc.28",
