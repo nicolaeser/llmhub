@@ -208,10 +208,10 @@ test("an unused window whose reset moves with every read has not started and is 
 test("a read right after the reset still kicks off the next window", async () => {
   const { runWindowKickoffs } = await import("@/lib/providers/window-kickoff");
   snapshot.kickoffAt = new Date(NOW - 5 * HOUR - 60_000);
-  snapshot.limits = limits([
-    window({ resetsAt: at(NOW + 5 * HOUR - 20_000) }),
-    window({ usedPercent: 30, windowSeconds: 604_800, resetsAt: at(NOW + 72 * HOUR) }),
-  ], NOW - 20_000);
+  snapshot.limits = limits(
+    [window({ resetsAt: at(NOW + 5 * HOUR - 20_000) }), window({ usedPercent: 30, windowSeconds: 604_800, resetsAt: at(NOW + 72 * HOUR) })],
+    NOW - 20_000,
+  );
   snapshot.fetchedAt = new Date(NOW - 20_000);
   assert.equal(await runWindowKickoffs(NOW), 1);
   assert.equal(messageCalls().length, 1);
@@ -353,7 +353,10 @@ test("a full model does not block a due kickoff on another deployment of the sam
   ]);
   assert.equal(await runWindowKickoffs(NOW), 1);
   assert.equal(await runWindowKickoffs(NOW + 60_000), 0);
-  assert.deepEqual(messageCalls().map((call) => (call.body as JsonMap).model), ["claude-haiku-4-5"]);
+  assert.deepEqual(
+    messageCalls().map((call) => (call.body as JsonMap).model),
+    ["claude-haiku-4-5"],
+  );
 });
 
 function operator(permission: Permission, orgId: string | null = null): AuthenticatedSession {
@@ -392,9 +395,18 @@ test("kickoff inspection only reports successful requests for this account and r
   const { loadKickoffDiagnostics, testWindowKickoff } = await import("@/lib/providers/window-kickoff");
   const reader = operator("providers:read");
   const input = { id: ACCOUNT, model: ALIAS, lastAttempt: null };
-  await assert.rejects(runAsPrincipal(reader, () => testWindowKickoff(input)), /FORBIDDEN/);
-  await assert.rejects(runAsPrincipal(operator("providers:manage", "org"), () => testWindowKickoff(input)), /PLATFORM_ONLY/);
-  await assert.rejects(runAsPrincipal(operator("providers:read", "org"), () => loadKickoffDiagnostics(ACCOUNT)), /PLATFORM_ONLY/);
+  await assert.rejects(
+    runAsPrincipal(reader, () => testWindowKickoff(input)),
+    /FORBIDDEN/,
+  );
+  await assert.rejects(
+    runAsPrincipal(operator("providers:manage", "org"), () => testWindowKickoff(input)),
+    /PLATFORM_ONLY/,
+  );
+  await assert.rejects(
+    runAsPrincipal(operator("providers:read", "org"), () => loadKickoffDiagnostics(ACCOUNT)),
+    /PLATFORM_ONLY/,
+  );
   assert.equal(recordedDb.called("ProviderConnection", "first").length, 0);
   recordedDb.handlers.RequestLog = {
     first: (call) => {
@@ -422,7 +434,10 @@ test("manual kickoff and sweep share an atomic claim, meter one request and refu
   assert.equal((await send()).result, "skipped");
   assert.equal(messageCalls().length, 1);
   assert.equal(recordedDb.called("RequestLog", "create").length, 1);
-  assert.deepEqual(recordedDb.called("GatewayAuditLog", "create").map((call) => (call.data as JsonMap).action), ["provider.kickoff_test"]);
+  assert.deepEqual(
+    recordedDb.called("GatewayAuditLog", "create").map((call) => (call.data as JsonMap).action),
+    ["provider.kickoff_test"],
+  );
 });
 
 test("manual and scheduled kickoffs respect model limits, usage ceilings and active cooldowns", async () => {
@@ -475,9 +490,7 @@ test("the test cannot reach a paused, signed-out, shared or unmapped account", a
 test("an unsuccessful manual kickoff is audited as failed and never reported as a successful start", async () => {
   const { testWindowKickoff } = await import("@/lib/providers/window-kickoff");
   gateway.reply = () => Response.json({ error: { message: "Unavailable" } }, { status: 503 });
-  const result = await runAsPrincipal(operator("providers:manage"), () =>
-    testWindowKickoff({ id: ACCOUNT, model: ALIAS, lastAttempt: null }),
-  );
+  const result = await runAsPrincipal(operator("providers:manage"), () => testWindowKickoff({ id: ACCOUNT, model: ALIAS, lastAttempt: null }));
   assert.equal(result.result, "failed");
   assert.notEqual(result.view.lastAttempt, null);
   assert.equal(result.view.lastSuccess, null);

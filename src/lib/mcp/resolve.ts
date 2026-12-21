@@ -160,7 +160,8 @@ export function withToolVisible(
 export function cleanGrant(grant: McpAccessGrant, known?: ReadonlySet<string>): McpAccessGrant | null {
   const keep = (names: string[]) => [...new Set(names)].filter((name) => !known || known.has(name));
   const blockedTools = grant.access === "none" ? [] : keep(grant.blockedTools);
-  const extraTools = grant.access === "inherit" || grant.access === "all" ? [] : keep(grant.extraTools).filter((name) => !blockedTools.includes(name));
+  const extraTools =
+    grant.access === "inherit" || grant.access === "all" ? [] : keep(grant.extraTools).filter((name) => !blockedTools.includes(name));
   if (grant.access === "inherit" && !blockedTools.length) return null;
   return { access: grant.access, extraTools, blockedTools };
 }
@@ -260,11 +261,7 @@ function pinnedTools(
   return tools.filter((tool) => named.has(tool.name)).map((tool) => tool.name);
 }
 
-export function effectiveServers(
-  servers: McpServerPolicy[],
-  rules: McpAssignmentRule[],
-  chain: McpChain,
-): McpEffectiveServer[] {
+export function effectiveServers(servers: McpServerPolicy[], rules: McpAssignmentRule[], chain: McpChain): McpEffectiveServer[] {
   const out: McpEffectiveServer[] = [];
   for (const server of servers) {
     if (!server.enabled || !whitelisted(chain, server.id)) continue;
@@ -274,7 +271,13 @@ export function effectiveServers(
     const resolved = resolveInChain(server, matching, chain, (rule) => ruleScope(rule) === "key");
     if (resolved.state === "granted" && resolved.tools.length) {
       const pinned = pinnedTools(server, matching, resolved.tools);
-      out.push({ serverId: server.id, serverName: server.name, tools: resolved.tools, level: resolved.level, ...(pinned.length ? { pinned } : {}) });
+      out.push({
+        serverId: server.id,
+        serverName: server.name,
+        tools: resolved.tools,
+        level: resolved.level,
+        ...(pinned.length ? { pinned } : {}),
+      });
     }
   }
   return out;
@@ -288,9 +291,7 @@ function chainMatch(view: McpAssignmentView, chain: McpChain): boolean {
 }
 
 function rulesInChain(assignments: readonly McpAssignmentView[], chain: McpChain): McpAssignmentView[] {
-  return assignments
-    .filter((view) => chainMatch(view, chain))
-    .sort((a, b) => scopeRank(a.scope) - scopeRank(b.scope));
+  return assignments.filter((view) => chainMatch(view, chain)).sort((a, b) => scopeRank(a.scope) - scopeRank(b.scope));
 }
 
 export function explainAccess(server: GrantPolicy, assignments: readonly McpAssignmentView[], chain: McpChain): McpExplanation {

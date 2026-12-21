@@ -161,10 +161,7 @@ test("the authorize request validates every input and only ever returns to the a
     assert.equal(new URL(location).searchParams.get("problem"), "invalid");
     assert.equal(requestCookie, "");
   }
-  assert.equal(
-    (await db.orm.public.AppAuthorization.where({ state }).aggregate((a) => ({ total: a.count() }))).total,
-    0,
-  );
+  assert.equal((await db.orm.public.AppAuthorization.where({ state }).aggregate((a) => ({ total: a.count() }))).total, 0);
 
   const ok = await authorize(query("browser", challenge, state).toString());
   assert.equal(new URL(ok.location).pathname, "/account/app/confirm");
@@ -213,11 +210,7 @@ test("browser hand-off: the code works once with its verifier, and a web session
     const wrong = await exchange(code, pkce().verifier);
     assert.deepEqual([wrong.status, wrong.code], [400, "INVALID_GRANT"]);
     const afterWrong = await exchange(code, first.verifier);
-    assert.deepEqual(
-      [afterWrong.status, afterWrong.code],
-      [400, "INVALID_GRANT"],
-      "a wrong verifier consumes the code",
-    );
+    assert.deepEqual([afterWrong.status, afterWrong.code], [400, "INVALID_GRANT"], "a wrong verifier consumes the code");
 
     const second = pkce();
     const kept = await createSession(user.id, "TOTP", { ipAddress: null, userAgent: null });
@@ -301,10 +294,7 @@ test("SSO method: the callback creates no web session, and the app session gets 
       name: "Fake IdP",
     });
     const user = await db.orm.public.User.where({ email }).firstOrThrow();
-    assert.equal(
-      (await db.orm.public.Session.where({ userId: user.id, kind: "web" }).aggregate((a) => ({ total: a.count() }))).total,
-      0,
-    );
+    assert.equal((await db.orm.public.Session.where({ userId: user.id, kind: "web" }).aggregate((a) => ({ total: a.count() }))).total, 0);
     const plainSso = await db.orm.public.SsoSession.where({ sessionId: plain.sessionId }).firstOrThrow();
     assert.equal(plainSso.refreshToken, null);
 
@@ -347,9 +337,7 @@ test("SSO re-check: only sign-out and re-check work while due; same identity rep
     };
 
     const quiet = await start(session.token);
-    const refusedBack = returned(
-      await callback(quiet.resumed.location, quiet.resumed.stateCookie, quiet.resumed.requestCookie, null),
-    );
+    const refusedBack = returned(await callback(quiet.resumed.location, quiet.resumed.stateCookie, quiet.resumed.requestCookie, null));
     assert.deepEqual([refusedBack.get("error"), refusedBack.get("state")], ["login_required", quiet.state]);
     assert.equal(
       (await db.orm.public.Session.where({ id: session.sessionId }).aggregate((a) => ({ total: a.count() }))).total,
@@ -358,9 +346,7 @@ test("SSO re-check: only sign-out and re-check work while due; same identity rep
     );
 
     const same = await start(session.token);
-    const sameBack = returned(
-      await callback(same.resumed.location, same.resumed.stateCookie, same.resumed.requestCookie, email),
-    );
+    const sameBack = returned(await callback(same.resumed.location, same.resumed.stateCookie, same.resumed.requestCookie, email));
     const replaced = await exchange(sameBack.get("code") ?? "", same.verifier);
     assert.equal(replaced.status, 200);
     const fresh = replaced.data?.session as { token: string; id: string };
@@ -465,9 +451,7 @@ test("forgot-password and register answer like their console routes", async () =
     assert.equal(opened.status, 200);
     assert.equal(opened.data?.step, "enroll");
     assert.match(String(opened.data?.challengeToken), /^[0-9a-f]{64}$/);
-    const challenge = await db.orm.public.LoginChallenge.where((row) =>
-      row.user.some((user) => user.username.eq(username)),
-    ).firstOrThrow();
+    const challenge = await db.orm.public.LoginChallenge.where((row) => row.user.some((user) => user.username.eq(username))).firstOrThrow();
     assert.equal(challenge.transport, "app");
     const duplicate = await internal(registerInternal, {
       username,
@@ -499,7 +483,10 @@ test("multi-provider SSO: instance lists login providers, discover resolves doma
     const sso = (meta.data!.signIn as { sso: { providers: { slug: string; name: string }[]; discovery: boolean } }).sso;
     assert.equal(sso.discovery, true);
     assert.ok(sso.providers.some((entry) => entry.slug === providerSlug));
-    assert.equal(sso.providers.some((entry) => entry.slug === secondSlug), false);
+    assert.equal(
+      sso.providers.some((entry) => entry.slug === secondSlug),
+      false,
+    );
 
     const found = await call(discoverRoute, { method: "POST", body: { email: "ada@acme-discover.example.test" } });
     assert.equal(found.status, 200);

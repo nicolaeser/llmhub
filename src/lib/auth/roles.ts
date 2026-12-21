@@ -3,13 +3,7 @@ import db from "@/lib/db/prisma";
 import { isForeignKeyViolation, isUniqueViolation } from "@/lib/db/errors";
 import { atomic } from "@/lib/db/sql";
 import { AuthError, parseAuthInput } from "@/lib/auth/errors";
-import {
-  assertCanGrant,
-  assertCanManage,
-  canGrant,
-  canManage,
-  grantActor,
-} from "@/lib/auth/grants";
+import { assertCanGrant, assertCanManage, canGrant, canManage, grantActor } from "@/lib/auth/grants";
 import { requirePlatformPermission } from "@/lib/auth/guards";
 import {
   isRoleTemplateKey,
@@ -22,21 +16,8 @@ import {
   sortPermissions,
 } from "@/lib/auth/permissions";
 import { writeAudit } from "@/lib/audit";
-import {
-  idSchema,
-  roleRevisionSchema,
-  roleTemplateKeySchema,
-  roleUpdateSchema,
-  roleWriteSchema,
-} from "@/schemas/auth";
-import type {
-  AuthenticatedSession,
-  GrantActor,
-  RoleOption,
-  RoleSummary,
-  RolesConsolePayload,
-  RoleTemplateKey,
-} from "@/types/auth";
+import { idSchema, roleRevisionSchema, roleTemplateKeySchema, roleUpdateSchema, roleWriteSchema } from "@/schemas/auth";
+import type { AuthenticatedSession, GrantActor, RoleOption, RoleSummary, RolesConsolePayload, RoleTemplateKey } from "@/types/auth";
 
 const templateOrder = (key: string | null) => {
   const index = roleTemplateKeys.indexOf(key as RoleTemplateKey);
@@ -111,12 +92,7 @@ export async function createRole(actor: GrantActor, actorUserId: string, raw: un
   }
 }
 
-export async function updateRole(
-  actor: GrantActor,
-  actorUserId: string,
-  roleId: unknown,
-  raw: unknown,
-) {
+export async function updateRole(actor: GrantActor, actorUserId: string, roleId: unknown, raw: unknown) {
   const input = parseAuthInput(roleUpdateSchema, raw);
   const role = await findRole(roleId);
   assertCanManage(actor, permissionList(role.permissions), "ROLE_PROTECTED");
@@ -174,12 +150,7 @@ export async function deleteRole(actor: GrantActor, actorUserId: string, roleId:
   return { deleted: true as const };
 }
 
-export async function resetRoleToTemplate(
-  actor: GrantActor,
-  actorUserId: string,
-  roleId: unknown,
-  revision: unknown,
-) {
+export async function resetRoleToTemplate(actor: GrantActor, actorUserId: string, roleId: unknown, revision: unknown) {
   const expected = parseAuthInput(roleRevisionSchema, revision);
   const role = await findRole(roleId);
   if (!isRoleTemplateKey(role.templateKey)) throw new AuthError("ROLE_NOT_TEMPLATE");
@@ -233,7 +204,9 @@ export async function loadRolesConsole(): Promise<RolesConsolePayload> {
   const actor = grantActor(await requirePlatformPermission(PERMISSIONS.ROLES_MANAGE));
   const [roles, templates] = await Promise.all([
     listRoles(actor),
-    db.orm.public.Role.where((role) => role.templateKey.isNotNull()).select("templateKey").all(),
+    db.orm.public.Role.where((role) => role.templateKey.isNotNull())
+      .select("templateKey")
+      .all(),
   ]);
   const present = new Set(templates.map((row) => row.templateKey));
   return {
@@ -244,9 +217,7 @@ export async function loadRolesConsole(): Promise<RolesConsolePayload> {
   };
 }
 
-export async function changeRole(
-  mutation: (session: AuthenticatedSession) => Promise<{ id: string }>,
-): Promise<{ role: RoleSummary }> {
+export async function changeRole(mutation: (session: AuthenticatedSession) => Promise<{ id: string }>): Promise<{ role: RoleSummary }> {
   const session = await requirePlatformPermission(PERMISSIONS.ROLES_MANAGE);
   const { id } = await mutation(session);
   const role = (await listRoles(grantActor(session))).find((row) => row.id === id);

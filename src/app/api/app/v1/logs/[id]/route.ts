@@ -5,6 +5,4 @@ import { idParamsSchema } from "@/schemas/app/strict";
 
 export const dynamic = "force-dynamic";
 
-export const GET = appRoute({ permission: PERMISSIONS.SPEND_READ, params: idParamsSchema }, ({ params }) =>
-  loadLogDetail(params.id),
-);
+export const GET = appRoute({ permission: PERMISSIONS.SPEND_READ, params: idParamsSchema }, ({ params }) => loadLogDetail(params.id));

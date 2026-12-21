@@ -31,7 +31,9 @@ function locValue(raw: string): string {
 
 export function parseSitemap(bytes: Uint8Array): SitemapEntries | null {
   const content = isGzip(bytes) ? gunzipped(bytes) : bytes;
-  const text = Buffer.from(content.subarray(0, MAX_SITEMAP_BYTES)).toString("utf8").replace(/^\uFEFF/, "");
+  const text = Buffer.from(content.subarray(0, MAX_SITEMAP_BYTES))
+    .toString("utf8")
+    .replace(/^\uFEFF/, "");
   const root = ROOT.exec(text.slice(0, 4096));
   if (root) {
     const urls: string[] = [];
@@ -43,7 +45,10 @@ export function parseSitemap(bytes: Uint8Array): SitemapEntries | null {
     return { kind: root[1]!.toLowerCase() === "sitemapindex" ? "index" : "urls", urls };
   }
   if (/^\s*</.test(text)) return null;
-  const lines = text.split(/\r\n|\r|\n/).map((line) => line.trim()).filter(Boolean);
+  const lines = text
+    .split(/\r\n|\r|\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
   if (!lines.length || !lines.every((line) => /^https?:\/\/\S+$/i.test(line))) return null;
   return { kind: "urls", urls: lines.slice(0, MAX_SITEMAP_ENTRIES) };
 }

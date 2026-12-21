@@ -1,19 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import {
-  Alert,
-  Button,
-  Card,
-  Chip,
-  Disclosure,
-  Label,
-  ListBox,
-  SearchField,
-  Select,
-  Separator,
-  Table,
-} from "@heroui/react";
+import { Alert, Button, Card, Chip, Disclosure, Label, ListBox, SearchField, Select, Separator, Table } from "@heroui/react";
 import {
   Activity,
   AlertTriangle,
@@ -148,14 +136,14 @@ export default function ExplorerTab() {
   );
 
   const options = (group: TenantGroup, ids: string[]): PickerItem[] =>
-    ids.map((id) =>
-      names[id] ? { id, label: names[id] } : { id, label: t("deleted", { group }), detail: id },
-    );
-  const selectedItem = (group: TenantGroup) => (id: string): PickerItem => ({
-    id,
-    label: t("withoutUsage", { group }),
-    detail: id,
-  });
+    ids.map((id) => (names[id] ? { id, label: names[id] } : { id, label: t("deleted", { group }), detail: id }));
+  const selectedItem =
+    (group: TenantGroup) =>
+    (id: string): PickerItem => ({
+      id,
+      label: t("withoutUsage", { group }),
+      detail: id,
+    });
 
   const tenantFilters = [
     {
@@ -245,10 +233,7 @@ export default function ExplorerTab() {
           <SearchSelect
             key="labelValue"
             label={t("labels.value")}
-            items={[
-              { id: ANY_LABEL, label: t("labels.anyValue") },
-              ...listedWith(data.filterOptions.labelValues, query.labelValue),
-            ]}
+            items={[{ id: ANY_LABEL, label: t("labels.anyValue") }, ...listedWith(data.filterOptions.labelValues, query.labelValue)]}
             value={query.labelValue || ANY_LABEL}
             onChange={(next) => apply({ labelValue: next === ANY_LABEL ? "" : next })}
           />,
@@ -257,9 +242,7 @@ export default function ExplorerTab() {
   ];
 
   const filterFields = [...tenantFields, ...labelFields];
-  const activeFilters =
-    tenantFilters.filter((filter) => query[filter.key]).length +
-    (query.labelKey ? 1 : 0);
+  const activeFilters = tenantFilters.filter((filter) => query[filter.key]).length + (query.labelKey ? 1 : 0);
 
   const resetFilters = () =>
     apply({
@@ -282,8 +265,7 @@ export default function ExplorerTab() {
         if (!data.breakdownBy || !row.children?.length) return false;
         return row.children.some(
           (child) =>
-            displayName(data.breakdownBy!, child).toLowerCase().includes(normalizedSearch) ||
-            child.id.toLowerCase().includes(normalizedSearch),
+            displayName(data.breakdownBy!, child).toLowerCase().includes(normalizedSearch) || child.id.toLowerCase().includes(normalizedSearch),
         );
       })
     : data.rows;
@@ -347,9 +329,7 @@ export default function ExplorerTab() {
             ) : null}
             <div className="min-w-0 space-y-1">
               <div className="flex flex-wrap items-center gap-2">
-                <span className={row.label ? "font-medium break-words" : "text-muted break-words"}>
-                  {primaryLabel}
-                </span>
+                <span className={row.label ? "font-medium break-words" : "text-muted break-words"}>{primaryLabel}</span>
                 {hasChildren && row.children ? (
                   <Chip size="sm" variant="soft">
                     {t("explorer.breakdownCount", { count: row.children.length })}
@@ -372,12 +352,8 @@ export default function ExplorerTab() {
         <Table.Cell className="tabular-nums">{format.number(row.share, "percent")}</Table.Cell>
         <Table.Cell className="tabular-nums">{format.number(row.requests, "integer")}</Table.Cell>
         <Table.Cell className="tabular-nums">{format.number(row.tokens, "integer")}</Table.Cell>
-        <Table.Cell className={row.errors > 0 ? "text-danger tabular-nums" : "tabular-nums"}>
-          {format.number(row.errors, "integer")}
-        </Table.Cell>
-        <Table.Cell className="tabular-nums">
-          {data.source === "rollup" ? format.number(row.cacheSavings, "money") : tCommon("none")}
-        </Table.Cell>
+        <Table.Cell className={row.errors > 0 ? "text-danger tabular-nums" : "tabular-nums"}>{format.number(row.errors, "integer")}</Table.Cell>
+        <Table.Cell className="tabular-nums">{data.source === "rollup" ? format.number(row.cacheSavings, "money") : tCommon("none")}</Table.Cell>
       </Table.Row>
     );
     if (!open || !data.breakdownBy || !row.children?.length) return [parent];
@@ -519,11 +495,7 @@ export default function ExplorerTab() {
             <Select.Popover>
               <ListBox aria-label={t("explorer.metricLabel")}>
                 {EXPLORER_METRICS.map((item) => (
-                  <ListBox.Item
-                    key={item}
-                    id={item}
-                    textValue={t("explorer.metric", { metric: item })}
-                  >
+                  <ListBox.Item key={item} id={item} textValue={t("explorer.metric", { metric: item })}>
                     {t("explorer.metric", { metric: item })}
                     <ListBox.ItemIndicator />
                   </ListBox.Item>
@@ -561,35 +533,24 @@ export default function ExplorerTab() {
       <LoadError state={explorer} className="mb-5" />
 
       <div aria-busy={pending} className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard
-          icon={CircleDollarSign}
-          label={t("metrics.spend")}
-          value={pending ? null : data.totals.cost} format="money"
-        />
-        <StatCard
-          icon={Activity}
-          tone="success"
-          label={t("metrics.requests")}
-          value={pending ? null : data.totals.requests}
-        />
-        <StatCard
-          icon={Coins}
-          label={t("metrics.tokens")}
-          value={pending ? null : data.totals.tokens}
-        />
+        <StatCard icon={CircleDollarSign} label={t("metrics.spend")} value={pending ? null : data.totals.cost} format="money" />
+        <StatCard icon={Activity} tone="success" label={t("metrics.requests")} value={pending ? null : data.totals.requests} />
+        <StatCard icon={Coins} label={t("metrics.tokens")} value={pending ? null : data.totals.tokens} />
         {data.metric === "cacheSavings" ? (
           <StatCard
             icon={Sparkles}
             tone={data.totals.cacheSavings > 0 ? "success" : "neutral"}
             label={t("explorer.metric", { metric: "cacheSavings" })}
-            value={pending ? null : data.totals.cacheSavings} format="money"
+            value={pending ? null : data.totals.cacheSavings}
+            format="money"
           />
         ) : (
           <StatCard
             icon={AlertTriangle}
             tone={data.totals.errors > 0 ? "danger" : "neutral"}
             label={t("explorer.errorRate")}
-            value={pending ? null : errorRate} format="percent"
+            value={pending ? null : errorRate}
+            format="percent"
             hint={pending ? undefined : t("explorer.errorCount", { count: data.totals.errors })}
           />
         )}
@@ -650,9 +611,7 @@ export default function ExplorerTab() {
               <Card.Header className="flex-row flex-wrap items-center justify-between gap-3">
                 <div className="min-w-0 space-y-1">
                   <Card.Title>{t("explorer.tableTitle")}</Card.Title>
-                  <Card.Description>
-                    {t("explorer.tableSubtitle", { count: sortedRows.length })}
-                  </Card.Description>
+                  <Card.Description>{t("explorer.tableSubtitle", { count: sortedRows.length })}</Card.Description>
                 </div>
                 <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
                   {data.rows.length >= SEARCH_FROM ? (
@@ -732,11 +691,7 @@ export default function ExplorerTab() {
                           ]}
                           actions={
                             hasChildren && row.children && data.breakdownBy ? (
-                              <Disclosure
-                                className="w-full"
-                                isExpanded={isRowExpanded(row.id)}
-                                onExpandedChange={() => toggleRow(row.id)}
-                              >
+                              <Disclosure className="w-full" isExpanded={isRowExpanded(row.id)} onExpandedChange={() => toggleRow(row.id)}>
                                 <Disclosure.Heading>
                                   <Disclosure.Trigger className="flex w-full items-center justify-between gap-2 text-sm font-medium">
                                     <span>
@@ -801,51 +756,37 @@ export default function ExplorerTab() {
                         <Table.Header>
                           <Table.Column isRowHeader allowsSorting id="name">
                             {({ sortDirection }) => (
-                              <Table.SortableColumnHeader sortDirection={sortDirection}>
-                                {groupTitle}
-                              </Table.SortableColumnHeader>
+                              <Table.SortableColumnHeader sortDirection={sortDirection}>{groupTitle}</Table.SortableColumnHeader>
                             )}
                           </Table.Column>
                           <Table.Column allowsSorting id="cost">
                             {({ sortDirection }) => (
-                              <Table.SortableColumnHeader sortDirection={sortDirection}>
-                                {t("columns.spend")}
-                              </Table.SortableColumnHeader>
+                              <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.spend")}</Table.SortableColumnHeader>
                             )}
                           </Table.Column>
                           <Table.Column allowsSorting id="share">
                             {({ sortDirection }) => (
-                              <Table.SortableColumnHeader sortDirection={sortDirection}>
-                                {t("columns.share")}
-                              </Table.SortableColumnHeader>
+                              <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.share")}</Table.SortableColumnHeader>
                             )}
                           </Table.Column>
                           <Table.Column allowsSorting id="requests">
                             {({ sortDirection }) => (
-                              <Table.SortableColumnHeader sortDirection={sortDirection}>
-                                {t("metrics.requests")}
-                              </Table.SortableColumnHeader>
+                              <Table.SortableColumnHeader sortDirection={sortDirection}>{t("metrics.requests")}</Table.SortableColumnHeader>
                             )}
                           </Table.Column>
                           <Table.Column allowsSorting id="tokens">
                             {({ sortDirection }) => (
-                              <Table.SortableColumnHeader sortDirection={sortDirection}>
-                                {t("metrics.tokens")}
-                              </Table.SortableColumnHeader>
+                              <Table.SortableColumnHeader sortDirection={sortDirection}>{t("metrics.tokens")}</Table.SortableColumnHeader>
                             )}
                           </Table.Column>
                           <Table.Column allowsSorting id="errors">
                             {({ sortDirection }) => (
-                              <Table.SortableColumnHeader sortDirection={sortDirection}>
-                                {t("metrics.errors")}
-                              </Table.SortableColumnHeader>
+                              <Table.SortableColumnHeader sortDirection={sortDirection}>{t("metrics.errors")}</Table.SortableColumnHeader>
                             )}
                           </Table.Column>
                           <Table.Column allowsSorting id="cacheSavings">
                             {({ sortDirection }) => (
-                              <Table.SortableColumnHeader sortDirection={sortDirection}>
-                                {t("columns.savings")}
-                              </Table.SortableColumnHeader>
+                              <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.savings")}</Table.SortableColumnHeader>
                             )}
                           </Table.Column>
                         </Table.Header>

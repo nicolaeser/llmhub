@@ -132,7 +132,10 @@ test("a model manager without providers:manage cannot point a provider's deploym
 
 test("a model manager may bind a provider's deployment to the provider's own address", async () => {
   await create(MODELS_ONLY, route());
-  assert.deepEqual(createdRoutes().map((dep) => [dep.kind, dep.baseUrl, dep.providerId]), [["openai", "", PROVIDER.id]]);
+  assert.deepEqual(
+    createdRoutes().map((dep) => [dep.kind, dep.baseUrl, dep.providerId]),
+    [["openai", "", PROVIDER.id]],
+  );
   await create(MODELS_ONLY, route({ baseUrl: `${PROVIDER.baseUrl}/` }));
   assert.equal(createdRoutes()[0]?.baseUrl, "");
 });

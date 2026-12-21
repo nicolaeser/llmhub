@@ -7,10 +7,7 @@ export async function hashPassword(password: string): Promise<string> {
   return argon2.hash(password);
 }
 
-export async function verifyPassword(
-  hash: string,
-  password: string,
-): Promise<boolean> {
+export async function verifyPassword(hash: string, password: string): Promise<boolean> {
   try {
     return await argon2.verify(hash, password);
   } catch {
@@ -18,10 +15,7 @@ export async function verifyPassword(
   }
 }
 
-export function assertPasswordPolicy(
-  password: string,
-  identifiers: readonly (string | null | undefined)[],
-): void {
+export function assertPasswordPolicy(password: string, identifiers: readonly (string | null | undefined)[]): void {
   const issue = passwordPolicyIssue(password, identifiers);
   if (issue) throw new AuthError(issue);
 }

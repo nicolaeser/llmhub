@@ -62,20 +62,8 @@ test("resolveOidc uses the settings client id and always the app callback", () =
   assert.equal(resolved.clientId, "from-settings");
   assert.equal(resolved.redirectUrl, "https://hub.example.com/sso/callback");
   assert.equal(resolved.scopes, "openid email groups");
-  assert.equal(
-    oidcIsReady(
-      { enabled: true, issuer: "https://idp.example.com", client_id: "id" },
-      { clientSecret: "secret" },
-    ),
-    true,
-  );
-  assert.equal(
-    oidcIsReady(
-      { enabled: true, issuer: "https://idp.example.com", client_id: "id" },
-      { clientSecret: "" },
-    ),
-    false,
-  );
+  assert.equal(oidcIsReady({ enabled: true, issuer: "https://idp.example.com", client_id: "id" }, { clientSecret: "secret" }), true);
+  assert.equal(oidcIsReady({ enabled: true, issuer: "https://idp.example.com", client_id: "id" }, { clientSecret: "" }), false);
 });
 
 test("sign and verify OIDC state, reject mismatches, tampering, and expiry", () => {
@@ -122,7 +110,10 @@ test("the signed state carries its purpose, and a swapped purpose never verifies
   assert.equal(verifyOidcState({ cookie: swapped(signIn.cookie, "role_check"), ...at }), null);
   assert.equal(verifyOidcState({ cookie: swapped(check.cookie, "sign_in"), ...at }), null);
   assert.equal(verifyOidcState({ cookie: swapped(signIn.cookie, "admin"), ...at }), null);
-  const withoutPurpose = signIn.cookie.split(".").filter((_, index) => index !== 5).join(".");
+  const withoutPurpose = signIn.cookie
+    .split(".")
+    .filter((_, index) => index !== 5)
+    .join(".");
   assert.equal(verifyOidcState({ cookie: withoutPurpose, ...at }), null);
 });
 
@@ -174,10 +165,7 @@ test("OIDC state values are random and distinct by default", () => {
 });
 
 test("PKCE uses the RFC 7636 S256 transform", () => {
-  assert.equal(
-    pkceChallenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"),
-    "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
-  );
+  assert.equal(pkceChallenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"), "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM");
 });
 
 test("buildAuthorizationUrl and token body match the OIDC code flow with PKCE", () => {
@@ -234,10 +222,7 @@ test("emailFromOidcClaims only trusts verified email claims", () => {
 test("fetchOidcDiscovery reads well-known document", async () => {
   resetOidcCache();
   const fetchFn: typeof fetch = async (input) => {
-    assert.equal(
-      String(input),
-      "https://idp.example.com/.well-known/openid-configuration",
-    );
+    assert.equal(String(input), "https://idp.example.com/.well-known/openid-configuration");
     return new Response(
       JSON.stringify({
         issuer: "https://idp.example.com/",
@@ -305,10 +290,7 @@ test("fetchOidcDiscovery caches each issuer separately", async () => {
 });
 
 test("fetchOidcDiscovery refuses a document for another issuer", async () => {
-  const err = await discoveryFailure(
-    "https://idp.example.com",
-    serving(discoveryFor("https://evil.example.com", "https://evil.example.com")),
-  );
+  const err = await discoveryFailure("https://idp.example.com", serving(discoveryFor("https://evil.example.com", "https://evil.example.com")));
   assert.equal(err.reason, "issuer_mismatch");
   assert.equal(err.issuer, "https://evil.example.com");
   assert.match(err.message, /issuer_mismatch/);
@@ -399,10 +381,10 @@ test("Entra multi-tenant, v1, foreign-host, and other-tenant answers stay reject
 
 test("discovery failures log the reason, status, and issuer host only", () => {
   assert.deepEqual(oidcFailureFields(new OidcDiscoveryError("http", { status: 502 })), { reason: "http", status: 502 });
-  assert.deepEqual(
-    oidcFailureFields(new OidcDiscoveryError("issuer_mismatch", { issuer: `https://sts.windows.net/${TENANT_ID}/` })),
-    { reason: "issuer_mismatch", issuerHost: "sts.windows.net" },
-  );
+  assert.deepEqual(oidcFailureFields(new OidcDiscoveryError("issuer_mismatch", { issuer: `https://sts.windows.net/${TENANT_ID}/` })), {
+    reason: "issuer_mismatch",
+    issuerHost: "sts.windows.net",
+  });
   assert.deepEqual(oidcFailureFields(new Error("other")), {});
 });
 
@@ -428,10 +410,7 @@ test("the token request uses client_secret_basic only when the provider prefers 
   const { body, headers } = tokenRequest(resolved, "code", "verifier", "client_secret_basic");
   assert.equal(body.get("client_secret"), null);
   assert.equal(body.get("client_id"), null);
-  assert.equal(
-    Buffer.from(headers.Authorization.replace(/^Basic /, ""), "base64").toString("utf8"),
-    "hub+app:s3c%3Aret%2B",
-  );
+  assert.equal(Buffer.from(headers.Authorization.replace(/^Basic /, ""), "base64").toString("utf8"), "hub+app:s3c%3Aret%2B");
 });
 
 test("a refused code exchange names the provider error and its Entra error codes", async () => {
@@ -599,7 +578,10 @@ test("ID tokens verify with RSA, EC P-256 and P-384, and Ed25519 keys bound to t
     await assert.rejects(verifyJwt(wrongKid, cfg), /jwt (signature|kid unknown)/);
     const none = `${Buffer.from(JSON.stringify({ alg: "none" })).toString("base64url")}.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.`;
     await assert.rejects(verifyJwt(none, cfg), /jwt alg/);
-    const hs = signed("RS256", pairs[0].privateKey, "k0", claims).replace(/^[^.]+/, Buffer.from(JSON.stringify({ alg: "HS256", kid: "k0" })).toString("base64url"));
+    const hs = signed("RS256", pairs[0].privateKey, "k0", claims).replace(
+      /^[^.]+/,
+      Buffer.from(JSON.stringify({ alg: "HS256", kid: "k0" })).toString("base64url"),
+    );
     await assert.rejects(verifyJwt(hs, cfg), /jwt alg/);
     const otherAudience = signed("ES256", pairs[1].privateKey, "k1", { ...claims, aud: ["other", "hub"], azp: "other" });
     await assert.rejects(verifyJwt(otherAudience, cfg), /azp/);
@@ -672,7 +654,13 @@ test("the JWKS keeps only public signing keys that are strong enough and fetches
   const strongJwk = strong.publicKey.export({ format: "jwk" });
   const keys = [
     { ...strong.privateKey.export({ format: "jwk" }), kid: "private-fields", alg: "RS256" },
-    { ...strongJwk, n: Buffer.from(strongJwk.n ?? "", "base64url").subarray(0, 128).toString("base64url"), kid: "weak" },
+    {
+      ...strongJwk,
+      n: Buffer.from(strongJwk.n ?? "", "base64url")
+        .subarray(0, 128)
+        .toString("base64url"),
+      kid: "weak",
+    },
     { ...strong.publicKey.export({ format: "jwk" }), kid: "encryption", use: "enc" },
     { ...strong.publicKey.export({ format: "jwk" }), kid: "wrap-only", key_ops: ["wrapKey"] },
     { ...strong.publicKey.export({ format: "jwk" }), kid: "pss-only", alg: "PS256" },
@@ -795,11 +783,11 @@ test("offline_access is requested only while roles come from the provider and di
   const env = { clientSecret: "s3cret", appUrl: "https://hub.example.com" };
   const scopeFor = (offered: string[], app_roles: boolean) =>
     new URL(
-      buildAuthorizationUrl(
-        disc(offered),
-        resolveOidc({ enabled: true, issuer: "https://idp.example.com", client_id: "hub", app_roles }, env),
-        { state: "s", nonce: "n", codeChallenge: "c" },
-      ),
+      buildAuthorizationUrl(disc(offered), resolveOidc({ enabled: true, issuer: "https://idp.example.com", client_id: "hub", app_roles }, env), {
+        state: "s",
+        nonce: "n",
+        codeChallenge: "c",
+      }),
     ).searchParams.get("scope");
   assert.equal(scopeFor(["app_roles", "offline_access"], true), "openid email profile app_roles offline_access");
   assert.equal(scopeFor(["app_roles", "offline_access"], false), "openid email profile app_roles");

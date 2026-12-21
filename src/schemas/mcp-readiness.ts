@@ -15,9 +15,7 @@ export const mcpDiagnoseSchema = z.object({
   subject: mcpDiagnosisSubjectSchema,
 });
 
-export const mcpReadinessSchema = z
-  .object({ serverIds: z.array(id).max(200).optional() })
-  .default({});
+export const mcpReadinessSchema = z.object({ serverIds: z.array(id).max(200).optional() }).default({});
 
 export const mcpInstallationAccessSchema = z.object({
   companyAccess: z.enum(MCP_RULE_ACCESS).optional(),

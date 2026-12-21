@@ -7,7 +7,6 @@ export const dynamic = "force-dynamic";
 
 export const GET = appRoute({ permission: PERMISSIONS.SETTINGS_READ, platformOnly: true }, () => loadGeneralSettings());
 
-export const PUT = appRoute(
-  { permission: PERMISSIONS.SETTINGS_MANAGE, platformOnly: true, body: generalSettingsBodySchema },
-  ({ body }) => saveGeneralSettings(body),
+export const PUT = appRoute({ permission: PERMISSIONS.SETTINGS_MANAGE, platformOnly: true, body: generalSettingsBodySchema }, ({ body }) =>
+  saveGeneralSettings(body),
 );

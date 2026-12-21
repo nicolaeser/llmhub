@@ -13,7 +13,15 @@ import type { VectorStoreRow } from "@/types/rag";
 
 type Answer = { status?: number; headers?: Record<string, string>; body?: string | Uint8Array };
 type Site = Record<string, Answer | ((request: CrawlRequest) => Answer)>;
-type StoredDoc = { fileId: string; remoteVersion: string; contentHash: string; filename: string; title: string; contentType: string; text: string };
+type StoredDoc = {
+  fileId: string;
+  remoteVersion: string;
+  contentHash: string;
+  filename: string;
+  title: string;
+  contentType: string;
+  text: string;
+};
 
 const HTML = { "content-type": "text/html; charset=utf-8" };
 
@@ -99,7 +107,8 @@ function fakeContext(input: {
       if (!existing) return "added";
       return existing.contentHash === contentHash ? "unchanged" : "updated";
     },
-    known: async () => new Map([...docs].map(([id, doc]) => [id, { fileId: doc.fileId, remoteVersion: doc.remoteVersion, contentHash: doc.contentHash }])),
+    known: async () =>
+      new Map([...docs].map(([id, doc]) => [id, { fileId: doc.fileId, remoteVersion: doc.remoteVersion, contentHash: doc.contentHash }])),
     remove: async (externalIds) => externalIds.filter((id) => docs.delete(id)).length,
     saveCursor: async (cursor) => {
       saved.push(cursor);
@@ -216,20 +225,25 @@ test("a whole-site crawl follows links in scope and honors robots, nofollow, noi
   const startedAt = web.clock.now;
   const result = await runCrawl(ctx, web.deps);
   assert.equal(result.more, false);
-  assert.deepEqual(
-    [...docs.keys()].sort(),
-    [
-      "https://example.com/",
-      "https://example.com/a",
-      "https://example.com/b",
-      "https://example.com/canonical",
-      "https://example.com/deep/1",
-      "https://example.com/manual.pdf",
-    ],
-  );
+  assert.deepEqual([...docs.keys()].sort(), [
+    "https://example.com/",
+    "https://example.com/a",
+    "https://example.com/b",
+    "https://example.com/canonical",
+    "https://example.com/deep/1",
+    "https://example.com/manual.pdf",
+  ]);
   assert.equal(docs.get("https://example.com/manual.pdf")!.contentType, "application/pdf");
   assert.equal(docs.get("https://example.com/manual.pdf")!.filename, "manual.pdf");
-  for (const never of ["https://example.com/private/x", "https://docs.example.com/sub", "https://other.example.org/x", "https://example.com/style.css", "https://example.com/logout", "https://example.com/hidden", "https://example.com/deep/2"]) {
+  for (const never of [
+    "https://example.com/private/x",
+    "https://docs.example.com/sub",
+    "https://other.example.org/x",
+    "https://example.com/style.css",
+    "https://example.com/logout",
+    "https://example.com/hidden",
+    "https://example.com/deep/2",
+  ]) {
     assert.equal(web.fetched(never), 0, never);
   }
   assert.equal(result.stats.added, 6);
@@ -242,7 +256,10 @@ test("subdomains, include and exclude patterns, and maxUrls shape a site crawl",
   const web = fakeWeb({
     "https://example.com/robots.txt": { status: 404 },
     "https://docs.example.com/robots.txt": { status: 404 },
-    "https://example.com/": page("Home", `<p>Home</p><a href="https://docs.example.com/guide">G</a><a href="/blog/1">1</a><a href="/blog/2">2</a><a href="/blog/draft-3">3</a><a href="/shop">S</a>`),
+    "https://example.com/": page(
+      "Home",
+      `<p>Home</p><a href="https://docs.example.com/guide">G</a><a href="/blog/1">1</a><a href="/blog/2">2</a><a href="/blog/draft-3">3</a><a href="/shop">S</a>`,
+    ),
     "https://docs.example.com/guide": page("Guide", "<p>Guide</p>"),
     "https://example.com/blog/1": page("Post 1", "<p>One</p>"),
     "https://example.com/blog/2": page("Post 2", "<p>Two</p>"),
@@ -251,7 +268,10 @@ test("subdomains, include and exclude patterns, and maxUrls shape a site crawl",
     mode: "site",
     url: "https://example.com/",
     includeSubdomains: true,
-    include: [{ type: "glob", value: "/blog/*" }, { type: "regex", value: "^https://docs\\.example\\.com/" }],
+    include: [
+      { type: "glob", value: "/blog/*" },
+      { type: "regex", value: "^https://docs\\.example\\.com/" },
+    ],
     exclude: [{ type: "glob", value: "*draft*" }],
   };
   const { ctx, docs } = fakeContext({ config });
@@ -271,13 +291,19 @@ test("sitemap mode discovers the sitemap from robots.txt, reads gzip indexes, an
     `<?xml version="1.0"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${paths.map((path) => `<url><loc>https://example.com${path}</loc></url>`).join("")}</urlset>`;
   let listed = ["/p/1", "/p/2", "/other/9"];
   const site: Site = {
-    "https://example.com/robots.txt": { headers: { "content-type": "text/plain" }, body: "User-agent: *\nAllow: /\nSitemap: https://example.com/index.xml\n" },
+    "https://example.com/robots.txt": {
+      headers: { "content-type": "text/plain" },
+      body: "User-agent: *\nAllow: /\nSitemap: https://example.com/index.xml\n",
+    },
     "https://example.com/": page("Home", "<p>Home</p>"),
     "https://example.com/index.xml": {
       headers: { "content-type": "application/xml" },
       body: `<sitemapindex><sitemap><loc>https://example.com/pages.xml.gz</loc></sitemap><sitemap><loc>https://evil.example.net/x.xml</loc></sitemap></sitemapindex>`,
     },
-    "https://example.com/pages.xml.gz": () => ({ headers: { "content-type": "application/x-gzip" }, body: new Uint8Array(gzipSync(urlset(listed))) }),
+    "https://example.com/pages.xml.gz": () => ({
+      headers: { "content-type": "application/x-gzip" },
+      body: new Uint8Array(gzipSync(urlset(listed))),
+    }),
     "https://example.com/p/1": page("P1", "<p>One</p>"),
     "https://example.com/p/2": page("P2", "<p>Two</p>"),
     "https://example.com/p/3": page("P3", "<p>Three</p>"),
@@ -457,9 +483,16 @@ test("the crawl transport only reaches public http and https addresses, also aft
   assert.deepEqual(checkCrawlUrl("file:///etc/passwd"), { ok: false, code: "CRAWL_URL_INVALID" });
 
   const redirecting: CrawlTransport = async (request) => {
-    if (request.url === "https://public.example.com/robots.txt") return { url: request.url, status: 404, headers: new Headers(), bytes: new Uint8Array(), redirected: false };
+    if (request.url === "https://public.example.com/robots.txt")
+      return { url: request.url, status: 404, headers: new Headers(), bytes: new Uint8Array(), redirected: false };
     if (request.url === "https://public.example.com/start") {
-      return { url: request.url, status: 302, headers: new Headers({ location: `http://127.0.0.1:${port}/admin` }), bytes: new Uint8Array(), redirected: false };
+      return {
+        url: request.url,
+        status: 302,
+        headers: new Headers({ location: `http://127.0.0.1:${port}/admin` }),
+        bytes: new Uint8Array(),
+        redirected: false,
+      };
     }
     return crawlTransport(request);
   };
@@ -474,7 +507,10 @@ test("the crawl transport only reaches public http and https addresses, also aft
 test("an unreachable robots.txt blocks the crawl as a temporary failure, not as a refusal", async () => {
   const web = fakeWeb({ "https://example.com/robots.txt": { status: 503 }, "https://example.com/": page("Home", "<p>Home</p>") });
   const docs = new Map<string, StoredDoc>([
-    ["https://example.com/old", { fileId: "f1", remoteVersion: "", contentHash: "x", filename: "old.md", title: "Old", contentType: "text/markdown", text: "" }],
+    [
+      "https://example.com/old",
+      { fileId: "f1", remoteVersion: "", contentHash: "x", filename: "old.md", title: "Old", contentType: "text/markdown", text: "" },
+    ],
   ]);
   const { ctx } = fakeContext({ config: { mode: "site", url: "https://example.com/" }, docs, autoRemove: true, lastSuccessAt: new Date() });
   await assert.rejects(runCrawl(ctx, web.deps), /CRAWL_START_FAILED/);
@@ -499,7 +535,10 @@ test("a request that times out is retried instead of stopping the run", async ()
 test("pages listed in a sitemap that redirect to another site are skipped", async () => {
   const web = fakeWeb({
     "https://example.com/robots.txt": { status: 404 },
-    "https://example.com/sitemap.xml": { headers: { "content-type": "application/xml" }, body: "<urlset><url><loc>https://example.com/moved</loc></url><url><loc>https://example.com/kept</loc></url></urlset>" },
+    "https://example.com/sitemap.xml": {
+      headers: { "content-type": "application/xml" },
+      body: "<urlset><url><loc>https://example.com/moved</loc></url><url><loc>https://example.com/kept</loc></url></urlset>",
+    },
     "https://example.com/moved": { status: 301, headers: { location: "https://elsewhere.example.org/page" } },
     "https://example.com/kept": page("Kept", "<p>Kept</p>"),
     "https://elsewhere.example.org/page": page("Elsewhere", "<p>Other site</p>"),

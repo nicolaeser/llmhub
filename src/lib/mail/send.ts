@@ -32,9 +32,7 @@ function heloName(): string {
 }
 
 function open(host: string, port: number, secure: boolean): Socket {
-  return secure
-    ? tlsConnect({ host, port, servername: isIP(host) ? undefined : host })
-    : connect({ host, port });
+  return secure ? tlsConnect({ host, port, servername: isIP(host) ? undefined : host }) : connect({ host, port });
 }
 
 function upgrade(socket: Socket, host: string): Socket {
@@ -143,8 +141,7 @@ function textPart(subtype: "plain" | "html", content: string): MimePart {
 }
 
 function attachmentPart(attachment: MailAttachment): MimePart {
-  const content =
-    typeof attachment.content === "string" ? Buffer.from(attachment.content, "utf8") : Buffer.from(attachment.content);
+  const content = typeof attachment.content === "string" ? Buffer.from(attachment.content, "utf8") : Buffer.from(attachment.content);
   const name = attachmentName(attachment.filename);
   return {
     headers: [
@@ -160,10 +157,7 @@ function multipart(subtype: "alternative" | "mixed", parts: MimePart[]): MimePar
   const boundary = `=_${randomUUID().replaceAll("-", "")}`;
   return {
     headers: [`Content-Type: multipart/${subtype}; boundary="${boundary}"`],
-    body: [
-      ...parts.flatMap((part) => [`--${boundary}`, ...headerLines(part.headers), "", ...part.body]),
-      `--${boundary}--`,
-    ],
+    body: [...parts.flatMap((part) => [`--${boundary}`, ...headerLines(part.headers), "", ...part.body]), `--${boundary}--`],
   };
 }
 
@@ -246,11 +240,7 @@ class SmtpSession {
     this.sockets.add(socket);
     socket.setEncoding("utf8");
     socket.setTimeout(this.timeoutMs);
-    socket
-      .on("data", this.onData)
-      .on("error", this.onError)
-      .on("close", this.onClose)
-      .on("timeout", this.onTimeout);
+    socket.on("data", this.onData).on("error", this.onError).on("close", this.onClose).on("timeout", this.onTimeout);
   }
 
   detach(): Socket {
@@ -298,10 +288,7 @@ class SmtpSession {
   }
 }
 
-export async function sendMail(
-  input: MailInput,
-  options: MailOptions = {},
-): Promise<{ sent: boolean }> {
+export async function sendMail(input: MailInput, options: MailOptions = {}): Promise<{ sent: boolean }> {
   const smtpUrl = options.url ?? env.SMTP_URL;
   if (!smtpUrl) return { sent: false };
   const url = new URL(smtpUrl);
@@ -315,8 +302,7 @@ export async function sendMail(
   const message = buildMessage({ ...input, from });
   const recipients = recipientsOf(input.to);
   const smtp = new SmtpSession((options.connect ?? open)(host, port, secure), options.timeoutMs ?? 20_000);
-  const ehlo = async () =>
-    new Set((await smtp.cmd(`EHLO ${heloName()}`, 250)).slice(1).flatMap((line) => line.toUpperCase().split(/[ =]/)));
+  const ehlo = async () => new Set((await smtp.cmd(`EHLO ${heloName()}`, 250)).slice(1).flatMap((line) => line.toUpperCase().split(/[ =]/)));
   try {
     await smtp.read(220);
     let caps = await ehlo();

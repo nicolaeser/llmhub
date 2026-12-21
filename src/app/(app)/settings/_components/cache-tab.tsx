@@ -10,11 +10,7 @@ import { choicesForRole } from "@/lib/models/model-role";
 import { SettingSection, SettingSwitch } from "./setting-fields";
 import { useErrorToast } from "@/components/console/use-error-toast";
 import { loadCacheAction, saveCacheAction, testFeatureModelAction } from "../_action";
-import {
-  CACHE_TTL_MAX_SECONDS,
-  SEMANTIC_THRESHOLD_DEFAULT,
-  SEMANTIC_THRESHOLD_MIN,
-} from "@/lib/gateway/cache/cache-settings";
+import { CACHE_TTL_MAX_SECONDS, SEMANTIC_THRESHOLD_DEFAULT, SEMANTIC_THRESHOLD_MIN } from "@/lib/gateway/cache/cache-settings";
 import { useActionData } from "@/lib/hooks/use-action-data";
 import { isActionFail } from "@/lib/http/action-result";
 import CacheStats from "./cache-stats";

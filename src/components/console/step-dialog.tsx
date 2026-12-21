@@ -91,11 +91,7 @@ export default function StepDialog({
                         >
                           <span
                             className={`grid size-5 place-items-center rounded-full text-xs font-semibold tabular-nums ${
-                              active
-                                ? "bg-accent text-accent-foreground"
-                                : done
-                                  ? "bg-accent/14 text-accent"
-                                  : "bg-foreground/8 text-muted"
+                              active ? "bg-accent text-accent-foreground" : done ? "bg-accent/14 text-accent" : "bg-foreground/8 text-muted"
                             }`}
                             aria-hidden
                           >
@@ -122,9 +118,7 @@ export default function StepDialog({
                 </Form>
               </Modal.Body>
               <Modal.Footer className="flex-wrap justify-between gap-2">
-                <p className="text-xs text-muted tabular-nums">
-                  {t("steps.progress", { current: current + 1, total: steps.length })}
-                </p>
+                <p className="text-xs text-muted tabular-nums">{t("steps.progress", { current: current + 1, total: steps.length })}</p>
                 <div className="flex flex-wrap items-center gap-2">
                   {current > 0 ? (
                     <Button variant="tertiary" onPress={() => setIndex(current - 1)} isDisabled={pending}>
@@ -136,11 +130,7 @@ export default function StepDialog({
                     </Button>
                   )}
                   {!last && restOptional ? (
-                    <Button
-                      variant="secondary"
-                      onPress={() => setIndex(current + 1)}
-                      isDisabled={pending || step?.isValid === false}
-                    >
+                    <Button variant="secondary" onPress={() => setIndex(current + 1)} isDisabled={pending || step?.isValid === false}>
                       {t("continue")}
                     </Button>
                   ) : null}

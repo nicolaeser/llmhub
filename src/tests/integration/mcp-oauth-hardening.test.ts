@@ -128,7 +128,10 @@ test("OAuth grant keys keep the servers the user consented to and stay out of ke
       actor: owner.user.id,
     });
 
-    await assert.rejects(runAsPrincipal(owner, () => loadKeyMcpAccess(oauthKey.keyId)), failsWith("NOT_FOUND"));
+    await assert.rejects(
+      runAsPrincipal(owner, () => loadKeyMcpAccess(oauthKey.keyId)),
+      failsWith("NOT_FOUND"),
+    );
     await assert.rejects(
       runAsPrincipal(owner, () => saveKeyMcpAccess({ keyId: oauthKey.keyId, servers: [], serverIds: [granted.id, extra.id] })),
       failsWith("NOT_FOUND"),
@@ -136,7 +139,13 @@ test("OAuth grant keys keep the servers the user consented to and stay out of ke
     assert.deepEqual((await keyRow(oauthKey.keyId)).mcpServerIds, [granted.id]);
 
     const token = await runAsPrincipal(owner, () =>
-      createMcpToken({ name: uniqueName("token"), target: { kind: "self" }, servers: [{ serverId: granted.id, access: "inherit" }], days: 0, allowedIps: [] }),
+      createMcpToken({
+        name: uniqueName("token"),
+        target: { kind: "self" },
+        servers: [{ serverId: granted.id, access: "inherit" }],
+        days: 0,
+        allowedIps: [],
+      }),
     );
     const apiKey = await data.key({ userId: owner.user.id, orgId: org.id });
     const refusedAsMissing = (err: unknown) => err instanceof ApiProblem && err.code === "NOT_FOUND";
@@ -146,7 +155,10 @@ test("OAuth grant keys keep the servers the user consented to and stay out of ke
     await requireApiKeyKind(uniqueName("missing"));
 
     const grantKey = await keyRow(oauthKey.keyId);
-    await assert.rejects(runAsPrincipal(owner, () => rotateKey(oauthKey.keyId)), failsWith("NOT_FOUND"));
+    await assert.rejects(
+      runAsPrincipal(owner, () => rotateKey(oauthKey.keyId)),
+      failsWith("NOT_FOUND"),
+    );
     const untouched = await keyRow(oauthKey.keyId);
     assert.deepEqual([untouched.hash, untouched.prefix, untouched.prevHash], [grantKey.hash, grantKey.prefix, grantKey.prevHash]);
     const before = await keyRow(token.token.id);
@@ -169,7 +181,13 @@ test("every authenticated MCP request marks its access token as used", async () 
     const owner = sessionOf(await data.user({ orgId: org.id }), { permissions: MANAGER });
     await db.orm.public.McpAssignment.create({ serverId: server.id, orgId: org.id, access: "all" });
     const issued = await runAsPrincipal(owner, () =>
-      createMcpToken({ name: uniqueName("token"), target: { kind: "self" }, servers: [{ serverId: server.id, access: "inherit" }], days: 0, allowedIps: [] }),
+      createMcpToken({
+        name: uniqueName("token"),
+        target: { kind: "self" },
+        servers: [{ serverId: server.id, access: "inherit" }],
+        days: 0,
+        allowedIps: [],
+      }),
     );
     const scope: McpEndpointScope = { kind: "server", serverId: server.id };
     assert.equal((await keyRow(issued.token.id)).lastUsedAt, null);
@@ -211,7 +229,13 @@ test("the token endpoint requires redirect_uri exactly when the authorization re
 
     async function code(sent: string | null) {
       const pair = verifierPair();
-      const query: Record<string, string> = { response_type: "code", client_id: clientId, code_challenge: pair.challenge, code_challenge_method: "S256", resource };
+      const query: Record<string, string> = {
+        response_type: "code",
+        client_id: clientId,
+        code_challenge: pair.challenge,
+        code_challenge_method: "S256",
+        resource,
+      };
       if (sent !== null) query.redirect_uri = sent;
       const started = await startAuthorization(new URLSearchParams(query), uniqueName("ip"));
       assert.equal(started.kind, "consent");
@@ -223,7 +247,11 @@ test("the token endpoint requires redirect_uri exactly when the authorization re
       return { code: callback.searchParams.get("code") ?? "", verifier: pair.verifier, landed: `${callback.origin}${callback.pathname}` };
     }
     const exchange = (fields: Record<string, string>) =>
-      tokenEndpoint(new Request("http://hub.local/oauth/token", { method: "POST" }), new URLSearchParams({ grant_type: "authorization_code", client_id: clientId, ...fields }), uniqueName("ip"));
+      tokenEndpoint(
+        new Request("http://hub.local/oauth/token", { method: "POST" }),
+        new URLSearchParams({ grant_type: "authorization_code", client_id: clientId, ...fields }),
+        uniqueName("ip"),
+      );
     const invalidGrant = (err: unknown) => err instanceof OAuthError && err.code === "invalid_grant";
 
     const sent = await code("http://127.0.0.1:49152/callback");
@@ -232,7 +260,10 @@ test("the token endpoint requires redirect_uri exactly when the authorization re
     const resent = await code("http://127.0.0.1:49152/callback");
     await assert.rejects(exchange({ code: resent.code, code_verifier: resent.verifier, redirect_uri: redirect }), invalidGrant);
     const matched = await code("http://127.0.0.1:49152/callback");
-    assert.match((await exchange({ code: matched.code, code_verifier: matched.verifier, redirect_uri: "http://127.0.0.1:49152/callback" })).access_token, /^lho_at_/);
+    assert.match(
+      (await exchange({ code: matched.code, code_verifier: matched.verifier, redirect_uri: "http://127.0.0.1:49152/callback" })).access_token,
+      /^lho_at_/,
+    );
 
     const omitted = await code(null);
     assert.equal(omitted.landed, redirect);
@@ -261,7 +292,10 @@ test("registration is limited per IP and evicts the oldest never-used registrati
     created.push(first.client_id);
     const neverUsed = db.orm.public.OAuthClient.where({ source: "registered", lastUsedAt: null }).where((client) => client.grants.none());
     assert.ok((await neverUsed.aggregate((aggregate) => ({ rows: aggregate.count() }))).rows <= REGISTER_LIMIT.neverUsed);
-    assert.equal((await db.orm.public.OAuthClient.where({ id: first.client_id }).aggregate((aggregate) => ({ rows: aggregate.count() }))).rows, 1);
+    assert.equal(
+      (await db.orm.public.OAuthClient.where({ id: first.client_id }).aggregate((aggregate) => ({ rows: aggregate.count() }))).rows,
+      1,
+    );
     const fillerIds = filler.map((row) => row.id);
     assert.ok(
       (await db.orm.public.OAuthClient.where((client) => client.id.in(fillerIds)).aggregate((aggregate) => ({ rows: aggregate.count() }))).rows <
@@ -292,7 +326,10 @@ test("client metadata documents are fetched within a per-IP and global budget, w
       metadataExpiresAt: new Date(Date.now() - 60_000),
     });
     const failure = (code: string) => (err: unknown) => err instanceof OAuthError && err.code === code;
-    const documents = Array.from({ length: CLIENT_METADATA_FETCH_LIMIT.perClient }, (_, index) => `https://client.invalid/${index}/oauth-client.json`);
+    const documents = Array.from(
+      { length: CLIENT_METADATA_FETCH_LIMIT.perClient },
+      (_, index) => `https://client.invalid/${index}/oauth-client.json`,
+    );
     for (const document of documents) await assert.rejects(resolveClient(document, ip), failure("invalid_client"));
     await assert.rejects(resolveClient(documents[0]!, uniqueName("ip")), failure("invalid_client"));
     await assert.rejects(resolveClient("https://client.invalid/next/oauth-client.json", ip), failure("temporarily_unavailable"));

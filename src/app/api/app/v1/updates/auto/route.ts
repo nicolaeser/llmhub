@@ -5,6 +5,4 @@ import { autoUpdateSchema } from "@/schemas/app/account";
 
 export const dynamic = "force-dynamic";
 
-export const PUT = appRoute({ permission: PERMISSIONS.SETTINGS_MANAGE, body: autoUpdateSchema }, ({ body }) =>
-  setAutoUpdate(body.enabled),
-);
+export const PUT = appRoute({ permission: PERMISSIONS.SETTINGS_MANAGE, body: autoUpdateSchema }, ({ body }) => setAutoUpdate(body.enabled));

@@ -132,7 +132,10 @@ test("alertMail builds the subject and a plain text body with a console link", (
       "Change alert emails: https://hub.example.test/settings?tab=logging",
     ].join("\n"),
   );
-  assert.match(alertMail({ id: "a2", event: "key_expiring", message: "x", ts: "t" }, "https://hub.example.test").text, /Open LLM Hub: https:\/\/hub\.example\.test\/keys/);
+  assert.match(
+    alertMail({ id: "a2", event: "key_expiring", message: "x", ts: "t" }, "https://hub.example.test").text,
+    /Open LLM Hub: https:\/\/hub\.example\.test\/keys/,
+  );
 });
 
 test("alertMail renders an escaped HTML alternative with the console link", () => {
@@ -226,9 +229,7 @@ test("saveLogging validates and stores alert e-mails and clamps the traffic rule
   };
 
   await assert.rejects(
-    runAsPrincipal(admin, () =>
-      saveLogging({ ...base, alertEmails: { recipients: ["not-an-address"], events: ["latency_spike"] } }),
-    ),
+    runAsPrincipal(admin, () => saveLogging({ ...base, alertEmails: { recipients: ["not-an-address"], events: ["latency_spike"] } })),
     /ALERT_RECIPIENTS_INVALID/,
   );
   await assert.rejects(

@@ -55,11 +55,7 @@ export function scimJson(body: unknown, status = 200): NextResponse {
   return res;
 }
 
-export function scimError(
-  status: number,
-  detail: string,
-  scimType?: ScimErrorType,
-): NextResponse {
+export function scimError(status: number, detail: string, scimType?: ScimErrorType): NextResponse {
   return scimJson(
     {
       schemas: [SCIM_ERROR_SCHEMA],
@@ -78,18 +74,11 @@ export function scimFailure(status: number, detail: string, scimType?: ScimError
 export function scimCaught(err: unknown): NextResponse {
   const status = (err as { status?: number }).status ?? 500;
   if (status === 401) return scimError(401, "SCIM requires a valid bearer token");
-  if (
-    (err as { code?: string }).code === "SETUP_REQUIRED" ||
-    (err instanceof Error && err.message === "SETUP_REQUIRED")
-  ) {
+  if ((err as { code?: string }).code === "SETUP_REQUIRED" || (err instanceof Error && err.message === "SETUP_REQUIRED")) {
     return scimError(403, "SETUP_REQUIRED");
   }
   if (status >= 500) return scimError(500, "internal error");
-  return scimError(
-    status,
-    err instanceof Error ? err.message : "scim error",
-    (err as { scimType?: ScimErrorType }).scimType,
-  );
+  return scimError(status, err instanceof Error ? err.message : "scim error", (err as { scimType?: ScimErrorType }).scimType);
 }
 
 function invalidToken(): Error {
@@ -108,10 +97,7 @@ export async function requireScimToken(req: Request): Promise<ScimScope> {
   return { providerId: null, orgId: null, settings: null };
 }
 
-export function scimHandler<A extends unknown[]>(
-  name: string,
-  handler: (req: Request, scope: ScimScope, ...args: A) => Promise<Response>,
-) {
+export function scimHandler<A extends unknown[]>(name: string, handler: (req: Request, scope: ScimScope, ...args: A) => Promise<Response>) {
   return async (req: Request, ...args: A): Promise<Response> => {
     try {
       const scope = await requireScimToken(req);
@@ -145,8 +131,7 @@ export async function forgetLegacyScimHash(hash: string | null): Promise<void> {
 
 export function scimEmail(input: ScimUserInput): string {
   const emails = input.emails ?? [];
-  const fromEmails =
-    (emails.find((e) => e.primary && e.value) ?? emails.find((e) => e.value))?.value ?? "";
+  const fromEmails = (emails.find((e) => e.primary && e.value) ?? emails.find((e) => e.value))?.value ?? "";
   return (fromEmails || input.userName || "").trim().toLowerCase();
 }
 
@@ -155,10 +140,7 @@ export function scimRoleKey(input: { roles?: { value?: string }[] }): RoleTempla
   return isRoleTemplateKey(raw) ? raw : "viewer";
 }
 
-export function scimMeta(
-  resourceType: "User" | "Group",
-  row: { createdAt?: Date; updatedAt?: Date },
-) {
+export function scimMeta(resourceType: "User" | "Group", row: { createdAt?: Date; updatedAt?: Date }) {
   return {
     resourceType,
     ...(row.createdAt ? { created: row.createdAt.toISOString() } : {}),
@@ -200,7 +182,7 @@ export function parseScimFilter(filter: string | null, attributes: readonly stri
   const match = filter.trim().match(/^([A-Za-z][\w.]*)\s+eq\s+"((?:[^"\\]|\\.)*)"$/i);
   const attribute = match?.[1] ? attributes.find((name) => name.toLowerCase() === match[1]!.toLowerCase()) : undefined;
   if (!match || !attribute) {
-    throw scimFailure(400, "only <attribute> eq \"value\" filters on supported attributes are allowed", "invalidFilter");
+    throw scimFailure(400, 'only <attribute> eq "value" filters on supported attributes are allowed', "invalidFilter");
   }
   return { attribute, value: match[2]!.replace(/\\(.)/g, "$1").trim() };
 }
@@ -272,9 +254,7 @@ export function parseScimPut(raw: unknown): ScimPatchOperation[] {
 
 function scimPath(path: string) {
   const trimmed = path.trim();
-  const local = trimmed.toLowerCase().startsWith(SCIM_USER_PATH_PREFIX)
-    ? trimmed.slice(SCIM_USER_PATH_PREFIX.length)
-    : trimmed;
+  const local = trimmed.toLowerCase().startsWith(SCIM_USER_PATH_PREFIX) ? trimmed.slice(SCIM_USER_PATH_PREFIX.length) : trimmed;
   const match = local.match(/^([a-z][\w$-]*)(?:\[([^\]]*)\])?(?:\.([a-z][\w$-]*))?$/i);
   if (!match?.[1]) return null;
   return {
@@ -288,11 +268,7 @@ function scimFilterValue(filter: string): string | null {
   return filter.match(/^value\s+eq\s+"([^"]*)"$/i)?.[1]?.trim() || null;
 }
 
-function scimPatchTarget(
-  op: "add" | "replace" | "remove",
-  path: string,
-  value: unknown,
-): ScimPatchOperation[] {
+function scimPatchTarget(op: "add" | "replace" | "remove", path: string, value: unknown): ScimPatchOperation[] {
   const target = scimPath(path);
   if (!target) return [];
   const simple = !target.filter && !target.sub;
@@ -355,10 +331,7 @@ export function parseScimPatch(raw: unknown): ScimPatchOperation[] {
   });
 }
 
-export function applyScimPatch(
-  operations: ScimPatchOperation[],
-  currentRoles: string[],
-): ScimUserChanges {
+export function applyScimPatch(operations: ScimPatchOperation[], currentRoles: string[]): ScimUserChanges {
   return operations.reduce<ScimUserChanges>((changes, operation) => {
     if (operation.op === "remove") {
       const drop = operation.value?.map((role) => role.trim().toLowerCase());
@@ -429,9 +402,7 @@ type UserWhere = { externalId?: string; id?: string; email?: string };
 function scimUsers(where: UserWhere, scope: ScimScope) {
   return db.orm.public.User.where(scope.orgId ? { ...where, orgId: scope.orgId } : where)
     .include("role", (role) => role.select("templateKey", "name"))
-    .include("scimGroups", (members) =>
-      members.select("groupId").include("group", (group) => group.select("id", "displayName")),
-    );
+    .include("scimGroups", (members) => members.select("groupId").include("group", (group) => group.select("id", "displayName")));
 }
 
 export async function listScimUsers(filterParam: string | null, page: ScimPage, scope: ScimScope) {
@@ -464,13 +435,8 @@ export async function createScimUser(input: ScimUserInput, scope: ScimScope) {
   if (exists) throw scimFailure(409, "User already exists", "uniqueness");
   await refuseIfNoOperators();
   const oidc = await scopeDirectorySettings(scope);
-  const roleId =
-    input.roles && !oidc.role_mappings.length
-      ? await templateRoleId(scimRoleKey(input))
-      : await directoryRoleId(oidc, []);
-  const local = (input.userName && !input.userName.includes("@")
-    ? input.userName
-    : email.split("@")[0]) ?? "user";
+  const roleId = input.roles && !oidc.role_mappings.length ? await templateRoleId(scimRoleKey(input)) : await directoryRoleId(oidc, []);
+  const local = (input.userName && !input.userName.includes("@") ? input.userName : email.split("@")[0]) ?? "user";
   try {
     const created = await db.orm.public.User.create({
       username: await uniqueUsername(local),
@@ -502,12 +468,7 @@ export async function createScimUser(input: ScimUserInput, scope: ScimScope) {
   }
 }
 
-export async function updateScimUser(
-  id: string,
-  operations: ScimPatchOperation[],
-  ipAddress: string | null,
-  scope: ScimScope,
-) {
+export async function updateScimUser(id: string, operations: ScimPatchOperation[], ipAddress: string | null, scope: ScimScope) {
   const user = await getScimUser(id, scope);
   if (!user) throw scimFailure(404, "not found");
   if (user.isOwner) throw scimFailure(403, OWNER_DETAIL);
@@ -515,10 +476,7 @@ export async function updateScimUser(
   const directoryRoles = (await scopeDirectorySettings(scope)).role_mappings.length > 0;
   const update = scimUserUpdate(
     { email: user.email, username: user.username, blocked: user.blocked, roles, externalId: user.externalId },
-    applyScimPatch(
-      directoryRoles ? operations.filter((operation) => operation.attribute !== "roles") : operations,
-      roles,
-    ),
+    applyScimPatch(directoryRoles ? operations.filter((operation) => operation.attribute !== "roles") : operations, roles),
   );
   const roleId = update.roleKey ? await templateRoleId(update.roleKey) : user.roleId;
   if (update.roleKey && !roleId) {
@@ -534,9 +492,7 @@ export async function updateScimUser(
   const keys = Object.keys(next) as (keyof typeof next)[];
   if (!keys.length) return user;
   const events = [
-    ...(update.blocked !== undefined
-      ? [securityEvent(SCIM_ACTOR, update.blocked ? "account.blocked" : "account.unblocked", ipAddress)]
-      : []),
+    ...(update.blocked !== undefined ? [securityEvent(SCIM_ACTOR, update.blocked ? "account.blocked" : "account.unblocked", ipAddress)] : []),
     ...(update.blocked ? [securityEvent(SCIM_ACTOR, "sessions.revoked", ipAddress)] : []),
     ...(next.roleId !== undefined ? [securityEvent(SCIM_ACTOR, "role.changed", ipAddress)] : []),
   ];

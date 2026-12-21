@@ -98,10 +98,7 @@ function stepArgs(call: DbCall, method: string): unknown[] {
 }
 
 async function scimHandlers() {
-  const [collection, item] = await Promise.all([
-    import("@/app/scim/v2/Users/route"),
-    import("@/app/scim/v2/Users/[id]/route"),
-  ]);
+  const [collection, item] = await Promise.all([import("@/app/scim/v2/Users/route"), import("@/app/scim/v2/Users/[id]/route")]);
   const params = { params: Promise.resolve({ id: PERSON.id }) };
   return {
     collection,
@@ -209,7 +206,9 @@ test("SCIM user lists page in the database and reject unsupported filters", asyn
   assert.deepEqual(list.where, [{ externalId: "ext-1" }]);
   assert.deepEqual(stepArgs(list, "offset"), [2]);
   assert.deepEqual(stepArgs(list, "limit"), [2]);
-  assert.deepEqual(recordedDb.called("User", "aggregate")[0]?.where ?? recordedDb.called("User", "groupBy")[0]?.where, [{ externalId: "ext-1" }]);
+  assert.deepEqual(recordedDb.called("User", "aggregate")[0]?.where ?? recordedDb.called("User", "groupBy")[0]?.where, [
+    { externalId: "ext-1" },
+  ]);
   recordedDb.reset(scimToken);
   const bad = await collection.GET(scimRequest("GET", "?filter=title%20co%20%22x%22", SCIM_TOKEN));
   assert.equal(bad.status, 400);
@@ -423,9 +422,7 @@ test("SSO sign-in failures log the discovery reason and send users to the public
 test("SSO sign-in with an Entra tenant domain redirects to Microsoft", async () => {
   const { GET } = await import("@/app/sso/login/route");
   recordedDb.reset(enterpriseWithOidc("https://login.microsoftonline.com/contoso.com/v2.0/.well-known/openid-configuration"));
-  const res = await withFetch(discoveryAnswer(ENTRA_TENANT_ISSUER), () =>
-    GET(new NextRequest("http://0.0.0.0:3000/sso/login?return=/keys")),
-  );
+  const res = await withFetch(discoveryAnswer(ENTRA_TENANT_ISSUER), () => GET(new NextRequest("http://0.0.0.0:3000/sso/login?return=/keys")));
   const location = new URL(res.headers.get("location") ?? "");
   assert.equal(`${location.origin}${location.pathname}`, "https://login.microsoftonline.com/contoso.com/oauth2/v2.0/authorize");
   assert.equal(location.searchParams.get("client_id"), "hub-client");
@@ -879,10 +876,21 @@ test("SSO sign-in picks the provider by slug, signs it into the state, and asks 
   const { GET } = await import("@/app/sso/login/route");
   const { OIDC_STATE_COOKIE, verifyOidcState } = await import("@/lib/auth/oidc");
   const platform = providerRow("https://id.example.test", { name: "Hub ID" });
-  const company = providerRow("https://company.example.test", { id: "idp-company", slug: "acme", clientId: "acme-client", orgId: "org-acme", clientSecret: "company-secret" });
+  const company = providerRow("https://company.example.test", {
+    id: "idp-company",
+    slug: "acme",
+    clientId: "acme-client",
+    orgId: "org-acme",
+    clientSecret: "company-secret",
+  });
   const discovery = (async (input: RequestInfo | URL) => {
     const issuer = String(input).replace("/.well-known/openid-configuration", "");
-    return Response.json({ issuer, authorization_endpoint: `${issuer}/authorize`, token_endpoint: `${issuer}/token`, jwks_uri: `${issuer}/jwks` });
+    return Response.json({
+      issuer,
+      authorization_endpoint: `${issuer}/authorize`,
+      token_endpoint: `${issuer}/token`,
+      jwks_uri: `${issuer}/jwks`,
+    });
   }) as typeof fetch;
   recordedDb.reset(providers(platform, company));
   const picked = await withFetch(discovery, () => GET(new NextRequest("http://0.0.0.0:3000/sso/login?provider=acme&return=/keys")));

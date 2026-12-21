@@ -255,7 +255,12 @@ export default function PersonalCredentialCard({
                 )}
               </Button>
               {server.kind === "remote" ? (
-                <Button variant="secondary" isPending={testing} isDisabled={saving || removing || !headerValid || !server.enabled} onPress={test}>
+                <Button
+                  variant="secondary"
+                  isPending={testing}
+                  isDisabled={saving || removing || !headerValid || !server.enabled}
+                  onPress={test}
+                >
                   {({ isPending }) => (
                     <>
                       {isPending ? <Spinner color="current" size="sm" /> : <PlugZap size={16} aria-hidden />}
@@ -285,7 +290,12 @@ export default function PersonalCredentialCard({
       </Card.Content>
       {canConnect && oauth ? (
         <Card.Footer className="flex-wrap gap-2">
-          <Button variant={state === "connected" ? "secondary" : "primary"} isPending={saving} isDisabled={removing || testing || !server.enabled} onPress={signIn}>
+          <Button
+            variant={state === "connected" ? "secondary" : "primary"}
+            isPending={saving}
+            isDisabled={removing || testing || !server.enabled}
+            onPress={signIn}
+          >
             {({ isPending }) => (
               <>
                 {isPending ? <Spinner color="current" size="sm" /> : <LogIn size={16} aria-hidden />}

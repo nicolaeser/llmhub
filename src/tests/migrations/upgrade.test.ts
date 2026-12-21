@@ -23,7 +23,10 @@ const legacy = Object.keys(LEGACY_MIGRATIONS).sort();
 const cli = path.join(root, "node_modules/@prisma/prisma7/build/prisma7.js");
 const ormCli = path.join(root, "node_modules/prisma/dist/prisma.js");
 const legacyConfig = path.join(root, "prisma7.config.ts");
-const contract = JSON.parse(readFileSync(path.join(root, "src/generated/prisma/contract.json"), "utf8")) as { storage: { storageHash: string }; profileHash: string };
+const contract = JSON.parse(readFileSync(path.join(root, "src/generated/prisma/contract.json"), "utf8")) as {
+  storage: { storageHash: string };
+  profileHash: string;
+};
 const bridgePath = path.join(migrations, COMPATIBILITY_MIGRATION, "migration.sql");
 const timeout = 1_200_000;
 const identifier = (value: string) => `"${value.replaceAll('"', '""')}"`;
@@ -72,27 +75,34 @@ async function harness() {
     }
   }
   function environment(database: Database) {
-    return { ...process.env, NODE_ENV: "development" as const, DATABASE_URL: database.url,
-      APP_SECRET: TEST_APP_SECRET };
+    return { ...process.env, NODE_ENV: "development" as const, DATABASE_URL: database.url, APP_SECRET: TEST_APP_SECRET };
   }
   async function prisma(database: Database, args: string[], config = legacyConfig) {
     return execute(process.execPath, [cli, ...args, "--config", config], {
-      cwd: root, env: environment(database), maxBuffer: 8 * 1024 ** 2,
+      cwd: root,
+      env: environment(database),
+      maxBuffer: 8 * 1024 ** 2,
     });
   }
   async function orm(database: Database, args: string[]) {
     return execute(process.execPath, [ormCli, ...args], {
-      cwd: root, env: environment(database), maxBuffer: 8 * 1024 ** 2,
+      cwd: root,
+      env: environment(database),
+      maxBuffer: 8 * 1024 ** 2,
     });
   }
   async function boot(database: Database) {
     return execute(process.execPath, [path.join(root, "scripts/migrate-deploy.mjs")], {
-      cwd: root, env: environment(database), maxBuffer: 8 * 1024 ** 2,
+      cwd: root,
+      env: environment(database),
+      maxBuffer: 8 * 1024 ** 2,
     });
   }
   async function recover(database: Database) {
     return execute(process.execPath, [path.join(root, "scripts/recover-compatibility.mjs")], {
-      cwd: root, env: environment(database), maxBuffer: 8 * 1024 ** 2,
+      cwd: root,
+      env: environment(database),
+      maxBuffer: 8 * 1024 ** 2,
     });
   }
   async function config(names: string[], suffix: string) {
@@ -102,7 +112,10 @@ async function harness() {
     await cp(path.join(migrations, "migration_lock.toml"), path.join(migrationPath, "migration_lock.toml"));
     for (const name of names) await cp(path.join(migrations, name), path.join(migrationPath, name), { recursive: true });
     const file = path.join(folder, "prisma.config.ts");
-    await writeFile(file, `import { defineConfig } from ${JSON.stringify(path.join(root, "node_modules/@prisma/prisma7/config.js"))};\nexport default defineConfig({schema:${JSON.stringify(path.join(root, "prisma/schema"))},migrations:{path:${JSON.stringify(migrationPath)}},datasource:{url:process.env.DATABASE_URL}});\n`);
+    await writeFile(
+      file,
+      `import { defineConfig } from ${JSON.stringify(path.join(root, "node_modules/@prisma/prisma7/config.js"))};\nexport default defineConfig({schema:${JSON.stringify(path.join(root, "prisma/schema"))},migrations:{path:${JSON.stringify(migrationPath)}},datasource:{url:process.env.DATABASE_URL}});\n`,
+    );
     return { file, migrationPath };
   }
   return { create, drop, query, prisma, orm, boot, recover, config, reader };
@@ -111,7 +124,9 @@ async function harness() {
 type Harness = Awaited<ReturnType<typeof harness>>;
 
 async function coreFixture(h: Harness, database: Database) {
-  await h.query(database, `
+  await h.query(
+    database,
+    `
     INSERT INTO "Role" ("id", "name", "permissions", "updatedAt") VALUES ('upgrade-role', 'Upgrade role', ARRAY['logs:read'], now());
     INSERT INTO "User" ("id", "username", "email", "password", "isOwner", "roleId", "updatedAt")
     VALUES ('upgrade-owner', 'upgrade-owner', 'upgrade@example.test', 'opaque-password-hash', true, 'upgrade-role', now());
@@ -124,18 +139,24 @@ async function coreFixture(h: Harness, database: Database) {
     VALUES ('upgrade-provider', 'Upgrade provider', 'openai', 'opaque-sealed-credential', now());
     INSERT INTO "RequestLog" ("id", "keyId", "userId", "cost", "createdAt")
     VALUES ('upgrade-old-log', 'upgrade-key', 'upgrade-owner', 0.123456789, '2020-01-01');
-  `);
+  `,
+  );
 }
 
 async function contentFixture(h: Harness, database: Database) {
-  await h.query(database, `
+  await h.query(
+    database,
+    `
     INSERT INTO "RequestLogContent" ("logId", "request", "response", "truncated", "createdAt")
     VALUES ('upgrade-old-log', '{"text":"Grüße 🌍","nested":{"null":null,"array":[1,true]}}', NULL, true, '2020-01-01');
-  `);
+  `,
+  );
 }
 
 async function partitionFixture(h: Harness, database: Database) {
-  await h.query(database, `
+  await h.query(
+    database,
+    `
     GRANT SELECT ON "RequestLogContent" TO ${identifier(h.reader)};
     GRANT UPDATE ("truncated") ON "RequestLogContent" TO ${identifier(h.reader)} WITH GRANT OPTION;
     CREATE TABLE "RequestLogContent_p21000101" PARTITION OF "RequestLogContent" FOR VALUES FROM ('2100-01-01') TO ('2100-01-02');
@@ -143,22 +164,33 @@ async function partitionFixture(h: Harness, database: Database) {
     INSERT INTO "RequestLogContent" ("logId", "request", "response", "createdAt") VALUES
       ('upgrade-daily-log', '{"source":"daily"}', 'null', '2100-01-01'),
       ('upgrade-default-log', NULL, '{"source":"default"}', '2100-02-01');
-  `);
+  `,
+  );
 }
 
 async function snapshot(h: Harness, database: Database) {
-  const core = await h.query(database, `SELECT
+  const core = await h.query(
+    database,
+    `SELECT
     (SELECT jsonb_agg(x) FROM (SELECT "id", "username", "email", "password", "isOwner", "roleId" FROM "User" ORDER BY "id") x) AS users,
     (SELECT jsonb_agg(x) FROM (SELECT "id", "tokenHash", "userId", "secondFactor", "expiresAt" FROM "Session" ORDER BY "id") x) AS sessions,
     (SELECT jsonb_agg(x) FROM (SELECT "id", "hash", "prefix" FROM "VirtualKey" ORDER BY "id") x) AS keys,
     (SELECT jsonb_agg(x) FROM (SELECT "id", "apiKey" FROM "ProviderConnection" ORDER BY "id") x) AS providers,
     (SELECT "value" FROM "Setting" WHERE "key" = 'upgrade-marker') AS settings,
     (SELECT "spend"::text FROM "Organization" WHERE "id" = 'upgrade-company') AS spend,
-    (SELECT jsonb_agg(x) FROM (SELECT "id", "cost", "createdAt" FROM "RequestLog" ORDER BY "id") x) AS logs`);
+    (SELECT jsonb_agg(x) FROM (SELECT "id", "cost", "createdAt" FROM "RequestLog" ORDER BY "id") x) AS logs`,
+  );
   const exists = await h.query(database, `SELECT to_regclass('"RequestLogContent"') AS relation`);
-  const contents = exists.rows[0].relation ? (await h.query(database, `SELECT "logId", "createdAt", "request", "response",
+  const contents = exists.rows[0].relation
+    ? (
+        await h.query(
+          database,
+          `SELECT "logId", "createdAt", "request", "response",
     "request" IS NULL AS "requestSqlNull", "response" IS NULL AS "responseSqlNull", "truncated"
-    FROM "RequestLogContent" ORDER BY "logId", "createdAt"`)).rows : null;
+    FROM "RequestLogContent" ORDER BY "logId", "createdAt"`,
+        )
+      ).rows
+    : null;
   return { core: core.rows[0], contents };
 }
 
@@ -171,12 +203,27 @@ async function assertSigned(h: Harness, database: Database) {
 
 async function assertCurrent(h: Harness, database: Database) {
   assert.equal((await h.query(database, `SELECT relkind FROM pg_class WHERE oid = '"RequestLogContent"'::regclass`)).rows[0].relkind, "r");
-  assert.equal((await h.query(database, `SELECT count(*)::int AS n FROM pg_inherits WHERE inhparent = '"RequestLogContent"'::regclass`)).rows[0].n, 0);
-  assert.equal((await h.query(database, `SELECT count(*)::int AS n FROM pg_constraint WHERE conrelid = '"PolicyOverride"'::regclass AND contype = 'c'`)).rows[0].n, 0);
-  const history = await h.query(database, `SELECT migration_name, checksum FROM "_prisma_migrations" WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL ORDER BY migration_name`);
+  assert.equal(
+    (await h.query(database, `SELECT count(*)::int AS n FROM pg_inherits WHERE inhparent = '"RequestLogContent"'::regclass`)).rows[0].n,
+    0,
+  );
+  assert.equal(
+    (await h.query(database, `SELECT count(*)::int AS n FROM pg_constraint WHERE conrelid = '"PolicyOverride"'::regclass AND contype = 'c'`))
+      .rows[0].n,
+    0,
+  );
+  const history = await h.query(
+    database,
+    `SELECT migration_name, checksum FROM "_prisma_migrations" WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL ORDER BY migration_name`,
+  );
   const folders = (await readdir(migrations, { withFileTypes: true }))
-    .filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort();
-  assert.deepEqual(history.rows.map((row) => row.migration_name), folders);
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort();
+  assert.deepEqual(
+    history.rows.map((row) => row.migration_name),
+    folders,
+  );
   for (const row of history.rows.filter((row) => row.migration_name in LEGACY_MIGRATIONS)) {
     assert.equal(row.checksum, LEGACY_MIGRATIONS[row.migration_name]);
   }
@@ -212,27 +259,39 @@ test("every published migration prefix upgrades without changing operators, cred
     if (name === "20261111120000_request_content_partitions") await partitionFixture(h, source);
     const before = await snapshot(h, source);
     const upgraded = await h.create(source);
-    pending.push(upgradeSlot(async () => {
-      try {
-        await h.boot(upgraded);
-        await assertCurrent(h, upgraded);
-        const after = await snapshot(h, upgraded);
-        assert.deepEqual(after.core, before.core);
-        assert.deepEqual(after.contents, before.contents ?? []);
-        if (name >= "20261111120000_request_content_partitions") {
-          const granted = await h.query(upgraded, `SELECT has_table_privilege($1, '"RequestLogContent"', 'SELECT') AS readable,
-            has_column_privilege($1, '"RequestLogContent"', 'truncated', 'UPDATE WITH GRANT OPTION') AS writable`, [h.reader]);
-          assert.deepEqual(granted.rows[0], { readable: true, writable: true });
+    pending.push(
+      upgradeSlot(async () => {
+        try {
+          await h.boot(upgraded);
+          await assertCurrent(h, upgraded);
+          const after = await snapshot(h, upgraded);
+          assert.deepEqual(after.core, before.core);
+          assert.deepEqual(after.contents, before.contents ?? []);
+          if (name >= "20261111120000_request_content_partitions") {
+            const granted = await h.query(
+              upgraded,
+              `SELECT has_table_privilege($1, '"RequestLogContent"', 'SELECT') AS readable,
+            has_column_privilege($1, '"RequestLogContent"', 'truncated', 'UPDATE WITH GRANT OPTION') AS writable`,
+              [h.reader],
+            );
+            assert.deepEqual(granted.rows[0], { readable: true, writable: true });
+          }
+          await h.query(
+            upgraded,
+            `INSERT INTO "RequestLogContent" ("logId", "request", "createdAt")
+          VALUES ('upgrade-old-log', '{"oldClient":true}', '2101-01-01')`,
+          );
+          assert.equal(
+            (await h.query(upgraded, `SELECT "sizeBytes" FROM "RequestLogContent" WHERE "createdAt" = '2101-01-01'`)).rows[0].sizeBytes,
+            null,
+          );
+        } catch (error) {
+          throw new Error(`${name} did not upgrade cleanly`, { cause: error });
+        } finally {
+          await h.drop(upgraded);
         }
-        await h.query(upgraded, `INSERT INTO "RequestLogContent" ("logId", "request", "createdAt")
-          VALUES ('upgrade-old-log', '{"oldClient":true}', '2101-01-01')`);
-        assert.equal((await h.query(upgraded, `SELECT "sizeBytes" FROM "RequestLogContent" WHERE "createdAt" = '2101-01-01'`)).rows[0].sizeBytes, null);
-      } catch (error) {
-        throw new Error(`${name} did not upgrade cleanly`, { cause: error });
-      } finally {
-        await h.drop(upgraded);
-      }
-    }));
+      }),
+    );
   }
   const failures = (await Promise.allSettled(pending)).flatMap((outcome) => (outcome.status === "rejected" ? [outcome.reason] : []));
   if (failures.length) throw new AggregateError(failures, failures.map((failure) => failure.message).join("; "));
@@ -243,7 +302,10 @@ async function signatures(h: Harness, database: Database) {
 }
 
 async function catalog(h: Harness, database: Database) {
-  const rows = (await h.query(database, `
+  const rows = (
+    await h.query(
+      database,
+      `
     SELECT 'column' AS kind, table_name AS owner, column_name AS name,
       concat_ws(' ', udt_name, is_nullable, column_default) AS definition
     FROM information_schema.columns WHERE table_schema = 'public' AND table_name <> '_prisma_migrations'
@@ -251,7 +313,9 @@ async function catalog(h: Harness, database: Database) {
     WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'
     UNION ALL SELECT 'constraint', conrelid::regclass::text, conname, pg_get_constraintdef(oid) FROM pg_constraint
     WHERE connamespace = 'public'::regnamespace AND contype <> 'n' AND conrelid <> coalesce(to_regclass('"_prisma_migrations"'), 0)
-    ORDER BY 1, 2, 3`)).rows as { kind: string; owner: string; name: string; definition: string }[];
+    ORDER BY 1, 2, 3`,
+    )
+  ).rows as { kind: string; owner: string; name: string; definition: string }[];
   return rows.map((row) => ({
     ...row,
     definition: row.definition
@@ -306,8 +370,11 @@ test("a non-public schema is refused before anything is created", { timeout }, a
     assert.match(String((error as { stderr?: string }).stderr), /public schema/);
     return true;
   });
-  const tables = await h.query(database, `SELECT count(*)::int AS n FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-    WHERE c.relkind = 'r' AND n.nspname NOT IN ('pg_catalog', 'information_schema')`);
+  const tables = await h.query(
+    database,
+    `SELECT count(*)::int AS n FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE c.relkind = 'r' AND n.nspname NOT IN ('pg_catalog', 'information_schema')`,
+  );
   assert.equal(tables.rows[0].n, 0);
 });
 
@@ -322,8 +389,10 @@ test("a failed compatibility copy rolls back all data and requires explicit Pris
   await h.query(database, `ALTER TABLE "RequestLogContent" OWNER TO ${identifier(h.reader)}`);
   const before = await snapshot(h, database);
   const broken = await h.config([...legacy, COMPATIBILITY_MIGRATION], "fault");
-  await writeFile(path.join(broken.migrationPath, COMPATIBILITY_MIGRATION, "migration.sql"),
-    (await readFile(bridgePath, "utf8")).replace("COMMIT;", "SELECT 1 / 0;\nCOMMIT;"));
+  await writeFile(
+    path.join(broken.migrationPath, COMPATIBILITY_MIGRATION, "migration.sql"),
+    (await readFile(bridgePath, "utf8")).replace("COMMIT;", "SELECT 1 / 0;\nCOMMIT;"),
+  );
   await assert.rejects(h.prisma(database, ["migrate", "deploy"], broken.file));
   assert.deepEqual(await snapshot(h, database), before);
   assert.equal((await h.query(database, `SELECT relkind FROM pg_class WHERE oid = '"RequestLogContent"'::regclass`)).rows[0].relkind, "p");
@@ -334,13 +403,24 @@ test("a failed compatibility copy rolls back all data and requires explicit Pris
     assert.match(String((error as { stderr?: string }).stderr), /published compatibility checksum/);
     return true;
   });
-  assert.deepEqual((await h.query(database, `SELECT * FROM "_prisma_migrations" WHERE finished_at IS NULL AND rolled_back_at IS NULL`)).rows, failed);
+  assert.deepEqual(
+    (await h.query(database, `SELECT * FROM "_prisma_migrations" WHERE finished_at IS NULL AND rolled_back_at IS NULL`)).rows,
+    failed,
+  );
   await h.prisma(database, ["migrate", "resolve", "--rolled-back", COMPATIBILITY_MIGRATION]);
   await h.boot(database);
   await assertCurrent(h, database);
   assert.deepEqual(await snapshot(h, database), before);
-  assert.equal((await h.query(database, `SELECT pg_get_userbyid(relowner) AS owner
-    FROM pg_class WHERE oid = '"RequestLogContent"'::regclass`)).rows[0].owner, h.reader);
+  assert.equal(
+    (
+      await h.query(
+        database,
+        `SELECT pg_get_userbyid(relowner) AS owner
+    FROM pg_class WHERE oid = '"RequestLogContent"'::regclass`,
+      )
+    ).rows[0].owner,
+    h.reader,
+  );
 });
 
 test("normal concurrent boots recover an interrupted published migration and preserve all data", { timeout }, async () => {
@@ -357,11 +437,17 @@ test("normal concurrent boots recover an interrupted published migration and pre
     await blocker.connect();
     try {
       await blocker.query(`BEGIN; LOCK TABLE ${identifier(schema)}."RequestLog" IN ACCESS EXCLUSIVE MODE`);
-      const migration = h.prisma(database, ["migrate", "deploy"]).then(() => null, (error: unknown) => error);
+      const migration = h.prisma(database, ["migrate", "deploy"]).then(
+        () => null,
+        (error: unknown) => error,
+      );
       let pid: number | undefined;
       for (let attempt = 0; attempt < 600; attempt += 1) {
-        const active = await h.query(database, `SELECT pid FROM pg_stat_activity WHERE datname = current_database()
-          AND pid <> pg_backend_pid() AND wait_event_type = 'Lock' AND query LIKE '%CREATE TABLE "RequestLogContent_plain"%'`);
+        const active = await h.query(
+          database,
+          `SELECT pid FROM pg_stat_activity WHERE datname = current_database()
+          AND pid <> pg_backend_pid() AND wait_event_type = 'Lock' AND query LIKE '%CREATE TABLE "RequestLogContent_plain"%'`,
+        );
         pid = active.rows[0]?.pid;
         if (pid) break;
         await delay(100);
@@ -385,7 +471,10 @@ test("normal concurrent boots recover an interrupted published migration and pre
       assert.match(String((error as { stderr?: string }).stderr), /does not match a rolled-back/);
       return true;
     });
-    assert.deepEqual((await h.query(database, `SELECT * FROM "_prisma_migrations" WHERE finished_at IS NULL AND rolled_back_at IS NULL`)).rows, failed);
+    assert.deepEqual(
+      (await h.query(database, `SELECT * FROM "_prisma_migrations" WHERE finished_at IS NULL AND rolled_back_at IS NULL`)).rows,
+      failed,
+    );
     await h.query(database, 'DROP TABLE "RequestLogContent_plain"');
     await Promise.all([h.boot(database), h.boot(database)]);
     const recovered = (await h.query(database, `SELECT * FROM "_prisma_migrations" WHERE id = $1`, [failed[0].id])).rows[0];
@@ -432,35 +521,61 @@ test("compatibility recovery refuses a partially applied regular migration", { t
     return true;
   });
   assert.deepEqual((await h.query(database, 'SELECT * FROM "_prisma_migrations" ORDER BY started_at')).rows, before);
-  assert.equal((await h.query(database, `SELECT count(*)::int AS n FROM information_schema.columns
-    WHERE table_schema = 'public' AND table_name = 'RequestLogContent' AND column_name = 'partial'`)).rows[0].n, 1);
+  assert.equal(
+    (
+      await h.query(
+        database,
+        `SELECT count(*)::int AS n FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'RequestLogContent' AND column_name = 'partial'`,
+      )
+    ).rows[0].n,
+    1,
+  );
 });
 
 const MCP_LEVELS_MIGRATION = "20261124094042_mcp_access_levels";
 const RELEASED_HEAD_MIGRATION = "20261201110000_knowledge_document_bytes";
 
 async function migrationFolders() {
-  return (await readdir(migrations, { withFileTypes: true })).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort();
+  return (await readdir(migrations, { withFileTypes: true }))
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort();
 }
 
 async function mcpFixture(h: Harness, database: Database, access: string | null) {
-  await h.query(database, `
+  await h.query(
+    database,
+    `
     INSERT INTO "Organization" ("id", "alias") VALUES ('mcp-company', 'MCP company');
     INSERT INTO "McpServer" ("id", "name", "url", "updatedAt") VALUES ('mcp-server', 'MCP server', 'https://mcp.example.test/mcp', now());
     INSERT INTO "McpRole" ("id", "serverId", "key", "name", "actions", "updatedAt") VALUES ('mcp-role', 'mcp-server', 'reader', 'Reader', ARRAY['read'], now());
-  `);
+  `,
+  );
   if (access === null) {
-    await h.query(database, `INSERT INTO "McpAssignment" ("id", "serverId", "orgId", "mode", "blockedTools", "roleId")
-      VALUES ('mcp-rule', 'mcp-server', 'mcp-company', 'allow', ARRAY['purge'], 'mcp-role')`);
+    await h.query(
+      database,
+      `INSERT INTO "McpAssignment" ("id", "serverId", "orgId", "mode", "blockedTools", "roleId")
+      VALUES ('mcp-rule', 'mcp-server', 'mcp-company', 'allow', ARRAY['purge'], 'mcp-role')`,
+    );
     return;
   }
-  await h.query(database, `INSERT INTO "McpAssignment" ("id", "serverId", "orgId", "mode", "access", "extraTools", "blockedTools", "blockedActions", "roleId")
-    VALUES ('mcp-rule', 'mcp-server', 'mcp-company', 'allow', $1, ARRAY['close'], ARRAY['purge'], ARRAY['delete'], 'mcp-role')`, [access]);
+  await h.query(
+    database,
+    `INSERT INTO "McpAssignment" ("id", "serverId", "orgId", "mode", "access", "extraTools", "blockedTools", "blockedActions", "roleId")
+    VALUES ('mcp-rule', 'mcp-server', 'mcp-company', 'allow', $1, ARRAY['close'], ARRAY['purge'], ARRAY['delete'], 'mcp-role')`,
+    [access],
+  );
 }
 
 async function appliedMigrations(h: Harness, database: Database) {
-  return (await h.query(database, `SELECT migration_name FROM "_prisma_migrations"
-    WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL ORDER BY migration_name`)).rows.map((row) => row.migration_name);
+  return (
+    await h.query(
+      database,
+      `SELECT migration_name FROM "_prisma_migrations"
+    WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL ORDER BY migration_name`,
+    )
+  ).rows.map((row) => row.migration_name);
 }
 
 test("dropping the legacy MCP access model keeps converted rules and refuses unconverted ones without changes", { timeout }, async () => {
@@ -468,8 +583,14 @@ test("dropping the legacy MCP access model keeps converted rules and refuses unc
   assert.ok(folders.includes(RELEASED_HEAD_MIGRATION) && folders.includes(MCP_LEGACY_DROP_MIGRATION));
   assert.ok(MCP_LEGACY_DROP_MIGRATION > RELEASED_HEAD_MIGRATION);
   const h = await harness();
-  const released = await h.config(folders.filter((name) => name <= RELEASED_HEAD_MIGRATION), "mcp-released");
-  const beforeLevels = await h.config(folders.filter((name) => name < MCP_LEVELS_MIGRATION), "mcp-before-levels");
+  const released = await h.config(
+    folders.filter((name) => name <= RELEASED_HEAD_MIGRATION),
+    "mcp-released",
+  );
+  const beforeLevels = await h.config(
+    folders.filter((name) => name < MCP_LEVELS_MIGRATION),
+    "mcp-before-levels",
+  );
 
   const convertedDb = await h.create();
   await h.prisma(convertedDb, ["migrate", "deploy"], released.file);
@@ -478,9 +599,14 @@ test("dropping the legacy MCP access model keeps converted rules and refuses unc
   await h.boot(convertedDb);
   await assertCurrent(h, convertedDb);
   const kept = await h.query(convertedDb, `SELECT "id", "serverId", "orgId", "access", "extraTools", "blockedTools" FROM "McpAssignment"`);
-  assert.deepEqual(kept.rows, [{ id: "mcp-rule", serverId: "mcp-server", orgId: "mcp-company", access: "read", extraTools: ["close"], blockedTools: ["purge"] }]);
-  const gone = await h.query(convertedDb, `SELECT to_regclass('"McpRole"') AS role, (SELECT count(*)::int FROM pg_attribute
-    WHERE attrelid = '"McpAssignment"'::regclass AND attname IN ('mode', 'blockedActions', 'roleId') AND NOT attisdropped) AS columns`);
+  assert.deepEqual(kept.rows, [
+    { id: "mcp-rule", serverId: "mcp-server", orgId: "mcp-company", access: "read", extraTools: ["close"], blockedTools: ["purge"] },
+  ]);
+  const gone = await h.query(
+    convertedDb,
+    `SELECT to_regclass('"McpRole"') AS role, (SELECT count(*)::int FROM pg_attribute
+    WHERE attrelid = '"McpAssignment"'::regclass AND attname IN ('mode', 'blockedActions', 'roleId') AND NOT attisdropped) AS columns`,
+  );
   assert.deepEqual(gone.rows[0], { role: null, columns: 0 });
 
   const beforeLevelsDb = await h.create();

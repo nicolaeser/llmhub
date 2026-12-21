@@ -23,9 +23,7 @@ function parse(body: JsonMap): MessagesRequest {
 }
 
 function chatSse(chunks: (JsonMap | string)[]): Response {
-  const text = chunks
-    .map((chunk) => `data: ${typeof chunk === "string" ? chunk : JSON.stringify(chunk)}\n\n`)
-    .join("");
+  const text = chunks.map((chunk) => `data: ${typeof chunk === "string" ? chunk : JSON.stringify(chunk)}\n\n`).join("");
   const bytes = new TextEncoder().encode(text);
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
@@ -63,7 +61,10 @@ test("messages request converts to an OpenAI chat body", () => {
   const body = messagesToChat(
     parse({
       model: "claude-alias",
-      system: [{ type: "text", text: "be brief" }, { type: "text", text: "be kind" }],
+      system: [
+        { type: "text", text: "be brief" },
+        { type: "text", text: "be kind" },
+      ],
       max_tokens: 256,
       temperature: 0.3,
       top_p: 0.9,
@@ -217,7 +218,13 @@ test("native-only Messages features pass the schema but block the chat fallback"
     model: "m",
     messages: [
       { role: "user", content: [{ type: "document", source: { type: "text", data: "notes" } }] },
-      { role: "assistant", content: [{ type: "thinking", thinking: "hmm", signature: "sig" }, { type: "text", text: "ok" }] },
+      {
+        role: "assistant",
+        content: [
+          { type: "thinking", thinking: "hmm", signature: "sig" },
+          { type: "text", text: "ok" },
+        ],
+      },
       { role: "system", content: "be brief" },
       { role: "user", content: "next" },
     ],
@@ -263,9 +270,7 @@ test("thinking, effort, structured output, and strict tools map to chat paramete
 test("chat reasoning becomes Anthropic thinking blocks and stream events", async () => {
   const message = chatToMessage(
     {
-      choices: [
-        { index: 0, message: { role: "assistant", content: "42", reasoning_content: "think" }, finish_reason: "stop" },
-      ],
+      choices: [{ index: 0, message: { role: "assistant", content: "42", reasoning_content: "think" }, finish_reason: "stop" }],
       usage: { prompt_tokens: 5, completion_tokens: 3 },
     },
     "alias",
@@ -284,9 +289,7 @@ test("chat reasoning becomes Anthropic thinking blocks and stream events", async
       new MessagesStreamEncoder("alias"),
     ),
   );
-  const kinds = events.map((e) =>
-    e.event === "content_block_delta" ? `delta:${String((e.data.delta as JsonMap).type)}` : e.event,
-  );
+  const kinds = events.map((e) => (e.event === "content_block_delta" ? `delta:${String((e.data.delta as JsonMap).type)}` : e.event));
   assert.deepEqual(kinds, [
     "message_start",
     "content_block_start",
@@ -376,10 +379,7 @@ test("chat completion converts to an Anthropic message", () => {
     const out = chatToMessage({ choices: [{ message: { content: "x" }, finish_reason: finish }] }, "m");
     assert.equal(out.stop_reason, stop);
   }
-  const matched = chatToMessage(
-    { choices: [{ message: { content: "x" }, finish_reason: "stop", stop_reason: "END" }] },
-    "m",
-  );
+  const matched = chatToMessage({ choices: [{ message: { content: "x" }, finish_reason: "stop", stop_reason: "END" }] }, "m");
   assert.equal(matched.stop_reason, "stop_sequence");
   assert.equal(matched.stop_sequence, "END");
   const empty = chatToMessage({ choices: [{ message: { content: null }, finish_reason: "stop" }] }, "m");
@@ -466,10 +466,8 @@ test("streamed tool calls buffer late names and finish reasons map to stop reaso
   assert.equal((args[0]!.data.delta as JsonMap).partial_json, '{"a":1}');
   const delta = events.find((e) => e.event === "message_delta")!;
   assert.equal((delta.data.delta as JsonMap).stop_reason, "tool_use");
-  const plain = await anthropicEvents(
-    pipeChatStream(chatSse([chunk({ content: "x" }), chunk({}, "length")]), new MessagesStreamEncoder("m")),
-  );
-  assert.equal(((plain.at(-2)!.data.delta as JsonMap).stop_reason), "max_tokens");
+  const plain = await anthropicEvents(pipeChatStream(chatSse([chunk({ content: "x" }), chunk({}, "length")]), new MessagesStreamEncoder("m")));
+  assert.equal((plain.at(-2)!.data.delta as JsonMap).stop_reason, "max_tokens");
   assert.equal(plain.at(-1)!.event, "message_stop");
 });
 
@@ -505,9 +503,7 @@ test("Anthropic error envelope and x-api-key auth", () => {
   for (const [status, type] of types) {
     assert.equal(anthropicErrorBody(status, "x").error.type, type);
   }
-  const keyed = apiKeyRequest(
-    new Request("http://hub.local/v1/messages", { method: "POST", headers: { "x-api-key": "sk-hub-1" } }),
-  );
+  const keyed = apiKeyRequest(new Request("http://hub.local/v1/messages", { method: "POST", headers: { "x-api-key": "sk-hub-1" } }));
   assert.equal(keyed.headers.get("authorization"), "Bearer sk-hub-1");
   const bearer = new Request("http://hub.local/v1/messages", {
     method: "POST",
@@ -600,7 +596,10 @@ test("block types the hub does not read pass the schema unchanged and block only
   const request = parse(structuredClone(body));
   assert.deepEqual(request.messages, body.messages);
   assert.deepEqual(nativeMessagesBody(structuredClone(body)).messages, body.messages);
-  assert.match(chatIncompatibility(request) ?? "", /^messages\.1\.content\.1\.type: content block "tool_removal" requires an Anthropic deployment/);
+  assert.match(
+    chatIncompatibility(request) ?? "",
+    /^messages\.1\.content\.1\.type: content block "tool_removal" requires an Anthropic deployment/,
+  );
 });
 
 test("text between tool call argument chunks never splits a tool_use block", async () => {
@@ -708,7 +707,10 @@ test("held text during a tool_use block flushes before subsequent thinking and t
       { type: "text", value: "after" },
     ],
   );
-  assert.deepEqual([...closed].sort((a, b) => a - b), [0, 1, 2, 3]);
+  assert.deepEqual(
+    [...closed].sort((a, b) => a - b),
+    [0, 1, 2, 3],
+  );
 });
 
 test("a single chunk with both content and active tool_calls arguments keeps tool_use whole", async () => {
@@ -743,13 +745,11 @@ test("a single chunk with both content and active tool_calls arguments keeps too
   const blocks = [...starts.entries()]
     .sort((a, b) => a[0] - b[0])
     .map(([index, block]) =>
-      block.type === "tool_use"
-        ? { tool: block.id, input: JSON.parse(inputs.get(index) ?? "") }
-        : { text: texts.get(index) },
+      block.type === "tool_use" ? { tool: block.id, input: JSON.parse(inputs.get(index) ?? "") } : { text: texts.get(index) },
     );
-  assert.deepEqual(blocks, [
-    { tool: "call_a", input: { file_path: "/repo/a.go" } },
-    { text: "Reading file" },
-  ]);
-  assert.deepEqual([...closed].sort((a, b) => a - b), [0, 1]);
+  assert.deepEqual(blocks, [{ tool: "call_a", input: { file_path: "/repo/a.go" } }, { text: "Reading file" }]);
+  assert.deepEqual(
+    [...closed].sort((a, b) => a - b),
+    [0, 1],
+  );
 });

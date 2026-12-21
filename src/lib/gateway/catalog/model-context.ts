@@ -39,7 +39,10 @@ export function routeCatalogFacts(groups: ContextGroup[]): CatalogFacts {
         (variant) => modeSupport({ kind: route.kind, model: route.model, facts }, variant) === "confirmed",
       );
       const known = speeds[pool].get(group.alias) ?? [];
-      speeds[pool].set(group.alias, SPEED_VARIANTS.filter((variant) => known.includes(variant) || confirmed.includes(variant)));
+      speeds[pool].set(
+        group.alias,
+        SPEED_VARIANTS.filter((variant) => known.includes(variant) || confirmed.includes(variant)),
+      );
     }
     if (group.subscriptionDirect && !hasSubscription && hasApi) {
       const apiWindow = windows.api.get(group.alias);
@@ -63,9 +66,7 @@ export function routeCatalogFacts(groups: ContextGroup[]): CatalogFacts {
 export async function catalogFacts(): Promise<CatalogFacts> {
   const groups = await db.orm.public.ModelGroup.select("alias", "extraNames", "subscriptionDirect")
     .include("deployments", (deployments) =>
-      deployments
-        .select("kind", "model")
-        .include("provider", (provider) => provider.select("kind", "internal", "discovered")),
+      deployments.select("kind", "model").include("provider", (provider) => provider.select("kind", "internal", "discovered")),
     )
     .where({ enabled: true })
     .all();

@@ -376,7 +376,10 @@ test("the summary shows plan windows first, then the tightest scoped groups", ()
     ],
   );
   assert.equal(summary.more, 1);
-  assert.deepEqual(summaryGroups(claude, 1).groups.map((group) => group.usedPercent), [20]);
+  assert.deepEqual(
+    summaryGroups(claude, 1).groups.map((group) => group.usedPercent),
+    [20],
+  );
   assert.equal(summaryGroups(claude, 1).more, 3);
 
   const antigravity = limitGroups(

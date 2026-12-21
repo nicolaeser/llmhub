@@ -111,14 +111,7 @@ export default function AccessRules({
           <Pencil size={14} aria-hidden />
           {t("editShort")}
         </Button>
-        <Button
-          isIconOnly
-          size="sm"
-          variant="danger-soft"
-          aria-label={t("remove", { label })}
-          isDisabled={pending}
-          onPress={() => remove(key)}
-        >
+        <Button isIconOnly size="sm" variant="danger-soft" aria-label={t("remove", { label })} isDisabled={pending} onPress={() => remove(key)}>
           <Trash2 size={14} aria-hidden />
         </Button>
       </div>

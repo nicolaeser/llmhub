@@ -97,13 +97,7 @@ export default function SessionTrace({
 
   function detailButton(row: LogSessionRequest) {
     return (
-      <Button
-        isIconOnly
-        size="sm"
-        variant="ghost"
-        aria-label={t("openDetails", { model: row.model })}
-        onPress={() => onOpenRequest(row.id)}
-      >
+      <Button isIconOnly size="sm" variant="ghost" aria-label={t("openDetails", { model: row.model })} onPress={() => onOpenRequest(row.id)}>
         <FileText size={14} aria-hidden />
       </Button>
     );
@@ -138,9 +132,7 @@ export default function SessionTrace({
               {caller.key(summary)}
               <span className="block text-xs text-muted">{caller.person(summary)}</span>
             </Field>
-            <Field label={t("detail.agent")}>
-              {summary.agent ? t("agent", { agent: summary.agent }) : tCommon("none")}
-            </Field>
+            <Field label={t("detail.agent")}>{summary.agent ? t("agent", { agent: summary.agent }) : tCommon("none")}</Field>
             <Field label={tSessions("inputTokens")}>{format.number(summary.promptTokens, "integer")}</Field>
             <Field label={tSessions("outputTokens")}>{format.number(summary.completionTokens, "integer")}</Field>
             <Field label={tSessions("cacheRead")}>{format.number(summary.cacheReadTokens, "integer")}</Field>
@@ -173,12 +165,7 @@ export default function SessionTrace({
           hint={tSessions("errorCount", { count: summary.errors })}
         />
         <StatCard label={t("columns.cost")} value={summary.cost} format="money" icon={Coins} />
-        <StatCard
-          label={tSessions("columns.duration")}
-          value={session.duration(summary.durationMs)}
-          icon={Timer}
-          tone="neutral"
-        />
+        <StatCard label={tSessions("columns.duration")} value={session.duration(summary.durationMs)} icon={Timer} tone="neutral" />
         <StatCard
           label={tSessions("columns.switches")}
           value={summary.accountSwitches}
@@ -250,9 +237,7 @@ export default function SessionTrace({
                     </Table.Column>
                     <Table.Column allowsSorting id="offset">
                       {({ sortDirection }) => (
-                        <Table.SortableColumnHeader sortDirection={sortDirection}>
-                          {tSessions("columns.offset")}
-                        </Table.SortableColumnHeader>
+                        <Table.SortableColumnHeader sortDirection={sortDirection}>{tSessions("columns.offset")}</Table.SortableColumnHeader>
                       )}
                     </Table.Column>
                     <Table.Column allowsSorting id="model">
@@ -262,9 +247,7 @@ export default function SessionTrace({
                     </Table.Column>
                     <Table.Column allowsSorting id="account">
                       {({ sortDirection }) => (
-                        <Table.SortableColumnHeader sortDirection={sortDirection}>
-                          {tSessions("columns.account")}
-                        </Table.SortableColumnHeader>
+                        <Table.SortableColumnHeader sortDirection={sortDirection}>{tSessions("columns.account")}</Table.SortableColumnHeader>
                       )}
                     </Table.Column>
                     <Table.Column allowsSorting id="status">
@@ -311,9 +294,7 @@ export default function SessionTrace({
                           </Table.Cell>
                           <Table.Cell>
                             <p className="text-sm whitespace-nowrap">{row.model}</p>
-                            <p className="font-mono text-xs whitespace-nowrap text-muted">
-                              {row.endpoint || tCommon("none")}
-                            </p>
+                            <p className="font-mono text-xs whitespace-nowrap text-muted">{row.endpoint || tCommon("none")}</p>
                           </Table.Cell>
                           <Table.Cell>
                             <div className="text-sm">{account(data, row)}</div>
@@ -323,9 +304,7 @@ export default function SessionTrace({
                           </Table.Cell>
                           <Table.Cell>{latency(row, slowest)}</Table.Cell>
                           <Table.Cell>
-                            <span className="whitespace-nowrap tabular-nums">
-                              {tokens(row.promptTokens, row.completionTokens)}
-                            </span>
+                            <span className="whitespace-nowrap tabular-nums">{tokens(row.promptTokens, row.completionTokens)}</span>
                           </Table.Cell>
                           <Table.Cell>{format.number(row.cost, "money")}</Table.Cell>
                           <Table.Cell>{detailButton(row)}</Table.Cell>
@@ -351,13 +330,7 @@ export default function SessionTrace({
             </p>
           )}
           <div className="flex gap-2">
-            <Button
-              variant="secondary"
-              size="sm"
-              isDisabled={page <= 1}
-              isPending={pending}
-              onPress={() => onPage(page - 1)}
-            >
+            <Button variant="secondary" size="sm" isDisabled={page <= 1} isPending={pending} onPress={() => onPage(page - 1)}>
               {t("prev")}
             </Button>
             <Button

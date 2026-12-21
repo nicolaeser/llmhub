@@ -221,7 +221,11 @@ function reviewing(body: JsonMap): boolean {
 }
 
 function listedOperations(prompt: string): { id: string; method: string; path: string }[] {
-  return [...prompt.matchAll(/^### (op\d+): (GET|POST|PUT|PATCH|DELETE) (\S+)/gm)].map((match) => ({ id: match[1]!, method: match[2]!, path: match[3]! }));
+  return [...prompt.matchAll(/^### (op\d+): (GET|POST|PUT|PATCH|DELETE) (\S+)/gm)].map((match) => ({
+    id: match[1]!,
+    method: match[2]!,
+    path: match[3]!,
+  }));
 }
 
 test("the builder crawls protected docs deeply, drafts each operation from its section, and keeps the login on the docs site", async () => {
@@ -266,7 +270,9 @@ test("the builder crawls protected docs deeply, drafts each operation from its s
   );
   assert.match(prompt, /POST \/api\/v1\/tickets creates a ticket from title, group, and customer\./);
   assert.ok(prompt.includes(`Found on: ${base}/docs/tickets/create.html`));
-  const results = messagesOf(batch + 1).filter((message) => message.role === "tool").map((message) => String(message.content));
+  const results = messagesOf(batch + 1)
+    .filter((message) => message.role === "tool")
+    .map((message) => String(message.content));
   assert.equal(results.length, 5);
   assert.match(results[0]!, /GET \/api\/v1\/tickets returns the tickets/);
   assert.match(results[1]!, /DELETE \/api\/v1\/tickets\/\{id\} removes a ticket/);
@@ -277,9 +283,7 @@ test("the builder crawls protected docs deeply, drafts each operation from its s
   assert.equal(result.coverage?.covered, 3);
   assert.equal(result.coverage?.pending, 0);
   assert.deepEqual(result.coverage?.extraTools, ["delete_ticket"]);
-  assert.deepEqual(result.crawls, [
-    { link: 0, url: `${base}/docs/index.html`, pages: 6, skipped: 1, failed: 0, truncated: null },
-  ]);
+  assert.deepEqual(result.crawls, [{ link: 0, url: `${base}/docs/index.html`, pages: 6, skipped: 1, failed: 0, truncated: null }]);
   const paths = requests.map((request) => request.path);
   assert.equal(paths.includes("/docs/logout"), false);
   assert.equal(paths.includes("/blog/news.html"), false);
@@ -294,7 +298,8 @@ test("the builder crawls protected docs deeply, drafts each operation from its s
 
 test("a deployment that rejects tools gets the plain prompt instead", async () => {
   prepare((body) => {
-    if (body.tools) return Response.json({ error: { message: "tools are not supported by this model", type: "invalid_request_error" } }, { status: 400 });
+    if (body.tools)
+      return Response.json({ error: { message: "tools are not supported by this model", type: "invalid_request_error" } }, { status: 400 });
     if (discovering(body)) return chatReply(JSON.stringify({ operations: [] }));
     return chatReply(draftJson("Helpdesk", [{ name: "list_tickets", method: "GET", path: "/tickets" }]));
   });
@@ -318,7 +323,8 @@ test("long documentation is drafted in batches until every operation is a tool",
   const count = 40;
   const sections = Array.from(
     { length: count },
-    (_, index) => `## Resource ${index}\nGET /resource${index}/items returns the items of resource ${index}.\n\n${"Background prose about this resource. ".repeat(80)}`,
+    (_, index) =>
+      `## Resource ${index}\nGET /resource${index}/items returns the items of resource ${index}.\n\n${"Background prose about this resource. ".repeat(80)}`,
   );
   const docs = sections.join("\n\n");
   prepare((body) => {
@@ -327,7 +333,10 @@ test("long documentation is drafted in batches until every operation is a tool",
     return chatReply(
       JSON.stringify({
         ...JSON.parse(draftJson("Things", [])),
-        tools: listed.map((entry) => ({ ...JSON.parse(draftJson("x", [{ name: `list_${entry.path.split("/")[1]}`, method: entry.method, path: entry.path }])).tools[0], operation: entry.id })),
+        tools: listed.map((entry) => ({
+          ...JSON.parse(draftJson("x", [{ name: `list_${entry.path.split("/")[1]}`, method: entry.method, path: entry.path }])).tools[0],
+          operation: entry.id,
+        })),
       }),
     );
   });
@@ -335,7 +344,9 @@ test("long documentation is drafted in batches until every operation is a tool",
   assert.equal(result.name, "Things");
   assert.equal(result.tools.length, count);
   assert.equal(result.coverage?.covered, count);
-  const batches = gateway.upstream.filter((call) => !reviewing(call.body!) && listedOperations(String((call.body!.messages as JsonMap[])[1]!.content)).length > 0);
+  const batches = gateway.upstream.filter(
+    (call) => !reviewing(call.body!) && listedOperations(String((call.body!.messages as JsonMap[])[1]!.content)).length > 0,
+  );
   assert.equal(batches.length, Math.ceil(count / 12));
   assert.equal(result.passes, batches.length);
   for (const call of batches) assert.ok(String((call.body!.messages as JsonMap[])[1]!.content).length < 80_000);

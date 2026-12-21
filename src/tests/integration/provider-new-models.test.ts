@@ -43,10 +43,7 @@ test("a provider keeps its handling of new models and the catalog plans with it"
     const audit = await db.orm.public.GatewayAuditLog.where({ action: "provider.update", objectId: created.provider.id })
       .orderBy((entry) => entry.createdAt.desc())
       .firstOrThrow();
-    assert.deepEqual(
-      [JSON.parse(audit.beforeJson || "{}").newModels, JSON.parse(audit.afterJson || "{}").newModels],
-      ["disabled", "active"],
-    );
+    assert.deepEqual([JSON.parse(audit.beforeJson || "{}").newModels, JSON.parse(audit.afterJson || "{}").newModels], ["disabled", "active"]);
   } finally {
     stopLocalCatalogTasks();
     if (ids.length) await db.orm.public.ProviderConnection.where((row) => row.id.in(ids)).deleteAndCount();

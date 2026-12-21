@@ -98,7 +98,11 @@ export async function saveRefreshedLogin(target: LoginTarget, data: RefreshedLog
   return (await atomic.increment(db, "McpOAuthLogin", { serverId: target.serverId }, { version: 1 }, data)) > 0;
 }
 
-export async function storeLogin(target: LoginTarget, data: LoginData, extra: { connectedAt?: Date; connectedById?: string } = {}): Promise<void> {
+export async function storeLogin(
+  target: LoginTarget,
+  data: LoginData,
+  extra: { connectedAt?: Date; connectedById?: string } = {},
+): Promise<void> {
   if (target.credentialId) {
     const set = { ...data, ...(extra.connectedAt ? { connectedAt: extra.connectedAt } : {}) };
     await atomic.upsertIncrement(db, "McpUserOAuthLogin", {

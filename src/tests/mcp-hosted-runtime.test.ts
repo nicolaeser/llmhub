@@ -38,7 +38,9 @@ function props(...names: string[]): JsonMap {
   return { type: "object", properties: Object.fromEntries(names.map((name) => [name, {}])) };
 }
 
-function recorder(reply: (sent: Sent, index: number) => Response = () => new Response("{}", { headers: { "content-type": "application/json" } })) {
+function recorder(
+  reply: (sent: Sent, index: number) => Response = () => new Response("{}", { headers: { "content-type": "application/json" } }),
+) {
   const calls: Sent[] = [];
   const fetchImpl: McpFetch = async (url, init) => {
     const sent = { url, method: init.method, headers: init.headers, body: init.body, bytes: init.bytes };
@@ -52,7 +54,14 @@ function json(value: unknown, headers: Record<string, string> = {}, status = 200
   return new Response(JSON.stringify(value), { status, headers: { "content-type": "application/json", ...headers } });
 }
 
-function call(spec: { tools: HostedTool[]; headers?: Record<string, string>; session?: HostedSessionLogin }, name: string, args: JsonMap, fetchImpl: McpFetch, auth = NO_AUTH, files?: { read(id: string): Promise<HostedFilePart | null>; store(file: HostedFilePart): Promise<JsonMap> }) {
+function call(
+  spec: { tools: HostedTool[]; headers?: Record<string, string>; session?: HostedSessionLogin },
+  name: string,
+  args: JsonMap,
+  fetchImpl: McpFetch,
+  auth = NO_AUTH,
+  files?: { read(id: string): Promise<HostedFilePart | null>; store(file: HostedFilePart): Promise<JsonMap> },
+) {
   return callHosted(BASE, false, spec, name, args, AbortSignal.timeout(5000), fetchImpl, auth, files ? { files } : {});
 }
 
@@ -105,7 +114,13 @@ test("header and cookie parameters are sent, unsafe values are refused, and auth
   });
   const { calls, fetchImpl } = recorder();
   const auth = { headers: { Authorization: "Bearer real-token" }, query: {} };
-  await call({ tools: [op], headers: { "Notion-Version": "2022" } }, "op", { trace: "t-1", session: "a b", auth: "Bearer forged" }, fetchImpl, auth);
+  await call(
+    { tools: [op], headers: { "Notion-Version": "2022" } },
+    "op",
+    { trace: "t-1", session: "a b", auth: "Bearer forged" },
+    fetchImpl,
+    auth,
+  );
   assert.equal(calls[0]!.headers["X-Trace"], "t-1");
   assert.equal(calls[0]!.headers.Cookie, "sid=a%20b");
   assert.equal(calls[0]!.headers.Authorization, "Bearer real-token");
@@ -163,7 +178,12 @@ test("multipart bodies carry base64 files and hub files without header injection
   });
   const { calls, fetchImpl } = recorder();
   const data = Buffer.from([0, 1, 2, 255]).toString("base64");
-  const outcome = await call({ tools: [upload] }, "op", { title: "Q1", file: { name: 'a"\r\nb.bin', contentType: "application/pdf", data } }, fetchImpl);
+  const outcome = await call(
+    { tools: [upload] },
+    "op",
+    { title: "Q1", file: { name: 'a"\r\nb.bin', contentType: "application/pdf", data } },
+    fetchImpl,
+  );
   assert.equal(outcome.isError, false);
   const sent = calls.at(-1)!;
   const boundary = /boundary=(\S+)/.exec(sent.headers["Content-Type"]!)![1]!;
@@ -180,7 +200,9 @@ test("multipart bodies carry base64 files and hub files without header injection
   const files = { read: async (id: string) => (id === "file-1" ? stored : null), store: async () => ({}) };
   const viaHub = await call({ tools: [upload] }, "op", { file: { file_id: "file-1" } }, fetchImpl, NO_AUTH, files);
   assert.equal(viaHub.isError, false);
-  assert.ok(Buffer.from(calls.at(-1)!.bytes!).toString("latin1").includes('filename="report.pdf"\r\nContent-Type: application/pdf\r\n\r\nPDF\r\n'));
+  assert.ok(
+    Buffer.from(calls.at(-1)!.bytes!).toString("latin1").includes('filename="report.pdf"\r\nContent-Type: application/pdf\r\n\r\nPDF\r\n'),
+  );
   assert.deepEqual(await call({ tools: [upload] }, "op", { file: { file_id: "missing" } }, fetchImpl, NO_AUTH, files), {
     text: "File not found.",
     isError: true,
@@ -191,7 +213,13 @@ test("multipart bodies carry base64 files and hub files without header injection
 });
 
 test("binary bodies send the decoded root argument", async () => {
-  const put = tool({ method: "PUT", action: "write", path: "/blob", inputSchema: props("content"), body: { encoding: "binary", root: "content", contentType: "image/png" } });
+  const put = tool({
+    method: "PUT",
+    action: "write",
+    path: "/blob",
+    inputSchema: props("content"),
+    body: { encoding: "binary", root: "content", contentType: "image/png" },
+  });
   const { calls, fetchImpl } = recorder();
   await call({ tools: [put] }, "op", { content: Buffer.from("png-bytes").toString("base64") }, fetchImpl);
   assert.equal(calls[0]!.headers["Content-Type"], "image/png");
@@ -200,7 +228,12 @@ test("binary bodies send the decoded root argument", async () => {
 });
 
 test("renderHostedRequest previews the request without secrets", () => {
-  const op = tool({ method: "POST", action: "write", inputSchema: props("name", "trace"), params: [{ arg: "trace", name: "X-Trace", in: "header" }] });
+  const op = tool({
+    method: "POST",
+    action: "write",
+    inputSchema: props("name", "trace"),
+    params: [{ arg: "trace", name: "X-Trace", in: "header" }],
+  });
   const bearer = renderHostedRequest(BASE, {}, op, { name: "Ada", trace: "t" }, { authType: "bearer", authHeader: "" });
   assert.deepEqual(bearer, {
     method: "POST",
@@ -226,12 +259,21 @@ test("JSON answers become structured content, honor projection, and cut long lis
     response: {
       kind: "json",
       items: "/data",
-      outputSchema: { type: "object", properties: { data: { type: "array", items: { type: "object", required: ["id"], properties: { id: { type: "integer" } } } } }, required: ["data"] },
+      outputSchema: {
+        type: "object",
+        properties: { data: { type: "array", items: { type: "object", required: ["id"], properties: { id: { type: "integer" } } } } },
+        required: ["data"],
+      },
       pagination: { kind: "cursor", param: "cursor", next: "/next" },
       headers: ["X-Total-Count"],
     },
   });
-  const many = Array.from({ length: 400 }, (_, index) => ({ id: index, name: `item ${index}`, note: "x".repeat(60), owner: { login: `u${index}`, id: index } }));
+  const many = Array.from({ length: 400 }, (_, index) => ({
+    id: index,
+    name: `item ${index}`,
+    note: "x".repeat(60),
+    owner: { login: `u${index}`, id: index },
+  }));
   const { fetchImpl } = recorder(() => json({ data: many, next: "c-2" }, { "x-total-count": "400" }));
   const full = await call({ tools: [list] }, "op", {}, fetchImpl);
   assert.equal(full.isError, false);
@@ -246,10 +288,20 @@ test("JSON answers become structured content, honor projection, and cut long lis
   const array = tool({ name: "arr", response: { kind: "json", outputSchema: { type: "array", items: { type: "object" } } } });
   const answered = await call({ tools: [array] }, "arr", {}, recorder(() => json([{ a: 1 }])).fetchImpl);
   assert.deepEqual(answered.structured, { items: [{ a: 1 }] });
-  const plain = await call({ tools: [array] }, "arr", {}, recorder(() => new Response("not json", { headers: { "content-type": "text/plain" } })).fetchImpl);
+  const plain = await call(
+    { tools: [array] },
+    "arr",
+    {},
+    recorder(() => new Response("not json", { headers: { "content-type": "text/plain" } })).fetchImpl,
+  );
   assert.deepEqual(plain.structured, {});
   const object = tool({ name: "obj", response: { kind: "json" } });
-  const single = await call({ tools: [object] }, "obj", {}, recorder(() => json({ id: 1 }, { location: "https://api.example.com/v1/items/1" }, 201)).fetchImpl);
+  const single = await call(
+    { tools: [object] },
+    "obj",
+    {},
+    recorder(() => json({ id: 1 }, { location: "https://api.example.com/v1/items/1" }, 201)).fetchImpl,
+  );
   assert.deepEqual(single.structured, { id: 1 });
   assert.match(single.text, /Response headers: Location: https:\/\/api\.example\.com\/v1\/items\/1/);
 });
@@ -260,7 +312,8 @@ test("pagination hints read Link headers, pages, and offsets", async () => {
     params: [{ arg: "page", name: "page[number]", in: "query" }],
     response: { kind: "json", pagination: { kind: "link" } },
   });
-  const link = '<https://api.example.com/v1/items?page%5Bnumber%5D=3>; rel="next", <https://api.example.com/v1/items?page%5Bnumber%5D=9>; rel="last"';
+  const link =
+    '<https://api.example.com/v1/items?page%5Bnumber%5D=3>; rel="next", <https://api.example.com/v1/items?page%5Bnumber%5D=9>; rel="last"';
   const byLink = await call({ tools: [linked] }, "op", { page: 2 }, recorder(() => json([{ id: 1 }], { link })).fetchImpl);
   assert.match(byLink.text, /\{"page":"3"\}/);
   const paged = tool({ inputSchema: props("page"), response: { kind: "json", items: "/rows", pagination: { kind: "page", param: "page" } } });
@@ -272,7 +325,10 @@ test("pagination hints read Link headers, pages, and offsets", async () => {
 
 test("binary answers are stored as media files or described by size and type", async () => {
   const download = tool({ response: { kind: "binary" } });
-  const pdf = () => new Response(Buffer.from("%PDF-1.7 data"), { headers: { "content-type": "application/pdf", "content-disposition": 'attachment; filename="report 1.pdf"' } });
+  const pdf = () =>
+    new Response(Buffer.from("%PDF-1.7 data"), {
+      headers: { "content-type": "application/pdf", "content-disposition": 'attachment; filename="report 1.pdf"' },
+    });
   const described = await call({ tools: [download] }, "op", {}, recorder(pdf).fetchImpl);
   assert.equal(described.isError, false);
   assert.match(described.text, /application\/pdf, 13 bytes/);
@@ -372,9 +428,22 @@ test("hostedAuth turns basic credentials into a session login only when the spec
 
 test("toolSpecOf adds a projection argument and a lenient output schema only for JSON tools", () => {
   const legacy = tool({});
-  assert.deepEqual(toolSpecOf(legacy), { name: "op", title: "", description: "", inputSchema: { type: "object", properties: {} }, action: "read" });
+  assert.deepEqual(toolSpecOf(legacy), {
+    name: "op",
+    title: "",
+    description: "",
+    inputSchema: { type: "object", properties: {} },
+    action: "read",
+  });
   const typed = tool({
-    response: { kind: "json", outputSchema: { type: "object", required: ["id"], properties: { id: { type: "integer" }, required: { type: "boolean" }, tags: { type: "array", minItems: 1, items: { enum: ["a"] } } } } },
+    response: {
+      kind: "json",
+      outputSchema: {
+        type: "object",
+        required: ["id"],
+        properties: { id: { type: "integer" }, required: { type: "boolean" }, tags: { type: "array", minItems: 1, items: { enum: ["a"] } } },
+      },
+    },
   });
   const spec = toolSpecOf(typed);
   assert.equal(projectionArg(typed), "fields");
@@ -390,9 +459,16 @@ test("toolSpecOf adds a projection argument and a lenient output schema only for
   const clash = tool({ inputSchema: props("fields"), response: { kind: "json" } });
   assert.equal(projectionArg(clash), "response_fields");
   assert.equal(projectionArg(tool({ response: { kind: "text" } })), null);
-  assert.deepEqual(mcpOutputSchema({ type: "array", items: { type: "string" } }), { type: "object", properties: { items: { type: ["array", "null"], items: { type: ["string", "null"] } } } });
+  assert.deepEqual(mcpOutputSchema({ type: "array", items: { type: "string" } }), {
+    type: "object",
+    properties: { items: { type: ["array", "null"], items: { type: ["string", "null"] } } },
+  });
   assert.deepEqual(hostedStructured("x"), { value: "x" });
-  const sent = buildHostedRequest(BASE, { ...clash, inputSchema: { ...props("fields"), additionalProperties: true } }, { fields: "a", response_fields: ["id"] });
+  const sent = buildHostedRequest(
+    BASE,
+    { ...clash, inputSchema: { ...props("fields"), additionalProperties: true } },
+    { fields: "a", response_fields: ["id"] },
+  );
   assert.ok(!("error" in sent) && sent.url === `${BASE}/items?fields=a`);
 });
 
@@ -400,7 +476,16 @@ test("tool and spec schemas check wiring, headers, and sessions", () => {
   const valid = (change: Partial<HostedTool>) => hostedToolSchema.safeParse(tool(change)).success;
   assert.equal(valid({ inputSchema: props("a"), params: [{ arg: "a", name: "a", in: "query" }] }), true);
   assert.equal(valid({ inputSchema: props("a"), params: [{ arg: "b", name: "b", in: "query" }] }), false);
-  assert.equal(valid({ inputSchema: props("a", "b"), params: [{ arg: "a", name: "x", in: "query" }, { arg: "b", name: "x", in: "query" }] }), false);
+  assert.equal(
+    valid({
+      inputSchema: props("a", "b"),
+      params: [
+        { arg: "a", name: "x", in: "query" },
+        { arg: "b", name: "x", in: "query" },
+      ],
+    }),
+    false,
+  );
   assert.equal(valid({ inputSchema: props("a"), params: [{ arg: "a", name: "Authorization", in: "header" }] }), false);
   assert.equal(valid({ inputSchema: props("a"), params: [{ arg: "a", name: "a", in: "header", style: "deepObject" }] }), false);
   assert.equal(valid({ inputSchema: props("a"), params: [{ arg: "a", name: "a", in: "path" }] }), false);
@@ -413,8 +498,23 @@ test("tool and spec schemas check wiring, headers, and sessions", () => {
   assert.equal(valid({ headers: { "X-Version": "1\r\nX-Evil: 2" } }), false);
   assert.equal(hostedSessionSchema.safeParse(proxmox).success, true);
   assert.equal(hostedSessionSchema.safeParse({ ...proxmox, apply: [{ in: "header", name: "X", source: "missing" }] }).success, false);
-  assert.equal(hostedSessionSchema.safeParse({ ...proxmox, tokens: { ticket: { from: "body", name: "data.ticket" } }, apply: [{ in: "cookie", name: "C", source: "ticket" }] }).success, false);
-  const server = { name: "PVE", description: "", baseUrl: "https://pve.example.com:8006/api2/json", internal: false, tools: [tool({})], secret: "s", session: proxmox };
+  assert.equal(
+    hostedSessionSchema.safeParse({
+      ...proxmox,
+      tokens: { ticket: { from: "body", name: "data.ticket" } },
+      apply: [{ in: "cookie", name: "C", source: "ticket" }],
+    }).success,
+    false,
+  );
+  const server = {
+    name: "PVE",
+    description: "",
+    baseUrl: "https://pve.example.com:8006/api2/json",
+    internal: false,
+    tools: [tool({})],
+    secret: "s",
+    session: proxmox,
+  };
   assert.equal(hostedServerSchema.safeParse({ ...server, authType: "basic", authHeader: "root@pam" }).success, true);
   assert.equal(hostedServerSchema.safeParse({ ...server, authType: "bearer", authHeader: "" }).success, false);
   const read = hostedSpec({ tools: [tool({})], headers: { "Notion-Version": "2022" }, session: proxmox });

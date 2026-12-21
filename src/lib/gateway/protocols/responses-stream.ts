@@ -17,8 +17,7 @@ export class ResponsesStreamEncoder implements ChatStreamEncoder {
   private seq = 0;
   private items: JsonMap[] = [];
   private message: { item: JsonMap; index: number; text: string } | null = null;
-  private reasoning: { item: JsonMap; index: number; text: string; blocks: JsonMap[]; part: boolean } | null =
-    null;
+  private reasoning: { item: JsonMap; index: number; text: string; blocks: JsonMap[]; part: boolean } | null = null;
   private calls = new Map<number, { item: JsonMap; index: number }>();
   private openCall: number | null = null;
   private deltas = new ToolCallDeltas();
@@ -57,9 +56,7 @@ export class ResponsesStreamEncoder implements ChatStreamEncoder {
     const ids = { item_id: open.item.id, output_index: open.index, summary_index: 0 };
     if (!open.part) {
       open.part = true;
-      out.push(
-        this.event("response.reasoning_summary_part.added", { ...ids, part: { type: "summary_text", text: "" } }),
-      );
+      out.push(this.event("response.reasoning_summary_part.added", { ...ids, part: { type: "summary_text", text: "" } }));
     }
     open.text += delta;
     out.push(this.event("response.reasoning_summary_text.delta", { ...ids, delta }));
@@ -246,11 +243,7 @@ export class ResponsesStreamEncoder implements ChatStreamEncoder {
     const out: string[] = [];
     for (const event of this.deltas.flush()) out.push(...this.tool(event));
     const incomplete = incompleteReason(this.finishReason);
-    out.push(
-      ...this.closeReasoning(),
-      ...this.closeMessage(incomplete ? "incomplete" : "completed"),
-      ...this.closeCall(),
-    );
+    out.push(...this.closeReasoning(), ...this.closeMessage(incomplete ? "incomplete" : "completed"), ...this.closeCall());
     this.response = {
       ...this.response,
       status: incomplete ? "incomplete" : "completed",

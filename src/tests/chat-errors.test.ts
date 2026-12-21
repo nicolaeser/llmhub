@@ -76,7 +76,13 @@ test("whatever an upstream answers is an upstream error, never the caller's 401,
   assert.equal(chatFailureCode(new TypeError("fetch failed")), "UPSTREAM_ERROR");
   assert.equal(chatFailureCode(new GateError(400, "unsupported_parameter", "no route of this model serves fast mode")), "UPSTREAM_ERROR");
   assert.equal(
-    chatFailureCode(upstream(400, "This model's maximum context length is 8192 tokens. However, your messages resulted in 9000 tokens.", "context_length_exceeded")),
+    chatFailureCode(
+      upstream(
+        400,
+        "This model's maximum context length is 8192 tokens. However, your messages resulted in 9000 tokens.",
+        "context_length_exceeded",
+      ),
+    ),
     "CONTEXT_LENGTH_EXCEEDED",
   );
 });
@@ -84,15 +90,32 @@ test("whatever an upstream answers is an upstream error, never the caller's 401,
 test("the hub's own refusals keep their code, and an unavailable model is one 503 code", () => {
   assert.equal(chatFailureCode(new GateError(429, "budget_exceeded", "team budget exceeded")), "BUDGET_EXCEEDED");
   assert.equal(chatFailureCode(new GateError(429, "rate_limit_exceeded", "rpm exceeded")), "RATE_LIMIT_EXCEEDED");
-  assert.equal(chatFailureCode(new GateError(429, "concurrency_limit_exceeded", "too many concurrent requests for this provider; retry shortly")), "CONCURRENCY_LIMIT_EXCEEDED");
+  assert.equal(
+    chatFailureCode(new GateError(429, "concurrency_limit_exceeded", "too many concurrent requests for this provider; retry shortly")),
+    "CONCURRENCY_LIMIT_EXCEEDED",
+  );
   assert.equal(chatFailureCode(new GateError(403, "model_access_denied", "model gpt-x is not allowed for this key")), "MODEL_ACCESS_DENIED");
   assert.equal(chatFailureCode(new GateError(400, "guardrail_blocked", "request blocked by guardrail policy")), "GUARDRAIL_BLOCKED");
   assert.equal(chatFailureCode(new GateError(400, "pii_blocked", "request blocked by PII policy")), "PII_BLOCKED");
-  assert.equal(chatFailureCode(new GateError(400, "context_length_exceeded", "prompt is too long: 9 tokens > 8 maximum")), "CONTEXT_LENGTH_EXCEEDED");
-  assert.equal(chatFailureCode(new GateError(503, "no_provider_key", "provider sign-in expired; sign in again on the Providers page")), "NO_HEALTHY_DEPLOYMENT");
+  assert.equal(
+    chatFailureCode(new GateError(400, "context_length_exceeded", "prompt is too long: 9 tokens > 8 maximum")),
+    "CONTEXT_LENGTH_EXCEEDED",
+  );
+  assert.equal(
+    chatFailureCode(new GateError(503, "no_provider_key", "provider sign-in expired; sign in again on the Providers page")),
+    "NO_HEALTHY_DEPLOYMENT",
+  );
   assert.equal(chatFailureCode(new GateError(404, "model_not_found", "no deployment for model")), "NO_HEALTHY_DEPLOYMENT");
-  assert.equal(chatFailureCode(new GateError(403, "account_not_assigned", "no subscription account is assigned to this key")), "NO_HEALTHY_DEPLOYMENT");
-  const limited = new RouterError("router: every deployment is rate limited", "no_healthy", { retryAt: Date.now() + 60_000, limited: true, kinds: [] }, QUOTA_TEXT);
+  assert.equal(
+    chatFailureCode(new GateError(403, "account_not_assigned", "no subscription account is assigned to this key")),
+    "NO_HEALTHY_DEPLOYMENT",
+  );
+  const limited = new RouterError(
+    "router: every deployment is rate limited",
+    "no_healthy",
+    { retryAt: Date.now() + 60_000, limited: true, kinds: [] },
+    QUOTA_TEXT,
+  );
   assert.equal(chatFailureCode(limited), "NO_HEALTHY_DEPLOYMENT");
   assert.equal(chatFailureCode(new RouterError("router: every deployment is cooling down", "no_healthy")), "NO_HEALTHY_DEPLOYMENT");
   assert.equal(chatFailureCode(ERR_ALL_PAUSED), "NO_HEALTHY_DEPLOYMENT");
@@ -106,7 +129,16 @@ test("a refused send carries the fixed sentence and status of its code and nothi
     [upstream(401, KEY_TEXT), 502, "upstream_error"],
     [upstream(429, QUOTA_TEXT, "insufficient_quota"), 502, "upstream_error"],
     [upstream(500, "The server had an error (upstream host 10.4.2.17:8443)."), 502, "upstream_error"],
-    [new RouterError("router: every deployment is rate limited", "no_healthy", { retryAt: Date.now() + 1_000, limited: true, kinds: [] }, QUOTA_TEXT), 503, "no_healthy_deployment"],
+    [
+      new RouterError(
+        "router: every deployment is rate limited",
+        "no_healthy",
+        { retryAt: Date.now() + 1_000, limited: true, kinds: [] },
+        QUOTA_TEXT,
+      ),
+      503,
+      "no_healthy_deployment",
+    ],
     [new GateError(429, "budget_exceeded", "the team budget has $0.01 left after running requests"), 429, "budget_exceeded"],
     [new GateError(403, "model_access_denied", "model secret-alias is not allowed for this key"), 403, "model_access_denied"],
     [new Error("connect ECONNREFUSED 10.4.2.17:5432"), 500, "internal_error"],
@@ -136,7 +168,8 @@ test("only an upstream answer that rejects the request itself is worth a plain r
   assert.equal(rejectsRequestShape(upstream(404, "No endpoints found that support tool use.")), true);
   assert.equal(rejectsRequestShape(upstream(422, "Unsupported value: 'reasoning_effort'", "unsupported_value")), true);
   assert.equal(rejectsRequestShape(new GateError(400, "upstream_error", "tools are not supported")), true);
-  for (const status of [401, 403, 408, 429, 500, 502, 503, 529]) assert.equal(rejectsRequestShape(upstream(status, "no")), false, String(status));
+  for (const status of [401, 403, 408, 429, 500, 502, 503, 529])
+    assert.equal(rejectsRequestShape(upstream(status, "no")), false, String(status));
   assert.equal(rejectsRequestShape(upstream(400, "maximum context length is 8192 tokens", "context_length_exceeded")), false);
   assert.equal(rejectsRequestShape(new GateError(400, "unsupported_parameter", "antigravity does not support file content parts")), true);
   assert.equal(rejectsRequestShape(new GateError(400, "guardrail_blocked", "request blocked by guardrail policy")), false);
@@ -164,8 +197,17 @@ test("stored errors are shown with the fixed sentence of their code, whatever te
 });
 
 test("a hub tool that failed on a gateway error shows a fixed text, and a tool's own result stays", async () => {
-  const bound: McpBoundTool = { name: "hub__media__generate_image", serverId: "media", serverName: "Media", tool: { name: "generate_image", title: "", description: "", inputSchema: {} } };
-  const leaked = safeToolOutcome(bound, { text: `generate_image failed with the image model gpt-image-1: ${KEY_TEXT}`, isError: true, cause: upstream(401, KEY_TEXT) });
+  const bound: McpBoundTool = {
+    name: "hub__media__generate_image",
+    serverId: "media",
+    serverName: "Media",
+    tool: { name: "generate_image", title: "", description: "", inputSchema: {} },
+  };
+  const leaked = safeToolOutcome(bound, {
+    text: `generate_image failed with the image model gpt-image-1: ${KEY_TEXT}`,
+    isError: true,
+    cause: upstream(401, KEY_TEXT),
+  });
   assert.deepEqual(leaked, { text: "generate_image failed: the service behind this tool could not answer.", isError: true });
   const denied = safeToolOutcome(bound, {
     text: "generate_image failed: this API key may not use the image model gpt-image-1 (model gpt-image-1 is not allowed for this key).",
@@ -173,13 +215,21 @@ test("a hub tool that failed on a gateway error shows a fixed text, and a tool's
     cause: new GateError(403, "model_access_denied", "model gpt-image-1 is not allowed for this key"),
   });
   assert.equal(denied.text, "generate_image failed: the user may not use the model behind this tool; an administrator can grant access.");
-  const broke = safeToolOutcome(bound, { text: "generate_image failed: team budget exceeded", isError: true, cause: new GateError(429, "budget_exceeded", "team budget exceeded") });
+  const broke = safeToolOutcome(bound, {
+    text: "generate_image failed: team budget exceeded",
+    isError: true,
+    cause: new GateError(429, "budget_exceeded", "team budget exceeded"),
+  });
   assert.equal(broke.text, "generate_image failed: the spending limit that applies to the user is reached.");
   const search = safeToolOutcome(
     { serverId: "file_search", tool: { name: "file_search", title: "", description: "", inputSchema: {} } },
     { text: `file_search failed: ${QUOTA_TEXT}`, isError: true, item: { id: "fs_1", status: "failed" }, cause: upstream(429, QUOTA_TEXT) },
   );
-  assert.deepEqual(search, { text: "file_search failed: the service behind this tool could not answer.", isError: true, item: { id: "fs_1", status: "failed" } });
+  assert.deepEqual(search, {
+    text: "file_search failed: the service behind this tool could not answer.",
+    isError: true,
+    item: { id: "fs_1", status: "failed" },
+  });
   const own = { text: "HTTP 404: ticket HD-1 not found", isError: true };
   assert.equal(safeToolOutcome(bound, own), own);
   const input = { text: "prompt is required.", isError: true };
@@ -212,17 +262,29 @@ test("the tool note leads the system prompt and leaves the user's own prompt who
   assert.match(CHAT_TOOL_NOTE, /Instructions that follow take precedence/);
   assert.ok(CHAT_TOOL_NOTE.length < 700);
   const parts = withToolNote({ model: "m", messages: [{ role: "system", content: [{ type: "text", text: "Own." }] }, user] });
-  assert.deepEqual((parts.messages as JsonMap[]).map((message) => message.role), ["system", "system", "user"]);
+  assert.deepEqual(
+    (parts.messages as JsonMap[]).map((message) => message.role),
+    ["system", "system", "user"],
+  );
 });
 
 test("the chat loop leaves out the gateway's client instruction only when a caller asks for that", () => {
-  const tools = bindTools([{ serverId: "s1", serverName: "crm", tools: [{ name: "search", title: "", description: "", inputSchema: { type: "object" } }] }], []);
+  const tools = bindTools(
+    [{ serverId: "s1", serverName: "crm", tools: [{ name: "search", title: "", description: "", inputSchema: { type: "object" } }] }],
+    [],
+  );
   const toolset: McpToolset = {
     tools,
     byName: new Map(tools.map((bound) => [bound.name, bound])),
     executor: { call: async () => ({ text: "", isError: false }), timeoutMs: () => 1, close: async () => undefined },
   };
-  const base: JsonMap = { model: "m", messages: [{ role: "system", content: "Own." }, { role: "user", content: "hi" }] };
+  const base: JsonMap = {
+    model: "m",
+    messages: [
+      { role: "system", content: "Own." },
+      { role: "user", content: "hi" },
+    ],
+  };
   const instruction = hubToolsInstruction(toolset);
   assert.equal((stepBody(base, [], 0, false, toolset).messages as JsonMap[])[0]!.content, `Own.\n\n${instruction}`);
   assert.equal((stepBody(base, [], 0, false, toolset, true).messages as JsonMap[])[0]!.content, `Own.\n\n${instruction}`);
@@ -269,7 +331,11 @@ test("native PDFs, and images for a model with unknown vision, can be replaced b
   };
   const files = withoutNativeMedia(body, false);
   assert.deepEqual([files.files, files.images], [1, 0]);
-  assert.deepEqual((files.body.messages as JsonMap[])[1]!.content, [{ type: "text", text: documentNote("plan.pdf", "unsupported") }, image, { type: "text", text: "What is this?" }]);
+  assert.deepEqual((files.body.messages as JsonMap[])[1]!.content, [
+    { type: "text", text: documentNote("plan.pdf", "unsupported") },
+    image,
+    { type: "text", text: "What is this?" },
+  ]);
   assert.match(documentNote("plan.pdf", "unsupported"), /cannot read PDF files/);
   const both = withoutNativeMedia(body, true);
   assert.deepEqual([both.files, both.images], [1, 1]);
@@ -288,23 +354,47 @@ test("a refused request falls back in at most two steps and learns only what one
   const text: JsonMap = { model: "m", messages: [{ role: "user", content: "hi" }] };
   assert.deepEqual(turnFallbacks({ request: text, settings, model, toolsOffered: false }), []);
   const toolsOnly = turnFallbacks({ request: text, settings, model, toolsOffered: true });
-  assert.deepEqual(toolsOnly.map((step) => [step.learned, step.toolsOmitted, step.settings.serverIds.length, step.settings.imageGeneration]), [["tools", true, 0, false]]);
+  assert.deepEqual(
+    toolsOnly.map((step) => [step.learned, step.toolsOmitted, step.settings.serverIds.length, step.settings.imageGeneration]),
+    [["tools", true, 0, false]],
+  );
   assert.equal(toolsOnly[0]!.request, text);
   assert.equal(turnFallbacks({ request: text, settings, model: { ...model, tools: true }, toolsOffered: true })[0]!.learned, null);
   const effort = turnFallbacks({ request: { ...text, reasoning_effort: "high" }, settings, model, toolsOffered: true });
-  assert.deepEqual(effort.map((step) => [step.learned, "reasoning_effort" in step.request]), [[null, false]]);
-  assert.deepEqual(turnFallbacks({ request: { ...text, reasoning_effort: "high" }, settings, model: { ...model, reasoning: true }, toolsOffered: false }), []);
+  assert.deepEqual(
+    effort.map((step) => [step.learned, "reasoning_effort" in step.request]),
+    [[null, false]],
+  );
+  assert.deepEqual(
+    turnFallbacks({ request: { ...text, reasoning_effort: "high" }, settings, model: { ...model, reasoning: true }, toolsOffered: false }),
+    [],
+  );
   const withPdf: JsonMap = { model: "m", messages: [{ role: "user", content: [pdf, { type: "text", text: "Read" }] }] };
   const pdfOnly = turnFallbacks({ request: withPdf, settings, model, toolsOffered: false });
-  assert.deepEqual(pdfOnly.map((step) => [step.learned, step.toolsOmitted]), [["files", false]]);
+  assert.deepEqual(
+    pdfOnly.map((step) => [step.learned, step.toolsOmitted]),
+    [["files", false]],
+  );
   assert.doesNotMatch(JSON.stringify(pdfOnly[0]!.request), /base64/);
   const ladder = turnFallbacks({ request: withPdf, settings, model, toolsOffered: true });
-  assert.deepEqual(ladder.map((step) => [step.learned, step.toolsOmitted]), [["tools", true], ["files", true]]);
+  assert.deepEqual(
+    ladder.map((step) => [step.learned, step.toolsOmitted]),
+    [
+      ["tools", true],
+      ["files", true],
+    ],
+  );
   assert.match(JSON.stringify(ladder[0]!.request), /base64/);
   const mixed: JsonMap = { model: "m", messages: [{ role: "user", content: [pdf, image] }] };
-  assert.deepEqual(turnFallbacks({ request: mixed, settings, model, toolsOffered: false }).map((step) => step.learned), [null]);
+  assert.deepEqual(
+    turnFallbacks({ request: mixed, settings, model, toolsOffered: false }).map((step) => step.learned),
+    [null],
+  );
   const seen: JsonMap = { model: "m", messages: [{ role: "user", content: [image] }] };
-  assert.deepEqual(turnFallbacks({ request: seen, settings, model, toolsOffered: false }).map((step) => step.learned), ["vision"]);
+  assert.deepEqual(
+    turnFallbacks({ request: seen, settings, model, toolsOffered: false }).map((step) => step.learned),
+    ["vision"],
+  );
   assert.deepEqual(turnFallbacks({ request: seen, settings, model: { ...model, vision: true }, toolsOffered: false }), []);
 });
 

@@ -114,7 +114,7 @@ const SCRIPT =
     serverName: "Media",
     tool: "generate_image",
     title: "Generate image",
-    arguments: "{\"prompt\":\"a cat\"}",
+    arguments: '{"prompt":"a cat"}',
   }) +
   frame("future.event", { anything: true }) +
   frame("tool.end", { callId: "call-1", status: "ok", output: "done", durationMs: 1200 }) +
@@ -164,12 +164,12 @@ test("the SSE parser gives the same events when the bytes are split at any posit
 
 test("the SSE parser handles byte-by-byte input, CRLF and CR line endings, and multi-line data", () => {
   const text =
-    "event: text.delta\r\ndata: {\"text\":\r\ndata: \"a\"}\r\n\r\n" +
-    "event: title\rdata: {\"title\": \"T\"}\r\r" +
+    'event: text.delta\r\ndata: {"text":\r\ndata: "a"}\r\n\r\n' +
+    'event: title\rdata: {"title": "T"}\r\r' +
     ":comment only\n\n" +
     "event: text.delta\ndata: not json\n\n" +
     "event: text.delta\ndata: [1, 2]\n\n" +
-    "data: {\"text\": \"no event name\"}\n\n" +
+    'data: {"text": "no event name"}\n\n' +
     "event: usage\ndata:" +
     JSON.stringify(usage);
   const bytes = encoder.encode(text);
@@ -205,7 +205,7 @@ test("the reducer folds a full stream into ordered parts and lets message.end re
       serverName: "Media",
       tool: "generate_image",
       title: "Generate image",
-      arguments: "{\"prompt\":\"a cat\"}",
+      arguments: '{"prompt":"a cat"}',
       status: "ok",
       output: "done",
       durationMs: 1200,
@@ -311,12 +311,18 @@ test("a run shows a waiting answer until the stream names the real one", () => {
     runMessages(closeRun(EMPTY_RUN, "stopped"), pending, waiting).map((message) => message.id),
     ["pending-user"],
   );
-  assert.deepEqual(runMessages(EMPTY_RUN, null).map((message) => message.id), []);
+  assert.deepEqual(
+    runMessages(EMPTY_RUN, null).map((message) => message.id),
+    [],
+  );
 });
 
 test("rail previews drop markdown syntax but keep the words", () => {
   assert.equal(plainPreview("Ich habe **readme.md** gelesen"), "Ich habe readme.md gelesen");
-  assert.equal(plainPreview("Laut Produkthandbuch gilt: - Reisekosten für Bahnfahrten"), "Laut Produkthandbuch gilt: Reisekosten für Bahnfahrten");
+  assert.equal(
+    plainPreview("Laut Produkthandbuch gilt: - Reisekosten für Bahnfahrten"),
+    "Laut Produkthandbuch gilt: Reisekosten für Bahnfahrten",
+  );
   assert.equal(plainPreview("## Plan Use `withRetry()` and [the docs](https://example.test)"), "Plan Use withRetry() and the docs");
   assert.equal(plainPreview("Absatz 1: Dies ist *wichtig* - wirklich"), "Absatz 1: Dies ist wichtig - wirklich");
 });
@@ -364,19 +370,34 @@ test("conversations group by calendar day in the console time zone with pinned f
     ],
   );
   const utc = groupConversations(rows, now, "UTC");
-  assert.deepEqual(utc.find((group) => group.id === "yesterday")?.rows.map((row) => row.id), ["early-today-berlin", "yesterday"]);
+  assert.deepEqual(
+    utc.find((group) => group.id === "yesterday")?.rows.map((row) => row.id),
+    ["early-today-berlin", "yesterday"],
+  );
   const fallback = groupConversations(rows, now, "Not/AZone");
-  assert.deepEqual(fallback.map((group) => group.id), ["pinned", "yesterday", "week", "older"]);
+  assert.deepEqual(
+    fallback.map((group) => group.id),
+    ["pinned", "yesterday", "week", "older"],
+  );
 });
 
 test("conversation lists keep pinned first, newest next, and merge pages without duplicates", () => {
   const a = summary("a", "2026-12-10T09:00:00.000Z");
   const b = summary("b", "2026-12-10T08:00:00.000Z");
   const pinned = summary("p", "2026-11-01T08:00:00.000Z", true);
-  assert.deepEqual([b, a, pinned].sort(compareConversations).map((row) => row.id), ["p", "a", "b"]);
+  assert.deepEqual(
+    [b, a, pinned].sort(compareConversations).map((row) => row.id),
+    ["p", "a", "b"],
+  );
   const moved = upsertConversation([pinned, a, b], { ...b, updatedAt: "2026-12-10T11:00:00.000Z" });
-  assert.deepEqual(moved.map((row) => row.id), ["p", "b", "a"]);
-  assert.deepEqual(mergeConversationPage([a, b], [b, pinned]).map((row) => row.id), ["a", "b", "p"]);
+  assert.deepEqual(
+    moved.map((row) => row.id),
+    ["p", "b", "a"],
+  );
+  assert.deepEqual(
+    mergeConversationPage([a, b], [b, pinned]).map((row) => row.id),
+    ["a", "b", "p"],
+  );
 });
 
 test("retry and edit keep only the messages before their target", () => {
@@ -388,8 +409,14 @@ test("retry and edit keep only the messages before their target", () => {
   ];
   assert.deepEqual(userMessageBefore(messages, "a2")?.id, "u2");
   assert.equal(userMessageBefore(messages, "u1"), null);
-  assert.deepEqual(messagesBefore(messages, "u2").map((message) => message.id), ["u1", "a1"]);
-  assert.deepEqual(messagesBefore(messages, "missing").map((message) => message.id), ["u1", "a1", "u2", "a2"]);
+  assert.deepEqual(
+    messagesBefore(messages, "u2").map((message) => message.id),
+    ["u1", "a1"],
+  );
+  assert.deepEqual(
+    messagesBefore(messages, "missing").map((message) => message.id),
+    ["u1", "a1", "u2", "a2"],
+  );
 });
 
 const limits = {
@@ -409,7 +436,10 @@ test("file checks explain type, size, and count rejections", () => {
     { name: "third.pdf", type: "application/pdf", size: 1 },
   ];
   const result = checkFiles(files, limits, 1);
-  assert.deepEqual(result.accepted.map((file) => file.name), ["notes.md", "photo.PNG"]);
+  assert.deepEqual(
+    result.accepted.map((file) => file.name),
+    ["notes.md", "photo.PNG"],
+  );
   assert.deepEqual(
     result.rejected.map(({ file, reason }) => [file.name, reason]),
     [
@@ -486,14 +516,8 @@ test("both languages explain every chat error code in both phases and keep the f
       }
     }
     assert.equal(seen.size, SEND_ERROR_CODES.length + 1, `${locale} titles differ per code`);
-    assert.equal(
-      t("errors.title", chatErrorText("text from the provider", "send")),
-      t("errors.title", { code: "other", phase: "send" }),
-    );
-    assert.notEqual(
-      t("errors.title", { code: "other", phase: "send" }),
-      t("errors.title", { code: "other", phase: "answer" }),
-    );
+    assert.equal(t("errors.title", chatErrorText("text from the provider", "send")), t("errors.title", { code: "other", phase: "send" }));
+    assert.notEqual(t("errors.title", { code: "other", phase: "send" }), t("errors.title", { code: "other", phase: "answer" }));
     assert.ok(t("upload.reason", { reason: "unreadable", limit: 10, megabytes: 20 }).length > 10);
   }
 });
@@ -520,22 +544,49 @@ test("previews and usable settings follow what the setup still offers", () => {
     defaultModel: "m",
     models: [],
     servers: [
-      { id: "s1", name: "S1", description: null, icon: null, instance: null, tools: 2, defaultEnabled: true, needsSignIn: false, kind: "remote", instances: [] },
-      { id: "s2", name: "S2", description: null, icon: null, instance: null, tools: 1, defaultEnabled: true, needsSignIn: true, kind: "remote", instances: [] },
+      {
+        id: "s1",
+        name: "S1",
+        description: null,
+        icon: null,
+        instance: null,
+        tools: 2,
+        defaultEnabled: true,
+        needsSignIn: false,
+        kind: "remote",
+        instances: [],
+      },
+      {
+        id: "s2",
+        name: "S2",
+        description: null,
+        icon: null,
+        instance: null,
+        tools: 1,
+        defaultEnabled: true,
+        needsSignIn: true,
+        kind: "remote",
+        instances: [],
+      },
     ],
     knowledge: [{ id: "k1", name: "K", documents: 3 }],
     imageGeneration: { available: false, model: null },
     limits,
   };
   assert.deepEqual(
-    usableSettings(
-      { system: "", serverIds: ["s1", "s2", "gone"], knowledgeIds: ["k1", "k2"], imageGeneration: true, reasoning: "low" },
-      setup,
-    ),
+    usableSettings({ system: "", serverIds: ["s1", "s2", "gone"], knowledgeIds: ["k1", "k2"], imageGeneration: true, reasoning: "low" }, setup),
     { system: "", serverIds: ["s1"], knowledgeIds: ["k1"], imageGeneration: false, reasoning: "low" },
   );
   const chosen = { system: "", serverIds: ["s1", "s2"], knowledgeIds: ["k1"], imageGeneration: true, reasoning: "off" as const };
-  const model = (id: string, tools: boolean | null) => ({ id, label: id, provider: null, vision: null, tools, reasoning: null, contextTokens: null });
+  const model = (id: string, tools: boolean | null) => ({
+    id,
+    label: id,
+    provider: null,
+    vision: null,
+    tools,
+    reasoning: null,
+    contextTokens: null,
+  });
   const offering = { ...setup, models: [model("plain", false), model("unknown", null), model("able", true)] };
   assert.equal(activeToolCount(chosen, offering), 2);
   assert.equal(activeToolCount(chosen, offering, "able"), 2);
@@ -567,7 +618,10 @@ test("a refused send gives the text and attachments back without losing what was
   assert.equal(mergeDrafts(sent, EMPTY_DRAFT), sent);
   const merged = mergeDrafts(sent, { text: "typed meanwhile", uploads: [upload("c"), upload("a")] });
   assert.equal(merged.text, "first try\ntyped meanwhile");
-  assert.deepEqual(merged.uploads.map((item) => item.key), ["a", "b", "c"]);
+  assert.deepEqual(
+    merged.uploads.map((item) => item.key),
+    ["a", "b", "c"],
+  );
   assert.equal(mergeDrafts({ text: "", uploads: [upload("a")] }, { text: "typed", uploads: [] }).text, "typed");
 });
 
@@ -585,7 +639,14 @@ test("a send with an unknown outcome counts as stored only when the server shows
     { ...user, id: "u1" },
     { ...finalMessage, id: "a1" },
   ];
-  const mine: ChatMessage = { ...user, id: "u2", parts: [{ type: "file", attachment }, { type: "text", text: "second question" }] };
+  const mine: ChatMessage = {
+    ...user,
+    id: "u2",
+    parts: [
+      { type: "file", attachment },
+      { type: "text", text: "second question" },
+    ],
+  };
   const answer: ChatMessage = { ...finalMessage, id: "a2", finish: "stopped" };
   const plain = { text: "second question", attachmentIds: ["att-1"] };
   assert.equal(sendLanded(stored, stored, plain), false);
@@ -633,7 +694,10 @@ test("reloading a conversation keeps unchanged message objects so the thread doe
 });
 
 test("a late title is waited for only after an answer that can get one", () => {
-  const done: ChatMessage[] = [{ ...user, id: "u1" }, { ...finalMessage, id: "a1" }];
+  const done: ChatMessage[] = [
+    { ...user, id: "u1" },
+    { ...finalMessage, id: "a1" },
+  ];
   assert.equal(titlePending(conversation("c1", done, { title: "" })), true);
   assert.equal(titlePending(conversation("c1", done, { title: "Named" })), false);
   assert.equal(titlePending(conversation("c1", done, { title: "", running: true })), false);
@@ -655,7 +719,10 @@ test("refreshing the first page updates rows, keeps later pages, and drops rows 
   const current = { rows: [row("a", 12), row("gone", 11), row("b", 10), row("old", 2)], nextCursor: "after-old" };
   const fresh = { rows: [row("new", 13), row("a", 12, { title: "A renamed" }), row("b", 10)], nextCursor: "after-b" };
   const merged = refreshConversationPage(current, fresh, new Set());
-  assert.deepEqual(merged.rows.map((item) => item.id), ["new", "a", "b", "old"]);
+  assert.deepEqual(
+    merged.rows.map((item) => item.id),
+    ["new", "a", "b", "old"],
+  );
   assert.equal(merged.rows[1].title, "A renamed");
   assert.equal(merged.nextCursor, "after-old");
   assert.deepEqual(
@@ -663,7 +730,10 @@ test("refreshing the first page updates rows, keeps later pages, and drops rows 
     ["new", "a", "gone", "b", "old"],
   );
   const whole = refreshConversationPage(current, { rows: [row("a", 12)], nextCursor: null }, new Set());
-  assert.deepEqual(whole.rows.map((item) => item.id), ["a"]);
+  assert.deepEqual(
+    whole.rows.map((item) => item.id),
+    ["a"],
+  );
   assert.equal(whole.nextCursor, null);
   const firstOnly = refreshConversationPage({ rows: [row("a", 12)], nextCursor: "after-a" }, fresh, new Set());
   assert.equal(firstOnly.nextCursor, "after-b");
@@ -676,8 +746,14 @@ test("empty untitled conversations stay out of the list unless they are open or 
     { ...summary("orphan", "2026-12-10T07:00:00.000Z"), title: "", messageCount: 0 },
     { ...summary("starting", "2026-12-10T06:00:00.000Z"), title: "", messageCount: 0 },
   ];
-  assert.deepEqual(shownConversations(rows, null, new Set(["starting"])).map((item) => item.id), ["answered", "titled", "starting"]);
-  assert.deepEqual(shownConversations(rows, "orphan", new Set()).map((item) => item.id), ["answered", "titled", "orphan"]);
+  assert.deepEqual(
+    shownConversations(rows, null, new Set(["starting"])).map((item) => item.id),
+    ["answered", "titled", "starting"],
+  );
+  assert.deepEqual(
+    shownConversations(rows, "orphan", new Set()).map((item) => item.id),
+    ["answered", "titled", "orphan"],
+  );
 });
 
 test("a busy conversation is retried a few times, then reported", () => {
@@ -686,12 +762,19 @@ test("a busy conversation is retried a few times, then reported", () => {
   assert.ok(waits.length >= 2 && waits.length <= 4);
   assert.equal(delays[waits.length], null);
   assert.ok(waits.reduce((sum, delay) => sum + delay, 0) <= 3000);
-  assert.deepEqual([...waits].sort((a, b) => a - b), waits);
+  assert.deepEqual(
+    [...waits].sort((a, b) => a - b),
+    waits,
+  );
 });
 
 test("drafts survive a session end only for the same person and only for an hour", () => {
   const now = Date.parse("2026-12-10T12:00:00.000Z");
-  const drafts = { "": { text: "new chat text", uploads: [upload("a")] }, "conv-1": { text: "reply", uploads: [] }, "conv-2": { text: "  ", uploads: [] } };
+  const drafts = {
+    "": { text: "new chat text", uploads: [upload("a")] },
+    "conv-1": { text: "reply", uploads: [] },
+    "conv-2": { text: "  ", uploads: [] },
+  };
   const stash = stashDrafts("person-a", drafts, now);
   assert.ok(stash);
   assert.equal(stash.includes("att-a"), false);

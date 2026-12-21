@@ -178,7 +178,10 @@ test("the adapter speaks the token classification protocol and never echoes inpu
 
   const queue = serialQueue(1);
   const first = queue.run(() => new Promise((resolve) => setTimeout(() => resolve("done"), 10)));
-  assert.equal(queue.run(async () => "late"), null);
+  assert.equal(
+    queue.run(async () => "late"),
+    null,
+  );
   assert.equal(await first, "done");
 
   const classifier = {

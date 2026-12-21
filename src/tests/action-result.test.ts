@@ -1,11 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "bun:test";
-import {
-  actionFail,
-  isActionFail,
-  runAction,
-  settleAction,
-} from "@/lib/http/action-result";
+import { actionFail, isActionFail, runAction, settleAction } from "@/lib/http/action-result";
 
 test("actionFail returns a failed action payload", () => {
   const fail = actionFail("not_allowed");
@@ -35,7 +30,7 @@ test("runAction returns the value or a stable error code", async () => {
 });
 
 test("runAction never forwards raw exception text", async () => {
-  for (const thrown of [new Error("relation \"User\" does not exist"), new Error("boom"), "x", null]) {
+  for (const thrown of [new Error('relation "User" does not exist'), new Error("boom"), "x", null]) {
     const fail = await runAction(async () => {
       throw thrown;
     });

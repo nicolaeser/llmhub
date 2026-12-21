@@ -2,18 +2,8 @@ import { recordedDb, type DbCall } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import { test } from "bun:test";
 import { serializeUsage } from "@/lib/management/serialize";
-import {
-  aggregateCostExplorer,
-  EXPLORER_LOG_ROW_CAP,
-  EXPLORER_OTHER_ID,
-  loadCostExplorer,
-  type ExplorerRecord,
-} from "@/lib/usage/explorer";
-import {
-  DEFAULT_EXPLORER_QUERY,
-  explorerQueryFromSearch,
-  explorerQueryParams,
-} from "@/lib/usage/usage-query";
+import { aggregateCostExplorer, EXPLORER_LOG_ROW_CAP, EXPLORER_OTHER_ID, loadCostExplorer, type ExplorerRecord } from "@/lib/usage/explorer";
+import { DEFAULT_EXPLORER_QUERY, explorerQueryFromSearch, explorerQueryParams } from "@/lib/usage/usage-query";
 import { budgetUpdateSchema, usageQuerySchema } from "@/schemas/management";
 import { conditionOn, equalities } from "./support/recorded-conditions";
 import type { AuthenticatedSession, Permission } from "@/types/auth";
@@ -457,9 +447,7 @@ test("loadCostExplorer switches to RequestLog for provider × model, resolves pr
     },
     UsageLabelDaily: { groupBy: () => [] },
   });
-  const capped = await runAsPrincipal(principal(["spend:read", "spend:read-all"]), () =>
-    loadCostExplorer({ days: 7, groupBy: "agent" }),
-  );
+  const capped = await runAsPrincipal(principal(["spend:read", "spend:read-all"]), () => loadCostExplorer({ days: 7, groupBy: "agent" }));
   assert.equal(capped.source, "logs");
   assert.equal(capped.truncated, true);
   assert.equal(capped.totals.requests, EXPLORER_LOG_ROW_CAP);
@@ -474,9 +462,7 @@ test("loadCostExplorer enforces company scope: drops org dimension, filters quer
   });
 
   const scoped = principal(["spend:read", "spend:read-all"], "o1");
-  const rollupResult = await runAsPrincipal(scoped, () =>
-    loadCostExplorer({ days: 7, groupBy: "org", breakdownBy: "team", orgId: "o2" }),
-  );
+  const rollupResult = await runAsPrincipal(scoped, () => loadCostExplorer({ days: 7, groupBy: "org", breakdownBy: "team", orgId: "o2" }));
   assert.equal(rollupResult.companyView, true);
   assert.equal(rollupResult.availableDimensions.includes("org"), false);
   assert.equal(rollupResult.groupBy, "model");
@@ -519,9 +505,7 @@ test("loadCostExplorer enforces company scope: drops org dimension, filters quer
     },
     UsageLabelDaily: { groupBy: () => [] },
   });
-  const logResult = await runAsPrincipal(scoped, () =>
-    loadCostExplorer({ days: 7, groupBy: "provider" }),
-  );
+  const logResult = await runAsPrincipal(scoped, () => loadCostExplorer({ days: 7, groupBy: "provider" }));
   assert.equal(logResult.source, "logs");
   assert.equal(recordedDb.called("ProviderConnection", "all").length, 0);
   assert.deepEqual(
@@ -581,10 +565,7 @@ test("usageQuerySchema accepts legacy label:<key> and new group_by / breakdown_b
 
   const badDuration = budgetUpdateSchema.safeParse({ max_budget: 10, budget_duration: "forever" });
   assert.equal(badDuration.success, false);
-  assert.equal(
-    badDuration.error.issues[0]?.message,
-    "use hourly, daily, weekly, monthly, an hour count like 5h, or a day count like 30d",
-  );
+  assert.equal(badDuration.error.issues[0]?.message, "use hourly, daily, weekly, monthly, an hour count like 5h, or a day count like 30d");
 });
 
 test("serializeUsage includes snake_case explorer rows and breakdown while preserving legacy fields", async () => {
@@ -653,9 +634,7 @@ test("serializeUsage includes snake_case explorer rows and breakdown while prese
 
 test("explorer URL query helpers round-trip range, dimensions, metric, and filters cleanly", () => {
   assert.deepEqual(explorerQueryFromSearch(""), DEFAULT_EXPLORER_QUERY);
-  const parsed = explorerQueryFromSearch(
-    "?tab=explorer&days=1&groupBy=provider&breakdownBy=label%3AEnv&metric=tokens&teamId=t1",
-  );
+  const parsed = explorerQueryFromSearch("?tab=explorer&days=1&groupBy=provider&breakdownBy=label%3AEnv&metric=tokens&teamId=t1");
   assert.deepEqual(parsed, {
     ...DEFAULT_EXPLORER_QUERY,
     days: 1,

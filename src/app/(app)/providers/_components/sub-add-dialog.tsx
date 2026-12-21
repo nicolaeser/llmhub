@@ -55,9 +55,7 @@ export default function SubAddDialog({
   const tCommon = useTranslations("Common");
   const formId = useId();
   const [label, setLabel] = useState("");
-  const [selected, setSelected] = useState<SignInKind[]>(() =>
-    preset && kinds.includes(preset) ? [preset] : kinds,
-  );
+  const [selected, setSelected] = useState<SignInKind[]>(() => (preset && kinds.includes(preset) ? [preset] : kinds));
   const [days, setDays] = useState<number>(SUB_ADD_DEFAULT_DAYS);
   const [accounts, setAccounts] = useState<number>(1);
   const [manageable, setManageable] = useState(true);
@@ -132,14 +130,7 @@ export default function SubAddDialog({
                         create();
                       }}
                     >
-                      <TextField
-                        fullWidth
-                        value={label}
-                        onChange={setLabel}
-                        isDisabled={pending}
-                        maxLength={SUB_ADD_LABEL_MAX}
-                        isRequired
-                      >
+                      <TextField fullWidth value={label} onChange={setLabel} isDisabled={pending} maxLength={SUB_ADD_LABEL_MAX} isRequired>
                         <Label>{t("label")}</Label>
                         <Input autoComplete="off" />
                         <Description>{t("labelHint")}</Description>
@@ -153,9 +144,7 @@ export default function SubAddDialog({
                               isSelected={selected.includes(kind)}
                               isDisabled={pending}
                               onChange={(checked) =>
-                                setSelected((current) =>
-                                  checked ? [...current, kind] : current.filter((item) => item !== kind),
-                                )
+                                setSelected((current) => (checked ? [...current, kind] : current.filter((item) => item !== kind)))
                               }
                             >
                               <Checkbox.Content className="items-center gap-2">
@@ -173,12 +162,7 @@ export default function SubAddDialog({
                         ) : null}
                       </Fieldset>
                       <div className="grid gap-4 sm:grid-cols-2">
-                        <Select
-                          selectedKey={String(days)}
-                          onSelectionChange={(key) => setDays(Number(key))}
-                          isDisabled={pending}
-                          fullWidth
-                        >
+                        <Select selectedKey={String(days)} onSelectionChange={(key) => setDays(Number(key))} isDisabled={pending} fullWidth>
                           <Label>{t("validFor")}</Label>
                           <Select.Trigger>
                             <Select.Value />

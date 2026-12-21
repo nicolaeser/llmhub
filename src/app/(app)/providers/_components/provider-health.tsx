@@ -54,9 +54,7 @@ function healthSortValue(row: DeploymentHealthView, column: string): SortValue {
 function sortableColumn(id: string, label: string, rowHeader = false) {
   return (
     <Table.Column allowsSorting id={id} isRowHeader={rowHeader}>
-      {({ sortDirection }) => (
-        <Table.SortableColumnHeader sortDirection={sortDirection}>{label}</Table.SortableColumnHeader>
-      )}
+      {({ sortDirection }) => <Table.SortableColumnHeader sortDirection={sortDirection}>{label}</Table.SortableColumnHeader>}
     </Table.Column>
   );
 }
@@ -105,9 +103,7 @@ export default function ProviderHealth() {
     const ids = new Set(cleared);
     setReport((current) => ({
       ...current,
-      deployments: current.deployments.map((row) =>
-        ids.has(row.id) ? { ...row, cooldownUntil: null, cooldown: null, rejected: false } : row,
-      ),
+      deployments: current.deployments.map((row) => (ids.has(row.id) ? { ...row, cooldownUntil: null, cooldown: null, rejected: false } : row)),
     }));
   }
 
@@ -195,9 +191,7 @@ export default function ProviderHealth() {
       <LoadError state={health} />
 
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <p className="min-w-0 flex-1 basis-64 text-sm text-muted">
-          {t("subtitle", { seconds: Math.round(report.cooldownMs / 1000) })}
-        </p>
+        <p className="min-w-0 flex-1 basis-64 text-sm text-muted">{t("subtitle", { seconds: Math.round(report.cooldownMs / 1000) })}</p>
         <div className="flex w-full flex-wrap items-end gap-2 sm:w-auto">
           <div className="w-full sm:w-48">
             <Select
@@ -245,19 +239,8 @@ export default function ProviderHealth() {
           label={t("metrics.active")}
           value={t("activeValue", { active: report.withTraffic, total: report.deployments.length })}
         />
-        <StatCard
-          icon={Snowflake}
-          tone={cooling ? "warning" : "neutral"}
-          label={t("metrics.cooling")}
-          value={cooling}
-        />
-        <StatCard
-          icon={Send}
-          tone="accent"
-          label={t("metrics.attempts")}
-          value={attempts}
-          hint={t("backend", { backend: report.backend })}
-        />
+        <StatCard icon={Snowflake} tone={cooling ? "warning" : "neutral"} label={t("metrics.cooling")} value={cooling} />
+        <StatCard icon={Send} tone="accent" label={t("metrics.attempts")} value={attempts} hint={t("backend", { backend: report.backend })} />
         <StatCard
           icon={failures ? TriangleAlert : CircleCheck}
           tone={failures ? "danger" : "success"}
@@ -271,9 +254,7 @@ export default function ProviderHealth() {
         <Card.Header className="flex-row flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 flex-1 basis-64">
             <Card.Title>{t("endpoints")}</Card.Title>
-            <Card.Description>
-              {t("updated", { n: report.minutes, time: format.dateTime(report.generatedAt, "time") })}
-            </Card.Description>
+            <Card.Description>{t("updated", { n: report.minutes, time: format.dateTime(report.generatedAt, "time") })}</Card.Description>
             <Card.Description>{t("latencyNote")}</Card.Description>
           </div>
           <Switch size="sm" isSelected={showIdle} onChange={setShowIdle}>
@@ -306,11 +287,7 @@ export default function ProviderHealth() {
                   { label: t("columns.p95"), value: latency(row.p95) },
                   {
                     label: t("columns.trips"),
-                    value: (
-                      <span className={row.trips ? "text-warning" : undefined}>
-                        {format.number(row.trips, "integer")}
-                      </span>
-                    ),
+                    value: <span className={row.trips ? "text-warning" : undefined}>{format.number(row.trips, "integer")}</span>,
                   },
                 ]}
               />
@@ -337,11 +314,7 @@ export default function ProviderHealth() {
                 {sortableColumn("p95", t("columns.p95"))}
                 {sortableColumn("trips", t("columns.trips"))}
               </Table.Header>
-              <Table.Body
-                renderEmptyState={() => (
-                  <p className="py-6 text-center text-sm text-muted">{t("quiet", { n: report.minutes })}</p>
-                )}
-              >
+              <Table.Body renderEmptyState={() => <p className="py-6 text-center text-sm text-muted">{t("quiet", { n: report.minutes })}</p>}>
                 {shown.map((row) => (
                   <Table.Row key={row.id} id={row.id}>
                     <Table.Cell>
@@ -357,9 +330,7 @@ export default function ProviderHealth() {
                     <Table.Cell className={row.failures ? "text-danger" : undefined}>{errorRate(row)}</Table.Cell>
                     <Table.Cell>{latency(row.p50)}</Table.Cell>
                     <Table.Cell>{latency(row.p95)}</Table.Cell>
-                    <Table.Cell className={row.trips ? "text-warning" : undefined}>
-                      {format.number(row.trips, "integer")}
-                    </Table.Cell>
+                    <Table.Cell className={row.trips ? "text-warning" : undefined}>{format.number(row.trips, "integer")}</Table.Cell>
                   </Table.Row>
                 ))}
               </Table.Body>

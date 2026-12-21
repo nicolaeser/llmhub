@@ -34,8 +34,7 @@ async function keyBinding(
   current: { projectId: string | null; memberId: string | null } | null = null,
 ) {
   if (projectId && memberId) throw new Error("KEY_BINDING_CONFLICT");
-  const unchanged =
-    current !== null && (current.projectId ?? "") === projectId && (current.memberId ?? "") === memberId;
+  const unchanged = current !== null && (current.projectId ?? "") === projectId && (current.memberId ?? "") === memberId;
   const bindsTenancy = Boolean(projectId || memberId || current?.projectId || current?.memberId);
   if (bindsTenancy && !unchanged && !hasPerm(session.permissions, PERMISSIONS.TENANCY_MANAGE)) {
     throw new Error("FORBIDDEN");
@@ -104,7 +103,9 @@ async function keyAccounts(session: AuthenticatedSession, ids: string[], current
   if (!readsKeyAccounts(session)) throw new Error("FORBIDDEN");
   const added = ids.filter((id) => !current.includes(id));
   if (!added.length) return ids;
-  const found = await db.orm.public.ProviderConnection.select("kind").where((provider) => provider.id.in(added)).all();
+  const found = await db.orm.public.ProviderConnection.select("kind")
+    .where((provider) => provider.id.in(added))
+    .all();
   if (found.length !== added.length || !found.every((row) => isSignInKind(row.kind))) {
     throw new Error("ACCOUNT_NOT_FOUND");
   }
@@ -149,9 +150,7 @@ export async function createKey(raw: unknown) {
     userId: session.user.id,
     ...tenancy,
     models: input.models,
-    ...(templates.length
-      ? { templates: (links) => links.create(templates.map((templateId) => ({ templateId }))) }
-      : {}),
+    ...(templates.length ? { templates: (links) => links.create(templates.map((templateId) => ({ templateId }))) } : {}),
     rpmLimit: input.rpm,
     tpmLimit: input.tpm,
     maxRequestCost: String(input.maxRequestCost),
@@ -324,12 +323,14 @@ export async function rotateKey(id: string) {
 
 export async function rotateKeySecret(existing: { id: string; kind: string; hash: string }, actor: string) {
   const secret = `${secretPrefixOf(existing.kind)}${randomToken()}`;
-  const row = await keysWithTemplates().where({ id: existing.id }).update({
-    prevHash: existing.hash,
-    prevHashUntil: new Date(Date.now() + 60 * 60 * 1000),
-    hash: digest(secret),
-    prefix: secret.slice(0, 12),
-  });
+  const row = await keysWithTemplates()
+    .where({ id: existing.id })
+    .update({
+      prevHash: existing.hash,
+      prevHashUntil: new Date(Date.now() + 60 * 60 * 1000),
+      hash: digest(secret),
+      prefix: secret.slice(0, 12),
+    });
   if (!row) throw new Error("NOT_FOUND");
   await writeAudit({
     actor,
@@ -406,8 +407,7 @@ export async function loadKeyDetail(id: string): Promise<KeyDetail> {
 
 async function keyPlaces(session: AuthenticatedSession, refs: Omit<ReturnType<typeof keyReferences>, "users">) {
   const company = companyOf(session) || undefined;
-  const seesTenancy =
-    hasPerm(session.permissions, PERMISSIONS.TENANCY_READ) || hasPerm(session.permissions, PERMISSIONS.TENANCY_MANAGE);
+  const seesTenancy = hasPerm(session.permissions, PERMISSIONS.TENANCY_READ) || hasPerm(session.permissions, PERMISSIONS.TENANCY_MANAGE);
   const visible = (ids: string[]) => seesTenancy || ids.length > 0;
   const [orgs, teams, projects, members] = await Promise.all([
     company || visible(refs.orgs)

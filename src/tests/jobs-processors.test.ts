@@ -52,7 +52,13 @@ function audits(action: string): Row[] {
 
 test("the processors are the maintenance sweep, the model sync, webhook and push delivery, and the compliance archive", async () => {
   const processors = await import("@/lib/jobs/processors");
-  assert.deepEqual(Object.keys(processors).sort(), ["processArchive", "processMaintenance", "processModelSync", "processPush", "processWebhook"]);
+  assert.deepEqual(Object.keys(processors).sort(), [
+    "processArchive",
+    "processMaintenance",
+    "processModelSync",
+    "processPush",
+    "processWebhook",
+  ]);
 });
 
 test("processMaintenance runs the sweep, which runs budget alerts once", async () => {
@@ -104,8 +110,14 @@ test("processWebhook delivers the queued alert and counts BullMQ attempts", asyn
   enterprise = { alert_webhooks: [HOOK] };
   const data: WebhookJobData = { id: "alert_1", webhookId: "ops", event: "budget_threshold", message: "team crossed 80%" };
   await processWebhook({ data, attemptsMade: 2 } as Parameters<typeof processWebhook>[0]);
-  assert.deepEqual(delivered.map((call) => call.url), [HOOK.url]);
-  assert.deepEqual(audits("alert_delivered").map((after) => [after.webhook, after.attempts]), [["ops", 3]]);
+  assert.deepEqual(
+    delivered.map((call) => call.url),
+    [HOOK.url],
+  );
+  assert.deepEqual(
+    audits("alert_delivered").map((after) => [after.webhook, after.attempts]),
+    [["ops", 3]],
+  );
 });
 
 test("consumers attach BullMQ workers for the maintenance, models, webhooks, push, and archive queues", async () => {
@@ -144,7 +156,10 @@ test("schedules upsert exactly the maintenance, model sync, and archive schedule
       [QUEUE_NAMES.models, QUEUE_NAMES.models, { every: 7_200_000 }, { name: QUEUE_NAMES.models, data: {} }],
       [QUEUE_NAMES.archive, QUEUE_NAMES.archive, { every: 300_000 }, { name: QUEUE_NAMES.archive, data: {} }],
     ]);
-    assert.deepEqual(added.map((call) => call.slice(0, 2)), [[QUEUE_NAMES.models, QUEUE_NAMES.models]]);
+    assert.deepEqual(
+      added.map((call) => call.slice(0, 2)),
+      [[QUEUE_NAMES.models, QUEUE_NAMES.models]],
+    );
   } finally {
     await closeQueues();
   }
@@ -174,7 +189,10 @@ test("fireAlert enqueues signed webhooks without secrets when jobs are enabled",
     const { headers, body } = delivered[0];
     const signature = createHmac("sha256", HOOK.secret).update(`${headers["X-LLMHub-Timestamp"]}.${body}`).digest("hex");
     assert.equal(headers["X-LLMHub-Signature"], `sha256=${signature}`);
-    assert.equal(Object.keys(headers).some((name) => name.toLowerCase() === "authorization"), false);
+    assert.equal(
+      Object.keys(headers).some((name) => name.toLowerCase() === "authorization"),
+      false,
+    );
     assert.equal(JSON.stringify(headers).includes(HOOK.secret), false);
     assert.equal(body.includes(HOOK.secret), false);
   } finally {

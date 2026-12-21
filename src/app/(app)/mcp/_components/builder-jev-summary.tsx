@@ -17,9 +17,7 @@ export default function BuilderJevSummary({ summary }: { summary: McpReviewSumma
     <div className="flex flex-col gap-3">
       <div className="space-y-1">
         <p className="text-sm font-medium text-foreground">{t("jev.summaryTitle")}</p>
-        <p className="text-sm break-words text-muted">
-          {t("jev.summary", { total: reviewedTotal(summary), model: summary.model || "-" })}
-        </p>
+        <p className="text-sm break-words text-muted">{t("jev.summary", { total: reviewedTotal(summary), model: summary.model || "-" })}</p>
       </div>
       <ul className="flex flex-wrap gap-2" aria-label={t("jev.summaryTitle")}>
         {STATUSES.map((status) => (

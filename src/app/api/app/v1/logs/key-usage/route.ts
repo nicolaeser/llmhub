@@ -5,6 +5,4 @@ import { keyUsageQuerySchema } from "@/schemas/app/logs";
 
 export const dynamic = "force-dynamic";
 
-export const GET = appRoute({ permission: PERMISSIONS.SPEND_READ, query: keyUsageQuerySchema }, ({ query }) =>
-  loadLogKeyUsage(query),
-);
+export const GET = appRoute({ permission: PERMISSIONS.SPEND_READ, query: keyUsageQuerySchema }, ({ query }) => loadLogKeyUsage(query));

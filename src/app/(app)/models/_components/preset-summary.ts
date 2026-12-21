@@ -52,7 +52,5 @@ export function presetMatches(
 ): boolean {
   const needle = query.trim().toLowerCase();
   if (!needle) return true;
-  return [preset.name, preset.description, ...summary.providers, ...summary.matches].some((value) =>
-    value.toLowerCase().includes(needle),
-  );
+  return [preset.name, preset.description, ...summary.providers, ...summary.matches].some((value) => value.toLowerCase().includes(needle));
 }

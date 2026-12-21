@@ -13,9 +13,7 @@ import type { StoredObjectRecord, StoredPayloadLocation, Principal } from "@/typ
 import type { S3Runtime } from "@/types/s3";
 
 function asMeta(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
 
 function storageOf(meta: Record<string, unknown>): StoredPayloadLocation | null {
@@ -81,11 +79,7 @@ export async function putObject(input: {
   let dbPayload: Buffer | null = payload;
   if (runtime) {
     const rowId = crypto.randomUUID();
-    const key = objectStorageKey(
-      input.kind,
-      rowId,
-      input.filename || "blob",
-    );
+    const key = objectStorageKey(input.kind, rowId, input.filename || "blob");
     await s3Put(runtime, key, payload, input.contentType || "application/octet-stream");
     meta.storage = {
       backend: "s3",
@@ -138,11 +132,7 @@ async function storeUpdate(id: string, data: { payload: Uint8Array | null; bytes
   if (!(await db.orm.public.StoredObject.where({ id }).update(data))) throw new Error("NOT_FOUND");
 }
 
-export async function updateObjectPayload(
-  id: string,
-  payload: Uint8Array | Buffer,
-  meta?: Record<string, unknown>,
-): Promise<void> {
+export async function updateObjectPayload(id: string, payload: Uint8Array | Buffer, meta?: Record<string, unknown>): Promise<void> {
   const buf = Buffer.from(payload);
   const existing = await db.orm.public.StoredObject.where({ id }).first();
   if (!existing) return;
@@ -150,9 +140,7 @@ export async function updateObjectPayload(
   const runtime = await resolveS3Config();
   const storage = storageOf(currentMeta);
   if (runtime) {
-    const key =
-      storage?.key ||
-      objectStorageKey(existing.kind, id, existing.filename || "blob");
+    const key = storage?.key || objectStorageKey(existing.kind, id, existing.filename || "blob");
     await s3Put(runtime, key, buf, existing.contentType || "application/octet-stream");
     currentMeta.storage = {
       backend: "s3",
@@ -210,10 +198,7 @@ export function payloadJson(object: StoredObjectRecord): unknown {
 
 const PURGE_LIMIT = 500;
 
-export async function purgeStoredObjects(input: {
-  generatedBefore: Date | null;
-  uploadsBefore: Date | null;
-}): Promise<number> {
+export async function purgeStoredObjects(input: { generatedBefore: Date | null; uploadsBefore: Date | null }): Promise<number> {
   const { generatedBefore, uploadsBefore } = input;
   if (!generatedBefore && !uploadsBefore) return 0;
   const rows = await db.orm.public.StoredObject.select("id")
@@ -231,9 +216,7 @@ export async function purgeStoredObjects(input: {
               fns.and(row.kind.eq("file"), row.purpose.eq(BATCH_RESULT_PURPOSE), row.createdAt.lt(generatedBefore)),
             ]
           : []),
-        ...(uploadsBefore
-          ? [fns.and(row.kind.eq("file"), row.purpose.neq(BATCH_RESULT_PURPOSE), row.createdAt.lt(uploadsBefore))]
-          : []),
+        ...(uploadsBefore ? [fns.and(row.kind.eq("file"), row.purpose.neq(BATCH_RESULT_PURPOSE), row.createdAt.lt(uploadsBefore))] : []),
       ),
     )
     .orderBy((row) => row.createdAt.asc())

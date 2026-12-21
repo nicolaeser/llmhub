@@ -295,7 +295,7 @@ export function ingestDocument(document: unknown): IngestResult {
     if (trimmed.startsWith("<?xml") || /<wsdl:|\bwsdl\b/i.test(trimmed) || /soap:Envelope/i.test(trimmed)) {
       return unsupported("soap", "unknown", "soap_detected");
     }
-    if (/^\s*syntax\s*=\s*"proto/.test(trimmed) || /\bservice\s+\w+\s*\{/.test(trimmed) && /\brpc\s+/.test(trimmed)) {
+    if (/^\s*syntax\s*=\s*"proto/.test(trimmed) || (/\bservice\s+\w+\s*\{/.test(trimmed) && /\brpc\s+/.test(trimmed))) {
       return unsupported("grpc", "unknown", "grpc_detected");
     }
     if (/type\s+Query\b|type\s+Mutation\b|schema\s*\{/.test(trimmed)) return parseGraphql(trimmed);
@@ -311,7 +311,7 @@ export function ingestDocument(document: unknown): IngestResult {
   if (record(doc.info) && (Array.isArray(doc.item) || text(record(doc.info)?.schema).includes("postman"))) {
     return parsePostman(doc);
   }
-  if (doc.__schema || doc.data && record(record(doc.data)?.__schema)) {
+  if (doc.__schema || (doc.data && record(record(doc.data)?.__schema))) {
     return unsupported("graphql", "graphql", "graphql_introspection_needs_normalization");
   }
   const manual = record(doc.endpoint);
@@ -323,7 +323,14 @@ export function ingestDocument(document: unknown): IngestResult {
       description: text(doc.description),
       baseUrl: text(doc.baseUrl),
       authMethods: [],
-      endpoints: [endpoint({ method: manual.method, path: manual.path, operationId: text(manual.operationId) || manual.path, summary: text(manual.summary) })],
+      endpoints: [
+        endpoint({
+          method: manual.method,
+          path: manual.path,
+          operationId: text(manual.operationId) || manual.path,
+          summary: text(manual.summary),
+        }),
+      ],
       limitations: [],
     };
   }

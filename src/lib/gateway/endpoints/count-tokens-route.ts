@@ -9,12 +9,7 @@ import { proxyJson, upstreamError } from "@/lib/gateway/dispatch/upstream";
 import { gatewayRoute, screenModelRequest, validRequest } from "@/lib/gateway/endpoints/pipeline";
 import { GateError } from "@/lib/gateway/errors";
 import { anthropicCountBody, nativeMessagesBody } from "@/lib/gateway/protocols/anthropic";
-import {
-  anthropicPassthroughHeaders,
-  apiKeyRequest,
-  chatIncompatibility,
-  messagesToChat,
-} from "@/lib/gateway/protocols/messages";
+import { anthropicPassthroughHeaders, apiKeyRequest, chatIncompatibility, messagesToChat } from "@/lib/gateway/protocols/messages";
 import { chatToResponsesCountBody } from "@/lib/gateway/protocols/responses";
 import { viaConnect } from "@/lib/gateway/upstreams/connect";
 import { deploymentAuth } from "@/lib/gateway/upstreams/credentials";

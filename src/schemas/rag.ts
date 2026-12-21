@@ -20,11 +20,9 @@ export const MAX_POLICY_USERS = 2000;
 const storageLimit = z.number().int().min(1).max(MAX_STORAGE_LIMIT_MB).nullable();
 
 const limitedKeys = <T extends z.ZodType>(value: T) =>
-  z
-    .record(z.string().min(1).max(64), value)
-    .refine((record) => Object.keys(record).length <= MAX_STORE_KEYS, {
-      message: `at most ${MAX_STORE_KEYS} keys are allowed`,
-    });
+  z.record(z.string().min(1).max(64), value).refine((record) => Object.keys(record).length <= MAX_STORE_KEYS, {
+    message: `at most ${MAX_STORE_KEYS} keys are allowed`,
+  });
 
 export const metadataSchema = limitedKeys(z.string().max(512));
 
@@ -158,7 +156,10 @@ export const fileSearchToolSchema = z.looseObject({
 export const rerankRequestSchema = z.looseObject({
   model: z.string().min(1),
   query: z.string().min(1),
-  documents: z.array(z.union([z.string(), z.record(z.string(), z.unknown())])).min(1).max(1000),
+  documents: z
+    .array(z.union([z.string(), z.record(z.string(), z.unknown())]))
+    .min(1)
+    .max(1000),
   top_n: z.number().int().min(1).nullish(),
   return_documents: z.boolean().nullish(),
 });
@@ -170,23 +171,25 @@ export const vectorDefaultsSchema = z.object({
   rerank_model: alias,
 });
 
-export const companyStoreSchema = z.object({
-  orgId: z.string().min(1),
-  projectId: z.string().min(1).nullable(),
-  name: z.string().trim().min(1).max(256),
-  description: z.string().trim().max(512),
-  embeddingModel: alias,
-  embeddingDimensions: z.number().int().min(0).max(8192),
-  rerankModel: alias,
-  ocrModel: alias,
-  chunkMaxTokens: z.number().int().min(MIN_CHUNK_TOKENS).max(MAX_CHUNK_TOKENS),
-  chunkOverlapTokens: z.number().int().min(0),
-  expiresAfterDays: z.number().int().min(1).max(365).nullable(),
-  storageLimitMb: storageLimit.default(null),
-}).refine((value) => value.chunkOverlapTokens <= value.chunkMaxTokens / 2, {
-  message: "overlap must not exceed half of the chunk size",
-  path: ["chunkOverlapTokens"],
-});
+export const companyStoreSchema = z
+  .object({
+    orgId: z.string().min(1),
+    projectId: z.string().min(1).nullable(),
+    name: z.string().trim().min(1).max(256),
+    description: z.string().trim().max(512),
+    embeddingModel: alias,
+    embeddingDimensions: z.number().int().min(0).max(8192),
+    rerankModel: alias,
+    ocrModel: alias,
+    chunkMaxTokens: z.number().int().min(MIN_CHUNK_TOKENS).max(MAX_CHUNK_TOKENS),
+    chunkOverlapTokens: z.number().int().min(0),
+    expiresAfterDays: z.number().int().min(1).max(365).nullable(),
+    storageLimitMb: storageLimit.default(null),
+  })
+  .refine((value) => value.chunkOverlapTokens <= value.chunkMaxTokens / 2, {
+    message: "overlap must not exceed half of the chunk size",
+    path: ["chunkOverlapTokens"],
+  });
 
 export const updateCompanyStoreSchema = z.object({
   id: z.string().min(1),
@@ -200,9 +203,14 @@ export const updateCompanyStoreSchema = z.object({
 
 const id = z.string().trim().min(1).max(200);
 const fileIdList = z.array(id).min(1).max(MAX_BULK_DOCUMENTS);
-const folderName = z.string().trim().min(1).max(MAX_FOLDER_NAME).refine((value) => !/[\\/]/.test(value), {
-  message: "folder names must not contain slashes",
-});
+const folderName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(MAX_FOLDER_NAME)
+  .refine((value) => !/[\\/]/.test(value), {
+    message: "folder names must not contain slashes",
+  });
 
 export const createFolderSchema = z.object({ storeId: id, parentId: id.nullable(), name: folderName });
 
@@ -220,7 +228,10 @@ export const textDocumentSchema = z.object({
   storeId: id,
   folderId: id.nullable(),
   title: z.string().trim().min(1).max(MAX_TEXT_TITLE),
-  content: z.string().max(MAX_TEXT_CHARS).refine((value) => value.trim().length > 0, { message: "content is required" }),
+  content: z
+    .string()
+    .max(MAX_TEXT_CHARS)
+    .refine((value) => value.trim().length > 0, { message: "content is required" }),
   fileId: id.optional(),
 });
 

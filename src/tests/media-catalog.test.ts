@@ -236,7 +236,10 @@ test("output_modalities lists only permitted media models of the asked modalitie
   const unfiltered = await listModels("?output_modalities=text,image");
   assert.ok(unfiltered.some((entry) => entry.id === MODEL));
   gateway.key = virtualKeyRow({ models: ["painter"] });
-  assert.deepEqual((await listModels("?output_modalities=image")).map((entry) => entry.id), ["painter"]);
+  assert.deepEqual(
+    (await listModels("?output_modalities=image")).map((entry) => entry.id),
+    ["painter"],
+  );
 });
 
 test("retrieving a media model adds its media fields", async () => {
@@ -262,7 +265,16 @@ test("discovery keeps reported modalities and leaves models without them unchang
   assert.deepEqual(reportedModalities({ id: "gpt-4o" }), {});
   const stored = [
     { id: "a", name: "A", ownedBy: "x", contextLength: 0, costInputPer1k: 0, costOutputPer1k: 0, priceSource: "none" },
-    { id: "b", name: "B", ownedBy: "x", contextLength: 0, costInputPer1k: 0, costOutputPer1k: 0, priceSource: "none", outputModalities: ["image"] },
+    {
+      id: "b",
+      name: "B",
+      ownedBy: "x",
+      contextLength: 0,
+      costInputPer1k: 0,
+      costOutputPer1k: 0,
+      priceSource: "none",
+      outputModalities: ["image"],
+    },
   ];
   const read = discoveredOf(stored);
   assert.equal("outputModalities" in read[0]!, false);

@@ -7,7 +7,12 @@ const CLAUDE_MODERN = String.raw`claude-(?:opus|sonnet|haiku|fable)-[4-9]|claude
 
 const VISION: readonly Rule[] = [
   [/gpt-3\.5|o1-mini|o1-preview|o3-mini|deepseek-(?:chat|reasoner|r1|v3|coder)|gpt-oss|codestral|embed|whisper|tts|rerank/, false],
-  [new RegExp(`gpt-4o|gpt-4\\.1|gpt-4-turbo|gpt-4-vision|gpt-5|${O_SERIES}|claude-3|${CLAUDE_MODERN}|gemini|pixtral|llava|vision|-vl(?:-|$)|llama-4|grok-4`), true],
+  [
+    new RegExp(
+      `gpt-4o|gpt-4\\.1|gpt-4-turbo|gpt-4-vision|gpt-5|${O_SERIES}|claude-3|${CLAUDE_MODERN}|gemini|pixtral|llava|vision|-vl(?:-|$)|llama-4|grok-4`,
+    ),
+    true,
+  ],
 ];
 
 const TOOLS: readonly Rule[] = [
@@ -22,7 +27,10 @@ const TOOLS: readonly Rule[] = [
 ];
 
 const REASONING: readonly Rule[] = [
-  [/gpt-3\.5|gpt-4o|gpt-4\.1|gpt-4-|gpt-5-chat|claude-3-5|claude-3-(?:opus|sonnet|haiku)|gemini-1|gemini-2\.0|deepseek-(?:chat|v3)|embed/, false],
+  [
+    /gpt-3\.5|gpt-4o|gpt-4\.1|gpt-4-|gpt-5-chat|claude-3-5|claude-3-(?:opus|sonnet|haiku)|gemini-1|gemini-2\.0|deepseek-(?:chat|v3)|embed/,
+    false,
+  ],
   [
     new RegExp(
       `${O_SERIES}|gpt-5|deepseek-(?:r1|reasoner)|claude-3-7|${CLAUDE_MODERN}|gemini-(?:2\\.5|[3-9])|qwq|qwen3|grok-(?:3-mini|4)|gpt-oss|magistral|thinking|reasoner`,
@@ -41,7 +49,13 @@ function verdict(rules: readonly Rule[], name: string): boolean | null {
 }
 
 function combined(rules: readonly Rule[], names: readonly string[]): boolean | null {
-  const found = new Set(names.map(folded).filter(Boolean).map((name) => verdict(rules, name)).filter((value) => value !== null));
+  const found = new Set(
+    names
+      .map(folded)
+      .filter(Boolean)
+      .map((name) => verdict(rules, name))
+      .filter((value) => value !== null),
+  );
   return found.size === 1 ? [...found][0]! : null;
 }
 

@@ -109,7 +109,10 @@ test("small or unindexable stores scan exactly and large ones widen the HNSW sea
     ["hnsw.max_scan_tuples", "20000"],
   ]);
   assert.deepEqual(scanSettings({ mode: "exact" }, 3000), [["statement_timeout", "3000"]]);
-  assert.match(nearestSql(768, { mode: "exact" }), /AS MATERIALIZED \(SELECT chunk_id, embedding <=> \$2::halfvec\(768\) AS distance FROM kb_chunks_768 WHERE store_id = \$1 AND file_id <> ALL\(\$3::text\[\]\)\) SELECT chunk_id FROM scored ORDER BY distance, chunk_id LIMIT \$4/);
+  assert.match(
+    nearestSql(768, { mode: "exact" }),
+    /AS MATERIALIZED \(SELECT chunk_id, embedding <=> \$2::halfvec\(768\) AS distance FROM kb_chunks_768 WHERE store_id = \$1 AND file_id <> ALL\(\$3::text\[\]\)\) SELECT chunk_id FROM scored ORDER BY distance, chunk_id LIMIT \$4/,
+  );
   assert.match(nearestSql(768, whole), /ORDER BY embedding <=> \$2::halfvec\(768\) LIMIT \$4\) SELECT chunk_id FROM hits ORDER BY distance/);
   assert.match(similaritySql(768, 2), /LEAST\(embedding <=> \$3::halfvec\(768\), embedding <=> \$4::halfvec\(768\)\)/);
 });
@@ -276,7 +279,11 @@ test("pgvector candidates use the same hybrid blend as the in-process ranker", (
   assert.equal(blendScore(0.5, 0.5, true, ranking), 0.5);
   assert.equal(blendScore(0.5, 1, false, ranking), 0.5);
   assert.equal(lexicalEnabled(rankingOptions({ ranker: "none" }), [1]), false);
-  const vectorOnly = rankCandidates({ query: { ...query, ranking: rankingOptions({ ranker: "none" }) }, similarities: [{ chunkId: "c1", fileId: "a", position: 0, cosine: 0.5 }], lexical: new Map([["c1", 3]]) });
+  const vectorOnly = rankCandidates({
+    query: { ...query, ranking: rankingOptions({ ranker: "none" }) },
+    similarities: [{ chunkId: "c1", fileId: "a", position: 0, cosine: 0.5 }],
+    lexical: new Map([["c1", 3]]),
+  });
   assert.equal(vectorOnly[0]?.score, 0.5);
 });
 

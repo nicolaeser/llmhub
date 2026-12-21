@@ -29,12 +29,22 @@ export async function switchRedisToSnapshots(docker, project, { skip = new Set()
       if (labels[COMPOSE_PROJECT_LABEL] !== project || labels[COMPOSE_SERVICE_LABEL] !== "redis") continue;
       const command = snapshotRedisCommand(container.Config?.Cmd);
       if (!command || !REDIS_IMAGE.test(String(container.Config?.Image ?? ""))) continue;
-      if (container.State?.Running !== true || container.State?.Paused || container.State?.Restarting || container.State?.Health?.Status !== "healthy") continue;
+      if (
+        container.State?.Running !== true ||
+        container.State?.Paused ||
+        container.State?.Restarting ||
+        container.State?.Health?.Status !== "healthy"
+      )
+        continue;
       const directory = container.Config?.WorkingDir || "/data";
-      const persistentData = directory === "/data" && (container.Mounts ?? []).some(
-        (mount) => mount.Destination === "/data" && mount.RW === true &&
-          ((mount.Type === "bind" && mount.Source) || (mount.Type === "volume" && mount.Name)),
-      );
+      const persistentData =
+        directory === "/data" &&
+        (container.Mounts ?? []).some(
+          (mount) =>
+            mount.Destination === "/data" &&
+            mount.RW === true &&
+            ((mount.Type === "bind" && mount.Source) || (mount.Type === "volume" && mount.Name)),
+        );
       if (!persistentData) continue;
       const image = await docker.inspectImage(container.Image);
       if (!image || image.Id !== container.Image) continue;

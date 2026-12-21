@@ -1,11 +1,5 @@
 import { joinKey } from "@/lib/s3/url";
-import type {
-  ArchiveDataset,
-  ArchiveHoldRun,
-  ArchiveObjectLock,
-  ComplianceArchiveSettings,
-  RetentionHolds,
-} from "@/types/archive";
+import type { ArchiveDataset, ArchiveHoldRun, ArchiveObjectLock, ComplianceArchiveSettings, RetentionHolds } from "@/types/archive";
 import type { RetentionTable } from "@/types/jobs";
 
 export const DAY_MS = 86_400_000;
@@ -60,7 +54,10 @@ export function archiveRetainUntil(day: Date, retentionDays: number): Date | nul
   return addDays(utcDay(day), 1 + Math.trunc(retentionDays));
 }
 
-export function archiveObjectLock(settings: Pick<ComplianceArchiveSettings, "lock_mode" | "retention_days">, day: Date): ArchiveObjectLock | null {
+export function archiveObjectLock(
+  settings: Pick<ComplianceArchiveSettings, "lock_mode" | "retention_days">,
+  day: Date,
+): ArchiveObjectLock | null {
   const retainUntil = archiveRetainUntil(day, settings.retention_days);
   if (settings.lock_mode === "none" || !retainUntil) return null;
   return { mode: settings.lock_mode, retainUntil };
@@ -120,9 +117,7 @@ export function retentionHolds(
   return holds;
 }
 
-export function holdArchivedTables(
-  settings: Pick<ComplianceArchiveSettings, "enabled" | "datasets" | "include_content">,
-): RetentionHolds {
+export function holdArchivedTables(settings: Pick<ComplianceArchiveSettings, "enabled" | "datasets" | "include_content">): RetentionHolds {
   return retentionHolds(settings, {});
 }
 

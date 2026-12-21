@@ -20,10 +20,7 @@ import { PASSKEY_COOKIE, ceremonyCookieOptions } from "@/lib/auth/cookie";
 import { digest, randomToken } from "@/lib/crypto";
 import { guardSecondFactor } from "@/lib/auth/second-factor";
 import { securityEvent, userActor } from "@/lib/auth/security-events";
-import {
-  authenticationResponseSchema,
-  registrationResponseSchema,
-} from "@/schemas/auth";
+import { authenticationResponseSchema, registrationResponseSchema } from "@/schemas/auth";
 
 const PASSKEY_RP_NAME = "LLM Hub";
 const MAX_PASSKEYS = 10;
@@ -59,8 +56,7 @@ export function passkeysAvailable(): boolean {
 
 const credentialIdHash = (credentialId: string) => digest(credentialId);
 
-const transportsOf = (value: string | null) =>
-  value ? (value.split(",").filter(Boolean) as AuthenticatorTransport[]) : undefined;
+const transportsOf = (value: string | null) => (value ? (value.split(",").filter(Boolean) as AuthenticatorTransport[]) : undefined);
 
 export async function passkeyRegistrationOptions(user: {
   id: string;
@@ -103,12 +99,7 @@ async function consumeRegistrationChallenge(userId: string): Promise<string | nu
   return row.challenge;
 }
 
-export async function registerPasskey(
-  userId: string,
-  name: string,
-  rawResponse: unknown,
-  ipAddress: string | null,
-) {
+export async function registerPasskey(userId: string, name: string, rawResponse: unknown, ipAddress: string | null) {
   const parsed = registrationResponseSchema.safeParse(rawResponse);
   if (!parsed.success) throw passkeyFailed();
   const response = parsed.data as unknown as RegistrationResponseJSON;

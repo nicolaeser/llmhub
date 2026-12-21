@@ -92,7 +92,12 @@ function opened(tree: TreeElement, close: () => void = () => {}) {
 }
 
 function submitForm(form: TreeElement): { prevented: boolean } {
-  const event = { prevented: false, preventDefault() { event.prevented = true; } };
+  const event = {
+    prevented: false,
+    preventDefault() {
+      event.prevented = true;
+    },
+  };
   (form.props.onSubmit as (event: { preventDefault: () => void }) => void)(event);
   return event;
 }
@@ -111,7 +116,10 @@ test("form-dialog renders a controlled HeroUI Modal backdrop around a Form submi
   assert.equal(typeof form.props.id, "string");
   assert.deepEqual([submit.props.type, submit.props.form, submit.props.variant], ["submit", form.props.id, "primary"]);
   assert.deepEqual([cancel.props.variant, cancel.props.children, cancel.props.onPress], ["tertiary", "Cancel", close]);
-  assert.equal([...elementsIn(tree), ...elementsIn(content)].some((element) => "onClick" in element.props), false);
+  assert.equal(
+    [...elementsIn(tree), ...elementsIn(content)].some((element) => "onClick" in element.props),
+    false,
+  );
   const label = submit.props.children as (render: { isPending: boolean }) => ReactElement;
   assert.equal(elementsOf(label({ isPending: true }), Spinner).length, 1);
   assert.equal(elementsOf(label({ isPending: false }), "svg").length, 1);
@@ -148,9 +156,7 @@ test("form-dialog offers four distinct widths and defaults to md", () => {
 for (const rel of FORM_DIALOGS) {
   test(`${rel} uses the shared FormDialog or StepDialog`, () => {
     const source = readJsx(path.join(root, rel));
-    const shared = ["@/components/console/form-dialog", "@/components/console/step-dialog"].map((from) =>
-      importedAs(source, from),
-    );
+    const shared = ["@/components/console/form-dialog", "@/components/console/step-dialog"].map((from) => importedAs(source, from));
     assert.ok(
       shared.some((local) => rendersComponent(source, local)),
       "renders FormDialog or StepDialog",

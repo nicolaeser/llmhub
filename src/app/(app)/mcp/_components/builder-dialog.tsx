@@ -123,7 +123,9 @@ export default function BuilderDialog({
   const [saving, startSave] = useTransition();
   const checked = useRef(false);
   const pending = savingModel || drafting || saving || acting;
-  const existing = new Set(extend ? (draft?.coverage?.operations ?? []).filter((operation) => operation.code === "existing").map((operation) => operation.tool) : []);
+  const existing = new Set(
+    extend ? (draft?.coverage?.operations ?? []).filter((operation) => operation.code === "existing").map((operation) => operation.tool) : [],
+  );
   const offered = extend ? tools.filter((tool) => !existing.has(tool.name)) : tools;
   const chosen = offered.filter((tool) => enabled.includes(tool.name));
   const baseValid = /^https?:\/\/[^\s/]+/i.test(normalizeBaseUrl(server.baseUrl));

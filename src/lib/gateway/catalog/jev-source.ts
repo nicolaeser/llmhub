@@ -43,12 +43,7 @@ export function legacyJevSource(apiKey: string, baseUrl: string): JevSource {
   return "provider";
 }
 
-export function legacyJevSettings(input: {
-  enabled: boolean;
-  model: string;
-  api_key: string;
-  base_url: string;
-}): JevSettings {
+export function legacyJevSettings(input: { enabled: boolean; model: string; api_key: string; base_url: string }): JevSettings {
   const source = legacyJevSource(input.api_key, input.base_url);
   return {
     enabled: input.enabled,

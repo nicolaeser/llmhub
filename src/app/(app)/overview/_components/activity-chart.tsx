@@ -18,15 +18,7 @@ function dayDate(day: string) {
   return new Date(`${day}T00:00:00Z`);
 }
 
-export default function ActivityChart({
-  daily,
-  week,
-  usageHref,
-}: {
-  daily: OverviewDay[];
-  week: OverviewTotals;
-  usageHref: string | null;
-}) {
+export default function ActivityChart({ daily, week, usageHref }: { daily: OverviewDay[]; week: OverviewTotals; usageHref: string | null }) {
   const t = useTranslations("Overview.activity");
   const metrics = useTranslations("Usage.metrics");
   const format = useFormatter();
@@ -54,9 +46,7 @@ export default function ActivityChart({
           <p role="status" className="break-words text-sm text-muted">
             {t.rich(`total.${metric}`, {
               total: week[metric],
-              value: (chunks) => (
-                <span className="text-2xl font-semibold tracking-tight text-foreground tabular-nums">{chunks}</span>
-              ),
+              value: (chunks) => <span className="text-2xl font-semibold tracking-tight text-foreground tabular-nums">{chunks}</span>,
             })}
           </p>
         </div>

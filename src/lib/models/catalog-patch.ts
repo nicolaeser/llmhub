@@ -1,10 +1,5 @@
 import "server-only";
-import {
-  assignCatalogEntry,
-  setCatalogEntryActive,
-  setCatalogGroupActive,
-  setCatalogGroupAutoRoutes,
-} from "@/lib/models/catalog";
+import { assignCatalogEntry, setCatalogEntryActive, setCatalogGroupActive, setCatalogGroupAutoRoutes } from "@/lib/models/catalog";
 
 type CatalogView = Awaited<ReturnType<typeof setCatalogGroupActive>>;
 
@@ -16,12 +11,7 @@ export async function patchCatalogGroup(alias: string, patch: { active?: boolean
   return view;
 }
 
-export async function patchCatalogEntry(input: {
-  providerId: string;
-  upstreamId: string;
-  active?: boolean;
-  groupAlias?: string;
-}) {
+export async function patchCatalogEntry(input: { providerId: string; upstreamId: string; active?: boolean; groupAlias?: string }) {
   const ref = { providerId: input.providerId, upstreamId: input.upstreamId };
   let view: CatalogView | null = null;
   if (input.groupAlias !== undefined) view = await assignCatalogEntry({ ...ref, alias: input.groupAlias });

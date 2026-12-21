@@ -32,9 +32,7 @@ import { approveConsentAction, denyConsentAction, loadConsentServersAction } fro
 const GRANT_LEVELS = ["read", "write", "all"] as const satisfies readonly McpGrantLevel[];
 
 function levelsOf(server: OAuthServerOption): McpGrantLevel[] {
-  return GRANT_LEVELS.filter(
-    (level) => levelRank(level) <= levelRank(server.maxAccess) && levelRank(level) >= levelRank(server.usefulFrom),
-  );
+  return GRANT_LEVELS.filter((level) => levelRank(level) <= levelRank(server.maxAccess) && levelRank(level) >= levelRank(server.usefulFrom));
 }
 
 function initialLevel(server: OAuthServerOption | null): McpGrantLevel | null {
@@ -52,15 +50,7 @@ const ENDPOINT_ICONS = {
   system: ShieldCheck,
 } as const;
 
-function ReadinessNotice({
-  readiness,
-  checking,
-  onRecheck,
-}: {
-  readiness: McpReadiness;
-  checking: boolean;
-  onRecheck: () => void;
-}) {
+function ReadinessNotice({ readiness, checking, onRecheck }: { readiness: McpReadiness; checking: boolean; onRecheck: () => void }) {
   const t = useTranslations("OAuth.consent");
   const server = readiness.server?.name ?? "";
   const action = readiness.nextAction;
@@ -74,12 +64,7 @@ function ReadinessNotice({
         </div>
         <div className="flex flex-wrap gap-2">
           {action.kind === "connect_personal" ? (
-            <Link
-              href="/mcp?tab=access"
-              target="_blank"
-              rel="noopener"
-              className={buttonVariants({ size: "sm" })}
-            >
+            <Link href="/mcp?tab=access" target="_blank" rel="noopener" className={buttonVariants({ size: "sm" })}>
               {t("connectPersonal", { auth: readiness.server?.signIn ?? "static", server })}
               <ArrowUpRight size={14} aria-hidden />
             </Link>
@@ -207,19 +192,14 @@ export default function ConsentForm({ view }: { view: OAuthConsentView }) {
   const readiness = endpoint === "server" ? access.readiness : null;
   const pickedBases = bases.filter((id) => access.knowledgeBases.some((base) => base.id === id));
   const endpointName =
-    endpoint === "kbOne"
-      ? (access.knowledgeBases[0]?.name ?? "")
-      : endpoint === "server"
-        ? (server?.name ?? readiness?.server?.name ?? "")
-        : "";
+    endpoint === "kbOne" ? (access.knowledgeBases[0]?.name ?? "") : endpoint === "server" ? (server?.name ?? readiness?.server?.name ?? "") : "";
   const endpointDescription =
     endpoint === "kbOne"
       ? (access.knowledgeBases[0]?.description ?? "")
       : endpoint === "server"
         ? (server?.description ?? readiness?.server?.description ?? "")
         : "";
-  const grants =
-    endpoint === "system" ? permissions.length : knowledgeEndpoint ? pickedBases.length : server && level ? 1 : 0;
+  const grants = endpoint === "system" ? permissions.length : knowledgeEndpoint ? pickedBases.length : server && level ? 1 : 0;
   const client = view.client.name || t("unnamed");
   const kind = view.client.redirectScheme === "https" ? "web" : view.client.loopback ? "loopback" : "app";
 
@@ -331,9 +311,7 @@ export default function ConsentForm({ view }: { view: OAuthConsentView }) {
         </Alert>
       ) : null}
 
-      <p className="text-sm break-words text-muted">
-        {t("signedInAs", { name: view.account.name, email: view.account.email })}
-      </p>
+      <p className="text-sm break-words text-muted">{t("signedInAs", { name: view.account.name, email: view.account.email })}</p>
 
       {!view.canIssue ? (
         <Alert status="danger">
@@ -358,12 +336,7 @@ export default function ConsentForm({ view }: { view: OAuthConsentView }) {
           {endpoint === "system" ? (
             <div className="space-y-3">
               <p className="text-sm text-muted">{t("systemHint")}</p>
-              <SystemPermissionsField
-                choices={view.systemChoices}
-                value={permissions}
-                onChange={setPermissions}
-                isDisabled={pending}
-              />
+              <SystemPermissionsField choices={view.systemChoices} value={permissions} onChange={setPermissions} isDisabled={pending} />
             </div>
           ) : knowledgeEndpoint ? (
             access.knowledgeBases.length === 0 ? (
@@ -406,14 +379,9 @@ export default function ConsentForm({ view }: { view: OAuthConsentView }) {
               {readiness && readiness.state !== "ready" ? (
                 <ReadinessNotice readiness={readiness} checking={checking} onRecheck={recheck} />
               ) : null}
-              {server && level ? (
-                <PermissionSelect server={server} level={level} onChange={setLevel} isDisabled={pending} />
-              ) : null}
+              {server && level ? <PermissionSelect server={server} level={level} onChange={setLevel} isDisabled={pending} /> : null}
               {readiness?.instances?.length ? (
-                <ConsentInstances
-                  instances={readiness.instances}
-                  pinned={view.endpoint.kind === "server" && Boolean(view.endpoint.instance)}
-                />
+                <ConsentInstances instances={readiness.instances} pinned={view.endpoint.kind === "server" && Boolean(view.endpoint.instance)} />
               ) : null}
             </>
           )}

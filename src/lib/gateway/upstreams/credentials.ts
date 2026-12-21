@@ -21,14 +21,7 @@ import { notifyLive } from "@/lib/updates/live-topics";
 import { parseJsonOrNull } from "@/lib/utils/json";
 import { withTimeout } from "@/lib/utils/timeout";
 import type { ResolvedDeployment } from "@/types/routing";
-import type {
-  LoginJournalEntry,
-  LoginRefreshMode,
-  SignInKind,
-  SignInSession,
-  SignInTokens,
-  UpstreamAuth,
-} from "@/types/providers";
+import type { LoginJournalEntry, LoginRefreshMode, SignInKind, SignInSession, SignInTokens, UpstreamAuth } from "@/types/providers";
 
 const REFRESH_SKEW_MS = 5 * 60_000;
 const REFRESH_LEAD_MS: Record<SignInKind, number> = {
@@ -179,7 +172,9 @@ export async function clearRefreshBackoff(providerId: string): Promise<void> {
 }
 
 async function loadLogin(providerId: string): Promise<LoginRow> {
-  const row = await db.orm.public.ProviderLogin.where({ providerId }).select(...LOGIN_FIELDS).first();
+  const row = await db.orm.public.ProviderLogin.where({ providerId })
+    .select(...LOGIN_FIELDS)
+    .first();
   if (!row || row.status !== "active") throw signInRequired();
   return row;
 }
@@ -267,13 +262,7 @@ async function saveRefreshed(
   now: number,
   startPlan: string | null = null,
 ): Promise<boolean> {
-  const saved = await atomic.increment(
-    db,
-    "ProviderLogin",
-    { providerId, version },
-    { version: 1 },
-    refreshedData(session, now, startPlan),
-  );
+  const saved = await atomic.increment(db, "ProviderLogin", { providerId, version }, { version: 1 }, refreshedData(session, now, startPlan));
   return saved === 1;
 }
 
@@ -414,7 +403,11 @@ function deduplicated(providerId: string, start: () => Promise<SignInSession>): 
 
 export async function renewRejectedLogin(providerId: string, kind: SignInKind, now = Date.now()): Promise<boolean> {
   const pending = refreshing.get(providerId);
-  if (pending) return pending.then(() => true, () => false);
+  if (pending)
+    return pending.then(
+      () => true,
+      () => false,
+    );
   if (now - (renewedAt.get(providerId) ?? 0) < RENEW_GAP_MS) return true;
   renewedAt.set(providerId, now);
   return deduplicated(providerId, async () => {

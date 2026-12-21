@@ -5,7 +5,6 @@ import { authFilesBodySchema } from "@/schemas/app/providers";
 
 export const dynamic = "force-dynamic";
 
-export const POST = appRoute(
-  { permission: PERMISSIONS.PROVIDERS_MANAGE, platformOnly: true, body: authFilesBodySchema },
-  ({ body }) => importAuthFiles(body.files),
+export const POST = appRoute({ permission: PERMISSIONS.PROVIDERS_MANAGE, platformOnly: true, body: authFilesBodySchema }, ({ body }) =>
+  importAuthFiles(body.files),
 );

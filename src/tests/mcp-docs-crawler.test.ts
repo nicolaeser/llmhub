@@ -27,7 +27,9 @@ function fakeSite(routes: Record<string, Route>) {
     const call = { url, headers: init.headers };
     seen.push(call);
     const target = new URL(url);
-    const key = routes[`${target.origin}${target.pathname}${target.search}`] ? `${target.origin}${target.pathname}${target.search}` : `${target.origin}${target.pathname}`;
+    const key = routes[`${target.origin}${target.pathname}${target.search}`]
+      ? `${target.origin}${target.pathname}${target.search}`
+      : `${target.origin}${target.pathname}`;
     const count = (counts.get(key) ?? 0) + 1;
     counts.set(key, count);
     const route = routes[key];
@@ -93,7 +95,9 @@ test("sitemap index files, gzip children and robots Sitemap lines reach pages no
         body: `<sitemapindex><sitemap><loc>${ROOT}/sitemaps/docs.xml.gz</loc></sitemap></sitemapindex>`,
       },
       [`${ROOT}/sitemaps/docs.xml.gz`]: { type: "application/x-gzip", body: gzipSync(child) },
-      [`${ROOT}/docs/index.html`]: { body: html("Docs", `<main><h1>Docs</h1>${prose("The start page")}<a href="private/secret.html">secret</a></main>`) },
+      [`${ROOT}/docs/index.html`]: {
+        body: html("Docs", `<main><h1>Docs</h1>${prose("The start page")}<a href="private/secret.html">secret</a></main>`),
+      },
       [`${ROOT}/docs/orphan.html`]: { body: html("Orphan", `<main><h1>Orphan</h1>${prose("The orphan page")}</main>`) },
       [`${ROOT}/docs/other.html`]: { body: html("Other", `<main><h1>Other</h1>${prose("The other page")}</main>`) },
     },
@@ -133,12 +137,19 @@ test("a swagger-ui page leads to every spec of its urls config", async () => {
       presets: [SwaggerUIBundle.presets.apis, SwaggerUIStandalonePreset],
     });
   };`;
-  const v1 = JSON.stringify({ openapi: "3.0.0", info: { title: "Tickets v1", version: "1" }, paths: { "/tickets": { get: { responses: {} } } } });
+  const v1 = JSON.stringify({
+    openapi: "3.0.0",
+    info: { title: "Tickets v1", version: "1" },
+    paths: { "/tickets": { get: { responses: {} } } },
+  });
   const v2 = "openapi: 3.1.0\ninfo:\n  title: Tickets v2\n  version: '2'\npaths:\n  /tickets:\n    get:\n      responses: {}\n";
   const { row, site } = await crawl(
     {
       [`${ROOT}/api/index.html`]: {
-        body: html("Swagger UI", '<div id="swagger-ui"></div><script src="./swagger-ui-bundle.js"></script><script src="./swagger-initializer.js"></script>'),
+        body: html(
+          "Swagger UI",
+          '<div id="swagger-ui"></div><script src="./swagger-ui-bundle.js"></script><script src="./swagger-initializer.js"></script>',
+        ),
       },
       [`${ROOT}/api/swagger-initializer.js`]: { type: "application/javascript", body: initializer },
       [`${ROOT}/api/swagger-ui-bundle.js`]: { type: "application/javascript", body: "var x = 1;" },
@@ -160,7 +171,15 @@ const PROXMOX_SCHEMA = [
     path: "/nodes",
     text: "nodes",
     leaf: 0,
-    info: { GET: { method: "GET", name: "index", description: "Cluster node index.", parameters: { additionalProperties: 0 }, returns: { type: "array" } } },
+    info: {
+      GET: {
+        method: "GET",
+        name: "index",
+        description: "Cluster node index.",
+        parameters: { additionalProperties: 0 },
+        returns: { type: "array" },
+      },
+    },
     children: [
       {
         path: "/nodes/{node}",
@@ -171,7 +190,10 @@ const PROXMOX_SCHEMA = [
             method: "GET",
             name: "index",
             description: "Node index.",
-            parameters: { additionalProperties: 0, properties: { node: { type: "string", format: "pve-node", description: "The cluster node name." } } },
+            parameters: {
+              additionalProperties: 0,
+              properties: { node: { type: "string", format: "pve-node", description: "The cluster node name." } },
+            },
           },
         },
         children: [
@@ -310,14 +332,27 @@ test("MkDocs search_index.json and Sphinx searchindex.js list every page of the 
   const mkdocs = await crawl(
     {
       [`${ROOT}/guide/index.html`]: {
-        body: html("Guide", `<div class="md-container"><nav class="md-sidebar"><a href="setup/">Setup</a></nav><div class="md-content"><article class="md-content__inner md-typeset"><h1 id="guide">Guide<a class="headerlink" href="#guide">¶</a></h1>${prose("Guide")}</article></div></div>`),
+        body: html(
+          "Guide",
+          `<div class="md-container"><nav class="md-sidebar"><a href="setup/">Setup</a></nav><div class="md-content"><article class="md-content__inner md-typeset"><h1 id="guide">Guide<a class="headerlink" href="#guide">¶</a></h1>${prose("Guide")}</article></div></div>`,
+        ),
       },
       [`${ROOT}/guide/search/search_index.json`]: {
         type: "application/json",
-        body: JSON.stringify({ config: {}, docs: [{ location: "", title: "Guide" }, { location: "reference/tokens/#create", title: "Tokens" }] }),
+        body: JSON.stringify({
+          config: {},
+          docs: [
+            { location: "", title: "Guide" },
+            { location: "reference/tokens/#create", title: "Tokens" },
+          ],
+        }),
       },
-      [`${ROOT}/guide/reference/tokens/`]: { body: html("Tokens", `<div class="md-content"><article><h1 id="tokens">Tokens</h1>${prose("Tokens")}</article></div>`) },
-      [`${ROOT}/guide/setup/`]: { body: html("Setup", `<div class="md-content"><article><h1 id="setup">Setup</h1>${prose("Setup")}</article></div>`) },
+      [`${ROOT}/guide/reference/tokens/`]: {
+        body: html("Tokens", `<div class="md-content"><article><h1 id="tokens">Tokens</h1>${prose("Tokens")}</article></div>`),
+      },
+      [`${ROOT}/guide/setup/`]: {
+        body: html("Setup", `<div class="md-content"><article><h1 id="setup">Setup</h1>${prose("Setup")}</article></div>`),
+      },
     },
     `${ROOT}/guide/index.html`,
   );
@@ -327,13 +362,18 @@ test("MkDocs search_index.json and Sphinx searchindex.js list every page of the 
   const sphinx = await crawl(
     {
       [`${ROOT}/manual/index.html`]: {
-        body: html("Manual", `<div class="document"><div class="body" role="main"><section id="manual"><h1>Manual<a class="headerlink" href="#manual">¶</a></h1>${prose("Manual")}</section></div></div><div class="sphinxsidebar"><a href="genindex.html">Index</a></div>`),
+        body: html(
+          "Manual",
+          `<div class="document"><div class="body" role="main"><section id="manual"><h1>Manual<a class="headerlink" href="#manual">¶</a></h1>${prose("Manual")}</section></div></div><div class="sphinxsidebar"><a href="genindex.html">Index</a></div>`,
+        ),
       },
       [`${ROOT}/manual/searchindex.js`]: {
         type: "application/javascript",
         body: `Search.setIndex({"alltitles": {}, "docnames": ["index", "api/rest"], "envversion": {}, "filenames": ["index.rst", "api/rest.rst"], "titles": ["Manual", "REST"]})`,
       },
-      [`${ROOT}/manual/api/rest.html`]: { body: html("REST", `<div class="body" role="main"><section id="rest"><h1>REST</h1>${prose("REST")}</section></div>`) },
+      [`${ROOT}/manual/api/rest.html`]: {
+        body: html("REST", `<div class="body" role="main"><section id="rest"><h1>REST</h1>${prose("REST")}</section></div>`),
+      },
     },
     `${ROOT}/manual/index.html`,
   );
@@ -365,10 +405,15 @@ test("429 with Retry-After and 503 are retried; persistent failures are recorded
   const { row, sleeps } = await crawl(
     {
       [`${ROOT}/docs/index.html`]: {
-        body: html("Docs", `<main><h1>Docs</h1>${prose("Start")}<a href="busy.html">busy</a><a href="flaky.html">flaky</a><a href="down.html">down</a><a href="slow.html">slow</a><a href="gone.html">gone</a><a href="locked.html">locked</a></main>`),
+        body: html(
+          "Docs",
+          `<main><h1>Docs</h1>${prose("Start")}<a href="busy.html">busy</a><a href="flaky.html">flaky</a><a href="down.html">down</a><a href="slow.html">slow</a><a href="gone.html">gone</a><a href="locked.html">locked</a></main>`,
+        ),
       },
-      [`${ROOT}/docs/busy.html`]: (_, count) => (count === 1 ? { status: 429, headers: [["retry-after", "7"]] } : { body: html("Busy", `<main><h1>Busy</h1>${prose("Busy")}</main>`) }),
-      [`${ROOT}/docs/flaky.html`]: (_, count) => (count < 3 ? { status: 503 } : { body: html("Flaky", `<main><h1>Flaky</h1>${prose("Flaky")}</main>`) }),
+      [`${ROOT}/docs/busy.html`]: (_, count) =>
+        count === 1 ? { status: 429, headers: [["retry-after", "7"]] } : { body: html("Busy", `<main><h1>Busy</h1>${prose("Busy")}</main>`) },
+      [`${ROOT}/docs/flaky.html`]: (_, count) =>
+        count < 3 ? { status: 503 } : { body: html("Flaky", `<main><h1>Flaky</h1>${prose("Flaky")}</main>`) },
       [`${ROOT}/docs/down.html`]: { status: 502 },
       [`${ROOT}/docs/slow.html`]: { error: new DOMException("The operation timed out.", "TimeoutError") },
       [`${ROOT}/docs/gone.html`]: { status: 410 },
@@ -379,7 +424,10 @@ test("429 with Retry-After and 503 are retried; persistent failures are recorded
   assert.deepEqual([row(`${ROOT}/docs/busy.html`)?.status, row(`${ROOT}/docs/busy.html`)?.attempts], ["indexed", 2]);
   assert.ok(sleeps.some((ms) => ms >= 7_000 && ms <= 7_250));
   assert.deepEqual([row(`${ROOT}/docs/flaky.html`)?.status, row(`${ROOT}/docs/flaky.html`)?.attempts], ["indexed", 3]);
-  assert.deepEqual([row(`${ROOT}/docs/down.html`)?.status, row(`${ROOT}/docs/down.html`)?.reason, row(`${ROOT}/docs/down.html`)?.attempts], ["failed", "server_error", 4]);
+  assert.deepEqual(
+    [row(`${ROOT}/docs/down.html`)?.status, row(`${ROOT}/docs/down.html`)?.reason, row(`${ROOT}/docs/down.html`)?.attempts],
+    ["failed", "server_error", 4],
+  );
   assert.deepEqual([row(`${ROOT}/docs/slow.html`)?.status, row(`${ROOT}/docs/slow.html`)?.reason], ["failed", "timeout"]);
   assert.deepEqual([row(`${ROOT}/docs/gone.html`)?.status, row(`${ROOT}/docs/gone.html`)?.reason], ["failed", "not_found"]);
   assert.deepEqual([row(`${ROOT}/docs/locked.html`)?.status, row(`${ROOT}/docs/locked.html`)?.reason], ["failed", "auth_required"]);
@@ -397,7 +445,10 @@ test("a Retry-After longer than the retry ceiling fails the page as rate limited
 });
 
 test("login walls are reported per page and on the start page as an auth error", async () => {
-  const wall = html("Sign in", '<form action="/login" method="post"><input name="user"><input type="password" name="password"><button>Sign in</button></form>');
+  const wall = html(
+    "Sign in",
+    '<form action="/login" method="post"><input name="user"><input type="password" name="password"><button>Sign in</button></form>',
+  );
   const inner = await crawl(
     {
       [`${ROOT}/docs/index.html`]: { body: html("Docs", `<main><h1>Docs</h1>${prose("Start")}<a href="members.html">members</a></main>`) },
@@ -420,7 +471,10 @@ test("JS app shells recover text from __NEXT_DATA__ and are reported as js_only 
       pageProps: {
         title: "Create a ticket",
         content: "Creates a ticket in the queue. Send the subject and the requester, the API answers with the new ticket id.",
-        sidebar: [{ title: "Tickets", href: "/docs/tickets" }, { title: "Users", href: "/docs/users" }],
+        sidebar: [
+          { title: "Tickets", href: "/docs/tickets" },
+          { title: "Users", href: "/docs/users" },
+        ],
       },
     },
     page: "/docs/[slug]",
@@ -429,7 +483,10 @@ test("JS app shells recover text from __NEXT_DATA__ and are reported as js_only 
   const { row } = await crawl(
     {
       [`${ROOT}/docs/create`]: {
-        body: html("Create a ticket", `<div id="__next"></div><script id="__NEXT_DATA__" type="application/json">${JSON.stringify(nextData)}</script><script src="/_next/static/chunks/main.js"></script>`),
+        body: html(
+          "Create a ticket",
+          `<div id="__next"></div><script id="__NEXT_DATA__" type="application/json">${JSON.stringify(nextData)}</script><script src="/_next/static/chunks/main.js"></script>`,
+        ),
       },
       [`${ROOT}/docs/tickets`]: {
         body: html("Tickets", `<div id="root"></div><script src="/static/js/main.123.js"></script>`),
@@ -450,10 +507,14 @@ test("JS app shells recover text from __NEXT_DATA__ and are reported as js_only 
 test("the page limit stops fetching and records every remaining page as skipped with page_limit", async () => {
   const routes: Record<string, Route> = {
     [`${ROOT}/docs/index.html`]: {
-      body: html("Docs", `<main><h1>Docs</h1>${prose("Start")}${Array.from({ length: 8 }, (_, at) => `<a href="p${at}.html">p${at}</a>`).join("")}</main>`),
+      body: html(
+        "Docs",
+        `<main><h1>Docs</h1>${prose("Start")}${Array.from({ length: 8 }, (_, at) => `<a href="p${at}.html">p${at}</a>`).join("")}</main>`,
+      ),
     },
   };
-  for (let at = 0; at < 8; at += 1) routes[`${ROOT}/docs/p${at}.html`] = { body: html(`P${at}`, `<main><h1>Page ${at}</h1>${prose(`Page ${at}`)}</main>`) };
+  for (let at = 0; at < 8; at += 1)
+    routes[`${ROOT}/docs/p${at}.html`] = { body: html(`P${at}`, `<main><h1>Page ${at}</h1>${prose(`Page ${at}`)}</main>`) };
   const { rows, outcome } = await crawl(routes, `${ROOT}/docs/index.html`, { limits: { pages: 3 } });
   const pages = rows().filter((entry) => /\/p\d\.html$/.test(entry.url));
   assert.equal(pages.length, 8);
@@ -464,20 +525,33 @@ test("the page limit stops fetching and records every remaining page as skipped 
 });
 
 test("compressed bodies, legacy charsets, duplicates, canonical copies and documents are handled", async () => {
-  const latin = Buffer.from(html("Umlaut", "<main><h1>Größe</h1><p>Die Größe des Tickets wird in Bytes gemessen und gilt für jede Anfrage.</p></main>"), "latin1");
+  const latin = Buffer.from(
+    html("Umlaut", "<main><h1>Größe</h1><p>Die Größe des Tickets wird in Bytes gemessen und gilt für jede Anfrage.</p></main>"),
+    "latin1",
+  );
   const same = `<main><h1>Same</h1>${prose("Same text")}</main>`;
   const { row } = await crawl(
     {
       [`${ROOT}/docs/index.html`]: {
-        body: gzipSync(html("Docs", `<main><h1>Docs</h1>${prose("Start")}<a href="br.html">br</a><a href="latin.html">latin</a><a href="a.html">a</a><a href="b.html">b</a><a href="guide.pdf">pdf</a><a href="print.html">print</a></main>`)),
+        body: gzipSync(
+          html(
+            "Docs",
+            `<main><h1>Docs</h1>${prose("Start")}<a href="br.html">br</a><a href="latin.html">latin</a><a href="a.html">a</a><a href="b.html">b</a><a href="guide.pdf">pdf</a><a href="print.html">print</a></main>`,
+          ),
+        ),
         headers: [["content-encoding", "gzip"]],
       },
-      [`${ROOT}/docs/br.html`]: { body: brotliCompressSync(html("Brotli", `<main><h1>Brotli</h1>${prose("Brotli")}</main>`)), headers: [["content-encoding", "br"]] },
+      [`${ROOT}/docs/br.html`]: {
+        body: brotliCompressSync(html("Brotli", `<main><h1>Brotli</h1>${prose("Brotli")}</main>`)),
+        headers: [["content-encoding", "br"]],
+      },
       [`${ROOT}/docs/latin.html`]: { type: "text/html; charset=iso-8859-1", body: latin },
       [`${ROOT}/docs/a.html`]: { body: html("A", same) },
       [`${ROOT}/docs/b.html`]: { body: html("B", same) },
       [`${ROOT}/docs/guide.pdf`]: { type: "application/pdf", body: Buffer.from("%PDF-1.4 fake") },
-      [`${ROOT}/docs/print.html`]: { body: html("Print", `<main><h1>Brotli</h1>${prose("Brotli")} print</main>`, `<link rel="canonical" href="${ROOT}/docs/br.html">`) },
+      [`${ROOT}/docs/print.html`]: {
+        body: html("Print", `<main><h1>Brotli</h1>${prose("Brotli")} print</main>`, `<link rel="canonical" href="${ROOT}/docs/br.html">`),
+      },
     },
     `${ROOT}/docs/index.html`,
   );
@@ -487,13 +561,19 @@ test("compressed bodies, legacy charsets, duplicates, canonical copies and docum
   const pair = [row(`${ROOT}/docs/a.html`)!, row(`${ROOT}/docs/b.html`)!];
   assert.deepEqual(pair.map((entry) => entry.status).sort(), ["indexed", "skipped"]);
   assert.ok(pair.some((entry) => entry.reason === "duplicate"));
-  assert.deepEqual([row(`${ROOT}/docs/guide.pdf`)?.status, row(`${ROOT}/docs/guide.pdf`)?.reason, row(`${ROOT}/docs/guide.pdf`)?.kind], ["skipped", "needs_ocr", "file"]);
+  assert.deepEqual(
+    [row(`${ROOT}/docs/guide.pdf`)?.status, row(`${ROOT}/docs/guide.pdf`)?.reason, row(`${ROOT}/docs/guide.pdf`)?.kind],
+    ["skipped", "needs_ocr", "file"],
+  );
   assert.ok(["duplicate_canonical", ""].includes(row(`${ROOT}/docs/print.html`)!.reason));
 });
 
 test("embedded specs in Redoc and ReadMe style pages are stored once", async () => {
   const spec = { openapi: "3.0.0", info: { title: "Pets", version: "1" }, paths: { "/pets": { get: { responses: {} } } } };
-  const redoc = html("Pets API", `<redoc spec-url="openapi.yaml"></redoc><div id="redoc"></div><script>const __redoc_state = ${JSON.stringify({ menu: { activeItemIdx: -1 }, spec: { data: spec } })};</script>`);
+  const redoc = html(
+    "Pets API",
+    `<redoc spec-url="openapi.yaml"></redoc><div id="redoc"></div><script>const __redoc_state = ${JSON.stringify({ menu: { activeItemIdx: -1 }, spec: { data: spec } })};</script>`,
+  );
   const { rows, row } = await crawl(
     {
       [`${ROOT}/reference/index.html`]: { body: `${redoc}<a href="other.html">other</a>` },
@@ -557,7 +637,12 @@ test("credentials never reach stored text and only go to the docs site", async (
   const token = ["tok", "en-", "abcdef123456"].join("");
   const { row, site } = await crawl(
     {
-      [`${ROOT}/docs/index.html`]: { body: html("Docs", `<main><h1>Docs</h1><p>Your key is ${token} and stays private for every request you make here.</p><a href="https://cdn.example.org/x.html">cdn</a></main>`) },
+      [`${ROOT}/docs/index.html`]: {
+        body: html(
+          "Docs",
+          `<main><h1>Docs</h1><p>Your key is ${token} and stays private for every request you make here.</p><a href="https://cdn.example.org/x.html">cdn</a></main>`,
+        ),
+      },
     },
     [link(`${ROOT}/docs/index.html`, { auth: "bearer", secret: token })],
   );

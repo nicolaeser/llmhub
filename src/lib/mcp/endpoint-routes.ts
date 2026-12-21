@@ -119,7 +119,12 @@ function sessionMissing(): Response {
   return Response.json(rpcFailure(null, SESSION_NOT_FOUND, "Session not found"), { status: 404 });
 }
 
-async function openNotificationStream(req: Request, principal: Principal, scope: McpEndpointScope, toolsOf: McpToolsResolver): Promise<Response> {
+async function openNotificationStream(
+  req: Request,
+  principal: Principal,
+  scope: McpEndpointScope,
+  toolsOf: McpToolsResolver,
+): Promise<Response> {
   const version = req.headers.get("mcp-protocol-version") ?? "";
   if ((version && isModernVersion(version)) || !acceptsEventStream(req)) return methodNotAllowed("POST, DELETE");
   const transport = transportOf(principal, scope, toolsOf);
@@ -190,9 +195,7 @@ export function mcpMessagesRoutes(scopeOf: ScopeOf, toolsOf: McpToolsResolver = 
   return {
     async POST(req: Request, ctx?: RouteContext): Promise<Response> {
       const scope = await scopeFrom(scopeOf, ctx);
-      return serveMcpRoute(req, scope, (principal) =>
-        postMcpSseMessage(req, mcpSseOwner(principal), scope, (seen) => toolsOf(principal, seen)),
-      );
+      return serveMcpRoute(req, scope, (principal) => postMcpSseMessage(req, mcpSseOwner(principal), scope, (seen) => toolsOf(principal, seen)));
     },
   };
 }

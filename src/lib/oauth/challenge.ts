@@ -8,7 +8,10 @@ export async function withMcpChallenge(req: Request, res: Response, scope: McpEn
   if (res.status !== 401 || res.headers.has("www-authenticate")) return res;
   let description = "";
   if (bearerToken(req)) {
-    const body = (await res.clone().json().catch(() => null)) as { error?: { message?: unknown } } | null;
+    const body = (await res
+      .clone()
+      .json()
+      .catch(() => null)) as { error?: { message?: unknown } } | null;
     description = typeof body?.error?.message === "string" ? body.error.message : "invalid token";
   }
   const header = bearerChallenge(oauthIssuer(), scope, description ? { code: "invalid_token", description } : undefined);

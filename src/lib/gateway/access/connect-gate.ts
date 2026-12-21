@@ -26,9 +26,7 @@ async function shareByToken(token: string, now = Date.now()): Promise<ConnectSha
   const cached = shares.get(hash);
   if (cached && now - cached.at < SHARE_TTL_MS) return cached.share;
   const row = await db.orm.public.ConnectShare.select("id", "label", "keyId", "enabled", "usageCeiling", "allowApi", "confirmedAt")
-    .include("accounts", (accounts) =>
-      accounts.select("providerId").include("provider", (provider) => provider.select("kind", "internal")),
-    )
+    .include("accounts", (accounts) => accounts.select("providerId").include("provider", (provider) => provider.select("kind", "internal")))
     .where({ secretHash: hash })
     .first();
   if (!row) {
@@ -46,9 +44,9 @@ async function shareByToken(token: string, now = Date.now()): Promise<ConnectSha
     keyId: row.keyId,
     enabled: row.enabled,
     usageCeiling: row.usageCeiling,
-    accountIds: row.accounts.flatMap((account) =>
-      account.provider && isSignInKind(account.provider.kind) ? [account.providerId] : [],
-    ).concat(apiAccountIds),
+    accountIds: row.accounts
+      .flatMap((account) => (account.provider && isSignInKind(account.provider.kind) ? [account.providerId] : []))
+      .concat(apiAccountIds),
     apiAccountIds,
     confirmed: row.confirmedAt !== null,
   };

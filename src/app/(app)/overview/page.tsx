@@ -52,25 +52,14 @@ export default function OverviewPage() {
   }, [pending, polling, rollover, state.error, reload]);
 
   if (!data) {
-    return (
-      <PageStatus
-        icon={LayoutDashboard}
-        title={t("title")}
-        subtitle={t("subtitle")}
-        state={state}
-        stats={4}
-        layout="dashboard"
-      />
-    );
+    return <PageStatus icon={LayoutDashboard} title={t("title")} subtitle={t("subtitle")} state={state} stats={4} layout="dashboard" />;
   }
 
   const setup = data.steps.length ? <SetupChecklist steps={data.steps} /> : null;
   const needsSetup = data.steps.some((step) => !step.done);
   const stats = <GatewayStats data={data} />;
   const attention = <AttentionList data={data} />;
-  const outcomes = data.today && data.today.requests > 0 ? (
-    <RequestOutcomes today={data.today} logsHref={data.logsHref} />
-  ) : null;
+  const outcomes = data.today && data.today.requests > 0 ? <RequestOutcomes today={data.today} logsHref={data.logsHref} /> : null;
   const when = format.dateTime(data.at, {
     day: "numeric",
     month: "short",
@@ -92,14 +81,8 @@ export default function OverviewPage() {
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Tooltip delay={300} closeDelay={0}>
-              <Button
-                variant="secondary"
-                isIconOnly
-                aria-label={tCommon("refresh")}
-                isPending={state.pending}
-                onPress={state.reload}
-              >
-                {({ isPending }) => isPending ? <Spinner color="current" size="sm" /> : <RefreshCw size={16} aria-hidden />}
+              <Button variant="secondary" isIconOnly aria-label={tCommon("refresh")} isPending={state.pending} onPress={state.reload}>
+                {({ isPending }) => (isPending ? <Spinner color="current" size="sm" /> : <RefreshCw size={16} aria-hidden />)}
               </Button>
               <Tooltip.Content placement="bottom">{tCommon("refresh")}</Tooltip.Content>
             </Tooltip>

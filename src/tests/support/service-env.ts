@@ -59,10 +59,6 @@ export function assertDisposableDatabaseUrl(env: Record<string, string | undefin
   assert.notEqual(url.port, "1", `${suite} cannot run against the unreachable unit-test DATABASE_URL placeholder`);
   const database = decodeURIComponent(url.pathname.replace(/^\/+/, ""));
   assert.ok(database, `${suite} require a database name in DATABASE_URL`);
-  assert.equal(
-    PRODUCTION_DATABASE_NAME.test(database),
-    false,
-    `${suite} refuse a production-named database in DATABASE_URL`,
-  );
+  assert.equal(PRODUCTION_DATABASE_NAME.test(database), false, `${suite} refuse a production-named database in DATABASE_URL`);
   return url;
 }

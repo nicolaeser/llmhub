@@ -201,7 +201,11 @@ function sampleValue(schema: JsonMap | null, name: string, depth = 0): unknown {
   if (type === "object") {
     const properties = asMap(schema.properties) ?? {};
     if (depth >= 2) return {};
-    return Object.fromEntries(Object.entries(properties).slice(0, 4).map(([key, value]) => [key, sampleValue(asMap(value), key, depth + 1)]));
+    return Object.fromEntries(
+      Object.entries(properties)
+        .slice(0, 4)
+        .map(([key, value]) => [key, sampleValue(asMap(value), key, depth + 1)]),
+    );
   }
   if (schema.format === "date-time") return "2026-01-31T12:00:00Z";
   if (schema.format === "date") return "2026-01-31";
@@ -299,7 +303,12 @@ export function reviewLessons(ledger: McpReviewLedger | undefined): McpReviewLes
     .map((category) => {
       const top = Object.entries(ledger.fixes[category] ?? {}).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0];
       const repeated = top && top[1] >= 2 ? top : null;
-      return { category, count: ledger.categories[category] ?? 0, advice: repeated ? repeated[0] : null, adviceCount: repeated ? repeated[1] : 0 };
+      return {
+        category,
+        count: ledger.categories[category] ?? 0,
+        advice: repeated ? repeated[0] : null,
+        adviceCount: repeated ? repeated[1] : 0,
+      };
     });
 }
 

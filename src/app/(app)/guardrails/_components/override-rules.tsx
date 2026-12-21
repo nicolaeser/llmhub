@@ -38,12 +38,7 @@ export default function OverrideRules({
           <ArrowLeft size={14} aria-hidden />
           {t("dialog.backToRules")}
         </Button>
-        <RuleFields
-          rule={editing}
-          rules={rules}
-          onChange={(next) => onChange(upsertRule(rules, next))}
-          isDisabled={isDisabled}
-        />
+        <RuleFields rule={editing} rules={rules} onChange={(next) => onChange(upsertRule(rules, next))} isDisabled={isDisabled} />
         <Button
           size="sm"
           variant="danger-soft"

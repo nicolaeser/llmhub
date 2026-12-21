@@ -102,7 +102,11 @@ const pick = async (dep: { id: string }) => dep.id;
 
 const UNKNOWN = { status: 404, message: "no deployment for model" };
 
-const PUBLIC_MODEL_ROUTES: { path: string; load: () => Promise<{ POST: (req: Request) => Promise<Response> }>; body: (model: string) => JsonMap }[] = [
+const PUBLIC_MODEL_ROUTES: {
+  path: string;
+  load: () => Promise<{ POST: (req: Request) => Promise<Response> }>;
+  body: (model: string) => JsonMap;
+}[] = [
   {
     path: "/api/v1/chat/completions",
     load: () => import("@/app/api/v1/chat/completions/route"),
@@ -182,7 +186,11 @@ test("model lists never show an internal-only alias and price mixed aliases by t
   const { modelEntries } = await import("@/lib/gateway/endpoints/models-route");
   const created = new Date("2026-10-21T12:00:00Z");
   const models = await pricedModels(created);
-  const listed = (pool: "api" | "subscription") => models.filter((model) => listedIn(model, pool)).map((model) => model.alias).sort();
+  const listed = (pool: "api" | "subscription") =>
+    models
+      .filter((model) => listedIn(model, pool))
+      .map((model) => model.alias)
+      .sort();
   assert.deepEqual(listed("api"), ["chat-mixed", "chat-public", "overflows-to-private"]);
   assert.deepEqual(listed("subscription"), ["plan-only", "plan-private"]);
   const mixed = models.find((model) => model.alias === "chat-mixed")!;
@@ -205,8 +213,11 @@ test("model lists never show an internal-only alias and price mixed aliases by t
   assert.ok(apiList.includes("chat-mixed") && !apiList.includes("chat-private") && !apiList.includes("embed-private"), apiList.join());
   const planList = await list(surfaces.subscription, "/api/subscription/v1/models");
   assert.ok(planList.includes("api/chat-mixed") && !planList.some((id) => id.endsWith("chat-private")), planList.join());
-  const retrieve = async (route: { GET: (req: Request, ctx: { params: Promise<{ id: string }> }) => Promise<Response> }, url: string, id: string) =>
-    (await route.GET(getRequest(url), { params: Promise.resolve({ id }) })).status;
+  const retrieve = async (
+    route: { GET: (req: Request, ctx: { params: Promise<{ id: string }> }) => Promise<Response> },
+    url: string,
+    id: string,
+  ) => (await route.GET(getRequest(url), { params: Promise.resolve({ id }) })).status;
   assert.equal(await retrieve(surfaces.apiItem, "/api/v1/models/chat-private", "chat-private"), 404);
   assert.equal(await retrieve(surfaces.apiItem, "/api/v1/models/chat-mixed", "chat-mixed"), 200);
   assert.equal(await retrieve(surfaces.subscriptionItem, "/api/subscription/v1/models/api%2Fchat-private", "api/chat-private"), 404);
@@ -246,7 +257,10 @@ test("batch lines, auto, fallbacks, and overflow never reach an internal route",
   assert.equal(unknown.ok, false);
   assert.deepEqual(gateway.upstream, []);
 
-  const auto = [deploymentRow("chat-private", ROUTES.privateChat), deploymentRow("auto-public", { id: "auto-public", kind: "openai_compat", cost: 0.003 })];
+  const auto = [
+    deploymentRow("chat-private", ROUTES.privateChat),
+    deploymentRow("auto-public", { id: "auto-public", kind: "openai_compat", cost: 0.003 }),
+  ];
   recordedDb.base.Deployment = { all: () => auto };
   try {
     const res = await POST(gatewayRequest("/api/v1/chat/completions", chat("auto")));
@@ -313,10 +327,12 @@ test("internal callers reach internal and API routes but never a subscription", 
   assert.equal((await withDeployment(["overflows-to-private"], {}, pick, internal)).result, "private-chat");
   await assert.rejects(
     withDeployment(["plan-only"], {}, pick, internal),
-    (err: unknown) =>
-      err instanceof GateError && err.status === 404 && err.message === "model plan-only is only served by subscriptions",
+    (err: unknown) => err instanceof GateError && err.status === 404 && err.message === "model plan-only is only served by subscriptions",
   );
-  groups.set("falls-to-private", groupRow("falls-to-private", [{ id: "falls-public", kind: "openai_compat" }], { fallbackGroups: ["chat-private"] }));
+  groups.set(
+    "falls-to-private",
+    groupRow("falls-to-private", [{ id: "falls-public", kind: "openai_compat" }], { fallbackGroups: ["chat-private"] }),
+  );
   try {
     const failing = async (dep: { id: string }) => {
       if (dep.id === "falls-public") throw new GateError(500, "upstream_error", "boom");
@@ -396,7 +412,13 @@ test("template matching and API model lists ignore internal routes while the MCP
   assert.deepEqual((await apiModelChoices()).map((choice) => choice.alias).sort(), ["chat-mixed", "chat-public", "overflows-to-private"]);
   const builder = await builderModels();
   assert.deepEqual(builder.map((model) => model.alias).sort(), ["chat-mixed", "chat-private", "chat-public", "plan-private"]);
-  assert.deepEqual(builder.filter((model) => model.internal).map((model) => model.alias).sort(), ["chat-private", "plan-private"]);
+  assert.deepEqual(
+    builder
+      .filter((model) => model.internal)
+      .map((model) => model.alias)
+      .sort(),
+    ["chat-private", "plan-private"],
+  );
 });
 
 test("sign-in providers cannot become internal and the flag reaches the management API", async () => {

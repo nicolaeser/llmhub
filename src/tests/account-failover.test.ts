@@ -354,7 +354,10 @@ test("switching accounts mid-run hands the history over without the old account'
   }, request);
   assert.equal(routed.dep.provider_id, "acct-b");
   assert.deepEqual(seen, [["gAAAA-from-a"], []]);
-  assert.deepEqual((request.messages as JsonMap[]).map((message) => message.content), ["step 1", "done 1", "step 2"]);
+  assert.deepEqual(
+    (request.messages as JsonMap[]).map((message) => message.content),
+    ["step 1", "done 1", "step 2"],
+  );
   assert.deepEqual(await readPin("codex", session), { providerId: "acct-b", handoffAt: 3 });
 
   const later: JsonMap = {

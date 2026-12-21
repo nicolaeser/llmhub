@@ -75,11 +75,7 @@ export async function s3Put(
   if (!res.ok) throw await failure(res);
 }
 
-export async function s3Get(
-  runtime: S3Runtime,
-  key: string,
-  signal?: AbortSignal,
-): Promise<{ body: Uint8Array; contentType: string }> {
+export async function s3Get(runtime: S3Runtime, key: string, signal?: AbortSignal): Promise<{ body: Uint8Array; contentType: string }> {
   const res = await signedFetch(runtime, "GET", key, { signal });
   if (!res.ok) throw await failure(res);
   return {

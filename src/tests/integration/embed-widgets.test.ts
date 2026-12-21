@@ -166,7 +166,7 @@ test("rotating, disabling, expiring, and deleting answer the same 404 as an unkn
   assert.notEqual(second, first);
   await assertMissing(await documentOf(first));
   assert.equal((await documentOf(second)).status, 200);
-  assert.ok((await db.orm.public.GatewayAuditLog.where({ objectId: issued.id, action: "embed_widget.rotate" }).first()));
+  assert.ok(await db.orm.public.GatewayAuditLog.where({ objectId: issued.id, action: "embed_widget.rotate" }).first());
 
   await runAsPrincipal(owner.session, () => setEmbedWidgetEnabled({ id: issued.id, enabled: false }));
   await assertMissing(await documentOf(second));
@@ -183,7 +183,7 @@ test("rotating, disabling, expiring, and deleting answer the same 404 as an unkn
 
   await runAsPrincipal(owner.session, () => deleteEmbedWidget({ id: issued.id }));
   await assertMissing(await documentOf(second));
-  assert.ok((await db.orm.public.GatewayAuditLog.where({ objectId: issued.id, action: "embed_widget.delete" }).first()));
+  assert.ok(await db.orm.public.GatewayAuditLog.where({ objectId: issued.id, action: "embed_widget.delete" }).first());
 });
 
 test("a creator who loses the permission, is blocked, or is removed gets a neutral unavailable widget", async () => {
@@ -233,9 +233,18 @@ test("company widgets only count their company and stay invisible to other compa
   assert.equal((await payloadOf(tokenOf(issued.url))).body.value, 3);
 
   const bobView = await runAsPrincipal(bob.session, () => loadEmbedWidgets());
-  assert.equal(bobView.widgets.some((widget) => widget.id === issued.id), false);
-  await assert.rejects(runAsPrincipal(bob.session, () => rotateEmbedWidget({ id: issued.id })), /NOT_FOUND/);
-  await assert.rejects(runAsPrincipal(bob.session, () => deleteEmbedWidget({ id: issued.id })), /NOT_FOUND/);
+  assert.equal(
+    bobView.widgets.some((widget) => widget.id === issued.id),
+    false,
+  );
+  await assert.rejects(
+    runAsPrincipal(bob.session, () => rotateEmbedWidget({ id: issued.id })),
+    /NOT_FOUND/,
+  );
+  await assert.rejects(
+    runAsPrincipal(bob.session, () => deleteEmbedWidget({ id: issued.id })),
+    /NOT_FOUND/,
+  );
   await assert.rejects(
     runAsPrincipal(bob.session, () => updateEmbedWidget({ ...INPUT, id: issued.id })),
     /NOT_FOUND/,
@@ -272,7 +281,10 @@ test("input validation refuses unsafe origins, missing targets, and bad expiry",
     runAsPrincipal(admin.session, () => createEmbedWidget({ ...INPUT, expiresAt: new Date(Date.now() - 1000).toISOString() })),
     /EMBED_EXPIRY_INVALID/,
   );
-  await assert.rejects(runAsPrincipal(admin.session, () => createEmbedWidget({ ...INPUT, metric: "nope" })), /VALIDATION/);
+  await assert.rejects(
+    runAsPrincipal(admin.session, () => createEmbedWidget({ ...INPUT, metric: "nope" })),
+    /VALIDATION/,
+  );
 
   const org = await data.org({ maxBudget: 100 });
   const issued = await create(admin.session, { ...INPUT, metric: "company_budget", target: org.id, visual: "meter", period: "30d" });
@@ -294,7 +306,10 @@ test("platform overseers can disable or delete other widgets but never rotate or
   const listed = list.widgets.find((widget) => widget.id === issued.id);
   assert.equal(listed?.own, false);
   assert.equal(listed?.createdBy, author.user.username);
-  await assert.rejects(runAsPrincipal(overseer.session, () => rotateEmbedWidget({ id: issued.id })), /NOT_FOUND/);
+  await assert.rejects(
+    runAsPrincipal(overseer.session, () => rotateEmbedWidget({ id: issued.id })),
+    /NOT_FOUND/,
+  );
   await runAsPrincipal(overseer.session, () => setEmbedWidgetEnabled({ id: issued.id, enabled: false }));
   await assert.rejects(
     runAsPrincipal(overseer.session, () => setEmbedWidgetEnabled({ id: issued.id, enabled: true })),

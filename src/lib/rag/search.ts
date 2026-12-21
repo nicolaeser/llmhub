@@ -124,7 +124,9 @@ async function rerankModel(
 
 async function chunkTexts(ids: string[]): Promise<Map<string, string>> {
   if (!ids.length) return new Map();
-  const rows = await db.orm.public.VectorChunk.where((chunk) => chunk.id.in(ids)).select("id", "text").all();
+  const rows = await db.orm.public.VectorChunk.where((chunk) => chunk.id.in(ids))
+    .select("id", "text")
+    .all();
   return new Map(rows.map((row) => [row.id, row.text]));
 }
 
@@ -161,8 +163,7 @@ export async function searchStores(input: {
       terms,
       ranking: request.ranking,
     };
-    const candidates =
-      (await searchVectorIndex({ ...query, candidates: vectorCandidates(request) })) ?? (await memoryCandidates(query));
+    const candidates = (await searchVectorIndex({ ...query, candidates: vectorCandidates(request) })) ?? (await memoryCandidates(query));
     for (const candidate of candidates) {
       const seen = best.get(candidate.chunkId);
       if (!seen || seen.score < candidate.score) best.set(candidate.chunkId, candidate);

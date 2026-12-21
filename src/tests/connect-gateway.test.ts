@@ -134,7 +134,14 @@ const STREAM_EVENTS: [string, JsonMap][] = [
     "message_start",
     {
       type: "message_start",
-      message: { id: "msg_1", type: "message", role: "assistant", model: UPSTREAM_MODEL, content: [], usage: { input_tokens: 11, output_tokens: 0 } },
+      message: {
+        id: "msg_1",
+        type: "message",
+        role: "assistant",
+        model: UPSTREAM_MODEL,
+        content: [],
+        usage: { input_tokens: 11, output_tokens: 0 },
+      },
     },
   ],
   ["content_block_start", { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } }],
@@ -411,7 +418,10 @@ test("a request on the connected hub runs through the sharing hub, which alone h
   assert.equal(toVendor?.headers.authorization, `Bearer ${HOST_OAUTH}`);
   assert.equal(JSON.stringify(toVendor).includes(TOKEN), false);
   assert.equal(JSON.stringify(toVendor).includes(API_KEY), false);
-  assert.equal(Object.keys(toVendor?.headers ?? {}).some((name) => name.startsWith("x-llmhub-")), false);
+  assert.equal(
+    Object.keys(toVendor?.headers ?? {}).some((name) => name.startsWith("x-llmhub-")),
+    false,
+  );
   assert.equal(toVendor?.body?.model, UPSTREAM_MODEL);
 
   await waitForLogs(2);
@@ -472,7 +482,11 @@ test("connect tokens do not work on the API key surfaces", async () => {
   const { POST: api } = await import("@/app/api/v1/chat/completions/route");
   const first = await subscription(guestRequest("/api/subscription/v1/messages", messages(HOST_ALIAS), { authorization: `Bearer ${TOKEN}` }));
   const second = await api(
-    guestRequest("/api/v1/chat/completions", { model: HOST_ALIAS, messages: [{ role: "user", content: "hi" }] }, { authorization: `Bearer ${TOKEN}` }),
+    guestRequest(
+      "/api/v1/chat/completions",
+      { model: HOST_ALIAS, messages: [{ role: "user", content: "hi" }] },
+      { authorization: `Bearer ${TOKEN}` },
+    ),
   );
   assert.deepEqual([first.status, second.status], [401, 401]);
   assert.deepEqual(recordedDb.called("VirtualKey"), []);
@@ -481,9 +495,7 @@ test("connect tokens do not work on the API key surfaces", async () => {
 
 test("a hub reaches only the accounts shared with it", async () => {
   const { POST } = await import("@/app/api/connect/v1/messages/route");
-  const other = await POST(
-    connectRequest("/api/connect/v1/messages", messages(UPSTREAM_MODEL), { "x-llmhub-connect-account": OTHER_ACCOUNT }),
-  );
+  const other = await POST(connectRequest("/api/connect/v1/messages", messages(UPSTREAM_MODEL), { "x-llmhub-connect-account": OTHER_ACCOUNT }));
   assert.equal(other.status, 403);
   const none = await POST(connectRequest("/api/connect/v1/messages", messages(UPSTREAM_MODEL), { "x-llmhub-connect-account": "" }));
   assert.equal(none.status, 403);
@@ -526,7 +538,9 @@ test("the state names shared accounts with a masked sign-in, their routed models
     },
   ];
   const { GET } = await import("@/app/api/connect/v1/state/route");
-  const res = await GET(connectRequest("/api/connect/v1/state", null, { "x-llmhub-connect-hub": "hub.robin.test", "x-llmhub-connect-version": "0.1.0" }));
+  const res = await GET(
+    connectRequest("/api/connect/v1/state", null, { "x-llmhub-connect-hub": "hub.robin.test", "x-llmhub-connect-version": "0.1.0" }),
+  );
   assert.equal(res.status, 200);
   const state = (await res.json()) as StateAnswer;
   assert.equal(state.protocol, 1);
@@ -623,7 +637,10 @@ test("the first request with the secret confirms the claim, and later claims of 
   assert.equal(((await refused.json()) as { error: { code: string } }).error.code, "invite_already_used");
   const [note] = shareUpdates();
   assert.equal(note?.data.refusedPeer, "hub.mallory.test");
-  assert.equal(shareUpdates().some((update) => "secretHash" in update.data), false);
+  assert.equal(
+    shareUpdates().some((update) => "secretHash" in update.data),
+    false,
+  );
   const audit = recordedDb.called("GatewayAuditLog", "create")[0]?.data as { action: string } | undefined;
   assert.equal(audit?.action, "connect_share.claim_refused");
 });
@@ -659,7 +676,11 @@ test("a connected hub never spills to the API key of the sharing hub", async () 
   anthropic = limited;
   const { POST } = await import("@/app/api/connect/v1/messages/route");
   const res = await POST(
-    connectRequest("/api/connect/v1/messages", { ...messages(UPSTREAM_MODEL), fallbacks: [`api/${HOST_ALIAS}`] }, { "anthropic-version": "2023-06-01" }),
+    connectRequest(
+      "/api/connect/v1/messages",
+      { ...messages(UPSTREAM_MODEL), fallbacks: [`api/${HOST_ALIAS}`] },
+      { "anthropic-version": "2023-06-01" },
+    ),
   );
   assert.equal(res.status, 429);
   assert.deepEqual(
@@ -755,7 +776,9 @@ test("a streamed Messages answer passes through both hubs event by event and is 
   assert.equal(calls[0]?.body?.stream, true);
   await waitForLogs(2);
   assert.deepEqual(
-    logged().map((row) => [row.keyId, row.status, row.promptTokens, row.completionTokens]).sort(),
+    logged()
+      .map((row) => [row.keyId, row.status, row.promptTokens, row.completionTokens])
+      .sort(),
     [
       [gateway.key.id, 200, 11, 7],
       [SHARE_KEY, 200, 11, 7],
@@ -780,13 +803,20 @@ test("a streamed chat answer is translated once, by the hub that owns the accoun
     .filter((line) => line.startsWith("data: "))
     .map((line) => line.slice(6));
   assert.equal(chunks.at(-1), "[DONE]");
-  const parsed = chunks.slice(0, -1).map((chunk) => JSON.parse(chunk) as { model: string; choices: { delta?: { content?: string } }[]; usage?: { prompt_tokens: number } });
+  const parsed = chunks
+    .slice(0, -1)
+    .map((chunk) => JSON.parse(chunk) as { model: string; choices: { delta?: { content?: string } }[]; usage?: { prompt_tokens: number } });
   assert.equal(parsed.map((chunk) => chunk.choices[0]?.delta?.content ?? "").join(""), "hello");
-  assert.equal(parsed.every((chunk) => chunk.model === GUEST_ALIAS), true);
+  assert.equal(
+    parsed.every((chunk) => chunk.model === GUEST_ALIAS),
+    true,
+  );
   assert.equal(parsed.find((chunk) => chunk.usage)?.usage?.prompt_tokens, 11);
   await waitForLogs(2);
   assert.deepEqual(
-    logged().map((row) => [row.keyId, row.status]).sort(),
+    logged()
+      .map((row) => [row.keyId, row.status])
+      .sort(),
     [
       [gateway.key.id, 200],
       [SHARE_KEY, 200],
@@ -805,7 +835,9 @@ test("a stream that breaks at the vendor ends as an error on both hubs, not as a
   assert.equal(text.trimEnd().endsWith("data: [DONE]"), true);
   await waitForLogs(2);
   assert.deepEqual(
-    logged().map((row) => [row.keyId, row.status]).sort(),
+    logged()
+      .map((row) => [row.keyId, row.status])
+      .sort(),
     [
       [gateway.key.id, 502],
       [SHARE_KEY, 502],
@@ -836,7 +868,10 @@ test("the sharing hub serves exactly the model that was asked for, also when one
 
 test("a model in several groups is served by a group without a premium tier first", async () => {
   const premium = "a-fast-sonnet";
-  gateway.groups.set(premium, groupRow(premium, { vendor: "anthropic", strategy: "fast", deployments: [route("fast-route", provider(HOST_ACCOUNT))] }));
+  gateway.groups.set(
+    premium,
+    groupRow(premium, { vendor: "anthropic", strategy: "fast", deployments: [route("fast-route", provider(HOST_ACCOUNT))] }),
+  );
   hostAliases = [
     { groupAlias: premium, group: { strategy: "fast" } },
     { groupAlias: HOST_ALIAS, group: { strategy: "least_inflight" } },
@@ -910,8 +945,7 @@ test("a change that lands while the shared index loads is not hidden by that loa
   };
   const mirrored = (status: string) => [{ providerId: GUEST_ACCOUNT, linkId: "link-1", remoteId: HOST_ACCOUNT, status }];
   const { POST } = await import("@/app/api/subscription/v1/messages/route");
-  const send = () =>
-    POST(guestRequest("/api/subscription/v1/messages", messages(GUEST_ALIAS), { "anthropic-version": "2023-06-01" }));
+  const send = () => POST(guestRequest("/api/subscription/v1/messages", messages(GUEST_ALIAS), { "anthropic-version": "2023-06-01" }));
   const { forgetConnectAccounts } = await import("@/lib/gateway/routing/connect-accounts");
 
   const before = send();
@@ -982,7 +1016,10 @@ test("a hub that asks for no logging or no PII is refused before the vendor only
   assert.deepEqual(calls, []);
   assert.deepEqual(recordedDb.called("RequestLogContent", "create"), []);
 
-  assert.equal((await POST(connectRequest("/api/connect/v1/messages", messages(UPSTREAM_MODEL), { "x-llmhub-connect-no-pii": "1" }))).status, 200);
+  assert.equal(
+    (await POST(connectRequest("/api/connect/v1/messages", messages(UPSTREAM_MODEL), { "x-llmhub-connect-no-pii": "1" }))).status,
+    200,
+  );
   shareKeyLogs = false;
   gateway.enterprise = { pii: { enabled: true, mode: "redact", entities: [] } };
   calls.length = 0;
@@ -993,7 +1030,10 @@ test("a hub that asks for no logging or no PII is refused before the vendor only
   assert.match(piiBody.error.message, /runs PII inspection on this share/);
   assert.deepEqual(calls, []);
 
-  assert.equal((await POST(connectRequest("/api/connect/v1/messages", messages(UPSTREAM_MODEL), { "x-llmhub-connect-no-logging": "1" }))).status, 200);
+  assert.equal(
+    (await POST(connectRequest("/api/connect/v1/messages", messages(UPSTREAM_MODEL), { "x-llmhub-connect-no-logging": "1" }))).status,
+    200,
+  );
   gateway.enterprise = { pii: { enabled: false, mode: "redact", entities: [] } };
   const quiet = await POST(
     connectRequest("/api/connect/v1/messages", messages(UPSTREAM_MODEL), {
@@ -1074,7 +1114,10 @@ test("when the sharing hub enables logging or PII before the next sync, it refus
   const { POST } = await import("@/app/api/subscription/v1/messages/route");
   const res = await POST(guestRequest("/api/subscription/v1/messages", messages(GUEST_ALIAS), { "anthropic-version": "2023-06-01" }));
   assert.notEqual(res.status, 200);
-  assert.equal(calls.some((call) => call.url === ANTHROPIC), false);
+  assert.equal(
+    calls.some((call) => call.url === ANTHROPIC),
+    false,
+  );
   assert.ok(calls.some((call) => call.url === `${HOST}/api/connect/v1/messages`));
 
   const { forgetConnectAccounts } = await import("@/lib/gateway/routing/connect-accounts");
@@ -1087,7 +1130,10 @@ test("when the sharing hub enables logging or PII before the next sync, it refus
   forgetConnectAccounts();
   const piiRes = await POST(guestRequest("/api/subscription/v1/messages", messages(GUEST_ALIAS), { "anthropic-version": "2023-06-01" }));
   assert.notEqual(piiRes.status, 200);
-  assert.equal(calls.some((call) => call.url === ANTHROPIC), false);
+  assert.equal(
+    calls.some((call) => call.url === ANTHROPIC),
+    false,
+  );
   assert.ok(calls.some((call) => call.url === `${HOST}/api/connect/v1/messages`));
 });
 
@@ -1238,7 +1284,11 @@ test("with API sharing on, a subscription account still never spills to an API p
   anthropic = limited;
   const { POST } = await import("@/app/api/connect/v1/messages/route");
   const res = await POST(
-    connectRequest("/api/connect/v1/messages", { ...messages(UPSTREAM_MODEL), fallbacks: [`api/${HOST_ALIAS}`] }, { "anthropic-version": "2023-06-01" }),
+    connectRequest(
+      "/api/connect/v1/messages",
+      { ...messages(UPSTREAM_MODEL), fallbacks: [`api/${HOST_ALIAS}`] },
+      { "anthropic-version": "2023-06-01" },
+    ),
   );
   assert.equal(res.status, 429);
   assert.deepEqual(
@@ -1264,7 +1314,16 @@ test("token counting on a shared API provider routes on the API pool", async () 
 
 test("the state lists a shared API provider by name, without limits, only while API sharing is on", async () => {
   share = apiShare();
-  const apiRow = { id: HOST_API, name: "Team Anthropic", kind: "anthropic", enabled: true, internal: false, discovered: hostProvider().discovered, login: null, limitSnapshot: null };
+  const apiRow = {
+    id: HOST_API,
+    name: "Team Anthropic",
+    kind: "anthropic",
+    enabled: true,
+    internal: false,
+    discovered: hostProvider().discovered,
+    login: null,
+    limitSnapshot: null,
+  };
   const served = [
     { providerId: HOST_ACCOUNT, model: UPSTREAM_MODEL, groupAlias: HOST_ALIAS },
     { providerId: HOST_API, model: UPSTREAM_MODEL, groupAlias: HOST_ALIAS },
@@ -1277,7 +1336,14 @@ test("the state lists a shared API provider by name, without limits, only while 
   const state = (await (await GET(connectRequest("/api/connect/v1/state", null))).json()) as StateAnswer;
   const api = state.accounts.find((account) => account.id === HOST_API);
   assert.deepEqual(
-    api && { kind: api.kind, account: api.account, plan: api.plan, status: api.status, limits: api.limits, models: api.models.map((model) => model.id) },
+    api && {
+      kind: api.kind,
+      account: api.account,
+      plan: api.plan,
+      status: api.status,
+      limits: api.limits,
+      models: api.models.map((model) => model.id),
+    },
     { kind: "anthropic", account: "Team Anthropic", plan: "", status: "active", limits: null, models: [UPSTREAM_MODEL] },
   );
   assert.equal(JSON.stringify(state).includes(SHARED_API_KEY), false);
@@ -1305,7 +1371,10 @@ test("Connect preserves System One discovery for routed decision models even wit
   };
   const { GET } = await import("@/app/api/connect/v1/state/route");
   const state = connectStateSchema.parse(await (await GET(connectRequest("/api/connect/v1/state", null))).json());
-  assert.deepEqual(state.accounts[0].models.map(({ id, systemOne }) => ({ id, systemOne })), [discovered[0]]);
+  assert.deepEqual(
+    state.accounts[0].models.map(({ id, systemOne }) => ({ id, systemOne })),
+    [discovered[0]],
+  );
 });
 
 test("System One crosses both hubs on the shared API provider and exact upstream model, metered once on each hub", async () => {
@@ -1316,13 +1385,16 @@ test("System One crosses both hubs on the shared API provider and exact upstream
   const host = provider(HOST_API, { kind, baseUrl: UPSTREAM, apiKey: seal(SHARED_API_KEY), login: null });
   const shared = { ...route("decision-host", host, kind), model };
   gateway.groups.set("triage", groupRow("triage", { deployments: [{ ...route("decision-guest", guest, kind), model }] }));
-  gateway.groups.set(HOST_ALIAS, groupRow(HOST_ALIAS, {
-    deployments: [
-      { ...shared, id: "different-model", model: "decisions-v1", weight: 50 },
-      { ...shared, id: "private-provider", providerId: OTHER_ACCOUNT, provider: { ...host, id: OTHER_ACCOUNT }, weight: 50 },
-      shared,
-    ],
-  }));
+  gateway.groups.set(
+    HOST_ALIAS,
+    groupRow(HOST_ALIAS, {
+      deployments: [
+        { ...shared, id: "different-model", model: "decisions-v1", weight: 50 },
+        { ...shared, id: "private-provider", providerId: OTHER_ACCOUNT, provider: { ...host, id: OTHER_ACCOUNT }, weight: 50 },
+        shared,
+      ],
+    }),
+  );
   recordedDb.handlers.Deployment = {
     all: (call) => {
       const where = shorthand(call);
@@ -1335,13 +1407,18 @@ test("System One crosses both hubs on the shared API provider and exact upstream
   const reply = { model, answers: { severity: { type: "choice", choice: "high" } }, usage: { input_tokens: 14, output_tokens: 1 } };
   gateway.reply = () => Response.json(reply);
   const { POST } = await import("@/app/api/v1/systemone/route");
-  const res = await POST(guestRequest("/api/v1/systemone", body, {
-    "typesafe-danger-zone-long-context": "true",
-    "x-llmhub-connect-account": OTHER_ACCOUNT,
-  }));
+  const res = await POST(
+    guestRequest("/api/v1/systemone", body, {
+      "typesafe-danger-zone-long-context": "true",
+      "x-llmhub-connect-account": OTHER_ACCOUNT,
+    }),
+  );
   assert.equal(res.status, 200);
   assert.deepEqual(await res.json(), reply);
-  assert.deepEqual(calls.map((call) => call.url), [`${HOST}/api/connect/v1/systemone`, `${UPSTREAM}/systemone`]);
+  assert.deepEqual(
+    calls.map((call) => call.url),
+    [`${HOST}/api/connect/v1/systemone`, `${UPSTREAM}/systemone`],
+  );
   const [toHost, toVendor] = calls;
   assert.equal(toHost.redirect, "error");
   assert.equal(toHost.headers.authorization, `Bearer ${TOKEN}`);
@@ -1351,10 +1428,13 @@ test("System One crosses both hubs on the shared API provider and exact upstream
   assert.equal(toVendor.headers["typesafe-danger-zone-long-context"], "true");
   assert.deepEqual(toHost.body, { ...body, model });
   assert.deepEqual(toVendor.body, { ...body, model });
-  assert.deepEqual(logged().map((row) => [row.keyId, row.providerId, row.promptTokens, row.completionTokens]), [
-    [SHARE_KEY, HOST_API, 14, 1],
-    [gateway.key.id, GUEST_API, 14, 1],
-  ]);
+  assert.deepEqual(
+    logged().map((row) => [row.keyId, row.providerId, row.promptTokens, row.completionTokens]),
+    [
+      [SHARE_KEY, HOST_API, 14, 1],
+      [gateway.key.id, GUEST_API, 14, 1],
+    ],
+  );
 });
 
 test("Connect System One refuses API keys, subscription accounts and unshared models before dispatch", async () => {
@@ -1374,7 +1454,10 @@ test("Connect System One refuses API keys, subscription accounts and unshared mo
 test("a mirrored API provider on the connected hub runs through the sharing hub, which alone holds the key", async () => {
   share = apiShare();
   withHostApi();
-  gateway.groups.set(GUEST_API_ALIAS, groupRow(GUEST_API_ALIAS, { vendor: "anthropic", deployments: [route("guest-api-route", mirroredApi(), "anthropic")] }));
+  gateway.groups.set(
+    GUEST_API_ALIAS,
+    groupRow(GUEST_API_ALIAS, { vendor: "anthropic", deployments: [route("guest-api-route", mirroredApi(), "anthropic")] }),
+  );
   const { POST } = await import("@/app/api/v1/messages/route");
   const res = await POST(guestRequest("/api/v1/messages", messages(GUEST_API_ALIAS), { "anthropic-version": "2023-06-01" }));
   assert.equal(res.status, 200);
@@ -1395,7 +1478,9 @@ test("a mirrored API provider on the connected hub runs through the sharing hub,
   assert.equal(JSON.stringify(toVendor).includes(TOKEN), false);
   await waitForLogs(2);
   assert.deepEqual(
-    logged().map((row) => [row.keyId, row.providerId, row.status]).sort(),
+    logged()
+      .map((row) => [row.keyId, row.providerId, row.status])
+      .sort(),
     [
       [gateway.key.id, GUEST_API, 200],
       [SHARE_KEY, HOST_API, 200],
@@ -1404,13 +1489,19 @@ test("a mirrored API provider on the connected hub runs through the sharing hub,
 });
 
 test("a mirrored API provider that its hub withholds or no longer lists is never called", async () => {
-  gateway.groups.set(GUEST_API_ALIAS, groupRow(GUEST_API_ALIAS, { vendor: "anthropic", deployments: [route("guest-api-route", mirroredApi(), "anthropic")] }));
+  gateway.groups.set(
+    GUEST_API_ALIAS,
+    groupRow(GUEST_API_ALIAS, { vendor: "anthropic", deployments: [route("guest-api-route", mirroredApi(), "anthropic")] }),
+  );
   const { POST } = await import("@/app/api/v1/messages/route");
   const send = () => POST(guestRequest("/api/v1/messages", messages(GUEST_API_ALIAS), { "anthropic-version": "2023-06-01" }));
   mirroredStatus = "paused";
   const paused = await send();
   assert.equal(paused.status, 503);
-  assert.equal(((await paused.json()) as { error: { message: string } }).error.message, "the hub that shares this account has paused it or no longer shares it");
+  assert.equal(
+    ((await paused.json()) as { error: { message: string } }).error.message,
+    "the hub that shares this account has paused it or no longer shares it",
+  );
   assert.deepEqual(calls, []);
 
   const { forgetConnectAccounts } = await import("@/lib/gateway/routing/connect-accounts");
@@ -1434,7 +1525,11 @@ test("auto mode verdicts and tool_use ids pass through both hubs in a streamed a
       ["content_block_stop", { type: "content_block_stop", index: 0 }],
       [
         "message_delta",
-        { type: "message_delta", delta: { stop_reason: "tool_use", stop_sequence: null, safeguard_results: SAFEGUARD_RESULTS }, usage: { output_tokens: 7 } },
+        {
+          type: "message_delta",
+          delta: { stop_reason: "tool_use", stop_sequence: null, safeguard_results: SAFEGUARD_RESULTS },
+          usage: { output_tokens: 7 },
+        },
       ],
       ["message_stop", { type: "message_stop" }],
     ]);

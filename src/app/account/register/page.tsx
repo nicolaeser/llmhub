@@ -1,17 +1,7 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import {
-  Alert,
-  Button,
-  FieldError,
-  Form,
-  Input,
-  Label,
-  Spinner,
-  TextField,
-  toast,
-} from "@heroui/react";
+import { Alert, Button, FieldError, Form, Input, Label, Spinner, TextField, toast } from "@heroui/react";
 import { useTranslations } from "next-intl";
 import { Link, useRouter } from "@/i18n/routing";
 import AccountShell from "@/app/account/_components/account-shell";
@@ -89,18 +79,12 @@ export default function RegisterPage() {
             <Label>{t("username")}</Label>
             <Input autoComplete="username" />
           </TextField>
-          <TextField fullWidth
-            isRequired
-            name="email"
-            type="email"
-            value={email}
-            onChange={setEmail}
-            isDisabled={pending}
-          >
+          <TextField fullWidth isRequired name="email" type="email" value={email} onChange={setEmail} isDisabled={pending}>
             <Label>{t("email")}</Label>
             <Input autoComplete="email" />
           </TextField>
-          <TextField fullWidth
+          <TextField
+            fullWidth
             isRequired
             name="password"
             type="password"
@@ -114,12 +98,7 @@ export default function RegisterPage() {
             <FieldError />
           </TextField>
           <p className="text-xs text-muted">{t("rules")}</p>
-          <Button
-            type="submit"
-            fullWidth
-            size="lg"
-            isPending={pending}
-          >
+          <Button type="submit" fullWidth size="lg" isPending={pending}>
             {({ isPending }) => (
               <>
                 {isPending ? <Spinner color="current" size="sm" /> : null}

@@ -214,7 +214,10 @@ test("MCP and OAuth access tokens only pass the gate on the MCP endpoints of the
     for (const path of paths) {
       assert.equal(kindAllowsEndpoint(kind, path), true, `${kind} ${path}`);
       assert.doesNotThrow(() => allowKeyKind(token, path, "api"));
-      assert.throws(() => allowKeyKind(token, path, "subscription"), (err: unknown) => err instanceof GateError && err.status === 403);
+      assert.throws(
+        () => allowKeyKind(token, path, "subscription"),
+        (err: unknown) => err instanceof GateError && err.status === 403,
+      );
     }
     for (const path of refused) {
       assert.equal(kindAllowsEndpoint(kind, path), false, `${kind} ${path}`);

@@ -1,17 +1,7 @@
 import { Card, Separator, Skeleton } from "@heroui/react";
 import { TABLE_FROM_LG } from "@/components/console/row-cards";
 
-export type LoadingLayout =
-  | "table"
-  | "rows"
-  | "cards"
-  | "panels"
-  | "columns"
-  | "form"
-  | "split"
-  | "charts"
-  | "chat"
-  | "dashboard";
+export type LoadingLayout = "table" | "rows" | "cards" | "panels" | "columns" | "form" | "split" | "charts" | "chat" | "dashboard";
 
 export type StatCount = 0 | 3 | 4;
 

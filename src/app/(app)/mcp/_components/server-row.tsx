@@ -6,15 +6,7 @@ import { useOrigin } from "@/lib/hooks/use-origin";
 import { mcpEndpointPath } from "@/lib/mcp/endpoint-paths";
 import type { McpReadiness, McpServerView } from "@/types/mcp";
 import EndpointLine from "./endpoint-line";
-import {
-  enabledTools,
-  healthOf,
-  PERSONAL_TONE,
-  signInKindOf,
-  type PersonalState,
-  type RowStatus,
-  type ServerHealth,
-} from "./server-view";
+import { enabledTools, healthOf, PERSONAL_TONE, signInKindOf, type PersonalState, type RowStatus, type ServerHealth } from "./server-view";
 
 export function PersonalStatusChip({ state }: { state: PersonalState }) {
   const t = useTranslations("Mcp");
@@ -99,7 +91,10 @@ export function ServerEndpoint({ server }: { server: Pick<McpServerView, "id" | 
   const t = useTranslations("Mcp");
   const origin = useOrigin();
   return (
-    <EndpointLine url={`${origin}${mcpEndpointPath({ kind: "server", serverId: server.id })}`} copyLabel={t("list.copyEndpoint", { name: server.name })} />
+    <EndpointLine
+      url={`${origin}${mcpEndpointPath({ kind: "server", serverId: server.id })}`}
+      copyLabel={t("list.copyEndpoint", { name: server.name })}
+    />
   );
 }
 

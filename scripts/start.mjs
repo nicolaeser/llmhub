@@ -23,7 +23,11 @@ function log(level, event, fields = {}) {
 }
 
 export function keeperEmbedded(env = process.env) {
-  return String(env[KEEPER_MODE_ENV] ?? "").trim().toLowerCase() !== SEPARATE_KEEPER;
+  return (
+    String(env[KEEPER_MODE_ENV] ?? "")
+      .trim()
+      .toLowerCase() !== SEPARATE_KEEPER
+  );
 }
 
 export function retryDelay(delays, attempt) {
@@ -32,9 +36,10 @@ export function retryDelay(delays, attempt) {
 
 function launch([command, args], onStatus) {
   const child = spawn(command, args, { stdio: onStatus ? ["inherit", "inherit", "inherit", "ipc"] : "inherit", env: process.env });
-  if (onStatus) child.on("message", (message) => {
-    if (message?.type === "migration_status" && [true, false, "unknown"].includes(message.schemaChanged)) onStatus(message);
-  });
+  if (onStatus)
+    child.on("message", (message) => {
+      if (message?.type === "migration_status" && [true, false, "unknown"].includes(message.schemaChanged)) onStatus(message);
+    });
   const exited = new Promise((resolve) => {
     child.once("error", (error) => resolve({ code: null, signal: null, error }));
     child.once("exit", (code, signal) => resolve({ code, signal, error: null }));
@@ -99,8 +104,13 @@ export async function supervise({
   startupStatus = null,
 } = {}) {
   const publishStartup = (patch = {}) => {
-    try { startupStatus?.update(patch); }
-    catch { log("error", "start.status_write_failed", { recovery: "Startup status is unavailable; preserve the container and inspect migration logs." }); }
+    try {
+      startupStatus?.update(patch);
+    } catch {
+      log("error", "start.status_write_failed", {
+        recovery: "Startup status is unavailable; preserve the container and inspect migration logs.",
+      });
+    }
   };
   const heartbeat = startupStatus ? setInterval(() => publishStartup(), 10_000) : null;
   heartbeat?.unref();

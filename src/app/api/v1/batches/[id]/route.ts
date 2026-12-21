@@ -3,10 +3,7 @@ import { gateRequest, gateResponse } from "@/lib/gateway/access/gate";
 import { GateError } from "@/lib/gateway/errors";
 import { canReadObject, getObject, payloadJson } from "@/lib/gateway/storage/objects";
 
-export async function GET(
-  req: Request,
-  ctx: { params: Promise<{ id: string }> },
-) {
+export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }) {
   try {
     const principal = await gateRequest(req);
     const { id } = await ctx.params;

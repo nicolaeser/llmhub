@@ -41,12 +41,7 @@ export default function RowMenu<A extends string>({
           {items.map((item) => {
             const Icon = item.icon;
             return (
-              <Dropdown.Item
-                key={item.id}
-                id={item.id}
-                textValue={item.label}
-                variant={item.danger ? "danger" : "default"}
-              >
+              <Dropdown.Item key={item.id} id={item.id} textValue={item.label} variant={item.danger ? "danger" : "default"}>
                 <Icon size={14} aria-hidden />
                 {item.label}
               </Dropdown.Item>

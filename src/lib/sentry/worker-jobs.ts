@@ -22,10 +22,7 @@ export function workerJobIds(data: unknown): WorkerJobIds {
   return ids;
 }
 
-export function reportWorkerJobFailure(
-  error: unknown,
-  context: WorkerJobFailureContext,
-): void {
+export function reportWorkerJobFailure(error: unknown, context: WorkerJobFailureContext): void {
   const err = error instanceof Error ? error : new Error(String(error));
   Sentry.withScope((scope) => {
     scope.setTag("llmhub.surface", "worker");
@@ -52,10 +49,7 @@ export function wrapWorkerProcessor<T>(
 ): (job: Job<T>, token?: string) => Promise<unknown> {
   return async (job, token) => {
     try {
-      return await Sentry.startSpan(
-        { name: `queue.${queue}`, op: "queue.process" },
-        () => processor(job, token),
-      );
+      return await Sentry.startSpan({ name: `queue.${queue}`, op: "queue.process" }, () => processor(job, token));
     } catch (error) {
       if (error instanceof DelayedError) throw error;
       const attempts = Math.max(1, job.opts.attempts ?? 1);

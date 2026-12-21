@@ -53,9 +53,7 @@ test("a model-scoped window holds only the models it covers", () => {
   );
   assert.equal(ceilingHoldUntil(scoped, "claude-opus-5-5", 80, NOW), NOW + 24 * HOUR);
   assert.equal(ceilingHoldUntil(scoped, "claude-sonnet-5-5", 80, NOW), null);
-  const exact = limits(
-    window({ scope: "gemini-2.5-flash", exactScope: true, usedPercent: 90, resetsAt: at(NOW + HOUR) }),
-  );
+  const exact = limits(window({ scope: "gemini-2.5-flash", exactScope: true, usedPercent: 90, resetsAt: at(NOW + HOUR) }));
   assert.equal(ceilingHoldUntil(exact, "gemini-2.5-flash", 80, NOW), NOW + HOUR);
   assert.equal(ceilingHoldUntil(exact, "gemini-2.5-flash-lite", 80, NOW), null);
 });
@@ -79,10 +77,7 @@ test("an account at its real limit is left to the real-limit handling", () => {
 });
 
 test("capped limits mark windows at the ceiling as reached and keep their usage", () => {
-  const capped = cappedLimits(
-    limits(window({ usedPercent: 81 }), window({ usedPercent: 40, windowSeconds: 604_800 })),
-    80,
-  );
+  const capped = cappedLimits(limits(window({ usedPercent: 81 }), window({ usedPercent: 40, windowSeconds: 604_800 })), 80);
   assert.deepEqual(
     capped.windows.map((item) => [item.usedPercent, item.limitReached]),
     [

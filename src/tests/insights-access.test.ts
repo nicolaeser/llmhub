@@ -83,7 +83,10 @@ test("model templates are global and refuse the company scope before reading dat
     assert.deepEqual(recordedDb.calls, [], name);
   }
   recordedDb.reset();
-  await assert.rejects(runAsPrincipal(principal(["models:read"]), () => createTemplate(draft)), /FORBIDDEN/);
+  await assert.rejects(
+    runAsPrincipal(principal(["models:read"]), () => createTemplate(draft)),
+    /FORBIDDEN/,
+  );
   assert.equal((await runAsPrincipal(principal(["models:read"]), () => loadTemplates())).canManage, false);
 });
 
@@ -114,16 +117,12 @@ test("unbinding a project key needs tenancy:manage like binding it does", async 
   assert.equal(recordedDb.called("VirtualKey", "update").length, 0);
 
   recordedDb.reset(handlers());
-  const kept = await runAsPrincipal(principal(keyManager), () =>
-    updateKey({ id: "k1", alias: "renamed", projectId: "p1", blocked: false }),
-  );
+  const kept = await runAsPrincipal(principal(keyManager), () => updateKey({ id: "k1", alias: "renamed", projectId: "p1", blocked: false }));
   assert.equal(kept.key.project_id, "p1");
   assert.equal(kept.key.user_id, "u-other");
 
   recordedDb.reset(handlers());
-  const moved = await runAsPrincipal(principal([...keyManager, "tenancy:manage"]), () =>
-    updateKey({ id: "k1", alias: "bot", blocked: false }),
-  );
+  const moved = await runAsPrincipal(principal([...keyManager, "tenancy:manage"]), () => updateKey({ id: "k1", alias: "bot", blocked: false }));
   assert.equal(moved.key.project_id, "");
   assert.equal(moved.key.user_id, "u-self");
 });
@@ -135,7 +134,10 @@ test("the keys page names only the tenants and owners of visible keys without te
   const reader = await runAsPrincipal(principal(["keys:read"]), () => loadKeysPage());
   const ids = (values: string[]) => ({ field: "id", op: "in", args: [values] });
   const everything = { fn: "and", args: [] };
-  assert.deepEqual(whereOf("VirtualKey"), [{ userId: "u-self", kind: "api" }, { field: "connectShare", op: "none", args: [] }]);
+  assert.deepEqual(whereOf("VirtualKey"), [
+    { userId: "u-self", kind: "api" },
+    { field: "connectShare", op: "none", args: [] },
+  ]);
   assert.deepEqual(whereOf("Organization"), [ids(["o1"])]);
   assert.deepEqual(whereOf("Team"), [{}, ids(["t1"])]);
   assert.deepEqual(whereOf("Project"), [{}, ids(["p1"])]);
@@ -147,16 +149,21 @@ test("the keys page names only the tenants and owners of visible keys without te
   assert.deepEqual(reader.setupLinks, { provider: false, model: false });
 
   recordedDb.reset({ VirtualKey: { all: () => [visible] } });
-  const viewer = await runAsPrincipal(
-    principal(["keys:read", "tenancy:read", "spend:read", "providers:read", "models:read"]),
-    () => loadKeysPage(),
+  const viewer = await runAsPrincipal(principal(["keys:read", "tenancy:read", "spend:read", "providers:read", "models:read"]), () =>
+    loadKeysPage(),
   );
   assert.deepEqual(whereOf("Organization"), [everything]);
   assert.deepEqual(whereOf("Member"), [{}, everything]);
   assert.deepEqual(whereOf("User"), [{}, ids(["u-self"])]);
   const [spend] = whereOf("UsageDaily", "aggregate") as { fn: string; args: { field: string; op: string }[] }[];
   assert.equal(spend.fn, "and");
-  assert.deepEqual(spend.args.map((condition) => [condition.field, condition.op]), [["day", "gte"], ["userId", "eq"]]);
+  assert.deepEqual(
+    spend.args.map((condition) => [condition.field, condition.op]),
+    [
+      ["day", "gte"],
+      ["userId", "eq"],
+    ],
+  );
   assert.deepEqual(spend.args[1], { field: "userId", op: "eq", args: ["u-self"] });
   assert.deepEqual(viewer.overview, { spend7d: 0, requests7d: 0, errors7d: 0 });
   assert.equal(viewer.canTemplates, true);
@@ -164,7 +171,10 @@ test("the keys page names only the tenants and owners of visible keys without te
 
   recordedDb.reset({ VirtualKey: { all: () => [] } });
   const company = await runAsPrincipal(principal(["keys:read"], { orgId: COMPANY_ID }), () => loadKeysPage());
-  assert.deepEqual(whereOf("VirtualKey"), [{ orgId: COMPANY_ID, userId: "u-self", kind: "api" }, { field: "connectShare", op: "none", args: [] }]);
+  assert.deepEqual(whereOf("VirtualKey"), [
+    { orgId: COMPANY_ID, userId: "u-self", kind: "api" },
+    { field: "connectShare", op: "none", args: [] },
+  ]);
   assert.deepEqual(whereOf("Organization"), [{ field: "id", op: "eq", args: [COMPANY_ID] }]);
   assert.equal(recordedDb.called("Project").length, 0);
   assert.deepEqual(whereOf("User"), [{ orgId: COMPANY_ID }, ids(["u-self"])]);
@@ -173,8 +183,7 @@ test("the keys page names only the tenants and owners of visible keys without te
 
 test("key references collect the tenants and owners that visible keys point at", async () => {
   const { keyReferences, toKeyView } = await import("@/lib/keys/view");
-  const view = (overrides: Record<string, unknown>) =>
-    toKeyView(keyRow(overrides) as unknown as Parameters<typeof toKeyView>[0]);
+  const view = (overrides: Record<string, unknown>) => toKeyView(keyRow(overrides) as unknown as Parameters<typeof toKeyView>[0]);
   const keys = [
     view({ id: "k1", userId: "u1", projectId: "p1", teamId: "t1", orgId: "o1" }),
     view({ id: "k2", userId: "u1", projectId: null, memberId: "m1", teamId: "t1", orgId: "o1" }),

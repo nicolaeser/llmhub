@@ -25,12 +25,7 @@ function settled(build: () => MediaMeasure, operation: MediaOperation): MediaMea
   }
 }
 
-export function plannedMeasure(
-  operation: MediaOperation,
-  body: JsonMap,
-  spec: MediaModelSpec | null,
-  form?: FormData,
-): MediaMeasure {
+export function plannedMeasure(operation: MediaOperation, body: JsonMap, spec: MediaModelSpec | null, form?: FormData): MediaMeasure {
   if (modalityOf(operation) === "image") return plannedImages(operation, body, spec);
   if (operation === "audio.speech") return settled(() => measureSpeech(body), operation);
   if (operation === "audio.transcription" || operation === "audio.translation") return plannedTranscription(operation, form);

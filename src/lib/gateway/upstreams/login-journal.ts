@@ -55,7 +55,10 @@ export class LoginJournal {
 
   private async entryNames(folder: string): Promise<string[]> {
     try {
-      return (await readdir(folder)).filter((name) => ENTRY_FILE.test(name)).sort().reverse();
+      return (await readdir(folder))
+        .filter((name) => ENTRY_FILE.test(name))
+        .sort()
+        .reverse();
     } catch (err) {
       if (missing(err)) return [];
       throw err;

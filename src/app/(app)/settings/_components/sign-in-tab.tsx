@@ -373,9 +373,7 @@ export default function SignInTab() {
                   </Alert.Content>
                 </Alert>
               ) : null}
-              {current.identities ? (
-                <p className="text-sm text-muted">{t("delete.identities", { count: current.identities })}</p>
-              ) : null}
+              {current.identities ? <p className="text-sm text-muted">{t("delete.identities", { count: current.identities })}</p> : null}
             </div>
           ) : null
         }

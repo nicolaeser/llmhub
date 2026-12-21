@@ -168,9 +168,7 @@ function byLimitOrder(a: ResetLimit, b: ResetLimit): number {
 
 export function resetEffects(option: ResetOption, limits: readonly ResetLimit[]): ResetEffects {
   const refilled = new Set(option.refills.map((limit) => limit.key));
-  const refills = [...option.refills]
-    .sort(byLimitOrder)
-    .map((limit) => ({ limit, before: usedBefore(limit), after: 0 }));
+  const refills = [...option.refills].sort(byLimitOrder).map((limit) => ({ limit, before: usedBefore(limit), after: 0 }));
   const weekly = limits.find((limit) => limit.family === "weekly" && !refilled.has(limit.key)) ?? null;
   const percent = option.givesBack ? percentOf(option.givesBack.percentOfWeekly) : null;
   const weeklyBefore = weekly ? usedBefore(weekly) : null;

@@ -74,9 +74,7 @@ export async function openDatabase(env) {
         ) AS occupied`);
       const [state] = rows;
       const table = state.signed ? "prisma.signatures" : state.candidate ? "prisma_contract.marker" : null;
-      const signature = table
-        ? (await client.query(`SELECT core_hash FROM ${table} WHERE space = 'app'`)).rows[0]?.core_hash ?? null
-        : null;
+      const signature = table ? ((await client.query(`SELECT core_hash FROM ${table} WHERE space = 'app'`)).rows[0]?.core_hash ?? null) : null;
       return { legacy: state.legacy, occupied: state.occupied, signature };
     },
     async close() {
@@ -120,18 +118,26 @@ async function deployLegacy({ env, run, wait, write, attempts, delayMs, onStatus
       } catch (error) {
         if (error instanceof McpAccessRefused) throw error;
         if (preflightRetryable(error) && attempt < attempts) {
-          write(preflightBusy(error)
-            ? `[migrate] another start is migrating the database, retrying (${attempt}/${attempts})`
-            : `[migrate] database not ready, retrying (${attempt}/${attempts})`);
+          write(
+            preflightBusy(error)
+              ? `[migrate] another start is migrating the database, retrying (${attempt}/${attempts})`
+              : `[migrate] database not ready, retrying (${attempt}/${attempts})`,
+          );
           await wait(delayMs);
           continue;
         }
-        throw new Error(`The MCP access check before migrating failed (${error?.code ?? "unknown"}). Nothing was migrated; the web server cannot start.`, { cause: error });
+        throw new Error(
+          `The MCP access check before migrating failed (${error?.code ?? "unknown"}). Nothing was migrated; the web server cannot start.`,
+          { cause: error },
+        );
       }
     }
     let streamed = false;
     let outputTail = "";
-    const heartbeat = setInterval(() => write("[migrate] Still running. Large content copies can take time; keep PostgreSQL running and automatic updates paused."), 30_000);
+    const heartbeat = setInterval(
+      () => write("[migrate] Still running. Large content copies can take time; keep PostgreSQL running and automatic updates paused."),
+      30_000,
+    );
     heartbeat.unref();
     let result;
     try {
@@ -149,7 +155,8 @@ async function deployLegacy({ env, run, wait, write, attempts, delayMs, onStatus
     }
     if (!streamed && result.output) write(result.output.trimEnd());
     if (/Applying migration\b|The following migration\(s\) have been applied/.test(result.output)) schemaChanged = true;
-    else if (result.code === 0 && /No pending migrations to apply\./.test(result.output) && schemaChanged !== true && attempt === 1) schemaChanged = false;
+    else if (result.code === 0 && /No pending migrations to apply\./.test(result.output) && schemaChanged !== true && attempt === 1)
+      schemaChanged = false;
     onStatus({ schemaChanged });
     if (result.code === 0) return { schemaChanged };
     if (/\bP3009\b/.test(result.output) && recover && !recoveryAttempted && attempt < attempts) {
@@ -195,7 +202,9 @@ export async function migrateDatabase({
   write = (message) => console.log(message),
   attempts = DATABASE_CONNECT_ATTEMPTS,
   delayMs = DATABASE_CONNECT_DELAY_MS,
-  onStatus = (status) => { void status; },
+  onStatus = (status) => {
+    void status;
+  },
   recover = run === runPrisma ? recoverCompatibility : null,
   preflight = run === runPrisma ? checkMcpAccess : null,
 } = {}) {
@@ -214,7 +223,9 @@ export async function migrateDatabase({
       onStatus({ schemaChanged });
       const signed = await runOrmStep(runOrm, ["db", "sign", "--contract", candidateMigration, "--no-advance-ref"], env, write);
       if (!signed.ok) {
-        throw new Error("The database does not match the schema its previous release recorded, so it was not signed for this Prisma release. No LLM Hub table was changed. Back it up and compare it with the published schema before restarting.");
+        throw new Error(
+          "The database does not match the schema its previous release recorded, so it was not signed for this Prisma release. No LLM Hub table was changed. Back it up and compare it with the published schema before restarting.",
+        );
       }
     }
     if (!state.signature) {
@@ -224,7 +235,9 @@ export async function migrateDatabase({
         schemaChanged = legacy.schemaChanged;
         const signed = await runOrmStep(runOrm, ["db", "sign", "--contract", LEGACY_BASELINE, "--no-advance-ref"], env, write);
         if (!signed.ok) {
-          throw new Error("The database does not match the schema of the published Prisma 7 migrations, so it was not handed to Prisma 8. Nothing was changed. Back it up and compare it with the published schema before restarting.");
+          throw new Error(
+            "The database does not match the schema of the published Prisma 7 migrations, so it was not handed to Prisma 8. Nothing was changed. Back it up and compare it with the published schema before restarting.",
+          );
         }
         write("[migrate] Signed the database with the Prisma 8 baseline.");
       } else if (state.occupied) {
@@ -233,7 +246,9 @@ export async function migrateDatabase({
     }
     const migrated = await runOrmStep(runOrm, ["db", "migrate", "--no-advance-ref"], env, write);
     if (!migrated.ok) {
-      throw new Error("Applying the Prisma 8 migrations failed and was rolled back; the web server cannot start. Back up the database and inspect the output above before restarting.");
+      throw new Error(
+        "Applying the Prisma 8 migrations failed and was rolled back; the web server cannot start. Back up the database and inspect the output above before restarting.",
+      );
     }
     const applied = migrated.envelope?.result?.migrationsApplied;
     if (applied === undefined && schemaChanged !== true) schemaChanged = "unknown";

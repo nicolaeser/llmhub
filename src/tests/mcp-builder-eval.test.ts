@@ -11,7 +11,14 @@ const MAIL_ADDRESS = /[\w.+-]+@[\w-]+\.[A-Za-z]{2,}/;
 const PRIVACY_TOKEN = /\[(?:EMAIL_ADDRESS|SECRET|ENV_SECRET|CONNECTION_STRING|PHONE_NUMBER|CREDIT_CARD|CRYPTO|IP_ADDRESS)(?:_\d+)?\]/;
 
 function tool(change: Partial<HostedTool> & Pick<HostedTool, "name" | "method" | "path">): HostedTool {
-  return { title: "", description: "", action: change.method === "GET" ? "read" : "write", query: [], inputSchema: { type: "object", properties: {} }, ...change };
+  return {
+    title: "",
+    description: "",
+    action: change.method === "GET" ? "read" : "write",
+    query: [],
+    inputSchema: { type: "object", properties: {} },
+    ...change,
+  };
 }
 
 const expected: EvalExpected = {
@@ -27,7 +34,16 @@ const expected: EvalExpected = {
         { name: "X-Request-Id", in: "header", required: true },
       ],
     },
-    { method: "POST", path: "/orders/{orderId}/files", action: "write", params: [{ name: "orderId", in: "path" }, { name: "file", in: "body", required: true }], body: { encoding: "multipart", files: ["file"] } },
+    {
+      method: "POST",
+      path: "/orders/{orderId}/files",
+      action: "write",
+      params: [
+        { name: "orderId", in: "path" },
+        { name: "file", in: "body", required: true },
+      ],
+      body: { encoding: "multipart", files: ["file"] },
+    },
     { method: "DELETE", path: "/orders/{orderId}", action: "delete" },
   ],
 };
@@ -52,7 +68,13 @@ const perfect: EvalProduced = {
       inputSchema: { type: "object", properties: { id: { type: "string" }, file: { type: "object" } }, required: ["id", "file"] },
       body: { encoding: "multipart", files: ["file"] },
     }),
-    tool({ name: "delete_order", method: "DELETE", path: "/orders/{orderId}", action: "delete", inputSchema: { type: "object", properties: { orderId: { type: "string" } }, required: ["orderId"] } }),
+    tool({
+      name: "delete_order",
+      method: "DELETE",
+      path: "/orders/{orderId}",
+      action: "delete",
+      inputSchema: { type: "object", properties: { orderId: { type: "string" } }, required: ["orderId"] },
+    }),
   ],
 };
 
@@ -72,7 +94,11 @@ test("wireParams reads params, legacy query lists, path placeholders, and body f
       method: "POST",
       path: "/items/{itemId}",
       query: ["page"],
-      inputSchema: { type: "object", properties: { itemId: { type: "integer" }, page: { type: "integer" }, trace: { type: "string" }, displayName: { type: "string" } }, required: ["displayName"] },
+      inputSchema: {
+        type: "object",
+        properties: { itemId: { type: "integer" }, page: { type: "integer" }, trace: { type: "string" }, displayName: { type: "string" } },
+        required: ["displayName"],
+      },
       params: [{ arg: "trace", name: "X-Trace", in: "header" }],
       body: { encoding: "json", fields: { displayName: "display_name" } },
     }),
@@ -104,9 +130,17 @@ test("mistakes are reported with Jev categories and lower the score", () => {
         path: "/orders",
         action: "write",
         query: ["filter", "X-Request-Id", "verbose"],
-        inputSchema: { type: "object", properties: { filter: { type: "string" }, "X-Request-Id": { type: "string" }, verbose: { type: "boolean" } } },
+        inputSchema: {
+          type: "object",
+          properties: { filter: { type: "string" }, "X-Request-Id": { type: "string" }, verbose: { type: "boolean" } },
+        },
       }),
-      tool({ name: "upload_file", method: "PUT", path: "/orders/{id}/files", inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } }),
+      tool({
+        name: "upload_file",
+        method: "PUT",
+        path: "/orders/{id}/files",
+        inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+      }),
       tool({ name: "invented", method: "GET", path: "/reports" }),
     ],
   };
@@ -158,12 +192,21 @@ test("body encoding, file parts, root bodies, headers, and responses are checked
 });
 
 test("named expected operations disambiguate tools that share one endpoint", () => {
-  const graphql = (name: string) => tool({ name, method: "POST", path: "/graphql", body: { encoding: "json", into: "variables", fixed: { query: name } } });
+  const graphql = (name: string) =>
+    tool({ name, method: "POST", path: "/graphql", body: { encoding: "json", into: "variables", fixed: { query: name } } });
   const score = scoreBuild(
     { server: { baseUrl: "https://api.example.com", authType: "none" }, tools: [graphql("get_user"), graphql("create_user"), graphql("extra")] },
-    { operations: [{ method: "POST", path: "/graphql", name: "create_user" }, { method: "POST", path: "/graphql", name: "get_user" }] },
+    {
+      operations: [
+        { method: "POST", path: "/graphql", name: "create_user" },
+        { method: "POST", path: "/graphql", name: "get_user" },
+      ],
+    },
   );
-  assert.deepEqual(score.perOperation.map((entry) => entry.tool), ["create_user", "get_user"]);
+  assert.deepEqual(
+    score.perOperation.map((entry) => entry.tool),
+    ["create_user", "get_user"],
+  );
   assert.equal(score.categories.operation_invented, 1);
 });
 
@@ -178,13 +221,18 @@ function caseSources(name: string): { kind: string; sources: EvalSource[]; expec
     kind: raw.kind,
     address: raw.address ?? "",
     expected: raw.expected,
-    sources: raw.sources.map((source) => ({ file: source.file, url: source.url ?? "", text: readFileSync(path.join(FIXTURES, name, source.file), "utf8") })),
+    sources: raw.sources.map((source) => ({
+      file: source.file,
+      url: source.url ?? "",
+      text: readFileSync(path.join(FIXTURES, name, source.file), "utf8"),
+    })),
   };
 }
 
 test("every fixture is small, synthetic, and free of privacy placeholder tokens", () => {
   const cases = readdirSync(FIXTURES);
-  for (const required of ["openapi-forms", "postman-only", "har-only", "prose-docs", "proxmox-like", "graphql-sdl"]) assert.ok(cases.includes(required), required);
+  for (const required of ["openapi-forms", "postman-only", "har-only", "prose-docs", "proxmox-like", "graphql-sdl"])
+    assert.ok(cases.includes(required), required);
   for (const name of cases) {
     for (const file of readdirSync(path.join(FIXTURES, name))) {
       const text = readFileSync(path.join(FIXTURES, name, file), "utf8");
@@ -201,7 +249,7 @@ test("deterministic imports of the spec fixtures keep their baseline", () => {
     "postman-only": 1,
     "har-only": 1,
     "graphql-sdl": 1,
-    "openrpc": 1,
+    openrpc: 1,
     "proxmox-like": 1,
     "odata-csdl": 0.5,
   };
@@ -220,7 +268,10 @@ test("the prose docs fixture yields an inventory baseline without a model", () =
   assert.ok(pages[0]!.text.includes("Create an invoice"));
   const inventory = evalInventory(pages, entry.address);
   const produced = inventoryProduced(inventory, entry.expected.baseUrl ?? "");
-  const score = scoreBuild(produced, { baseUrl: entry.expected.baseUrl, operations: entry.expected.operations.map(({ method, path: route }) => ({ method, path: route })) });
+  const score = scoreBuild(produced, {
+    baseUrl: entry.expected.baseUrl,
+    operations: entry.expected.operations.map(({ method, path: route }) => ({ method, path: route })),
+  });
   assert.ok(score.operations.matched >= 3, JSON.stringify(inventory.operations.map((operation) => `${operation.method} ${operation.path}`)));
   assert.equal(score.categories.operation_invented ?? 0, 0);
 });

@@ -6,7 +6,6 @@ import { idParamsSchema } from "@/schemas/app/strict";
 
 export const dynamic = "force-dynamic";
 
-export const POST = appRoute(
-  { permission: MCP_INSTALLER, params: idParamsSchema, body: mcpInstanceProbeBodySchema },
-  ({ params, body }) => testMcpInstance({ ...body, serverId: params.id }),
+export const POST = appRoute({ permission: MCP_INSTALLER, params: idParamsSchema, body: mcpInstanceProbeBodySchema }, ({ params, body }) =>
+  testMcpInstance({ ...body, serverId: params.id }),
 );

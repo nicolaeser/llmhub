@@ -20,7 +20,10 @@ test("the first click on a column sorts descending and the next click follows th
 
 test("column sorting keeps the original order until a header is chosen", () => {
   const rows = [{ name: "b" }, { name: "a" }];
-  assert.equal(sortByColumn(rows, null, (row) => row.name), rows);
+  assert.equal(
+    sortByColumn(rows, null, (row) => row.name),
+    rows,
+  );
 });
 
 test("dates and numbers put the latest or largest first, and missing values at the opposite end", () => {

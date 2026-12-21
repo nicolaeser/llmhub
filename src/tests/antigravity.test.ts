@@ -111,7 +111,13 @@ test("conversation turns map to Cloud Code contents with system instruction and 
       { role: "system", content: "Be brief." },
       { role: "developer", content: "Use metric units." },
       { role: "user", content: "Hi" },
-      { role: "user", content: [{ type: "text", text: "and" }, { type: "image_url", image_url: { url: "data:image/png;base64,AAAA" } }] },
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "and" },
+          { type: "image_url", image_url: { url: "data:image/png;base64,AAAA" } },
+        ],
+      },
       { role: "assistant", content: "Hello" },
     ],
   });
@@ -364,14 +370,23 @@ test("refused instructions travel in the opening user turn behind a short system
   ]);
   assert.equal(refusableInstructions(relocated), "");
   const assistantFirst = chatToAntigravity(
-    { model: "gemini-4-neon-medium", messages: [{ role: "system", content: "Rules." }, { role: "assistant", content: "Hello" }] },
+    {
+      model: "gemini-4-neon-medium",
+      messages: [
+        { role: "system", content: "Rules." },
+        { role: "assistant", content: "Hello" },
+      ],
+    },
     { relocatesInstructions: () => true },
   ).request as JsonMap;
   assert.deepEqual(assistantFirst.contents, [
     { role: "user", parts: [{ text: "<system_instructions>\nRules.\n</system_instructions>" }] },
     { role: "model", parts: [{ text: "Hello" }] },
   ]);
-  const bare = chatToAntigravity({ model: "gemini-4-neon-medium", messages: [{ role: "user", content: "Hi" }] }, { relocatesInstructions: () => true });
+  const bare = chatToAntigravity(
+    { model: "gemini-4-neon-medium", messages: [{ role: "user", content: "Hi" }] },
+    { relocatesInstructions: () => true },
+  );
   assert.equal((bare.request as JsonMap).systemInstruction, undefined);
   assert.equal(refusableInstructions(bare), "");
 });
@@ -414,7 +429,14 @@ async function relocatingChat(target: ResolvedDeployment, system: string): Promi
   const { proxyJson, prepareBody, upstreamError } = await import("@/lib/gateway/dispatch/upstream");
   const { relocatingRefusedInstructions } = await import("@/lib/gateway/dispatch/chat");
   const path = "/chat/completions";
-  const body = { model: "alias", messages: [{ role: "system", content: system }, { role: "user", content: "Ping" }], stream: false };
+  const body = {
+    model: "alias",
+    messages: [
+      { role: "system", content: system },
+      { role: "user", content: "Ping" },
+    ],
+    stream: false,
+  };
   return relocatingRefusedInstructions(
     target,
     () => prepareBody(target, path, body),
@@ -427,7 +449,11 @@ async function relocatingChat(target: ResolvedDeployment, system: string): Promi
 }
 
 test("refused instructions are resent in the conversation once, and later requests skip the refused form", async () => {
-  const neon: ResolvedDeployment = { ...dep, model: "gemini-4-neon-medium", facts: { generation: { maxOutputTokens: 262_144, thinkingLevel: 2 } } };
+  const neon: ResolvedDeployment = {
+    ...dep,
+    model: "gemini-4-neon-medium",
+    facts: { generation: { maxOutputTokens: 262_144, thinkingLevel: 2 } },
+  };
   respondWith((_url, body) =>
     body.includes("<system_instructions>")
       ? new Response(sse(chunk({ content: { role: "model", parts: [{ text: "Pong" }] }, finishReason: "STOP" })), {
@@ -469,8 +495,7 @@ test("remote image URLs and unsupported parts are rejected instead of dropped", 
       messages: [{ role: "user", content: [{ type: "image_url", image_url: { url: "https://example.com/a.png" } }] }],
     });
   assert.throws(remote, (err: unknown) => err instanceof GateError && err.status === 400 && err.code === "unsupported_parameter");
-  const audio = () =>
-    chatToAntigravity({ model: "m", messages: [{ role: "user", content: [{ type: "input_audio", input_audio: {} }] }] });
+  const audio = () => chatToAntigravity({ model: "m", messages: [{ role: "user", content: [{ type: "input_audio", input_audio: {} }] }] });
   assert.throws(audio, (err: unknown) => err instanceof GateError && err.status === 400);
 });
 
@@ -501,7 +526,7 @@ test("text, reasoning, and finish arrive as OpenAI chunks with usage", () => {
   ).split("\n");
   const out = lines.flatMap((line) => translator.pushLine(line)).map((payload) => JSON.parse(payload) as JsonMap);
   assert.equal(out.length, 4);
-  const delta = (index: number) => ((out[index]!.choices as JsonMap[])[0]!.delta as JsonMap);
+  const delta = (index: number) => (out[index]!.choices as JsonMap[])[0]!.delta as JsonMap;
   assert.deepEqual(delta(0), { role: "assistant", reasoning_content: "thinking" });
   assert.deepEqual(delta(1), { content: "Hel" });
   assert.deepEqual(delta(2), { content: "lo" });
@@ -515,7 +540,10 @@ test("text, reasoning, and finish arrive as OpenAI chunks with usage", () => {
     completion_tokens_details: { reasoning_tokens: 6 },
   });
   assert.equal(translator.flush(), null);
-  assert.equal(out.every((item) => item.model === "alias" && item.object === "chat.completion.chunk"), true);
+  assert.equal(
+    out.every((item) => item.model === "alias" && item.object === "chat.completion.chunk"),
+    true,
+  );
 });
 
 test("function calls stream as complete tool calls and finish as tool_calls", () => {
@@ -578,7 +606,10 @@ test("a stream is aggregated into one chat completion, and a cut stream fails", 
     chunk({ content: { role: "model", parts: [{ text: "why", thought: true }] } }),
     chunk({ content: { role: "model", parts: [{ text: "Hi " }] } }),
     chunk(
-      { content: { role: "model", parts: [{ text: "there" }, { functionCall: { id: "c1", name: "f", args: { a: 1 } } }] }, finishReason: "STOP" },
+      {
+        content: { role: "model", parts: [{ text: "there" }, { functionCall: { id: "c1", name: "f", args: { a: 1 } } }] },
+        finishReason: "STOP",
+      },
       { promptTokenCount: 2, candidatesTokenCount: 3 },
     ),
   );
@@ -593,7 +624,10 @@ test("a stream is aggregated into one chat completion, and a cut stream fails", 
   assert.deepEqual(message.tool_calls, [{ id: "c1", type: "function", function: { name: "f", arguments: '{"a":1}' } }]);
   assert.deepEqual((completion.usage as JsonMap).prompt_tokens, 2);
   const cut = sse(chunk({ content: { role: "model", parts: [{ text: "partial" }] } }));
-  assert.throws(() => antigravityCompletion(cut, "alias"), (err: unknown) => err instanceof GateError && err.status === 502);
+  assert.throws(
+    () => antigravityCompletion(cut, "alias"),
+    (err: unknown) => err instanceof GateError && err.status === 502,
+  );
 });
 
 test("usage metadata maps thinking tokens into completion tokens", () => {
@@ -639,7 +673,11 @@ test("project and tier come from loadCodeAssist in either response shape", () =>
   assert.equal(antigravityProject({}), "");
   assert.equal(antigravityProject(null), "");
   assert.deepEqual(
-    antigravityTier({ paidTier: { id: "g1-pro-tier" }, currentTier: { id: "standard-tier" }, allowedTiers: [{ id: "free-tier", isDefault: true }] }),
+    antigravityTier({
+      paidTier: { id: "g1-pro-tier" },
+      currentTier: { id: "standard-tier" },
+      allowedTiers: [{ id: "free-tier", isDefault: true }],
+    }),
     { id: "g1-pro-tier", onboardId: "free-tier" },
   );
   assert.deepEqual(antigravityTier({ currentTier: { id: "free-tier" } }), { id: "free-tier", onboardId: "free-tier" });
@@ -721,9 +759,33 @@ test("per model quota becomes labelled scoped limit windows with reset times", (
   assert.equal(limits.plan, "pro");
   assert.equal(limits.fetchedAt, new Date(NOW).toISOString());
   assert.deepEqual(limits.windows, [
-    { scope: "claude-sonnet-4-6", exactScope: true, label: "Claude Sonnet 4.6", usedPercent: 75, windowSeconds: 0, resetsAt: reset, limitReached: false },
-    { scope: "gemini-2.5-pro", exactScope: true, label: "Gemini 2.5 Pro", usedPercent: 50, windowSeconds: 0, resetsAt: reset, limitReached: false },
-    { scope: "gemini-3-flash", exactScope: true, label: "Gemini 3 Flash", usedPercent: 100, windowSeconds: 0, resetsAt: reset, limitReached: true },
+    {
+      scope: "claude-sonnet-4-6",
+      exactScope: true,
+      label: "Claude Sonnet 4.6",
+      usedPercent: 75,
+      windowSeconds: 0,
+      resetsAt: reset,
+      limitReached: false,
+    },
+    {
+      scope: "gemini-2.5-pro",
+      exactScope: true,
+      label: "Gemini 2.5 Pro",
+      usedPercent: 50,
+      windowSeconds: 0,
+      resetsAt: reset,
+      limitReached: false,
+    },
+    {
+      scope: "gemini-3-flash",
+      exactScope: true,
+      label: "Gemini 3 Flash",
+      usedPercent: 100,
+      windowSeconds: 0,
+      resetsAt: reset,
+      limitReached: true,
+    },
     { scope: "gemini-3-pro", exactScope: true, label: "gemini-3-pro", usedPercent: 0, windowSeconds: 0, resetsAt: null, limitReached: false },
   ]);
 });
@@ -737,7 +799,11 @@ test("the models call posts the project and reports the status", async () => {
   assert.equal(calls[0]!.headers.Authorization, "Bearer tok");
   assert.equal(calls[0]!.headers["User-Agent"], HUB_USER_AGENT);
   respondWith(() => new Response("no", { status: 403 }));
-  assert.deepEqual(await fetchAvailableModels({ key: "tok", headers: {}, project: "p" }, "https://example.test/"), { status: 403, json: null, retryAfter: null });
+  assert.deepEqual(await fetchAvailableModels({ key: "tok", headers: {}, project: "p" }, "https://example.test/"), {
+    status: 403,
+    json: null,
+    retryAfter: null,
+  });
   assert.equal(calls[1]!.url, "https://example.test/v1internal:fetchAvailableModels");
   globalThis.fetch = (async () => {
     throw new Error("down");
@@ -751,7 +817,10 @@ test("antigravity deployments belong to the subscription pool and use the stream
   assert.equal(routePool({ kind: "antigravity" }), "subscription");
   assert.equal(routePool({ kind: "openai", provider: { kind: "antigravity", internal: false } }), "subscription");
   assert.equal(joinPath(dep, "/chat/completions"), "https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse");
-  assert.throws(() => joinPath(dep, "/embeddings"), (err: unknown) => err instanceof GateError && err.status === 400);
+  assert.throws(
+    () => joinPath(dep, "/embeddings"),
+    (err: unknown) => err instanceof GateError && err.status === 400,
+  );
   const headers = upstreamHeaders(dep, {
     key: "tok",
     headers: signInHeaders("antigravity", { access: "tok", refresh: "r", accountId: "proj-1", residency: "" }),
@@ -769,13 +838,22 @@ test("a chat request goes out as a Cloud Code envelope and the SSE reply returns
   respondWith(
     () =>
       new Response(
-        sse(chunk({ content: { role: "model", parts: [{ text: "Pong" }] }, finishReason: "STOP" }, { promptTokenCount: 3, candidatesTokenCount: 1 })),
+        sse(
+          chunk(
+            { content: { role: "model", parts: [{ text: "Pong" }] }, finishReason: "STOP" },
+            { promptTokenCount: 3, candidatesTokenCount: 1 },
+          ),
+        ),
         { status: 200, headers: { "content-type": "text/event-stream" } },
       ),
   );
   const result = await proxyJson({
     dep,
-    auth: { key: "tok", headers: signInHeaders("antigravity", { access: "tok", refresh: "r", accountId: "proj-1", residency: "" }), project: "proj-1" },
+    auth: {
+      key: "tok",
+      headers: signInHeaders("antigravity", { access: "tok", refresh: "r", accountId: "proj-1", residency: "" }),
+      project: "proj-1",
+    },
     path: "/chat/completions",
     body: { model: "alias", messages: [{ role: "user", content: "Ping" }], stream: false },
   });
@@ -794,12 +872,18 @@ test("a chat request goes out as a Cloud Code envelope and the SSE reply returns
 
 test("a rate limited reply keeps Google's message and reset time", async () => {
   const { proxyJson, upstreamError } = await import("@/lib/gateway/dispatch/upstream");
-  respondWith(
-    () =>
-      Response.json(
-        { error: { code: 429, status: "RESOURCE_EXHAUSTED", message: "quota will reset after 8s", details: [{ metadata: { quotaResetDelay: "8s" } }] } },
-        { status: 429 },
-      ),
+  respondWith(() =>
+    Response.json(
+      {
+        error: {
+          code: 429,
+          status: "RESOURCE_EXHAUSTED",
+          message: "quota will reset after 8s",
+          details: [{ metadata: { quotaResetDelay: "8s" } }],
+        },
+      },
+      { status: 429 },
+    ),
   );
   const result = await proxyJson({
     dep,
@@ -844,9 +928,8 @@ test("without a saved or bundled client secret, Antigravity sign-in answers not 
 });
 
 test("the client secret is stored sealed and read back", async () => {
-  const { saveAntigravityClientSecret, antigravityClientSecret, antigravityClientState } = await import(
-    "@/lib/gateway/upstreams/antigravity-config"
-  );
+  const { saveAntigravityClientSecret, antigravityClientSecret, antigravityClientState } =
+    await import("@/lib/gateway/upstreams/antigravity-config");
   assert.equal(await antigravityClientSecret(), "");
   assert.deepEqual(await antigravityClientState(), { saved: false, bundled: false });
   await saveAntigravityClientSecret("test-client-secret");
@@ -877,10 +960,7 @@ test("signing in exchanges the code, reads the email, and stores the Cloud Code 
   const device = requestAntigravityAuthorization();
   assert.equal(device.grant.kind, "antigravity");
   if (device.grant.kind !== "antigravity") return;
-  const session = await completeAuthorization(
-    device.grant,
-    `${ANTIGRAVITY_REDIRECT_URI}?state=${device.grant.state}&code=4%2Fabc`,
-  );
+  const session = await completeAuthorization(device.grant, `${ANTIGRAVITY_REDIRECT_URI}?state=${device.grant.state}&code=4%2Fabc`);
   assert.deepEqual(session.tokens, { access: "access-1", refresh: "refresh-1", accountId: "proj-9", residency: "" });
   assert.equal(session.account, "dev@example.com");
   assert.equal(session.plan, "pro");

@@ -39,7 +39,7 @@ test("a full layout is an email-safe document with inline styles and console col
     paragraphs: ["Das angehängte PDF zeigt die täglichen Ausgaben."],
     action: { label: "Nutzung öffnen", href: "https://hub.example/usage" },
   });
-  assert.ok(html.startsWith("<!DOCTYPE html>\n<html lang=\"de\">"));
+  assert.ok(html.startsWith('<!DOCTYPE html>\n<html lang="de">'));
   assert.match(html, /<title>Usage report<\/title>/);
   assert.match(html, /<h1 [^>]*>Usage report<\/h1>/);
   assert.match(html, /role="presentation"/);
@@ -47,7 +47,14 @@ test("a full layout is an email-safe document with inline styles and console col
   assert.match(html, /<th align="right"[^>]*>Ausgaben<\/th>/);
   assert.match(html, /<caption[^>]*>Ausgaben nach Modell<\/caption>/);
   assert.match(html, /#5252e8/);
-  for (const text of ["Acme · September 2026", "12,30 $", "gpt-5", "Das angehängte PDF zeigt die täglichen Ausgaben.", "Periods use UTC days.", "LLM Hub"]) {
+  for (const text of [
+    "Acme · September 2026",
+    "12,30 $",
+    "gpt-5",
+    "Das angehängte PDF zeigt die täglichen Ausgaben.",
+    "Periods use UTC days.",
+    "LLM Hub",
+  ]) {
     assert.ok(html.includes(text), text);
   }
   assert.doesNotMatch(html, /<script|<link|<img|<style|src=|url\(|class=/i);

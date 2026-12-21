@@ -16,9 +16,7 @@ function amzDate(date: Date): { amz: string; day: string } {
   return { amz: iso.slice(0, 15) + "Z", day: iso.slice(0, 8) };
 }
 
-function normalizeHeaders(
-  headers: Record<string, string>,
-): { canonical: string; signed: string; map: Record<string, string> } {
+function normalizeHeaders(headers: Record<string, string>): { canonical: string; signed: string; map: Record<string, string> } {
   const map: Record<string, string> = {};
   for (const [key, value] of Object.entries(headers)) {
     map[key.toLowerCase()] = value.trim().replace(/\s+/g, " ");
@@ -28,12 +26,7 @@ function normalizeHeaders(
   return { canonical, signed: names.join(";"), map };
 }
 
-function signingKey(
-  secret: string,
-  day: string,
-  region: string,
-  service: string,
-): Buffer {
+function signingKey(secret: string, day: string, region: string, service: string): Buffer {
   const kDate = hmac(`AWS4${secret}`, day);
   const kRegion = hmac(kDate, region);
   const kService = hmac(kRegion, service);
@@ -45,34 +38,18 @@ function uriEncode(value: string): string {
 }
 
 function canonicalQuery(url: URL): string {
-  const params = [...url.searchParams.entries()].sort(([a], [b]) =>
-    a < b ? -1 : a > b ? 1 : 0,
-  );
-  return params
-    .map(
-      ([k, v]) =>
-        `${uriEncode(k)}=${uriEncode(v)}`,
-    )
-    .join("&");
+  const params = [...url.searchParams.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return params.map(([k, v]) => `${uriEncode(k)}=${uriEncode(v)}`).join("&");
 }
 
-function canonicalRequest(input: {
-  method: string;
-  url: URL;
-  headers: Record<string, string>;
-  bodySha256: string;
-}): { canonical: string; signedHeaders: string } {
+function canonicalRequest(input: { method: string; url: URL; headers: Record<string, string>; bodySha256: string }): {
+  canonical: string;
+  signedHeaders: string;
+} {
   const { canonical: headerBlock, signed } = normalizeHeaders(input.headers);
   const uri = input.url.pathname || "/";
   const query = canonicalQuery(input.url);
-  const canonical = [
-    input.method.toUpperCase(),
-    uri,
-    query,
-    headerBlock,
-    signed,
-    input.bodySha256,
-  ].join("\n");
+  const canonical = [input.method.toUpperCase(), uri, query, headerBlock, signed, input.bodySha256].join("\n");
   return { canonical, signedHeaders: signed };
 }
 
@@ -98,16 +75,8 @@ export function authorizationHeader(input: SignInput): {
     bodySha256: payloadHash,
   });
   const scope = `${day}/${input.region}/${service}/aws4_request`;
-  const stringToSign = [
-    "AWS4-HMAC-SHA256",
-    amz,
-    scope,
-    sha256Hex(canonical),
-  ].join("\n");
-  const signature = createHmac(
-    "sha256",
-    signingKey(input.secretAccessKey, day, input.region, service),
-  )
+  const stringToSign = ["AWS4-HMAC-SHA256", amz, scope, sha256Hex(canonical)].join("\n");
+  const signature = createHmac("sha256", signingKey(input.secretAccessKey, day, input.region, service))
     .update(stringToSign)
     .digest("hex");
   const authorization = `AWS4-HMAC-SHA256 Credential=${input.accessKeyId}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`;

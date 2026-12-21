@@ -19,10 +19,7 @@ function routeFiles(dir: string): string[] {
 type Handler = (req: Request, ctx: { params: Promise<Record<string, string>> }) => Promise<Response>;
 
 async function gatewayHandlers() {
-  const files = [
-    ...routeFiles(path.join(root, "src/app/api/v1")),
-    ...routeFiles(path.join(root, "src/app/api/subscription")),
-  ];
+  const files = [...routeFiles(path.join(root, "src/app/api/v1")), ...routeFiles(path.join(root, "src/app/api/subscription"))];
   const handlers: { name: string; url: string; method: string; handler: Handler }[] = [];
   for (const file of files) {
     const relative = path.relative(path.join(root, "src/app"), path.dirname(file));
@@ -50,10 +47,7 @@ function call(entry: { url: string; method: string; handler: Handler }, headers:
 
 function assertAuthenticationError(name: string, status: number, body: { error?: { code?: string; type?: string } }) {
   assert.equal(status, 401, name);
-  assert.ok(
-    body.error?.code === "invalid_api_key" || body.error?.type === "authentication_error",
-    `${name} ${JSON.stringify(body)}`,
-  );
+  assert.ok(body.error?.code === "invalid_api_key" || body.error?.type === "authentication_error", `${name} ${JSON.stringify(body)}`);
 }
 
 test("every /api/v1 and subscription handler rejects requests without a key before reading them", async () => {

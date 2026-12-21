@@ -228,10 +228,17 @@ export default function InstanceDialog({
         </div>
         <TextField fullWidth value={baseUrl} onChange={setBaseUrl} isInvalid={!urlOk} isDisabled={busy}>
           <Label>{t("instances.field.url", { kind: hosted ? "hosted" : "remote" })}</Label>
-          <Input type="url" autoComplete="off" spellCheck={false} placeholder={hosted ? "https://pve-01.example.com:8006/api2/json" : "https://mcp.example.com/mcp"} />
+          <Input
+            type="url"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder={hosted ? "https://pve-01.example.com:8006/api2/json" : "https://mcp.example.com/mcp"}
+          />
           {urlOk ? (
             <Description>
-              {server.url ? t("instances.field.urlHint", { url: server.url }) : t("instances.field.urlRequired", { kind: hosted ? "hosted" : "remote" })}
+              {server.url
+                ? t("instances.field.urlHint", { url: server.url })
+                : t("instances.field.urlRequired", { kind: hosted ? "hosted" : "remote" })}
             </Description>
           ) : (
             <FieldError>{t("instances.field.urlInvalid")}</FieldError>
@@ -280,7 +287,9 @@ export default function InstanceDialog({
                 <p className="text-sm text-foreground">
                   {t("instances.oauth.state", { state: login ? login.status : savedOAuth ? "none" : "unsaved" })}
                 </p>
-                {login?.needsScope ? <p className="text-xs break-words text-warning">{t("oauth.needsScope", { scope: login.needsScope })}</p> : null}
+                {login?.needsScope ? (
+                  <p className="text-xs break-words text-warning">{t("oauth.needsScope", { scope: login.needsScope })}</p>
+                ) : null}
               </div>
             </Card.Content>
           </Card>

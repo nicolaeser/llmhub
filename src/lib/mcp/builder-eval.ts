@@ -40,13 +40,29 @@ export type EvalProduced = { server: EvalProducedServer | null; tools: HostedToo
 
 export type EvalFinding = { category: McpJevCategory; operation: string; field: string; problem: string };
 
-export type EvalOperationScore = { operation: string; tool: string | null; checks: number; passed: number; score: number; findings: EvalFinding[] };
+export type EvalOperationScore = {
+  operation: string;
+  tool: string | null;
+  checks: number;
+  passed: number;
+  score: number;
+  findings: EvalFinding[];
+};
 
 export type EvalRatio = { checked: number; correct: number; rate: number };
 
 export type EvalScore = {
   operations: { expected: number; produced: number; matched: number; recall: number; precision: number; f1: number };
-  params: { expected: number; found: number; invented: number; recall: number; precision: number; location: EvalRatio; required: EvalRatio; type: EvalRatio };
+  params: {
+    expected: number;
+    found: number;
+    invented: number;
+    recall: number;
+    precision: number;
+    location: EvalRatio;
+    required: EvalRatio;
+    type: EvalRatio;
+  };
   queryStyle: EvalRatio;
   body: EvalRatio;
   action: EvalRatio;
@@ -121,7 +137,9 @@ function typeOf(schema: unknown): string {
 
 function deepObjectMembers(name: string, produced: WireParam[], used: ReadonlySet<WireParam>): WireParam[] {
   const prefix = `${name.toLowerCase()}[`;
-  return produced.filter((param) => !used.has(param) && param.in === "query" && param.name.toLowerCase().startsWith(prefix) && param.name.endsWith("]"));
+  return produced.filter(
+    (param) => !used.has(param) && param.in === "query" && param.name.toLowerCase().startsWith(prefix) && param.name.endsWith("]"),
+  );
 }
 
 export function wireParams(tool: HostedTool): WireParam[] {
@@ -144,7 +162,7 @@ export function wireParams(tool: HostedTool): WireParam[] {
   }
   for (const [arg, param] of mapped) {
     if (param.in === "path") continue;
-    push(arg, param.name, param.in, param.in === "query" ? param.style ?? "form" : "", param.explode ?? true);
+    push(arg, param.name, param.in, param.in === "query" ? (param.style ?? "form") : "", param.explode ?? true);
   }
   for (const arg of Object.keys(properties)) {
     if (seen.has(arg)) continue;
@@ -213,7 +231,13 @@ function emptyTally(): Tally {
   };
 }
 
-function scoreOperation(label: string, expected: EvalOperation, tool: HostedTool, server: EvalProducedServer | null, tally: Tally): EvalOperationScore {
+function scoreOperation(
+  label: string,
+  expected: EvalOperation,
+  tool: HostedTool,
+  server: EvalProducedServer | null,
+  tally: Tally,
+): EvalOperationScore {
   const findings: EvalFinding[] = [];
   let checks = 1;
   let passed = 1;
@@ -227,7 +251,8 @@ function scoreOperation(label: string, expected: EvalOperation, tool: HostedTool
     }
     findings.push({ category, operation: label, field, problem });
   };
-  if (expected.action) check(tally.action, tool.action === expected.action, "action_wrong", "action", `expected ${expected.action}, got ${tool.action}`);
+  if (expected.action)
+    check(tally.action, tool.action === expected.action, "action_wrong", "action", `expected ${expected.action}, got ${tool.action}`);
   const produced = wireParams(tool);
   const used = new Set<WireParam>();
   let pathIndex = 0;
@@ -251,12 +276,25 @@ function scoreOperation(label: string, expected: EvalOperation, tool: HostedTool
     tally.params.found += 1;
     check(tally.location, found.in === param.in, "param_location", field, `expected in ${param.in}, got ${found.in}`);
     if (param.required !== undefined && param.in !== "path") {
-      check(tally.required, found.required === param.required, "param_required", field, `expected required ${param.required}, got ${found.required}`);
+      check(
+        tally.required,
+        found.required === param.required,
+        "param_required",
+        field,
+        `expected required ${param.required}, got ${found.required}`,
+      );
     }
-    if (param.type) check(tally.type, typeMatches(param.type, found.type), "param_type", field, `expected type ${param.type}, got ${found.type || "none"}`);
+    if (param.type)
+      check(tally.type, typeMatches(param.type, found.type), "param_type", field, `expected type ${param.type}, got ${found.type || "none"}`);
     if (param.style && found.in === "query") {
       const ok = found.style === param.style && (param.explode === undefined || found.explode === param.explode);
-      check(tally.queryStyle, ok, "query_style", field, `expected ${param.style}${param.explode === undefined ? "" : ` explode=${param.explode}`}, got ${found.style || "none"} explode=${found.explode}`);
+      check(
+        tally.queryStyle,
+        ok,
+        "query_style",
+        field,
+        `expected ${param.style}${param.explode === undefined ? "" : ` explode=${param.explode}`}, got ${found.style || "none"} explode=${found.explode}`,
+      );
     }
   }
   if (expected.exhaustive !== false && expected.params) {
@@ -265,14 +303,31 @@ function scoreOperation(label: string, expected: EvalOperation, tool: HostedTool
       if (used.has(param)) continue;
       tally.params.invented += 1;
       checks += 1;
-      findings.push({ category: "param_invented", operation: label, field: `${param.in}.${param.name}`, problem: `parameter ${param.name} (${param.in}) is not documented` });
+      findings.push({
+        category: "param_invented",
+        operation: label,
+        field: `${param.in}.${param.name}`,
+        problem: `parameter ${param.name} (${param.in}) is not documented`,
+      });
     }
   }
   if (expected.body) {
     const encoding = tool.body?.encoding ?? "json";
-    check(tally.body, encoding === expected.body.encoding, "body_encoding", "body.encoding", `expected ${expected.body.encoding}, got ${encoding}`);
+    check(
+      tally.body,
+      encoding === expected.body.encoding,
+      "body_encoding",
+      "body.encoding",
+      `expected ${expected.body.encoding}, got ${encoding}`,
+    );
     if (expected.body.root !== undefined) {
-      check(tally.body, Boolean(tool.body?.root) === expected.body.root, "body_shape", "body.root", expected.body.root ? "the body should be one root argument" : "the body should not be a root argument");
+      check(
+        tally.body,
+        Boolean(tool.body?.root) === expected.body.root,
+        "body_shape",
+        "body.root",
+        expected.body.root ? "the body should be one root argument" : "the body should not be a root argument",
+      );
     }
     for (const file of expected.body.files ?? []) {
       const files = (tool.body?.files ?? []).map((arg) => tool.body?.fields?.[arg] ?? arg);
@@ -289,7 +344,13 @@ function scoreOperation(label: string, expected: EvalOperation, tool: HostedTool
     check(tally.response, kind === expected.response.kind, "response_wrong", "response.kind", `expected ${expected.response.kind}, got ${kind}`);
   }
   if (expected.response?.items) {
-    check(tally.response, tool.response?.items === expected.response.items, "response_wrong", "response.items", `expected items at ${expected.response.items}, got ${tool.response?.items ?? "none"}`);
+    check(
+      tally.response,
+      tool.response?.items === expected.response.items,
+      "response_wrong",
+      "response.items",
+      `expected items at ${expected.response.items}, got ${tool.response?.items ?? "none"}`,
+    );
   }
   return { operation: label, tool: tool.name, checks, passed, score: share(passed, checks), findings };
 }
@@ -351,7 +412,9 @@ export function scoreBuild(produced: EvalProduced, expected: EvalExpected): Eval
     const method = pair.expected.method.toUpperCase();
     const named = pair.expected.name ? [...free].find((slot) => tools[slot]!.tool.name === pair.expected.name) : undefined;
     const wrongMethod = [...free].find((slot) => fullPath(producedBase, tools[slot]!.tool.path) === path);
-    const wrongPath = [...free].find((slot) => tools[slot]!.tool.method === method && similarPath(fullPath(producedBase, tools[slot]!.tool.path), path));
+    const wrongPath = [...free].find(
+      (slot) => tools[slot]!.tool.method === method && similarPath(fullPath(producedBase, tools[slot]!.tool.path), path),
+    );
     let finding: EvalFinding;
     let tool: string | null = null;
     if (named !== undefined) {
@@ -361,7 +424,12 @@ export function scoreBuild(produced: EvalProduced, expected: EvalExpected): Eval
     } else if (wrongMethod !== undefined) {
       free.delete(wrongMethod);
       tool = tools[wrongMethod]!.tool.name;
-      finding = { category: "method_wrong", operation: pair.label, field: "method", problem: `tool ${tool} uses ${tools[wrongMethod]!.tool.method}` };
+      finding = {
+        category: "method_wrong",
+        operation: pair.label,
+        field: "method",
+        problem: `tool ${tool} uses ${tools[wrongMethod]!.tool.method}`,
+      };
     } else if (wrongPath !== undefined) {
       free.delete(wrongPath);
       tool = tools[wrongPath]!.tool.name;
@@ -374,26 +442,49 @@ export function scoreBuild(produced: EvalProduced, expected: EvalExpected): Eval
   }
   for (const slot of free) {
     const { tool, key } = tools[slot]!;
-    findings.push({ category: "operation_invented", operation: key, field: "operation", problem: `tool ${tool.name} is not an expected operation` });
+    findings.push({
+      category: "operation_invented",
+      operation: key,
+      field: "operation",
+      problem: `tool ${tool.name} is not an expected operation`,
+    });
   }
   let baseUrl: boolean | null = null;
   if (expected.baseUrl !== undefined) {
     baseUrl = Boolean(producedBase) && originOf(producedBase) === originOf(expected.baseUrl);
-    if (!baseUrl) findings.push({ category: "base_url_wrong", operation: "server", field: "baseUrl", problem: `expected ${expected.baseUrl}, got ${producedBase || "none"}` });
+    if (!baseUrl)
+      findings.push({
+        category: "base_url_wrong",
+        operation: "server",
+        field: "baseUrl",
+        problem: `expected ${expected.baseUrl}, got ${producedBase || "none"}`,
+      });
   }
   let auth: boolean | null = null;
   if (expected.auth) {
     const type = produced.server?.authType ?? "none";
     const header = (produced.server?.authHeader ?? "").toLowerCase();
     auth = type === expected.auth.type && (!expected.auth.header || header === expected.auth.header.toLowerCase());
-    if (!auth) findings.push({ category: "auth_wrong", operation: "server", field: "auth", problem: `expected ${expected.auth.type}${expected.auth.header ? ` ${expected.auth.header}` : ""}, got ${type}${header ? ` ${header}` : ""}` });
+    if (!auth)
+      findings.push({
+        category: "auth_wrong",
+        operation: "server",
+        field: "auth",
+        problem: `expected ${expected.auth.type}${expected.auth.header ? ` ${expected.auth.header}` : ""}, got ${type}${header ? ` ${header}` : ""}`,
+      });
   }
   for (const [name, value] of Object.entries(expected.headers ?? {})) {
     tally.headers.checked += 1;
     const headers = produced.server?.headers ?? {};
     const key = Object.keys(headers).find((header) => header.toLowerCase() === name.toLowerCase());
     if (key && headers[key] === value) tally.headers.correct += 1;
-    else findings.push({ category: "header_missing", operation: "server", field: `headers.${name}`, problem: `header ${name}: ${value} is not sent` });
+    else
+      findings.push({
+        category: "header_missing",
+        operation: "server",
+        field: `headers.${name}`,
+        problem: `header ${name}: ${value} is not sent`,
+      });
   }
   const expectedCount = expected.operations.length;
   const recall = share(matched, expectedCount);

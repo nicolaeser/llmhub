@@ -22,6 +22,4 @@ export const GET = appRoute({ permission: PERMISSIONS.CHAT_USE, query: chatListQ
   }
 });
 
-export const POST = appRoute({ permission: PERMISSIONS.CHAT_USE, body: chatCreateBodySchema }, ({ body }) =>
-  createConversation(body),
-);
+export const POST = appRoute({ permission: PERMISSIONS.CHAT_USE, body: chatCreateBodySchema }, ({ body }) => createConversation(body));

@@ -28,8 +28,6 @@ export function updateStatus(current: string, releases: PublishedRelease[]): Upd
   const status = { current, latest: latest.tag, url: latest.url };
   if (latest.tag === current) return { ...status, available: false };
   const running = pool.find((release) => release.tag === current);
-  const available = running
-    ? Date.parse(latest.publishedAt) > Date.parse(running.publishedAt)
-    : releaseDate(latest.tag) > releaseDate(current);
+  const available = running ? Date.parse(latest.publishedAt) > Date.parse(running.publishedAt) : releaseDate(latest.tag) > releaseDate(current);
   return { ...status, available };
 }

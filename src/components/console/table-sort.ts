@@ -7,10 +7,7 @@ export type ColumnSort = {
 
 export type SortValue = string | number | boolean | null;
 
-export function columnSort(
-  descriptor: { column?: unknown; direction?: string },
-  current: ColumnSort | null,
-): ColumnSort {
+export function columnSort(descriptor: { column?: unknown; direction?: string }, current: ColumnSort | null): ColumnSort {
   const column = String(descriptor.column ?? "");
   if (!current || current.column !== column) return { column, direction: "descending" };
   return { column, direction: descriptor.direction === "ascending" ? "ascending" : "descending" };
@@ -29,11 +26,7 @@ export function compareSortValues(left: SortValue, right: SortValue): number {
   return String(left).localeCompare(String(right), undefined, { numeric: true, sensitivity: "base" });
 }
 
-export function sortByColumn<T>(
-  rows: readonly T[],
-  sort: ColumnSort | null,
-  value: (row: T, column: string) => SortValue,
-): T[] {
+export function sortByColumn<T>(rows: readonly T[], sort: ColumnSort | null, value: (row: T, column: string) => SortValue): T[] {
   if (!sort) return rows as T[];
   const direction = sort.direction === "ascending" ? 1 : -1;
   return rows

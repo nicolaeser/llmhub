@@ -53,9 +53,7 @@ function xmlEscape(value: string): string {
 }
 
 export function completeMultipartBody(etags: readonly string[]): string {
-  const parts = etags
-    .map((etag, index) => `<Part><PartNumber>${index + 1}</PartNumber><ETag>${xmlEscape(etag)}</ETag></Part>`)
-    .join("");
+  const parts = etags.map((etag, index) => `<Part><PartNumber>${index + 1}</PartNumber><ETag>${xmlEscape(etag)}</ETag></Part>`).join("");
   return `<CompleteMultipartUpload xmlns="http://s3.amazonaws.com/doc/2006-03-01/">${parts}</CompleteMultipartUpload>`;
 }
 

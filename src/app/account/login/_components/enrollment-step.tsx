@@ -67,17 +67,8 @@ export default function EnrollmentStep({
   if (confirmed) {
     return (
       <div className="space-y-5">
-        <RecoveryCodesPanel
-          codes={confirmed.codes}
-          acknowledged={acknowledged}
-          onAcknowledgedChange={setAcknowledged}
-        />
-        <Button
-          fullWidth
-          size="lg"
-          isDisabled={!acknowledged}
-          onPress={() => onResult(confirmed.next)}
-        >
+        <RecoveryCodesPanel codes={confirmed.codes} acknowledged={acknowledged} onAcknowledgedChange={setAcknowledged} />
+        <Button fullWidth size="lg" isDisabled={!acknowledged} onPress={() => onResult(confirmed.next)}>
           {t("continue")}
         </Button>
       </div>
@@ -113,13 +104,7 @@ export default function EnrollmentStep({
         </Alert>
       ) : null}
       {enrollment ? (
-        <Button
-          fullWidth
-          size="lg"
-          isPending={activating}
-          isDisabled={busy || !/^\d{6}$/.test(value.code)}
-          onPress={() => activate(value.code)}
-        >
+        <Button fullWidth size="lg" isPending={activating} isDisabled={busy || !/^\d{6}$/.test(value.code)} onPress={() => activate(value.code)}>
           {({ isPending }) => (
             <>
               {isPending ? <Spinner color="current" size="sm" /> : null}
@@ -128,20 +113,10 @@ export default function EnrollmentStep({
           )}
         </Button>
       ) : (
-        <Button
-          fullWidth
-          size="lg"
-          isPending={starting}
-          isDisabled={busy}
-          onPress={begin}
-        >
+        <Button fullWidth size="lg" isPending={starting} isDisabled={busy} onPress={begin}>
           {({ isPending }) => (
             <>
-              {isPending ? (
-                <Spinner color="current" size="sm" />
-              ) : (
-                <ShieldCheck size={16} aria-hidden />
-              )}
+              {isPending ? <Spinner color="current" size="sm" /> : <ShieldCheck size={16} aria-hidden />}
               {t("startEnrollment")}
             </>
           )}

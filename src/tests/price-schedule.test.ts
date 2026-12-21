@@ -2,15 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "bun:test";
 import { modelEntry } from "@/lib/gateway/core";
 import { modelPricing } from "@/lib/gateway/catalog/model-pricing";
-import {
-  clockMinute,
-  isTimeZone,
-  localMinute,
-  minuteClock,
-  priceAt,
-  scheduleOverlaps,
-  windowValid,
-} from "@/lib/gateway/billing/price-schedule";
+import { clockMinute, isTimeZone, localMinute, minuteClock, priceAt, scheduleOverlaps, windowValid } from "@/lib/gateway/billing/price-schedule";
 import type { PriceSchedule } from "@/types/billing";
 
 const day = { cost_input_per_1k: 0.002, cost_output_per_1k: 0.006 };

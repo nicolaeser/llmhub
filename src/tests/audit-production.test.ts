@@ -39,8 +39,13 @@ test("bun audit output with findings, a clean report, and a failed run are told 
 });
 
 test("blocking advisories come from advisory entries, once per advisory and package", () => {
-  const found = blockingAdvisories(report(PICOMATCH, PICOMATCH, { ...PICOMATCH, url: "https://github.com/advisories/GHSA-aaaa-bbbb-cccc", severity: "moderate" }).report);
-  assert.deepEqual(found.map((entry) => `${entry.advisory} ${entry.package} ${entry.range}`), ["GHSA-fc5q-39xc-vjpf picomatch <=4.0.7"]);
+  const found = blockingAdvisories(
+    report(PICOMATCH, PICOMATCH, { ...PICOMATCH, url: "https://github.com/advisories/GHSA-aaaa-bbbb-cccc", severity: "moderate" }).report,
+  );
+  assert.deepEqual(
+    found.map((entry) => `${entry.advisory} ${entry.package} ${entry.range}`),
+    ["GHSA-fc5q-39xc-vjpf picomatch <=4.0.7"],
+  );
 });
 
 test("an advisory without an exception fails the audit", () => {
@@ -55,7 +60,10 @@ test("a matching exception passes until its review date", () => {
 });
 
 test("an exception stops covering an advisory whose range or package changed", () => {
-  assert.match(auditProblems(report({ ...PICOMATCH, vulnerable_versions: "<4.0.8" }), [exception], "2026-11-18")[0], /range changed from <=4\.0\.7/);
+  assert.match(
+    auditProblems(report({ ...PICOMATCH, vulnerable_versions: "<4.0.8" }), [exception], "2026-11-18")[0],
+    /range changed from <=4\.0\.7/,
+  );
   const problems = auditProblems({ report: { micromatch: [PICOMATCH] } }, [exception], "2026-11-18");
   assert.equal(problems.length, 2);
   assert.match(problems[1], /no longer appears/);
@@ -63,5 +71,8 @@ test("an exception stops covering an advisory whose range or package changed", (
 
 test("a stale exception and a failed audit both fail", () => {
   assert.match(auditProblems({ report: {} }, [exception], "2026-11-18")[0], /remove its exception/);
-  assert.match(auditProblems(auditReport({ status: 1, stdout: "", stderr: "error: registry unreachable" }), [], "2026-11-18")[0], /registry unreachable/);
+  assert.match(
+    auditProblems(auditReport({ status: 1, stdout: "", stderr: "error: registry unreachable" }), [], "2026-11-18")[0],
+    /registry unreachable/,
+  );
 });

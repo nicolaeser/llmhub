@@ -5,7 +5,6 @@ import { cliProxyImportBodySchema } from "@/schemas/app/providers";
 
 export const dynamic = "force-dynamic";
 
-export const POST = appRoute(
-  { permission: PERMISSIONS.PROVIDERS_MANAGE, platformOnly: true, body: cliProxyImportBodySchema },
-  ({ body }) => importCliProxyAuthFiles(body),
+export const POST = appRoute({ permission: PERMISSIONS.PROVIDERS_MANAGE, platformOnly: true, body: cliProxyImportBodySchema }, ({ body }) =>
+  importCliProxyAuthFiles(body),
 );

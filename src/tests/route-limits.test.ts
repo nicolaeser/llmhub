@@ -108,7 +108,10 @@ test("permittedDeployments drops custom endpoints under any data rule", async ()
     permittedDeployments(backup.mapped, undefined).map((dep) => dep.id),
     ["backup-local", "backup-us"],
   );
-  assert.deepEqual(permittedDeployments(backup.mapped, [usOnly]).map((dep) => dep.id), ["backup-us"]);
+  assert.deepEqual(
+    permittedDeployments(backup.mapped, [usOnly]).map((dep) => dep.id),
+    ["backup-us"],
+  );
   assert.deepEqual(permittedDeployments(backup.mapped, [zdrOnly]), []);
 });
 

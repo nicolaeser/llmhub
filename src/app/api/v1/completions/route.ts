@@ -4,12 +4,7 @@ import { restoreClientJson, restoreClientChatStream } from "@/lib/gateway/safety
 import { modelChain } from "@/lib/gateway/access/gate";
 import { gatewayRoute, screenModelRequest, validRequest } from "@/lib/gateway/endpoints/pipeline";
 import { GateError } from "@/lib/gateway/errors";
-import {
-  chatToCompletion,
-  completionPrompts,
-  CompletionStreamEncoder,
-  completionToChat,
-} from "@/lib/gateway/protocols/completions";
+import { chatToCompletion, completionPrompts, CompletionStreamEncoder, completionToChat } from "@/lib/gateway/protocols/completions";
 import { pipeChatStream } from "@/lib/gateway/protocols/chat-stream";
 import { newId } from "@/lib/gateway/core";
 import { completionsRequestSchema } from "@/schemas/completions";
@@ -57,14 +52,17 @@ export const POST = gatewayRoute(async (req) => {
   return NextResponse.json(
     restoreClientJson(
       principal.trace,
-      chatToCompletion(results.map((result) => result.json), {
-        id,
-        created,
-        model,
-        n: request.n ?? 1,
-        prompts,
-        echo: request.echo === true,
-      }),
+      chatToCompletion(
+        results.map((result) => result.json),
+        {
+          id,
+          created,
+          model,
+          n: request.n ?? 1,
+          prompts,
+          echo: request.echo === true,
+        },
+      ),
     ),
   );
 });

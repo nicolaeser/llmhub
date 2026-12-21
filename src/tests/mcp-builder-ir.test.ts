@@ -71,16 +71,25 @@ test("a form body compiles to form encoding and undeclared path and query names 
       name: "create_token",
       method: "POST",
       path: "/token",
-      requestBody: { content: { "application/x-www-form-urlencoded": { schema: { type: "object", properties: { username: { type: "string" } } } } } },
+      requestBody: {
+        content: { "application/x-www-form-urlencoded": { schema: { type: "object", properties: { username: { type: "string" } } } } },
+      },
     },
     BASE,
   );
   assert.equal(login?.body?.encoding, "form");
-  const wrapped = operationDocument({ operation: "op3", name: "get_pet", method: "GET", path: "https://api.files.test/v1/pets/{pet id}?expand=true" }, BASE);
+  const wrapped = operationDocument(
+    { operation: "op3", name: "get_pet", method: "GET", path: "https://api.files.test/v1/pets/{pet id}?expand=true" },
+    BASE,
+  );
   assert.ok(wrapped);
   assert.equal(wrapped.path, "/pets/{pet_id}");
-  const operation = (wrapped.document.paths as Record<string, Record<string, { parameters: { name: string; in: string }[] }>>)["/pets/{pet_id}"]!.get!;
-  assert.deepEqual(operation.parameters.map((parameter) => `${parameter.in}:${parameter.name}`), ["path:pet_id", "query:expand"]);
+  const operation = (wrapped.document.paths as Record<string, Record<string, { parameters: { name: string; in: string }[] }>>)["/pets/{pet_id}"]!
+    .get!;
+  assert.deepEqual(
+    operation.parameters.map((parameter) => `${parameter.in}:${parameter.name}`),
+    ["path:pet_id", "query:expand"],
+  );
 });
 
 test("batch answers read OpenAPI operations and old tool-shaped entries side by side", () => {
@@ -89,13 +98,40 @@ test("batch answers read OpenAPI operations and old tool-shaped entries side by 
       name: "Files",
       baseUrl: BASE,
       authType: "bearer",
-      operations: [{ operation: "op1", name: "list_files", method: "get", path: "/files", summary: "List files", parameters: [{ name: "page", in: "query", schema: { type: "integer" } }] }],
-      tools: [{ operation: "op2", name: "get_file", title: "Get", description: "Gets a file.", action: "read", method: "GET", path: "/files/{id}", query: [], inputSchema: { type: "object", properties: {} } }],
+      operations: [
+        {
+          operation: "op1",
+          name: "list_files",
+          method: "get",
+          path: "/files",
+          summary: "List files",
+          parameters: [{ name: "page", in: "query", schema: { type: "integer" } }],
+        },
+      ],
+      tools: [
+        {
+          operation: "op2",
+          name: "get_file",
+          title: "Get",
+          description: "Gets a file.",
+          action: "read",
+          method: "GET",
+          path: "/files/{id}",
+          query: [],
+          inputSchema: { type: "object", properties: {} },
+        },
+      ],
       skipped: [{ operation: "op3", reason: "Webhook." }],
     }),
     BASE,
   );
-  assert.deepEqual(answer.tools.map((entry) => [entry.operation, entry.tool?.name]), [["op1", "list_files"], ["op2", "get_file"]]);
+  assert.deepEqual(
+    answer.tools.map((entry) => [entry.operation, entry.tool?.name]),
+    [
+      ["op1", "list_files"],
+      ["op2", "get_file"],
+    ],
+  );
   assert.deepEqual(answer.tools[0]!.tool?.inputSchema.properties, { page: { type: "integer" } });
   assert.deepEqual(answer.skipped, [{ operation: "op3", reason: "Webhook." }]);
   assert.equal(isOperationEntry({ method: "get", path: "/x", inputSchema: {} }), false);
@@ -105,31 +141,68 @@ test("batch answers read OpenAPI operations and old tool-shaped entries side by 
 
 test("lint flags wrong locations, missing path arguments, bodies on GET, and file uploads outside multipart", () => {
   const misplaced = lintTool(
-    tool({ path: "/pets/{petId}", inputSchema: { type: "object", properties: { petId: { type: "string" } }, required: ["petId"] }, params: [{ arg: "petId", name: "petId", in: "query" }] }),
+    tool({
+      path: "/pets/{petId}",
+      inputSchema: { type: "object", properties: { petId: { type: "string" } }, required: ["petId"] },
+      params: [{ arg: "petId", name: "petId", in: "query" }],
+    }),
     { method: "GET", path: "/pets/{id}" },
     LINT,
   );
-  assert.deepEqual(misplaced.map((issue) => `${issue.severity}:${issue.category}`), ["blocker:param_location"]);
+  assert.deepEqual(
+    misplaced.map((issue) => `${issue.severity}:${issue.category}`),
+    ["blocker:param_location"],
+  );
   const missing = lintTool(tool({ path: "/pets/{petId}" }), { method: "GET", path: "/pets/{petId}" }, LINT);
-  assert.deepEqual(missing.map((issue) => issue.category), ["param_missing"]);
+  assert.deepEqual(
+    missing.map((issue) => issue.category),
+    ["param_missing"],
+  );
   const bodyOnGet = lintTool(tool({ body: { encoding: "json" } }), { method: "GET", path: "/pets" }, LINT);
-  assert.deepEqual(bodyOnGet.map((issue) => issue.category), ["body_encoding"]);
+  assert.deepEqual(
+    bodyOnGet.map((issue) => issue.category),
+    ["body_encoding"],
+  );
   const files = lintTool(
-    tool({ method: "POST", action: "write", inputSchema: { type: "object", properties: { file: { type: "string" } } }, body: { encoding: "json", files: ["file"] } }),
+    tool({
+      method: "POST",
+      action: "write",
+      inputSchema: { type: "object", properties: { file: { type: "string" } } },
+      body: { encoding: "json", files: ["file"] },
+    }),
     { method: "POST", path: "/pets" },
     LINT,
   );
   assert.ok(hasBlocker(files));
-  assert.deepEqual(files.map((issue) => issue.category), ["body_encoding"]);
+  assert.deepEqual(
+    files.map((issue) => issue.category),
+    ["body_encoding"],
+  );
   const wrongMethod = lintTool(tool({}), { method: "DELETE", path: "/pets" }, LINT);
-  assert.deepEqual(wrongMethod.map((issue) => issue.category), ["method_wrong"]);
+  assert.deepEqual(
+    wrongMethod.map((issue) => issue.category),
+    ["method_wrong"],
+  );
   const credential = lintTool(
-    tool({ inputSchema: { type: "object", properties: { token: { type: "string" } } }, params: [{ arg: "token", name: "Authorization", in: "header" }] }),
+    tool({
+      inputSchema: { type: "object", properties: { token: { type: "string" } } },
+      params: [{ arg: "token", name: "Authorization", in: "header" }],
+    }),
     null,
     LINT,
   );
-  assert.deepEqual(credential.map((issue) => issue.category), ["auth_wrong"]);
-  const types = lintTool(tool({ description: "", inputSchema: { type: "object", properties: { when: { type: "datetime" }, kind: { type: "string", enum: [1, 2] } }, required: ["other"] } }), null, LINT);
+  assert.deepEqual(
+    credential.map((issue) => issue.category),
+    ["auth_wrong"],
+  );
+  const types = lintTool(
+    tool({
+      description: "",
+      inputSchema: { type: "object", properties: { when: { type: "datetime" }, kind: { type: "string", enum: [1, 2] } }, required: ["other"] },
+    }),
+    null,
+    LINT,
+  );
   assert.deepEqual(types.map((issue) => `${issue.severity}:${issue.category}`).sort(), [
     "major:param_required",
     "major:param_type",

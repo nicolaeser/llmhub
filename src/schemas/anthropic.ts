@@ -43,13 +43,7 @@ const imageBlockSchema = z.looseObject({
 
 const documentBlockSchema = z.looseObject({
   type: z.literal("document"),
-  source: z.discriminatedUnion("type", [
-    base64SourceSchema,
-    textSourceSchema,
-    urlSourceSchema,
-    fileSourceSchema,
-    contentSourceSchema,
-  ]),
+  source: z.discriminatedUnion("type", [base64SourceSchema, textSourceSchema, urlSourceSchema, fileSourceSchema, contentSourceSchema]),
   title: z.string().nullish(),
   cache_control: cacheControlSchema.nullish(),
 });
@@ -84,12 +78,7 @@ const toolResultBlockSchema = z.looseObject({
   content: z
     .union([
       z.string(),
-      z.array(
-        z.union([
-          z.discriminatedUnion("type", [textBlockSchema, imageBlockSchema, documentBlockSchema]),
-          passthroughBlockSchema,
-        ]),
-      ),
+      z.array(z.union([z.discriminatedUnion("type", [textBlockSchema, imageBlockSchema, documentBlockSchema]), passthroughBlockSchema])),
     ])
     .optional(),
   is_error: z.boolean().nullish(),
@@ -145,9 +134,7 @@ const thinkingConfigSchema = z.looseObject({
 
 const outputConfigSchema = z.looseObject({
   effort: z.string().nullish(),
-  format: z
-    .looseObject({ type: z.string().min(1), schema: z.record(z.string(), z.unknown()).nullish() })
-    .nullish(),
+  format: z.looseObject({ type: z.string().min(1), schema: z.record(z.string(), z.unknown()).nullish() }).nullish(),
 });
 
 const toolChoiceSchema = z.discriminatedUnion("type", [

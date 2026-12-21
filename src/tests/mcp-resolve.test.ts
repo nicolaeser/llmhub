@@ -94,18 +94,9 @@ test("each level grants the tools of its actions, and Everything adds delete and
 
 test("a level reaches everything below it and lower levels can only narrow it", () => {
   const pets = [server("pets")];
-  assert.deepEqual(
-    names(CHAIN, pets, [rule("pets", { orgId: "org1" }, "read"), rule("pets", { keyId: "key1" }, "all")]),
-    { pets: ["list"] },
-  );
-  assert.deepEqual(
-    names(CHAIN, pets, [rule("pets", { orgId: "org1" }, "all"), rule("pets", { keyId: "key1" }, "read")]),
-    { pets: ["list"] },
-  );
-  assert.deepEqual(
-    names(CHAIN, pets, [rule("pets", { orgId: "org1" }, "write"), rule("pets", { teamId: "team1" }, "none")]),
-    {},
-  );
+  assert.deepEqual(names(CHAIN, pets, [rule("pets", { orgId: "org1" }, "read"), rule("pets", { keyId: "key1" }, "all")]), { pets: ["list"] });
+  assert.deepEqual(names(CHAIN, pets, [rule("pets", { orgId: "org1" }, "all"), rule("pets", { keyId: "key1" }, "read")]), { pets: ["list"] });
+  assert.deepEqual(names(CHAIN, pets, [rule("pets", { orgId: "org1" }, "write"), rule("pets", { teamId: "team1" }, "none")]), {});
   assert.deepEqual(
     names({ ...CHAIN, teamId: "team2" }, pets, [rule("pets", { orgId: "org1" }, "write"), rule("pets", { teamId: "team1" }, "none")]),
     { pets: ["list", "save"] },
@@ -115,14 +106,8 @@ test("a level reaches everything below it and lower levels can only narrow it", 
 
 test("tool exceptions add or hide single tools, and a hide anywhere wins", () => {
   const pets = [server("pets")];
-  assert.deepEqual(
-    names(CHAIN, pets, [rule("pets", { orgId: "org1" }, "read", { extraTools: ["save"] })]),
-    { pets: ["list", "save"] },
-  );
-  assert.deepEqual(
-    names(CHAIN, pets, [rule("pets", { orgId: "org1" }, "write", { blockedTools: ["list"] })]),
-    { pets: ["save"] },
-  );
+  assert.deepEqual(names(CHAIN, pets, [rule("pets", { orgId: "org1" }, "read", { extraTools: ["save"] })]), { pets: ["list", "save"] });
+  assert.deepEqual(names(CHAIN, pets, [rule("pets", { orgId: "org1" }, "write", { blockedTools: ["list"] })]), { pets: ["save"] });
   assert.deepEqual(
     names(CHAIN, pets, [rule("pets", { orgId: "org1" }, "read"), rule("pets", { keyId: "key1" }, "read", { extraTools: ["save"] })]),
     { pets: ["list"] },
@@ -131,10 +116,7 @@ test("tool exceptions add or hide single tools, and a hide anywhere wins", () =>
     names(CHAIN, pets, [rule("pets", { orgId: "org1" }, "all"), rule("pets", { keyId: "key1" }, "inherit", { blockedTools: ["remove"] })]),
     { pets: ["list", "save", "ping"] },
   );
-  assert.deepEqual(
-    names(CHAIN, pets, [rule("pets", { keyId: "key1" }, "none", { extraTools: ["ping"] })]),
-    { pets: ["ping"] },
-  );
+  assert.deepEqual(names(CHAIN, pets, [rule("pets", { keyId: "key1" }, "none", { extraTools: ["ping"] })]), { pets: ["ping"] });
 });
 
 test("the default applies only where no level is set, and disabled or empty servers vanish", () => {
@@ -145,10 +127,9 @@ test("the default applies only where no level is set, and disabled or empty serv
   assert.deepEqual(names(CHAIN, [open], [rule("open", { orgId: "org1" }, "inherit", { blockedTools: ["list"] })]), {});
   assert.deepEqual(names(CHAIN, [server("off", { defaultAccess: "all", enabled: false })], []), {});
   assert.deepEqual(names(CHAIN, [server("empty", { defaultAccess: "all", tools: [] })], []), {});
-  assert.deepEqual(
-    names(CHAIN, [server("a", { defaultAccess: "all", toolsRestricted: true, allowedTools: ["list", "remove"] })], []),
-    { a: ["list", "remove"] },
-  );
+  assert.deepEqual(names(CHAIN, [server("a", { defaultAccess: "all", toolsRestricted: true, allowedTools: ["list", "remove"] })], []), {
+    a: ["list", "remove"],
+  });
   assert.equal(defaultAccessOf({ global: false, globalAccess: "read" }), "none");
   assert.equal(defaultAccessOf({ global: true, globalAccess: "read" }), "read");
   assert.equal(defaultAccessOf({ global: true, globalAccess: "bogus" }), "all");
@@ -203,24 +184,16 @@ test("an access token's own rules can narrow its owner's access but never widen 
   assert.deepEqual(names(token, pets, [rule("pets", { keyId: "key1" }, "all")]), {});
   assert.deepEqual(names(CHAIN, global, [rule("pets", { keyId: "key1" }, "all")]).pets, ["list", "save", "remove", "ping"]);
   assert.deepEqual(names(token, global, [rule("pets", { keyId: "key1" }, "all")]), { pets: ["list"] });
-  assert.deepEqual(
-    names(token, pets, [rule("pets", { memberId: "mem1" }, "write"), rule("pets", { keyId: "key1" }, "all")]),
-    { pets: ["list", "save"] },
-  );
-  assert.deepEqual(
-    names(token, pets, [rule("pets", { memberId: "mem1" }, "all"), rule("pets", { keyId: "key1" }, "read")]),
-    { pets: ["list"] },
-  );
+  assert.deepEqual(names(token, pets, [rule("pets", { memberId: "mem1" }, "write"), rule("pets", { keyId: "key1" }, "all")]), {
+    pets: ["list", "save"],
+  });
+  assert.deepEqual(names(token, pets, [rule("pets", { memberId: "mem1" }, "all"), rule("pets", { keyId: "key1" }, "read")]), { pets: ["list"] });
   assert.deepEqual(
     names(token, pets, [rule("pets", { orgId: "org1" }, "read"), rule("pets", { keyId: "key1" }, "read", { extraTools: ["save"] })]),
     { pets: ["list"] },
   );
   assert.deepEqual(names(token, pets, [rule("pets", { orgId: "org1" }, "all"), rule("pets", { keyId: "key1" }, "none")]), {});
-  const explained = explainAccess(
-    server("pets"),
-    [view("org", "org1", "all"), view("key", "key1", "read")],
-    token,
-  );
+  const explained = explainAccess(server("pets"), [view("org", "org1", "all"), view("key", "key1", "read")], token);
   assert.equal(explained.level, "read");
   assert.deepEqual(explained.tools, ["list"]);
   assert.equal(explainAccess(server("pets"), [view("key", "key1", "all")], token).state, "none");
@@ -233,14 +206,12 @@ const USER_CHAIN: McpChain = { orgId: "org1", teamId: "", projectId: "", memberI
 test("a console-user rule sits between member and key and binds only chains the user owns", () => {
   const pets = [server("pets")];
   assert.deepEqual(names(USER_CHAIN, pets, [rule("pets", { userId: "user1" }, "write")]), { pets: ["list", "save"] });
-  assert.deepEqual(
-    names(USER_CHAIN, pets, [rule("pets", { orgId: "org1" }, "read"), rule("pets", { userId: "user1" }, "all")]),
-    { pets: ["list"] },
-  );
-  assert.deepEqual(
-    names(USER_CHAIN, pets, [rule("pets", { userId: "user1" }, "write"), rule("pets", { keyId: "key1" }, "read")]),
-    { pets: ["list"] },
-  );
+  assert.deepEqual(names(USER_CHAIN, pets, [rule("pets", { orgId: "org1" }, "read"), rule("pets", { userId: "user1" }, "all")]), {
+    pets: ["list"],
+  });
+  assert.deepEqual(names(USER_CHAIN, pets, [rule("pets", { userId: "user1" }, "write"), rule("pets", { keyId: "key1" }, "read")]), {
+    pets: ["list"],
+  });
   assert.deepEqual(names(USER_CHAIN, pets, [rule("pets", { userId: "user2" }, "all")]), {});
   assert.deepEqual(names({ ...USER_CHAIN, memberId: "mem1" }, pets, [rule("pets", { userId: "user1" }, "all")]), {});
   assert.deepEqual(names({ ...USER_CHAIN, projectId: "p1" }, pets, [rule("pets", { userId: "user1" }, "all")]), {});
@@ -252,7 +223,10 @@ test("a console-user rule sits between member and key and binds only chains the 
     [view("key", "key1", "all"), view("user", "user1", "write"), view("org", "org1", "all")],
     USER_CHAIN,
   );
-  assert.deepEqual(explained.steps.map((step) => step.scope), ["org", "user", "key"]);
+  assert.deepEqual(
+    explained.steps.map((step) => step.scope),
+    ["org", "user", "key"],
+  );
   assert.equal(explained.level, "write");
 });
 
@@ -296,7 +270,16 @@ test("chainForTarget builds the preview chain of a rule target, including tokens
     serverIds: [],
     keyNarrowsOnly: false,
   });
-  const token = chainForTarget("key", { ...none, id: "key1", label: "t", detail: "", orgId: "org1", userId: "user1", serverIds: ["pets"], narrowsOnly: true });
+  const token = chainForTarget("key", {
+    ...none,
+    id: "key1",
+    label: "t",
+    detail: "",
+    orgId: "org1",
+    userId: "user1",
+    serverIds: ["pets"],
+    narrowsOnly: true,
+  });
   assert.deepEqual([token.keyId, token.userId, token.keyNarrowsOnly, token.serverIds], ["key1", "user1", true, ["pets"]]);
   assert.equal(chainForTarget("key", { ...none, id: "k", label: "", detail: "", memberId: "mem1", userId: "user1" }).userId, undefined);
   assert.equal(chainForTarget("team", { ...none, id: "team1", label: "", detail: "", narrowsOnly: true }).keyNarrowsOnly, false);
@@ -311,7 +294,10 @@ test("explainAccess names the effective level, the path, and the rule that limit
   const explained = explainAccess(pets, views, CHAIN);
   assert.equal(explained.state, "granted");
   assert.equal(explained.level, "read");
-  assert.deepEqual(explained.steps.map((step) => step.scope), ["org", "team", "key"]);
+  assert.deepEqual(
+    explained.steps.map((step) => step.scope),
+    ["org", "team", "key"],
+  );
   assert.deepEqual(explained.limitedBy, { kind: "rule", rule: views[2] });
   assert.equal(explained.usesDefault, false);
   assert.deepEqual(explained.tools, ["list"]);
@@ -365,11 +351,17 @@ test("tool switches record exceptions relative to the level, and cleanGrant drop
 test("operator classification decides which tools a level reaches", () => {
   const remote = [tool("issues_list"), tool("issue_close"), { ...tool("repo_delete"), hint: "read" as const }];
   const read: McpAccessGrant = { access: "read", extraTools: [], blockedTools: [] };
-  assert.deepEqual(remote.filter((item) => grantAllows(read, item)).map((item) => item.name), []);
+  assert.deepEqual(
+    remote.filter((item) => grantAllows(read, item)).map((item) => item.name),
+    [],
+  );
   const actions = toolActionsOf({ issues_list: "read", issue_close: "write", repo_delete: "delete", junk: "admin", other: 3 });
   assert.deepEqual(actions, { issues_list: "read", issue_close: "write", repo_delete: "delete" });
   const classified = classifyTools(remote, actions);
-  assert.deepEqual(classified.filter((item) => grantAllows(read, item)).map((item) => item.name), ["issues_list"]);
+  assert.deepEqual(
+    classified.filter((item) => grantAllows(read, item)).map((item) => item.name),
+    ["issues_list"],
+  );
   assert.deepEqual(
     classified.filter((item) => grantAllows({ ...read, access: "write" }, item)).map((item) => item.name),
     ["issues_list", "issue_close"],

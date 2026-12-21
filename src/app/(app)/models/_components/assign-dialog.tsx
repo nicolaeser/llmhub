@@ -1,15 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import {
-  ComboBox,
-  Description,
-  Input,
-  Label,
-  ListBox,
-  toast,
-  type useOverlayState,
-} from "@heroui/react";
+import { ComboBox, Description, Input, Label, ListBox, toast, type useOverlayState } from "@heroui/react";
 import { useTranslations } from "next-intl";
 import { assignCatalogEntryAction } from "../_action";
 import { isActionFail } from "@/lib/http/action-result";

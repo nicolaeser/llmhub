@@ -102,9 +102,9 @@ test("key revocation rolls back when the user cannot be deleted", async () => {
     assert.ok(await db.orm.public.User.where({ id: data.user.id }).first());
     const keys = await remainingKeys(data);
     assert.equal(keys.get(data.internal.id), data.user.id);
-    const { boosts } = await db.orm.public.TempBudget.where((row) => row.id.in(data.boosts.map((boost) => boost.id))).aggregate(
-      (aggregate) => ({ boosts: aggregate.count() }),
-    );
+    const { boosts } = await db.orm.public.TempBudget.where((row) => row.id.in(data.boosts.map((boost) => boost.id))).aggregate((aggregate) => ({
+      boosts: aggregate.count(),
+    }));
     assert.equal(boosts, data.boosts.length);
   } finally {
     await cleanup(data);

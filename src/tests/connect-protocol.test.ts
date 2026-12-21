@@ -1,13 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "bun:test";
-import {
-  connectAccountStatus,
-  connectBaseUrl,
-  connectInvite,
-  isConnectToken,
-  maskedAccount,
-  parseConnectInvite,
-} from "@/lib/connect/protocol";
+import { connectAccountStatus, connectBaseUrl, connectInvite, isConnectToken, maskedAccount, parseConnectInvite } from "@/lib/connect/protocol";
 import { accessOf, accountAllowed } from "@/lib/gateway/routing/account-access";
 import { ceilingReset } from "@/lib/gateway/routing/quota";
 import { gatewayPath } from "@/lib/gateway/api-paths";
@@ -194,7 +187,13 @@ test("a state answer from another hub is validated and trimmed to known fields",
   for (const bad of [
     { protocol: 1 },
     { protocol: 1, hub: { name: "x", version: "1" }, share: { id: "s", label: "l", enabled: true, usageCeiling: 0 }, accounts: [], at: "" },
-    { protocol: 1, hub: { name: "x", version: "1" }, share: { id: "s", label: "l", enabled: true, usageCeiling: 100 }, accounts: [{ id: "a" }], at: "" },
+    {
+      protocol: 1,
+      hub: { name: "x", version: "1" },
+      share: { id: "s", label: "l", enabled: true, usageCeiling: 100 },
+      accounts: [{ id: "a" }],
+      at: "",
+    },
   ]) {
     assert.equal(connectStateSchema.safeParse(bad).success, false);
   }

@@ -9,11 +9,7 @@ export const ROUTE_DESCRIPTIONS = {
 export const RESERVED_ALIASES: ReadonlySet<string> = new Set(["auto"]);
 
 export function isReservedAlias(alias: string): boolean {
-  return (
-    RESERVED_ALIASES.has(alias) ||
-    alias.startsWith(API_ROUTE_PREFIX) ||
-    alias.startsWith(ANTHROPIC_ROUTE_PREFIX)
-  );
+  return RESERVED_ALIASES.has(alias) || alias.startsWith(API_ROUTE_PREFIX) || alias.startsWith(ANTHROPIC_ROUTE_PREFIX);
 }
 
 export function plainModel(model: string): string {

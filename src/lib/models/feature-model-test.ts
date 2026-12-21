@@ -26,8 +26,7 @@ import type { FeatureModelRole, FeatureModelTest } from "@/types/models";
 const MODEL_TEST_TIMEOUT_MS = 30_000;
 const ERROR_LIMIT = 300;
 const PROBE_TEXT = "Reply with OK.";
-const PROBE_IMAGE =
-  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=";
+const PROBE_IMAGE = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=";
 type Probe = { path: string; body: JsonMap; usage: (json: unknown) => Partial<TokenUsage> };
 
 const tokenUsage = (json: unknown) => usageFromUnknown(asRecord(json)?.usage, json);

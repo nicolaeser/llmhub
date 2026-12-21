@@ -48,8 +48,7 @@ const isLeaseClaim = (call: DbCall) =>
   call.method === "createAndCount" &&
   (call.data as SettingRow[]).some((row) => row.key === "maintenance_sweep_lock");
 const isCatalogWrite = (call: DbCall) =>
-  call.model === "Role" ||
-  (call.model === "Setting" && (call.method === "upsert" || (call.method === "createAndCount" && !isLeaseClaim(call))));
+  call.model === "Role" || (call.model === "Setting" && (call.method === "upsert" || (call.method === "createAndCount" && !isLeaseClaim(call))));
 
 async function until(condition: () => boolean) {
   const deadline = performance.now() + 10_000;
@@ -70,10 +69,7 @@ test("log retention cutoff is null when disabled", () => {
   const now = new Date("2026-09-07T12:00:00.000Z");
   assert.equal(retentionCutoff(0, now), null);
   assert.equal(retentionCutoff(-1, now), null);
-  assert.equal(
-    retentionCutoff(14, now)?.toISOString(),
-    "2026-08-24T12:00:00.000Z",
-  );
+  assert.equal(retentionCutoff(14, now)?.toISOString(), "2026-08-24T12:00:00.000Z");
 });
 
 test("instrumentation loads only the Sentry edge config on Edge and nothing else outside the Node.js server runtime or during the production build", async () => {

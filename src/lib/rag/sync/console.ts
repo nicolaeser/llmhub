@@ -8,12 +8,7 @@ import { createSource, sourceView, updateSource } from "@/lib/rag/sources";
 import { connectorFor } from "@/lib/rag/sync/connectors";
 import { connectionForStore, connectorContext, providerOf, runtimeOf, visibleKnowledgeConnection } from "@/lib/rag/sync/connections";
 import { publicSyncCode, syncCodeOf } from "@/lib/rag/sync/http";
-import {
-  browseSchema,
-  sourceLocationSchemas,
-  syncSourceCreateSchema,
-  syncSourceUpdateSchema,
-} from "@/schemas/knowledge-sync";
+import { browseSchema, sourceLocationSchemas, syncSourceCreateSchema, syncSourceUpdateSchema } from "@/schemas/knowledge-sync";
 import type { ZodType } from "zod";
 import type { JsonObject } from "@/lib/db/types";
 import type { ConnectionProvider } from "@/types/knowledge";
@@ -62,7 +57,16 @@ export async function createSyncSource(raw: unknown): Promise<SyncSourceSaved> {
     action: "knowledge_source.create",
     objectType: "knowledge_source",
     objectId: row.id,
-    after: { kind: "sync", storeId: store.id, connectionId: connection.id, provider, name: input.name, config, schedule: input.schedule, autoRemove: input.autoRemove },
+    after: {
+      kind: "sync",
+      storeId: store.id,
+      connectionId: connection.id,
+      provider,
+      name: input.name,
+      config,
+      schedule: input.schedule,
+      autoRemove: input.autoRemove,
+    },
   });
   return { source: await sourceView(row.id) };
 }

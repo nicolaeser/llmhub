@@ -1,13 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "bun:test";
-import {
-  inviteTarget,
-  linkState,
-  reservePercent,
-  reserves,
-  sharedAccountIds,
-  shareState,
-} from "@/app/(app)/providers/_components/connect-view";
+import { inviteTarget, linkState, reservePercent, reserves, sharedAccountIds, shareState } from "@/app/(app)/providers/_components/connect-view";
 import { shareBudgetUsage, sharedLimits, sharedStatus, sharedWindow } from "@/lib/connect/share-state";
 import { periodElapsed } from "@/lib/gateway/billing/period";
 import { usageRatio } from "@/lib/gateway/request-logs/log-live";
@@ -138,8 +131,14 @@ test("a sync adds new accounts, updates known ones, and removes those no longer 
     ],
     [account("b"), account("c")],
   );
-  assert.deepEqual(plan.create.map((item) => item.id), ["c"]);
-  assert.deepEqual(plan.update.map((item) => [item.providerId, item.account.id]), [["local-b", "b"]]);
+  assert.deepEqual(
+    plan.create.map((item) => item.id),
+    ["c"],
+  );
+  assert.deepEqual(
+    plan.update.map((item) => [item.providerId, item.account.id]),
+    [["local-b", "b"]],
+  );
   assert.deepEqual(plan.remove, ["local-a"]);
   assert.deepEqual(connectSyncPlan([], []), { create: [], update: [], remove: [] });
 });
@@ -215,26 +214,11 @@ test("a link with separate logging and PII flags holds back independently while 
   assert.equal(heldForPii({ requireNoPii: true, hostInspectsPii: false }), false);
   assert.equal(heldForPii({ requireNoPii: true, hostInspectsPii: true }), true);
   assert.equal(heldForPii({ requireNoPii: true, hostInspectsPii: null }), true);
-  assert.equal(
-    holdReason({ requireNoLogging: false, hostLogsContent: true, requireNoPii: false, hostInspectsPii: true }),
-    "none",
-  );
-  assert.equal(
-    holdReason({ requireNoLogging: true, hostLogsContent: true, requireNoPii: false, hostInspectsPii: true }),
-    "logging",
-  );
-  assert.equal(
-    holdReason({ requireNoLogging: false, hostLogsContent: true, requireNoPii: true, hostInspectsPii: true }),
-    "pii",
-  );
-  assert.equal(
-    holdReason({ requireNoLogging: true, hostLogsContent: true, requireNoPii: true, hostInspectsPii: null }),
-    "both",
-  );
-  assert.equal(
-    heldForPolicy({ requireNoLogging: false, hostLogsContent: true, requireNoPii: true, hostInspectsPii: false }),
-    false,
-  );
+  assert.equal(holdReason({ requireNoLogging: false, hostLogsContent: true, requireNoPii: false, hostInspectsPii: true }), "none");
+  assert.equal(holdReason({ requireNoLogging: true, hostLogsContent: true, requireNoPii: false, hostInspectsPii: true }), "logging");
+  assert.equal(holdReason({ requireNoLogging: false, hostLogsContent: true, requireNoPii: true, hostInspectsPii: true }), "pii");
+  assert.equal(holdReason({ requireNoLogging: true, hostLogsContent: true, requireNoPii: true, hostInspectsPii: null }), "both");
+  assert.equal(heldForPolicy({ requireNoLogging: false, hostLogsContent: true, requireNoPii: true, hostInspectsPii: false }), false);
   assert.deepEqual([hostLogging(true), hostLogging(false), hostLogging(null)], ["on", "off", "unknown"]);
   assert.equal(asksNoLogging(new Headers({ "x-llmhub-connect-no-logging": "1" })), true);
   assert.equal(asksNoLogging(new Headers({ "x-llmhub-connect-no-logging": "yes" })), false);

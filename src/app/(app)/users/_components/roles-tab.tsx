@@ -1,16 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import {
-  Button,
-  Card,
-  Chip,
-  Dropdown,
-  Spinner,
-  Table,
-  toast,
-  useOverlayState,
-} from "@heroui/react";
+import { Button, Card, Chip, Dropdown, Spinner, Table, toast, useOverlayState } from "@heroui/react";
 import { MoreHorizontal, Plus, RotateCcw } from "lucide-react";
 import { useTranslations } from "next-intl";
 import ConfirmDialog from "@/components/console/confirm-dialog";
@@ -70,9 +61,7 @@ export default function RolesTab() {
       ...current,
       roles: current.roles.filter((row) => row.id !== role.id),
       missingTemplates: roleTemplateKeys.filter(
-        (key) =>
-          current.missingTemplates.includes(key) ||
-          (key === role.templateKey && isSubset(roleTemplates[key], current.grantable)),
+        (key) => current.missingTemplates.includes(key) || (key === role.templateKey && isSubset(roleTemplates[key], current.grantable)),
       ),
     }));
   }
@@ -148,16 +137,8 @@ export default function RolesTab() {
     }
     return (
       <Dropdown>
-        <Button
-          isIconOnly
-          size="sm"
-          variant="ghost"
-          isPending={deletingId === role.id}
-          aria-label={t("actionsMenu", { role: roleName(role) })}
-        >
-          {({ isPending }) =>
-            isPending ? <Spinner color="current" size="sm" /> : <MoreHorizontal size={14} aria-hidden />
-          }
+        <Button isIconOnly size="sm" variant="ghost" isPending={deletingId === role.id} aria-label={t("actionsMenu", { role: roleName(role) })}>
+          {({ isPending }) => (isPending ? <Spinner color="current" size="sm" /> : <MoreHorizontal size={14} aria-hidden />)}
         </Button>
         <Dropdown.Popover>
           <Dropdown.Menu
@@ -251,9 +232,7 @@ export default function RolesTab() {
               </Table.Column>
               <Table.Column allowsSorting id="permissions">
                 {({ sortDirection }) => (
-                  <Table.SortableColumnHeader sortDirection={sortDirection}>
-                    {t("columns.permissions")}
-                  </Table.SortableColumnHeader>
+                  <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.permissions")}</Table.SortableColumnHeader>
                 )}
               </Table.Column>
               <Table.Column>{tCommon("actions")}</Table.Column>
@@ -278,9 +257,7 @@ export default function RolesTab() {
                   <Table.Cell>
                     <div className="flex flex-wrap gap-1">{permissionChips(role)}</div>
                   </Table.Cell>
-                  <Table.Cell>
-                    {roleMenu(role)}
-                  </Table.Cell>
+                  <Table.Cell>{roleMenu(role)}</Table.Cell>
                 </Table.Row>
               ))}
             </Table.Body>
@@ -296,13 +273,7 @@ export default function RolesTab() {
           </Card.Header>
           <Card.Footer className="flex-wrap gap-2">
             {data.missingTemplates.map((key) => (
-              <Button
-                key={key}
-                size="sm"
-                variant="secondary"
-                isDisabled={pending}
-                onPress={() => restore(key)}
-              >
+              <Button key={key} size="sm" variant="secondary" isDisabled={pending} onPress={() => restore(key)}>
                 <RotateCcw size={14} aria-hidden />
                 {t("restore", { name: t("templateName", { key }) })}
               </Button>

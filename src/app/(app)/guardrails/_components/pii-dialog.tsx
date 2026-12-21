@@ -72,13 +72,7 @@ export default function PiiDialog({
           title: t("pii.step", { step: "types" }),
           description: t("pii.stepHint", { step: "types" }),
           optional: true,
-          content: (
-            <PiiEntityPicker
-              value={pii.entities}
-              onChange={(entities) => setPii({ ...pii, entities })}
-              isDisabled={pending}
-            />
-          ),
+          content: <PiiEntityPicker value={pii.entities} onChange={(entities) => setPii({ ...pii, entities })} isDisabled={pending} />,
         },
         {
           id: "detection",
@@ -89,13 +83,7 @@ export default function PiiDialog({
             <div className="space-y-5">
               <PiiDetectionFields value={pii} onChange={setPii} isDisabled={pending} />
               {settings ? (
-                <PiiModelFields
-                  value={settings}
-                  onChange={setSettings}
-                  models={models}
-                  configured={redactorConfigured}
-                  canManage
-                />
+                <PiiModelFields value={settings} onChange={setSettings} models={models} configured={redactorConfigured} canManage />
               ) : null}
             </div>
           ),

@@ -65,7 +65,13 @@ test("embedding usage keeps upstream counts and estimates the input when the ups
   assert.deepEqual(tokens({ object: "list", data: [{ embedding: [0.1] }] }, "abcdefgh"), [2, 0, 2]);
   assert.deepEqual(tokens({ usage: { prompt_tokens: 0, total_tokens: 0 } }, ["abcd", "abcdefghi"]), [4, 0, 4]);
   assert.deepEqual(tokens({}, [1, 2, 3, 4, 5]), [5, 0, 5]);
-  assert.deepEqual(tokens({}, [[1, 2], [3, 4, 5]]), [5, 0, 5]);
+  assert.deepEqual(
+    tokens({}, [
+      [1, 2],
+      [3, 4, 5],
+    ]),
+    [5, 0, 5],
+  );
   assert.deepEqual(tokens(null, undefined), [0, 0, 0]);
   assert.equal(embeddingTokenUsage({ usage: { cost: 0.001 } }, "abcd").cost, 0.001);
 });
@@ -83,9 +89,7 @@ test("prepareBody strips gateway routing keys and foreign thinking blocks", () =
     fallback: "c",
     tags: ["team-a"],
     tag: "x",
-    messages: [
-      { role: "assistant", content: "x", thinking_blocks: [{ type: "thinking", thinking: "t", signature: "s" }] },
-    ],
+    messages: [{ role: "assistant", content: "x", thinking_blocks: [{ type: "thinking", thinking: "t", signature: "s" }] }],
   };
   const openai = prepareBody(dep("openai", "", "gpt"), "/chat/completions", body);
   assert.equal(openai.model, "gpt");
@@ -184,7 +188,11 @@ test("Anthropic web searches reach the usage record and bill per search", () => 
   const rates: Deployment = { ...dep("anthropic"), cost_input_per_1k: 1, cost_output_per_1k: 0 };
   assert.ok(Math.abs(costOf(rates, usage) - 1.03) < 1e-9);
   assert.ok(Math.abs(costOf(rates, usage, { mode: "custom", price: { cost_input_per_1k: 2, cost_output_per_1k: 0 } }) - 2.03) < 1e-9);
-  assert.equal(usageFromUnknown(chatUsageFromAnthropic({ input_tokens: 1, output_tokens: 1, server_tool_use: { web_search_requests: 0 } })).web_search_requests, undefined);
+  assert.equal(
+    usageFromUnknown(chatUsageFromAnthropic({ input_tokens: 1, output_tokens: 1, server_tool_use: { web_search_requests: 0 } }))
+      .web_search_requests,
+    undefined,
+  );
 });
 
 test("reported OpenRouter cost already includes web searches", () => {
@@ -237,10 +245,7 @@ test("native Messages output redaction covers text but never signed thinking", (
     new OutputScreen({ pii: ["EMAIL_ADDRESS"], rules: [] }),
   );
   assert.doesNotMatch(String((delta.delta as JsonMap).text), /jane@example\.com/);
-  const thinking = screenMessageEvent(
-    { type: "content_block_delta", delta: { type: "thinking_delta", thinking: "jane@example.com" } },
-    screen,
-  );
+  const thinking = screenMessageEvent({ type: "content_block_delta", delta: { type: "thinking_delta", thinking: "jane@example.com" } }, screen);
   assert.equal((thinking.delta as JsonMap).thinking, "jane@example.com");
 });
 

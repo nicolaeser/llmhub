@@ -2,12 +2,7 @@ import { GateError, openAIErrorBody } from "@/lib/gateway/errors";
 import { asRecord, stringifyContent } from "@/lib/gateway/core";
 import { sseData } from "@/lib/gateway/protocols/sse";
 import type { JsonMap } from "@/types/gateway";
-import type {
-  ChatStreamEncoder,
-  CompletionContext,
-  CompletionsRequest,
-  CompletionStreamContext,
-} from "@/types/responses";
+import type { ChatStreamEncoder, CompletionContext, CompletionsRequest, CompletionStreamContext } from "@/types/responses";
 
 export function completionPrompts(request: CompletionsRequest): string[] {
   return typeof request.prompt === "string" ? [request.prompt] : request.prompt;

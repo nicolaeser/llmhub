@@ -10,13 +10,7 @@ import { iframeSnippet } from "./widget-view";
 
 export type IssuedWidget = { url: string; config: EmbedConfig; origins: string[] };
 
-export default function IssuedDialog({
-  state,
-  issued,
-}: {
-  state: ReturnType<typeof useOverlayState>;
-  issued: IssuedWidget | null;
-}) {
+export default function IssuedDialog({ state, issued }: { state: ReturnType<typeof useOverlayState>; issued: IssuedWidget | null }) {
   const t = useTranslations("Embed");
   const tCommon = useTranslations("Common");
   const title = issued ? issued.config.title.trim() || t(`metrics.${issued.config.metric}.label`) : "";
@@ -78,9 +72,7 @@ export default function IssuedDialog({
                       </div>
                     </section>
                     {issued.origins.length ? (
-                      <p className="text-sm break-words text-muted">
-                        {t("page.originsList", { origins: issued.origins.join(", ") })}
-                      </p>
+                      <p className="text-sm break-words text-muted">{t("page.originsList", { origins: issued.origins.join(", ") })}</p>
                     ) : (
                       <Alert status="default">
                         <Alert.Indicator />

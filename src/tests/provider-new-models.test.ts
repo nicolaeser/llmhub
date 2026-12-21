@@ -99,9 +99,7 @@ test("changing how a provider handles new models rebuilds the catalog without fe
       },
     },
   });
-  const updated = await runAsPrincipal(session, () =>
-    updateProvider({ id: "p1", name: "", baseUrl: "", apiKey: "", newModels: "active" }),
-  );
+  const updated = await runAsPrincipal(session, () => updateProvider({ id: "p1", name: "", baseUrl: "", apiKey: "", newModels: "active" }));
   assert.equal(updated.provider.newModels, "active");
   assert.ok(catalogTimers().has("catalog-rebuild"));
   assert.equal(catalogTimers().has("catalog-provider-p1"), false);

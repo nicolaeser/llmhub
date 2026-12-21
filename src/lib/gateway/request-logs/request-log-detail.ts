@@ -34,10 +34,20 @@ export async function requestLogLabels(rows: { keyId: string; userId: string; me
   const memberIds = [...new Set(rows.map((row) => row.memberId).filter(Boolean))];
   const [keys, users, members] = await Promise.all([
     keyIds.length
-      ? db.orm.public.VirtualKey.select("id", "keyAlias", "prefix").where((key) => key.id.in(keyIds)).all()
+      ? db.orm.public.VirtualKey.select("id", "keyAlias", "prefix")
+          .where((key) => key.id.in(keyIds))
+          .all()
       : [],
-    userIds.length ? db.orm.public.User.select("id", "username").where((user) => user.id.in(userIds)).all() : [],
-    memberIds.length ? db.orm.public.Member.select("id", "name").where((member) => member.id.in(memberIds)).all() : [],
+    userIds.length
+      ? db.orm.public.User.select("id", "username")
+          .where((user) => user.id.in(userIds))
+          .all()
+      : [],
+    memberIds.length
+      ? db.orm.public.Member.select("id", "name")
+          .where((member) => member.id.in(memberIds))
+          .all()
+      : [],
   ]);
   return {
     keys: new Map(keys.map((key) => [key.id, key.keyAlias || key.prefix])),
@@ -88,10 +98,7 @@ export function requestLogRow(
   };
 }
 
-export async function findRequestLogDetail(
-  session: AuthenticatedSession,
-  id: string,
-): Promise<RequestLogDetail | null> {
+export async function findRequestLogDetail(session: AuthenticatedSession, id: string): Promise<RequestLogDetail | null> {
   const canViewContent = hasPerm(session.permissions, PERMISSIONS.LOGS_CONTENT);
   const scope = spendScope(session);
   const row = await db.orm.public.RequestLog.include("contents", (contents) => contents.select("logId").limit(1))
@@ -119,11 +126,7 @@ export async function findRequestLogDetail(
     error: row.error,
     piiRestore: piiRestoreOf(row.piiRestore),
     canViewContent,
-    replayable: Boolean(
-      content &&
-        hasPerm(session.permissions, PERMISSIONS.PLAYGROUND_USE) &&
-        replayDraft(row.endpoint, content.request),
-    ),
+    replayable: Boolean(content && hasPerm(session.permissions, PERMISSIONS.PLAYGROUND_USE) && replayDraft(row.endpoint, content.request)),
     content: content
       ? {
           request: content.request,

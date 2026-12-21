@@ -16,15 +16,7 @@ const SIZES = {
   xl: { box: "size-12 rounded-3xl", icon: 24 },
 } as const;
 
-export default function IconTile({
-  icon: Icon,
-  tone = "accent",
-  size = "md",
-}: {
-  icon: LucideIcon;
-  tone?: Tone;
-  size?: keyof typeof SIZES;
-}) {
+export default function IconTile({ icon: Icon, tone = "accent", size = "md" }: { icon: LucideIcon; tone?: Tone; size?: keyof typeof SIZES }) {
   const { box, icon } = SIZES[size];
   return (
     <span className={`grid shrink-0 place-items-center ring-1 ring-inset ${box} ${TONES[tone]}`} aria-hidden>

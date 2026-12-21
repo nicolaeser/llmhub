@@ -8,12 +8,7 @@ export function useGuardrailHitLabel(): (hit: string) => string {
   const t = useTranslations("Guardrails");
   return (hit) => {
     const { kind, value } = parseHit(hit);
-    const label =
-      kind === "injection"
-        ? t("injection.check", { check: value })
-        : kind === "secret"
-          ? t("entityLabel", { id: value })
-          : value;
+    const label = kind === "injection" ? t("injection.check", { check: value }) : kind === "secret" ? t("entityLabel", { id: value }) : value;
     return t("hitLabel", { kind, label });
   };
 }

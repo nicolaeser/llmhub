@@ -354,10 +354,7 @@ async function antigravityDetails(session: SignInSession): Promise<{ project: st
 }
 
 async function withAntigravityDetails(session: SignInSession): Promise<SignInSession> {
-  const [account, details] = await Promise.all([
-    session.account || googleEmail(session.tokens.access),
-    antigravityDetails(session),
-  ]);
+  const [account, details] = await Promise.all([session.account || googleEmail(session.tokens.access), antigravityDetails(session)]);
   return { ...session, tokens: { ...session.tokens, accountId: details.project }, account, plan: details.plan };
 }
 

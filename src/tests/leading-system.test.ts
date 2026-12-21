@@ -42,7 +42,12 @@ test("system messages fold into one leading message in order", () => {
 });
 
 test("a single leading system message or none leaves the body untouched", () => {
-  const leading: JsonMap = { messages: [{ role: "system", content: "sys" }, { role: "user", content: "hi" }] };
+  const leading: JsonMap = {
+    messages: [
+      { role: "system", content: "sys" },
+      { role: "user", content: "hi" },
+    ],
+  };
   const bare: JsonMap = { messages: [{ role: "user", content: "hi" }] };
   assert.equal(withSingleLeadingSystem(leading), leading);
   assert.equal(withSingleLeadingSystem(bare), bare);
@@ -50,21 +55,41 @@ test("a single leading system message or none leaves the body untouched", () => 
 });
 
 test("a lone late system message moves to the front and empty ones drop", () => {
-  const late: JsonMap = { messages: [{ role: "user", content: "hi" }, { role: "system", content: "rules" }] };
+  const late: JsonMap = {
+    messages: [
+      { role: "user", content: "hi" },
+      { role: "system", content: "rules" },
+    ],
+  };
   assert.deepEqual(withSingleLeadingSystem(late).messages, [
     { role: "system", content: "rules" },
     { role: "user", content: "hi" },
   ]);
-  const empty: JsonMap = { messages: [{ role: "user", content: "hi" }, { role: "system", content: "" }] };
+  const empty: JsonMap = {
+    messages: [
+      { role: "user", content: "hi" },
+      { role: "system", content: "" },
+    ],
+  };
   assert.deepEqual(withSingleLeadingSystem(empty).messages, [{ role: "user", content: "hi" }]);
-  const emptyLeading: JsonMap = { messages: [{ role: "system", content: "" }, { role: "user", content: "hi" }] };
+  const emptyLeading: JsonMap = {
+    messages: [
+      { role: "system", content: "" },
+      { role: "user", content: "hi" },
+    ],
+  };
   const dropped = withSingleLeadingSystem(emptyLeading);
   assert.notEqual(dropped, emptyLeading);
   assert.deepEqual(dropped.messages, [{ role: "user", content: "hi" }]);
 });
 
 test("developer messages and array-content leading system messages normalize to a single string system message", () => {
-  const dev: JsonMap = { messages: [{ role: "developer", content: "follow rules" }, { role: "user", content: "hi" }] };
+  const dev: JsonMap = {
+    messages: [
+      { role: "developer", content: "follow rules" },
+      { role: "user", content: "hi" },
+    ],
+  };
   const normalizedDev = withSingleLeadingSystem(dev);
   assert.notEqual(normalizedDev, dev);
   assert.deepEqual(normalizedDev.messages, [
@@ -88,7 +113,10 @@ test("developer messages and array-content leading system messages normalize to 
   ]);
 
   const arraySystem: JsonMap = {
-    messages: [{ role: "system", content: [{ type: "text", text: "sys" }] }, { role: "user", content: "hi" }],
+    messages: [
+      { role: "system", content: [{ type: "text", text: "sys" }] },
+      { role: "user", content: "hi" },
+    ],
   };
   const normalizedArray = withSingleLeadingSystem(arraySystem);
   assert.notEqual(normalizedArray, arraySystem);
@@ -126,7 +154,10 @@ test("prepareBody leaves anthropic routes and non-chat paths untouched when merg
   const nativeMessages: JsonMap = {
     model: "claude-sonnet-4-6",
     system: "sys",
-    messages: [{ role: "developer", content: "dev" }, { role: "user", content: "hi" }],
+    messages: [
+      { role: "developer", content: "dev" },
+      { role: "user", content: "hi" },
+    ],
   };
   assert.deepEqual(
     prepareBody(deployment("anthropic", true), "/v1/messages", nativeMessages),

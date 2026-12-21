@@ -42,10 +42,10 @@ test("output wanted uses the stated limit, assumes one for open text requests, a
   assert.deepEqual(outputWanted({ messages: [], max_tokens: 4000 }), { perChoice: 4000, floorPerChoice: MIN_OUTPUT_TOKENS });
   assert.deepEqual(outputWanted({ messages: [] }), { perChoice: UNSTATED_OUTPUT_TOKENS, floorPerChoice: MIN_OUTPUT_TOKENS });
   assert.deepEqual(outputWanted({ messages: [], max_tokens: 300 }), { perChoice: 300, floorPerChoice: 300 });
-  assert.deepEqual(
-    outputWanted({ messages: [], max_tokens: 64_000, thinking: { type: "enabled", budget_tokens: 30_000 } }),
-    { perChoice: 64_000, floorPerChoice: 2 * MIN_OUTPUT_TOKENS },
-  );
+  assert.deepEqual(outputWanted({ messages: [], max_tokens: 64_000, thinking: { type: "enabled", budget_tokens: 30_000 } }), {
+    perChoice: 64_000,
+    floorPerChoice: 2 * MIN_OUTPUT_TOKENS,
+  });
   assert.deepEqual(outputWanted({ input: "embed me" }), { perChoice: 0, floorPerChoice: 0 });
 });
 

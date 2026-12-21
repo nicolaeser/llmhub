@@ -60,10 +60,7 @@ export default function PlaygroundTab() {
   const current = sessions.find((s) => s.id === currentId) ?? sessions[0];
   const model = current?.model ?? "";
   const msgs = current?.messages ?? [];
-  const ordered = useMemo(
-    () => [...sessions].sort((a, b) => b.updatedAt - a.updatedAt),
-    [sessions],
-  );
+  const ordered = useMemo(() => [...sessions].sort((a, b) => b.updatedAt - a.updatedAt), [sessions]);
 
   async function hydrate({ models: aliases }: { models: string[] }) {
     const params = new URLSearchParams(window.location.search);
@@ -134,11 +131,7 @@ export default function PlaygroundTab() {
   }, [sessions, ready, pending, t]);
 
   function patchSession(id: string, patch: Partial<PlaygroundSession>) {
-    setSessions((prev) =>
-      prev.map((s) =>
-        s.id === id ? { ...s, ...patch, updatedAt: Date.now() } : s,
-      ),
-    );
+    setSessions((prev) => prev.map((s) => (s.id === id ? { ...s, ...patch, updatedAt: Date.now() } : s)));
   }
 
   function selectSession(id: string) {
@@ -211,9 +204,7 @@ export default function PlaygroundTab() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             model,
-            messages: current.system.trim()
-              ? [{ role: "system", content: current.system }, ...requestMessages(next)]
-              : requestMessages(next),
+            messages: current.system.trim() ? [{ role: "system", content: current.system }, ...requestMessages(next)] : requestMessages(next),
             stream: true,
             ...(tools ? { tools } : {}),
           }),
@@ -324,13 +315,7 @@ export default function PlaygroundTab() {
           />
           {replay && replay.sessionId === current?.id ? (
             <Alert
-              status={
-                replay.kind === "failed"
-                  ? "danger"
-                  : replay.dropped || replay.truncated || replay.masked
-                    ? "warning"
-                    : "accent"
-              }
+              status={replay.kind === "failed" ? "danger" : replay.dropped || replay.truncated || replay.masked ? "warning" : "accent"}
               className="mb-3"
             >
               <Alert.Indicator />
@@ -358,9 +343,7 @@ export default function PlaygroundTab() {
               canSend={Boolean(model)}
               onInputChange={setInput}
               onAddImages={(urls) => setImages((prev) => [...prev, ...urls])}
-              onRemoveImage={(index) =>
-                setImages((prev) => prev.filter((_, idx) => idx !== index))
-              }
+              onRemoveImage={(index) => setImages((prev) => prev.filter((_, idx) => idx !== index))}
               onSend={send}
             />
           </Card>

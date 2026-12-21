@@ -118,10 +118,7 @@ export default function PiiModelFields({
         <SearchSelect
           label={t("label")}
           description={t("hint", { configured: configured ? "true" : "false" })}
-          items={[
-            { id: "none", label: t("none") },
-            ...redactionChoices(models, value.model).map((model) => modelPickerItem(model, internal)),
-          ]}
+          items={[{ id: "none", label: t("none") }, ...redactionChoices(models, value.model).map((model) => modelPickerItem(model, internal))]}
           value={value.model || "none"}
           onChange={(key) => onChange({ ...value, model: key === "none" ? "" : key })}
           isDisabled={!canManage}

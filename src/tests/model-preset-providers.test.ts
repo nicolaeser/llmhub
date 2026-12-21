@@ -48,7 +48,10 @@ function handlers(stored: string[], existing: string[]) {
       },
     },
     ProviderConnection: {
-      all: (call: DbCall) => wantedIds(call).filter((id) => existing.includes(id)).map((id) => ({ id })),
+      all: (call: DbCall) =>
+        wantedIds(call)
+          .filter((id) => existing.includes(id))
+          .map((id) => ({ id })),
     },
   };
 }

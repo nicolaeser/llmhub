@@ -1,13 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "bun:test";
-import {
-  budgetAmount,
-  budgetPeriod,
-  capConflict,
-  headroom,
-  MAX_BUDGET_AMOUNT,
-  meterColor,
-} from "@/lib/utils/budget";
+import { budgetAmount, budgetPeriod, capConflict, headroom, MAX_BUDGET_AMOUNT, meterColor } from "@/lib/utils/budget";
 import type { CapLink } from "@/types/structure";
 
 function link(kind: CapLink["kind"], cap: number, spend = 0, boost = 0): CapLink {

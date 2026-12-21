@@ -115,10 +115,7 @@ async function documentText(
   if (extraction.kind === "text") return extraction.text;
   const model = ocrModel || (await vectorDefaults()).ocr_model;
   if (!model) {
-    fail(
-      "unsupported_file",
-      "PDF and image files need an OCR model; set ocr_model on the vector store or a default in Settings",
-    );
+    fail("unsupported_file", "PDF and image files need an OCR model; set ocr_model on the vector store or a default in Settings");
   }
   await assertBudget(principal);
   return ocrDocument({ principal, endpoint: INGEST_ENDPOINT, model, document: extraction.document });

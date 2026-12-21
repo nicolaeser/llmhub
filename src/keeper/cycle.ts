@@ -2,13 +2,7 @@ import "server-only";
 import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
 import { withTimeout } from "@/lib/utils/timeout";
-import {
-  KEEPER_CYCLE_MS,
-  KEEPER_DATABASE_PING_MS,
-  KEEPER_DATABASE_WAIT_ATTEMPTS,
-  KEEPER_DATABASE_WAIT_MS,
-  KEEPER_RETRY_MS,
-} from "./heartbeat";
+import { KEEPER_CYCLE_MS, KEEPER_DATABASE_PING_MS, KEEPER_DATABASE_WAIT_ATTEMPTS, KEEPER_DATABASE_WAIT_MS, KEEPER_RETRY_MS } from "./heartbeat";
 
 export const REPEATED_FAILURE_LOG_EVERY = 15;
 

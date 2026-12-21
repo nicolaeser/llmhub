@@ -410,7 +410,11 @@ function tokenView(row: TokenRow, names: TokenNames, selfId: string, now = new D
     name: row.keyAlias,
     prefix: row.prefix,
     owner: ownerOf(row, selfId),
-    servers: textList(row.mcpServerIds).map((serverId) => ({ serverId, name: names.servers.get(serverId) ?? "", access: access.get(serverId) ?? "inherit" })),
+    servers: textList(row.mcpServerIds).map((serverId) => ({
+      serverId,
+      name: names.servers.get(serverId) ?? "",
+      access: access.get(serverId) ?? "inherit",
+    })),
     knowledgeBases: textList(row.knowledgeStoreIds).map((id) => ({ id, name: names.stores.get(id) ?? "" })),
     systemPermissions: systemPermissionList(row.systemPermissions),
     allowedIps: stringList(row.allowedIps),

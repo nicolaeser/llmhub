@@ -29,7 +29,13 @@ const SEARCH_RESULT = {
 };
 
 type GatewayHandler = (req: Request, ctx: { params: Promise<Record<string, string>> }) => Promise<Response>;
-type AnthropicRoute = { name: string; method: "GET" | "POST"; path: string; params?: Record<string, string>; load: () => Promise<GatewayHandler> };
+type AnthropicRoute = {
+  name: string;
+  method: "GET" | "POST";
+  path: string;
+  params?: Record<string, string>;
+  load: () => Promise<GatewayHandler>;
+};
 
 const ANTHROPIC_ROUTES: AnthropicRoute[] = [
   { name: "messages", method: "POST", path: "/api/v1/messages", load: async () => (await import("@/app/api/v1/messages/route")).POST },
@@ -97,7 +103,8 @@ function onlyHubKey(): void {
 
 async function callAnthropicRoute(route: AnthropicRoute, headers: Record<string, string>): Promise<Response> {
   const handler = await route.load();
-  const body = route.method === "POST" ? JSON.stringify({ model: MODEL, max_tokens: 16, messages: [{ role: "user", content: "Hi" }] }) : undefined;
+  const body =
+    route.method === "POST" ? JSON.stringify({ model: MODEL, max_tokens: 16, messages: [{ role: "user", content: "Hi" }] }) : undefined;
   const req = new Request(`http://hub.local${route.path}`, {
     method: route.method,
     headers: { "content-type": "application/json", ...headers },
@@ -171,7 +178,11 @@ test("Authorization wins over x-api-key when the two carry different keys", asyn
   assert.equal(rejected.status, 401);
   assert.equal(((await rejected.json()) as { error: { type: string } }).error.type, "authentication_error");
   onlyHubKey();
-  const accepted = await callAnthropicRoute(route, { authorization: `Bearer ${API_KEY}`, "x-api-key": "sk-hub-other", "anthropic-version": V2026 });
+  const accepted = await callAnthropicRoute(route, {
+    authorization: `Bearer ${API_KEY}`,
+    "x-api-key": "sk-hub-other",
+    "anthropic-version": V2026,
+  });
   assert.equal(accepted.status, 200);
 });
 
@@ -271,14 +282,23 @@ test("2026-10-21 bodies move assistant documents into the user turn before them"
     tool_use_id: "srvtoolu_1",
     content: { type: "web_fetch_result", url: "https://example.test", content: DOCUMENT },
   };
-  const nested = { messages: [{ role: "user", content: "Fetch it." }, { role: "assistant", content: [fetched] }] };
+  const nested = {
+    messages: [
+      { role: "user", content: "Fetch it." },
+      { role: "assistant", content: [fetched] },
+    ],
+  };
   const kept = anthropicVersionParams(V2026, nested);
   assert.equal(kept.body, nested);
   assert.deepEqual(kept.adjustments, []);
 });
 
 test("2026-10-21 bodies strip non-empty citations from user text, including search and tool results", () => {
-  const toolResult = { type: "tool_result", tool_use_id: "toolu_1", content: [SEARCH_RESULT, { type: "text", text: "raw", citations: [CITATION] }] };
+  const toolResult = {
+    type: "tool_result",
+    tool_use_id: "toolu_1",
+    content: [SEARCH_RESULT, { type: "text", text: "raw", citations: [CITATION] }],
+  };
   const request = {
     messages: [
       {
@@ -456,7 +476,10 @@ test("a 2026-10-21 Messages call reaches Anthropic with its version and a body t
   for (const key of ["temperature", "top_p", "top_k"]) assert.equal(key in sent, false, key);
   const messages = sent.messages as JsonMap[];
   assert.deepEqual(messages[0], { role: "user", content: [{ type: "text", text: "Paris is the capital." }, DOCUMENT] });
-  assert.equal((messages[1]!.content as JsonMap[]).some((block) => block.type === "document"), false);
+  assert.equal(
+    (messages[1]!.content as JsonMap[]).some((block) => block.type === "document"),
+    false,
+  );
 });
 
 test("a 2023-06-01 Messages call keeps its version, sampling, and documents", async () => {

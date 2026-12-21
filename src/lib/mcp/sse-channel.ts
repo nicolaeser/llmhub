@@ -6,13 +6,7 @@ import type { JsonRpcMessage, McpSseEvent } from "@/types/mcp";
 
 const STREAM_BUDGET_FACTOR = 32;
 
-type Send = (
-  method: string,
-  url: string,
-  headers: Record<string, string>,
-  body: string | undefined,
-  signal: AbortSignal,
-) => Promise<Response>;
+type Send = (method: string, url: string, headers: Record<string, string>, body: string | undefined, signal: AbortSignal) => Promise<Response>;
 
 type Pending = {
   resolve: (message: JsonRpcMessage) => void;
@@ -39,13 +33,7 @@ export class SseChannel {
     const stop = () => this.controller.abort(signal.reason);
     signal.addEventListener("abort", stop, { once: true });
     try {
-      const res = await this.options.send(
-        "GET",
-        this.options.url,
-        { Accept: "text/event-stream" },
-        undefined,
-        this.controller.signal,
-      );
+      const res = await this.options.send("GET", this.options.url, { Accept: "text/event-stream" }, undefined, this.controller.signal);
       const type = (res.headers.get("content-type") ?? "").toLowerCase();
       if (!res.ok || !res.body || !type.includes("text/event-stream")) {
         await cancelQuietly(res.body);
@@ -136,13 +124,7 @@ export class SseChannel {
 
   async post(payload: JsonMap, signal: AbortSignal): Promise<void> {
     if (this.failure) throw this.failure;
-    const res = await this.options.send(
-      "POST",
-      this.endpoint,
-      { "Content-Type": "application/json" },
-      JSON.stringify(payload),
-      signal,
-    );
+    const res = await this.options.send("POST", this.endpoint, { "Content-Type": "application/json" }, JSON.stringify(payload), signal);
     await cancelQuietly(res.body);
     if (!res.ok) throw new McpError("MCP_HTTP_ERROR", `HTTP ${res.status}`);
   }

@@ -74,7 +74,10 @@ test("the pinned endpoint path is the server path plus the encoded slug", () => 
   assert.equal(mcpEndpointPath({ kind: "server", serverId: "srv1" }), "/api/v1/mcp/srv1");
   assert.equal(mcpMessagesPath({ kind: "server", serverId: "srv1", instance: "pve-01" }), "/api/v1/mcp/srv1/pve-01/messages");
   assert.equal(sameMcpScope({ kind: "server", serverId: "srv1" }, { kind: "server", serverId: "srv1", instance: "pve-01" }), false);
-  assert.equal(sameMcpScope({ kind: "server", serverId: "srv1", instance: "pve-01" }, { kind: "server", serverId: "srv1", instance: "pve-01" }), true);
+  assert.equal(
+    sameMcpScope({ kind: "server", serverId: "srv1", instance: "pve-01" }, { kind: "server", serverId: "srv1", instance: "pve-01" }),
+    true,
+  );
 });
 
 test("transport segment names are reserved and never become instance slugs", () => {
@@ -104,7 +107,10 @@ test("one instance leaves the tool untouched", () => {
   const single = instanceTool(TOOL, CHOICES.slice(0, 1));
   assert.equal(single.tool, TOOL);
   assert.equal(single.instanceArg, undefined);
-  const bound: McpBoundTool[] = [{ name: "a", serverId: "one", serverName: "One", tool: TOOL }, { name: "b", serverId: "many", serverName: "Many", tool: TOOL }];
+  const bound: McpBoundTool[] = [
+    { name: "a", serverId: "one", serverName: "One", tool: TOOL },
+    { name: "b", serverId: "many", serverName: "Many", tool: TOOL },
+  ];
   const [one, many] = instanceBoundTools(bound, (serverId) => (serverId === "many" ? CHOICES : CHOICES.slice(1, 2)));
   assert.equal(one?.instanceArg, undefined);
   assert.equal(one?.tool, TOOL);
@@ -124,7 +130,11 @@ test("an upstream property called instance moves the injected argument to anothe
 });
 
 test("the instance argument is stripped before forwarding and wrong values name the choices", () => {
-  assert.deepEqual(pickInstance(CHOICES, { instance: "pve-01", node: "n1" }, "instance"), { ok: true, instance: CHOICES[1], args: { node: "n1" } });
+  assert.deepEqual(pickInstance(CHOICES, { instance: "pve-01", node: "n1" }, "instance"), {
+    ok: true,
+    instance: CHOICES[1],
+    args: { node: "n1" },
+  });
   const missing = pickInstance(CHOICES, { node: "n1" }, "instance");
   assert.equal(missing.ok, false);
   assert.match(!missing.ok ? missing.message : "", /"instance" argument is required.*default — Proxmox; pve-01 — pve-01 Frankfurt; pve-02/);
@@ -137,7 +147,9 @@ test("the instance argument is stripped before forwarding and wrong values name 
 
 test("the executor targets the chosen instance and keys sessions by server and instance", async () => {
   const { executorTarget } = await import("@/lib/mcp/toolset");
-  const connections = new Map([["srv", [connection("default", "https://pve.example.com/api"), connection("pve-01", "https://pve-01.example.com/api")]]]);
+  const connections = new Map([
+    ["srv", [connection("default", "https://pve.example.com/api"), connection("pve-01", "https://pve-01.example.com/api")]],
+  ]);
   const records = new Map([["srv", connections.get("srv")![0]!.record]]);
   const bound: McpBoundTool = { name: "list_vms", serverId: "srv", serverName: "Proxmox", ...instanceTool(TOOL, connections.get("srv")!) };
   const target = executorTarget(bound, { instance: "pve-01", node: "n1" }, records, connections);
@@ -214,7 +226,10 @@ test("instance readiness lists the caller's candidates with their state and last
     ],
   );
   const personCompany = instanceReadinessOf(candidateRow({ credentialMode: "person", credentialFallback: "company" }), CHAIN, [], new Set());
-  assert.equal(personCompany.some((item) => item.scope === "default"), false);
+  assert.equal(
+    personCompany.some((item) => item.scope === "default"),
+    false,
+  );
   const { instanceCandidates } = await import("@/lib/mcp/readiness");
   const withoutInstances = candidateRow({ credentialMode: "person", credentialFallback: "company", installations: [] });
   assert.deepEqual(instanceCandidates(withoutInstances, CHAIN), []);
@@ -224,7 +239,12 @@ test("instance readiness lists the caller's candidates with their state and last
 
 test("a pinned readiness reports only that instance and refuses foreign slugs uniformly", async () => {
   const { instanceReadinessOf, pinnedReadiness, unavailableReadiness } = await import("@/lib/mcp/readiness");
-  const instances = instanceReadinessOf(candidateRow({ credentialMode: "company" }), CHAIN, [connection("pve-01", "https://pve-01.example.com/api")], new Set());
+  const instances = instanceReadinessOf(
+    candidateRow({ credentialMode: "company" }),
+    CHAIN,
+    [connection("pve-01", "https://pve-01.example.com/api")],
+    new Set(),
+  );
   const base: McpReadiness = {
     serverId: "srv",
     state: "ready",
@@ -270,13 +290,26 @@ afterAll(() => {
   api.close();
 });
 
-const NODES: HostedTool = { name: "list_nodes", title: "", description: "", action: "read", method: "GET", path: "/nodes", query: [], inputSchema: { type: "object", properties: {} } };
+const NODES: HostedTool = {
+  name: "list_nodes",
+  title: "",
+  description: "",
+  action: "read",
+  method: "GET",
+  path: "/nodes",
+  query: [],
+  inputSchema: { type: "object", properties: {} },
+};
 
 test("the safe probe operation is a read GET without path parameters or required arguments", async () => {
   const { safeProbeTool } = await import("@/lib/mcp/hosted-probe");
   const write: HostedTool = { ...NODES, name: "reboot", action: "write", method: "POST" };
   const withParam: HostedTool = { ...NODES, name: "node", path: "/nodes/{node}" };
-  const required: HostedTool = { ...NODES, name: "search", inputSchema: { type: "object", properties: { q: { type: "string" } }, required: ["q"] } };
+  const required: HostedTool = {
+    ...NODES,
+    name: "search",
+    inputSchema: { type: "object", properties: { q: { type: "string" } }, required: ["q"] },
+  };
   assert.equal(safeProbeTool([write, withParam, required]), null);
   assert.equal(safeProbeTool([write, withParam, required, NODES])?.name, "list_nodes");
 });
@@ -288,10 +321,13 @@ test("hosted instances are probed at their own base URL with their own credentia
   hits.length = 0;
   const ok = await probeHosted(instance);
   assert.deepEqual([ok.connected, ok.error], [true, ""]);
-  assert.deepEqual(hits.map((hit) => [hit.url, hit.auth]), [
-    ["/api", `Bearer ${token}`],
-    ["/api/nodes", `Bearer ${token}`],
-  ]);
+  assert.deepEqual(
+    hits.map((hit) => [hit.url, hit.auth]),
+    [
+      ["/api", `Bearer ${token}`],
+      ["/api/nodes", `Bearer ${token}`],
+    ],
+  );
   const wrong = await probeHosted({ ...instance, authSecret: seal("other-secret") });
   assert.equal(wrong.error, "MCP_AUTH_FAILED");
   assert.equal((await probeHosted(record("srv", `${origin}/denied`))).error, "MCP_AUTH_FAILED");
@@ -304,9 +340,8 @@ test("hosted instances are probed at their own base URL with their own credentia
 
 test("an instance connects with its own remembered connection and never with the server's when its address differs", async () => {
   const { instanceTarget, rememberRecordConnection } = await import("@/lib/mcp/toolset");
-  const { forgetInstanceConnections, MAX_REMEMBERED_INSTANCES, rememberedInstanceConnection, rememberInstanceConnection } = await import(
-    "@/lib/mcp/instance-connections"
-  );
+  const { forgetInstanceConnections, MAX_REMEMBERED_INSTANCES, rememberedInstanceConnection, rememberInstanceConnection } =
+    await import("@/lib/mcp/instance-connections");
   forgetInstanceConnections();
   const base = record("srv", "https://pve.example.com/api", { kind: "remote", transport: "sse", protocolVersion: "2024-11-05" });
   const same = instanceTarget(base, "inst-1", base.url);
@@ -356,12 +391,10 @@ test("installation and personal instance records carry the instance id so their 
     userCredentials: [],
   };
   const installed = applyInstallation(row, base, row.installations[0]!);
-  assert.deepEqual([installed?.instanceId, installed?.installationId, installed?.url, installed?.protocolVersion], [
-    "inst-a",
-    "inst-a",
-    "https://a.example.com/api",
-    "",
-  ]);
+  assert.deepEqual(
+    [installed?.instanceId, installed?.installationId, installed?.url, installed?.protocolVersion],
+    ["inst-a", "inst-a", "https://a.example.com/api", ""],
+  );
   const connections = visibleInstances(row, { orgId: "" });
   assert.deepEqual(
     connections.map((entry) => [entry.slug, entry.record.instanceId ?? null]),

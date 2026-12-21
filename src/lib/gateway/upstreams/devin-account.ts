@@ -77,7 +77,10 @@ export function formatSessionToken(raw: string): string {
 }
 
 export function pastedSessionToken(input: string): string {
-  const trimmed = input.trim().replace(/^["']+|["']+$/g, "").trim();
+  const trimmed = input
+    .trim()
+    .replace(/^["']+|["']+$/g, "")
+    .trim();
   if (trimmed.startsWith(SESSION_TOKEN_PREFIX) || trimmed.startsWith(JWT_PREFIX)) return formatSessionToken(trimmed);
   return "";
 }
@@ -203,13 +206,7 @@ export function devinSession(
   const status = details.status ?? null;
   const profile = details.profile ?? null;
   const accountId = profile?.userId || status?.userId || details.accountId || previous?.tokens.accountId || "";
-  const account =
-    status?.email ||
-    details.account ||
-    previous?.account ||
-    profile?.userName ||
-    status?.userName ||
-    accountId;
+  const account = status?.email || details.account || previous?.account || profile?.userName || status?.userName || accountId;
   return {
     tokens: { access: token, refresh: token, accountId, residency: "" },
     expiresAt: DEVIN_SESSION_EXPIRES_AT,

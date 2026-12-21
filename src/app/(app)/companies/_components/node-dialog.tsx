@@ -1,16 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import {
-  Description,
-  Input,
-  Label,
-  NumberField,
-  Switch,
-  TextField,
-  toast,
-  type useOverlayState,
-} from "@heroui/react";
+import { Description, Input, Label, NumberField, Switch, TextField, toast, type useOverlayState } from "@heroui/react";
 import { useTranslations } from "next-intl";
 import SearchSelect from "@/components/console/search-select";
 import { formats } from "@/i18n/formats";
@@ -21,8 +12,7 @@ import { useErrorToast } from "@/components/console/use-error-toast";
 import FormDialog from "@/components/console/form-dialog";
 
 function idsOf(data: StructurePayload, kind: TenancyKind): Set<string> {
-  const rows =
-    kind === "org" ? data.orgs : kind === "team" ? data.teams : kind === "project" ? data.projects : data.members;
+  const rows = kind === "org" ? data.orgs : kind === "team" ? data.teams : kind === "project" ? data.projects : data.members;
   return new Set(rows.map((row) => row.id));
 }
 
@@ -105,14 +95,7 @@ export default function NodeDialog({
       isSubmitDisabled={!alias.trim() || !orgId}
       onSubmit={save}
     >
-      <TextField
-        fullWidth
-        isRequired
-        value={alias}
-        onChange={setAlias}
-        isDisabled={pending}
-        maxLength={80}
-      >
+      <TextField fullWidth isRequired value={alias} onChange={setAlias} isDisabled={pending} maxLength={80}>
         <Label>{t("name", { kind })}</Label>
         <Input placeholder={t("placeholder", { kind })} />
       </TextField>
@@ -120,10 +103,7 @@ export default function NodeDialog({
       {hasDepartment ? (
         <SearchSelect
           label={t("team")}
-          items={[
-            { id: "none", label: t("noTeam") },
-            ...departments.map((item) => ({ id: item.id, label: item.alias })),
-          ]}
+          items={[{ id: "none", label: t("noTeam") }, ...departments.map((item) => ({ id: item.id, label: item.alias }))]}
           value={teamId || "none"}
           onChange={(next) => setTeamId(next === "none" ? "" : next)}
           isDisabled={pending}
@@ -132,14 +112,7 @@ export default function NodeDialog({
       ) : null}
 
       {kind === "member" ? (
-        <TextField
-          fullWidth
-          type="email"
-          value={email}
-          onChange={setEmail}
-          isDisabled={pending}
-          maxLength={254}
-        >
+        <TextField fullWidth type="email" value={email} onChange={setEmail} isDisabled={pending} maxLength={254}>
           <Label>{t("email")}</Label>
           <Input placeholder="alex@example.com" />
           <Description>{t("emailHint")}</Description>
@@ -148,14 +121,7 @@ export default function NodeDialog({
 
       {kind === "team" ? (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <NumberField
-            fullWidth
-            value={rpm}
-            onChange={setRpm}
-            minValue={0}
-            formatOptions={formats.number.integer}
-            isDisabled={pending}
-          >
+          <NumberField fullWidth value={rpm} onChange={setRpm} minValue={0} formatOptions={formats.number.integer} isDisabled={pending}>
             <Label>{t("rpm")}</Label>
             <NumberField.Group>
               <NumberField.DecrementButton />
@@ -164,14 +130,7 @@ export default function NodeDialog({
             </NumberField.Group>
             <Description>{t("rpmHint")}</Description>
           </NumberField>
-          <NumberField
-            fullWidth
-            value={tpm}
-            onChange={setTpm}
-            minValue={0}
-            formatOptions={formats.number.integer}
-            isDisabled={pending}
-          >
+          <NumberField fullWidth value={tpm} onChange={setTpm} minValue={0} formatOptions={formats.number.integer} isDisabled={pending}>
             <Label>{t("tpm")}</Label>
             <NumberField.Group>
               <NumberField.DecrementButton />

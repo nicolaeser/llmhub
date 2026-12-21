@@ -150,9 +150,7 @@ export default function SourcesPanel({
                       next: source.nextRunAt ? format.relativeTime(new Date(source.nextRunAt), now) : "",
                     })}
                   </p>
-                  {source.status === "failed" && source.lastError ? (
-                    <p className="text-xs break-words text-danger">{source.lastError}</p>
-                  ) : null}
+                  {source.status === "failed" && source.lastError ? <p className="text-xs break-words text-danger">{source.lastError}</p> : null}
                 </div>
                 {canManage ? (
                   <div className="flex items-center gap-1">
@@ -166,13 +164,7 @@ export default function SourcesPanel({
                     >
                       <Play size={14} aria-hidden />
                     </Button>
-                    <Button
-                      isIconOnly
-                      size="sm"
-                      variant="ghost"
-                      aria-label={t("edit", { name: source.name })}
-                      onPress={() => onEdit(source)}
-                    >
+                    <Button isIconOnly size="sm" variant="ghost" aria-label={t("edit", { name: source.name })} onPress={() => onEdit(source)}>
                       <Pencil size={14} aria-hidden />
                     </Button>
                     <SourceDelete source={source} pending={busy === source.id} onConfirm={(remove_) => remove(source, remove_)} />

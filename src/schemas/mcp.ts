@@ -53,11 +53,7 @@ export function authUsesName(authType: string): boolean {
   return authType === "header" || authType === "basic" || authType === "query";
 }
 
-export function installedAuthName(
-  authType: string,
-  name: string,
-  server: { authType: string; authHeader: string },
-): string {
+export function installedAuthName(authType: string, name: string, server: { authType: string; authHeader: string }): string {
   if (!authUsesName(authType)) return "";
   return name || (server.authType === authType ? server.authHeader : "");
 }
@@ -193,7 +189,10 @@ export const hostedVerificationSchema = z.object({
 
 export const hostedToolSchema = z
   .object({
-    name: z.string().trim().regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/),
+    name: z
+      .string()
+      .trim()
+      .regex(/^[A-Za-z][A-Za-z0-9_]{0,63}$/),
     title: z.string().trim().max(200).default(""),
     description: z.string().trim().max(2000).default(""),
     action: z.enum(MCP_ACTIONS),
@@ -204,7 +203,15 @@ export const hostedToolSchema = z
       .min(1)
       .max(512)
       .regex(/^\/(?!\/)(?!.*\.\.)[A-Za-z0-9._~{}:/[\]()',=@$-]*$/),
-    query: z.array(z.string().trim().regex(/^[A-Za-z0-9_.-]{1,64}$/)).max(50).default([]),
+    query: z
+      .array(
+        z
+          .string()
+          .trim()
+          .regex(/^[A-Za-z0-9_.-]{1,64}$/),
+      )
+      .max(50)
+      .default([]),
     inputSchema: z.record(z.string(), z.unknown()).default({}),
     params: z.array(hostedParamSchema).max(MAX_HOSTED_PARAMS).optional(),
     headers: hostedHeaders.optional(),
@@ -244,11 +251,13 @@ function hostedWiringIssues(
     const wire = `${param.in}\u0000${param.in === "header" ? param.name.toLowerCase() : param.name}`;
     if (wires.has(wire)) issues.push({ path: ["params", index, "name"], message: "duplicate parameter" });
     wires.add(wire);
-    if (param.in === "path" && !placeholders.has(param.arg)) issues.push({ path: ["params", index, "arg"], message: "path parameter not in path" });
+    if (param.in === "path" && !placeholders.has(param.arg))
+      issues.push({ path: ["params", index, "arg"], message: "path parameter not in path" });
     if (param.in === "header" && HOSTED_ARG_HEADER_BLOCKLIST.has(param.name.toLowerCase())) {
       issues.push({ path: ["params", index, "name"], message: "header not allowed" });
     }
-    if (param.style && param.style !== "form" && param.in !== "query") issues.push({ path: ["params", index, "style"], message: "style needs a query parameter" });
+    if (param.style && param.style !== "form" && param.in !== "query")
+      issues.push({ path: ["params", index, "style"], message: "style needs a query parameter" });
   });
   const body = tool.body;
   if (!body) return issues;
@@ -335,9 +344,38 @@ export const MAX_BUILDER_FILE_BYTES = 10 * 1024 * 1024;
 export const MAX_BUILDER_UPLOAD_BYTES = 20 * 1024 * 1024;
 export const MAX_BUILDER_REQUEST_BYTES = MAX_BUILDER_UPLOAD_BYTES + 4 * 1024 * 1024;
 export const MCP_BUILDER_FILE_EXTENSIONS = [
-  "pdf", "docx", "pptx", "xlsx", "png", "jpg", "jpeg", "webp", "gif",
-  "txt", "md", "markdown", "mdx", "rst", "adoc", "json", "jsonl", "yaml", "yml", "toml", "xml", "csv", "tsv",
-  "html", "htm", "xhtml", "graphql", "proto", "raml", "wsdl", "har", "http",
+  "pdf",
+  "docx",
+  "pptx",
+  "xlsx",
+  "png",
+  "jpg",
+  "jpeg",
+  "webp",
+  "gif",
+  "txt",
+  "md",
+  "markdown",
+  "mdx",
+  "rst",
+  "adoc",
+  "json",
+  "jsonl",
+  "yaml",
+  "yml",
+  "toml",
+  "xml",
+  "csv",
+  "tsv",
+  "html",
+  "htm",
+  "xhtml",
+  "graphql",
+  "proto",
+  "raml",
+  "wsdl",
+  "har",
+  "http",
 ] as const;
 
 const DOCS_HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,64}$/;
@@ -594,9 +632,7 @@ export const mcpAssignmentsSchema = z.object({
   serverId: z.string().min(1).max(64),
   orgId: z.string().min(1).max(64).optional(),
   defaultAccess: z.enum(MCP_ACCESS_LEVELS),
-  assignments: z
-    .array(z.object({ scope: z.enum(MCP_SCOPES), id: z.string().min(1).max(64), ...accessRule }))
-    .max(MAX_MCP_ASSIGNMENTS),
+  assignments: z.array(z.object({ scope: z.enum(MCP_SCOPES), id: z.string().min(1).max(64), ...accessRule })).max(MAX_MCP_ASSIGNMENTS),
 });
 
 export const mcpTargetsQuerySchema = z.object({ orgId: z.string().min(1).max(64).optional() });
@@ -768,7 +804,5 @@ export const mcpTokenCreateSchema = z.object({
 export const keyMcpAccessSchema = z.object({
   keyId: z.string().min(1).max(64),
   serverIds: keyMcpServerIdsSchema.optional(),
-  servers: z
-    .array(z.object({ serverId: z.string().min(1).max(64), ...accessRule }))
-    .max(500),
+  servers: z.array(z.object({ serverId: z.string().min(1).max(64), ...accessRule })).max(500),
 });

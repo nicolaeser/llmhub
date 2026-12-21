@@ -43,7 +43,10 @@ test("zip reader lists entries and inflates stored and deflated files", () => {
   for (const deflate of [true, false]) {
     const bytes = zip({ "a.txt": "hello", "dir/b.xml": "<x/>" }, deflate);
     const entries = zipEntries(bytes);
-    assert.deepEqual(entries.map((entry) => entry.name), ["a.txt", "dir/b.xml"]);
+    assert.deepEqual(
+      entries.map((entry) => entry.name),
+      ["a.txt", "dir/b.xml"],
+    );
     assert.equal(readZipText(bytes, entries, "a.txt"), "hello");
     assert.equal(readZipText(bytes, entries, "missing"), null);
   }

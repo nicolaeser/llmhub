@@ -32,7 +32,10 @@ function operation(document: JsonMap, route: string, verb: string): JsonMap {
 }
 
 function parameterNames(op: JsonMap, place?: string): string[] {
-  return (Array.isArray(op.parameters) ? op.parameters : []).map(map).filter((entry) => !place || entry.in === place).map((entry) => String(entry.name));
+  return (Array.isArray(op.parameters) ? op.parameters : [])
+    .map(map)
+    .filter((entry) => !place || entry.in === place)
+    .map((entry) => String(entry.name));
 }
 
 function mediaOf(op: JsonMap): { type: string; schema: JsonMap; example: unknown } {
@@ -76,13 +79,20 @@ test("Postman v2.0 shapes: string urls, header strings, object auth, and api key
     info: { name: "Legacy", schema: "https://schema.getpostman.com/json/collection/v2.0.0/collection.json" },
     auth: { type: "apikey", apikey: { key: "X-Legacy-Key", value: "{{key}}", in: "header" } },
     item: [
-      { name: "Ping", request: { method: "GET", url: "https://legacy.example.com/api/ping?verbose=1", header: "X-Trace: on\nAccept: application/json" } },
+      {
+        name: "Ping",
+        request: { method: "GET", url: "https://legacy.example.com/api/ping?verbose=1", header: "X-Trace: on\nAccept: application/json" },
+      },
       { name: "Public status", request: { method: "GET", url: "https://legacy.example.com/api/status", auth: { type: "noauth" } } },
     ],
   };
   const document = convertApiDocument(JSON.stringify(collection))!;
   assert.deepEqual(document.servers, [{ url: "https://legacy.example.com" }]);
-  assert.deepEqual(map(map(document.components).securitySchemes).apiKey_X_Legacy_Key_header, { type: "apiKey", in: "header", name: "X-Legacy-Key" });
+  assert.deepEqual(map(map(document.components).securitySchemes).apiKey_X_Legacy_Key_header, {
+    type: "apiKey",
+    in: "header",
+    name: "X-Legacy-Key",
+  });
   assert.deepEqual(parameterNames(operation(document, "/api/ping", "get")), ["verbose", "X-Trace"]);
   assert.deepEqual(operation(document, "/api/status", "get").security, []);
   const imported = importOpenApi(document);
@@ -98,8 +108,24 @@ test("Insomnia v4 exports and v5 YAML collections convert with folders, environm
       { _id: "wrk_1", _type: "workspace", name: "Garden" },
       { _id: "env_1", _type: "environment", parentId: "wrk_1", data: { base_url: "https://garden.example.com/api" } },
       { _id: "fld_1", _type: "request_group", parentId: "wrk_1", name: "Plants", authentication: { type: "bearer", token: "{{ _.token }}" } },
-      { _id: "req_1", _type: "request", parentId: "fld_1", name: "List plants", method: "GET", url: "{{ _.base_url }}/plants", parameters: [{ name: "sun", value: "full" }] },
-      { _id: "req_2", _type: "request", parentId: "fld_1", name: "Water plant", method: "POST", url: "{{ _.base_url }}/plants/{{ _.plantId }}/water", body: { mimeType: "application/json", text: "{\"liters\": 2}" } },
+      {
+        _id: "req_1",
+        _type: "request",
+        parentId: "fld_1",
+        name: "List plants",
+        method: "GET",
+        url: "{{ _.base_url }}/plants",
+        parameters: [{ name: "sun", value: "full" }],
+      },
+      {
+        _id: "req_2",
+        _type: "request",
+        parentId: "fld_1",
+        name: "Water plant",
+        method: "POST",
+        url: "{{ _.base_url }}/plants/{{ _.plantId }}/water",
+        body: { mimeType: "application/json", text: '{"liters": 2}' },
+      },
     ],
   };
   const four = convertApiDocument(JSON.stringify(v4))!;
@@ -117,10 +143,10 @@ test("Insomnia v4 exports and v5 YAML collections convert with folders, environm
     "collection:",
     "  - name: Seeds",
     "    children:",
-    "      - url: \"{{ _.host }}/seeds/:seedId\"",
+    '      - url: "{{ _.host }}/seeds/:seedId"',
     "        name: Get seed",
     "        method: GET",
-    "      - url: \"{{ _.host }}/seeds\"",
+    '      - url: "{{ _.host }}/seeds"',
     "        name: Add seed",
     "        method: POST",
     "        body:",
@@ -142,7 +168,16 @@ test("HAR recordings keep same-host API calls, template ids, merge samples, and 
   assert.equal(apiFormatOf(source), "har");
   const document = convertApiDocument(source)!;
   const text = JSON.stringify(document);
-  for (const leaked of ["fixture-bearer-value", "fixture-cookie-value", "fixture-token-value", "fixture-query-token", "fixture-owner", "google-analytics", "cdn.other", "app.4f9c2b"]) {
+  for (const leaked of [
+    "fixture-bearer-value",
+    "fixture-cookie-value",
+    "fixture-token-value",
+    "fixture-query-token",
+    "fixture-owner",
+    "google-analytics",
+    "cdn.other",
+    "app.4f9c2b",
+  ]) {
     assert.ok(!text.includes(leaked), `${leaked} must not appear`);
   }
   assert.deepEqual(document.servers, [{ url: "https://app.tasks.example.com" }]);
@@ -160,7 +195,7 @@ test("HAR recordings keep same-host API calls, template ids, merge samples, and 
   assert.equal(create.example, undefined);
   assert.deepEqual(map(map(create.schema.properties).dueDate), { type: "string", format: "date" });
   assert.deepEqual(map(map(document.components).securitySchemes), { bearerAuth: { type: "http", scheme: "bearer" } });
-  assert.ok(!text.includes("\"example\""));
+  assert.ok(!text.includes('"example"'));
 });
 
 test("HAR without API traffic converts to nothing", () => {
@@ -169,8 +204,14 @@ test("HAR without API traffic converts to nothing", () => {
       version: "1.2",
       creator: { name: "test" },
       entries: [
-        { request: { method: "GET", url: "https://site.example.com/index.html", headers: [] }, response: { status: 200, content: { mimeType: "text/html" } } },
-        { request: { method: "GET", url: "https://site.example.com/app.js", headers: [] }, response: { status: 200, content: { mimeType: "application/javascript" } } },
+        {
+          request: { method: "GET", url: "https://site.example.com/index.html", headers: [] },
+          response: { status: 200, content: { mimeType: "text/html" } },
+        },
+        {
+          request: { method: "GET", url: "https://site.example.com/app.js", headers: [] },
+          response: { status: 200, content: { mimeType: "application/javascript" } },
+        },
       ],
     },
   };
@@ -197,9 +238,15 @@ test("GraphQL SDL becomes one POST operation per field with a fixed query and va
   const body = map(recipes["x-llmhub-body"]);
   assert.equal(body.into, "variables");
   const query = String(map(body.fixed).query);
-  assert.match(query, /^query recipes\(\$first: Int, \$after: String, \$filter: RecipeFilter\) \{ recipes\(first: \$first, after: \$after, filter: \$filter\) \{ id title minutes difficulty ingredients \{ name grams \} author \{ id name \} \} \}$/);
+  assert.match(
+    query,
+    /^query recipes\(\$first: Int, \$after: String, \$filter: RecipeFilter\) \{ recipes\(first: \$first, after: \$after, filter: \$filter\) \{ id title minutes difficulty ingredients \{ name grams \} author \{ id name \} \} \}$/,
+  );
   const schema = mediaOf(recipes).schema;
-  assert.deepEqual(map(map(schema.properties).filter).properties, { difficulty: { type: "string", enum: ["EASY", "MEDIUM", "HARD"] }, maxMinutes: { type: "integer" } });
+  assert.deepEqual(map(map(schema.properties).filter).properties, {
+    difficulty: { type: "string", enum: ["EASY", "MEDIUM", "HARD"] },
+    maxMinutes: { type: "integer" },
+  });
   assert.equal(schema.required, undefined);
   const create = operation(document, "/graphql#createRecipe", "post");
   assert.equal(create["x-llmhub-action"], "write");
@@ -219,8 +266,26 @@ test("GraphQL introspection results convert like SDL", () => {
         queryType: { name: "Root" },
         mutationType: null,
         types: [
-          { kind: "OBJECT", name: "Root", fields: [{ name: "planet", description: "One planet", args: [{ name: "code", type: nonNull(named("String")), defaultValue: null }], type: named("Planet", "OBJECT") }] },
-          { kind: "OBJECT", name: "Planet", fields: [{ name: "code", args: [], type: nonNull(named("String")) }, { name: "moons", args: [], type: named("Int") }] },
+          {
+            kind: "OBJECT",
+            name: "Root",
+            fields: [
+              {
+                name: "planet",
+                description: "One planet",
+                args: [{ name: "code", type: nonNull(named("String")), defaultValue: null }],
+                type: named("Planet", "OBJECT"),
+              },
+            ],
+          },
+          {
+            kind: "OBJECT",
+            name: "Planet",
+            fields: [
+              { name: "code", args: [], type: nonNull(named("String")) },
+              { name: "moons", args: [], type: named("Int") },
+            ],
+          },
           { kind: "OBJECT", name: "__Schema", fields: [] },
         ],
       },
@@ -281,10 +346,15 @@ test("OpenRPC methods post to the endpoint with a fixed JSON-RPC envelope", () =
   assert.equal(block["x-llmhub-action"], "read");
   assert.deepEqual(mediaOf(block).schema.required, ["number"]);
   const send = mediaOf(operation(document, "/v1/jsonrpc#node_sendTransaction", "post")).schema;
-  assert.deepEqual(send, { type: "object", properties: { raw: { type: "string", description: "Hex encoded signed transaction." } }, required: ["raw"] });
+  assert.deepEqual(send, {
+    type: "object",
+    properties: { raw: { type: "string", description: "Hex encoded signed transaction." } },
+    required: ["raw"],
+  });
   assert.equal(operation(document, "/v1/jsonrpc#node_cancelTransaction", "post")["x-llmhub-action"], "delete");
   assert.ok(map(map(document.components).schemas).Block);
-  const yaml = "openrpc: 1.2.6\ninfo:\n  title: Tiny\n  version: '1'\nmethods:\n  - name: ping\n    params: []\n    result:\n      name: pong\n      schema:\n        type: string\n";
+  const yaml =
+    "openrpc: 1.2.6\ninfo:\n  title: Tiny\n  version: '1'\nmethods:\n  - name: ping\n    params: []\n    result:\n      name: pong\n      schema:\n        type: string\n";
   assert.equal(apiFormatOf(yaml), "openrpc");
   assert.ok(map(convertApiDocument(yaml)!.paths)["/rpc#ping"]);
 });
@@ -298,7 +368,7 @@ test("detection ignores OpenAPI, prose, markdown with GraphQL samples, unrelated
     "type Query is the entry point of every GraphQL schema, as this guide explains.",
     JSON.stringify({ name: "package", version: "1.0.0" }),
     "<!doctype html><html><body>Docs</body></html>",
-    "<?xml version=\"1.0\"?><urlset><url><loc>https://x.example.com/</loc></url></urlset>",
+    '<?xml version="1.0"?><urlset><url><loc>https://x.example.com/</loc></url></urlset>',
     "",
   ]) {
     assert.equal(apiFormatOf(source), null, source.slice(0, 40));
@@ -309,19 +379,19 @@ test("detection ignores OpenAPI, prose, markdown with GraphQL samples, unrelated
 test("bad input never throws and returns null", () => {
   const deep = `${"[".repeat(5_000)}${"]".repeat(5_000)}`;
   for (const source of [
-    "{\"info\": {\"name\": \"x\", \"schema\": \"https://schema.getpostman.com/json/collection/v2.1.0/\"}, \"item\": [",
+    '{"info": {"name": "x", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/"}, "item": [',
     `{"log": {"version": "1.2", "entries": ${deep}}}`,
     `{"info": {"_postman_id": "1", "name": "x"}, "item": [{"name": "a", "request": {"method": "GET", "url": {"raw": "{{baseUrl}}/a b <script>"}}}]}`,
     "type Query { broken(: Int }",
     "schema { query: Query }\ntype Query { a: Int",
-    "<?xml version=\"1.0\"?><!DOCTYPE x [<!ENTITY a \"b\">]><edmx:Edmx Version=\"4.0\"></edmx:Edmx>",
-    "<edmx:Edmx Version=\"4.0\"><edmx:DataServices><Schema>",
+    '<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "b">]><edmx:Edmx Version="4.0"></edmx:Edmx>',
+    '<edmx:Edmx Version="4.0"><edmx:DataServices><Schema>',
     `{"openrpc": "1.0.0", "methods": [null, 1, {"name": "has space"}, {"name": "ok", "params": [{"$ref": "#/components/contentDescriptors/missing"}]}]}`,
     `{"__schema": {"types": [{"kind": "OBJECT", "name": "Query", "fields": [{"name": "loop", "args": [], "type": {"kind": "NON_NULL", "ofType": {"kind": "NON_NULL"}}}]}]}}`,
   ]) {
     assert.doesNotThrow(() => convertApiDocument(source));
   }
-  assert.equal(convertApiDocument("{\"log\": {\"entries\": [1, 2]}}"), null);
+  assert.equal(convertApiDocument('{"log": {"entries": [1, 2]}}'), null);
   assert.equal(convertApiDocument(`type Query { a: Int }${" ".repeat(31_000_000)}`), null);
 });
 
@@ -335,11 +405,20 @@ test("secret and personal values never become examples", () => {
   assert.ok(secretName("apiToken") && secretName("X-Session") && secretName("client_secret") && secretName("password"));
   assert.ok(!secretName("bookId") && !secretName("title") && !secretName("token_id"));
   const email = `reader${AT}example.com`;
-  assert.deepEqual(sanitizeExample({ title: "Solaris", password: "hunter2", contact: email, nested: { access_token: "abc", year: 1961 }, list: ["a", `Basic ${"Zm9v".repeat(8)}`] }), {
-    title: "Solaris",
-    nested: { year: 1961 },
-    list: ["a"],
-  });
+  assert.deepEqual(
+    sanitizeExample({
+      title: "Solaris",
+      password: "hunter2",
+      contact: email,
+      nested: { access_token: "abc", year: 1961 },
+      list: ["a", `Basic ${"Zm9v".repeat(8)}`],
+    }),
+    {
+      title: "Solaris",
+      nested: { year: 1961 },
+      list: ["a"],
+    },
+  );
 });
 
 test("readApiDocument falls back to the converters so every format imports through importOpenApi", () => {
@@ -356,7 +435,9 @@ test("readApiDocument falls back to the converters so every format imports throu
     const imported = importOpenApi(url ? convertApiDocument(fixture(name, file), { url })! : document, url);
     assert.ok(imported.tools.length >= minimum, `${name}: ${imported.tools.length} tools`);
   }
-  const graphql = importOpenApi(convertApiDocument(fixture("graphql-sdl", "schema.graphql"), { url: "https://api.recipes.example.com/graphql" })!);
+  const graphql = importOpenApi(
+    convertApiDocument(fixture("graphql-sdl", "schema.graphql"), { url: "https://api.recipes.example.com/graphql" })!,
+  );
   const recipe = graphql.tools.find((tool) => tool.name === "get_recipe")!;
   assert.equal(recipe.method, "POST");
   assert.equal(recipe.path, "/graphql");
@@ -405,7 +486,11 @@ test("discovery recognizes links to collections, OpenRPC, GraphQL schemas, and O
     assert.ok(specLike(new URL(href)), href);
     assert.ok(specUrl(new URL(href)), href);
   }
-  for (const href of ["https://docs.example.com/guide/graphql.html", "https://docs.example.com/recording.har", "https://docs.example.com/metadata"]) {
+  for (const href of [
+    "https://docs.example.com/guide/graphql.html",
+    "https://docs.example.com/recording.har",
+    "https://docs.example.com/metadata",
+  ]) {
     assert.ok(!specLike(new URL(href)), href);
   }
   const embedded = { props: { pageProps: { collection: JSON.parse(fixture("postman-only", "library.postman_collection.json")) } } };
@@ -427,7 +512,12 @@ async function crawlSite(routes: Record<string, { type: string; body: string }>,
   };
   const store = memoryDocsStore();
   await runDocsCrawl({
-    config: { links: [{ url: start, internal: false, crawl: true, auth: "none", name: "", secret: "" }], limits: docsCrawlLimits({}), respectRobots: false, scope: "prefix" },
+    config: {
+      links: [{ url: start, internal: false, crawl: true, auth: "none", name: "", secret: "" }],
+      limits: docsCrawlLimits({}),
+      respectRobots: false,
+      scope: "prefix",
+    },
     store,
     deps: { fetchFor: () => fetchImpl, now: Date.now, sleep: async () => {}, random: () => 0.5, documentText: null },
     signal: new AbortController().signal,

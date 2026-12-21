@@ -82,7 +82,9 @@ export default function ConnectionKeyField({
         <Label>{t("form.field", { field })}</Label>
         <Card variant="secondary" className="flex-row flex-wrap items-center gap-3">
           <IconTile icon={FileKey} tone="success" />
-          <p className="min-w-0 flex-1 text-sm break-words text-foreground">{t("form.keyRecognized", { kind: summary.kind, account: summary.account })}</p>
+          <p className="min-w-0 flex-1 text-sm break-words text-foreground">
+            {t("form.keyRecognized", { kind: summary.kind, account: summary.account })}
+          </p>
           <Button size="sm" variant="ghost" isDisabled={isDisabled} onPress={() => onChange("")}>
             <X size={14} aria-hidden />
             {t("form.keyClear")}
@@ -97,7 +99,13 @@ export default function ConnectionKeyField({
     <div className="space-y-2">
       <TextField fullWidth value={value} onChange={onChange} isDisabled={isDisabled} isInvalid={invalid || tooLarge}>
         <Label>{t("form.field", { field })}</Label>
-        <TextArea rows={3} spellCheck={false} autoComplete="off" className="font-mono text-xs" placeholder={keepsStored ? t("form.keyKeep") : t("form.keyPaste")} />
+        <TextArea
+          rows={3}
+          spellCheck={false}
+          autoComplete="off"
+          className="font-mono text-xs"
+          placeholder={keepsStored ? t("form.keyKeep") : t("form.keyPaste")}
+        />
         <Description>{t("form.fieldHint", { field, provider, mode: "" })}</Description>
         <FieldError>{tooLarge ? t("form.keyTooLarge") : t("form.keyUnrecognized")}</FieldError>
       </TextField>

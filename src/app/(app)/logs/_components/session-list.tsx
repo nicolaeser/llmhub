@@ -108,13 +108,7 @@ export default function SessionList({
 
   function openButton(row: LogSessionRow) {
     return (
-      <Button
-        isIconOnly
-        size="sm"
-        variant="ghost"
-        aria-label={tSessions("open", { session: row.sessionId })}
-        onPress={() => open(row)}
-      >
+      <Button isIconOnly size="sm" variant="ghost" aria-label={tSessions("open", { session: row.sessionId })} onPress={() => open(row)}>
         <ChevronRight size={14} aria-hidden />
       </Button>
     );
@@ -141,7 +135,8 @@ export default function SessionList({
         />
         <StatCard
           label={tSessions("totals.cost")}
-          value={pending ? null : totals.cost} format="money"
+          value={pending ? null : totals.cost}
+          format="money"
           icon={Coins}
           hint={tSessions("totals.perSession", {
             value: format.number(totals.cost / Math.max(1, data.total), "money"),
@@ -180,50 +175,48 @@ export default function SessionList({
               itemKey={(row) => rowKey(row)}
               estimatePx={240}
               render={(row) => (
-              <RowCard
-                title={session.title(row.agent)}
-                description={
-                  <>
-                    <code title={row.sessionId} className="font-mono text-xs">
-                      {shortId(row.sessionId)}
-                    </code>
-                    <span className="block">
-                      {tSessions("callerLine", { key: caller.key(row), person: caller.person(row) })}
-                    </span>
-                  </>
-                }
-                aside={
-                  <>
-                    <CopyButton text={row.sessionId} label={tSessions("copy")} />
-                    {openButton(row)}
-                  </>
-                }
-                chips={row.active ? <ActiveChip active /> : undefined}
-                details={[
-                  {
-                    label: tSessions("columns.lastActivity"),
-                    value: <ActivityCell row={row} now={now} />,
-                    wide: true,
-                  },
-                  {
-                    label: tSessions("columns.requests"),
-                    value: <RequestsCell row={row} />,
-                  },
-                  {
-                    label: t("columns.cost"),
-                    value: <CostCell row={row} max={maxCost} />,
-                  },
-                  {
-                    label: tSessions("columns.switches"),
-                    value: <SwitchesCell row={row} />,
-                  },
-                  {
-                    label: tSessions("columns.models"),
-                    value: <ModelChips models={row.models} />,
-                    wide: true,
-                  },
-                ]}
-              />
+                <RowCard
+                  title={session.title(row.agent)}
+                  description={
+                    <>
+                      <code title={row.sessionId} className="font-mono text-xs">
+                        {shortId(row.sessionId)}
+                      </code>
+                      <span className="block">{tSessions("callerLine", { key: caller.key(row), person: caller.person(row) })}</span>
+                    </>
+                  }
+                  aside={
+                    <>
+                      <CopyButton text={row.sessionId} label={tSessions("copy")} />
+                      {openButton(row)}
+                    </>
+                  }
+                  chips={row.active ? <ActiveChip active /> : undefined}
+                  details={[
+                    {
+                      label: tSessions("columns.lastActivity"),
+                      value: <ActivityCell row={row} now={now} />,
+                      wide: true,
+                    },
+                    {
+                      label: tSessions("columns.requests"),
+                      value: <RequestsCell row={row} />,
+                    },
+                    {
+                      label: t("columns.cost"),
+                      value: <CostCell row={row} max={maxCost} />,
+                    },
+                    {
+                      label: tSessions("columns.switches"),
+                      value: <SwitchesCell row={row} />,
+                    },
+                    {
+                      label: tSessions("columns.models"),
+                      value: <ModelChips models={row.models} />,
+                      wide: true,
+                    },
+                  ]}
+                />
               )}
             />
           </RowCards>
@@ -243,23 +236,17 @@ export default function SessionList({
                   <Table.Column isRowHeader>{tSessions("columns.session")}</Table.Column>
                   <Table.Column allowsSorting id="recent">
                     {({ sortDirection }) => (
-                      <Table.SortableColumnHeader sortDirection={sortDirection}>
-                        {tSessions("columns.lastActivity")}
-                      </Table.SortableColumnHeader>
+                      <Table.SortableColumnHeader sortDirection={sortDirection}>{tSessions("columns.lastActivity")}</Table.SortableColumnHeader>
                     )}
                   </Table.Column>
                   <Table.Column allowsSorting id="requests">
                     {({ sortDirection }) => (
-                      <Table.SortableColumnHeader sortDirection={sortDirection}>
-                        {tSessions("columns.requests")}
-                      </Table.SortableColumnHeader>
+                      <Table.SortableColumnHeader sortDirection={sortDirection}>{tSessions("columns.requests")}</Table.SortableColumnHeader>
                     )}
                   </Table.Column>
                   <Table.Column allowsSorting id="cost">
                     {({ sortDirection }) => (
-                      <Table.SortableColumnHeader sortDirection={sortDirection}>
-                        {t("columns.cost")}
-                      </Table.SortableColumnHeader>
+                      <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.cost")}</Table.SortableColumnHeader>
                     )}
                   </Table.Column>
                   <Table.Column>{tSessions("columns.models")}</Table.Column>
@@ -272,34 +259,34 @@ export default function SessionList({
                     estimatePx={88}
                     tableColumns={6}
                     render={(row) => (
-                    <Table.Row id={rowKey(row)}>
-                      <Table.Cell>
-                        <div className="w-64">
-                          <SessionIdentity row={row} action={openButton(row)} />
-                        </div>
-                      </Table.Cell>
-                      <Table.Cell>
-                        <ActivityCell row={row} now={now} />
-                      </Table.Cell>
-                      <Table.Cell>
-                        <div className="w-40">
-                          <RequestsCell row={row} />
-                        </div>
-                      </Table.Cell>
-                      <Table.Cell>
-                        <div className="w-32">
-                          <CostCell row={row} max={maxCost} />
-                        </div>
-                      </Table.Cell>
-                      <Table.Cell>
-                        <div className="min-w-32 max-w-48">
-                          <ModelChips models={row.models} />
-                        </div>
-                      </Table.Cell>
-                      <Table.Cell>
-                        <SwitchesCell row={row} />
-                      </Table.Cell>
-                    </Table.Row>
+                      <Table.Row id={rowKey(row)}>
+                        <Table.Cell>
+                          <div className="w-64">
+                            <SessionIdentity row={row} action={openButton(row)} />
+                          </div>
+                        </Table.Cell>
+                        <Table.Cell>
+                          <ActivityCell row={row} now={now} />
+                        </Table.Cell>
+                        <Table.Cell>
+                          <div className="w-40">
+                            <RequestsCell row={row} />
+                          </div>
+                        </Table.Cell>
+                        <Table.Cell>
+                          <div className="w-32">
+                            <CostCell row={row} max={maxCost} />
+                          </div>
+                        </Table.Cell>
+                        <Table.Cell>
+                          <div className="min-w-32 max-w-48">
+                            <ModelChips models={row.models} />
+                          </div>
+                        </Table.Cell>
+                        <Table.Cell>
+                          <SwitchesCell row={row} />
+                        </Table.Cell>
+                      </Table.Row>
                     )}
                   />
                 </Table.Body>
@@ -321,13 +308,7 @@ export default function SessionList({
           </p>
         )}
         <div className="flex gap-2">
-          <Button
-            variant="secondary"
-            size="sm"
-            isDisabled={page <= 1}
-            isPending={pending}
-            onPress={() => load(page - 1)}
-          >
+          <Button variant="secondary" size="sm" isDisabled={page <= 1} isPending={pending} onPress={() => load(page - 1)}>
             {t("prev")}
           </Button>
           <Button

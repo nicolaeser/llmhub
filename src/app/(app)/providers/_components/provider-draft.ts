@@ -1,18 +1,7 @@
 import { isSignInKind } from "@/lib/gateway/upstreams/provider-kinds";
-import {
-  MAX_VERTEX_CREDENTIAL_CHARS,
-  serviceAccountSummary,
-  VERTEX_DEFAULT_LOCATION,
-} from "@/lib/gateway/upstreams/vertex-target";
+import { MAX_VERTEX_CREDENTIAL_CHARS, serviceAccountSummary, VERTEX_DEFAULT_LOCATION } from "@/lib/gateway/upstreams/vertex-target";
 import { DEFAULT_NEW_MODEL_MODE, MAX_CONCURRENCY, USAGE_CEILING_MAX } from "@/schemas/providers";
-import type {
-  ProviderBody,
-  ProviderDraft,
-  ProviderKindSpec,
-  ProviderView,
-  VertexDraft,
-  VertexView,
-} from "@/types/providers";
+import type { ProviderBody, ProviderDraft, ProviderKindSpec, ProviderView, VertexDraft, VertexView } from "@/types/providers";
 
 const RETENTION_DAYS = /^\d{0,4}$/;
 const CONCURRENCY = /^\d{0,5}$/;
@@ -23,9 +12,7 @@ export function vertexDraftReady(draft: VertexDraft, apiKey: string, current: Ve
   const text = draft.serviceAccount.trim();
   if (!text) return current !== null && !switched && Boolean(draft.project.trim() && draft.location.trim());
   return (
-    text.length <= MAX_VERTEX_CREDENTIAL_CHARS &&
-    serviceAccountSummary(text) !== null &&
-    Boolean(draft.project.trim() && draft.location.trim())
+    text.length <= MAX_VERTEX_CREDENTIAL_CHARS && serviceAccountSummary(text) !== null && Boolean(draft.project.trim() && draft.location.trim())
   );
 }
 

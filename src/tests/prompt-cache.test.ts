@@ -1,11 +1,6 @@
 import assert from "node:assert/strict";
 import { test, afterEach, beforeEach } from "bun:test";
-import {
-  chatToAnthropic,
-  MAX_CACHE_BREAKPOINTS,
-  withCacheBreakpoints,
-  withinCacheBreakpointLimit,
-} from "@/lib/gateway/protocols/anthropic";
+import { chatToAnthropic, MAX_CACHE_BREAKPOINTS, withCacheBreakpoints, withinCacheBreakpointLimit } from "@/lib/gateway/protocols/anthropic";
 import { messagesToChat } from "@/lib/gateway/protocols/messages";
 import { responsesToChat } from "@/lib/gateway/protocols/responses";
 import { googlePayload, googleResponse } from "@/lib/gateway/upstreams/google";
@@ -85,10 +80,7 @@ function streamerBody(): JsonMap {
 function markers(value: unknown): number {
   if (Array.isArray(value)) return value.reduce((sum: number, item) => sum + markers(item), 0);
   if (!value || typeof value !== "object") return 0;
-  return Object.entries(value).reduce(
-    (sum: number, [key, item]) => sum + (key === "cache_control" ? 1 : markers(item)),
-    0,
-  );
+  return Object.entries(value).reduce((sum: number, [key, item]) => sum + (key === "cache_control" ? 1 : markers(item)), 0);
 }
 
 function lastBlock(message: unknown): JsonMap {
@@ -214,7 +206,13 @@ test("automatic breakpoints skip empty text and thinking blocks", () => {
       { type: "text", text: "" },
     ],
     messages: [
-      { role: "user", content: [{ type: "text", text: "hi" }, { type: "text", text: "" }] },
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "hi" },
+          { type: "text", text: "" },
+        ],
+      },
     ],
   });
   assert.deepEqual((marked.system as JsonMap[])[0]!.cache_control, EPHEMERAL);
@@ -305,10 +303,7 @@ test("an xAI chat sends x-grok-conv-id upstream, also for Responses and Messages
         { status: 200, headers: { "content-type": "application/json" } },
       ),
   );
-  const responses = responsesToChat(
-    { model: "grok-4.7", input: "hi", prompt_cache_key: "resp-key" } as unknown as ResponsesRequest,
-    [],
-  ).body;
+  const responses = responsesToChat({ model: "grok-4.7", input: "hi", prompt_cache_key: "resp-key" } as unknown as ResponsesRequest, []).body;
   const messages = messagesToChat({
     model: "grok-4.7",
     max_tokens: 16,

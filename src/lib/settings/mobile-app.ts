@@ -6,12 +6,7 @@ import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
 import { ApiProblem } from "@/lib/http/problem";
 import { getEnterprise, normalizeMobileApp, patchEnterprise } from "@/lib/settings/enterprise";
 import { mobileAppSettingsSchema } from "@/schemas/app/settings";
-import type {
-  MobileAppPolicy,
-  MobileAppSettings,
-  MobileAppSettingsInput,
-  MobileAppSettingsView,
-} from "@/types/app-api";
+import type { MobileAppPolicy, MobileAppSettings, MobileAppSettingsInput, MobileAppSettingsView } from "@/types/app-api";
 
 export async function mobileAppSettings(): Promise<MobileAppSettings> {
   return normalizeMobileApp((await getEnterprise()).mobile_app);
@@ -100,8 +95,7 @@ export async function saveMobileAppSettings(raw: unknown): Promise<MobileAppSett
     lock_after_seconds: input.lockAfterSeconds,
   });
   await patchEnterprise({ mobile_app: next });
-  const ended =
-    before.enabled && !next.enabled ? await db.orm.public.Session.where({ kind: "app" }).deleteAndCount() : 0;
+  const ended = before.enabled && !next.enabled ? await db.orm.public.Session.where({ kind: "app" }).deleteAndCount() : 0;
   await writeAudit({
     actor: session.user.id,
     action: "settings.mobile_app",

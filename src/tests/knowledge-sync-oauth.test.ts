@@ -3,7 +3,14 @@ import { constants, createPublicKey, generateKeyPairSync, verify } from "node:cr
 import { test } from "bun:test";
 import { pkceChallenge } from "@/lib/crypto";
 import { SyncError, createSyncHttp } from "@/lib/rag/sync/http";
-import { certificateThumbprint, clientAssertion, normalizeRsaKey, parseServiceAccount, storedServiceAccount, thumbprintHeader } from "@/lib/rag/sync/jwt";
+import {
+  certificateThumbprint,
+  clientAssertion,
+  normalizeRsaKey,
+  parseServiceAccount,
+  storedServiceAccount,
+  thumbprintHeader,
+} from "@/lib/rag/sync/jwt";
 import {
   NEVER_EXPIRES,
   OAUTH_PENDING_MS,
@@ -32,7 +39,8 @@ import type { SyncTransport } from "@/types/knowledge-sync";
 
 const NOW = Date.parse("2026-12-01T10:00:00Z");
 const REDIRECT = "https://hub.example.com/internal-api/knowledge/connections/oauth/callback";
-const CERTIFICATE = "-----BEGIN CERTIFICATE-----\nMIIDKzCCAhOgAwIBAgIUDwKLY5oIDt/aKatL1ypbzQlmjOswDQYJKoZIhvcNAQEL\nBQAwJTEjMCEGA1UEAwwabGxtaHViLWtub3dsZWRnZS1zeW5jLXRlc3QwHhcNMjYx\nMjAxMTUwNTA1WhcNMzYxMTI4MTUwNTA1WjAlMSMwIQYDVQQDDBpsbG1odWIta25v\nd2xlZGdlLXN5bmMtdGVzdDCCASIwDQYJKoZIhvcNAQEBBQADggEPADCCAQoCggEB\nAMx/MfK6HgVCjBdYm/IcKqyopZLHz+oRZCv+lRxfARPgQNbn0QKYB21nNwTBB3zJ\nvzlYim9G0YAChugYD2QMfSnq2dpBBA5rlhXhP4aAYqvVempBoIG9xBfEYK9qxjoO\nrN32c5p/jQSt0UEiAlO5BE4V5kAOgz856ZNJJseRGrI1bEes9fySpYTqBgJvLWbN\niZqateAtXzWSjMUfOg1v/PKSCCk5btc4ETlwcfBI0z3a6xsdWY4y+dLzrDbskLU/\n7dF+Sb5VdirxEPyP6JJxBYeS1dSlfh+jaiHwvSa3BbIu77w7CgeNBGG1KNctHedJ\nWHPsZg4BqdSFePT++KRgsrsCAwEAAaNTMFEwHQYDVR0OBBYEFFB73+qogdeBiSgb\nd6sAC0AbjCpcMB8GA1UdIwQYMBaAFFB73+qogdeBiSgbd6sAC0AbjCpcMA8GA1Ud\nEwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggEBALF+fyTVaz/dW9yubVBwP2oE\nMg3oUG4RQc03zXN2cnwsdxHKbE8k1aF+wZzJXFpEqV3ahOelAn2l857UXQEG4wBJ\n3gob0V2UH9dMHhHByzQHvedWK9sa6Im4KyrlqzQxqgSrTt3IZSY1ZvtFgh3lB+Za\nYCMmIKqeij69K3MppRkaluREk4ePUS2pSkapVgrPFeonW931ZsP8d9Pp4WLZ/w3Z\n0E730L6PcbOn7am179n+QJGGZyz63MgZJGA7dNWR8VfP6tJ9kQ0qIZuBpEGCgb+d\nq8PTCgN7ricPR3REgOjcjW/+ZxtZ+0Dc5Ul8fI1T3UwjHVAXWWiznKQkTC0QHUQ=\n-----END CERTIFICATE-----";
+const CERTIFICATE =
+  "-----BEGIN CERTIFICATE-----\nMIIDKzCCAhOgAwIBAgIUDwKLY5oIDt/aKatL1ypbzQlmjOswDQYJKoZIhvcNAQEL\nBQAwJTEjMCEGA1UEAwwabGxtaHViLWtub3dsZWRnZS1zeW5jLXRlc3QwHhcNMjYx\nMjAxMTUwNTA1WhcNMzYxMTI4MTUwNTA1WjAlMSMwIQYDVQQDDBpsbG1odWIta25v\nd2xlZGdlLXN5bmMtdGVzdDCCASIwDQYJKoZIhvcNAQEBBQADggEPADCCAQoCggEB\nAMx/MfK6HgVCjBdYm/IcKqyopZLHz+oRZCv+lRxfARPgQNbn0QKYB21nNwTBB3zJ\nvzlYim9G0YAChugYD2QMfSnq2dpBBA5rlhXhP4aAYqvVempBoIG9xBfEYK9qxjoO\nrN32c5p/jQSt0UEiAlO5BE4V5kAOgz856ZNJJseRGrI1bEes9fySpYTqBgJvLWbN\niZqateAtXzWSjMUfOg1v/PKSCCk5btc4ETlwcfBI0z3a6xsdWY4y+dLzrDbskLU/\n7dF+Sb5VdirxEPyP6JJxBYeS1dSlfh+jaiHwvSa3BbIu77w7CgeNBGG1KNctHedJ\nWHPsZg4BqdSFePT++KRgsrsCAwEAAaNTMFEwHQYDVR0OBBYEFFB73+qogdeBiSgb\nd6sAC0AbjCpcMB8GA1UdIwQYMBaAFFB73+qogdeBiSgbd6sAC0AbjCpcMA8GA1Ud\nEwEB/wQFMAMBAf8wDQYJKoZIhvcNAQELBQADggEBALF+fyTVaz/dW9yubVBwP2oE\nMg3oUG4RQc03zXN2cnwsdxHKbE8k1aF+wZzJXFpEqV3ahOelAn2l857UXQEG4wBJ\n3gob0V2UH9dMHhHByzQHvedWK9sa6Im4KyrlqzQxqgSrTt3IZSY1ZvtFgh3lB+Za\nYCMmIKqeij69K3MppRkaluREk4ePUS2pSkapVgrPFeonW931ZsP8d9Pp4WLZ/w3Z\n0E730L6PcbOn7am179n+QJGGZyz63MgZJGA7dNWR8VfP6tJ9kQ0qIZuBpEGCgb+d\nq8PTCgN7ricPR3REgOjcjW/+ZxtZ+0Dc5Ul8fI1T3UwjHVAXWWiznKQkTC0QHUQ=\n-----END CERTIFICATE-----";
 const CERTIFICATE_SHA1 = "17A79FD7232D9F9D97092B5B4D2DD4F148FBC508";
 
 type Call = { url: string; method: string; headers: Record<string, string>; body: string };
@@ -82,7 +90,10 @@ function rsaPair() {
   return { pem: String(privateKey.export({ type: "pkcs8", format: "pem" })), publicKey: createPublicKey(privateKey) };
 }
 
-const tokens = (extra: Record<string, unknown> = {}) => () => Response.json({ access_token: "at-1", refresh_token: "rt-1", expires_in: 3600, ...extra });
+const tokens =
+  (extra: Record<string, unknown> = {}) =>
+  () =>
+    Response.json({ access_token: "at-1", refresh_token: "rt-1", expires_in: 3600, ...extra });
 
 test("every descriptor uses https endpoints and only Atlassian and Notion skip PKCE", () => {
   for (const descriptor of Object.values(OAUTH_DESCRIPTORS)) {
@@ -151,9 +162,14 @@ test("authorize URLs carry state, redirect URI, PKCE, default scopes, and each p
 test("configured scopes replace the defaults while required scopes always stay", () => {
   assert.deepEqual(requestedScopes("onedrive", "oauth", { scopes: ["Files.Read", "Files.Read"] }), ["offline_access", "Files.Read"]);
   assert.deepEqual(requestedScopes("confluence", "oauth", { scopes: ["read:page:confluence"] }), ["offline_access", "read:page:confluence"]);
-  assert.deepEqual(requestedScopes("git", "oauth", { flavor: "gitlab", scopes: ["read_repository", "read_user"] }), ["read_repository", "read_user"]);
+  assert.deepEqual(requestedScopes("git", "oauth", { flavor: "gitlab", scopes: ["read_repository", "read_user"] }), [
+    "read_repository",
+    "read_user",
+  ]);
   assert.deepEqual(requestedScopes("git", "oauth", { flavor: "github", appType: "github_app", scopes: ["repo"] }), []);
-  assert.deepEqual(requestedScopes("onedrive", "app_certificate", { scopes: ["Files.ReadWrite.All"] }), ["https://graph.microsoft.com/.default"]);
+  assert.deepEqual(requestedScopes("onedrive", "app_certificate", { scopes: ["Files.ReadWrite.All"] }), [
+    "https://graph.microsoft.com/.default",
+  ]);
   assert.deepEqual(requestedScopes("google_drive", "service_account", {}), ["https://www.googleapis.com/auth/drive.readonly"]);
   assert.deepEqual(requestedScopes("notion", "oauth", { scopes: ["anything"] }), []);
   assert.deepEqual(requestedScopes("git", "static", { flavor: "github" }), []);
@@ -174,7 +190,10 @@ test("auth modes decide which connections sign in, and only self-hosted token en
 });
 
 test("a pending sign-in only matches the same state, person, session, and company within ten minutes", () => {
-  const pending = withPending({ clientSecret: "cs" }, { state: "c.abc", verifier: "v", userId: "u1", sessionId: "s1", orgId: "org1", storeId: "vs_1", issuedAt: NOW });
+  const pending = withPending(
+    { clientSecret: "cs" },
+    { state: "c.abc", verifier: "v", userId: "u1", sessionId: "s1", orgId: "org1", storeId: "vs_1", issuedAt: NOW },
+  );
   assert.notEqual(pending.oauthState, "c.abc");
   const base = { state: "c.abc", userId: "u1", sessionId: "s1", orgId: "org1", now: NOW + 1000 };
   assert.ok(pendingMatches(pending, base));
@@ -194,7 +213,14 @@ test("a pending sign-in only matches the same state, person, session, and compan
 
 test("Google code exchange sends the verifier and client secret in the form and keeps the refresh token", async () => {
   const { http, calls } = host(tokens({ expires_in: 3599, scope: "https://www.googleapis.com/auth/drive.readonly" }));
-  const grant = await exchangeCode(http, { target: target("google_drive", { clientId: "cid" }), secret: { clientSecret: "cs" }, code: "code-1", verifier: "ver", redirectUri: REDIRECT, now: NOW });
+  const grant = await exchangeCode(http, {
+    target: target("google_drive", { clientId: "cid" }),
+    secret: { clientSecret: "cs" },
+    code: "code-1",
+    verifier: "ver",
+    redirectUri: REDIRECT,
+    now: NOW,
+  });
   assert.deepEqual(grant, {
     accessToken: "at-1",
     refreshToken: "rt-1",
@@ -213,8 +239,17 @@ test("Google code exchange sends the verifier and client secret in the form and 
 });
 
 test("Notion exchanges the code with Basic client authentication and a JSON body and reports the workspace", async () => {
-  const { http, calls } = host(() => Response.json({ access_token: "ntn-at", bot_id: "b", workspace_name: "Acme Docs", owner: { type: "user" } }));
-  const grant = await exchangeCode(http, { target: target("notion", { clientId: "ntn-client" }), secret: { clientSecret: "ntn-secret" }, code: "c", verifier: "v", redirectUri: REDIRECT, now: NOW });
+  const { http, calls } = host(() =>
+    Response.json({ access_token: "ntn-at", bot_id: "b", workspace_name: "Acme Docs", owner: { type: "user" } }),
+  );
+  const grant = await exchangeCode(http, {
+    target: target("notion", { clientId: "ntn-client" }),
+    secret: { clientSecret: "ntn-secret" },
+    code: "c",
+    verifier: "v",
+    redirectUri: REDIRECT,
+    now: NOW,
+  });
   assert.equal(calls[0]!.url, "https://api.notion.com/v1/oauth/token");
   assert.equal(calls[0]!.headers.authorization, basic("ntn-client", "ntn-secret"));
   assert.equal(calls[0]!.headers["content-type"], "application/json");
@@ -229,25 +264,60 @@ test("Notion exchanges the code with Basic client authentication and a JSON body
 test("Atlassian exchanges with a JSON body, rotates refresh tokens, and a 403 invalid_grant asks for a new sign-in", async () => {
   const atlassian = target("confluence", { flavor: "cloud", clientId: "atl" });
   const exchange = host(tokens({ scope: "read:confluence-user offline_access" }));
-  await exchangeCode(exchange.http, { target: atlassian, secret: { clientSecret: "atl-secret" }, code: "c", verifier: "v", redirectUri: REDIRECT, now: NOW });
+  await exchangeCode(exchange.http, {
+    target: atlassian,
+    secret: { clientSecret: "atl-secret" },
+    code: "c",
+    verifier: "v",
+    redirectUri: REDIRECT,
+    now: NOW,
+  });
   assert.equal(exchange.calls[0]!.url, "https://auth.atlassian.com/oauth/token");
-  assert.deepEqual(json(exchange.calls[0]!), { grant_type: "authorization_code", code: "c", redirect_uri: REDIRECT, client_id: "atl", client_secret: "atl-secret" });
+  assert.deepEqual(json(exchange.calls[0]!), {
+    grant_type: "authorization_code",
+    code: "c",
+    redirect_uri: REDIRECT,
+    client_id: "atl",
+    client_secret: "atl-secret",
+  });
 
   const rotate = host(() => Response.json({ access_token: "at-2", refresh_token: "rt-2", expires_in: 3600 }));
   const grant = await renewGrant(rotate.http, { target: atlassian, secret: { clientSecret: "atl-secret", refreshToken: "rt-1" }, now: NOW });
-  assert.deepEqual(json(rotate.calls[0]!), { grant_type: "refresh_token", refresh_token: "rt-1", client_id: "atl", client_secret: "atl-secret" });
+  assert.deepEqual(json(rotate.calls[0]!), {
+    grant_type: "refresh_token",
+    refresh_token: "rt-1",
+    client_id: "atl",
+    client_secret: "atl-secret",
+  });
   assert.equal(withGrant({ refreshToken: "rt-1" }, grant).refreshToken, "rt-2");
 
   const refused = host(() => Response.json({ error: "invalid_grant", error_description: "Unknown or invalid refresh token." }, { status: 403 }));
-  await assert.rejects(renewGrant(refused.http, { target: atlassian, secret: { clientSecret: "s", refreshToken: "rt-2" }, now: NOW }), (err) => codeOf(err) === "CONNECTION_NEEDS_AUTH");
+  await assert.rejects(
+    renewGrant(refused.http, { target: atlassian, secret: { clientSecret: "s", refreshToken: "rt-2" }, now: NOW }),
+    (err) => codeOf(err) === "CONNECTION_NEEDS_AUTH",
+  );
 });
 
 test("GitHub reads comma scopes, keeps expiring user tokens with their refresh expiry, and treats a 200 error body as a failed grant", async () => {
   const github = target("git", { flavor: "github", clientId: "Iv1.app", appType: "github_app" });
   const exchange = host(() =>
-    Response.json({ access_token: "ghu_1", refresh_token: "ghr_1", expires_in: 28800, refresh_token_expires_in: 15811200, scope: "", token_type: "bearer" }),
+    Response.json({
+      access_token: "ghu_1",
+      refresh_token: "ghr_1",
+      expires_in: 28800,
+      refresh_token_expires_in: 15811200,
+      scope: "",
+      token_type: "bearer",
+    }),
   );
-  const grant = await exchangeCode(exchange.http, { target: github, secret: { clientSecret: "gh-secret" }, code: "c", verifier: "v", redirectUri: REDIRECT, now: NOW });
+  const grant = await exchangeCode(exchange.http, {
+    target: github,
+    secret: { clientSecret: "gh-secret" },
+    code: "c",
+    verifier: "v",
+    redirectUri: REDIRECT,
+    now: NOW,
+  });
   assert.equal(exchange.calls[0]!.url, "https://github.com/login/oauth/access_token");
   assert.equal(exchange.calls[0]!.headers.accept, "application/json");
   assert.equal(form(exchange.calls[0]!).get("code_verifier"), "v");
@@ -255,12 +325,22 @@ test("GitHub reads comma scopes, keeps expiring user tokens with their refresh e
   assert.equal(withGrant({}, grant).refreshExpiresAt, String(NOW + 15811200_000));
 
   const classic = host(() => Response.json({ access_token: "gho_1", scope: "repo,read:user", token_type: "bearer" }));
-  const lasting = await exchangeCode(classic.http, { target: target("git", { flavor: "github", clientId: "c", appType: "oauth_app" }), secret: { clientSecret: "s" }, code: "c", verifier: "v", redirectUri: REDIRECT, now: NOW });
+  const lasting = await exchangeCode(classic.http, {
+    target: target("git", { flavor: "github", clientId: "c", appType: "oauth_app" }),
+    secret: { clientSecret: "s" },
+    code: "c",
+    verifier: "v",
+    redirectUri: REDIRECT,
+    now: NOW,
+  });
   assert.deepEqual(lasting.scopes, ["repo", "read:user"]);
   assert.equal(lasting.expiresAt, null);
 
   const bad = host(() => Response.json({ error: "bad_refresh_token" }));
-  await assert.rejects(renewGrant(bad.http, { target: github, secret: { clientSecret: "s", refreshToken: "ghr_1" }, now: NOW }), (err) => codeOf(err) === "CONNECTION_NEEDS_AUTH");
+  await assert.rejects(
+    renewGrant(bad.http, { target: github, secret: { clientSecret: "s", refreshToken: "ghr_1" }, now: NOW }),
+    (err) => codeOf(err) === "CONNECTION_NEEDS_AUTH",
+  );
   const wrongCode = host(() => Response.json({ error: "bad_verification_code" }));
   await assert.rejects(
     exchangeCode(wrongCode.http, { target: github, secret: { clientSecret: "s" }, code: "x", verifier: "v", redirectUri: REDIRECT, now: NOW }),
@@ -270,7 +350,12 @@ test("GitHub reads comma scopes, keeps expiring user tokens with their refresh e
 
 test("GitLab sends the redirect URI on refresh and Microsoft repeats the delegated scopes", async () => {
   const gitlab = host(tokens());
-  await renewGrant(gitlab.http, { target: target("git", { flavor: "gitlab", baseUrl: "https://git.example.com", clientId: "gl" }), secret: { clientSecret: "gl-secret", refreshToken: "rt" }, now: NOW, redirectUri: REDIRECT });
+  await renewGrant(gitlab.http, {
+    target: target("git", { flavor: "gitlab", baseUrl: "https://git.example.com", clientId: "gl" }),
+    secret: { clientSecret: "gl-secret", refreshToken: "rt" },
+    now: NOW,
+    redirectUri: REDIRECT,
+  });
   assert.equal(gitlab.calls[0]!.url, "https://git.example.com/oauth/token");
   const body = form(gitlab.calls[0]!);
   assert.equal(body.get("redirect_uri"), REDIRECT);
@@ -280,19 +365,30 @@ test("GitLab sends the redirect URI on refresh and Microsoft repeats the delegat
   const microsoft = host(tokens());
   const secret = { clientSecret: "cs", refreshToken: "rt1", accessToken: "old", accessExpiresAt: String(NOW - 1) };
   assert.ok(!tokenFresh(secret, NOW));
-  const grant = await renewGrant(microsoft.http, { target: target("onedrive", { clientId: "app", tenantId: "t1", mode: "delegated" }), secret, now: NOW });
+  const grant = await renewGrant(microsoft.http, {
+    target: target("onedrive", { clientId: "app", tenantId: "t1", mode: "delegated" }),
+    secret,
+    now: NOW,
+  });
   assert.equal(form(microsoft.calls[0]!).get("refresh_token"), "rt1");
   assert.equal(form(microsoft.calls[0]!).get("scope"), "offline_access User.Read Files.Read.All Sites.Read.All");
   assert.ok(tokenFresh(withGrant(secret, grant), NOW));
 
   const missing = host(tokens());
-  await assert.rejects(renewGrant(missing.http, { target: target("google_drive", { clientId: "c" }), secret: { clientSecret: "s" }, now: NOW }), (err) => codeOf(err) === "CONNECTION_NEEDS_AUTH");
+  await assert.rejects(
+    renewGrant(missing.http, { target: target("google_drive", { clientId: "c" }), secret: { clientSecret: "s" }, now: NOW }),
+    (err) => codeOf(err) === "CONNECTION_NEEDS_AUTH",
+  );
   assert.equal(missing.calls.length, 0);
 });
 
 test("Microsoft app-only mode uses a client secret or a private_key_jwt assertion signed with the certificate key", async () => {
   const app = host(() => Response.json({ access_token: "app-at", expires_in: 3600 }));
-  const appGrant = await renewGrant(app.http, { target: target("onedrive", { clientId: "app", tenantId: "t1", mode: "app" }), secret: { clientSecret: "cs" }, now: NOW });
+  const appGrant = await renewGrant(app.http, {
+    target: target("onedrive", { clientId: "app", tenantId: "t1", mode: "app" }),
+    secret: { clientSecret: "cs" },
+    now: NOW,
+  });
   assert.equal(form(app.calls[0]!).get("grant_type"), "client_credentials");
   assert.equal(form(app.calls[0]!).get("scope"), "https://graph.microsoft.com/.default");
   assert.equal(withGrant({ clientSecret: "cs" }, appGrant).refreshToken, undefined);
@@ -300,7 +396,11 @@ test("Microsoft app-only mode uses a client secret or a private_key_jwt assertio
   const { pem, publicKey } = rsaPair();
   const thumbprint = "A1B2C3D4E5F60718293A4B5C6D7E8F9012345678";
   const cert = host(() => Response.json({ access_token: "cert-at", expires_in: 3600 }));
-  await renewGrant(cert.http, { target: target("onedrive", { clientId: "app-id", tenantId: "t1", mode: "app", credential: "certificate", thumbprint }), secret: { privateKey: pem }, now: NOW });
+  await renewGrant(cert.http, {
+    target: target("onedrive", { clientId: "app-id", tenantId: "t1", mode: "app", credential: "certificate", thumbprint }),
+    secret: { privateKey: pem },
+    now: NOW,
+  });
   const body = form(cert.calls[0]!);
   assert.equal(cert.calls[0]!.url, "https://login.microsoftonline.com/t1/oauth2/v2.0/token");
   assert.equal(body.get("client_secret"), null);
@@ -318,7 +418,14 @@ test("Microsoft app-only mode uses a client secret or a private_key_jwt assertio
   const pss = decodeJwt(clientAssertion({ clientId: "app-id", audience: "https://aud", privateKey: pem, thumbprint: sha256, now: NOW }));
   assert.equal(pss.header.alg, "PS256");
   assert.equal(pss.header["x5t#S256"], Buffer.from(sha256, "hex").toString("base64url"));
-  assert.ok(verify("sha256", pss.input, { key: publicKey, padding: constants.RSA_PKCS1_PSS_PADDING, saltLength: constants.RSA_PSS_SALTLEN_DIGEST }, pss.signature));
+  assert.ok(
+    verify(
+      "sha256",
+      pss.input,
+      { key: publicKey, padding: constants.RSA_PKCS1_PSS_PADDING, saltLength: constants.RSA_PSS_SALTLEN_DIGEST },
+      pss.signature,
+    ),
+  );
   assert.deepEqual(thumbprintHeader("00"), { alg: "RS256", x5t: "AA" });
 });
 
@@ -390,7 +497,13 @@ test("revocation follows each provider's endpoint, token choice, and client auth
   assert.deepEqual(Object.fromEntries(form(google.calls[0]!)), { token: "rt" });
 
   const github = host(() => new Response(null, { status: 204 }));
-  assert.equal(await revokeGrant(github.http, { target: target("git", { flavor: "github", baseUrl: "https://ghe.example.com", clientId: "gh id" }), secret: signedIn }), "revoked");
+  assert.equal(
+    await revokeGrant(github.http, {
+      target: target("git", { flavor: "github", baseUrl: "https://ghe.example.com", clientId: "gh id" }),
+      secret: signedIn,
+    }),
+    "revoked",
+  );
   assert.equal(github.calls[0]!.url, "https://ghe.example.com/api/v3/applications/gh%20id/grant");
   assert.equal(github.calls[0]!.method, "DELETE");
   assert.equal(github.calls[0]!.headers.authorization, basic("gh id", "cs"));
@@ -400,26 +513,54 @@ test("revocation follows each provider's endpoint, token choice, and client auth
   assert.equal(githubCom.calls[0]!.url, "https://api.github.com/applications/gh/grant");
 
   const gitlab = host(() => Response.json({}));
-  assert.equal(await revokeGrant(gitlab.http, { target: target("git", { flavor: "gitlab", baseUrl: "https://git.example.com/api/v4", clientId: "gl" }), secret: signedIn }), "revoked");
+  assert.equal(
+    await revokeGrant(gitlab.http, {
+      target: target("git", { flavor: "gitlab", baseUrl: "https://git.example.com/api/v4", clientId: "gl" }),
+      secret: signedIn,
+    }),
+    "revoked",
+  );
   assert.equal(gitlab.calls[0]!.url, "https://git.example.com/oauth/revoke");
-  assert.deepEqual(Object.fromEntries(form(gitlab.calls[0]!)), { token: "rt", token_type_hint: "refresh_token", client_id: "gl", client_secret: "cs" });
+  assert.deepEqual(Object.fromEntries(form(gitlab.calls[0]!)), {
+    token: "rt",
+    token_type_hint: "refresh_token",
+    client_id: "gl",
+    client_secret: "cs",
+  });
 
   const notion = host(() => Response.json({}));
-  assert.equal(await revokeGrant(notion.http, { target: target("notion", { clientId: "ntn" }), secret: { clientSecret: "cs", accessToken: "ntn-at", accessExpiresAt: NEVER_EXPIRES } }), "revoked");
+  assert.equal(
+    await revokeGrant(notion.http, {
+      target: target("notion", { clientId: "ntn" }),
+      secret: { clientSecret: "cs", accessToken: "ntn-at", accessExpiresAt: NEVER_EXPIRES },
+    }),
+    "revoked",
+  );
   assert.equal(notion.calls[0]!.url, "https://api.notion.com/v1/oauth/revoke");
   assert.equal(notion.calls[0]!.headers.authorization, basic("ntn", "cs"));
   assert.deepEqual(json(notion.calls[0]!), { token: "ntn-at" });
 
   const none = host(() => Response.json({}));
-  assert.equal(await revokeGrant(none.http, { target: target("confluence", { flavor: "cloud", clientId: "a" }), secret: signedIn }), "unsupported");
+  assert.equal(
+    await revokeGrant(none.http, { target: target("confluence", { flavor: "cloud", clientId: "a" }), secret: signedIn }),
+    "unsupported",
+  );
   assert.equal(await revokeGrant(none.http, { target: target("onedrive", { clientId: "a", tenantId: "t" }), secret: signedIn }), "unsupported");
-  assert.equal(await revokeGrant(none.http, { target: target("onedrive", { clientId: "a", tenantId: "t", mode: "app" }), secret: { clientSecret: "cs" } }), "unsupported");
+  assert.equal(
+    await revokeGrant(none.http, { target: target("onedrive", { clientId: "a", tenantId: "t", mode: "app" }), secret: { clientSecret: "cs" } }),
+    "unsupported",
+  );
   assert.equal(await revokeGrant(none.http, { target: target("google_drive", { clientId: "cid" }), secret: { clientSecret: "cs" } }), "none");
   assert.equal(none.calls.length, 0);
 
   const failing = host(() => new Response("nope", { status: 400 }));
   assert.equal(await revokeGrant(failing.http, { target: target("google_drive", { clientId: "cid" }), secret: signedIn }), "failed");
-  const unreachable = createSyncHttp({ transport: async () => Promise.reject(new Error("down")), internal: false, signal: new AbortController().signal, wait: async () => undefined });
+  const unreachable = createSyncHttp({
+    transport: async () => Promise.reject(new Error("down")),
+    internal: false,
+    signal: new AbortController().signal,
+    wait: async () => undefined,
+  });
   assert.equal(await revokeGrant(unreachable, { target: target("google_drive", { clientId: "cid" }), secret: signedIn }), "failed");
 
   const cleared = withoutGrant({ ...signedIn, refreshExpiresAt: "1", oauthState: "x" });
@@ -428,8 +569,18 @@ test("revocation follows each provider's endpoint, token choice, and client auth
 
 test("accessible Atlassian resources become Confluence sites, and a single or preferred site is picked automatically", async () => {
   const resources = [
-    { id: "11111111-aaaa-bbbb-cccc-000000000001", url: "https://acme.atlassian.net", name: "Acme", scopes: ["read:confluence-user", "offline_access"] },
-    { id: "11111111-aaaa-bbbb-cccc-000000000002", url: "https://acme-eu.atlassian.net/", name: "Acme EU", scopes: ["read:confluence-content.all"] },
+    {
+      id: "11111111-aaaa-bbbb-cccc-000000000001",
+      url: "https://acme.atlassian.net",
+      name: "Acme",
+      scopes: ["read:confluence-user", "offline_access"],
+    },
+    {
+      id: "11111111-aaaa-bbbb-cccc-000000000002",
+      url: "https://acme-eu.atlassian.net/",
+      name: "Acme EU",
+      scopes: ["read:confluence-content.all"],
+    },
     { id: "11111111-aaaa-bbbb-cccc-000000000003", url: "https://jira-only.atlassian.net", name: "Jira", scopes: ["read:jira-work"] },
     { id: "../evil", url: "https://x.atlassian.net", name: "Bad id", scopes: [] },
     { id: "11111111-aaaa-bbbb-cccc-000000000004", url: "http://plain.example.com", name: "Plain", scopes: [] },

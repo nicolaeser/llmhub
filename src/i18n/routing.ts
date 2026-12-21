@@ -9,5 +9,4 @@ export const routing = defineRouting({
   localeCookie: LOCALE_COOKIE,
 });
 
-export const { Link,  usePathname, useRouter,  } =
-  createNavigation(routing);
+export const { Link, usePathname, useRouter } = createNavigation(routing);

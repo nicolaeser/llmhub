@@ -75,17 +75,14 @@ export default function KnowledgePage() {
   const busyKey = busy.join(",");
 
   const setStores = useCallback(
-    (update: (current: VectorStoreView[]) => VectorStoreView[]) =>
-      setData((current) => ({ ...current, stores: update(current.stores) })),
+    (update: (current: VectorStoreView[]) => VectorStoreView[]) => setData((current) => ({ ...current, stores: update(current.stores) })),
     [setData],
   );
 
   const upsert = useCallback(
     (store: VectorStoreView) => {
       setStores((current) =>
-        current.some((row) => row.id === store.id)
-          ? current.map((row) => (row.id === store.id ? store : row))
-          : [store, ...current],
+        current.some((row) => row.id === store.id) ? current.map((row) => (row.id === store.id ? store : row)) : [store, ...current],
       );
     },
     [setStores],
@@ -166,11 +163,7 @@ export default function KnowledgePage() {
     ) : undefined;
   const headerActions = (
     <div className="flex flex-wrap items-center gap-3">
-      <StorageMeter
-        className="w-56"
-        label={t("storage.header", { scope: view.usage.company ? "company" : "global" })}
-        meter={meter}
-      />
+      <StorageMeter className="w-56" label={t("storage.header", { scope: view.usage.company ? "company" : "global" })} meter={meter} />
       {view.usage.user ? <StorageMeter className="w-56" label={t("storage.user")} meter={view.usage.user} /> : null}
       {view.access.canGovern ? (
         <Button variant="secondary" onPress={openAccess}>
@@ -273,38 +266,28 @@ export default function KnowledgePage() {
                     <Table.Header>
                       <Table.Column isRowHeader allowsSorting id="name">
                         {({ sortDirection }) => (
-                          <Table.SortableColumnHeader sortDirection={sortDirection}>
-                            {t("columns.name")}
-                          </Table.SortableColumnHeader>
+                          <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.name")}</Table.SortableColumnHeader>
                         )}
                       </Table.Column>
                       <Table.Column allowsSorting id="status">
                         {({ sortDirection }) => (
-                          <Table.SortableColumnHeader sortDirection={sortDirection}>
-                            {t("columns.status")}
-                          </Table.SortableColumnHeader>
+                          <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.status")}</Table.SortableColumnHeader>
                         )}
                       </Table.Column>
                       <Table.Column id="model">{t("columns.model")}</Table.Column>
                       <Table.Column allowsSorting id="files">
                         {({ sortDirection }) => (
-                          <Table.SortableColumnHeader sortDirection={sortDirection}>
-                            {t("columns.files")}
-                          </Table.SortableColumnHeader>
+                          <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.files")}</Table.SortableColumnHeader>
                         )}
                       </Table.Column>
                       <Table.Column allowsSorting id="size">
                         {({ sortDirection }) => (
-                          <Table.SortableColumnHeader sortDirection={sortDirection}>
-                            {t("columns.size")}
-                          </Table.SortableColumnHeader>
+                          <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.size")}</Table.SortableColumnHeader>
                         )}
                       </Table.Column>
                       <Table.Column allowsSorting id="lastActive">
                         {({ sortDirection }) => (
-                          <Table.SortableColumnHeader sortDirection={sortDirection}>
-                            {t("columns.lastActive")}
-                          </Table.SortableColumnHeader>
+                          <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.lastActive")}</Table.SortableColumnHeader>
                         )}
                       </Table.Column>
                       <Table.Column>

@@ -101,14 +101,7 @@ test("callback queries share the same lane as promise queries and keep their val
     viaCallback(query, "fail-five").catch((error: Error) => error.message),
     query("six"),
   ]);
-  assert.deepEqual(results, [
-    { rows: ["one"] },
-    { rows: ["two"] },
-    { rows: ["three"] },
-    { rows: ["four"] },
-    "fail-five",
-    { rows: ["six"] },
-  ]);
+  assert.deepEqual(results, [{ rows: ["one"] }, { rows: ["two"] }, { rows: ["three"] }, { rows: ["four"] }, "fail-five", { rows: ["six"] }]);
   assert.deepEqual(
     connection.calls.map((call) => call.text),
     ["one", "two", "three", "four", "fail-five", "six"],

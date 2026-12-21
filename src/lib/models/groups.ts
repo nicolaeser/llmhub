@@ -14,18 +14,9 @@ import { forgetModelNames } from "@/lib/gateway/routing/name-route";
 import { forgetMediaPrices } from "@/lib/gateway/media/media-price-cache";
 import { forgetMediaCatalog } from "@/lib/gateway/media/media-catalog";
 import { BUILDER_JEV_MODEL_KEY, BUILDER_MODEL_KEY } from "@/schemas/mcp";
-import {
-  asStringArray,
-  KNOWN_BILLING_MODES,
-  KNOWN_KINDS,
-  KNOWN_STRATEGIES,
-} from "@/lib/gateway/core";
+import { asStringArray, KNOWN_BILLING_MODES, KNOWN_KINDS, KNOWN_STRATEGIES } from "@/lib/gateway/core";
 import { contextIndex, resolveContextWindow } from "@/lib/gateway/routing/context-sources";
-import {
-  catalogPricesOf,
-  discoveredOf,
-  priceForUpstream,
-} from "@/lib/gateway/upstreams/provider-prices";
+import { catalogPricesOf, discoveredOf, priceForUpstream } from "@/lib/gateway/upstreams/provider-prices";
 import { sameBaseUrl, upstreamBaseUrl } from "@/lib/gateway/upstreams/base-url";
 import {
   clockMinute,
@@ -41,7 +32,6 @@ import type { ContextIndex, WindowRoute } from "@/types/routing";
 import type { Permission } from "@/types/auth";
 import { money } from "@/lib/utils/money";
 import { isJevSource } from "@/lib/gateway/catalog/jev-source";
-
 
 function strategyOf(v: string | undefined, fallback = "least_inflight"): string {
   const s = (v ?? "").trim();
@@ -97,9 +87,7 @@ function priceWindowsOf(windows: PriceWindow[] | undefined) {
 
 function groupRows() {
   return db.orm.public.ModelGroup.include("deployments").include("priceWindows", (windows) =>
-    windows
-      .select("startMinute", "endMinute", "priceInput", "priceOutput")
-      .orderBy((window) => window.startMinute.asc()),
+    windows.select("startMinute", "endMinute", "priceInput", "priceOutput").orderBy((window) => window.startMinute.asc()),
   );
 }
 
@@ -314,11 +302,11 @@ async function payload(): Promise<ModelsPayload> {
 }
 
 async function withCatalogPrices(deps: DeploymentInput[]): Promise<DeploymentInput[]> {
-  const ids = [
-    ...new Set(deps.map((d) => d.providerId).filter((id): id is string => Boolean(id))),
-  ];
+  const ids = [...new Set(deps.map((d) => d.providerId).filter((id): id is string => Boolean(id)))];
   if (!ids.length) return deps;
-  const rows = await db.orm.public.ProviderConnection.where((provider) => provider.id.in(ids)).select("id", "discovered").all();
+  const rows = await db.orm.public.ProviderConnection.where((provider) => provider.id.in(ids))
+    .select("id", "discovered")
+    .all();
   const byId = new Map(rows.map((row) => [row.id, catalogPricesOf(row.discovered)]));
   return deps.map((d) => {
     if (!d.providerId) return d;
@@ -348,11 +336,7 @@ function depCreateData(groupAlias: string, d: DeploymentInput) {
 
 type StoredRoute = { id: string; kind: string; baseUrl: string; providerId: string | null };
 
-async function routedDeployments(
-  deps: DeploymentInput[],
-  stored: StoredRoute[],
-  canRouteProviders: boolean,
-): Promise<DeploymentInput[]> {
+async function routedDeployments(deps: DeploymentInput[], stored: StoredRoute[], canRouteProviders: boolean): Promise<DeploymentInput[]> {
   const ids = [...new Set(deps.flatMap((d) => (d.providerId ? [d.providerId] : [])))];
   const providers = ids.length
     ? await db.orm.public.ProviderConnection.where((provider) => provider.id.in(ids))
@@ -401,21 +385,14 @@ async function assertNotVariant(alias: string, excludeAlias?: string): Promise<v
 
 async function assertAliasUnnamed(alias: string, excludeAlias?: string): Promise<void> {
   const named = await db.orm.public.ModelGroup.where((group, { fns }) =>
-    excludeAlias
-      ? fns.and(group.alias.neq(excludeAlias), arrays.has(fns, group.extraNames, alias))
-      : arrays.has(fns, group.extraNames, alias),
+    excludeAlias ? fns.and(group.alias.neq(excludeAlias), arrays.has(fns, group.extraNames, alias)) : arrays.has(fns, group.extraNames, alias),
   )
     .select("alias")
     .first();
   if (named) throw new Error("ALIAS_EXISTS");
 }
 
-async function extraNamesFor(
-  alias: string,
-  value: unknown,
-  excludeAlias?: string,
-  ownVariants?: readonly ModelVariant[],
-): Promise<string[]> {
+async function extraNamesFor(alias: string, value: unknown, excludeAlias?: string, ownVariants?: readonly ModelVariant[]): Promise<string[]> {
   const names = extraNamesOf(value).filter((name) => name !== alias);
   if (names.length > MAX_EXTRA_NAMES || names.some((name) => extraNameProblem(name))) {
     throw new Error("EXTRA_NAME_INVALID");
@@ -485,13 +462,7 @@ function replacedAliases(value: unknown, fromAlias: string, toAlias: string, exc
   return changed ? next : null;
 }
 
-function rewriteNestedModel(
-  record: Record<string, unknown>,
-  section: string,
-  field: string,
-  fromAlias: string,
-  toAlias: string,
-): boolean {
+function rewriteNestedModel(record: Record<string, unknown>, section: string, field: string, fromAlias: string, toAlias: string): boolean {
   const nested = record[section];
   if (!nested || typeof nested !== "object" || Array.isArray(nested)) return false;
   const obj = nested as Record<string, unknown>;
@@ -522,9 +493,9 @@ function rewriteEnterpriseModels(raw: string, fromAlias: string, toAlias: string
 }
 
 async function rewriteAliasReferences(tx: Queryable, fromAlias: string, toAlias: string): Promise<void> {
-  await tx.orm.public.ModelGroup.where((group, { fns }) =>
-    fns.and(group.overflowGroup.eq(fromAlias), group.alias.neq(toAlias)),
-  ).updateAndCount({ overflowGroup: toAlias });
+  await tx.orm.public.ModelGroup.where((group, { fns }) => fns.and(group.overflowGroup.eq(fromAlias), group.alias.neq(toAlias))).updateAndCount({
+    overflowGroup: toAlias,
+  });
   const groups = await tx.orm.public.ModelGroup.select("alias", "fallbackGroups").all();
   for (const group of groups) {
     const next = replacedAliases(group.fallbackGroups, fromAlias, toAlias, group.alias);
@@ -691,7 +662,10 @@ export async function updateModelGroup(input: {
     await assertAliasUnnamed(targetAlias, alias);
     await assertVariantsFree(targetAlias, variants, alias);
   } else {
-    await assertVariantsFree(alias, variants.filter((variant) => !known.includes(variant)));
+    await assertVariantsFree(
+      alias,
+      variants.filter((variant) => !known.includes(variant)),
+    );
   }
   const extraNames = renaming
     ? await extraNamesFor(
@@ -717,9 +691,7 @@ export async function updateModelGroup(input: {
   const priced = routes ? await withCatalogPrices(routes) : undefined;
   const rawOverflow = modelAlias(input.overflowGroup);
   const overflowGroup = rawOverflow === targetAlias || (renaming && rawOverflow === alias) ? "" : rawOverflow;
-  const fallbackGroups = fallbacksOf(input.fallbackGroups).filter(
-    (name) => name !== targetAlias && (!renaming || name !== alias),
-  );
+  const fallbackGroups = fallbacksOf(input.fallbackGroups).filter((name) => name !== targetAlias && (!renaming || name !== alias));
   const groupData = {
     enabled: input.enabled ?? existing.enabled,
     vendor: labelOf(input.vendor, existing.vendor, VENDOR_MAX).toLowerCase(),

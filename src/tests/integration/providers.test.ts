@@ -80,9 +80,8 @@ test("manual cooldown reset respects model quotas, the account ceiling and expli
   try {
     await db.orm.public.ModelGroup.create({
       alias,
-      deployments: (relation) => relation.create(
-        ["opus", "fable", "sonnet", "haiku", "depleted"].map((model) => ({ kind: "claude", providerId: account.id, model })),
-      ),
+      deployments: (relation) =>
+        relation.create(["opus", "fable", "sonnet", "haiku", "depleted"].map((model) => ({ kind: "claude", providerId: account.id, model }))),
     });
     const routes = await db.orm.public.Deployment.where({ groupAlias: alias }).select("id", "model").all();
     const ids = Object.fromEntries(routes.map((route) => [route.model, route.id]));

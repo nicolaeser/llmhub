@@ -122,11 +122,13 @@ test("local updates and focus reconciliation work without BroadcastChannel", () 
 });
 
 test("blocked channels and failed sends cannot break local preferences", () => {
-  browser(class {
-    constructor() {
-      throw new Error("blocked");
-    }
-  });
+  browser(
+    class {
+      constructor() {
+        throw new Error("blocked");
+      }
+    },
+  );
   spyDuringTest(console, "warn").mockImplementation(() => {});
   let changes = 0;
   const stop = onPreferenceChange("sidebar", () => changes++);
@@ -138,7 +140,9 @@ test("blocked channels and failed sends cannot break local preferences", () => {
   Reflect.set(globalThis, "BroadcastChannel", Channel);
   const stopAgain = onPreferenceChange("sidebar", () => changes++);
   onTestFinished(stopAgain);
-  spyDuringTest(Channel.instances[0], "postMessage").mockImplementation(() => { throw new Error("send failed"); });
+  spyDuringTest(Channel.instances[0], "postMessage").mockImplementation(() => {
+    throw new Error("send failed");
+  });
   assert.doesNotThrow(() => writeSidebarCookie(false));
   assert.equal(changes, 4);
 });

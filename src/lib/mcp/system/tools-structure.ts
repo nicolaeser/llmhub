@@ -239,8 +239,7 @@ export const nodeDeleteTool = defineTool({
   name: "structure_delete_node",
   area: "structure",
   title: "Delete a company, department, project, or person",
-  description:
-    "Deletes the node. Deleting a project or person also revokes its API keys; a company must be empty first. This cannot be undone.",
+  description: "Deletes the node. Deleting a project or person also revokes its API keys; a company must be empty first. This cannot be undone.",
   input: z.strictObject({ ...nodeRef, confirm: confirmField }),
   permissions: ["tenancy:read", "tenancy:manage"],
   readOnly: false,

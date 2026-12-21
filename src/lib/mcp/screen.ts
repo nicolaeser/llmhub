@@ -24,12 +24,7 @@ async function reject(principal: Principal, model: string, body: JsonMap, error:
   throw error;
 }
 
-export async function screenToolResult(
-  principal: Principal,
-  model: string,
-  body: JsonMap,
-  text: string,
-): Promise<string> {
+export async function screenToolResult(principal: Principal, model: string, body: JsonMap, text: string): Promise<string> {
   const { pii, guardrails } = await resolvePolicies(principal);
   const screened = screenRequest({ content: text }, guardrails, principal.trace?.guardInput ?? new Set());
   if (screened.blocked) {
@@ -55,13 +50,7 @@ export async function screenToolResult(
   }
   for (const id of found) principal.trace?.piiInput.add(id);
   if (pii.mode === "block" && found.size) {
-    return reject(
-      principal,
-      model,
-      body,
-      new GateError(400, "pii_blocked", "an MCP tool result was blocked by the PII policy"),
-      "pii_blocked",
-    );
+    return reject(principal, model, body, new GateError(400, "pii_blocked", "an MCP tool result was blocked by the PII policy"), "pii_blocked");
   }
   return pii.mode === "flag" ? content : redacted;
 }
@@ -71,7 +60,5 @@ export async function traceStep(principal: Principal, body: JsonMap): Promise<vo
   if (!trace) return;
   const { pii } = await resolvePolicies(principal);
   const logged = elideSafeguards(body);
-  trace.request = pii.enabled
-    ? redactJSON(logged, pii.entities.length ? pii.entities : defaultEntityIds(), "", new Set())
-    : logged;
+  trace.request = pii.enabled ? redactJSON(logged, pii.entities.length ? pii.entities : defaultEntityIds(), "", new Set()) : logged;
 }

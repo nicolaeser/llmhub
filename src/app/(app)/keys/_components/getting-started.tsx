@@ -49,9 +49,7 @@ export default function GettingStarted({
           const isDone = done[step.id];
           const isCurrent = step.id === current;
           const label = labels[step.id];
-          const nameClass = isCurrent
-            ? "text-sm font-semibold text-accent"
-            : "text-sm font-medium text-accent";
+          const nameClass = isCurrent ? "text-sm font-semibold text-accent" : "text-sm font-medium text-accent";
           const canOpen = step.id === "key" || links[step.id];
           const href = canOpen ? step.href : null;
           const name = href ? (
@@ -59,19 +57,11 @@ export default function GettingStarted({
               {label}
             </Link>
           ) : step.id === "key" && !isDone ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              onPress={onCreateKey}
-              className={nameClass}
-              aria-label={label}
-            >
+            <Button variant="ghost" size="sm" onPress={onCreateKey} className={nameClass} aria-label={label}>
               {label}
             </Button>
           ) : (
-            <span className={isCurrent ? "text-sm font-semibold text-foreground" : "text-sm font-medium text-foreground"}>
-              {label}
-            </span>
+            <span className={isCurrent ? "text-sm font-semibold text-foreground" : "text-sm font-medium text-foreground"}>{label}</span>
           );
           return (
             <li
@@ -80,13 +70,9 @@ export default function GettingStarted({
               className={`rounded-lg px-3 py-2 ${isCurrent ? "bg-accent/10 ring-1 ring-accent/20" : "bg-default"}`}
             >
               <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
-                <span className="text-xs tabular-nums text-muted">
-                  {tCommon("tenancy.step", { n: index + 1 })}
-                </span>
+                <span className="text-xs tabular-nums text-muted">{tCommon("tenancy.step", { n: index + 1 })}</span>
                 {name}
-                <span
-                  className={`text-xs font-medium ${isDone ? "text-success" : "text-muted"}`}
-                >
+                <span className={`text-xs font-medium ${isDone ? "text-success" : "text-muted"}`}>
                   {t("status", { status: isDone ? "done" : "todo" })}
                 </span>
               </div>

@@ -11,7 +11,6 @@ export const PATCH = appRoute(
   ({ params, body }) => patchModelGroup(params.alias, body),
 );
 
-export const DELETE = appRoute(
-  { permission: PERMISSIONS.MODELS_MANAGE, platformOnly: true, params: aliasParamsSchema },
-  ({ params }) => deleteModelGroup(params.alias),
+export const DELETE = appRoute({ permission: PERMISSIONS.MODELS_MANAGE, platformOnly: true, params: aliasParamsSchema }, ({ params }) =>
+  deleteModelGroup(params.alias),
 );

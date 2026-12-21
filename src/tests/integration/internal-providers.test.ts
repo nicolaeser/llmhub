@@ -34,7 +34,13 @@ test("an internal provider keeps its flag and its routes stay off the public poo
   const ids: string[] = [];
   try {
     const created = await runAsPrincipal(owner, () =>
-      createProvider({ name: uniqueName("private"), kind: "openai_compat", baseUrl: "https://private.test/v1", apiKey: "sk-private", internal: true }),
+      createProvider({
+        name: uniqueName("private"),
+        kind: "openai_compat",
+        baseUrl: "https://private.test/v1",
+        apiKey: "sk-private",
+        internal: true,
+      }),
     );
     stopLocalCatalogTasks();
     ids.push(created.provider.id);
@@ -77,11 +83,13 @@ test("an internal provider keeps its flag and its routes stay off the public poo
     });
 
     const group = await loadGroup(names.private);
-    assert.deepEqual(group.mapped.map((dep) => dep.provider?.internal), [true]);
+    assert.deepEqual(
+      group.mapped.map((dep) => dep.provider?.internal),
+      [true],
+    );
     await assert.rejects(withDeployment([names.private], {}, pick), (err: unknown) => isRouterError(err, "unknown_group"));
-    await assert.rejects(
-      withDeployment([names.private], {}, pick, { pool: "subscription" }),
-      (err: unknown) => isRouterError(err, "unknown_group"),
+    await assert.rejects(withDeployment([names.private], {}, pick, { pool: "subscription" }), (err: unknown) =>
+      isRouterError(err, "unknown_group"),
     );
     const [privateRoute] = group.mapped;
     assert.equal((await withDeployment([names.private], {}, pick, { pool: "internal" })).result, privateRoute!.id);

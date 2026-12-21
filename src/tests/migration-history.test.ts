@@ -118,19 +118,20 @@ test("the legacy compatibility bridge is the only new customized migration", asy
   for (const folder of folders.filter((name) => !(name in LEGACY_MIGRATIONS) && name !== COMPATIBILITY_MIGRATION)) {
     assert.ok(folder > COMPATIBILITY_MIGRATION, folder);
     const sql = await readFile(path.join(MIGRATIONS, folder, "migration.sql"), "utf8");
-    assert.doesNotMatch(sql, /\b(?:CREATE\s+(?:EXTENSION|TRIGGER|FUNCTION|VIEW)|CHECK\s*\(|GENERATED\s+ALWAYS|PARTITION\s+BY|COLLATE|INSERT\s+INTO|UPDATE\s+"|DELETE\s+FROM|BEGIN\s*;|COMMIT\s*;|DO\s+\$)/i, folder);
+    assert.doesNotMatch(
+      sql,
+      /\b(?:CREATE\s+(?:EXTENSION|TRIGGER|FUNCTION|VIEW)|CHECK\s*\(|GENERATED\s+ALWAYS|PARTITION\s+BY|COLLATE|INSERT\s+INTO|UPDATE\s+"|DELETE\s+FROM|BEGIN\s*;|COMMIT\s*;|DO\s+\$)/i,
+      folder,
+    );
   }
 });
-
 
 test("the CI history check rejects changed SQL even when folder names are unchanged", () => {
   const name = "20261006000000_init";
   const base = new Map([[name, 'CREATE TABLE "example" (id TEXT);\n']]);
   assert.deepEqual(migrationHistoryProblems(base, new Map(base)), []);
   const changed = new Map([[name, 'CREATE TABLE "example" (id INTEGER);\n']]);
-  assert.deepEqual(migrationHistoryProblems(base, changed), [
-    `${name} exists on the base branch and its SQL must not change`,
-  ]);
+  assert.deepEqual(migrationHistoryProblems(base, changed), [`${name} exists on the base branch and its SQL must not change`]);
 });
 
 test("the Prisma 7 history is frozen at its final migration", async () => {
@@ -141,7 +142,11 @@ test("the Prisma 7 history is frozen at its final migration", async () => {
 });
 
 test("Prisma 8 migration packages are immutable and ordered", () => {
-  const files = (sql: string) => new Map([["migration.json", "{}"], ["ops.json", sql]]);
+  const files = (sql: string) =>
+    new Map([
+      ["migration.json", "{}"],
+      ["ops.json", sql],
+    ]);
   const base = new Map([["20261202T1504_baseline", files("[1]")]]);
   assert.deepEqual(packageProblems(base, new Map([...base, ["20261203T0900_next", files("[2]")]])), []);
   assert.equal(packageProblems(base, new Map([["20261202T1504_baseline", files("[changed]")]])).length, 1);
@@ -158,7 +163,13 @@ test("Prisma 8 packages accept only the release candidate rehash as a change", (
   assert.equal(packageFileUnchanged("migration.json", old, moved.replace("baseline", "renamed")), false);
   assert.equal(packageFileUnchanged("migration.json", old, moved.replace(after, "c".repeat(64))), false);
   assert.equal(packageFileUnchanged("migration.json", moved, moved.replace("b".repeat(64), "d".repeat(64))), false);
-  assert.equal(packageFileUnchanged("migration.ts", `import '../../snapshots/${before}/contract';`, `import '../../snapshots/${after}/contract';`), true);
-  assert.equal(packageFileUnchanged("migration.ts", `import '../../snapshots/${before}/contract';`, `import '../../snapshots/${after}/contract';\nrun();`), false);
+  assert.equal(
+    packageFileUnchanged("migration.ts", `import '../../snapshots/${before}/contract';`, `import '../../snapshots/${after}/contract';`),
+    true,
+  );
+  assert.equal(
+    packageFileUnchanged("migration.ts", `import '../../snapshots/${before}/contract';`, `import '../../snapshots/${after}/contract';\nrun();`),
+    false,
+  );
   assert.equal(packageFileUnchanged("ops.json", "[1]", "[2]"), false);
 });

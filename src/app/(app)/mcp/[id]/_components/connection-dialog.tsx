@@ -194,7 +194,12 @@ export default function ConnectionDialog({
   const [path, setPath] = useState(current?.path ?? "");
   const [encoding, setEncoding] = useState<HostedSessionLogin["encoding"]>(current?.encoding ?? "json");
   const [fields, setFields] = useState<PairRow[]>(() =>
-    current ? pairs(current.fields) : [{ key: rowKey(), name: "username", value: "{username}" }, { key: rowKey(), name: "password", value: "{password}" }],
+    current
+      ? pairs(current.fields)
+      : [
+          { key: rowKey(), name: "username", value: "{username}" },
+          { key: rowKey(), name: "password", value: "{password}" },
+        ],
   );
   const [tokens, setTokens] = useState<TokenRow[]>(() => tokenRows(current));
   const [apply, setApply] = useState<ApplyRow[]>(() => applyRows(current));
@@ -204,7 +209,11 @@ export default function ConnectionDialog({
   const tokenIds = [...new Set(tokens.map((row) => row.id.trim()).filter(Boolean))];
   const sessionReady =
     !sessionOn ||
-    (path.trim().startsWith("/") && tokenIds.length > 0 && tokens.every((row) => row.id.trim() && row.name.trim()) && apply.length > 0 && apply.every((row) => row.name.trim() && tokenIds.includes(row.source)));
+    (path.trim().startsWith("/") &&
+      tokenIds.length > 0 &&
+      tokens.every((row) => row.id.trim() && row.name.trim()) &&
+      apply.length > 0 &&
+      apply.every((row) => row.name.trim() && tokenIds.includes(row.source)));
 
   function sessionValue(): HostedSessionLogin | null {
     if (!sessionOn) return null;
@@ -283,7 +292,14 @@ export default function ConnectionDialog({
       {sessionOn ? (
         <div className="space-y-4">
           <div className={ROW}>
-            <ChoiceField label={t("method")} value={method} options={LOGIN_METHODS} optionLabel={(option) => option} onChange={setMethod} isDisabled={saving} />
+            <ChoiceField
+              label={t("method")}
+              value={method}
+              options={LOGIN_METHODS}
+              optionLabel={(option) => option}
+              onChange={setMethod}
+              isDisabled={saving}
+            />
             <TextField className="min-w-0 grow-3 basis-56" value={path} onChange={setPath} isDisabled={saving} isRequired>
               <Label>{t("path")}</Label>
               <Input autoComplete="off" spellCheck={false} placeholder="/access/ticket" />
@@ -339,11 +355,20 @@ export default function ConnectionDialog({
                   isDisabled={saving}
                   labelClassName={rowLabel(index)}
                 />
-                <TextField className="min-w-0 grow-2 basis-40" value={row.name} onChange={(name) => updateToken(row.key, { name })} isDisabled={saving}>
+                <TextField
+                  className="min-w-0 grow-2 basis-40"
+                  value={row.name}
+                  onChange={(name) => updateToken(row.key, { name })}
+                  isDisabled={saving}
+                >
                   <Label className={rowLabel(index)}>{t("tokenName")}</Label>
                   <Input autoComplete="off" spellCheck={false} placeholder={row.from === "body" ? "/data/ticket" : "Set-Cookie"} />
                 </TextField>
-                <RemoveButton label={t("remove")} isDisabled={saving || tokens.length < 2} onPress={() => setTokens((rows) => rows.filter((item) => item.key !== row.key))} />
+                <RemoveButton
+                  label={t("remove")}
+                  isDisabled={saving || tokens.length < 2}
+                  onPress={() => setTokens((rows) => rows.filter((item) => item.key !== row.key))}
+                />
               </div>
             ))}
           </RowSection>
@@ -366,7 +391,12 @@ export default function ConnectionDialog({
                   isDisabled={saving}
                   labelClassName={rowLabel(index)}
                 />
-                <TextField className="min-w-0 grow-2 basis-36" value={row.name} onChange={(name) => updateApply(row.key, { name })} isDisabled={saving}>
+                <TextField
+                  className="min-w-0 grow-2 basis-36"
+                  value={row.name}
+                  onChange={(name) => updateApply(row.key, { name })}
+                  isDisabled={saving}
+                >
                   <Label className={rowLabel(index)}>{t("applyName")}</Label>
                   <Input autoComplete="off" spellCheck={false} placeholder="CSRFPreventionToken" />
                 </TextField>
@@ -379,11 +409,20 @@ export default function ConnectionDialog({
                   isDisabled={saving || !tokenIds.length}
                   labelClassName={rowLabel(index)}
                 />
-                <TextField className="min-w-0 grow basis-28" value={row.prefix} onChange={(prefix) => updateApply(row.key, { prefix })} isDisabled={saving}>
+                <TextField
+                  className="min-w-0 grow basis-28"
+                  value={row.prefix}
+                  onChange={(prefix) => updateApply(row.key, { prefix })}
+                  isDisabled={saving}
+                >
                   <Label className={rowLabel(index)}>{t("applyPrefix")}</Label>
                   <Input autoComplete="off" spellCheck={false} placeholder={t("applyPrefixPlaceholder")} />
                 </TextField>
-                <RemoveButton label={t("remove")} isDisabled={saving || apply.length < 2} onPress={() => setApply((rows) => rows.filter((item) => item.key !== row.key))} />
+                <RemoveButton
+                  label={t("remove")}
+                  isDisabled={saving || apply.length < 2}
+                  onPress={() => setApply((rows) => rows.filter((item) => item.key !== row.key))}
+                />
               </div>
             ))}
           </RowSection>

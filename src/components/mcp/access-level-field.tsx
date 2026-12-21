@@ -59,9 +59,7 @@ export default function AccessLevelField({
         <Alert status="warning">
           <Alert.Indicator />
           <Alert.Content>
-            <Alert.Description>
-              {t("limited", { level: t("level", { access: ceiling }), source: ceilingSource })}
-            </Alert.Description>
+            <Alert.Description>{t("limited", { level: t("level", { access: ceiling }), source: ceilingSource })}</Alert.Description>
           </Alert.Content>
         </Alert>
       ) : null}

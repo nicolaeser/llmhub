@@ -98,7 +98,6 @@ export function isTransport(value: string): value is McpTransport {
   return value === "streamable_http" || value === "sse";
 }
 
-
 export function serverKindOf(kind: string | undefined): McpServerKind {
   return kind === "hosted" || kind === "media" || kind === "knowledge" ? kind : "remote";
 }
@@ -280,11 +279,7 @@ function instanceBase(base: McpServerRecord, row: InstanceRow): McpServerRecord 
   return instanceTarget(base, row.id, row.baseUrl || base.url);
 }
 
-function connection(
-  row: InstanceRow,
-  credential: McpInstanceConnection["credential"],
-  record: McpServerRecord,
-): McpInstanceConnection {
+function connection(row: InstanceRow, credential: McpInstanceConnection["credential"], record: McpServerRecord): McpInstanceConnection {
   return {
     id: row.id,
     slug: instanceSlugOf(row),
@@ -300,11 +295,7 @@ function defaultConnection(name: string, credential: McpInstanceConnection["cred
   return { id: null, slug: MCP_DEFAULT_INSTANCE_SLUG, name, scope: "default", orgId: null, credential, record };
 }
 
-function personalOn(
-  row: InstanceServerRow,
-  base: McpServerRecord,
-  credential: InstanceCredentialRow | undefined,
-): McpServerRecord | null {
+function personalOn(row: InstanceServerRow, base: McpServerRecord, credential: InstanceCredentialRow | undefined): McpServerRecord | null {
   return credential ? applyPersonalCredential(row, base, credential) : null;
 }
 
@@ -315,8 +306,7 @@ export function visibleInstances(row: InstanceServerRow, chain: Pick<McpChain, "
   const fallback = mode === "person" ? credentialFallbackOf(row.credentialFallback) : "none";
   const enabled = (row.installations ?? []).filter((item) => item.enabled);
   const platform = bySlug(enabled.filter((item) => !item.orgId));
-  const company =
-    installableMode(mode, fallback) && chain.orgId ? bySlug(enabled.filter((item) => item.orgId === chain.orgId)) : [];
+  const company = installableMode(mode, fallback) && chain.orgId ? bySlug(enabled.filter((item) => item.orgId === chain.orgId)) : [];
   const personal = new Map((row.userCredentials ?? []).map((credential) => [credential.instanceKey, credential]));
   const own = personal.get("");
   const result: McpInstanceConnection[] = [];
@@ -364,10 +354,7 @@ export function visibleInstances(row: InstanceServerRow, chain: Pick<McpChain, "
   return result;
 }
 
-export function instanceConnection(
-  connections: readonly McpInstanceConnection[],
-  slug?: string | null,
-): McpInstanceConnection | null {
+export function instanceConnection(connections: readonly McpInstanceConnection[], slug?: string | null): McpInstanceConnection | null {
   if (!slug) return connections.length === 1 ? connections[0]! : null;
   return connections.find((item) => item.slug === slug) ?? null;
 }
@@ -548,9 +535,7 @@ export async function loadMcpServers(chain: McpChain) {
 }
 
 function changed(record: McpServerRecord, connection: McpConnection | null): connection is McpConnection {
-  return Boolean(
-    connection && (connection.transport !== record.transport || connection.protocolVersion !== record.protocolVersion),
-  );
+  return Boolean(connection && (connection.transport !== record.transport || connection.protocolVersion !== record.protocolVersion));
 }
 
 type ExecutorTarget = { ok: true; record: McpServerRecord; args: JsonMap; key: string } | { ok: false; message: string };
@@ -607,7 +592,17 @@ export function createExecutor(
       if (record.kind === "knowledge") return callKnowledge(record.knowledge, bound.tool.name, target.args, principal, signal);
       if (record.kind === "hosted") {
         const context = principal ? { files: hostedFileStore(principal) } : {};
-        return callHosted(record.url, record.internal, record.spec, bound.tool.name, target.args, signal, fetchFor(record.internal), hostedAuth(record), context);
+        return callHosted(
+          record.url,
+          record.internal,
+          record.spec,
+          bound.tool.name,
+          target.args,
+          signal,
+          fetchFor(record.internal),
+          hostedAuth(record),
+          context,
+        );
       }
       return session(target.key, record).callTool(bound.tool.name, target.args, signal, upstreamTool(bound).inputSchema, hooks);
     },
@@ -666,11 +661,7 @@ export function reportDroppedTools(caller: string, dropped: readonly McpToolDrop
   return true;
 }
 
-export async function mcpToolsetFor(
-  req: Request,
-  principal: Principal,
-  reservedNames: Iterable<string>,
-): Promise<McpToolset | null> {
+export async function mcpToolsetFor(req: Request, principal: Principal, reservedNames: Iterable<string>): Promise<McpToolset | null> {
   if (mcpOptedOut(req.headers)) return null;
   const chain = chainOf(principal);
   const { servers, records, connections } = await loadMcpServers(chain);

@@ -104,17 +104,10 @@ export default function BoostDialog({
           <ul className="space-y-2">
             {budget.boosts.map((boost) => (
               <li key={boost.id}>
-                <Card
-                  variant="secondary"
-                  className="flex-row items-center justify-between gap-3 px-3 py-2"
-                >
+                <Card variant="secondary" className="flex-row items-center justify-between gap-3 px-3 py-2">
                   <div className="min-w-0">
-                    <p className="text-sm font-medium tabular-nums">
-                      {format.number(boost.amount, "currency")}
-                    </p>
-                    <p className="text-xs text-muted">
-                      {t("expires", { date: new Date(boost.until) })}
-                    </p>
+                    <p className="text-sm font-medium tabular-nums">{format.number(boost.amount, "currency")}</p>
+                    <p className="text-xs text-muted">{t("expires", { date: new Date(boost.until) })}</p>
                   </div>
                   <Button
                     isIconOnly
@@ -125,13 +118,7 @@ export default function BoostDialog({
                     isDisabled={pending || (removing !== null && removing !== boost.id)}
                     onPress={() => remove(boost.id)}
                   >
-                    {({ isPending }) =>
-                      isPending ? (
-                        <Spinner color="current" size="sm" />
-                      ) : (
-                        <Trash2 size={14} aria-hidden />
-                      )
-                    }
+                    {({ isPending }) => (isPending ? <Spinner color="current" size="sm" /> : <Trash2 size={14} aria-hidden />)}
                   </Button>
                 </Card>
               </li>
@@ -156,11 +143,7 @@ export default function BoostDialog({
             <NumberField.Input />
             <NumberField.IncrementButton />
           </NumberField.Group>
-          {valid ? (
-            <Description>{t("amountHint")}</Description>
-          ) : (
-            <FieldError>{t("amountInvalid")}</FieldError>
-          )}
+          {valid ? <Description>{t("amountHint")}</Description> : <FieldError>{t("amountInvalid")}</FieldError>}
         </NumberField>
         <div className="flex flex-wrap gap-2" role="group" aria-label={t("presets")}>
           {PRESETS.map((preset) => (
@@ -202,7 +185,6 @@ export default function BoostDialog({
         </ToggleButtonGroup>
         <p className="text-xs text-muted">{t("until", { date: until })}</p>
       </div>
-
     </FormDialog>
   );
 }

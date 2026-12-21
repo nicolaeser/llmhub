@@ -16,13 +16,7 @@ import type {
 
 export const GUARDRAIL_ACTIONS = ["block", "mask", "flag"] as const;
 
-export const INJECTION_CHECKS = [
-  "instruction_override",
-  "prompt_leak",
-  "role_hijack",
-  "delimiter",
-  "hidden_text",
-] as const;
+export const INJECTION_CHECKS = ["instruction_override", "prompt_leak", "role_hijack", "delimiter", "hidden_text"] as const;
 
 export const RULE_KINDS = ["denylist", "regex"] as const;
 
@@ -136,7 +130,7 @@ export function hasNestedQuantifier(pattern: string): boolean {
   let inClass = false;
   let afterGroup = false;
   let groupVaries = false;
-  for (let i = 0; i < pattern.length; ) {
+  for (let i = 0; i < pattern.length;) {
     const ch = pattern[i];
     if (ch === "\\") {
       i += 2;
@@ -248,9 +242,7 @@ function secretRule(entity: string, action: GuardrailAction): CompiledRule {
 }
 
 function ordered(rules: (CompiledRule | null)[]): CompiledRule[] {
-  return rules
-    .filter((rule): rule is CompiledRule => rule !== null)
-    .sort((a, b) => ACTION_ORDER[a.action] - ACTION_ORDER[b.action]);
+  return rules.filter((rule): rule is CompiledRule => rule !== null).sort((a, b) => ACTION_ORDER[a.action] - ACTION_ORDER[b.action]);
 }
 
 export function detectInjection(text: string, checks: readonly InjectionCheck[]): InjectionCheck[] {
@@ -306,17 +298,9 @@ function scanRequestValue(value: unknown, key: string, trusted: boolean, scan: R
   return value;
 }
 
-export function screenRequest(
-  body: JsonMap,
-  policy: GuardrailPolicy,
-  hits: Set<string>,
-): { body: JsonMap; blocked: boolean } {
+export function screenRequest(body: JsonMap, policy: GuardrailPolicy, hits: Set<string>): { body: JsonMap; blocked: boolean } {
   const rules = ordered(policy.rules.filter((rule) => rule.target !== "output").map(compileRule));
-  const checks = !policy.injection.enabled
-    ? []
-    : policy.injection.checks.length
-      ? policy.injection.checks
-      : INJECTION_CHECKS;
+  const checks = !policy.injection.enabled ? [] : policy.injection.checks.length ? policy.injection.checks : INJECTION_CHECKS;
   if (!rules.length && !checks.length) return { body, blocked: false };
   const scan: RequestScan = {
     rules,
@@ -332,9 +316,7 @@ export function screenRequest(
 
 export function outputGuard(policy: GuardrailPolicy, pii: string[] | null, piiFlagOnly = false): OutputGuard | null {
   const secrets = policy.secrets.enabled
-    ? (policy.secrets.entities.length ? policy.secrets.entities : SECRET_ENTITIES).map((entity) =>
-        secretRule(entity, policy.secrets.action),
-      )
+    ? (policy.secrets.entities.length ? policy.secrets.entities : SECRET_ENTITIES).map((entity) => secretRule(entity, policy.secrets.action))
     : [];
   const rules = ordered([...policy.rules.filter((rule) => rule.target !== "input").map(compileRule), ...secrets]);
   if (!rules.length && !pii) return null;
@@ -378,11 +360,7 @@ export function outputScreen(guard: OutputGuard | null, trace?: RequestTrace): O
   return guard ? new OutputScreen(guard, trace) : null;
 }
 
-export function testGuardrails(
-  text: string,
-  policy: GuardrailPolicy,
-  direction: GuardrailDirection,
-): GuardrailTestResult {
+export function testGuardrails(text: string, policy: GuardrailPolicy, direction: GuardrailDirection): GuardrailTestResult {
   const hits = new Set<string>();
   if (direction === "input") {
     const screened = screenRequest({ text }, policy, hits);

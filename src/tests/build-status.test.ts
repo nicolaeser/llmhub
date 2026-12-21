@@ -42,7 +42,16 @@ test("version bodies parse only with a version and a start time", () => {
     version: "v2026.10.07.38e8b1b",
     startedAt: "2026-10-07T07:46:21.000Z",
   });
-  for (const body of [null, "v1", [], {}, { version: "", startedAt: "x" }, { version: " ", startedAt: "x" }, { version: "v1" }, { version: 1, startedAt: "x" }]) {
+  for (const body of [
+    null,
+    "v1",
+    [],
+    {},
+    { version: "", startedAt: "x" },
+    { version: " ", startedAt: "x" },
+    { version: "v1" },
+    { version: 1, startedAt: "x" },
+  ]) {
     assert.equal(buildInfoOf(body), null, JSON.stringify(body));
   }
 });
@@ -78,9 +87,7 @@ test("the console polls only the version endpoint and the sidebar carries the up
   assert.ok(rendersComponent(userMenu, importedAs(userMenu, "./build-status", "BuildVersion")));
 
   const layout = readJsx(path.join(root, "src/app/(app)/layout.tsx"));
-  const provider = layout.elements.filter(
-    (element) => element.tag === importedAs(layout, "./_components/build-status"),
-  );
+  const provider = layout.elements.filter((element) => element.tag === importedAs(layout, "./_components/build-status"));
   assert.equal(provider.length, 1);
   assert.equal(provider[0]!.attributes.get("version"), "currentBuild()");
   const within = (element: JsxNode): JsxNode[] => [element, ...element.children.flatMap(within)];
@@ -98,10 +105,7 @@ test("before the first check the user menu shows the loaded version and no notic
       children: createElement(BuildStatusProvider, {
         version: "v2026.10.07.38e8b1b",
         access: "owner",
-        children: [
-          createElement(BuildNotice, { key: "notice", collapsed: false }),
-          createElement(BuildVersion, { key: "version" }),
-        ],
+        children: [createElement(BuildNotice, { key: "notice", collapsed: false }), createElement(BuildVersion, { key: "version" })],
       }),
     }),
   );

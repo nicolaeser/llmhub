@@ -7,7 +7,6 @@ export const dynamic = "force-dynamic";
 
 export const GET = appRoute({ permission: PERMISSIONS.PRICING_READ, platformOnly: true }, () => loadMarkups());
 
-export const POST = appRoute(
-  { permission: PERMISSIONS.PRICING_MANAGE, platformOnly: true, body: appMarkupSchema },
-  ({ body }) => saveMarkup(body),
+export const POST = appRoute({ permission: PERMISSIONS.PRICING_MANAGE, platformOnly: true, body: appMarkupSchema }, ({ body }) =>
+  saveMarkup(body),
 );

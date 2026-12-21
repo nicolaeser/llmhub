@@ -8,10 +8,6 @@ export const dynamic = "force-dynamic";
 
 const MANAGER = { anyOf: [PERMISSIONS.MCP_MANAGE] };
 
-export const GET = appRoute({ permission: { anyOf: [PERMISSIONS.MCP_READ] } }, () =>
-  appMcpServerList(),
-);
+export const GET = appRoute({ permission: { anyOf: [PERMISSIONS.MCP_READ] } }, () => appMcpServerList());
 
-export const POST = appRoute({ permission: MANAGER, platformOnly: true, body: mcpServerBodySchema }, ({ body }) =>
-  createMcpServer(body),
-);
+export const POST = appRoute({ permission: MANAGER, platformOnly: true, body: mcpServerBodySchema }, ({ body }) => createMcpServer(body));

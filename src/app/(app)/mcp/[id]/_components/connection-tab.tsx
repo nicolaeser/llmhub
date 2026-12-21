@@ -190,9 +190,7 @@ export default function ConnectionTab({
             status="warning"
             title={t("server.connection.confirmTitle")}
             description={
-              proposal
-                ? t("server.connection.confirm", { mode: proposal.credentialMode, fallback: proposal.credentialFallback })
-                : undefined
+              proposal ? t("server.connection.confirm", { mode: proposal.credentialMode, fallback: proposal.credentialFallback }) : undefined
             }
             confirmLabel={t("server.connection.confirmAction")}
             cancelLabel={tCommon("cancel")}

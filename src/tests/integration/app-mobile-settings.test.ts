@@ -51,10 +51,7 @@ test("mobile app settings: sealed Expo token, role policy at sign-in, and access
     const stored = await db.orm.public.Setting.where({ key: "enterprise" }).firstOrThrow();
     assert.equal(stored.value.includes("expo-token-not-real"), false, "the Expo token is stored sealed");
     const read = await call(settingsGet, { token });
-    assert.deepEqual(
-      [read.data?.pushDetail, read.data?.lockAfterSeconds, read.data?.allowedRoleIds],
-      ["minimal", 600, [viewer]],
-    );
+    assert.deepEqual([read.data?.pushDetail, read.data?.lockAfterSeconds, read.data?.allowedRoleIds], ["minimal", 600, [viewer]]);
 
     const operator = await data.user();
     await db.orm.public.User.where({ id: operator.id }).update({ roleId: await templateRoleId("operator") });
@@ -72,17 +69,11 @@ test("mobile app settings: sealed Expo token, role policy at sign-in, and access
       },
     });
     assert.deepEqual([refused.status, refused.code], [403, "APP_NOT_ALLOWED"]);
-    assert.equal(
-      (await db.orm.public.Session.where({ userId: operator.id, kind: "app" }).aggregate((a) => ({ total: a.count() }))).total,
-      0,
-    );
+    assert.equal((await db.orm.public.Session.where({ userId: operator.id, kind: "app" }).aggregate((a) => ({ total: a.count() }))).total, 0);
 
     const off = await call(settingsPut, { method: "PUT", token, body: { ...base, enabled: false } });
     assert.equal(off.status, 200);
-    assert.equal(
-      (await db.orm.public.Session.where({ kind: "app" }).aggregate((a) => ({ total: a.count() }))).total,
-      0,
-    );
+    assert.equal((await db.orm.public.Session.where({ kind: "app" }).aggregate((a) => ({ total: a.count() }))).total, 0);
     const audit = await db.orm.public.GatewayAuditLog.where({ actor: owner.id, action: "settings.mobile_app" })
       .orderBy((row) => row.createdAt.desc())
       .firstOrThrow();

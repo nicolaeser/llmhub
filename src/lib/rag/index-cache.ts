@@ -47,11 +47,7 @@ export function evictFiles(storeId: string, fileIds: string[]): void {
   for (const fileId of fileIds) drop(cacheKey(storeId, fileId));
 }
 
-export async function fileIndexes(
-  storeId: string,
-  dims: number,
-  files: { fileId: string; stamp: number }[],
-): Promise<Map<string, FileIndex>> {
+export async function fileIndexes(storeId: string, dims: number, files: { fileId: string; stamp: number }[]): Promise<Map<string, FileIndex>> {
   const cache = state();
   const out = new Map<string, FileIndex>();
   const stale: { fileId: string; stamp: number }[] = [];

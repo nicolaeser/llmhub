@@ -38,9 +38,7 @@ const FRESHEN_CONCURRENCY = 4;
 
 type ParsedEntry = { file: string; account: AuthFileAccount } | { file: string; kind?: SignInKind; error: string };
 
-type FreshEntry =
-  | { file: string; kind: SignInKind; session: SignInSession }
-  | { file: string; kind?: SignInKind; error: string };
+type FreshEntry = { file: string; kind: SignInKind; session: SignInSession } | { file: string; kind?: SignInKind; error: string };
 
 function failureCode(error: unknown, kind?: SignInKind): string {
   const message = error instanceof Error ? error.message : "";

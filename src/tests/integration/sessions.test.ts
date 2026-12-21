@@ -4,13 +4,7 @@ import { cookies } from "next/headers";
 import { NextRequest } from "next/server";
 import db from "@/lib/db/prisma";
 import { env } from "@/lib/env";
-import {
-  CHALLENGE_COOKIE,
-  SESSION_COOKIE,
-  SESSION_ABSOLUTE_TTL_MS,
-  SESSION_IDLE_TTL_MS,
-  signSessionToken,
-} from "@/lib/auth/cookie";
+import { CHALLENGE_COOKIE, SESSION_COOKIE, SESSION_ABSOLUTE_TTL_MS, SESSION_IDLE_TTL_MS, signSessionToken } from "@/lib/auth/cookie";
 import { purgeAuthRecords } from "@/lib/auth/cleanup";
 import { requireAuth } from "@/lib/auth/guards";
 import { REQUEST_PATH_HEADER } from "@/lib/auth/return-path";
@@ -29,10 +23,7 @@ beforeEach(() => setRequestHeaders({}));
 
 const DAY_MS = 86_400_000;
 
-async function storedSession(
-  userId: string,
-  overrides: { secondFactor?: string; lastActive?: Date; expiresAt?: Date; createdAt?: Date } = {},
-) {
+async function storedSession(userId: string, overrides: { secondFactor?: string; lastActive?: Date; expiresAt?: Date; createdAt?: Date } = {}) {
   const token = randomToken();
   const row = await db.orm.public.Session.create({
     userId,
@@ -132,7 +123,12 @@ test("starting a session revokes the session the browser already held", async ()
     assert.equal(current.ipAddress, "198.51.100.20");
 
     const replacement = randomToken();
-    await db.orm.public.Session.create({ userId: user.id, tokenHash: digest(replacement), secondFactor: "TOTP", expiresAt: new Date(Date.now() + DAY_MS) });
+    await db.orm.public.Session.create({
+      userId: user.id,
+      tokenHash: digest(replacement),
+      secondFactor: "TOTP",
+      expiresAt: new Date(Date.now() + DAY_MS),
+    });
     await setSessionCookie(replacement, new Date(Date.now() + SESSION_ABSOLUTE_TTL_MS));
     assert.equal((await db.orm.public.Session.where({ id: current.sessionId }).all()).length, 0);
     assert.equal((await db.orm.public.Session.where({ tokenHash: digest(replacement) }).all()).length, 1);
@@ -266,7 +262,12 @@ test("logout revokes the session and drops the pending login challenge", async (
     const user = await data.user();
     const live = await storedSession(user.id);
     const challenge = randomToken();
-    await db.orm.public.LoginChallenge.create({ userId: user.id, tokenHash: digest(challenge), purpose: "VERIFY", expiresAt: new Date(Date.now() + 60_000) });
+    await db.orm.public.LoginChallenge.create({
+      userId: user.id,
+      tokenHash: digest(challenge),
+      purpose: "VERIFY",
+      expiresAt: new Date(Date.now() + 60_000),
+    });
     const origin = new URL(env.NEXT_PUBLIC_APP_URL).origin;
     const request = new NextRequest(`${origin}/internal-api/account/logout`, {
       method: "POST",

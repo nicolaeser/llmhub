@@ -23,14 +23,7 @@ export const scimValuesSchema = z
   .union([
     scimTextSchema.transform((value) => [{ value, primary: false }]),
     scimMultiValueSchema.transform((item) => [item]),
-    z
-      .array(
-        z.union([
-          scimTextSchema.transform((value) => ({ value, primary: false })),
-          scimMultiValueSchema,
-        ]),
-      )
-      .max(50),
+    z.array(z.union([scimTextSchema.transform((value) => ({ value, primary: false })), scimMultiValueSchema])).max(50),
   ])
   .transform((items) =>
     items
@@ -57,7 +50,10 @@ export const scimUserResourceSchema = z.object({
 });
 
 export const scimMembersSchema = z
-  .union([z.object({ value: scimTextSchema.min(1) }).transform((member) => [member]), z.array(z.object({ value: scimTextSchema.min(1) })).max(1000)])
+  .union([
+    z.object({ value: scimTextSchema.min(1) }).transform((member) => [member]),
+    z.array(z.object({ value: scimTextSchema.min(1) })).max(1000),
+  ])
   .transform((members) => [...new Set(members.map((member) => member.value))]);
 
 export const scimGroupResourceSchema = z.object({
@@ -71,7 +67,11 @@ export const scimPatchSchema = z.object({
   Operations: z
     .array(
       z.object({
-        op: z.string().trim().toLowerCase().pipe(z.enum(["add", "replace", "remove"])),
+        op: z
+          .string()
+          .trim()
+          .toLowerCase()
+          .pipe(z.enum(["add", "replace", "remove"])),
         path: z.string().trim().max(512).optional(),
         value: z.unknown().optional(),
       }),

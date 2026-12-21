@@ -177,7 +177,8 @@ test("the limits feed sends changed snapshots by version and removed accounts", 
   recordedDb.reset({
     ProviderLimitSnapshot: {
       all: (call: DbCall) => {
-        if (selectedFields(call)?.includes("version")) return [...items.values()].map((item) => ({ providerId: item.id, version: item.version }));
+        if (selectedFields(call)?.includes("version"))
+          return [...items.values()].map((item) => ({ providerId: item.id, version: item.version }));
         return [...items.values()]
           .filter((item) => wanted(call)?.includes(item.id) ?? true)
           .map((item) => ({
@@ -203,7 +204,10 @@ test("the limits feed sends changed snapshots by version and removed accounts", 
   const first = await LIMITS_FEED.load({}, null);
   const full = LIMITS_FEED.full(first) as { full: boolean; items: LimitSnapshot[] };
   assert.equal(full.full, true);
-  assert.deepEqual(full.items.map((item) => [item.id, item.version]).sort(), [["a", 1], ["b", 3]]);
+  assert.deepEqual(full.items.map((item) => [item.id, item.version]).sort(), [
+    ["a", 1],
+    ["b", 3],
+  ]);
   const reads = () => recordedDb.called("ProviderLimitSnapshot", "all").length;
   const before = reads();
   assert.equal(await LIMITS_FEED.load({}, first), first);
@@ -214,7 +218,10 @@ test("the limits feed sends changed snapshots by version and removed accounts", 
   const next = await LIMITS_FEED.load({}, first);
   const delta = LIMITS_FEED.change(first, next) as { full: boolean; items: LimitSnapshot[]; removed: string[] };
   assert.equal(delta.full, false);
-  assert.deepEqual(delta.items.map((item) => [item.id, item.version, item.limits?.windows[0]?.usedPercent]), [["a", 2, 90]]);
+  assert.deepEqual(
+    delta.items.map((item) => [item.id, item.version, item.limits?.windows[0]?.usedPercent]),
+    [["a", 2, 90]],
+  );
   assert.deepEqual(delta.removed, ["b"]);
 });
 
@@ -244,7 +251,14 @@ test("the browser keeps the newest snapshot per account, honours removals, and m
   assert.deepEqual(removedSince({ ...seed, at: CHECKED_AT + 125 }, moved), []);
   assert.deepEqual(removedSince(null, null), []);
   const refreshed = withLimitItems(seed, [snapshot("c", 5, 1), snapshot("a", 1)]);
-  assert.deepEqual(refreshed.items.map((item) => [item.id, item.version]), [["a", 2], ["b", 1], ["c", 5]]);
+  assert.deepEqual(
+    refreshed.items.map((item) => [item.id, item.version]),
+    [
+      ["a", 2],
+      ["b", 1],
+      ["c", 5],
+    ],
+  );
 });
 
 test("a refresh result checked after a removal shows the account again and an older one stays hidden", async () => {
@@ -333,9 +347,7 @@ test("topic lists, live URLs, and other topic payloads are parsed strictly", asy
 });
 
 test("the browser store only keeps topics someone watches and tells the connection when the set changes", async () => {
-  const { liveTopicValue, onWantedLiveTopics, receiveLiveEvent, wantedLiveTopics, watchLiveTopic } = await import(
-    "@/lib/updates/live-client"
-  );
+  const { liveTopicValue, onWantedLiveTopics, receiveLiveEvent, wantedLiveTopics, watchLiveTopic } = await import("@/lib/updates/live-client");
   let changes = 0;
   let notified = 0;
   const stopTopics = onWantedLiveTopics(() => {
@@ -396,8 +408,15 @@ test("the live diagnostic requires valid usage followed by a heartbeat and relea
 
 test("live diagnostics count only dropped connections, time valid updates and keep fallback polls separate", async () => {
   const {
-    liveDiagnostics, liveLink, receiveLiveEvent, receiveLiveHeartbeat, recordFallbackPoll, serverLiveDiagnostics,
-    setLiveLink, watchLiveLink, watchLiveTopic,
+    liveDiagnostics,
+    liveLink,
+    receiveLiveEvent,
+    receiveLiveHeartbeat,
+    recordFallbackPoll,
+    serverLiveDiagnostics,
+    setLiveLink,
+    watchLiveLink,
+    watchLiveTopic,
   } = await import("@/lib/updates/live-client");
   const now = Date.parse("2026-11-20T12:00:00Z");
   spyDuringTest(Date, "now").mockImplementation(() => now);

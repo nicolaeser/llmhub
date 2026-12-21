@@ -11,14 +11,7 @@ import { encodeTerms, queryTerms, termBag } from "@/lib/rag/lexical";
 import { scoreFiles } from "@/lib/rag/rank";
 import { encodeVector } from "@/lib/rag/vectors";
 import type { McpDocsFetched, McpDocsPage } from "@/types/mcp";
-import type {
-  McpDocsChunkDraft,
-  McpDocsHit,
-  McpDocsLibrary,
-  McpDocsPageEntry,
-  McpDocsPageSlice,
-  McpOperation,
-} from "@/types/mcp-build";
+import type { McpDocsChunkDraft, McpDocsHit, McpDocsLibrary, McpDocsPageEntry, McpDocsPageSlice, McpOperation } from "@/types/mcp-build";
 import type { FileIndex, IndexedFile, RankingOptions } from "@/types/rag";
 
 export const DOCS_CHUNK_TOKENS = 500;
@@ -105,9 +98,7 @@ function urlVariants(raw: string): string[] {
 
 function listed(pages: McpDocsPageEntry[], filter: string, cursor: number, limit: number): McpDocsPageSlice {
   const needle = filter.trim().toLowerCase();
-  const matches = needle
-    ? pages.filter((page) => page.url.toLowerCase().includes(needle) || page.title.toLowerCase().includes(needle))
-    : pages;
+  const matches = needle ? pages.filter((page) => page.url.toLowerCase().includes(needle) || page.title.toLowerCase().includes(needle)) : pages;
   const start = Math.max(0, cursor);
   const slice = matches.slice(start, start + limit);
   return { pages: slice, total: matches.length, next: start + slice.length < matches.length ? start + slice.length : null };
@@ -279,7 +270,9 @@ async function crawlIndex(crawlId: string): Promise<SearchIndex> {
 
 async function pageRefs(ids: string[]): Promise<Map<string, PageRef>> {
   if (!ids.length) return new Map();
-  const rows = await db.orm.public.McpDocsPage.where((page) => page.id.in([...new Set(ids)])).select("id", "url", "title").all();
+  const rows = await db.orm.public.McpDocsPage.where((page) => page.id.in([...new Set(ids)]))
+    .select("id", "url", "title")
+    .all();
   return new Map(rows.map((row) => [row.id, { url: row.url, title: row.title }]));
 }
 
@@ -297,7 +290,11 @@ export async function searchCrawl(crawlId: string, query: string, limit: number,
   const ranked = rankDocs(index, query, vector, limit);
   const ids = ranked.map(({ slot }) => index.file.index.ids[slot]!);
   const texts = new Map(
-    (await db.orm.public.McpDocsChunk.where((chunk) => chunk.id.in(ids)).select("id", "text").all()).map((row) => [row.id, row.text]),
+    (
+      await db.orm.public.McpDocsChunk.where((chunk) => chunk.id.in(ids))
+        .select("id", "text")
+        .all()
+    ).map((row) => [row.id, row.text]),
   );
   const refs = await pageRefs(ranked.map(({ slot }) => index.pageOf[slot]!));
   return ranked.flatMap(({ slot, score }) => {

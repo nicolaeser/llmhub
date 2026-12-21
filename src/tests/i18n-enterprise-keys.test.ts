@@ -51,10 +51,7 @@ for (const locale of LOCALES) {
       const rest = key.slice(ns.length + 1);
       const value = lookup(namespaces.get(ns), rest);
       assert.equal(typeof value, "string", `${locale} missing ${key}`);
-      assert.ok(
-        (value as string).trim().length > 0,
-        `${locale} empty ${key}`,
-      );
+      assert.ok((value as string).trim().length > 0, `${locale} empty ${key}`);
     }
   });
 }

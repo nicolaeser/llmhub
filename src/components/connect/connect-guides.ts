@@ -119,9 +119,7 @@ export function json(value: unknown): string {
 }
 
 export function envLines(vars: readonly (readonly [string, string])[], shell: ConnectShell): string {
-  return vars
-    .map(([name, value]) => (shell === "windows" ? `$env:${name} = "${value}"` : `export ${name}="${value}"`))
-    .join("\n");
+  return vars.map(([name, value]) => (shell === "windows" ? `$env:${name} = "${value}"` : `export ${name}="${value}"`)).join("\n");
 }
 
 export function claudeDesktopConfig(gatewayBaseUrl: string, key: string): string {
@@ -280,11 +278,7 @@ function continueGuide(values: GuideValues, urls: ReturnType<typeof gatewayUrls>
     `    apiKey: ${JSON.stringify(values.key)}`,
   ].join("\n");
   return {
-    steps: [
-      { id: "config", code: { file: "~/.continue/config.yaml", text: config } },
-      { id: "start" },
-      { id: "check" },
-    ],
+    steps: [{ id: "config", code: { file: "~/.continue/config.yaml", text: config } }, { id: "start" }, { id: "check" }],
     notes: ["moreModels"],
   };
 }

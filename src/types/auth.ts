@@ -132,9 +132,7 @@ export type AuthenticatedSession = {
   ssoRecheckDue?: boolean;
 };
 
-export type SessionResult =
-  | AuthenticatedSession
-  | { error: true; message: string };
+export type SessionResult = AuthenticatedSession | { error: true; message: string };
 
 export type RequestMeta = {
   ipAddress: string | null;
@@ -206,13 +204,7 @@ export type OidcEnv = {
 
 export type OidcDiscoveryCache = { issuer: string; disc: OidcDiscovery; fetched: number };
 
-export type OidcDiscoveryFailure =
-  | "unreachable"
-  | "http"
-  | "not_json"
-  | "issuer_mismatch"
-  | "multi_tenant"
-  | "incomplete";
+export type OidcDiscoveryFailure = "unreachable" | "http" | "not_json" | "issuer_mismatch" | "multi_tenant" | "incomplete";
 
 export type OidcDiscoveryFailureDetail = { status?: number; issuer?: string };
 
@@ -277,9 +269,7 @@ export type LocalSignInPolicy = LocalSignInRule & { companies: CompanySignInRule
 
 export type OidcGrant = { identity: OidcIdentity; sid: string; refreshToken: string };
 
-export type OidcRefresh =
-  | { status: "refused" }
-  | { status: "valid"; refreshToken: string; groups: string[] | null; appRoles: string[] | null };
+export type OidcRefresh = { status: "refused" } | { status: "valid"; refreshToken: string; groups: string[] | null; appRoles: string[] | null };
 
 export type SsoAccessHelp = { provider: string; requestAccessUrl: string };
 

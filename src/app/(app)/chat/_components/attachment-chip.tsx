@@ -2,17 +2,7 @@
 
 import type { MouseEvent, ReactNode } from "react";
 import { Button, Card, Pressable, Spinner } from "@heroui/react";
-import {
-  CircleAlert,
-  File,
-  FileCode,
-  FileImage,
-  FileSpreadsheet,
-  FileText,
-  FileType,
-  X,
-  type LucideIcon,
-} from "lucide-react";
+import { CircleAlert, File, FileCode, FileImage, FileSpreadsheet, FileText, FileType, X, type LucideIcon } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import IconTile from "@/components/console/icon-tile";
 import { formatBytes } from "@/lib/utils/bytes";
@@ -58,19 +48,12 @@ export default function AttachmentChip({
   const failed = state === "failed";
   const ready = state === "ready";
 
-  const leading = thumbHref && kind === "image" && !failed ? (
-    <img
-      src={thumbHref}
-      alt=""
-      width={36}
-      height={36}
-      loading="lazy"
-      decoding="async"
-      className="size-9 shrink-0 rounded-lg object-cover"
-    />
-  ) : (
-    <IconTile icon={failed ? CircleAlert : KIND_ICONS[kind]} tone={failed ? "danger" : "accent"} size="sm" />
-  );
+  const leading =
+    thumbHref && kind === "image" && !failed ? (
+      <img src={thumbHref} alt="" width={36} height={36} loading="lazy" decoding="async" className="size-9 shrink-0 rounded-lg object-cover" />
+    ) : (
+      <IconTile icon={failed ? CircleAlert : KIND_ICONS[kind]} tone={failed ? "danger" : "accent"} size="sm" />
+    );
 
   const detail = ready ? (
     <span className="truncate tabular-nums">
@@ -127,13 +110,7 @@ export default function AttachmentChip({
     <Card variant="secondary" className="w-fit max-w-full min-w-0 flex-row items-center gap-1 p-1.5 sm:max-w-72">
       {main}
       {onRemove ? (
-        <Button
-          isIconOnly
-          size="sm"
-          variant="ghost"
-          aria-label={t("remove", { name: attachment.name })}
-          onPress={onRemove}
-        >
+        <Button isIconOnly size="sm" variant="ghost" aria-label={t("remove", { name: attachment.name })} onPress={onRemove}>
           <X size={14} aria-hidden />
         </Button>
       ) : (

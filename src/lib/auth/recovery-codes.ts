@@ -14,7 +14,6 @@ export function recoveryCodeHash(normalized: string): string {
   return keyedDigest("recovery-code", normalized);
 }
 
-
 export function newRecoveryCodes(): { codes: string[]; hashes: string[] } {
   const codes = new Set<string>();
   while (codes.size < RECOVERY_CODE_COUNT) {

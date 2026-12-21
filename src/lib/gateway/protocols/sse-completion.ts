@@ -8,8 +8,7 @@ export function completionFromChunks(chunks: Iterable<string>, model: string): J
   const thinking: JsonMap[] = [];
   const searches: JsonMap[] = [];
   let last: JsonMap | null = null;
-  const records = (value: unknown) =>
-    (Array.isArray(value) ? value : []).map(asRecord).filter((item): item is JsonMap => item !== null);
+  const records = (value: unknown) => (Array.isArray(value) ? value : []).map(asRecord).filter((item): item is JsonMap => item !== null);
   for (const payload of chunks) {
     const chunk = JSON.parse(payload) as JsonMap;
     transcript.push(chunk);

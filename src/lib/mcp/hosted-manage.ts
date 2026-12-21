@@ -153,7 +153,9 @@ function hostedToolsView(row: ServerRow): McpHostedToolsView {
 function connectionAudit(spec: Pick<HostedSpec, "headers" | "session">) {
   return {
     headers: Object.keys(spec.headers ?? {}).sort(),
-    session: spec.session ? { method: spec.session.method, path: spec.session.path, apply: spec.session.apply.map((entry) => `${entry.in}:${entry.name}`) } : null,
+    session: spec.session
+      ? { method: spec.session.method, path: spec.session.path, apply: spec.session.apply.map((entry) => `${entry.in}:${entry.name}`) }
+      : null,
   };
 }
 
@@ -166,7 +168,8 @@ export async function updateHostedConnection(raw: unknown): Promise<McpHostedToo
   const fresh = await db.orm.public.McpServer.where({ id: row.id }).select("spec").first();
   if (!fresh) throw new Error("NOT_FOUND");
   const before = hostedSpec(fresh.spec);
-  const stored = fresh.spec && typeof fresh.spec === "object" && !Array.isArray(fresh.spec) ? { ...(fresh.spec as Record<string, unknown>) } : {};
+  const stored =
+    fresh.spec && typeof fresh.spec === "object" && !Array.isArray(fresh.spec) ? { ...(fresh.spec as Record<string, unknown>) } : {};
   delete stored.headers;
   delete stored.session;
   const next = {

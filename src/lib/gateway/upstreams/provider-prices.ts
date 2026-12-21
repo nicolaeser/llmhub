@@ -49,14 +49,8 @@ export function discoveredOf(v: unknown): DiscoveredModel[] {
       name: asString(rec.name) || asString(rec.display_name) || id,
       ownedBy: asString(rec.ownedBy) || asString(rec.owned_by),
       contextLength: asNumber(rec.contextLength, asNumber(rec.context_length, 0)),
-      costInputPer1k: asNumber(
-        rec.costInputPer1k,
-        asNumber(rec.cost_input_per_1k, 0),
-      ),
-      costOutputPer1k: asNumber(
-        rec.costOutputPer1k,
-        asNumber(rec.cost_output_per_1k, 0),
-      ),
+      costInputPer1k: asNumber(rec.costInputPer1k, asNumber(rec.cost_input_per_1k, 0)),
+      costOutputPer1k: asNumber(rec.costOutputPer1k, asNumber(rec.cost_output_per_1k, 0)),
       priceSource: asString(rec.priceSource) || asString(rec.price_source) || "none",
       ...(systemOne ? { systemOne: { releaseDate: asString(systemOne.releaseDate), text: systemOne.text === true } } : {}),
       ...(Array.isArray(rec.serviceTiers) ? { serviceTiers: asStringArray(rec.serviceTiers) } : {}),
@@ -117,21 +111,12 @@ function tokenCount(v: unknown): number {
 export function reportedContext(raw: unknown): number {
   const rec = asRecord(raw);
   if (!rec) return 0;
-  return Math.max(
-    0,
-    ...CONTEXT_FIELDS.map((field) => tokenCount(rec[field])),
-    tokenCount(asRecord(rec.top_provider)?.context_length),
-  );
+  return Math.max(0, ...CONTEXT_FIELDS.map((field) => tokenCount(rec[field])), tokenCount(asRecord(rec.top_provider)?.context_length));
 }
 
 export function catalogPricesOf(raw: unknown): ProviderModelPrice[] {
   return discoveredOf(raw)
-    .filter(
-      (row) =>
-        row.priceSource === "provider" ||
-        row.costInputPer1k > 0 ||
-        row.costOutputPer1k > 0,
-    )
+    .filter((row) => row.priceSource === "provider" || row.costInputPer1k > 0 || row.costOutputPer1k > 0)
     .map((row) => ({
       id: row.id,
       costInput: row.costInputPer1k,
@@ -140,10 +125,7 @@ export function catalogPricesOf(raw: unknown): ProviderModelPrice[] {
     }));
 }
 
-export function priceForUpstream(
-  rows: ProviderModelPrice[],
-  model: string,
-): ProviderModelPrice | null {
+export function priceForUpstream(rows: ProviderModelPrice[], model: string): ProviderModelPrice | null {
   const wanted = model.trim();
   if (!wanted) return null;
   const exact = rows.find((row) => row.id === wanted);

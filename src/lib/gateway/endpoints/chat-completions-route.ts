@@ -30,7 +30,15 @@ export function chatCompletionsRoute(pool: PublicPool) {
     const callerTools = chatToolNames(clean);
     const mcpTools = several ? null : await mcpToolsetFor(req, principal, searchTool ? [...callerTools, FILE_SEARCH] : callerTools);
     const search = searchTool
-      ? { principal, model, aliases, outputGuard: output, tool: searchTool, stores: await fileSearchStores(principal, searchTool), include: null }
+      ? {
+          principal,
+          model,
+          aliases,
+          outputGuard: output,
+          tool: searchTool,
+          stores: await fileSearchStores(principal, searchTool),
+          include: null,
+        }
       : null;
     const toolset = search ? withFileSearchToolset(search, mcpTools) : mcpTools;
     if (toolset) {

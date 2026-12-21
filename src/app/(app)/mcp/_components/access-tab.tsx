@@ -31,7 +31,14 @@ function personalAction(state: McpReadinessState): "connected" | "more_access" |
 
 function signinKey(server: McpServerView): string {
   const own = server.myCredential;
-  return [server.id, server.updatedAt, own?.id ?? "", own?.enabled ? "on" : "off", own?.hasSecret ? "secret" : "", own?.oauth?.status ?? ""].join(":");
+  return [
+    server.id,
+    server.updatedAt,
+    own?.id ?? "",
+    own?.enabled ? "on" : "off",
+    own?.hasSecret ? "secret" : "",
+    own?.oauth?.status ?? "",
+  ].join(":");
 }
 
 function PersonalSignins({ servers, onPersonal }: { servers: McpServerView[]; onPersonal: (server: McpServerView) => void }) {

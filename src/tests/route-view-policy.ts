@@ -18,8 +18,7 @@ export const NEXT_ROUTE_SPECIAL_TSX = [
 
 const SPECIAL = new Set<string>(NEXT_ROUTE_SPECIAL_TSX);
 
-const METADATA_TSX =
-  /^(icon|apple-icon|opengraph-image|twitter-image)(\d+)?\.tsx$/;
+const METADATA_TSX = /^(icon|apple-icon|opengraph-image|twitter-image)(\d+)?\.tsx$/;
 
 const WHOLE_PAGE_EXTRACT = /^[a-z0-9]+(?:-[a-z0-9]+)*-page\.(?:ts|tsx)$/;
 
@@ -50,9 +49,13 @@ export function isForbiddenAppViewFile(filePath: string): boolean {
   const filename = path.basename(filePath);
   if (filename.endsWith(".tsx")) return isForbiddenAppViewTsx(filename);
   if (!filename.endsWith(".ts")) return false;
-  return filename !== "_action.ts" && filename !== "route.ts" &&
-    filename !== "robots.ts" && filename !== "sitemap.ts" &&
-    !isNextRouteSpecialTsx(filename.replace(/\.ts$/, ".tsx"));
+  return (
+    filename !== "_action.ts" &&
+    filename !== "route.ts" &&
+    filename !== "robots.ts" &&
+    filename !== "sitemap.ts" &&
+    !isNextRouteSpecialTsx(filename.replace(/\.ts$/, ".tsx"))
+  );
 }
 
 export function listForbiddenAppViewFiles(appRoot: string): string[] {
@@ -87,11 +90,7 @@ export function listWholePageExtractFiles(appRoot: string): string[] {
         walk(full);
         continue;
       }
-      if (
-        entry.isFile() &&
-        isRouteColocatedView(full) &&
-        isWholePageExtractName(entry.name)
-      ) {
+      if (entry.isFile() && isRouteColocatedView(full) && isWholePageExtractName(entry.name)) {
         found.push(full);
       }
     }
@@ -125,11 +124,14 @@ export function moduleSpecifiers(source: string): string[] {
   const specs: string[] = [];
   const tree = parseSource(source);
   function visit(node: ts.Node) {
-    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
-        node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
+    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
       specs.push(node.moduleSpecifier.text);
-    } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword &&
-        node.arguments[0] && ts.isStringLiteralLike(node.arguments[0])) {
+    } else if (
+      ts.isCallExpression(node) &&
+      node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+      node.arguments[0] &&
+      ts.isStringLiteralLike(node.arguments[0])
+    ) {
       specs.push(node.arguments[0].text);
     }
     ts.forEachChild(node, visit);
@@ -143,13 +145,12 @@ function parseSource(source: string) {
 }
 
 export function isReExportOnly(source: string): boolean {
-  const statements = parseSource(source).statements.filter((node) =>
-    !ts.isImportDeclaration(node) &&
-    !(ts.isExpressionStatement(node) && ts.isStringLiteral(node.expression)),
+  const statements = parseSource(source).statements.filter(
+    (node) => !ts.isImportDeclaration(node) && !(ts.isExpressionStatement(node) && ts.isStringLiteral(node.expression)),
   );
-  return statements.length > 0 && statements.every((node) =>
-    ts.isExportDeclaration(node) ||
-    (ts.isExportAssignment(node) && ts.isIdentifier(node.expression)),
+  return (
+    statements.length > 0 &&
+    statements.every((node) => ts.isExportDeclaration(node) || (ts.isExportAssignment(node) && ts.isIdentifier(node.expression)))
   );
 }
 
@@ -171,8 +172,11 @@ export function passThroughComponents(source: string): string[] {
     if (ts.isFunctionDeclaration(node)) inspect(node.name?.text ?? "Page", node.body);
     if (ts.isVariableStatement(node)) {
       for (const decl of node.declarationList.declarations) {
-        if (ts.isIdentifier(decl.name) && decl.initializer &&
-            (ts.isArrowFunction(decl.initializer) || ts.isFunctionExpression(decl.initializer))) {
+        if (
+          ts.isIdentifier(decl.name) &&
+          decl.initializer &&
+          (ts.isArrowFunction(decl.initializer) || ts.isFunctionExpression(decl.initializer))
+        ) {
           inspect(decl.name.text, decl.initializer.body);
         }
       }

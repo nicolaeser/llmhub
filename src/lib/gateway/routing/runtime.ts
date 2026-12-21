@@ -12,12 +12,7 @@ import {
   spillMargin,
 } from "@/lib/gateway/routing/deployment-affinity";
 import { concurrencyLimit, isSignInKind, PROVIDER_CATALOG, reportsLimits } from "@/lib/gateway/upstreams/provider-kinds";
-import {
-  hasRoom,
-  KEY_CONCURRENCY_WAIT_MS,
-  keyConcurrencyLimitedError,
-  takePermit,
-} from "@/lib/gateway/routing/concurrency";
+import { hasRoom, KEY_CONCURRENCY_WAIT_MS, keyConcurrencyLimitedError, takePermit } from "@/lib/gateway/routing/concurrency";
 import {
   nextLatencyEwma,
   pickCostLowest,
@@ -138,10 +133,7 @@ function routeOf(dep: ResolvedDeployment): RoutePolicy {
   };
 }
 
-export function permittedDeployments(
-  items: ResolvedDeployment[],
-  rules: DeploymentRule[] | undefined,
-): ResolvedDeployment[] {
+export function permittedDeployments(items: ResolvedDeployment[], rules: DeploymentRule[] | undefined): ResolvedDeployment[] {
   return rules ? items.filter((dep) => routePermitted(rules, routeOf(dep))) : items;
 }
 
@@ -218,17 +210,13 @@ export async function loadGroup(requested: string): Promise<ResolvedModelGroup> 
 
 export async function servedOnlyInternally(model: string): Promise<boolean> {
   const group = await db.orm.public.ModelGroup.select("enabled")
-    .include("deployments", (deployments) =>
-      deployments.select("kind").include("provider", (provider) => provider.select("kind", "internal")),
-    )
+    .include("deployments", (deployments) => deployments.select("kind").include("provider", (provider) => provider.select("kind", "internal")))
     .where({ alias: modelAlias(model) })
     .first();
   return Boolean(group?.enabled) && hiddenFrom("api", group?.deployments ?? []);
 }
 
-async function healthy(
-  items: ResolvedDeployment[],
-): Promise<{ ready: ResolvedDeployment[]; cooling: Map<string, number> }> {
+async function healthy(items: ResolvedDeployment[]): Promise<{ ready: ResolvedDeployment[]; cooling: Map<string, number> }> {
   const cooling = await cooldownEnds(items.map((d) => d.id));
   return { ready: items.filter((d) => !cooling.has(d.id)), cooling };
 }
@@ -244,10 +232,7 @@ export function cooldownWait(
   const ends = held.map((dep) => cooling.get(dep.id)!);
   return {
     retryAt: Math.min(...ends),
-    limited:
-      held.length === items.length &&
-      ends.every((until) => until - now > COOLDOWN_MS) &&
-      !held.some((dep) => rejected.has(dep.id)),
+    limited: held.length === items.length && ends.every((until) => until - now > COOLDOWN_MS) && !held.some((dep) => rejected.has(dep.id)),
     kinds: held.every(signInProvider) ? [...new Set(held.map((dep) => dep.provider!.kind))] : [],
   };
 }
@@ -323,9 +308,7 @@ async function ceilingHolds(items: ResolvedDeployment[]): Promise<Map<string, nu
   return held;
 }
 
-async function withinQuota(
-  items: ResolvedDeployment[],
-): Promise<{ items: ResolvedDeployment[]; scores: QuotaScores }> {
+async function withinQuota(items: ResolvedDeployment[]): Promise<{ items: ResolvedDeployment[]; scores: QuotaScores }> {
   const scores: QuotaScores = new Map();
   const providers = items.flatMap((dep) => limitedProvider(dep) ?? []);
   if (!providers.length) return { items, scores };
@@ -359,11 +342,7 @@ async function byAccountPolicy(items: ResolvedDeployment[], scores: QuotaScores)
   return kept;
 }
 
-function affordable(
-  group: ResolvedModelGroup,
-  ready: ResolvedDeployment[],
-  cost: CostFilter | undefined,
-): ResolvedDeployment[] {
+function affordable(group: ResolvedModelGroup, ready: ResolvedDeployment[], cost: CostFilter | undefined): ResolvedDeployment[] {
   const cap = cost?.cap;
   if (!cap) return ready;
   const estimates = ready.map((dep) => cost.estimate(dep, group));
@@ -633,7 +612,9 @@ export function markThrottled(dep: ResolvedDeployment, now = Date.now()): void {
 export function markLimited(dep: ResolvedDeployment, retryAt: number | null, now = Date.now()): void {
   const recovery = quotaRecovery(dep, now);
   recordFailure(dep.id, now, recovery === null ? retryAt : Math.max(retryAt ?? 0, recovery), {
-    reason: "limit", status: 429, retryAt,
+    reason: "limit",
+    status: 429,
+    retryAt,
   });
   markThrottled(dep, now);
 }

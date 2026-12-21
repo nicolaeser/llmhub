@@ -70,14 +70,7 @@ export default function ChatIllustration({ className = "" }: { className?: strin
   const animate = !useMediaQuery(REDUCED_MOTION);
   const ref = usePausedOffscreen(animate);
   return (
-    <svg
-      ref={ref}
-      aria-hidden
-      focusable="false"
-      viewBox="0 0 320 220"
-      fill="none"
-      className={`pointer-events-none h-auto w-full ${className}`}
-    >
+    <svg ref={ref} aria-hidden focusable="false" viewBox="0 0 320 220" fill="none" className={`pointer-events-none h-auto w-full ${className}`}>
       <defs>
         <radialGradient id={`${id}-glow`}>
           <stop offset="0%" stopColor={ACCENT} stopOpacity={0.34} />
@@ -94,25 +87,12 @@ export default function ChatIllustration({ className = "" }: { className?: strin
       </defs>
 
       <circle cx={HUB.x} cy={HUB.y} r="96" fill={`url(#${id}-glow)`}>
-        {animate ? (
-          <animate attributeName="opacity" values="0.75;1;0.75" dur="6s" repeatCount="indefinite" />
-        ) : null}
+        {animate ? <animate attributeName="opacity" values="0.75;1;0.75" dur="6s" repeatCount="indefinite" /> : null}
       </circle>
 
       <ellipse cx={HUB.x} cy={HUB.y} rx="86" ry="48" stroke={INK} strokeOpacity={0.08} />
-      <ellipse
-        cx={HUB.x}
-        cy={HUB.y}
-        rx="132"
-        ry="76"
-        stroke={INK}
-        strokeOpacity={0.14}
-        strokeDasharray="2 7"
-        strokeLinecap="round"
-      >
-        {animate ? (
-          <animate attributeName="stroke-dashoffset" values="0;-90" dur="14s" repeatCount="indefinite" />
-        ) : null}
+      <ellipse cx={HUB.x} cy={HUB.y} rx="132" ry="76" stroke={INK} strokeOpacity={0.14} strokeDasharray="2 7" strokeLinecap="round">
+        {animate ? <animate attributeName="stroke-dashoffset" values="0;-90" dur="14s" repeatCount="indefinite" /> : null}
       </ellipse>
 
       {SATELLITES.map((item) => {
@@ -153,25 +133,10 @@ export default function ChatIllustration({ className = "" }: { className?: strin
               repeatCount="indefinite"
             />
           ) : null}
-          <rect
-            x={item.x}
-            y={item.y}
-            width={CARD.width}
-            height={CARD.height}
-            rx="12"
-            fill="var(--surface)"
-            stroke={INK}
-            strokeOpacity={0.1}
-          />
+          <rect x={item.x} y={item.y} width={CARD.width} height={CARD.height} rx="12" fill="var(--surface)" stroke={INK} strokeOpacity={0.1} />
           <g transform={`translate(${item.x + 8} ${item.y + 10})`}>
             <rect width="24" height="24" rx="7" fill={item.color} fillOpacity={0.13} />
-            <path
-              d={item.glyph}
-              stroke={item.color}
-              strokeWidth="1.6"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
+            <path d={item.glyph} stroke={item.color} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
             {item.dot ? <circle cx={item.dot.cx} cy={item.dot.cy} r="1.4" fill={item.color} /> : null}
           </g>
           <rect x={item.x + 38} y={item.y + 15} width="18" height="3" rx="1.5" fill={INK} fillOpacity={0.16} />
@@ -181,15 +146,7 @@ export default function ChatIllustration({ className = "" }: { className?: strin
 
       <rect x={HUB.x - 24} y={HUB.y - 18} width="48" height="48" rx="16" fill={ACCENT} opacity="0.45" filter={`url(#${id}-soft)`} />
       <rect x={HUB.x - 27} y={HUB.y - 27} width="54" height="54" rx="17" fill={`url(#${id}-hub)`} />
-      <rect
-        x={HUB.x - 26.5}
-        y={HUB.y - 26.5}
-        width="53"
-        height="53"
-        rx="16.5"
-        stroke="var(--accent-foreground)"
-        strokeOpacity={0.18}
-      />
+      <rect x={HUB.x - 26.5} y={HUB.y - 26.5} width="53" height="53" rx="16.5" stroke="var(--accent-foreground)" strokeOpacity={0.18} />
       <g transform={`translate(${HUB.x - 18} ${HUB.y - 16.5}) scale(1.5)`} fill="var(--accent-foreground)">
         <path
           d="M12 5.5v7.25l6.28 3.63M12 12.75l-6.28 3.63"

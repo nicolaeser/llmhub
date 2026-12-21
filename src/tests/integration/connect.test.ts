@@ -8,12 +8,7 @@ import { atomic } from "@/lib/db/sql";
 
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { deleteConnectLink, joinConnectLink, loadConnectPage, setConnectLinkLogging } from "@/lib/connect/links";
-import {
-  CONNECT_MODELS_GAP_MS,
-  CONNECT_REVOKED_RETRY_MS,
-  syncConnectLink,
-  syncDueConnectLinks,
-} from "@/lib/connect/link-sync";
+import { CONNECT_MODELS_GAP_MS, CONNECT_REVOKED_RETRY_MS, syncConnectLink, syncDueConnectLinks } from "@/lib/connect/link-sync";
 import { connectBaseUrl, connectInvite, parseConnectInvite } from "@/lib/connect/protocol";
 import { CONNECT_LATE_WRITES_MS, purgeLateShareActivity, purgeShareActivity } from "@/lib/connect/share-purge";
 import { createConnectShare, deleteConnectShare, renewConnectShareToken, updateConnectShare } from "@/lib/connect/shares";
@@ -153,7 +148,12 @@ async function shareOf(providerIds: string[], usageCeiling = 100, claimed = true
   const owner = await createUser();
   const invite = connectToken();
   const token = connectToken();
-  const key = await db.orm.public.VirtualKey.create({ hash: digest(randomToken()), prefix: "lhc-it", keyAlias: "connect it", logContent: false });
+  const key = await db.orm.public.VirtualKey.create({
+    hash: digest(randomToken()),
+    prefix: "lhc-it",
+    keyAlias: "connect it",
+    logContent: false,
+  });
   const share = await db.orm.public.ConnectShare.create({
     label: uniqueName("share"),
     tokenHash: digest(invite),
@@ -239,13 +239,22 @@ test("a sync mirrors every shared account with its routed models and limits, and
     const again = (await mirrored(link.id)).find((row) => row.remoteId === first.provider.id)!;
     assert.equal(again.provider.limitSnapshot?.version, version);
 
-    const extra = await db.orm.public.Deployment.create({ groupAlias: first.alias, kind: "claude", model: UNROUTED, providerId: first.provider.id });
+    const extra = await db.orm.public.Deployment.create({
+      groupAlias: first.alias,
+      kind: "claude",
+      model: UNROUTED,
+      providerId: first.provider.id,
+    });
     const modelsOf = async () =>
-      ((await db.orm.public.ProviderConnection.where({ id: mine.providerId }).first())!.discovered as { id: string }[]).map(
-        (model) => model.id,
-      );
+      ((await db.orm.public.ProviderConnection.where({ id: mine.providerId }).first())!.discovered as { id: string }[]).map((model) => model.id);
     const settle = () =>
-      atomic.increment(db, "ProviderConnection", { id: mine.providerId }, {}, { updatedAt: new Date(Date.now() - CONNECT_MODELS_GAP_MS - 1_000) });
+      atomic.increment(
+        db,
+        "ProviderConnection",
+        { id: mine.providerId },
+        {},
+        { updatedAt: new Date(Date.now() - CONNECT_MODELS_GAP_MS - 1_000) },
+      );
     await syncConnectLink(link.id, "test");
     assert.deepEqual(await modelsOf(), [MODEL]);
     await settle();
@@ -387,13 +396,10 @@ test("a link with separate logging and PII flags follows what the sharing hub re
 
     await savePii({ ...originalPii, enabled: true });
     const noPii = await runAsPrincipal(admin, () => setConnectLinkLogging({ id: link.id, requireNoPii: true }));
-    assert.deepEqual([noPii.link.requireNoLogging, noPii.link.requireNoPii, noPii.link.pii, noPii.link.held, noPii.link.holdReason], [
-      true,
-      true,
-      "on",
-      true,
-      "pii",
-    ]);
+    assert.deepEqual(
+      [noPii.link.requireNoLogging, noPii.link.requireNoPii, noPii.link.pii, noPii.link.held, noPii.link.holdReason],
+      [true, true, "on", true, "pii"],
+    );
     await assert.rejects(acquire, (err: unknown) => isRouterError(err, "pii"));
     const shareAfterPii = await db.orm.public.ConnectShare.where({ id: share.id }).first();
     assert.deepEqual([shareAfterPii?.peerNoLogging, shareAfterPii?.peerNoPii], [true, true]);
@@ -410,19 +416,13 @@ test("a link with separate logging and PII flags follows what the sharing hub re
     const linked = page.links.find((item) => item.id === link.id);
     assert.deepEqual([linked?.logging, linked?.pii, linked?.held, linked?.holdReason], ["on", "on", true, "both"]);
     const view = (await runAsPrincipal(admin, () => loadProviders())).connected.find((item) => item.id === row!.providerId);
-    assert.deepEqual([view?.connect?.logging, view?.connect?.pii, view?.connect?.held, view?.connect?.holdReason], [
-      "on",
-      "on",
-      true,
-      "both",
-    ]);
+    assert.deepEqual([view?.connect?.logging, view?.connect?.pii, view?.connect?.held, view?.connect?.holdReason], ["on", "on", true, "both"]);
 
     const relaxedLogging = await runAsPrincipal(admin, () => setConnectLinkLogging({ id: link.id, requireNoLogging: false }));
-    assert.deepEqual([relaxedLogging.link.requireNoLogging, relaxedLogging.link.requireNoPii, relaxedLogging.link.holdReason], [
-      false,
-      true,
-      "pii",
-    ]);
+    assert.deepEqual(
+      [relaxedLogging.link.requireNoLogging, relaxedLogging.link.requireNoPii, relaxedLogging.link.holdReason],
+      [false, true, "pii"],
+    );
     await assert.rejects(acquire, (err: unknown) => isRouterError(err, "pii"));
 
     const relaxedBoth = await runAsPrincipal(admin, () => setConnectLinkLogging({ id: link.id, requireNoPii: false }));
@@ -478,12 +478,21 @@ test("the console shows mirrored accounts as shared, keeps their address, and le
       listed?.accounts.map((account) => [account.remoteId, account.kind, account.enabled]),
       [[host.provider.id, "claude", false]],
     );
-    assert.equal(page.shareable.some((account) => account.providerId === row!.providerId), false);
-    assert.equal(page.shareable.some((account) => account.providerId === host.provider.id), true);
+    assert.equal(
+      page.shareable.some((account) => account.providerId === row!.providerId),
+      false,
+    );
+    assert.equal(
+      page.shareable.some((account) => account.providerId === host.provider.id),
+      true,
+    );
     assert.equal(page.shares.find((item) => item.id === share.id)?.accounts[0]?.account, host.account);
     assert.equal(JSON.stringify(page).includes(token), false);
 
-    await assert.rejects(runAsPrincipal(admin, () => deleteProvider(row!.providerId)), /CONNECT_ACCOUNT/);
+    await assert.rejects(
+      runAsPrincipal(admin, () => deleteProvider(row!.providerId)),
+      /CONNECT_ACCOUNT/,
+    );
     assert.equal((await db.orm.public.ProviderConnection.where({ id: row!.providerId }).all()).length, 1);
 
     const removed = await runAsPrincipal(admin, () => deleteConnectLink(link.id));
@@ -542,8 +551,14 @@ test("shares are edited, audited, and removed with their metering key", async ()
     assert.deepEqual([detail.key.token_id, detail.key.user_id, detail.key.log_content], [share.keyId, "", false]);
 
     const secret = (await db.orm.public.VirtualKey.where({ id: share.keyId }).select("hash").first())?.hash;
-    await assert.rejects(runAsPrincipal(admin, () => rotateKey(share.keyId)), /CONNECT_SHARE_KEY/);
-    await assert.rejects(runAsPrincipal(admin, () => revokeKey(share.keyId)), /CONNECT_SHARE_KEY/);
+    await assert.rejects(
+      runAsPrincipal(admin, () => rotateKey(share.keyId)),
+      /CONNECT_SHARE_KEY/,
+    );
+    await assert.rejects(
+      runAsPrincipal(admin, () => revokeKey(share.keyId)),
+      /CONNECT_SHARE_KEY/,
+    );
     await assert.rejects(
       runAsPrincipal(admin, () => updateKey({ id: share.keyId, alias: "Robin", memberId: "someone", blocked: false })),
       /CONNECT_SHARE_KEY/,
@@ -658,7 +673,10 @@ test("an invite of this hub cannot be used on itself, and removing an account en
       runAsPrincipal(admin, async () => joinConnectLink({ invite: connectInvite(await hostUrl(), invite), label: "", internal: false })),
       /CONNECT_URL_BLOCKED/,
     );
-    await assert.rejects(runAsPrincipal(admin, () => joinConnectLink({ invite: "not an invite", label: "", internal: false })), /CONNECT_INVITE_INVALID/);
+    await assert.rejects(
+      runAsPrincipal(admin, () => joinConnectLink({ invite: "not an invite", label: "", internal: false })),
+      /CONNECT_INVITE_INVALID/,
+    );
     await db.orm.public.ProviderConnection.where({ id: host.provider.id }).delete();
     assert.equal((await db.orm.public.ConnectShareAccount.where({ shareId: share.id }).all()).length, 0);
     assert.equal((await db.orm.public.ConnectShare.where({ id: share.id }).all()).length, 1);
@@ -733,8 +751,14 @@ test("a share with API providers needs a budget, keeps its settings on the meter
   try {
     await savePii({ ...originalPii, enabled: true });
     const base = { label: "Robin", accountIds, code: "000000" };
-    await assert.rejects(runAsPrincipal(admin, () => createConnectShare(base)), /ACCOUNT_NOT_FOUND/);
-    await assert.rejects(runAsPrincipal(admin, () => createConnectShare({ ...base, allowApi: true })), /CONNECT_API_BUDGET/);
+    await assert.rejects(
+      runAsPrincipal(admin, () => createConnectShare(base)),
+      /ACCOUNT_NOT_FOUND/,
+    );
+    await assert.rejects(
+      runAsPrincipal(admin, () => createConnectShare({ ...base, allowApi: true })),
+      /CONNECT_API_BUDGET/,
+    );
     assert.equal((await db.orm.public.ConnectShare.where({ createdById: admin.user.id }).all()).length, 0);
 
     const { secret, recoveryCodes } = await enrollTotp(admin.user.id);
@@ -932,7 +956,10 @@ test("a sync mirrors a shared API provider by name, without limits, routes it th
         [api.provider.id, "openai", "api"],
       ].sort(),
     );
-    assert.equal(page.shareable.some((account) => account.providerId === row.providerId), false);
+    assert.equal(
+      page.shareable.some((account) => account.providerId === row.providerId),
+      false,
+    );
     assert.equal(page.shareable.find((account) => account.providerId === api.provider.id)?.pool, "api");
     const view = (await runAsPrincipal(admin, () => loadProviders())).connected.find((item) => item.id === row.providerId);
     assert.equal(view?.connect?.linkId, link.id);
@@ -993,7 +1020,12 @@ test("a connected hub keeps no limits for a mirrored API provider and skips kind
     accounts: [mirror("remote-api", "openai", "T".repeat(300)), mirror("remote-unknown", "not-a-kind", "Unknown")],
     at,
   });
-  const link = await db.orm.public.ConnectLink.create({ label: uniqueName("link"), baseUrl: hub.url, token: seal(connectToken()), internal: true });
+  const link = await db.orm.public.ConnectLink.create({
+    label: uniqueName("link"),
+    baseUrl: hub.url,
+    token: seal(connectToken()),
+    internal: true,
+  });
   try {
     const result = await syncConnectLink(link.id, "test");
     assert.deepEqual([result?.status, result?.added], ["active", 1]);

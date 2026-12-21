@@ -341,12 +341,7 @@ function fetchFailed(cause: unknown): TypeError {
   return new TypeError("fetch failed", { cause });
 }
 
-export async function egressFetch(
-  fetcher: typeof fetch,
-  policy: EgressPolicy,
-  input: RequestInfo | URL,
-  init?: RequestInit,
-): Promise<Response> {
+export async function egressFetch(fetcher: typeof fetch, policy: EgressPolicy, input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const url = requestUrl(input);
   const target = url ? targetOf(url) : null;
   if (!target || (init as { unix?: unknown } | undefined)?.unix) return fetcher(input, init);
@@ -366,7 +361,9 @@ export async function egressFetch(
   if (marker) {
     await res.body?.cancel().catch(() => undefined);
     const failure = recentFailure(policy, target, since);
-    throw fetchFailed(failure?.error ?? (marker === "blocked" ? policy.refused(target.hostname) : new Error(`egress to ${target.hostname} failed`)));
+    throw fetchFailed(
+      failure?.error ?? (marker === "blocked" ? policy.refused(target.hostname) : new Error(`egress to ${target.hostname} failed`)),
+    );
   }
   return res;
 }

@@ -68,9 +68,7 @@ function textOf(node: MdChild): string {
 
 function firstElement(node: MdChild | undefined, tagName: string) {
   if (node?.type !== "element") return undefined;
-  return node.children.find(
-    (child) => child.type === "element" && child.tagName === tagName,
-  );
+  return node.children.find((child) => child.type === "element" && child.tagName === tagName);
 }
 
 function codeLanguage(node: MdChild | undefined): string {
@@ -104,12 +102,7 @@ function MdImage({ src, alt }: Md<"img">) {
   const label = alt || t("image");
   if (!safe) return <span className="text-muted">{label}</span>;
   return (
-    <a
-      href={safe}
-      target="_blank"
-      rel="noreferrer noopener"
-      className={`inline-flex items-center gap-1 ${LINK_CLASS}`}
-    >
+    <a href={safe} target="_blank" rel="noreferrer noopener" className={`inline-flex items-center gap-1 ${LINK_CLASS}`}>
       <ImageGlyph size={14} aria-hidden />
       {label}
     </a>
@@ -127,9 +120,7 @@ function MdPre({ node }: Md<"pre">) {
   return (
     <Card variant="secondary" className="gap-0 p-0">
       <div className="flex items-center justify-between gap-2 py-1 pr-1 pl-3">
-        <span className="font-mono text-xs text-muted">
-          {language || t("code")}
-        </span>
+        <span className="font-mono text-xs text-muted">{language || t("code")}</span>
         <CopyButton text={text} label={t("copyCode")} />
       </div>
       <Separator />
@@ -141,11 +132,7 @@ function MdPre({ node }: Md<"pre">) {
 }
 
 function MdCode({ children }: Md<"code">) {
-  return (
-    <code className="rounded bg-default px-1 py-0.5 font-mono text-xs break-words">
-      {children}
-    </code>
-  );
+  return <code className="rounded bg-default px-1 py-0.5 font-mono text-xs break-words">{children}</code>;
 }
 
 function MdTable({ node, children }: Md<"table">) {
@@ -185,11 +172,7 @@ function MdRow({ children }: Md<"tr">) {
 
 function MdHeaderCell({ node, children }: Md<"th">) {
   const rowHeader = useContext(RowHeaderCell);
-  return (
-    <Table.Column isRowHeader={Boolean(node) && node === rowHeader}>
-      {children}
-    </Table.Column>
-  );
+  return <Table.Column isRowHeader={Boolean(node) && node === rowHeader}>{children}</Table.Column>;
 }
 
 function MdCell({ children }: Md<"td">) {
@@ -198,11 +181,7 @@ function MdCell({ children }: Md<"td">) {
 
 function MdList({ className, children }: Md<"ul">) {
   const tasks = className?.includes("contains-task-list");
-  return (
-    <ul className={tasks ? "space-y-1" : "list-disc space-y-1 pl-5"}>
-      {children}
-    </ul>
-  );
+  return <ul className={tasks ? "space-y-1" : "list-disc space-y-1 pl-5"}>{children}</ul>;
 }
 
 function MdOrderedList({ start, children }: Md<"ol">) {
@@ -237,25 +216,15 @@ function MdInput({ type, checked }: Md<"input">) {
 }
 
 export const MARKDOWN_COMPONENTS: Components = {
-  h1: ({ children }) => (
-    <h2 className="text-lg font-semibold tracking-tight">{children}</h2>
-  ),
-  h2: ({ children }) => (
-    <h3 className="text-base font-semibold tracking-tight">{children}</h3>
-  ),
+  h1: ({ children }) => <h2 className="text-lg font-semibold tracking-tight">{children}</h2>,
+  h2: ({ children }) => <h3 className="text-base font-semibold tracking-tight">{children}</h3>,
   h3: ({ children }) => <h4 className="text-sm font-semibold">{children}</h4>,
   h4: ({ children }) => <h4 className="text-sm font-semibold">{children}</h4>,
   h5: ({ children }) => <h4 className="text-sm font-semibold">{children}</h4>,
   h6: ({ children }) => <h4 className="text-sm font-semibold">{children}</h4>,
   p: ({ children }) => <p>{children}</p>,
-  strong: ({ children }) => (
-    <strong className="font-semibold text-foreground">{children}</strong>
-  ),
-  blockquote: ({ children }) => (
-    <blockquote className="space-y-2 border-l-2 border-border pl-3 text-muted">
-      {children}
-    </blockquote>
-  ),
+  strong: ({ children }) => <strong className="font-semibold text-foreground">{children}</strong>,
+  blockquote: ({ children }) => <blockquote className="space-y-2 border-l-2 border-border pl-3 text-muted">{children}</blockquote>,
   hr: () => <Separator />,
   a: MdLink,
   img: MdImage,
@@ -274,19 +243,9 @@ export const MARKDOWN_COMPONENTS: Components = {
   span: MdSpan,
 };
 
-export default function Markdown({
-  text,
-  pii = false,
-  muted = false,
-}: {
-  text: string;
-  pii?: boolean;
-  muted?: boolean;
-}) {
+export default function Markdown({ text, pii = false, muted = false }: { text: string; pii?: boolean; muted?: boolean }) {
   return (
-    <div
-      className={`min-w-0 space-y-3 text-sm leading-relaxed break-words ${muted ? "text-muted" : "text-foreground"}`}
-    >
+    <div className={`min-w-0 space-y-3 text-sm leading-relaxed break-words ${muted ? "text-muted" : "text-foreground"}`}>
       <ReactMarkdown remarkPlugins={pii ? PII_PLUGINS : MARKDOWN_PLUGINS} components={MARKDOWN_COMPONENTS}>
         {text}
       </ReactMarkdown>

@@ -34,15 +34,7 @@ import type { DeploymentDraft, ModelGroupView, ModelVariant, PriceWindowDraft, P
 import CustomPriceFields from "./custom-price-fields";
 import DeploymentCard from "./deployment-card";
 import ExtraNamesField from "./extra-names-field";
-import {
-  BILLING_MODES,
-  billingModeOf,
-  deploymentInput,
-  draftsOf,
-  emptyDep,
-  withCatalogPrice,
-  type BillingMode,
-} from "./deployment-draft";
+import { BILLING_MODES, billingModeOf, deploymentInput, draftsOf, emptyDep, withCatalogPrice, type BillingMode } from "./deployment-draft";
 import { DEFAULT_STRATEGY } from "./group-summary";
 import { useGroupSummary } from "./use-group-summary";
 
@@ -101,9 +93,7 @@ export default function ModelGroupDialog({
   const [billingMode, setBillingMode] = useState<BillingMode>(billingModeOf(editing?.billingMode));
   const [price, setPrice] = useState({ input: editing?.priceInput ?? 0, output: editing?.priceOutput ?? 0 });
   const [priceTimeZone, setPriceTimeZone] = useState(editing?.priceTimeZone || "UTC");
-  const [priceWindows, setPriceWindows] = useState<PriceWindowDraft[]>(
-    () => editing?.priceWindows.map((w, i) => ({ ...w, key: i + 1 })) ?? [],
-  );
+  const [priceWindows, setPriceWindows] = useState<PriceWindowDraft[]>(() => editing?.priceWindows.map((w, i) => ({ ...w, key: i + 1 })) ?? []);
   const [deps, setDeps] = useState<DeploymentDraft[]>(() => draftsOf(editing, providers));
   const [pending, start] = useTransition();
   const mode = editing ? "save" : "create";
@@ -116,10 +106,7 @@ export default function ModelGroupDialog({
   const kept = [...new Set([overflow, ...fallbacks].filter(Boolean))].filter(
     (id) => !ownAliases.has(id) && !sameKind.some((model) => model.alias === id),
   );
-  const otherModels = [
-    ...sameKind,
-    ...kept.map((id) => known.get(id) ?? { alias: id, label: id, role: currentRole }),
-  ];
+  const otherModels = [...sameKind, ...kept.map((id) => known.get(id) ?? { alias: id, label: id, role: currentRole })];
   const modelOption = (model: ModelChoice) => ({
     id: model.alias,
     label: model.label,
@@ -128,11 +115,7 @@ export default function ModelGroupDialog({
   const overflowItems = [{ id: "none", label: tCommon("none") }, ...otherModels.map(modelOption)];
   const customPrice = billingMode === "custom";
   const pricesValid =
-    !customPrice ||
-    (validPrice(price.input) &&
-      validPrice(price.output) &&
-      priceWindows.every(windowValid) &&
-      !scheduleOverlaps(priceWindows));
+    !customPrice || (validPrice(price.input) && validPrice(price.output) && priceWindows.every(windowValid) && !scheduleOverlaps(priceWindows));
   const preview = summarize({
     deployments: deps.map((dep) => ({ providerId: dep.providerId || null, kind: dep.kind, model: dep.model })),
     strategy,
@@ -300,23 +283,13 @@ export default function ModelGroupDialog({
           />
         ))}
         <div>
-          <Button
-            size="sm"
-            variant="secondary"
-            isDisabled={pending}
-            onPress={() => setDeps((cur) => [...cur, emptyDep(providers)])}
-          >
+          <Button size="sm" variant="secondary" isDisabled={pending} onPress={() => setDeps((cur) => [...cur, emptyDep(providers)])}>
             <Plus size={14} aria-hidden />
             {t("addEndpoint")}
           </Button>
         </div>
         {deps.length > 1 ? (
-          <Select
-            selectedKey={strategy}
-            onSelectionChange={(key) => setStrategy(String(key))}
-            isDisabled={pending}
-            fullWidth
-          >
+          <Select selectedKey={strategy} onSelectionChange={(key) => setStrategy(String(key))} isDisabled={pending} fullWidth>
             <Label>{t("fields.strategy")}</Label>
             <Select.Trigger>
               <Select.Value />
@@ -394,12 +367,7 @@ export default function ModelGroupDialog({
     isValid: pricesValid,
     content: (
       <>
-        <Select
-          selectedKey={billingMode}
-          onSelectionChange={(key) => setBillingMode(billingModeOf(String(key)))}
-          isDisabled={pending}
-          fullWidth
-        >
+        <Select selectedKey={billingMode} onSelectionChange={(key) => setBillingMode(billingModeOf(String(key)))} isDisabled={pending} fullWidth>
           <Label>{t("fields.billingMode")}</Label>
           <Select.Trigger>
             <Select.Value />

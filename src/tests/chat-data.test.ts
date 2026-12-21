@@ -89,7 +89,13 @@ test("stored settings read any Json value into the resolved shape", () => {
     DEFAULTS,
   );
   assert.deepEqual(
-    storedSettings({ system: "Be brief.", serverIds: ["s1", " s2 ", "s1", "", 7], knowledgeIds: ["vs_1"], imageGeneration: true, reasoning: "high" }),
+    storedSettings({
+      system: "Be brief.",
+      serverIds: ["s1", " s2 ", "s1", "", 7],
+      knowledgeIds: ["vs_1"],
+      imageGeneration: true,
+      reasoning: "high",
+    }),
     { system: "Be brief.", serverIds: ["s1", "s2"], knowledgeIds: ["vs_1"], imageGeneration: true, reasoning: "high" },
   );
   assert.equal(storedSettings({ system: "x".repeat(CHAT_MAX_SYSTEM_CHARS + 10) }).system.length, CHAT_MAX_SYSTEM_CHARS);
@@ -134,9 +140,24 @@ test("a message view maps empty columns to null and never carries the transcript
         { type: "reasoning", text: "Thinking", durationMs: 1200 },
         { type: "unknown", text: "dropped" },
         "garbage",
-        { type: "image", attachment: { id: "a1", name: "cat.png", mimeType: "image/png", size: 10, kind: "image", width: 4, height: 3 }, prompt: "a cat" },
+        {
+          type: "image",
+          attachment: { id: "a1", name: "cat.png", mimeType: "image/png", size: 10, kind: "image", width: 4, height: 3 },
+          prompt: "a cat",
+        },
         { type: "image", attachment: null, prompt: null },
-        { type: "tool", callId: "c1", server: "s1", serverName: "Docs", tool: "search", title: "Search", arguments: "{}", status: "weird", output: null, durationMs: null },
+        {
+          type: "tool",
+          callId: "c1",
+          server: "s1",
+          serverName: "Docs",
+          tool: "search",
+          title: "Search",
+          arguments: "{}",
+          status: "weird",
+          output: null,
+          durationMs: null,
+        },
       ],
       usage: { prompt: 10, completion: 5, total: 15, cached: null, reasoning: 2, costUsd: 0.001, durationMs: 900 },
       finish: "stop",
@@ -153,7 +174,9 @@ test("a message view maps empty columns to null and never carries the transcript
   const tool = done.parts.find((part) => part.type === "tool");
   assert.equal(tool?.type === "tool" ? tool.status : null, "error");
 
-  const failed = messageView(messageRow({ role: "user", finish: "error", error: { code: "INTERRUPTED", detail: "The answer was interrupted." } }));
+  const failed = messageView(
+    messageRow({ role: "user", finish: "error", error: { code: "INTERRUPTED", detail: "The answer was interrupted." } }),
+  );
   assert.equal(failed.role, "user");
   assert.equal(failed.finish, "error");
   assert.deepEqual(failed.error, { code: "INTERRUPTED", detail: "The answer was interrupted." });
@@ -175,7 +198,8 @@ test("the preview is the first text of a message on one line, cut to the preview
   assert.ok(long.endsWith("…"));
   const exact = "x".repeat(CHAT_MAX_PREVIEW);
   assert.equal(previewOf([{ type: "text", text: exact }]), exact);
-  const markdown = "## Summary\n\nI read **readme.md** and `notes.txt`:\n- see [the *guide*](https://example.test/guide)\n1. ~~old~~ step\n> quote";
+  const markdown =
+    "## Summary\n\nI read **readme.md** and `notes.txt`:\n- see [the *guide*](https://example.test/guide)\n1. ~~old~~ step\n> quote";
   assert.equal(previewOf([{ type: "text", text: markdown }]), "Summary I read readme.md and notes.txt: see the guide old step quote");
 });
 

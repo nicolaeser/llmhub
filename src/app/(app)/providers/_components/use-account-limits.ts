@@ -12,14 +12,7 @@ import { withLimitItems, withLimitList } from "@/lib/updates/live-events";
 import { singleFlight } from "@/lib/utils/single-flight";
 import type { LimitRefreshOutcomes, LimitSnapshot, LimitSnapshotList, ProviderView } from "@/types/providers";
 import { loadProviderLimitsAction, loadSubscriptionLimitsAction } from "../_action";
-import {
-  awaitedRefreshes,
-  finishedRefresh,
-  refreshNotice,
-  startedRefresh,
-  stillAwaited,
-  type AwaitedRefreshes,
-} from "./account-refreshes";
+import { awaitedRefreshes, finishedRefresh, refreshNotice, startedRefresh, stillAwaited, type AwaitedRefreshes } from "./account-refreshes";
 
 const FALLBACK_POLL_MS = 60_000;
 const AWAITED_POLL_MS = 5_000;
@@ -135,10 +128,7 @@ export function useAccountLimits(rows: ProviderView[] | null, reloadRows: () => 
       const result = await settleAction(() => loadProviderLimitsAction({ id: provider.id, refresh: true }));
       if (isActionFail(result)) continue;
       storeItem(result.item);
-      const pending = awaitedRefreshes(
-        result.refresh ? { [provider.id]: result.refresh } : undefined,
-        result.item ? [result.item] : [],
-      );
+      const pending = awaitedRefreshes(result.refresh ? { [provider.id]: result.refresh } : undefined, result.item ? [result.item] : []);
       if (Object.keys(pending).length > 0) setAwaited((current) => ({ ...current, ...pending }));
     }
     setSweeps((count) => count - 1);

@@ -89,7 +89,11 @@ function startsWith(bytes: Uint8Array, signature: readonly number[], offset = 0)
 }
 
 function ascii(bytes: Uint8Array, value: string, offset = 0): boolean {
-  return startsWith(bytes, [...value].map((char) => char.charCodeAt(0)), offset);
+  return startsWith(
+    bytes,
+    [...value].map((char) => char.charCodeAt(0)),
+    offset,
+  );
 }
 
 function sniffBinary(bytes: Uint8Array): string | null {
@@ -151,7 +155,9 @@ function invalidIds(detail: string): ApiProblem {
 async function imageFacts(payload: Uint8Array): Promise<ImageFacts | null> {
   try {
     const metadata = await (await imageOf(payload, SHARP_INPUT)).metadata();
-    const thumb = await (await imageOf(payload, SHARP_INPUT))
+    const thumb = await (
+      await imageOf(payload, SHARP_INPUT)
+    )
       .autoOrient()
       .resize({ width: CHAT_THUMB_PX, height: CHAT_THUMB_PX, fit: "inside", withoutEnlargement: true })
       .webp({ quality: 80 })
@@ -281,7 +287,9 @@ function encodedName(name: string): string {
 export type AttachmentContentOptions = { revalidate?: boolean; ifNoneMatch?: string | null };
 
 export function attachmentEtag(id: string, variant?: "thumb"): string {
-  const digest = createHash("sha256").update(`${id}\n${variant ?? "original"}`).digest("base64url");
+  const digest = createHash("sha256")
+    .update(`${id}\n${variant ?? "original"}`)
+    .digest("base64url");
   return `"${digest.slice(0, 32)}"`;
 }
 

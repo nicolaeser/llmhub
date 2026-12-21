@@ -25,9 +25,18 @@ test("a budget cannot exceed the cap of any capped parent", async () => {
     const admin = sessionOf(await data.user(), { permissions: BUDGET_ADMIN });
     const as = <T>(fn: () => Promise<T>) => runAsPrincipal(admin, fn);
 
-    await assert.rejects(as(() => setBudget({ kind: "team", id: team.id, maxBudget: 150, budgetDuration: "" })), failsWith("BUDGET_EXCEEDS_PARENT"));
-    await assert.rejects(as(() => setBudget({ kind: "member", id: member.id, maxBudget: 100.01, budgetDuration: "" })), failsWith("BUDGET_EXCEEDS_PARENT"));
-    await assert.rejects(as(() => setBudget({ kind: "key", id: key.id, maxBudget: 41, budgetDuration: "30d" })), failsWith("BUDGET_EXCEEDS_PARENT"));
+    await assert.rejects(
+      as(() => setBudget({ kind: "team", id: team.id, maxBudget: 150, budgetDuration: "" })),
+      failsWith("BUDGET_EXCEEDS_PARENT"),
+    );
+    await assert.rejects(
+      as(() => setBudget({ kind: "member", id: member.id, maxBudget: 100.01, budgetDuration: "" })),
+      failsWith("BUDGET_EXCEEDS_PARENT"),
+    );
+    await assert.rejects(
+      as(() => setBudget({ kind: "key", id: key.id, maxBudget: 41, budgetDuration: "30d" })),
+      failsWith("BUDGET_EXCEEDS_PARENT"),
+    );
     assert.equal(Number((await db.orm.public.Team.where({ id: team.id }).firstOrThrow()).maxBudget), 0);
 
     const teamBudget = await as(() => setBudget({ kind: "team", id: team.id, maxBudget: 100, budgetDuration: "monthly" }));
@@ -58,11 +67,26 @@ test("company users set budgets only inside their company and never on companies
     const manager = sessionOf(user, { permissions: BUDGET_ADMIN });
     const as = <T>(fn: () => Promise<T>) => runAsPrincipal(manager, fn);
 
-    await assert.rejects(as(() => setBudget({ kind: "org", id: home.id, maxBudget: 10, budgetDuration: "" })), failsWith("PLATFORM_ONLY"));
-    await assert.rejects(as(() => setBudget({ kind: "user", id: user.id, maxBudget: 10, budgetDuration: "" })), failsWith("PLATFORM_ONLY"));
-    await assert.rejects(as(() => addBoost({ kind: "org", id: home.id, amount: 5, hours: 1 })), failsWith("PLATFORM_ONLY"));
-    await assert.rejects(as(() => saveBudgetAlerts([50, 90])), failsWith("PLATFORM_ONLY"));
-    await assert.rejects(as(() => setBudget({ kind: "team", id: awayTeam.id, maxBudget: 10, budgetDuration: "" })), failsWith("NOT_FOUND"));
+    await assert.rejects(
+      as(() => setBudget({ kind: "org", id: home.id, maxBudget: 10, budgetDuration: "" })),
+      failsWith("PLATFORM_ONLY"),
+    );
+    await assert.rejects(
+      as(() => setBudget({ kind: "user", id: user.id, maxBudget: 10, budgetDuration: "" })),
+      failsWith("PLATFORM_ONLY"),
+    );
+    await assert.rejects(
+      as(() => addBoost({ kind: "org", id: home.id, amount: 5, hours: 1 })),
+      failsWith("PLATFORM_ONLY"),
+    );
+    await assert.rejects(
+      as(() => saveBudgetAlerts([50, 90])),
+      failsWith("PLATFORM_ONLY"),
+    );
+    await assert.rejects(
+      as(() => setBudget({ kind: "team", id: awayTeam.id, maxBudget: 10, budgetDuration: "" })),
+      failsWith("NOT_FOUND"),
+    );
     assert.equal(Number((await db.orm.public.Team.where({ id: awayTeam.id }).firstOrThrow()).maxBudget), 0);
 
     const set = await as(() => setBudget({ kind: "team", id: homeTeam.id, maxBudget: 10, budgetDuration: "" }));
@@ -85,8 +109,14 @@ test("console-user budgets change only for people the caller may manage", async 
     const as = <T>(fn: () => Promise<T>) => runAsPrincipal(manager, fn);
 
     for (const target of [owner, self, stronger]) {
-      await assert.rejects(as(() => setBudget({ kind: "user", id: target.id, maxBudget: 10, budgetDuration: "" })), failsWith("FORBIDDEN"));
-      await assert.rejects(as(() => addBoost({ kind: "user", id: target.id, amount: 5, hours: 1 })), failsWith("FORBIDDEN"));
+      await assert.rejects(
+        as(() => setBudget({ kind: "user", id: target.id, maxBudget: 10, budgetDuration: "" })),
+        failsWith("FORBIDDEN"),
+      );
+      await assert.rejects(
+        as(() => addBoost({ kind: "user", id: target.id, amount: 5, hours: 1 })),
+        failsWith("FORBIDDEN"),
+      );
     }
     assert.equal(Number((await db.orm.public.User.where({ id: owner.id }).firstOrThrow()).maxBudget), 0);
 
@@ -97,7 +127,10 @@ test("console-user budgets change only for people the caller may manage", async 
     const capped = await asOwner(() => setBudget({ kind: "user", id: stronger.id, maxBudget: 20, budgetDuration: "" }));
     assert.equal(capped.budget.maxBudget, 20);
     const boosted = await asOwner(() => addBoost({ kind: "user", id: stronger.id, amount: 5, hours: 1 }));
-    await assert.rejects(as(() => removeBoost(boosted.budget.boosts[0].id)), failsWith("FORBIDDEN"));
+    await assert.rejects(
+      as(() => removeBoost(boosted.budget.boosts[0].id)),
+      failsWith("FORBIDDEN"),
+    );
   } finally {
     await data.cleanup();
     await db.orm.public.Role.where({ id: role.id }).delete();
@@ -127,7 +160,10 @@ test("temporary boosts need a capped budget and stay inside the caller's company
       runAsPrincipal(manager, () => removeBoost(awayBoost.budget.boosts[0].id)),
       failsWith("NOT_FOUND"),
     );
-    assert.equal((await db.orm.public.TempBudget.where({ entityId: awayTeam.id }).aggregate((aggregate) => ({ rows: aggregate.count() }))).rows, 1);
+    assert.equal(
+      (await db.orm.public.TempBudget.where({ entityId: awayTeam.id }).aggregate((aggregate) => ({ rows: aggregate.count() }))).rows,
+      1,
+    );
     const removed = await runAsPrincipal(manager, () => removeBoost(boosted.budget.boosts[0].id));
     assert.equal(removed.budget.boost, 0);
   } finally {
@@ -152,9 +188,7 @@ test("key budgets are limited to keys the caller can see", async () => {
     );
     const own = await runAsPrincipal(ownKeysOnly, () => setBudget({ kind: "key", id: ownKey.id, maxBudget: 5, budgetDuration: "" }));
     assert.equal(own.budget.maxBudget, 5);
-    const other = await runAsPrincipal(allKeys, () =>
-      setBudget({ kind: "key", id: colleagueKey.id, maxBudget: 6, budgetDuration: "" }),
-    );
+    const other = await runAsPrincipal(allKeys, () => setBudget({ kind: "key", id: colleagueKey.id, maxBudget: 6, budgetDuration: "" }));
     assert.equal(other.budget.maxBudget, 6);
   } finally {
     await data.cleanup();
@@ -191,9 +225,15 @@ test("budget details carry the holder's boosts and every capped level above it",
     );
     assert.equal(capConflict(60, detail.ancestors)?.id, team.id);
 
-    await assert.rejects(as(() => removeBoost(teamBoost.budget.boosts[0].id, "key")), failsWith("NOT_FOUND"));
+    await assert.rejects(
+      as(() => removeBoost(teamBoost.budget.boosts[0].id, "key")),
+      failsWith("NOT_FOUND"),
+    );
     assert.equal((await db.orm.public.TempBudget.where({ entityId: team.id }).aggregate((aggregate) => ({ rows: aggregate.count() }))).rows, 1);
-    await assert.rejects(as(() => loadBudget({ kind: "key", id: uniqueName("missing") })), failsWith("NOT_FOUND"));
+    await assert.rejects(
+      as(() => loadBudget({ kind: "key", id: uniqueName("missing") })),
+      failsWith("NOT_FOUND"),
+    );
   } finally {
     await data.cleanup();
   }
@@ -210,9 +250,18 @@ test("company users read budget details only inside their company and never for 
     const manager = sessionOf(user, { permissions: BUDGET_ADMIN });
     const as = <T>(fn: () => Promise<T>) => runAsPrincipal(manager, fn);
 
-    await assert.rejects(as(() => loadBudget({ kind: "org", id: home.id })), failsWith("PLATFORM_ONLY"));
-    await assert.rejects(as(() => loadBudget({ kind: "user", id: user.id })), failsWith("PLATFORM_ONLY"));
-    await assert.rejects(as(() => loadBudget({ kind: "team", id: awayTeam.id })), failsWith("NOT_FOUND"));
+    await assert.rejects(
+      as(() => loadBudget({ kind: "org", id: home.id })),
+      failsWith("PLATFORM_ONLY"),
+    );
+    await assert.rejects(
+      as(() => loadBudget({ kind: "user", id: user.id })),
+      failsWith("PLATFORM_ONLY"),
+    );
+    await assert.rejects(
+      as(() => loadBudget({ kind: "team", id: awayTeam.id })),
+      failsWith("NOT_FOUND"),
+    );
 
     const detail = await as(() => loadBudget({ kind: "team", id: homeTeam.id }));
     assert.deepEqual(
@@ -237,7 +286,10 @@ test("console-user budget details open only for people the caller may manage", a
     const as = <T>(fn: () => Promise<T>) => runAsPrincipal(sessionOf(self, { permissions: BUDGET_ADMIN }), fn);
 
     for (const target of [owner, self, stronger]) {
-      await assert.rejects(as(() => loadBudget({ kind: "user", id: target.id })), failsWith("FORBIDDEN"));
+      await assert.rejects(
+        as(() => loadBudget({ kind: "user", id: target.id })),
+        failsWith("FORBIDDEN"),
+      );
     }
     const detail = await as(() => loadBudget({ kind: "user", id: weaker.id }));
     assert.equal(detail.budget.maxBudget, 0);
@@ -299,7 +351,10 @@ test("budgets store their enforcement mode and drop the overrun on hard budgets"
     assert.equal(row.budgetMode, "hard");
     assert.equal(row.budgetOverrunPct, null);
 
-    await assert.rejects(as(() => setBudget({ ...base, budgetMode: "soft", overrunPct: 0 })), failsWith("VALIDATION"));
+    await assert.rejects(
+      as(() => setBudget({ ...base, budgetMode: "soft", overrunPct: 0 })),
+      failsWith("VALIDATION"),
+    );
     await assert.rejects(
       as(() => setBudget({ ...base, budgetMode: "strict" as unknown as "soft" })),
       failsWith("VALIDATION"),

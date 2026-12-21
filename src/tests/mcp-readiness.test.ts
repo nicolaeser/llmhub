@@ -54,7 +54,11 @@ test("readiness names the caller-fixable reason only for servers the caller is g
   assert.deepEqual([platform.state, platform.nextAction], ["needs_company_credential", { kind: "ask_admin" }]);
   const noInstance = readinessOf("srv1", { ...NOTHING, lacking: true, noInstance: true, row: row({ credentialMode: "person" }) }, SELF);
   assert.deepEqual([noInstance.state, noInstance.nextAction], ["needs_company_credential", { kind: "ask_company_admin" }]);
-  const noInstanceToolless = readinessOf("srv1", { ...NOTHING, toolless: true, noInstance: true, row: row({ credentialMode: "person" }) }, NO_COMPANY);
+  const noInstanceToolless = readinessOf(
+    "srv1",
+    { ...NOTHING, toolless: true, noInstance: true, row: row({ credentialMode: "person" }) },
+    NO_COMPANY,
+  );
   assert.deepEqual([noInstanceToolless.state, noInstanceToolless.nextAction], ["needs_company_credential", { kind: "ask_admin" }]);
   const shared = readinessOf("srv1", { ...NOTHING, lacking: true, row: row({ authType: "bearer" }) }, SELF);
   assert.deepEqual([shared.state, shared.nextAction, shared.server?.signIn], ["needs_shared_signin", { kind: "ask_admin" }, "static"]);
@@ -119,7 +123,17 @@ function includes(call: DbCall, relation: string): boolean {
   return call.steps.some((step) => step.method === "include" && step.args[0] === relation);
 }
 
-const ORG_RULE = { orgId: "org1", teamId: null, projectId: null, memberId: null, userId: null, keyId: null, access: "all", extraTools: [], blockedTools: [] };
+const ORG_RULE = {
+  orgId: "org1",
+  teamId: null,
+  projectId: null,
+  memberId: null,
+  userId: null,
+  keyId: null,
+  access: "all",
+  extraTools: [],
+  blockedTools: [],
+};
 const FOREIGN_RULE = { ...ORG_RULE, orgId: "org2", org: { alias: "Globex" } };
 
 test("batch readiness keeps unknown and forbidden servers indistinguishable and leaks no name", async () => {
@@ -199,15 +213,27 @@ function checks(server: DiagnosisServer, chain: McpChain) {
 test("diagnosis walks the checks in order and stops at the first failure", () => {
   assert.deepEqual(checks(diagnosisServer({ enabled: false }), SELF), [["enabled", false]]);
   const token: McpChain = { ...SELF, keyId: "tok1", serverIds: ["other"], keyNarrowsOnly: true };
-  assert.deepEqual(checks(diagnosisServer({ defaultAccess: "all" }), token), [["enabled", true], ["whitelist", false]]);
-  assert.deepEqual(checks(diagnosisServer(), SELF), [["enabled", true], ["default", false]]);
+  assert.deepEqual(checks(diagnosisServer({ defaultAccess: "all" }), token), [
+    ["enabled", true],
+    ["whitelist", false],
+  ]);
+  assert.deepEqual(checks(diagnosisServer(), SELF), [
+    ["enabled", true],
+    ["default", false],
+  ]);
   const blocked = accessSteps(diagnosisServer({ defaultAccess: "all", rules: [rule("org", "org1", "none")] }), SELF);
-  assert.deepEqual(blocked.steps.map((step) => step.check), ["enabled", "default", "blocked"]);
+  assert.deepEqual(
+    blocked.steps.map((step) => step.check),
+    ["enabled", "default", "blocked"],
+  );
   assert.deepEqual(blocked.steps[2], { check: "blocked", ok: false, rule: rule("org", "org1", "none") });
   const writeOnly = diagnosisServer({ tools: [WRITE_TOOL], rules: [rule("org", "org1", "read")] });
   assert.deepEqual(checks(writeOnly, SELF).at(-1), ["level", false]);
   const allowlisted = diagnosisServer({ defaultAccess: "all", toolsRestricted: true, allowedTools: [] });
-  assert.deepEqual(checks(allowlisted, SELF).slice(-2), [["level", true], ["allowlist", false]]);
+  assert.deepEqual(checks(allowlisted, SELF).slice(-2), [
+    ["level", true],
+    ["allowlist", false],
+  ]);
 });
 
 test("diagnosis names the missing credential kind, the company connection, and the ready tools", () => {
@@ -221,10 +247,17 @@ test("diagnosis names the missing credential kind, the company connection, and t
   const companyView = diagnosisOf(company, SUBJECT, SELF, lacking);
   assert.deepEqual(
     companyView.steps.slice(-2).map((step) => [step.check, step.ok]),
-    [["credentials", false], ["company", false]],
+    [
+      ["credentials", false],
+      ["company", false],
+    ],
   );
 
-  const ready = diagnosisOf(person, SUBJECT, SELF, { granted: { level: "read", tools: ["list_issues"] }, lacking: false, companyConnected: false });
+  const ready = diagnosisOf(person, SUBJECT, SELF, {
+    granted: { level: "read", tools: ["list_issues"] },
+    lacking: false,
+    companyConnected: false,
+  });
   assert.deepEqual(ready.steps.at(-1), { check: "ready", ok: true, level: "read", tools: ["list_issues"] });
   assert.deepEqual([ready.ready, ready.level, ready.tools], [true, "read", ["list_issues"]]);
 
@@ -238,7 +271,10 @@ test("diagnosis refuses callers without rule rights and subjects outside the cal
   await signedIn();
   recordedDb.reset({ Session: { first: () => sessionRow(["mcp:read"]) } });
   await assert.rejects(diagnoseAccess({ serverId: "srv1", subject: { kind: "user", id: "user1" } }), { message: "FORBIDDEN" });
-  assert.deepEqual(recordedDb.calls.map((call) => call.model), ["Session"]);
+  assert.deepEqual(
+    recordedDb.calls.map((call) => call.model),
+    ["Session"],
+  );
 
   recordedDb.reset({
     Session: { first: () => sessionRow(["mcp:install"], { orgId: "org1" }) },

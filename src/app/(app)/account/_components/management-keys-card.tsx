@@ -25,11 +25,7 @@ import CopyButton from "@/components/console/copy-button";
 import FormDialog from "@/components/console/form-dialog";
 import { PERMISSION_KEYS } from "@/components/security/permission-keys";
 import { MANAGEMENT_PREFIX } from "@/lib/gateway/api-paths";
-import {
-  SecondFactorInput,
-  emptySecondFactor,
-  secondFactorComplete,
-} from "@/components/security/second-factor-input";
+import { SecondFactorInput, emptySecondFactor, secondFactorComplete } from "@/components/security/second-factor-input";
 import { useSecurityError } from "@/components/security/use-security-error";
 import { isActionFail } from "@/lib/http/action-result";
 import type { Permission } from "@/types/auth";
@@ -146,11 +142,7 @@ export default function ManagementKeysCard({
                   <p className="truncate text-sm font-medium">{key.name}</p>
                   <p className="flex flex-wrap gap-x-2 text-xs text-muted">
                     <code className="font-mono whitespace-nowrap">{key.prefix}…</code>
-                    <span>
-                      {key.lastUsedAt
-                        ? t("lastUsed", { when: format.relativeTime(new Date(key.lastUsedAt), now) })
-                        : t("neverUsed")}
-                    </span>
+                    <span>{key.lastUsedAt ? t("lastUsed", { when: format.relativeTime(new Date(key.lastUsedAt), now) }) : t("neverUsed")}</span>
                   </p>
                   <p className="text-xs text-muted">
                     {expired
@@ -208,9 +200,7 @@ export default function ManagementKeysCard({
                 isSelected={selected.includes(permission)}
                 isDisabled={creating}
                 onChange={(checked) =>
-                  setSelected((current) =>
-                    checked ? [...current, permission] : current.filter((item) => item !== permission),
-                  )
+                  setSelected((current) => (checked ? [...current, permission] : current.filter((item) => item !== permission)))
                 }
               >
                 <Checkbox.Content>
@@ -223,12 +213,7 @@ export default function ManagementKeysCard({
             ))}
           </div>
         </Fieldset>
-        <Select
-          selectedKey={String(days)}
-          onSelectionChange={(key) => setDays(Number(key))}
-          isDisabled={creating}
-          fullWidth
-        >
+        <Select selectedKey={String(days)} onSelectionChange={(key) => setDays(Number(key))} isDisabled={creating} fullWidth>
           <Label>{t("expiry")}</Label>
           <Select.Trigger>
             <Select.Value />
@@ -237,11 +222,7 @@ export default function ManagementKeysCard({
           <Select.Popover>
             <ListBox aria-label={t("expiry")}>
               {EXPIRY_DAYS.map((option) => (
-                <ListBox.Item
-                  key={option}
-                  id={String(option)}
-                  textValue={t("expiryOption", { days: option })}
-                >
+                <ListBox.Item key={option} id={String(option)} textValue={t("expiryOption", { days: option })}>
                   {t("expiryOption", { days: option })}
                   <ListBox.ItemIndicator />
                 </ListBox.Item>

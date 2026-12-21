@@ -24,11 +24,7 @@ function sameAccountId(left: string, right: string): boolean {
   return !left || !right || left === right;
 }
 
-export function sameSignInAccount(
-  providerId: string,
-  login: { account: string; tokens: string } | null,
-  session: SignInSession,
-): boolean {
+export function sameSignInAccount(providerId: string, login: { account: string; tokens: string } | null, session: SignInSession): boolean {
   if (!login) return true;
   const stored = login.account.trim().toLowerCase();
   const fresh = session.account.trim().toLowerCase();
@@ -42,11 +38,7 @@ export function preferredLogin(rows: StoredLogin[], accountId: string): StoredLo
   return candidates.find((row) => row.active) ?? candidates[0] ?? null;
 }
 
-export async function matchingConnection(
-  kind: SignInKind,
-  session: SignInSession,
-  q: Queryable = db,
-): Promise<string | null> {
+export async function matchingConnection(kind: SignInKind, session: SignInSession, q: Queryable = db): Promise<string | null> {
   const account = session.account.trim();
   if (!account) return null;
   const rows = await q.orm.public.ProviderConnection.where({ kind })
@@ -86,7 +78,12 @@ export async function pruneSupersededLogins(actor: string): Promise<string[]> {
   const kinds = [...new Set(expired.map((row) => row.kind))];
   const active = (
     await db.orm.public.ProviderLogin.where({ status: "active" })
-      .where((login, { fns }) => fns.and(login.account.neq(""), login.provider.some((provider) => provider.kind.in(kinds))))
+      .where((login, { fns }) =>
+        fns.and(
+          login.account.neq(""),
+          login.provider.some((provider) => provider.kind.in(kinds)),
+        ),
+      )
       .select("providerId", "account", "tokens")
       .include("provider", (provider) => provider.select("kind"))
       .all()
@@ -99,7 +96,6 @@ export async function pruneSupersededLogins(actor: string): Promise<string[]> {
       (candidate) =>
         candidate.providerId !== row.providerId &&
         candidate.kind === row.kind &&
-
         candidate.account.trim().toLowerCase() === account &&
         sameAccountId(accountId, storedAccountId(candidate.tokens, candidate.providerId)),
     );

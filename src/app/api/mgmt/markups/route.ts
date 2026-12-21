@@ -14,11 +14,11 @@ export const GET = managementRoute(PERMISSIONS.PRICING_READ, async () => {
 export const POST = managementRoute(PERMISSIONS.PRICING_MANAGE, async ({ req }) => {
   const body = await readBody(req, markupCreateSchema);
   const { markup } = await saveMarkup({
-      scope: body.scope,
-      targetId: body.target_id ?? "",
-      model: body.model ?? "",
-      percent: body.percent,
-      note: body.note,
-    });
+    scope: body.scope,
+    targetId: body.target_id ?? "",
+    model: body.model ?? "",
+    percent: body.percent,
+    note: body.note,
+  });
   return respond(serializeMarkup(markup), 201);
 });

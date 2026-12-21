@@ -11,10 +11,7 @@ import { GET as instancesGet, POST as instancesPost } from "@/app/api/app/v1/mcp
 import { POST as instanceProbe } from "@/app/api/app/v1/mcp-servers/[id]/instances/probe/route";
 import { DELETE as instanceDelete, PATCH as instancePatch } from "@/app/api/app/v1/mcp-servers/[id]/instances/[instanceId]/route";
 import { POST as instanceTest } from "@/app/api/app/v1/mcp-servers/[id]/instances/[instanceId]/test/route";
-import {
-  DELETE as instanceOAuthDelete,
-  POST as instanceOAuthPost,
-} from "@/app/api/app/v1/mcp-servers/[id]/instances/[instanceId]/oauth/route";
+import { DELETE as instanceOAuthDelete, POST as instanceOAuthPost } from "@/app/api/app/v1/mcp-servers/[id]/instances/[instanceId]/oauth/route";
 import { PUT as installationPut } from "@/app/api/app/v1/mcp-servers/[id]/installations/[companyId]/route";
 import { GET as companyMcpGet } from "@/app/api/app/v1/companies/[id]/mcp-servers/route";
 import { PUT as companyMcpPut } from "@/app/api/app/v1/companies/[id]/mcp-servers/[serverId]/route";
@@ -127,7 +124,12 @@ test("instances over the app API: platform and company scopes, company isolation
     const nobody = await signedIn(data, [P.SPEND_READ], roleIds, orgA.id);
     const params = { id: server.id };
 
-    const platform = await call(instancesPost, { method: "POST", token: owner.token, params, body: { ...instanceBody("pve-01 Frankfurt"), orgId: null } });
+    const platform = await call(instancesPost, {
+      method: "POST",
+      token: owner.token,
+      params,
+      body: { ...instanceBody("pve-01 Frankfurt"), orgId: null },
+    });
     assert.equal(platform.status, 200, String(platform.code));
     const shared = platform.data?.instance as InstanceData;
     assert.deepEqual([shared.slug, shared.scope, shared.orgId], ["pve-01-frankfurt", "platform", null]);
@@ -140,44 +142,99 @@ test("instances over the app API: platform and company scopes, company isolation
     const ownInstance = own.data?.instance as InstanceData;
     assert.deepEqual([ownInstance.scope, ownInstance.orgId], ["company", orgA.id]);
 
-    const asPlatform = await call(instancesPost, { method: "POST", token: adminA.token, params, body: { ...instanceBody("pve-03"), orgId: null } });
+    const asPlatform = await call(instancesPost, {
+      method: "POST",
+      token: adminA.token,
+      params,
+      body: { ...instanceBody("pve-03"), orgId: null },
+    });
     assert.deepEqual([asPlatform.status, asPlatform.code], [403, "FORBIDDEN"]);
-    const foreign = await call(instancesPost, { method: "POST", token: adminA.token, params, body: { ...instanceBody("pve-04"), orgId: orgB.id } });
+    const foreign = await call(instancesPost, {
+      method: "POST",
+      token: adminA.token,
+      params,
+      body: { ...instanceBody("pve-04"), orgId: orgB.id },
+    });
     assert.deepEqual([foreign.status, foreign.code], [403, "FORBIDDEN"]);
-    const byReader = await call(instancesPost, { method: "POST", token: readerA.token, params, body: { ...instanceBody("pve-05"), orgId: orgA.id } });
+    const byReader = await call(instancesPost, {
+      method: "POST",
+      token: readerA.token,
+      params,
+      body: { ...instanceBody("pve-05"), orgId: orgA.id },
+    });
     assert.deepEqual([byReader.status, byReader.code], [403, "FORBIDDEN"]);
 
-    const taken = await call(instancesPost, { method: "POST", token: adminB.token, params, body: { ...instanceBody("pve-02"), orgId: orgB.id, slug: "pve-02" } });
+    const taken = await call(instancesPost, {
+      method: "POST",
+      token: adminB.token,
+      params,
+      body: { ...instanceBody("pve-02"), orgId: orgB.id, slug: "pve-02" },
+    });
     assert.deepEqual([taken.status, taken.code], [409, "MCP_INSTANCE_SLUG_TAKEN"]);
-    const unknownField = await call(instancesPost, { method: "POST", token: adminA.token, params, body: { ...instanceBody("pve-06"), orgId: orgA.id, color: "red" } });
+    const unknownField = await call(instancesPost, {
+      method: "POST",
+      token: adminA.token,
+      params,
+      body: { ...instanceBody("pve-06"), orgId: orgA.id, color: "red" },
+    });
     assert.deepEqual([unknownField.status, unknownField.code], [422, "VALIDATION"]);
-    const badSlug = await call(instancesPost, { method: "POST", token: adminA.token, params, body: { ...instanceBody("pve-07"), orgId: orgA.id, slug: "default" } });
+    const badSlug = await call(instancesPost, {
+      method: "POST",
+      token: adminA.token,
+      params,
+      body: { ...instanceBody("pve-07"), orgId: orgA.id, slug: "default" },
+    });
     assert.deepEqual([badSlug.status, badSlug.code], [422, "VALIDATION"]);
     const missingServer = await call(instancesGet, { token: adminA.token, params: { id: "missing-server" } });
     assert.deepEqual([missingServer.status, missingServer.code], [404, "NOT_FOUND"]);
 
     const seenByA = instancesOf(await call(instancesGet, { token: adminA.token, params }));
-    assert.deepEqual(seenByA.map((row) => [row.slug, row.canEdit]).sort(), [["pve-01-frankfurt", false], ["pve-02", true]]);
+    assert.deepEqual(seenByA.map((row) => [row.slug, row.canEdit]).sort(), [
+      ["pve-01-frankfurt", false],
+      ["pve-02", true],
+    ]);
     assert.equal(seenByA.find((row) => row.slug === "pve-01-frankfurt")?.baseUrl, "http://127.0.0.1:1");
     const seenByB = instancesOf(await call(instancesGet, { token: adminB.token, params }));
-    assert.deepEqual(seenByB.map((row) => row.slug), ["pve-01-frankfurt"]);
+    assert.deepEqual(
+      seenByB.map((row) => row.slug),
+      ["pve-01-frankfurt"],
+    );
     const seenByReader = await call(instancesGet, { token: readerA.token, params });
     assert.equal(seenByReader.status, 200);
-    assert.deepEqual(instancesOf(seenByReader).map((row) => row.slug).sort(), ["pve-01-frankfurt", "pve-02"]);
+    assert.deepEqual(
+      instancesOf(seenByReader)
+        .map((row) => row.slug)
+        .sort(),
+      ["pve-01-frankfurt", "pve-02"],
+    );
     assert.deepEqual((await call(instancesGet, { token: nobody.token, params })).code, "FORBIDDEN");
     const crossQuery = await call(instancesGet, { token: adminA.token, params, search: `?orgId=${orgB.id}` });
     assert.deepEqual([crossQuery.status, crossQuery.code], [403, "FORBIDDEN"]);
     const ownerForB = instancesOf(await call(instancesGet, { token: owner.token, params, search: `?orgId=${orgB.id}` }));
-    assert.deepEqual(ownerForB.map((row) => row.slug), ["pve-01-frankfurt"]);
+    assert.deepEqual(
+      ownerForB.map((row) => row.slug),
+      ["pve-01-frankfurt"],
+    );
     assert.equal((await call(instancesGet, { token: owner.token, params, search: "?bogus=1" })).code, "INVALID_PARAMETER");
 
     const target = { id: server.id, instanceId: ownInstance.id };
-    const patchByB = await call(instancePatch, { method: "PATCH", token: adminB.token, params: target, body: instanceBody("hijack", { slug: "hijack" }) });
+    const patchByB = await call(instancePatch, {
+      method: "PATCH",
+      token: adminB.token,
+      params: target,
+      body: instanceBody("hijack", { slug: "hijack" }),
+    });
     assert.deepEqual([patchByB.status, patchByB.code], [404, "NOT_FOUND"]);
     assert.equal((await call(instanceDelete, { method: "DELETE", token: adminB.token, params: target })).code, "NOT_FOUND");
     assert.equal((await call(instanceTest, { method: "POST", token: adminB.token, params: target, body: {} })).code, "NOT_FOUND");
     assert.equal((await call(instanceOAuthPost, { method: "POST", token: adminB.token, params: target, body: {} })).code, "NOT_FOUND");
-    assert.equal(await db.orm.public.McpInstallation.where({ id: ownInstance.id }).select("name").first().then((row) => row?.name), "pve-02");
+    assert.equal(
+      await db.orm.public.McpInstallation.where({ id: ownInstance.id })
+        .select("name")
+        .first()
+        .then((row) => row?.name),
+      "pve-02",
+    );
 
     const renamed = await call(instancePatch, {
       method: "PATCH",
@@ -208,7 +265,11 @@ test("instances over the app API: platform and company scopes, company isolation
     const notOAuth = await call(instanceOAuthPost, { method: "POST", token: adminA.token, params: target, body: {} });
     assert.deepEqual([notOAuth.status, notOAuth.code], [422, "VALIDATION"]);
 
-    const listed = (await call(serversGet, { token: adminA.token })).data?.servers as { id: string; endpointUrl: string; instanceCount: { total: number } }[];
+    const listed = (await call(serversGet, { token: adminA.token })).data?.servers as {
+      id: string;
+      endpointUrl: string;
+      instanceCount: { total: number };
+    }[];
     const listedServer = listed.find((row) => row.id === server.id);
     assert.equal(listedServer?.endpointUrl, `${origin}/api/v1/mcp/${encodeURIComponent(server.id)}`);
     assert.equal(listedServer?.instanceCount.total, 2);
@@ -222,7 +283,12 @@ test("instances over the app API: platform and company scopes, company isolation
       .where((row) => row.action.like("mcp_instance.%"))
       .select("action", "afterJson", "beforeJson")
       .all();
-    assert.deepEqual([...new Set(audits.map((row) => row.action))].sort(), ["mcp_instance.create", "mcp_instance.delete", "mcp_instance.test", "mcp_instance.update"]);
+    assert.deepEqual([...new Set(audits.map((row) => row.action))].sort(), [
+      "mcp_instance.create",
+      "mcp_instance.delete",
+      "mcp_instance.test",
+      "mcp_instance.update",
+    ]);
     assert.equal(JSON.stringify(audits).includes("4f1c9a"), false);
   } finally {
     await db.orm.public.McpServer.where({ id: server.id }).deleteAndCount();
@@ -289,7 +355,10 @@ test("the old company installation endpoints keep working on the company's prima
     });
     assert.equal(installed.status, 200, String(installed.code));
     const installedServer = installed.data?.server as { installations: { orgId: string; hasSecret: boolean }[] };
-    assert.deepEqual(installedServer.installations.map((row) => [row.orgId, row.hasSecret]), [[orgA.id, true]]);
+    assert.deepEqual(
+      installedServer.installations.map((row) => [row.orgId, row.hasSecret]),
+      [[orgA.id, true]],
+    );
 
     const extra = await call(instancesPost, {
       method: "POST",
@@ -326,16 +395,19 @@ test("the old company installation endpoints keep working on the company's prima
 
     const page = await call(companyMcpGet, { token: adminA.token, params: { id: orgA.id } });
     assert.equal(page.status, 200);
-    const listed = (page.data!.servers as { id: string; endpointUrl: string; installations: unknown[]; instanceCount: { total: number } }[]).find(
-      (row) => row.id === server.id,
-    );
+    const listed = (
+      page.data!.servers as { id: string; endpointUrl: string; installations: unknown[]; instanceCount: { total: number } }[]
+    ).find((row) => row.id === server.id);
     assert.ok(listed?.endpointUrl.endsWith(`/api/v1/mcp/${encodeURIComponent(server.id)}`));
     assert.equal(listed?.instanceCount.total, 2);
     assert.ok(Array.isArray(listed?.installations));
     assert.equal((await call(companyMcpGet, { token: adminA.token, params: { id: orgB.id } })).code, "FORBIDDEN");
 
     const listedByOwner = instancesOf(await call(instancesGet, { token: owner.token, params: { id: server.id }, search: `?orgId=${orgA.id}` }));
-    assert.deepEqual(listedByOwner.map((row) => row.scope), ["company", "company"]);
+    assert.deepEqual(
+      listedByOwner.map((row) => row.scope),
+      ["company", "company"],
+    );
   } finally {
     await db.orm.public.McpServer.where({ id: server.id }).deleteAndCount();
     await data.cleanup();
@@ -368,7 +440,10 @@ test("docs builds over the app API: start, own status only, cancel, platform onl
     assert.equal(status.status, 200);
     assert.ok((status.data!.build as { crawl: unknown }).crawl);
     assert.deepEqual((await call(buildGet, { token: otherOwner.token, params: { id: build.id } })).code, "NOT_FOUND");
-    assert.deepEqual((await call(buildCancel, { method: "POST", token: otherOwner.token, params: { id: build.id }, body: {} })).code, "NOT_FOUND");
+    assert.deepEqual(
+      (await call(buildCancel, { method: "POST", token: otherOwner.token, params: { id: build.id }, body: {} })).code,
+      "NOT_FOUND",
+    );
     const fromCompany = await call(buildGet, { token: companyManager.token, params: { id: build.id } });
     assert.deepEqual([fromCompany.status, fromCompany.code], [403, "FORBIDDEN"]);
 
@@ -386,7 +461,12 @@ test("docs builds over the app API: start, own status only, cancel, platform onl
       body: { name: "Early", description: "", baseUrl: "https://api.example.com", internal: false, authType: "none", tools: ["list"] },
     });
     assert.deepEqual([early.status, early.code], [422, "VALIDATION"]);
-    const unknown = await call(buildServer, { method: "POST", token: owner.token, params: { id: build.id }, body: { tools: ["list"], color: "red" } });
+    const unknown = await call(buildServer, {
+      method: "POST",
+      token: owner.token,
+      params: { id: build.id },
+      body: { tools: ["list"], color: "red" },
+    });
     assert.deepEqual([unknown.status, unknown.code], [422, "VALIDATION"]);
 
     const empty = await formCall(buildsPost, owner.token, { template: "full", instruction: "", links: [] });

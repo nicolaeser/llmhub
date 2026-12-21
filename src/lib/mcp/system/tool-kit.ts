@@ -41,7 +41,11 @@ export const confirmField = z
   .describe("Must be true. Confirms that you intend this destructive change after checking the target with the user.");
 
 export const pageFields = {
-  cursor: z.string().regex(/^\d{1,7}$/).optional().describe("next_cursor from the previous page"),
+  cursor: z
+    .string()
+    .regex(/^\d{1,7}$/)
+    .optional()
+    .describe("next_cursor from the previous page"),
   limit: z.number().int().min(1).max(MAX_PAGE_SIZE).default(DEFAULT_PAGE_SIZE),
 };
 

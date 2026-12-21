@@ -1,17 +1,6 @@
 import "server-only";
 
-import {
-  canvas,
-  COLORS,
-  CONTENT_W,
-  drawFooter,
-  drawHeader,
-  drawRunningHeader,
-  FOOTER_RULE,
-  MARGIN,
-  PAGE_W,
-  pdfDocument,
-} from "./pdf";
+import { canvas, COLORS, CONTENT_W, drawFooter, drawHeader, drawRunningHeader, FOOTER_RULE, MARGIN, PAGE_W, pdfDocument } from "./pdf";
 import { unicodeTypeface } from "./pdf-unicode";
 import type { PdfCanvas, PdfTextStyle, UsagePdfInput, UsagePdfStats, UsagePdfTable } from "@/types/export";
 import type { Formatter, Translate } from "@/types/i18n";
@@ -279,9 +268,7 @@ function spendTable(
   return {
     heading: input.heading,
     continued: t("pdf.continued", { heading: input.heading }),
-    ...(input.rows.length > input.shown
-      ? { note: t("pdf.topValues", { shown: input.shown, total: input.rows.length }) }
-      : {}),
+    ...(input.rows.length > input.shown ? { note: t("pdf.topValues", { shown: input.shown, total: input.rows.length }) } : {}),
     columns: {
       model: input.first,
       share: t("pdf.colShare"),
@@ -324,10 +311,10 @@ export function usageStatsPdf(input: {
   dayDate: (day: string) => Date;
 }): Uint8Array {
   const { stats, t, format } = input;
-  const totals = stats.chargeback.reduce(
-    (sum, row) => ({ prompt: sum.prompt + row.prompt, completion: sum.completion + row.completion }),
-    { prompt: 0, completion: 0 },
-  );
+  const totals = stats.chargeback.reduce((sum, row) => ({ prompt: sum.prompt + row.prompt, completion: sum.completion + row.completion }), {
+    prompt: 0,
+    completion: 0,
+  });
   return usagePdf({
     brand: input.brand,
     title: t("pdf.title"),

@@ -57,7 +57,8 @@ test("the Claude Code and Claude Desktop guides keep auto mode server checks on 
     shell: "posix",
     sdk: "anthropic",
   } as const;
-  const serverCheckOverrides = /CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS|CLAUDE_CODE_AUTO_MODE_SERVER|inferenceGatewayAutoModeServerChecks|autoModeEnabled/;
+  const serverCheckOverrides =
+    /CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS|CLAUDE_CODE_AUTO_MODE_SERVER|inferenceGatewayAutoModeServerChecks|autoModeEnabled/;
 
   const code = toolGuide("claudeCode", values);
   for (const step of code.steps) {
@@ -68,7 +69,12 @@ test("the Claude Code and Claude Desktop guides keep auto mode server checks on 
 
   const desktop = toolGuide("claudeDesktop", values);
   const config = JSON.parse(desktop.steps[0]!.code!.text) as Record<string, unknown>;
-  assert.deepEqual(Object.keys(config), ["inferenceProvider", "inferenceGatewayBaseUrl", "inferenceGatewayApiKey", "inferenceGatewayAuthScheme"]);
+  assert.deepEqual(Object.keys(config), [
+    "inferenceProvider",
+    "inferenceGatewayBaseUrl",
+    "inferenceGatewayApiKey",
+    "inferenceGatewayAuthScheme",
+  ]);
   assert.ok(desktop.notes.includes("autoMode"));
 
   for (const locale of ["en", "de"]) {

@@ -2,7 +2,12 @@ import { z } from "zod";
 import { displayText } from "@/schemas/app/auth";
 import { NOTIFICATION_CATEGORIES } from "@/types/notifications";
 
-const cursor = z.string().trim().min(1).max(200).regex(/^[A-Za-z0-9_-]+$/);
+const cursor = z
+  .string()
+  .trim()
+  .min(1)
+  .max(200)
+  .regex(/^[A-Za-z0-9_-]+$/);
 
 export const notificationListQuerySchema = z
   .object({

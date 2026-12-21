@@ -54,7 +54,9 @@ export function tenantSegment(config: Record<string, unknown>): string {
 }
 
 export function instanceBase(config: Record<string, unknown>, fallback: string): string {
-  const base = text(config.baseUrl).replace(/\/+$/, "").replace(/\/api\/v[34]$/, "");
+  const base = text(config.baseUrl)
+    .replace(/\/+$/, "")
+    .replace(/\/api\/v[34]$/, "");
   return base || fallback;
 }
 

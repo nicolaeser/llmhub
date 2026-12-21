@@ -240,18 +240,12 @@ test("output secrets can be masked, blocked, or flagged", () => {
   const mask = new OutputScreen(outputGuard(policy({ secrets: { enabled: true, action: "mask", entities: ["SECRET"] } }), null)!);
   assert.equal(mask.text(leak), "Use [SECRET] for deploys");
   const flagTrace = trace();
-  const flag = new OutputScreen(
-    outputGuard(policy({ secrets: { enabled: true, action: "flag", entities: [] } }), null)!,
-    flagTrace,
-  );
+  const flag = new OutputScreen(outputGuard(policy({ secrets: { enabled: true, action: "flag", entities: [] } }), null)!, flagTrace);
   assert.equal(flag.text(leak), leak);
   assert.equal(flag.blocked, false);
   assert.deepEqual([...flagTrace.guardOutput], ["secret:SECRET"]);
   const blockTrace = trace();
-  const block = new OutputScreen(
-    outputGuard(policy({ secrets: { enabled: true, action: "block", entities: [] } }), null)!,
-    blockTrace,
-  );
+  const block = new OutputScreen(outputGuard(policy({ secrets: { enabled: true, action: "block", entities: [] } }), null)!, blockTrace);
   block.text(leak);
   assert.equal(block.blocked, true);
   assert.equal(blockTrace.guardBlocked, true);
@@ -284,9 +278,7 @@ test("blocked chat output is withheld with finish reason content_filter", () => 
   );
   assert.equal(screen.blocked, true);
   withholdChatJson(json);
-  assert.deepEqual(json.choices, [
-    { index: 0, message: { role: "assistant", content: "" }, finish_reason: "content_filter" },
-  ]);
+  assert.deepEqual(json.choices, [{ index: 0, message: { role: "assistant", content: "" }, finish_reason: "content_filter" }]);
 });
 
 test("the tester reports matches in either direction", () => {
@@ -415,9 +407,7 @@ const SEARCH_CALL = {
       message: {
         role: "assistant",
         content: null,
-        tool_calls: [
-          { id: "call_1", type: "function", function: { name: "file_search", arguments: '{"queries":["launch date"]}' } },
-        ],
+        tool_calls: [{ id: "call_1", type: "function", function: { name: "file_search", arguments: '{"queries":["launch date"]}' } }],
       },
       finish_reason: "tool_calls",
     },
@@ -425,7 +415,14 @@ const SEARCH_CALL = {
   usage: { prompt_tokens: 3, completion_tokens: 2, total_tokens: 5 },
 };
 
-const EMAIL_MASK: PiiPolicy = { enabled: true, mode: "mask", output: false, entities: ["EMAIL_ADDRESS"], detector: "patterns", failure: "patterns" };
+const EMAIL_MASK: PiiPolicy = {
+  enabled: true,
+  mode: "mask",
+  output: false,
+  entities: ["EMAIL_ADDRESS"],
+  detector: "patterns",
+  failure: "patterns",
+};
 
 async function searchFiles(chunk: string, guardrails: GuardrailPolicy, pii: PiiPolicy) {
   const { runFileSearch, withFileSearch } = await import("@/lib/rag/file-search-tool");

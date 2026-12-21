@@ -5,12 +5,7 @@ import { spendScopeKey } from "@/lib/auth/scope";
 import { requestLogLabels, requestLogRow } from "@/lib/gateway/request-logs/request-log-detail";
 import { outsideConnect, requestLogWhere } from "@/lib/gateway/request-logs/request-log-where";
 import { activityMatches, runningMatches } from "@/lib/gateway/request-logs/log-live";
-import {
-  runningEntries,
-  watchRequestActivity,
-  watchRequestOutput,
-  type RunningEntry,
-} from "@/lib/gateway/request-logs/request-activity";
+import { runningEntries, watchRequestActivity, watchRequestOutput, type RunningEntry } from "@/lib/gateway/request-logs/request-activity";
 import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
 import { keyBudgetUsage } from "@/lib/tenancy/budgets";
@@ -278,10 +273,7 @@ export function logStream(input: {
     accessCheckedAt = now;
     try {
       const next = await input.checkAccess(input.sessionId, now);
-      const allowed =
-        next !== null &&
-        hasPerm(next.viewer.permissions, PERMISSIONS.SPEND_READ) &&
-        spendScopeKey(next.viewer.scope) === scopeKey;
+      const allowed = next !== null && hasPerm(next.viewer.permissions, PERMISSIONS.SPEND_READ) && spendScopeKey(next.viewer.scope) === scopeKey;
       if (!allowed) {
         send("expired", "{}");
         stop(true);

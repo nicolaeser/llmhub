@@ -35,9 +35,7 @@ async function storedScimHash(id: string) {
 }
 
 async function scimStatus(token: string) {
-  const res = await listScimUsers(
-    new Request("http://hub.local/scim/v2/Users?count=1", { headers: { authorization: `Bearer ${token}` } }),
-  );
+  const res = await listScimUsers(new Request("http://hub.local/scim/v2/Users?count=1", { headers: { authorization: `Bearer ${token}` } }));
   return res.status;
 }
 
@@ -53,7 +51,10 @@ test("SCIM tokens need settings:manage, every permission, and a step-up code", a
     const { secret } = await enrollTotp(adminUser.id);
     const admin = sessionOf(adminUser, { permissions: [...permissions] });
 
-    await assert.rejects(runAsPrincipal(reader, () => issueScimToken({ id, code: "123456" })), authError("FORBIDDEN"));
+    await assert.rejects(
+      runAsPrincipal(reader, () => issueScimToken({ id, code: "123456" })),
+      authError("FORBIDDEN"),
+    );
     await assert.rejects(
       runAsPrincipal(settingsOnly, () => issueScimToken({ id, code: "123456" })),
       authError("INVALID_SCOPE"),
@@ -90,7 +91,10 @@ test("general settings are validated and need settings:manage", async () => {
     const before = await db.orm.public.Setting.where({ key: "enterprise" }).first();
     const reader = sessionOf(await data.user(), { permissions: ["settings:read"] });
     const admin = sessionOf(await data.user(), { permissions: ["settings:read", "settings:manage"] });
-    await assert.rejects(runAsPrincipal(reader, () => saveGeneralSettings({})), authError("FORBIDDEN"));
+    await assert.rejects(
+      runAsPrincipal(reader, () => saveGeneralSettings({})),
+      authError("FORBIDDEN"),
+    );
     await assert.rejects(
       runAsPrincipal(admin, () => saveGeneralSettings({ registration_enabled: "yes" })),
       (err: unknown) => err instanceof Error && err.message === "VALIDATION",
@@ -107,7 +111,11 @@ test("a protocol choice stored by an earlier release loads, is ignored, and is d
   const restore = await preserveSetting("enterprise");
   try {
     const stale = JSON.stringify({ registration_enabled: true, update_check: false, outbound_protocol: "http2" });
-    await db.orm.public.Setting.upsert({ create: { key: "enterprise", value: stale }, update: { value: stale }, conflictOn: { key: "enterprise" } });
+    await db.orm.public.Setting.upsert({
+      create: { key: "enterprise", value: stale },
+      update: { value: stale },
+      conflictOn: { key: "enterprise" },
+    });
     const enterprise = await getEnterprise();
     assert.equal("outbound_protocol" in enterprise, false);
     assert.equal(enterprise.registration_enabled, true);

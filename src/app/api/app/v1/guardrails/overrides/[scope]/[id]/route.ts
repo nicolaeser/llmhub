@@ -10,7 +10,6 @@ export const PUT = appRoute(
   ({ params, body }) => savePolicyOverride({ ...body, ...params }),
 );
 
-export const DELETE = appRoute(
-  { permission: PERMISSIONS.SETTINGS_MANAGE, params: overrideParamsSchema },
-  ({ params }) => removePolicyOverride(params),
+export const DELETE = appRoute({ permission: PERMISSIONS.SETTINGS_MANAGE, params: overrideParamsSchema }, ({ params }) =>
+  removePolicyOverride(params),
 );

@@ -5,14 +5,7 @@ import { parseClientMetadata, isMetadataClientId } from "@/lib/oauth/clients";
 import { clientCredentials, OAuthError, readParams } from "@/lib/oauth/http";
 import { authorizationServerMetadata, protectedResourceMetadata } from "@/lib/oauth/metadata";
 import { chooseRedirectUri, redirectDisplay, redirectKind, redirectUriMatches, withQuery } from "@/lib/oauth/redirect-uri";
-import {
-  audienceCovers,
-  bearerChallenge,
-  endpointScopeOfPath,
-  issuerOf,
-  parseResource,
-  resourceMetadataUrl,
-} from "@/lib/oauth/resource";
+import { audienceCovers, bearerChallenge, endpointScopeOfPath, issuerOf, parseResource, resourceMetadataUrl } from "@/lib/oauth/resource";
 import {
   isAccessToken,
   isAuthorizationCode,
@@ -67,7 +60,10 @@ test("MCP paths map to exactly one endpoint scope", () => {
 });
 
 test("resource indicators must name a canonical MCP endpoint of this hub", () => {
-  assert.deepEqual(parseResource(`${ISSUER}/api/v1/mcp/s1`, ISSUER), { resource: `${ISSUER}/api/v1/mcp/s1`, scope: { kind: "server", serverId: "s1" } });
+  assert.deepEqual(parseResource(`${ISSUER}/api/v1/mcp/s1`, ISSUER), {
+    resource: `${ISSUER}/api/v1/mcp/s1`,
+    scope: { kind: "server", serverId: "s1" },
+  });
   assert.deepEqual(parseResource("HTTPS://HUB.example.com/api/v1/mcp/s1/", ISSUER)?.resource, `${ISSUER}/api/v1/mcp/s1`);
   assert.deepEqual(parseResource(`${ISSUER}/api/v1/mcpkb`, ISSUER)?.scope, { kind: "kb" });
   assert.deepEqual(parseResource(`${ISSUER}/api/v1/mcpkb/vs_1`, ISSUER)?.scope, { kind: "kb", storeId: "vs_1" });
@@ -140,10 +136,7 @@ test("a pinned instance endpoint is its own OAuth resource", () => {
 });
 
 test("the 401 challenge points to the endpoint's protected resource metadata", () => {
-  assert.equal(
-    resourceMetadataUrl(ISSUER, { kind: "server", serverId: "s1" }),
-    `${ISSUER}/.well-known/oauth-protected-resource/api/v1/mcp/s1`,
-  );
+  assert.equal(resourceMetadataUrl(ISSUER, { kind: "server", serverId: "s1" }), `${ISSUER}/.well-known/oauth-protected-resource/api/v1/mcp/s1`);
   assert.equal(
     bearerChallenge(ISSUER, { kind: "system" }),
     `Bearer resource_metadata="${ISSUER}/.well-known/oauth-protected-resource/api/v1/mcpsys", scope="mcp"`,
@@ -220,7 +213,10 @@ test("redirects carry their query parameters and describe their target", () => {
     withQuery("http://127.0.0.1:5000/cb?keep=1", { code: "abc", state: "s t", iss: ISSUER, empty: "" }),
     "http://127.0.0.1:5000/cb?keep=1&code=abc&state=s+t&iss=https%3A%2F%2Fhub.example.com",
   );
-  assert.match(withQuery("cursor://anysphere.cursor-mcp/oauth/callback", { code: "c" }), /^cursor:\/\/anysphere\.cursor-mcp\/oauth\/callback\?code=c$/);
+  assert.match(
+    withQuery("cursor://anysphere.cursor-mcp/oauth/callback", { code: "c" }),
+    /^cursor:\/\/anysphere\.cursor-mcp\/oauth\/callback\?code=c$/,
+  );
   assert.deepEqual(redirectDisplay("http://localhost:4000/cb"), { host: "localhost:4000", scheme: "http", loopback: true });
   assert.deepEqual(redirectDisplay("cursor://anysphere.cursor-mcp/cb"), { host: "anysphere.cursor-mcp", scheme: "cursor", loopback: false });
 });
@@ -320,9 +316,14 @@ test("client ID metadata documents need a name, no secret method, and a safe htt
 
 test("client credentials come from the form or HTTP Basic, never both", () => {
   const form = (fields: Record<string, string>) => new URLSearchParams(fields);
-  const req = (authorization?: string) => new Request("https://hub.example.com/oauth/token", { method: "POST", headers: authorization ? { authorization } : {} });
+  const req = (authorization?: string) =>
+    new Request("https://hub.example.com/oauth/token", { method: "POST", headers: authorization ? { authorization } : {} });
   assert.deepEqual(clientCredentials(req(), form({ client_id: "c1" })), { clientId: "c1", secret: "", method: "none" });
-  assert.deepEqual(clientCredentials(req(), form({ client_id: "c1", client_secret: "s" })), { clientId: "c1", secret: "s", method: "client_secret_post" });
+  assert.deepEqual(clientCredentials(req(), form({ client_id: "c1", client_secret: "s" })), {
+    clientId: "c1",
+    secret: "s",
+    method: "client_secret_post",
+  });
   const basic = `Basic ${Buffer.from("c%3A1:p%40ss").toString("base64")}`;
   assert.deepEqual(clientCredentials(req(basic), form({})), { clientId: "c:1", secret: "p@ss", method: "client_secret_basic" });
   assert.throws(() => clientCredentials(req(basic), form({ client_secret: "x" })), oauthFailure("invalid_request"));

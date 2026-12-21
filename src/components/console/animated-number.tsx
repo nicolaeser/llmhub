@@ -4,15 +4,7 @@ import { useFormatter, useLocale } from "next-intl";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { formats, type NumberFormatName } from "@/i18n/formats";
 import { REDUCED_MOTION, useMediaQuery } from "@/lib/hooks/use-media-query";
-import {
-  countPlan,
-  frameFormat,
-  numberSpec,
-  restThreshold,
-  springSettled,
-  springStep,
-  type SpringState,
-} from "@/lib/utils/count-up";
+import { countPlan, frameFormat, numberSpec, restThreshold, springSettled, springStep, type SpringState } from "@/lib/utils/count-up";
 
 const LONGEST_FRAME_MS = 64;
 
@@ -32,18 +24,18 @@ export default function AnimatedNumber({
   const formatter = useFormatter();
   const locale = useLocale();
   const reduced = useMediaQuery(REDUCED_MOTION);
-  const mountedOnClient = useSyncExternalStore(subscribeNever, () => true, () => false);
+  const mountedOnClient = useSyncExternalStore(
+    subscribeNever,
+    () => true,
+    () => false,
+  );
   const finalText = formatter.number(value, format);
   const spec = useMemo(() => numberSpec(locale, formats.number[format], value), [locale, format, value]);
   const frame = useMemo(() => frameFormat(spec), [spec]);
 
-  const [entry] = useState(() =>
-    countPlan(null, value, { reduced, fromZero: fromZero && mountedOnClient, step: spec.step }),
-  );
+  const [entry] = useState(() => countPlan(null, value, { reduced, fromZero: fromZero && mountedOnClient, step: spec.step }));
   const [waiting, setWaiting] = useState(() => entry.animate && typeof IntersectionObserver !== "undefined");
-  const [display, setDisplay] = useState(() =>
-    entry.animate ? { text: frame(entry.from), value: entry.from } : { text: finalText, value },
-  );
+  const [display, setDisplay] = useState(() => (entry.animate ? { text: frame(entry.from), value: entry.from } : { text: finalText, value }));
   const spring = useRef<SpringState>({ position: entry.from, velocity: 0 });
   const root = useRef<HTMLSpanElement>(null);
 

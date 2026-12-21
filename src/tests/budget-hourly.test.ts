@@ -3,15 +3,8 @@ import { test, beforeEach } from "bun:test";
 import { createTranslator, type Messages } from "next-intl";
 import { formats } from "@/i18n/formats";
 import { loadLocaleMessages } from "@/i18n/messages";
-import {
-  budgetPeriod,
-  exhaustionParts,
-  parseBudgetPeriodParts,
-} from "@/lib/utils/budget";
-import {
-  parseBudgetDurationMs,
-  periodElapsed,
-} from "@/lib/gateway/billing/period";
+import { budgetPeriod, exhaustionParts, parseBudgetPeriodParts } from "@/lib/utils/budget";
+import { parseBudgetDurationMs, periodElapsed } from "@/lib/gateway/billing/period";
 import { forecastBudget, spendWindow } from "@/lib/usage/forecast";
 import { appBudgetSchema } from "@/schemas/app/budgets";
 import { recordedDb, type DbHandler } from "./support/recorded-db";
@@ -34,10 +27,7 @@ function table(model: string): Map<string, Row> {
 
 function holderHandlers(model: string): Record<string, DbHandler> {
   return {
-    all: (call) =>
-      [...table(model).values()]
-        .filter((row) => matchesWhere(row, call.where))
-        .map((row) => ({ ...row })),
+    all: (call) => [...table(model).values()].filter((row) => matchesWhere(row, call.where)).map((row) => ({ ...row })),
     updateAndCount: (call) => {
       const [where] = call.where as Row[];
       if ((call.data as Row).spend !== "0" || where?.id === undefined) return 0;
@@ -157,10 +147,7 @@ test("forecastBudget computes accurate sub-day burn rates without clamping to 1 
   assert.equal(slow.daysToExhaust, null);
   assert.equal(slow.pctUsed, 0.2);
 
-  const oneHourWin = spendWindow(
-    { budgetDuration: "1h", spendResetAt: start, createdAt: start },
-    new Date("2026-10-12T10:20:00.000Z"),
-  );
+  const oneHourWin = spendWindow({ budgetDuration: "1h", spendResetAt: start, createdAt: start }, new Date("2026-10-12T10:20:00.000Z"));
   const oneHourForecast = forecastBudget(5, 10, oneHourWin.elapsedDays, oneHourWin.remainingDays);
   assert.ok(Math.abs((oneHourForecast.daysToExhaust ?? 0) - 20 / 1440) < 1e-12);
 
@@ -235,10 +222,7 @@ test("budgetAlertStamp and runBudgetAlerts re-fire across spendResetAt windows",
 
   assert.equal(budgetAlertStamp(100, 80, "open"), "100:80");
   assert.equal(budgetAlertStamp(100, 80, window1.toISOString()), `100:80:${window1.toISOString()}`);
-  assert.notEqual(
-    budgetAlertStamp(100, 80, window1.toISOString()),
-    budgetAlertStamp(100, 80, window2.toISOString()),
-  );
+  assert.notEqual(budgetAlertStamp(100, 80, window1.toISOString()), budgetAlertStamp(100, 80, window2.toISOString()));
 
   table("Project").set("proj_hourly", {
     id: "proj_hourly",
@@ -263,18 +247,11 @@ test("budgetAlertStamp and runBudgetAlerts re-fire across spendResetAt windows",
 
 test("appBudgetSchema accepts hourly windows and reports updated error message", () => {
   for (const duration of ["", "hourly", "1h", "5h", "12h", "168h", "daily", "30d"]) {
-    assert.equal(
-      appBudgetSchema.safeParse({ maxBudget: 50, budgetDuration: duration }).success,
-      true,
-      duration,
-    );
+    assert.equal(appBudgetSchema.safeParse({ maxBudget: 50, budgetDuration: duration }).success, true, duration);
   }
   const invalid = appBudgetSchema.safeParse({ maxBudget: 50, budgetDuration: "5m" });
   assert.equal(invalid.success, false);
-  assert.equal(
-    invalid.error.issues[0]?.message,
-    "use hourly, daily, weekly, monthly, an hour count like 5h, or a day count like 30d",
-  );
+  assert.equal(invalid.error.issues[0]?.message, "use hourly, daily, weekly, monthly, an hour count like 5h, or a day count like 30d");
   assert.equal(appBudgetSchema.safeParse({ maxBudget: 50, budgetDuration: "0h" }).success, false);
   assert.equal(appBudgetSchema.safeParse({ maxBudget: 50, budgetDuration: "169h" }).success, false);
 });
@@ -299,20 +276,8 @@ test("Budgets localization formats hourly periods and sub-day exhaustion in EN a
   assert.equal(tDe("periods", { period: "5h" }), "5 Stunden");
   assert.equal(tDe("periods", { period: "12h" }), "12 Stunden");
 
-  assert.equal(
-    tEn("exhausts", { unit: "hour", count: 0 }),
-    "At the current pace the budget runs out in less than an hour.",
-  );
-  assert.equal(
-    tEn("exhausts", { unit: "hour", count: 2 }),
-    "At the current pace the budget runs out in 2 hours.",
-  );
-  assert.equal(
-    tDe("exhausts", { unit: "hour", count: 0 }),
-    "Beim aktuellen Tempo ist das Budget in weniger als einer Stunde aufgebraucht.",
-  );
-  assert.equal(
-    tDe("exhausts", { unit: "hour", count: 2 }),
-    "Beim aktuellen Tempo ist das Budget in 2 Stunden aufgebraucht.",
-  );
+  assert.equal(tEn("exhausts", { unit: "hour", count: 0 }), "At the current pace the budget runs out in less than an hour.");
+  assert.equal(tEn("exhausts", { unit: "hour", count: 2 }), "At the current pace the budget runs out in 2 hours.");
+  assert.equal(tDe("exhausts", { unit: "hour", count: 0 }), "Beim aktuellen Tempo ist das Budget in weniger als einer Stunde aufgebraucht.");
+  assert.equal(tDe("exhausts", { unit: "hour", count: 2 }), "Beim aktuellen Tempo ist das Budget in 2 Stunden aufgebraucht.");
 });

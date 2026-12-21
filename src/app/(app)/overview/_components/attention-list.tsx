@@ -58,7 +58,9 @@ function AttentionRow({ item }: { item: OverviewAttention }) {
         <Link href={item.href} className="block rounded-xl hover:bg-foreground/5 motion-safe:transition-colors">
           {row}
         </Link>
-      ) : row}
+      ) : (
+        row
+      )}
     </li>
   );
 }
@@ -99,7 +101,9 @@ export default function AttentionList({ data }: { data: OverviewPage }) {
         </Chip>
       </Card.Header>
       <ul>
-        {items.slice(0, VISIBLE_ALERTS).map((item) => <AttentionRow key={item.id} item={item} />)}
+        {items.slice(0, VISIBLE_ALERTS).map((item) => (
+          <AttentionRow key={item.id} item={item} />
+        ))}
       </ul>
       {more.length > 0 ? (
         <Disclosure>
@@ -112,7 +116,9 @@ export default function AttentionList({ data }: { data: OverviewPage }) {
           <Disclosure.Content>
             <Disclosure.Body>
               <ul>
-                {more.map((item) => <AttentionRow key={item.id} item={item} />)}
+                {more.map((item) => (
+                  <AttentionRow key={item.id} item={item} />
+                ))}
               </ul>
             </Disclosure.Body>
           </Disclosure.Content>

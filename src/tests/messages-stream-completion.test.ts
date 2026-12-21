@@ -102,7 +102,7 @@ async function logged(): Promise<{ status: number; outcome: string }[]> {
   await new Promise((resolve) => setTimeout(resolve, 20));
   return recordedDb
     .called("RequestLog", "create")
-    .map((call) => (call.data as { status: number; outcome: string }))
+    .map((call) => call.data as { status: number; outcome: string })
     .map(({ status, outcome }) => ({ status, outcome }));
 }
 
@@ -156,8 +156,7 @@ test("a Messages stream whose upstream connection breaks ends with an error even
 
 test("an upstream error event is forwarded once and books the request as an error", async () => {
   const alias = anthropicGroup();
-  gateway.reply = () =>
-    stream([START, ...TEXT, sse("error", { error: { type: "overloaded_error", message: "Overloaded" } })]);
+  gateway.reply = () => stream([START, ...TEXT, sse("error", { error: { type: "overloaded_error", message: "Overloaded" } })]);
   const res = await messages(alias);
   const seen = events(await res.text());
   const errors = seen.filter((item) => item.event === "error");
@@ -173,8 +172,13 @@ test("a chat completion stream that stops before finishing ends with an error ch
       `data: ${JSON.stringify({ id: "c1", object: "chat.completion.chunk", choices: [{ index: 0, delta: { content: "Hel" }, finish_reason: null }] })}\n\n`,
     ]);
   const { POST } = await import("@/app/api/v1/chat/completions/route");
-  const res = await POST(gatewayRequest("/api/v1/chat/completions", { model: alias, stream: true, messages: [{ role: "user", content: "hi" }] }));
-  const frames = (await res.text()).split("\n\n").map((frame) => frame.trim()).filter(Boolean);
+  const res = await POST(
+    gatewayRequest("/api/v1/chat/completions", { model: alias, stream: true, messages: [{ role: "user", content: "hi" }] }),
+  );
+  const frames = (await res.text())
+    .split("\n\n")
+    .map((frame) => frame.trim())
+    .filter(Boolean);
   assert.equal(frames.at(-1), "data: [DONE]");
   const error = JSON.parse(frames.at(-2)!.slice("data:".length)) as { error: { code: string; message: string } };
   assert.equal(error.error.code, "upstream_error");
@@ -190,7 +194,9 @@ test("a chat completion stream that finishes without [DONE] still counts as comp
       `data: ${JSON.stringify({ id: "c1", object: "chat.completion.chunk", choices: [{ index: 0, delta: {}, finish_reason: "stop" }] })}\n\n`,
     ]);
   const { POST } = await import("@/app/api/v1/chat/completions/route");
-  const res = await POST(gatewayRequest("/api/v1/chat/completions", { model: alias, stream: true, messages: [{ role: "user", content: "hi" }] }));
+  const res = await POST(
+    gatewayRequest("/api/v1/chat/completions", { model: alias, stream: true, messages: [{ role: "user", content: "hi" }] }),
+  );
   const text = await res.text();
   assert.doesNotMatch(text, /"error"/);
   assert.deepEqual(await logged(), [{ status: 200, outcome: "ok" }]);
@@ -263,7 +269,9 @@ test("a client that hangs up during a chat completion stream is booked as cancel
       `data: ${JSON.stringify({ id: "c1", object: "chat.completion.chunk", choices: [{ index: 0, delta: { content: "Hel" }, finish_reason: null }] })}\n\n`,
     ]);
   const { POST } = await import("@/app/api/v1/chat/completions/route");
-  const res = await POST(gatewayRequest("/api/v1/chat/completions", { model: alias, stream: true, messages: [{ role: "user", content: "hi" }] }));
+  const res = await POST(
+    gatewayRequest("/api/v1/chat/completions", { model: alias, stream: true, messages: [{ role: "user", content: "hi" }] }),
+  );
   assert.match(await hangUpAfterFirstChunk(res), /Hel/);
   assert.deepEqual(await logged(), [{ status: 499, outcome: "cancelled" }]);
   assert.equal(bookedUsage().errors, 0);
@@ -274,7 +282,10 @@ function imageEvent(type: string, data: JsonMap): string {
 }
 
 const PARTIAL_IMAGE = imageEvent("image_generation.partial_image", { partial_image_index: 0, b64_json: "AAAA" });
-const COMPLETED_IMAGE = imageEvent("image_generation.completed", { b64_json: "BBBB", usage: { input_tokens: 12, output_tokens: 30, total_tokens: 42 } });
+const COMPLETED_IMAGE = imageEvent("image_generation.completed", {
+  b64_json: "BBBB",
+  usage: { input_tokens: 12, output_tokens: 30, total_tokens: 42 },
+});
 
 async function imageStream() {
   const { POST } = await import("@/app/api/v1/images/generations/route");

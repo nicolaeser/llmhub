@@ -14,10 +14,7 @@ export function publicSentryEnv(): SentryEnv {
   };
 }
 
-export function readSentryDsn(
-  source: SentryEnv,
-  keys: readonly string[] = DSN_KEYS,
-): string | undefined {
+export function readSentryDsn(source: SentryEnv, keys: readonly string[] = DSN_KEYS): string | undefined {
   for (const key of keys) {
     const value = source[key]?.trim();
     if (value) return value;
@@ -31,8 +28,7 @@ export function sentryIngestOrigin(source: SentryEnv): string | undefined {
 }
 
 function tracesSampleRate(source: SentryEnv): number {
-  const raw =
-    source.SENTRY_TRACES_SAMPLE_RATE ?? source.NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE;
+  const raw = source.SENTRY_TRACES_SAMPLE_RATE ?? source.NEXT_PUBLIC_SENTRY_TRACES_SAMPLE_RATE;
   if (!raw?.trim()) return 0;
   const parsed = Number(raw);
   if (!Number.isFinite(parsed)) return 0;
@@ -66,11 +62,7 @@ export function sentryInitOptions(source: SentryEnv): SentryInitOptions {
       source.SENTRY_ENVIRONMENT?.trim() ||
       source.NEXT_PUBLIC_SENTRY_ENVIRONMENT?.trim() ||
       (source.NODE_ENV === "development" ? "development" : "production"),
-    release:
-      source.SENTRY_RELEASE?.trim() ||
-      source.NEXT_PUBLIC_SENTRY_RELEASE?.trim() ||
-      source.BUILD_ID?.trim() ||
-      undefined,
+    release: source.SENTRY_RELEASE?.trim() || source.NEXT_PUBLIC_SENTRY_RELEASE?.trim() || source.BUILD_ID?.trim() || undefined,
     tracesSampleRate: tracesSampleRate(source),
     dataCollection: SENTRY_DATA_COLLECTION,
     beforeSend: scrubEvent,

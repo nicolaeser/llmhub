@@ -51,7 +51,7 @@ test("liveOutputFromResponse reads chat text, tool calls, and call ids", () => {
         message: {
           role: "assistant",
           content: "VISIBLE_REPLY_ALPHA",
-          tool_calls: [{ id: "call_live", type: "function", function: { name: "lookup", arguments: "{\"q\":1}" } }],
+          tool_calls: [{ id: "call_live", type: "function", function: { name: "lookup", arguments: '{"q":1}' } }],
         },
       },
     ],
@@ -59,7 +59,7 @@ test("liveOutputFromResponse reads chat text, tool calls, and call ids", () => {
   assert.equal(chat.clipped, false);
   assert.deepEqual(chat.entries, [
     { role: "assistant", kind: "text", text: "VISIBLE_REPLY_ALPHA" },
-    { role: "assistant", kind: "tool_call", name: "lookup", text: "{\"q\":1}", callId: "call_live" },
+    { role: "assistant", kind: "tool_call", name: "lookup", text: '{"q":1}', callId: "call_live" },
   ]);
 
   const anthropic = liveOutputFromResponse({
@@ -77,8 +77,6 @@ test("liveOutputFromResponse reads chat text, tool calls, and call ids", () => {
   const responses = liveOutputFromResponse({
     output: [{ type: "function_call", call_id: "call_9", name: "f", arguments: "{}" }],
   });
-  assert.deepEqual(responses.entries, [
-    { role: "assistant", kind: "tool_call", name: "f", text: "{}", callId: "call_9" },
-  ]);
+  assert.deepEqual(responses.entries, [{ role: "assistant", kind: "tool_call", name: "f", text: "{}", callId: "call_9" }]);
   assert.deepEqual(liveOutputFromResponse({ choices: [{ message: { content: "" } }] }), { entries: [], clipped: false });
 });

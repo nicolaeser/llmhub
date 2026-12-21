@@ -181,12 +181,7 @@ export function snapshotNames(ids: string[]): Map<string, string> {
   const byTag = new Map<string, string[]>();
   for (const part of parts.values()) byTag.set(part.tag, [...(byTag.get(part.tag) ?? []), part.base]);
   const collapsed = new Map([...byTag].map(([tag, bases]) => [tag, collapseSnapshots(bases)]));
-  return new Map(
-    [...parts].map(([id, part]) => [
-      id,
-      taggedAlias(collapsed.get(part.tag)?.get(part.base) ?? part.base, part.tag),
-    ]),
-  );
+  return new Map([...parts].map(([id, part]) => [id, taggedAlias(collapsed.get(part.tag)?.get(part.base) ?? part.base, part.tag)]));
 }
 
 export function matchKey(name: string): string {
@@ -198,7 +193,11 @@ export function vendorsCompatible(a: string, b: string): boolean {
 }
 
 function tokens(name: string): Set<string> {
-  return new Set(matchKey(name).split(/[^a-z0-9]+/).filter(Boolean));
+  return new Set(
+    matchKey(name)
+      .split(/[^a-z0-9]+/)
+      .filter(Boolean),
+  );
 }
 
 function familyToken(token: string): boolean {
@@ -268,28 +267,14 @@ function itemsOf(providers: CatalogProviderInput[]): Item[] {
 
 function groupMatch(item: Item, byKey: Map<string, CatalogGroupInput[]>): CatalogGroupInput | undefined {
   const matches = (byKey.get(item.key) ?? []).filter((group) => vendorsCompatible(item.vendor, group.vendor));
-  return (
-    matches.find((group) => group.alias === item.name) ??
-    matches.find((group) => group.vendor === item.vendor) ??
-    matches[0]
-  );
+  return matches.find((group) => group.alias === item.name) ?? matches.find((group) => group.vendor === item.vendor) ?? matches[0];
 }
 
 function leadOf(items: Item[]): Item {
-  return [...items].sort(
-    (a, b) =>
-      kindRank(a.kind) - kindRank(b.kind) ||
-      a.name.length - b.name.length ||
-      a.name.localeCompare(b.name),
-  )[0]!;
+  return [...items].sort((a, b) => kindRank(a.kind) - kindRank(b.kind) || a.name.length - b.name.length || a.name.localeCompare(b.name))[0]!;
 }
 
-function clustersOf(
-  items: Item[],
-  taken: Set<string>,
-  stored: Map<string, StoredCatalogEntry>,
-  propose: (lead: Item) => string,
-): Cluster[] {
+function clustersOf(items: Item[], taken: Set<string>, stored: Map<string, StoredCatalogEntry>, propose: (lead: Item) => string): Cluster[] {
   const byId = new Map<string, Cluster>();
   const add = (id: string, vendor: string, item: Item) => {
     const cluster = byId.get(id) ?? { id, vendor, items: [], alias: "" };
@@ -357,10 +342,7 @@ function targetIndex(targets: Target[]): Map<string, Target[]> {
 function candidatesFor(item: Item, own: Target, index: Map<string, Target[]>): ScoredCandidate[] {
   const pool = new Set(familyTokens(item.name).flatMap((token) => index.get(token) ?? []));
   return [...pool]
-    .filter(
-      (target) =>
-        target.alias !== own.alias && target.alias !== JEV_NONE && target.tag === item.tag && better(target, own),
-    )
+    .filter((target) => target.alias !== own.alias && target.alias !== JEV_NONE && target.tag === item.tag && better(target, own))
     .filter((target) => vendorsCompatible(item.vendor, target.vendor))
     .map((target) => ({ target, score: nameSimilarity(item.name, target.name) }))
     .filter((row) => row.score >= MIN_CANDIDATE_SIMILARITY)
@@ -401,10 +383,7 @@ export function planCatalog(input: {
   const modes = new Map(input.providers.map((provider) => [provider.id, provider.newModels]));
   const matched = new Map(items.map((item) => [item, groupMatch(item, byKey)]));
   const unmatched = items.filter((item) => !matched.get(item));
-  const taken = new Set([
-    ...RESERVED_ALIASES,
-    ...groups.flatMap((group) => [group.alias, ...(group.extraNames ?? [])]),
-  ]);
+  const taken = new Set([...RESERVED_ALIASES, ...groups.flatMap((group) => [group.alias, ...(group.extraNames ?? [])])]);
   const standard = clustersOf(
     unmatched.filter((item) => !item.tag),
     taken,
@@ -415,9 +394,7 @@ export function planCatalog(input: {
     const key = matchKey(item.base);
     const group = (byKey.get(key) ?? []).find((row) => vendorsCompatible(item.vendor, row.vendor));
     if (group) return group.alias;
-    const cluster = standard.find(
-      (row) => row.items[0]?.key === key && vendorsCompatible(item.vendor, row.vendor),
-    );
+    const cluster = standard.find((row) => row.items[0]?.key === key && vendorsCompatible(item.vendor, row.vendor));
     return cluster?.alias ?? item.base;
   };
   const clusters = [
@@ -536,14 +513,8 @@ export function planCatalog(input: {
   return { entries, jev: jev.sort(jevOrder).map((row) => row.task) };
 }
 
-export function autoRouteEntries(
-  entries: CatalogEntryPlan[],
-  groups: CatalogGroupInput[],
-  routing: AutoRouting,
-): CatalogEntryPlan[] {
-  const open = new Set(
-    groups.filter((group) => group.autoRoutes ?? routing.autoRoutes).map((group) => group.alias),
-  );
+export function autoRouteEntries(entries: CatalogEntryPlan[], groups: CatalogGroupInput[], routing: AutoRouting): CatalogEntryPlan[] {
+  const open = new Set(groups.filter((group) => group.autoRoutes ?? routing.autoRoutes).map((group) => group.alias));
   return entries.filter(
     (entry) =>
       entry.fresh &&
@@ -554,11 +525,7 @@ export function autoRouteEntries(
   );
 }
 
-export function activeProviderEntries(
-  entries: CatalogEntryPlan[],
-  groups: CatalogGroupInput[],
-  input: ProviderActivation,
-): CatalogEntryPlan[] {
+export function activeProviderEntries(entries: CatalogEntryPlan[], groups: CatalogGroupInput[], input: ProviderActivation): CatalogEntryPlan[] {
   const closed = new Set(groups.filter((group) => group.autoRoutes === false).map((group) => group.alias));
   return entries.filter(
     (entry) =>
@@ -566,8 +533,6 @@ export function activeProviderEntries(
       !entry.disabled &&
       !closed.has(entry.alias) &&
       !input.waiting.has(catalogEntryKey(entry)) &&
-      (entry.source === "rule" ||
-        entry.source === "" ||
-        (entry.source === "jev" && entry.confidence >= input.minConfidence)),
+      (entry.source === "rule" || entry.source === "" || (entry.source === "jev" && entry.confidence >= input.minConfidence)),
   );
 }

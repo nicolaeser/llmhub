@@ -97,27 +97,93 @@ test("Redis migration preserves legacy anonymous data volumes", async () => {
 
 describe("Redis migration never touches backups, stopped services, foreign projects or customized persistence", () => {
   const cases: [string, (container: ReturnType<typeof redis>) => void][] = [
-    ["backup", (container) => { container.Name += BACKUP_SUFFIX; }],
-    ["stopped", (container) => { container.State.Running = false; }],
-    ["paused", (container) => { container.State.Paused = true; }],
-    ["restarting", (container) => { container.State.Restarting = true; }],
-    ["unhealthy", (container) => { container.State.Health.Status = "unhealthy"; }],
-    ["other project", (container) => { container.Config.Labels["com.docker.compose.project"] = "other"; }],
-    ["other service", (container) => { container.Config.Labels["com.docker.compose.service"] = "postgres"; }],
-    ["other image", (container) => { container.Config.Image = "example/redis:8"; }],
-    ["custom flags", (container) => { container.Config.Cmd.push("--dir", "/custom"); }],
-    ["custom directory", (container) => { container.Config.WorkingDir = "/custom"; }],
-    ["unmounted data", (container) => { container.Mounts = []; }],
-    ["readonly data", (container) => { container.Mounts[0].RW = false; }],
-    ["temporary data", (container) => { container.Mounts[0].Type = "tmpfs"; }],
+    [
+      "backup",
+      (container) => {
+        container.Name += BACKUP_SUFFIX;
+      },
+    ],
+    [
+      "stopped",
+      (container) => {
+        container.State.Running = false;
+      },
+    ],
+    [
+      "paused",
+      (container) => {
+        container.State.Paused = true;
+      },
+    ],
+    [
+      "restarting",
+      (container) => {
+        container.State.Restarting = true;
+      },
+    ],
+    [
+      "unhealthy",
+      (container) => {
+        container.State.Health.Status = "unhealthy";
+      },
+    ],
+    [
+      "other project",
+      (container) => {
+        container.Config.Labels["com.docker.compose.project"] = "other";
+      },
+    ],
+    [
+      "other service",
+      (container) => {
+        container.Config.Labels["com.docker.compose.service"] = "postgres";
+      },
+    ],
+    [
+      "other image",
+      (container) => {
+        container.Config.Image = "example/redis:8";
+      },
+    ],
+    [
+      "custom flags",
+      (container) => {
+        container.Config.Cmd.push("--dir", "/custom");
+      },
+    ],
+    [
+      "custom directory",
+      (container) => {
+        container.Config.WorkingDir = "/custom";
+      },
+    ],
+    [
+      "unmounted data",
+      (container) => {
+        container.Mounts = [];
+      },
+    ],
+    [
+      "readonly data",
+      (container) => {
+        container.Mounts[0].RW = false;
+      },
+    ],
+    [
+      "temporary data",
+      (container) => {
+        container.Mounts[0].Type = "tmpfs";
+      },
+    ],
   ];
-  for (const [name, customize] of cases) test(name, async () => {
-    const container = redis();
-    customize(container);
-    const { docker, mutations } = harness([container]);
-    assert.deepEqual(await switchRedisToSnapshots(docker, "project", { waitOptions }), []);
-    assert.deepEqual(mutations, []);
-  });
+  for (const [name, customize] of cases)
+    test(name, async () => {
+      const container = redis();
+      customize(container);
+      const { docker, mutations } = harness([container]);
+      assert.deepEqual(await switchRedisToSnapshots(docker, "project", { waitOptions }), []);
+      assert.deepEqual(mutations, []);
+    });
 });
 
 test("an unresolved Redis backup prevents all destructive operations", async () => {
@@ -139,7 +205,10 @@ test("one Redis inspection failure does not prevent maintenance of other candida
 test("failed final snapshot restores append-only Redis without creating a replacement", async () => {
   const { docker, mutations, bodies, containers } = harness([redis()], { stopExitCode: 137 });
   assert.deepEqual(await switchRedisToSnapshots(docker, "project", { waitOptions }), []);
-  assert.deepEqual(mutations, [["stop", "redis-original"], ["start", "redis-original"]]);
+  assert.deepEqual(mutations, [
+    ["stop", "redis-original"],
+    ["start", "redis-original"],
+  ]);
   assert.deepEqual(bodies, []);
   assert.equal(containers.get("redis-original")?.State.Running, true);
 });

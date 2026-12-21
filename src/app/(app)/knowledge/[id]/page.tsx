@@ -13,11 +13,7 @@ import { useSearchParam } from "@/lib/hooks/use-search-param";
 import { isActionFail } from "@/lib/http/action-result";
 import type { KnowledgeDocumentView, KnowledgeFolderView, KnowledgeSourceView } from "@/types/knowledge";
 import type { VectorStoreView } from "@/types/rag";
-import {
-  deleteKnowledgeFolderAction,
-  loadKnowledgeStoreAction,
-  removeKnowledgeDocumentsAction,
-} from "../_action";
+import { deleteKnowledgeFolderAction, loadKnowledgeStoreAction, removeKnowledgeDocumentsAction } from "../_action";
 import AgentAccessCard from "../_components/agent-access-card";
 import ConnectionsDialog from "../_components/connections-dialog";
 import CrawlDialog from "../_components/crawl-dialog";
@@ -135,9 +131,10 @@ export default function KnowledgeStoreRoute({ params }: { params: Promise<{ id: 
   function upsertDocument(document: KnowledgeDocumentView, replaced: string | null = null) {
     patchDetail((current) => {
       const rest = current.documents.filter((row) => row.fileId !== document.fileId && row.fileId !== replaced);
-      const creators = current.creators.some((row) => row.id === document.createdBy) || !document.createdBy
-        ? current.creators
-        : [...current.creators, { id: document.createdBy, name: document.createdByName }];
+      const creators =
+        current.creators.some((row) => row.id === document.createdBy) || !document.createdBy
+          ? current.creators
+          : [...current.creators, { id: document.createdBy, name: document.createdByName }];
       return { ...current, documents: [document, ...rest], creators };
     });
   }
@@ -151,7 +148,11 @@ export default function KnowledgeStoreRoute({ params }: { params: Promise<{ id: 
     }));
     setData((current) => ({
       ...current,
-      store: { ...current.store, activeSources: source.status === "queued" || source.status === "running" ? Math.max(1, current.store.activeSources) : current.store.activeSources },
+      store: {
+        ...current.store,
+        activeSources:
+          source.status === "queued" || source.status === "running" ? Math.max(1, current.store.activeSources) : current.store.activeSources,
+      },
     }));
   }
 
@@ -218,11 +219,7 @@ export default function KnowledgeStoreRoute({ params }: { params: Promise<{ id: 
 
   const headerActions = (
     <div className="flex flex-wrap items-center gap-3">
-      <StorageMeter
-        className="w-56"
-        label={t("storage.store")}
-        meter={{ usedBytes: store.storageBytes, limitBytes: store.storageLimitBytes }}
-      />
+      <StorageMeter className="w-56" label={t("storage.store")} meter={{ usedBytes: store.storageBytes, limitBytes: store.storageLimitBytes }} />
       {canManage ? (
         <>
           <Button variant="secondary" onPress={() => setConnectionsOpen(true)}>

@@ -76,7 +76,9 @@ export const crawlTransport: CrawlTransport = (request) =>
           return;
         }
         const declared = Number(res.headers["content-length"] ?? 0);
-        const encoding = String(res.headers["content-encoding"] ?? "").trim().toLowerCase();
+        const encoding = String(res.headers["content-encoding"] ?? "")
+          .trim()
+          .toLowerCase();
         const body = decoded(res, encoding);
         if (!body || (!encoding && Number.isFinite(declared) && declared > request.maxBytes)) {
           req.destroy();

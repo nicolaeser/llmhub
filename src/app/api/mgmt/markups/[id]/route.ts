@@ -22,13 +22,13 @@ export const PATCH = managementRoute<{ id: string }>(PERMISSIONS.PRICING_MANAGE,
   const existing = await markupById(params.id);
   const scope = body.scope ?? existing.scope;
   const { markup } = await saveMarkup({
-      id: existing.id,
-      scope,
-      targetId: body.target_id === undefined && scope === existing.scope ? existing.targetId : (body.target_id ?? ""),
-      model: body.model === undefined ? existing.model : (body.model ?? ""),
-      percent: body.percent ?? existing.percent,
-      note: body.note ?? existing.note,
-    });
+    id: existing.id,
+    scope,
+    targetId: body.target_id === undefined && scope === existing.scope ? existing.targetId : (body.target_id ?? ""),
+    model: body.model === undefined ? existing.model : (body.model ?? ""),
+    percent: body.percent ?? existing.percent,
+    note: body.note ?? existing.note,
+  });
   return respond(serializeMarkup(markup));
 });
 

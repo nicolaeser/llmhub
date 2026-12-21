@@ -102,12 +102,9 @@ export default function MarkupDialog({
           ? projects.map((project) => ({
               id: project.id,
               label: project.alias,
-              detail: format.list(
-                [orgAlias(project.orgId), teams.find((team) => team.id === project.teamId)?.alias ?? ""].filter(
-                  Boolean,
-                ),
-                { type: "unit" },
-              ),
+              detail: format.list([orgAlias(project.orgId), teams.find((team) => team.id === project.teamId)?.alias ?? ""].filter(Boolean), {
+                type: "unit",
+              }),
             }))
           : [];
   const modelItems: PickerItem[] = [...new Set([...models, ...(model ? [model] : [])])].map((alias) => ({
@@ -125,8 +122,7 @@ export default function MarkupDialog({
   const valid = targetValid && modelValid && amountValid && !patternInvalid;
   const sale = applyMarkup(EXAMPLE_PURCHASE, amountValid ? percent : 0);
   const share = marginShare(EXAMPLE_PURCHASE, sale);
-  const targetLabel =
-    scope === "all" ? "" : (targets.find((item) => item.id === targetId)?.label ?? "");
+  const targetLabel = scope === "all" ? "" : (targets.find((item) => item.id === targetId)?.label ?? "");
 
   function changeScope(next: MarkupScope) {
     setScope(next);
@@ -243,21 +239,10 @@ export default function MarkupDialog({
           />
         ) : null}
         {modelMode === "pattern" ? (
-          <TextField
-            fullWidth
-            isRequired
-            value={pattern}
-            onChange={setPattern}
-            isInvalid={patternInvalid}
-            isDisabled={pending}
-          >
+          <TextField fullWidth isRequired value={pattern} onChange={setPattern} isInvalid={patternInvalid} isDisabled={pending}>
             <Label>{t("dialog.pattern")}</Label>
             <Input placeholder="claude-*" />
-            {patternInvalid ? (
-              <FieldError>{t("dialog.patternInvalid")}</FieldError>
-            ) : (
-              <Description>{t("dialog.patternHint")}</Description>
-            )}
+            {patternInvalid ? <FieldError>{t("dialog.patternInvalid")}</FieldError> : <Description>{t("dialog.patternHint")}</Description>}
           </TextField>
         ) : null}
         {modelMode === "all" ? <p className="text-sm text-muted">{t("dialog.allModelsHint")}</p> : null}

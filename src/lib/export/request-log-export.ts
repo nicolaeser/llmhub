@@ -13,18 +13,11 @@ import { requestLogPdf } from "@/lib/export/request-log-pdf";
 import { labelText } from "@/lib/usage/labels";
 import type { AuthenticatedSession } from "@/types/auth";
 import type { DisplayContext } from "@/types/i18n";
-import type {
-  RequestLogDetail,
-  RequestLogDocument,
-  RequestLogDocumentEntry,
-  RequestLogExportFormat,
-  TranscriptEntry,
-} from "@/types/logs";
+import type { RequestLogDetail, RequestLogDocument, RequestLogDocumentEntry, RequestLogExportFormat, TranscriptEntry } from "@/types/logs";
 
 const FORMATS: readonly RequestLogExportFormat[] = ["pdf", "md", "json"];
 
-export const isRequestLogExportFormat = (value: string): value is RequestLogExportFormat =>
-  FORMATS.includes(value as RequestLogExportFormat);
+export const isRequestLogExportFormat = (value: string): value is RequestLogExportFormat => FORMATS.includes(value as RequestLogExportFormat);
 
 const pretty = (value: unknown) => (value === null || value === undefined ? "" : JSON.stringify(value, null, 2));
 
@@ -45,11 +38,7 @@ export async function requestLogDocument(detail: RequestLogDetail, display: Disp
   const hitLabel = (hit: string) => {
     const { kind, value } = parseHit(hit);
     const name =
-      kind === "injection"
-        ? tPii("injection.check", { check: value })
-        : kind === "secret"
-          ? tPii("entityLabel", { id: value })
-          : value;
+      kind === "injection" ? tPii("injection.check", { check: value }) : kind === "secret" ? tPii("entityLabel", { id: value }) : value;
     return tPii("hitLabel", { kind, label: name });
   };
   const hits = (list: string[]) => (list.length ? format.list(list.map(hitLabel), "enumeration") : none);
@@ -121,9 +110,7 @@ export async function requestLogDocument(detail: RequestLogDetail, display: Disp
       { label: t("columns.status"), value: status },
       {
         label: tDetail("upstream"),
-        value: detail.upstreamModel
-          ? tDetail("upstreamValue", { provider: detail.provider, model: detail.upstreamModel })
-          : none,
+        value: detail.upstreamModel ? tDetail("upstreamValue", { provider: detail.provider, model: detail.upstreamModel }) : none,
       },
       { label: tDetail("stream"), value: tDetail("yesNo", { value: String(detail.stream) }) },
       { label: tDetail("tag"), value: detail.tag || none },

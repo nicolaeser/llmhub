@@ -57,10 +57,7 @@ export function setupLinks(session: AuthenticatedSession): SetupLinks {
   };
 }
 
-export function keyVisibleTo(
-  session: AuthenticatedSession,
-  key: { userId: string | null; orgId: string | null },
-): boolean {
+export function keyVisibleTo(session: AuthenticatedSession, key: { userId: string | null; orgId: string | null }): boolean {
   if (!inCompany(session, key.orgId)) return false;
   if (seesAllResources(session)) return true;
   return key.userId === session.user.id;

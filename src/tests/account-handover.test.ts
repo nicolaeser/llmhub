@@ -296,7 +296,14 @@ function anthropicStream(parts: string[], hold: Promise<void> = Promise.resolve(
   const frame = (type: string, body: JsonMap) => `event: ${type}\ndata: ${JSON.stringify({ type, ...body })}\n\n`;
   const head = [
     frame("message_start", {
-      message: { id: "msg_1", type: "message", role: "assistant", model: "claude-test", content: [], usage: { input_tokens: 5, output_tokens: 0 } },
+      message: {
+        id: "msg_1",
+        type: "message",
+        role: "assistant",
+        model: "claude-test",
+        content: [],
+        usage: { input_tokens: 5, output_tokens: 0 },
+      },
     }),
     frame("content_block_start", { index: 0, content_block: { type: "text", text: "" } }),
     frame("content_block_delta", { index: 0, delta: { type: "text_delta", text: parts[0] } }),

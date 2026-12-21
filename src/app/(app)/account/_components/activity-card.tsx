@@ -51,9 +51,7 @@ export default function ActivityCard({ events }: { events: SecurityEventView[] }
             <li key={event.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
               <div className="min-w-0">
                 <p className="text-sm">{t(`events.${EVENT_KEYS[event.action]}`)}</p>
-                <p className="text-xs text-muted">
-                  {t("actor", { actor: event.actor, name: event.actorName ?? "" })}
-                </p>
+                <p className="text-xs text-muted">{t("actor", { actor: event.actor, name: event.actorName ?? "" })}</p>
               </div>
               <time dateTime={event.createdAt} className="text-xs text-muted">
                 {format.relativeTime(new Date(event.createdAt), now)}

@@ -24,7 +24,13 @@ export default function PageTabs({ label, tabs }: { label: string; tabs: readonl
   if (tabs.length < 2) return tabs[0]?.panel ?? null;
   if (!selected) return null;
   return (
-    <Tabs ref={rootRef} className="min-w-0 max-w-full" variant="secondary" selectedKey={selected} onSelectionChange={(key) => select(String(key))}>
+    <Tabs
+      ref={rootRef}
+      className="min-w-0 max-w-full"
+      variant="secondary"
+      selectedKey={selected}
+      onSelectionChange={(key) => select(String(key))}
+    >
       <Tabs.ListContainer className="min-w-0 max-w-full">
         <Tabs.List aria-label={label}>
           {tabs.map((tab) => (

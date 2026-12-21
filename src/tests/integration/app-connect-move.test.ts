@@ -130,7 +130,9 @@ test("joining with an invite another hub already used answers CONNECT_INVITE_USE
   server = createServer((req, res) => {
     req.resume();
     res.writeHead(409, { "content-type": "application/json" });
-    res.end(JSON.stringify({ error: { message: "this invite was already used by another hub", type: "conflict", code: "invite_already_used" } }));
+    res.end(
+      JSON.stringify({ error: { message: "this invite was already used by another hub", type: "conflict", code: "invite_already_used" } }),
+    );
   });
   await new Promise<void>((resolve) => server!.listen(0, "127.0.0.1", () => resolve()));
   try {
@@ -291,7 +293,10 @@ test("joining with privacy flags and toggling them through PUT /connect/links/{i
     });
     assert.equal(dropLogging.status, 200, JSON.stringify(dropLogging));
     const afterLogging = dropLogging.data?.link as ConnectLinkView;
-    assert.deepEqual([afterLogging.requireNoLogging, afterLogging.requireNoPii, afterLogging.held, afterLogging.holdReason], [false, true, true, "pii"]);
+    assert.deepEqual(
+      [afterLogging.requireNoLogging, afterLogging.requireNoPii, afterLogging.held, afterLogging.holdReason],
+      [false, true, true, "pii"],
+    );
 
     const dropPii = await call(linkLoggingRoute, {
       method: "PUT",

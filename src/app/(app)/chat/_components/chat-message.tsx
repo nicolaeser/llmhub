@@ -15,16 +15,7 @@ import ReasoningBlock from "./reasoning-block";
 import ToolCard from "./tool-card";
 import UsageFooter from "./usage-footer";
 import { chatErrorText, type SendErrorCode } from "./chat-view";
-import {
-  answerText,
-  cutOffToolCall,
-  editorRows,
-  isLongText,
-  messageBlocks,
-  streamStage,
-  userContent,
-  type ThreadBlock,
-} from "./thread-view";
+import { answerText, cutOffToolCall, editorRows, isLongText, messageBlocks, streamStage, userContent, type ThreadBlock } from "./thread-view";
 
 type AttachmentHref = (id: string, variant?: "thumb") => string;
 
@@ -94,13 +85,7 @@ function UserEditor({
   );
 }
 
-function UserMessage({
-  message,
-  canAct,
-  isLast,
-  attachmentHref,
-  onEdit,
-}: Omit<ChatMessageProps, "streaming" | "onRetry" | "modelLabel">) {
+function UserMessage({ message, canAct, isLast, attachmentHref, onEdit }: Omit<ChatMessageProps, "streaming" | "onRetry" | "modelLabel">) {
   const t = useTranslations("ChatThread.actions");
   const [editing, setEditing] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -231,15 +216,7 @@ function Ending({ message, canRetry, onRetry }: { message: ChatMessage; canRetry
   );
 }
 
-function AssistantMessage({
-  message,
-  streaming,
-  canAct,
-  isLast,
-  attachmentHref,
-  modelLabel,
-  onRetry,
-}: Omit<ChatMessageProps, "onEdit">) {
+function AssistantMessage({ message, streaming, canAct, isLast, attachmentHref, modelLabel, onRetry }: Omit<ChatMessageProps, "onEdit">) {
   const t = useTranslations("ChatThread");
   const model = message.model ? (modelLabel?.(message.model) ?? message.model) : t("assistant");
   const { blocks, citations } = messageBlocks(message.parts);

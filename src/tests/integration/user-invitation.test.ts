@@ -22,9 +22,9 @@ test("an invitation that cannot be sent leaves no user, token, or audit row behi
       rows: aggregate.count(),
     }));
     assert.equal(tokens.rows, 0);
-    const audits = await db.orm.public.GatewayAuditLog.where({ actor: owner.user.id, action: "user.create" }).aggregate(
-      (aggregate) => ({ rows: aggregate.count() }),
-    );
+    const audits = await db.orm.public.GatewayAuditLog.where({ actor: owner.user.id, action: "user.create" }).aggregate((aggregate) => ({
+      rows: aggregate.count(),
+    }));
     assert.equal(audits.rows, 0);
   } finally {
     await db.orm.public.User.where({ email }).deleteAndCount();

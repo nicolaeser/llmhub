@@ -14,10 +14,7 @@ import type { PublicPool } from "@/types/routing";
 
 export function messagesRoute(pool: PublicPool, options: ModelRouteOptions = {}) {
   return gatewayRoute(async (req) => {
-    const { principal, model, clean, output } = await screenModelRequest(
-      req,
-      options.screen ?? { pool, auth: apiKeyRequest(req) },
-    );
+    const { principal, model, clean, output } = await screenModelRequest(req, options.screen ?? { pool, auth: apiKeyRequest(req) });
     const request = validRequest(messagesRequestSchema, clean);
     const input = {
       principal,

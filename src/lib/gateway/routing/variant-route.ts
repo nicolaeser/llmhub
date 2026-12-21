@@ -5,10 +5,7 @@ import { routeOf } from "@/lib/gateway/routing/route-pool";
 import type { ModelVariant } from "@/types/models";
 import type { RoutePool } from "@/types/routing";
 
-export async function variantRoute(
-  model: string,
-  surface: RoutePool,
-): Promise<{ model: string; variant: ModelVariant } | null> {
+export async function variantRoute(model: string, surface: RoutePool): Promise<{ model: string; variant: ModelVariant } | null> {
   const requested = model.trim();
   const { alias } = routeOf(requested, surface);
   const split = splitVariant(alias);

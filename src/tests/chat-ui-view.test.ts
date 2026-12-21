@@ -21,7 +21,10 @@ function model(id: string, label: string, provider: string | null, over: Partial
   return { id, label, provider, vision: null, tools: null, reasoning: null, contextTokens: null, ...over };
 }
 
-function server(name: string, over: Partial<{ description: string | null; needsSignIn: boolean; instance: string | null; instances: string[] }> = {}) {
+function server(
+  name: string,
+  over: Partial<{ description: string | null; needsSignIn: boolean; instance: string | null; instances: string[] }> = {},
+) {
   return { name, description: null, needsSignIn: false, instance: null, instances: [], ...over };
 }
 
@@ -47,7 +50,12 @@ test("modelGroups sorts vendors, keeps models without a vendor last, and orders 
 });
 
 test("needsId shows the alias only when two models share a label", () => {
-  const models = [model("gpt-5-eu", "GPT-5", "OpenAI"), model("gpt-5-us", "gpt-5", "OpenAI"), model("claude", "Claude", "Anthropic"), model("raw", "raw", null)];
+  const models = [
+    model("gpt-5-eu", "GPT-5", "OpenAI"),
+    model("gpt-5-us", "gpt-5", "OpenAI"),
+    model("claude", "Claude", "Anthropic"),
+    model("raw", "raw", null),
+  ];
   const shared = sharedLabels(models);
   assert.equal(needsId(models[0], shared), true);
   assert.equal(needsId(models[1], shared), true);
@@ -82,11 +90,16 @@ test("toolKind recognizes knowledge search and image generation", () => {
 
 test("maskSecrets hides credential values in parsed and in cut-off arguments", () => {
   assert.equal(
-    maskSecrets('{"format":"csv","token":"eyJhbGciOiJIUzI1NiJ9","nested":{"api_key":"sk-live-123456","max_tokens":4000,"note":"keep"},"list":[{"Authorization":"Bearer abcdef"}]}'),
+    maskSecrets(
+      '{"format":"csv","token":"eyJhbGciOiJIUzI1NiJ9","nested":{"api_key":"sk-live-123456","max_tokens":4000,"note":"keep"},"list":[{"Authorization":"Bearer abcdef"}]}',
+    ),
     '{"format":"csv","token":"••••••","nested":{"api_key":"••••••","max_tokens":4000,"note":"keep"},"list":[{"Authorization":"••••••"}]}',
   );
   assert.equal(maskSecrets('{"token":"abc","passenger":"Kim Example"}'), '{"token":"abc","passenger":"Kim Example"}');
-  assert.equal(maskSecrets('{"password":"hunter2-secret","query":"long text that was cut off…'), '{"password":"••••••","query":"long text that was cut off…');
+  assert.equal(
+    maskSecrets('{"password":"hunter2-secret","query":"long text that was cut off…'),
+    '{"password":"••••••","query":"long text that was cut off…',
+  );
   assert.equal(maskSecrets("plain text token here"), "plain text token here");
 });
 
@@ -132,7 +145,8 @@ test("searchHits lists file names and passages without file ids", () => {
 });
 
 test("imageOutcome counts images and keeps revised prompts, never the note for the model", () => {
-  const output = '{"images":[{"image":1,"revised_prompt":"A calm logo"},{"image":2,"revised_prompt":"A calm logo"},{"image":3}],"note":"The images were created and are already shown to the user in the chat."}';
+  const output =
+    '{"images":[{"image":1,"revised_prompt":"A calm logo"},{"image":2,"revised_prompt":"A calm logo"},{"image":3}],"note":"The images were created and are already shown to the user in the chat."}';
   assert.deepEqual(imageOutcome(output), { count: 3, prompts: ["A calm logo"] });
   assert.equal(imageOutcome("The image model refused this prompt."), null);
   assert.equal(imageOutcome('{"ok":true}'), null);
@@ -141,14 +155,30 @@ test("imageOutcome counts images and keeps revised prompts, never the note for t
 
 test("orderedServers keeps the given order and moves servers that need a sign-in to the end", () => {
   const list = [server("A", { needsSignIn: true }), server("B"), server("C", { needsSignIn: true }), server("D")];
-  assert.deepEqual(orderedServers(list).map((item) => item.name), ["B", "D", "A", "C"]);
+  assert.deepEqual(
+    orderedServers(list).map((item) => item.name),
+    ["B", "D", "A", "C"],
+  );
 });
 
 test("matchingServers searches names, descriptions, and instance names", () => {
-  const list = [server("Helpdesk", { description: "Tickets and notes" }), server("GitHub", { instances: ["prod-eu", "Staging"] }), server("Wiki")];
-  assert.deepEqual(matchingServers(list, "  ").map((item) => item.name), ["Helpdesk", "GitHub", "Wiki"]);
-  assert.deepEqual(matchingServers(list, "TICKET").map((item) => item.name), ["Helpdesk"]);
-  assert.deepEqual(matchingServers(list, "staging").map((item) => item.name), ["GitHub"]);
+  const list = [
+    server("Helpdesk", { description: "Tickets and notes" }),
+    server("GitHub", { instances: ["prod-eu", "Staging"] }),
+    server("Wiki"),
+  ];
+  assert.deepEqual(
+    matchingServers(list, "  ").map((item) => item.name),
+    ["Helpdesk", "GitHub", "Wiki"],
+  );
+  assert.deepEqual(
+    matchingServers(list, "TICKET").map((item) => item.name),
+    ["Helpdesk"],
+  );
+  assert.deepEqual(
+    matchingServers(list, "staging").map((item) => item.name),
+    ["GitHub"],
+  );
   assert.deepEqual(matchingServers(list, "nothing"), []);
 });
 
@@ -162,14 +192,29 @@ test("serverInstances names a pinned instance or the first few of several", () =
 test("webHref allows only absolute http and https links", () => {
   assert.equal(webHref("https://example.com/a?b=1#c"), "https://example.com/a?b=1#c");
   assert.equal(webHref(" http://example.com "), "http://example.com/");
-  for (const href of ["javascript:alert(1)", "JaVaScRiPt:alert(1)", "data:text/html,x", "mailto:kim@example.com", "/settings", "//evil.example.com/x", "#fn-1", "www.example.org", "", null, undefined]) {
+  for (const href of [
+    "javascript:alert(1)",
+    "JaVaScRiPt:alert(1)",
+    "data:text/html,x",
+    "mailto:kim@example.com",
+    "/settings",
+    "//evil.example.com/x",
+    "#fn-1",
+    "www.example.org",
+    "",
+    null,
+    undefined,
+  ]) {
     assert.equal(webHref(href), null, String(href));
   }
 });
 
 test("protectMath keeps LaTeX source intact as code instead of letting Markdown eat it", () => {
   assert.equal(protectMath("Energy: \\(E = mc^2\\) and \\[ \\sum_{i=1}^{n} i \\]"), "Energy: `E = mc^2` and `\\sum_{i=1}^{n} i`");
-  assert.equal(protectMath("Inline $a_i + b_i$ and $$\\int_0^\\infty e^{-x^2}\\,dx$$."), "Inline `a_i + b_i` and `\\int_0^\\infty e^{-x^2}\\,dx`.");
+  assert.equal(
+    protectMath("Inline $a_i + b_i$ and $$\\int_0^\\infty e^{-x^2}\\,dx$$."),
+    "Inline `a_i + b_i` and `\\int_0^\\infty e^{-x^2}\\,dx`.",
+  );
   assert.equal(protectMath("\\[\n  a = b \\\\\n  c = d\n\\]"), "`a = b \\\\ c = d`");
   assert.equal(protectMath("Ticks $a`b$ stay"), "Ticks $a`b$ stay");
   assert.equal(protectMath("\\(a `b` c\\)"), "``a `b` c``");

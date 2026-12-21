@@ -25,7 +25,15 @@ import {
 } from "@/lib/mcp/builder";
 import { endpointHints } from "@/lib/mcp/docs-content";
 import { crawlDocsLibrary, indexCrawlPages, operationContextReader } from "@/lib/mcp/docs-index";
-import { addDiscovered, inventoryCollector, operationKey, operationKeyOf, specOperationName, toolKey, withoutOperationName } from "@/lib/mcp/docs-inventory";
+import {
+  addDiscovered,
+  inventoryCollector,
+  operationKey,
+  operationKeyOf,
+  specOperationName,
+  toolKey,
+  withoutOperationName,
+} from "@/lib/mcp/docs-inventory";
 import { budgetedComplete, emptyUsage, isBudgetError } from "@/lib/mcp/build-budget";
 import { cancelCrawl, crawlDocsStored, crawlStatus, listCrawlPages, purgedAtOf, recrawl, retryFailed, startCrawl } from "@/lib/mcp/docs-job";
 import { docsLink } from "@/lib/mcp/docs-source";
@@ -291,12 +299,7 @@ export async function buildView(row: BuildRow, detail: boolean): Promise<McpBuil
   };
 }
 
-async function createBuild(
-  session: AuthenticatedSession,
-  crawlId: string,
-  input: McpBuildInput,
-  serverId: string | null,
-): Promise<BuildRow> {
+async function createBuild(session: AuthenticatedSession, crawlId: string, input: McpBuildInput, serverId: string | null): Promise<BuildRow> {
   const created = await db.orm.public.McpDocsBuild.create({
     crawlId,
     createdById: session.user.id,
@@ -322,7 +325,10 @@ export async function startMcpBuild(raw: unknown, uploads: McpBuilderUpload[] = 
   const input = parsed.data;
   if (input.serverId) await hostedServer(input.serverId);
   const pasted = docsLink(input.docs);
-  const links = [...input.links, ...(pasted ? [{ url: pasted, internal: false, crawl: true, auth: "none" as const, name: "", secret: "" }] : [])];
+  const links = [
+    ...input.links,
+    ...(pasted ? [{ url: pasted, internal: false, crawl: true, auth: "none" as const, name: "", secret: "" }] : []),
+  ];
   const pages: McpDocsManualPage[] = [...(await uploadPages(uploads))];
   if (input.docs && !pasted) pages.push({ name: "pasted", kind: "page", text: input.docs });
   if (!links.length && !pages.length) throw new Error("VALIDATION");
@@ -330,7 +336,13 @@ export async function startMcpBuild(raw: unknown, uploads: McpBuilderUpload[] = 
   const build = await createBuild(
     session,
     crawlId,
-    { template: input.template, instruction: input.instruction, address: input.address, budget: budgetOf(input.budget), review: reviewOf(input.review) },
+    {
+      template: input.template,
+      instruction: input.instruction,
+      address: input.address,
+      budget: budgetOf(input.budget),
+      review: reviewOf(input.review),
+    },
     input.serverId,
   );
   logger.info("mcp.docs_build_started", { buildId: build.id, crawlId, links: links.length, pages: pages.length });
@@ -354,7 +366,13 @@ export async function reuseMcpBuildDocs(raw: unknown): Promise<{ build: McpBuild
   const build = await createBuild(
     session,
     crawl.id,
-    { template: parsed.data.template, instruction: parsed.data.instruction, address: server.url, budget: budgetOf(parsed.data.budget), review: reviewOf(parsed.data.review) },
+    {
+      template: parsed.data.template,
+      instruction: parsed.data.instruction,
+      address: server.url,
+      budget: budgetOf(parsed.data.budget),
+      review: reviewOf(parsed.data.review),
+    },
     server.id,
   );
   return { build: await buildView(build, false) };
@@ -565,18 +583,39 @@ async function collectInventory(
   for (const operation of inventory.operations) {
     const before = known.get(operationKey(operation.method, operation.path));
     if (before && (before.status !== "pending" || isRedraft(before))) {
-      Object.assign(operation, { status: before.status, tool: before.tool, code: before.code, reason: before.reason, attempts: before.attempts, ...(before.review ? { review: before.review } : {}) });
+      Object.assign(operation, {
+        status: before.status,
+        tool: before.tool,
+        code: before.code,
+        reason: before.reason,
+        attempts: before.attempts,
+        ...(before.review ? { review: before.review } : {}),
+      });
     }
   }
   const examined = new Set(previous.emptyPages.filter((page) => page.examined).map((page) => page.url));
   for (const page of inventory.emptyPages) if (examined.has(page.url)) page.examined = true;
   const discovered = previous.operations.filter((operation) => operation.sources.every((source) => source.origin === "model"));
-  inventory.operations.push(...addDiscovered(inventory.operations, discovered.map((operation) => ({ ...operation, url: operation.sources[0]?.url ?? "" })), inventory.basePath).map((operation) => {
-    const before = known.get(operationKey(operation.method, operation.path));
-    return before
-      ? { ...operation, status: before.status, tool: before.tool, code: before.code, reason: before.reason, attempts: before.attempts, ...(before.review ? { review: before.review } : {}) }
-      : operation;
-  }));
+  inventory.operations.push(
+    ...addDiscovered(
+      inventory.operations,
+      discovered.map((operation) => ({ ...operation, url: operation.sources[0]?.url ?? "" })),
+      inventory.basePath,
+    ).map((operation) => {
+      const before = known.get(operationKey(operation.method, operation.path));
+      return before
+        ? {
+            ...operation,
+            status: before.status,
+            tool: before.tool,
+            code: before.code,
+            reason: before.reason,
+            attempts: before.attempts,
+            ...(before.review ? { review: before.review } : {}),
+          }
+        : operation;
+    }),
+  );
   return inventory;
 }
 
@@ -590,7 +629,8 @@ function markExisting(operations: McpOperation[], existing: HostedTool[], basePa
   for (const operation of operations) {
     if (operation.status !== "pending") continue;
     const named = specOperationName(operation.path);
-    const candidates = byKey.get(operationKeyOf({ method: operation.method, path: withoutOperationName(operation.path) }, basePath, serverBase)) ?? [];
+    const candidates =
+      byKey.get(operationKeyOf({ method: operation.method, path: withoutOperationName(operation.path) }, basePath, serverBase)) ?? [];
     const tool = named ? candidates.find((entry) => entry.name === named) : candidates[0];
     if (tool) Object.assign(operation, { status: "covered", code: "existing", tool: tool.name });
   }
@@ -742,7 +782,11 @@ async function draftPhase(ctx: RunContext, complete: McpBuilderComplete, review:
         ctx.progress.done = counts.total - counts.pending;
         ctx.progress.total = counts.total;
         ctx.progress.phase = draftingPhase(current.operations);
-        alive = await save(ctx, { progress: ctx.progress, inventory: { ...inventory, operations: current.operations }, state: toDraftState(current) });
+        alive = await save(ctx, {
+          progress: ctx.progress,
+          inventory: { ...inventory, operations: current.operations },
+          state: toDraftState(current),
+        });
         return alive && Date.now() < ctx.sliceEnd;
       },
     },
@@ -753,11 +797,21 @@ async function draftPhase(ctx: RunContext, complete: McpBuilderComplete, review:
   if (coverageCounts(state.operations).pending) return "paused";
   const exhausted = ctx.progress.usage.exhausted;
   if (!state.tools.length) {
-    await settle(ctx, "failed", { error: exhausted ? "MCP_BUILDER_BUDGET" : "MCP_BUILDER_EMPTY", progress: ctx.progress, state: toDraftState(state), inventory });
+    await settle(ctx, "failed", {
+      error: exhausted ? "MCP_BUILDER_BUDGET" : "MCP_BUILDER_EMPTY",
+      progress: ctx.progress,
+      state: toDraftState(state),
+      inventory,
+    });
     return "lost";
   }
   if (!state.server) {
-    await settle(ctx, "failed", { error: exhausted ? "MCP_BUILDER_BUDGET" : "MCP_BUILDER_DRAFT", progress: ctx.progress, state: toDraftState(state), inventory });
+    await settle(ctx, "failed", {
+      error: exhausted ? "MCP_BUILDER_BUDGET" : "MCP_BUILDER_DRAFT",
+      progress: ctx.progress,
+      state: toDraftState(state),
+      inventory,
+    });
     return "lost";
   }
   ctx.progress.phase = "done";

@@ -13,11 +13,7 @@ import type { Permission } from "@/types/auth";
 import type { CacheSettingsInput, CacheView } from "@/types/cache";
 
 async function view(permissions: readonly Permission[]): Promise<CacheView> {
-  const [enterprise, backend, models] = await Promise.all([
-    getEnterprise(),
-    cacheBackend(),
-    featureModelChoices(),
-  ]);
+  const [enterprise, backend, models] = await Promise.all([getEnterprise(), cacheBackend(), featureModelChoices()]);
   return {
     cacheTtlSeconds: enterprise.cache_ttl_seconds ?? 0,
     semantic: normalizeSemanticCache(enterprise.cache_semantic),

@@ -27,19 +27,20 @@ const boxQuestionSchema = z.looseObject({
   instructions: freeform.nullish(),
 });
 
-const imageAsset = z.looseObject({
-  type: z.literal("image").optional(),
-  format: z.enum(["png", "jpg", "jpeg"]).optional(),
-  data_base64: z.string().min(1).optional(),
-  part: z.string().min(1).optional(),
-}).refine((asset) => asset.part || (asset.format && asset.data_base64), "expected an image part or format and data_base64");
+const imageAsset = z
+  .looseObject({
+    type: z.literal("image").optional(),
+    format: z.enum(["png", "jpg", "jpeg"]).optional(),
+    data_base64: z.string().min(1).optional(),
+    part: z.string().min(1).optional(),
+  })
+  .refine((asset) => asset.part || (asset.format && asset.data_base64), "expected an image part or format and data_base64");
 
 export const systemOneQuestionSchema = z.discriminatedUnion(
   "type",
   [noulQuestionSchema, choiceQuestionSchema, scoreQuestionSchema, boxQuestionSchema],
   {
-    error: (issue) =>
-      issue.code === "invalid_union" ? "question type must be noul, choice, score, or box" : undefined,
+    error: (issue) => (issue.code === "invalid_union" ? "question type must be noul, choice, score, or box" : undefined),
   },
 );
 

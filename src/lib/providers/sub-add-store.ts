@@ -45,7 +45,6 @@ export function subAddAccounts() {
 }
 
 export function subAddAccountViews(rows: SubAddAccountRecord[]): SubAddAccountView[] {
-
   return rows.flatMap((row): SubAddAccountView[] => {
     if (!row.provider) return [];
     const kind = row.provider.kind;
@@ -142,7 +141,6 @@ export async function storeSubAddAccount(input: {
 
 type ManagedAccount = { providerId: string; linkId: string | null };
 
-
 async function auditManageChange(action: string, accounts: ManagedAccount[]): Promise<void> {
   for (const account of accounts) {
     await writeAudit({
@@ -157,8 +155,7 @@ async function auditManageChange(action: string, accounts: ManagedAccount[]): Pr
 
 export async function revokeSubAddManageHash(manageHash: string): Promise<number> {
   const revoked = await withSerializableRetry(
-    async (tx) =>
-      await tx.orm.public.SubAddAccount.where({ manageHash }).select("providerId", "linkId").updateAll({ manageHash: null }),
+    async (tx) => await tx.orm.public.SubAddAccount.where({ manageHash }).select("providerId", "linkId").updateAll({ manageHash: null }),
   );
   if (!revoked.length) throw new Error(SUB_ADD_UNAVAILABLE);
   await auditManageChange("provider_sub_add.manage_revoke", revoked);
@@ -167,8 +164,7 @@ export async function revokeSubAddManageHash(manageHash: string): Promise<number
 
 export async function renewSubAddManageHash(manageHash: string, nextHash: string): Promise<number> {
   const moved = await withSerializableRetry(
-    async (tx) =>
-      await tx.orm.public.SubAddAccount.where({ manageHash }).select("providerId", "linkId").updateAll({ manageHash: nextHash }),
+    async (tx) => await tx.orm.public.SubAddAccount.where({ manageHash }).select("providerId", "linkId").updateAll({ manageHash: nextHash }),
   );
   if (!moved.length) throw new Error(SUB_ADD_UNAVAILABLE);
   await auditManageChange("provider_sub_add.manage_renew", moved);

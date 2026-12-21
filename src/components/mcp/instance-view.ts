@@ -186,7 +186,10 @@ export function withCompanyInstances<T extends { installations: McpInstallationS
   orgId: string,
   instances: readonly McpInstanceView[],
 ): T {
-  const own = instances.filter((row) => row.orgId === orgId).map(installationOf).filter((row) => row !== null);
+  const own = instances
+    .filter((row) => row.orgId === orgId)
+    .map(installationOf)
+    .filter((row) => row !== null);
   return { ...server, installations: [...server.installations.filter((row) => row.orgId !== orgId), ...own] };
 }
 

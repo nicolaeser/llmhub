@@ -19,9 +19,7 @@ const toDate = (day: string) => new Date(`${day}T00:00:00Z`);
 
 async function viewerScope(session: AuthenticatedSession) {
   const scope = spendScope(session);
-  const company = scope.orgId
-    ? await db.orm.public.Organization.where({ id: scope.orgId }).select("alias").first()
-    : null;
+  const company = scope.orgId ? await db.orm.public.Organization.where({ id: scope.orgId }).select("alias").first() : null;
   return {
     hasCompany: scope.orgId ? "yes" : "no",
     company: company?.alias || scope.orgId || "",
@@ -51,10 +49,7 @@ export async function usageReportData(query: UsagePdfQuery) {
   return { ...usage, viewer };
 }
 
-export async function usagePdf(
-  result: Awaited<ReturnType<typeof usageReportData>>,
-  display: DisplayContext,
-): Promise<Uint8Array> {
+export async function usagePdf(result: Awaited<ReturnType<typeof usageReportData>>, display: DisplayContext): Promise<Uint8Array> {
   const [t, tCommon] = await Promise.all([display.translator("Usage"), display.translator("Common")]);
   const { format } = display;
   const first = result.daily[0]?.day;

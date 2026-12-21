@@ -1,14 +1,6 @@
 import { z } from "zod";
 
-export const UPDATER_STATES = [
-  "idle",
-  "checking",
-  "pulling",
-  "recreating",
-  "verifying",
-  "rolling_back",
-  "failed",
-] as const;
+export const UPDATER_STATES = ["idle", "checking", "pulling", "recreating", "verifying", "rolling_back", "failed"] as const;
 
 export const UPDATER_ACTIONS = ["check", "update"] as const;
 
@@ -25,13 +17,20 @@ export const UPDATER_OUTCOMES = ["up_to_date", "available", "updated", "rolled_b
 
 export const UPDATER_BODY_LIMIT = 16_384;
 
-const digest = z.string().regex(/^sha256:[0-9a-f]{64}$/).nullable();
+const digest = z
+  .string()
+  .regex(/^sha256:[0-9a-f]{64}$/)
+  .nullable();
 
 const timestamp = z.iso.datetime({ offset: true });
 
 export const updaterCommandId = z.string().regex(/^[A-Za-z0-9-]{8,64}$/);
 
-const imageText = z.string().trim().max(300).regex(/^[\w.:/@-]+$/);
+const imageText = z
+  .string()
+  .trim()
+  .max(300)
+  .regex(/^[\w.:/@-]+$/);
 
 const byteCount = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 
@@ -52,7 +51,12 @@ export const updaterReportSchema = z.object({
   state: z.enum(UPDATER_STATES),
   issue: z.enum(UPDATER_ISSUES).nullable(),
   image: imageText.nullable(),
-  tag: z.string().trim().max(128).regex(/^[\w.-]+$/).nullable(),
+  tag: z
+    .string()
+    .trim()
+    .max(128)
+    .regex(/^[\w.-]+$/)
+    .nullable(),
   pinned: z.boolean(),
   targets: z.number().int().min(0).max(100),
   currentDigest: digest,
@@ -72,15 +76,21 @@ export const updaterReportSchema = z.object({
   ackCommandId: updaterCommandId.nullable(),
   history: z.array(updaterHistoryEntrySchema).max(5).optional(),
   disk: diskSpace.nullable().optional(),
-  progress: z.object({
-    download: z.object({ downloadedBytes: byteCount, totalBytes: byteCount.nullable(), layersCompleted: byteCount, layersTotal: byteCount }).optional(),
-    startup: z.enum(["migrating", "migration_failed", "starting", "manual_recovery"]).optional(),
-    startedAt: timestamp,
-    phaseStartedAt: timestamp,
-    service: z.string().trim().min(1).max(300).nullable(),
-    completed: z.number().int().min(0).max(100),
-    total: z.number().int().min(0).max(100),
-  }).refine((value) => value.completed <= value.total).nullable().optional(),
+  progress: z
+    .object({
+      download: z
+        .object({ downloadedBytes: byteCount, totalBytes: byteCount.nullable(), layersCompleted: byteCount, layersTotal: byteCount })
+        .optional(),
+      startup: z.enum(["migrating", "migration_failed", "starting", "manual_recovery"]).optional(),
+      startedAt: timestamp,
+      phaseStartedAt: timestamp,
+      service: z.string().trim().min(1).max(300).nullable(),
+      completed: z.number().int().min(0).max(100),
+      total: z.number().int().min(0).max(100),
+    })
+    .refine((value) => value.completed <= value.total)
+    .nullable()
+    .optional(),
 });
 
 export const updaterCommandSchema = z.object({

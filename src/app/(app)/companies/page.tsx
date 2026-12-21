@@ -125,12 +125,7 @@ export default function CompaniesPage() {
 
   return (
     <div>
-      <PageHeader
-        icon={Building2}
-        title={t("title")}
-        subtitle={subtitle}
-        actions={data.rows.length ? (addButton ?? undefined) : undefined}
-      />
+      <PageHeader icon={Building2} title={t("title")} subtitle={subtitle} actions={data.rows.length ? (addButton ?? undefined) : undefined} />
 
       {data.rows.length === 0 ? (
         <EmptyState
@@ -185,16 +180,12 @@ export default function CompaniesPage() {
                     <Table.Header>
                       <Table.Column isRowHeader allowsSorting id="company">
                         {({ sortDirection }) => (
-                          <Table.SortableColumnHeader sortDirection={sortDirection}>
-                            {t("directory.columns.company")}
-                          </Table.SortableColumnHeader>
+                          <Table.SortableColumnHeader sortDirection={sortDirection}>{t("directory.columns.company")}</Table.SortableColumnHeader>
                         )}
                       </Table.Column>
                       <Table.Column allowsSorting id="teams">
                         {({ sortDirection }) => (
-                          <Table.SortableColumnHeader sortDirection={sortDirection}>
-                            {t("directory.columns.teams")}
-                          </Table.SortableColumnHeader>
+                          <Table.SortableColumnHeader sortDirection={sortDirection}>{t("directory.columns.teams")}</Table.SortableColumnHeader>
                         )}
                       </Table.Column>
                       <Table.Column allowsSorting id="projects">
@@ -206,32 +197,24 @@ export default function CompaniesPage() {
                       </Table.Column>
                       <Table.Column allowsSorting id="members">
                         {({ sortDirection }) => (
-                          <Table.SortableColumnHeader sortDirection={sortDirection}>
-                            {t("directory.columns.members")}
-                          </Table.SortableColumnHeader>
+                          <Table.SortableColumnHeader sortDirection={sortDirection}>{t("directory.columns.members")}</Table.SortableColumnHeader>
                         )}
                       </Table.Column>
                       {data.canSeeKeys ? (
                         <Table.Column allowsSorting id="keys">
                           {({ sortDirection }) => (
-                            <Table.SortableColumnHeader sortDirection={sortDirection}>
-                              {t("directory.columns.keys")}
-                            </Table.SortableColumnHeader>
+                            <Table.SortableColumnHeader sortDirection={sortDirection}>{t("directory.columns.keys")}</Table.SortableColumnHeader>
                           )}
                         </Table.Column>
                       ) : null}
                       <Table.Column allowsSorting id="budget">
                         {({ sortDirection }) => (
-                          <Table.SortableColumnHeader sortDirection={sortDirection}>
-                            {t("directory.columns.budget")}
-                          </Table.SortableColumnHeader>
+                          <Table.SortableColumnHeader sortDirection={sortDirection}>{t("directory.columns.budget")}</Table.SortableColumnHeader>
                         )}
                       </Table.Column>
                       <Table.Column allowsSorting id="status">
                         {({ sortDirection }) => (
-                          <Table.SortableColumnHeader sortDirection={sortDirection}>
-                            {tCommon("status")}
-                          </Table.SortableColumnHeader>
+                          <Table.SortableColumnHeader sortDirection={sortDirection}>{tCommon("status")}</Table.SortableColumnHeader>
                         )}
                       </Table.Column>
                       <Table.Column>

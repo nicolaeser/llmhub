@@ -28,23 +28,11 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-export default async function RootLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
-  const [locale, messages, requestHeaders] = await Promise.all([
-    getLocale(),
-    getMessages(),
-    headers(),
-  ]);
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const [locale, messages, requestHeaders] = await Promise.all([getLocale(), getMessages(), headers()]);
 
   return (
-    <html
-      lang={locale}
-      suppressHydrationWarning
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
-    >
+    <html lang={locale} suppressHydrationWarning className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
       <body className="flex min-h-full flex-col bg-background text-foreground">
         <NextIntlClientProvider locale={locale} messages={messages} formats={formats}>
           <AppProviders nonce={requestHeaders.get("x-nonce") ?? undefined}>{children}</AppProviders>

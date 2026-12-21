@@ -22,7 +22,11 @@ afterAll(async () => {
           .where((source, { fns }) => fns.and(source.status.in(["queued", "running"]), source.name.neq("docs")))
           .aggregate((aggregate) => ({ rows: aggregate.count() }))
       ).rows +
-      ((await db.orm.public.VectorStoreFile.where({ status: "in_progress", origin: "url" }).aggregate((aggregate) => ({ rows: aggregate.count() }))).rows);
+      (
+        await db.orm.public.VectorStoreFile.where({ status: "in_progress", origin: "url" }).aggregate((aggregate) => ({
+          rows: aggregate.count(),
+        }))
+      ).rows;
     if (!busy) break;
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
@@ -65,7 +69,9 @@ test("crawl sources are created and edited only inside the caller's company and 
     /NOT_FOUND/,
   );
   await assert.rejects(
-    runAsPrincipal(manager, () => createCrawlSource({ storeId: own.id, folderId: otherFolder.id, config: config("https://docs.example.invalid/") })),
+    runAsPrincipal(manager, () =>
+      createCrawlSource({ storeId: own.id, folderId: otherFolder.id, config: config("https://docs.example.invalid/") }),
+    ),
     /FOLDER_NOT_FOUND/,
   );
   await assert.rejects(
@@ -172,5 +178,9 @@ test("a crawl run stores pages as url documents of its source and removes them t
   status = 404;
   const gone = await runCrawl(context(source), deps);
   assert.equal(gone.stats.removed, 1);
-  assert.equal((await db.orm.public.VectorStoreFile.where({ storeId: own.id, sourceId: source.id }).aggregate((aggregate) => ({ rows: aggregate.count() }))).rows, 0);
+  assert.equal(
+    (await db.orm.public.VectorStoreFile.where({ storeId: own.id, sourceId: source.id }).aggregate((aggregate) => ({ rows: aggregate.count() })))
+      .rows,
+    0,
+  );
 });

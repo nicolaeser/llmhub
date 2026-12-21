@@ -10,10 +10,7 @@ test("redacts emails and sk- keys", () => {
 });
 
 test("masks phone, IP, and Luhn credit cards", () => {
-  const out = redactPii(
-    "Call +14155552671 from 8.8.8.8 card 4111 1111 1111 1111",
-    ["PHONE_NUMBER", "IP_ADDRESS", "CREDIT_CARD"],
-  );
+  const out = redactPii("Call +14155552671 from 8.8.8.8 card 4111 1111 1111 1111", ["PHONE_NUMBER", "IP_ADDRESS", "CREDIT_CARD"]);
   assert.equal(out.includes("+14155552671"), false);
   assert.equal(out.includes("8.8.8.8"), false);
   assert.equal(out.includes("4111 1111 1111 1111"), false);
@@ -136,12 +133,7 @@ test("internal addresses are off by default and number separately from public on
   assert.equal(defaultEntityIds().includes("PRIVATE_IP_ADDRESS"), false);
   const found = new Set<string>();
   const vault = new PiiVault();
-  const out = redactPii(
-    "203.0.113.9 and 10.0.0.1, again 10.0.0.1 and 198.51.100.7",
-    ["IP_ADDRESS", "PRIVATE_IP_ADDRESS"],
-    found,
-    vault,
-  );
+  const out = redactPii("203.0.113.9 and 10.0.0.1, again 10.0.0.1 and 198.51.100.7", ["IP_ADDRESS", "PRIVATE_IP_ADDRESS"], found, vault);
   assert.equal(out, "[IP_ADDRESS_1] and [PRIVATE_IP_ADDRESS_1], again [PRIVATE_IP_ADDRESS_1] and [IP_ADDRESS_2]");
   assert.deepEqual([...found].sort(), ["IP_ADDRESS", "PRIVATE_IP_ADDRESS"]);
   assert.equal(vault.restore(out), "203.0.113.9 and 10.0.0.1, again 10.0.0.1 and 198.51.100.7");
@@ -198,14 +190,11 @@ test("splitPiiPlaceholders marks catalog placeholders only", () => {
 });
 
 test("piiPlaceholderGroups groups numbered placeholders by entity in first-seen order", () => {
-  assert.deepEqual(
-    piiPlaceholderGroups(["[IP_ADDRESS_1]", "[EMAIL_ADDRESS_1]", "[IP_ADDRESS_2]", "[NOTE_1]", "[PRIVATE_IP_ADDRESS_1]"]),
-    [
-      { entity: "IP_ADDRESS", tokens: ["[IP_ADDRESS_1]", "[IP_ADDRESS_2]"] },
-      { entity: "EMAIL_ADDRESS", tokens: ["[EMAIL_ADDRESS_1]"] },
-      { entity: "PRIVATE_IP_ADDRESS", tokens: ["[PRIVATE_IP_ADDRESS_1]"] },
-    ],
-  );
+  assert.deepEqual(piiPlaceholderGroups(["[IP_ADDRESS_1]", "[EMAIL_ADDRESS_1]", "[IP_ADDRESS_2]", "[NOTE_1]", "[PRIVATE_IP_ADDRESS_1]"]), [
+    { entity: "IP_ADDRESS", tokens: ["[IP_ADDRESS_1]", "[IP_ADDRESS_2]"] },
+    { entity: "EMAIL_ADDRESS", tokens: ["[EMAIL_ADDRESS_1]"] },
+    { entity: "PRIVATE_IP_ADDRESS", tokens: ["[PRIVATE_IP_ADDRESS_1]"] },
+  ]);
 });
 
 test("long prose without punctuation is still scanned while base64 blobs are skipped", () => {
@@ -282,10 +271,7 @@ test("leaves DACH-shaped numbers with wrong check digits alone", () => {
 });
 
 test("a German phone number keeps its phone label when DACH entities are on", () => {
-  assert.equal(
-    redactPii("Ruf an: +49 89 123456789", ["DE_TAX_ID", "AT_SOCIAL_SECURITY", "PHONE_NUMBER"]),
-    "Ruf an: [PHONE_NUMBER]",
-  );
+  assert.equal(redactPii("Ruf an: +49 89 123456789", ["DE_TAX_ID", "AT_SOCIAL_SECURITY", "PHONE_NUMBER"]), "Ruf an: [PHONE_NUMBER]");
 });
 
 test("masks provider API keys, webhooks, and authorization headers", () => {
@@ -308,14 +294,8 @@ test("masks provider API keys, webhooks, and authorization headers", () => {
     assert.equal(redactPii(`key ${token} here`, ["SECRET"], found), "key [SECRET] here", token);
     assert.deepEqual([...found], ["SECRET"], token);
   }
-  assert.equal(
-    redactPii(`Authorization: Bearer ${"abc123def456ghi789"}`, ["SECRET"]),
-    "Authorization: Bearer [SECRET]",
-  );
-  assert.equal(
-    redactPii(`Authorization: Basic ${"dXNlcjpwYXNzd29yZA=="}`, ["SECRET"]),
-    "Authorization: Basic [SECRET]",
-  );
+  assert.equal(redactPii(`Authorization: Bearer ${"abc123def456ghi789"}`, ["SECRET"]), "Authorization: Bearer [SECRET]");
+  assert.equal(redactPii(`Authorization: Basic ${"dXNlcjpwYXNzd29yZA=="}`, ["SECRET"]), "Authorization: Basic [SECRET]");
 });
 
 test("leaves short sk- words, hyphenated words, and prose bearer mentions alone", () => {
@@ -348,10 +328,7 @@ test("masks connection strings that carry credentials", () => {
     assert.equal(redactPii(`Use ${sample}.`, ["CONNECTION_STRING"], found), "Use [CONNECTION_STRING].", sample);
     assert.deepEqual([...found], ["CONNECTION_STRING"], sample);
   }
-  assert.equal(
-    redactPii("postgres://admin:hunter2@db:5432/prod", ["CONNECTION_STRING", "EMAIL_ADDRESS"]),
-    "[CONNECTION_STRING]",
-  );
+  assert.equal(redactPii("postgres://admin:hunter2@db:5432/prod", ["CONNECTION_STRING", "EMAIL_ADDRESS"]), "[CONNECTION_STRING]");
 });
 
 test("leaves connection strings without credentials alone", () => {
@@ -409,10 +386,7 @@ test("leaves code, type hints, references, and token counts alone", () => {
   for (const sample of samples) {
     assert.equal(redactPii(sample, ["ENV_SECRET"]), sample);
   }
-  assert.equal(
-    redactPii(`OPENAI_API_KEY=sk-proj-${"abc123def456"}`, ["SECRET", "ENV_SECRET"]),
-    "OPENAI_API_KEY=[SECRET]",
-  );
+  assert.equal(redactPii(`OPENAI_API_KEY=sk-proj-${"abc123def456"}`, ["SECRET", "ENV_SECRET"]), "OPENAI_API_KEY=[SECRET]");
 });
 
 test("masks EVM, bech32, and base58 wallet addresses", () => {
@@ -427,12 +401,7 @@ test("masks EVM, bech32, and base58 wallet addresses", () => {
   for (const sample of samples) {
     assert.equal(redactPii(`Send to ${sample} now`, ["CRYPTO"]), "Send to [CRYPTO] now", sample);
   }
-  for (const sample of [
-    "MultiProviderConfigurationManagerFactory",
-    "0x1234",
-    `0x${"ab".repeat(32)}`,
-    "TestCaseForUserAuthentication",
-  ]) {
+  for (const sample of ["MultiProviderConfigurationManagerFactory", "0x1234", `0x${"ab".repeat(32)}`, "TestCaseForUserAuthentication"]) {
     assert.equal(redactPii(sample, ["CRYPTO"]), sample);
   }
 });

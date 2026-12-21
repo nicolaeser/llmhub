@@ -97,9 +97,15 @@ export class TestData {
     const userIds = this.userIds;
     const [teams, projects, members] = orgIds.length
       ? await Promise.all([
-          db.orm.public.Team.select("id").where((row) => row.orgId.in(orgIds)).all(),
-          db.orm.public.Project.select("id").where((row) => row.orgId.in(orgIds)).all(),
-          db.orm.public.Member.select("id").where((row) => row.orgId.in(orgIds)).all(),
+          db.orm.public.Team.select("id")
+            .where((row) => row.orgId.in(orgIds))
+            .all(),
+          db.orm.public.Project.select("id")
+            .where((row) => row.orgId.in(orgIds))
+            .all(),
+          db.orm.public.Member.select("id")
+            .where((row) => row.orgId.in(orgIds))
+            .all(),
         ])
       : [[], [], []];
     const projectIds = projects.map((row) => row.id);
@@ -121,9 +127,7 @@ export class TestData {
         fns.or(...(userIds.length ? [row.id.in(userIds)] : []), ...(orgIds.length ? [row.orgId.in(orgIds)] : []), row.id.isNull()),
       )
       .all();
-    const accountKeys = [...this.signInEmails, ...users.map((row) => row.email)].map(
-      (email) => `login:${digest(email)}`,
-    );
+    const accountKeys = [...this.signInEmails, ...users.map((row) => row.email)].map((email) => `login:${digest(email)}`);
     const entityIds = [...orgIds, ...userIds, ...teams.map((row) => row.id), ...projectIds, ...memberIds, ...keyIds];
     if (entityIds.length) {
       await db.orm.public.TempBudget.where((row) => row.entityId.in(entityIds)).deleteAndCount();

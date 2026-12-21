@@ -1,18 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import {
-  Button,
-  Description,
-  FieldError,
-  Label,
-  ListBox,
-  NumberField,
-  Select,
-  Spinner,
-  Switch,
-  toast,
-} from "@heroui/react";
+import { Button, Description, FieldError, Label, ListBox, NumberField, Select, Spinner, Switch, toast } from "@heroui/react";
 import { Save } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useErrorToast } from "@/components/console/use-error-toast";
@@ -44,8 +33,7 @@ export default function AutoResetSettings({
   const [saving, start] = useTransition();
   const { enabled, percent, scope }: Draft = draft ?? policy;
   const provider = tProviders("kindName", { kind });
-  const changed =
-    draft !== null && (draft.enabled !== policy.enabled || draft.percent !== policy.percent || draft.scope !== policy.scope);
+  const changed = draft !== null && (draft.enabled !== policy.enabled || draft.percent !== policy.percent || draft.scope !== policy.scope);
   const valid = validPercent(percent);
   const locked = saving;
 
@@ -70,9 +58,7 @@ export default function AutoResetSettings({
   return (
     <div role="group" aria-label={t("label", { provider })} className="space-y-4">
       <div className="space-y-1">
-        <p className="text-sm font-medium">
-          {t("title")}
-        </p>
+        <p className="text-sm font-medium">{t("title")}</p>
         <p className="text-xs text-muted">{t("description")}</p>
       </div>
       <Switch isSelected={enabled} onChange={(next) => update({ enabled: next })} isDisabled={locked}>

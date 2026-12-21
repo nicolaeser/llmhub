@@ -30,7 +30,12 @@ async function roleWith(permissions: readonly Permission[]) {
 }
 
 async function openSession(userId: string) {
-  return db.orm.public.Session.create({ userId, tokenHash: uniqueName("token"), secondFactor: "TOTP", expiresAt: new Date(Date.now() + 86_400_000) });
+  return db.orm.public.Session.create({
+    userId,
+    tokenHash: uniqueName("token"),
+    secondFactor: "TOTP",
+    expiresAt: new Date(Date.now() + 86_400_000),
+  });
 }
 
 test("console user changes protect the owner, the actor, and stronger accounts", async () => {
@@ -57,7 +62,11 @@ test("console user changes protect the owner, the actor, and stronger accounts",
       await assert.rejects(deleteUser(actor, target), authError(code), code);
     }
     assert.equal(
-      (await db.orm.public.User.where({ blocked: false }).where((row) => row.id.in([owner.id, actorUser.id, stronger.id])).all()).length,
+      (
+        await db.orm.public.User.where({ blocked: false })
+          .where((row) => row.id.in([owner.id, actorUser.id, stronger.id]))
+          .all()
+      ).length,
       3,
     );
 
@@ -160,9 +169,7 @@ test("role management needs roles:manage and cannot grant beyond the actor", asy
     assert.deepEqual(beyond, { ok: false, error: "INVALID_SCOPE", message: "INVALID_SCOPE" });
     assert.equal((await db.orm.public.Role.where({ name }).all()).length, 0);
 
-    const created = await runAsPrincipal(rolesAdmin, () =>
-      createRoleAction({ name, description: null, permissions: ["keys:read"] }),
-    );
+    const created = await runAsPrincipal(rolesAdmin, () => createRoleAction({ name, description: null, permissions: ["keys:read"] }));
     assert.ok("role" in created);
     assert.deepEqual(created.role.permissions, ["keys:read"]);
     assert.deepEqual(await runAsPrincipal(usersAdmin, () => deleteRoleAction(created.role.id)), forbidden);

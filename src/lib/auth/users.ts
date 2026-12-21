@@ -8,13 +8,7 @@ import { directoryManagement } from "@/lib/auth/directory-roles";
 import { AuthError, parseAuthInput } from "@/lib/auth/errors";
 import { assertCanGrant, assertCanManage, canManage, grantActor } from "@/lib/auth/grants";
 import { EMERGENCY_ACCESS_LIMIT, hasEmergencyAccess } from "@/lib/auth/local-sign-in";
-import {
-  effectivePermissions,
-  hasPerm,
-  isRoleTemplateKey,
-  permissionList,
-  PERMISSIONS,
-} from "@/lib/auth/permissions";
+import { effectivePermissions, hasPerm, isRoleTemplateKey, permissionList, PERMISSIONS } from "@/lib/auth/permissions";
 import { requirePlatformPermission } from "@/lib/auth/guards";
 import { seesAllSpend } from "@/lib/auth/scope";
 import { assertPasswordPolicy, hashPassword } from "@/lib/auth/password";
@@ -64,11 +58,7 @@ async function reviseUser(q: Queryable, id: string, set: Assignments<"User">): P
   if (!(await atomic.increment(q, "User", { id }, { revision: 1 }, set))) throw new AuthError("USER_NOT_FOUND");
 }
 
-function assertManageable(
-  session: AuthenticatedSession,
-  target: TargetRow,
-  options: { allowSelf?: boolean } = {},
-) {
+function assertManageable(session: AuthenticatedSession, target: TargetRow, options: { allowSelf?: boolean } = {}) {
   if (!options.allowSelf && target.id === session.user.id) throw new AuthError("CANNOT_SELF");
   if (target.isOwner) throw new AuthError("OWNER_PROTECTED");
   assertCanManage(grantActor(session), targetPermissions(target), "USER_PROTECTED");
@@ -128,45 +118,38 @@ export async function usersConsole(session: AuthenticatedSession): Promise<Users
       .all(),
     access.canManage ? roleOptions(actor) : [],
     access.canManage
-      ? db.orm.public.Organization.orderBy((org) => org.alias.asc()).select("id", "alias").all()
+      ? db.orm.public.Organization.orderBy((org) => org.alias.asc())
+          .select("id", "alias")
+          .all()
       : [],
     directoryManagement(),
   ]);
   return {
-    users: users.map(
-      (user): ConsoleUser => ({
-        id: user.id,
-        username: user.username,
-        email: user.email,
-        roleId: user.roleId,
-        roleName: user.role?.name ?? null,
-        roleTemplateKey: isRoleTemplateKey(user.role?.templateKey) ? user.role.templateKey : null,
-        managedBy: user.isOwner ? null : (management.managedBy.get(user.id) ?? null),
-        isOwner: user.isOwner,
-        blocked: user.blocked,
-        credentialsSuspended: Boolean(user.credentialsSuspendedAt),
-        emergencyAccess:
-          user.emergencyAccess || hasEmergencyAccess(user, management.linked.has(user.id), management.policy),
-        emergencyMarked: user.emergencyAccess,
-        orgId: user.orgId,
-        orgAlias: user.org?.alias ?? "",
-        budget: access.seesSpend
-          ? { maxBudget: money(user.maxBudget), spend: money(user.spend), budgetDuration: user.budgetDuration }
-          : null,
-        twoFactorEnabled: Boolean(user.totp?.enabledAt),
-        passkeys: user.passkeys,
-        activeSessions: user.sessions.length,
-        lastActive: user.sessions[0]?.lastActive.toISOString() ?? null,
-        mustChangePassword: user.mustChangePassword,
-        logContent: user.logContent,
-        revision: user.revision,
-        manageable:
-          access.canAct &&
-          user.id !== session.user.id &&
-          !user.isOwner &&
-          canManage(actor, targetPermissions(user)),
-      }),
-    ),
+    users: users.map((user): ConsoleUser => ({
+      id: user.id,
+      username: user.username,
+      email: user.email,
+      roleId: user.roleId,
+      roleName: user.role?.name ?? null,
+      roleTemplateKey: isRoleTemplateKey(user.role?.templateKey) ? user.role.templateKey : null,
+      managedBy: user.isOwner ? null : (management.managedBy.get(user.id) ?? null),
+      isOwner: user.isOwner,
+      blocked: user.blocked,
+      credentialsSuspended: Boolean(user.credentialsSuspendedAt),
+      emergencyAccess: user.emergencyAccess || hasEmergencyAccess(user, management.linked.has(user.id), management.policy),
+      emergencyMarked: user.emergencyAccess,
+      orgId: user.orgId,
+      orgAlias: user.org?.alias ?? "",
+      budget: access.seesSpend ? { maxBudget: money(user.maxBudget), spend: money(user.spend), budgetDuration: user.budgetDuration } : null,
+      twoFactorEnabled: Boolean(user.totp?.enabledAt),
+      passkeys: user.passkeys,
+      activeSessions: user.sessions.length,
+      lastActive: user.sessions[0]?.lastActive.toISOString() ?? null,
+      mustChangePassword: user.mustChangePassword,
+      logContent: user.logContent,
+      revision: user.revision,
+      manageable: access.canAct && user.id !== session.user.id && !user.isOwner && canManage(actor, targetPermissions(user)),
+    })),
     roles,
     orgs,
     selfId: session.user.id,
@@ -178,15 +161,10 @@ export async function usersConsole(session: AuthenticatedSession): Promise<Users
   };
 }
 
-async function newUserPlacement(
-  session: AuthenticatedSession,
-  input: { username: string; email: string; roleId: string; orgId?: string },
-) {
+async function newUserPlacement(session: AuthenticatedSession, input: { username: string; email: string; roleId: string; orgId?: string }) {
   const role = await assignableRole(grantActor(session), input.roleId);
   const orgId = await resolveCompany(input.orgId);
-  const exists = await db.orm.public.User.where((user, { fns }) =>
-    fns.or(user.email.eq(input.email), user.username.eq(input.username)),
-  )
+  const exists = await db.orm.public.User.where((user, { fns }) => fns.or(user.email.eq(input.email), user.username.eq(input.username)))
     .select("id")
     .first();
   if (exists) throw new AuthError("USER_EXISTS");
@@ -242,8 +220,7 @@ export async function inviteUser(session: AuthenticatedSession, raw: unknown) {
       mustChangePassword: true,
       roleId: role.id,
       orgId,
-      resetTokens: (relation) =>
-        relation.create([{ hash: digest(token), expiresAt: new Date(Date.now() + INVITATION_TTL_MS) }]),
+      resetTokens: (relation) => relation.create([{ hash: digest(token), expiresAt: new Date(Date.now() + INVITATION_TTL_MS) }]),
     });
   } catch (error) {
     if (isUniqueViolation(error)) throw new AuthError("USER_EXISTS");
@@ -263,11 +240,7 @@ export async function inviteUser(session: AuthenticatedSession, raw: unknown) {
   return { id: user.id, roleId: role.id, orgId };
 }
 
-export async function setUserBlocked(
-  session: AuthenticatedSession,
-  userId: unknown,
-  blocked: boolean,
-) {
+export async function setUserBlocked(session: AuthenticatedSession, userId: unknown, blocked: boolean) {
   const target = await loadTarget(userId);
   assertManageable(session, target);
   const meta = await requestMeta();
@@ -314,11 +287,7 @@ export async function setEmergencyAccess(session: AuthenticatedSession, raw: unk
     await reviseUser(tx, target.id, { emergencyAccess: input.enabled });
     await tx.orm.public.UserSecurityEvent.create({
       userId: target.id,
-      ...securityEvent(
-        userActor(session.user.id),
-        input.enabled ? "emergency_access.granted" : "emergency_access.removed",
-        meta.ipAddress,
-      ),
+      ...securityEvent(userActor(session.user.id), input.enabled ? "emergency_access.granted" : "emergency_access.removed", meta.ipAddress),
     });
   });
   await writeAudit({
@@ -331,11 +300,7 @@ export async function setEmergencyAccess(session: AuthenticatedSession, raw: unk
   });
 }
 
-export async function setUserContentLogging(
-  session: AuthenticatedSession,
-  userId: unknown,
-  enabled: boolean,
-) {
+export async function setUserContentLogging(session: AuthenticatedSession, userId: unknown, enabled: boolean) {
   const target = await loadTarget(userId);
   assertManageable(session, target);
   await reviseUser(db, target.id, { logContent: enabled });

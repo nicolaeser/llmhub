@@ -2,17 +2,7 @@
 
 import type { ReactNode } from "react";
 import { Card, Pressable } from "@heroui/react";
-import {
-  Blocks,
-  Code2,
-  FileText,
-  ImagePlus,
-  Library,
-  Lightbulb,
-  ListChecks,
-  PenLine,
-  type LucideIcon,
-} from "lucide-react";
+import { Blocks, Code2, FileText, ImagePlus, Library, Lightbulb, ListChecks, PenLine, type LucideIcon } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import IconTile from "@/components/console/icon-tile";
 import { useClock } from "@/lib/hooks/use-clock";

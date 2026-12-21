@@ -43,14 +43,7 @@ import {
   subAddStartSchema,
 } from "@/schemas/sub-add";
 import type { SignInKind, SignInSession, SignInStart } from "@/types/providers";
-import type {
-  SubAddContributions,
-  SubAddLinkRecord,
-  SubAddManageRenewed,
-  SubAddManageRevoked,
-  SubAddOffer,
-  SubAddStep,
-} from "@/types/sub-add";
+import type { SubAddContributions, SubAddLinkRecord, SubAddManageRenewed, SubAddManageRevoked, SubAddOffer, SubAddStep } from "@/types/sub-add";
 
 const MINUTE_MS = 60_000;
 const CLIENT_REQUESTS_PER_MINUTE = 60;
@@ -133,12 +126,7 @@ async function verifiedRenewal(kind: SignInKind, session: SignInSession): Promis
   return true;
 }
 
-async function finish(
-  link: SubAddLinkRecord,
-  kind: SignInKind,
-  session: SignInSession,
-  manage: string | undefined,
-): Promise<SubAddStep> {
+async function finish(link: SubAddLinkRecord, kind: SignInKind, session: SignInSession, manage: string | undefined): Promise<SubAddStep> {
   const loginVerified = await verifiedRenewal(kind, session);
   const fresh = newSubAddToken();
   const brought = manage ? { token: manage, hash: subAddTokenHash(manage) } : null;

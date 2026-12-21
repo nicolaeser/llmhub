@@ -8,13 +8,5 @@ import { useConsoleScope } from "../_components/console-scope";
 export default function UsageLoading() {
   const t = useTranslations("Usage");
   const { kind } = useConsoleScope();
-  return (
-    <PageLoading
-      icon={BarChart3}
-      title={t("title")}
-      subtitle={t("subtitle", { scope: kind })}
-      tabs
-      layout="charts"
-    />
-  );
+  return <PageLoading icon={BarChart3} title={t("title")} subtitle={t("subtitle", { scope: kind })} tabs layout="charts" />;
 }

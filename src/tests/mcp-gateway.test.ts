@@ -37,7 +37,9 @@ const server = createServer(async (req: IncomingMessage, res) => {
   }
   if (body.method === "initialize") {
     res.writeHead(200, { "content-type": "application/json", "mcp-session-id": "sess-1" });
-    res.end(JSON.stringify({ jsonrpc: "2.0", id: body.id, result: { protocolVersion: "2025-06-18", capabilities: {}, serverInfo: { name: "w" } } }));
+    res.end(
+      JSON.stringify({ jsonrpc: "2.0", id: body.id, result: { protocolVersion: "2025-06-18", capabilities: {}, serverInfo: { name: "w" } } }),
+    );
     return;
   }
   if (body.method === "notifications/initialized") {
@@ -78,10 +80,20 @@ function serverRow() {
     globalAccess: "all",
     toolsRestricted: false,
     allowedTools: [],
-    tools: [
-      { name: "forecast", description: "Weather forecast", inputSchema: { type: "object", properties: { city: { type: "string" } } } },
+    tools: [{ name: "forecast", description: "Weather forecast", inputSchema: { type: "object", properties: { city: { type: "string" } } } }],
+    assignments: [
+      {
+        serverId: "srv1",
+        orgId: null,
+        teamId: null,
+        projectId: null,
+        memberId: null,
+        keyId: "key-1",
+        access: "all",
+        extraTools: [],
+        blockedTools: [],
+      },
     ],
-    assignments: [{ serverId: "srv1", orgId: null, teamId: null, projectId: null, memberId: null, keyId: "key-1", access: "all", extraTools: [], blockedTools: [] }],
   };
 }
 
@@ -187,12 +199,15 @@ test("a stateless MCP server gets one request per tool call without a handshake"
   scripted(bodies, [() => toolCallReply([forecast]), () => chatReply("It is sunny in Bern.")]);
   const res = await post("/api/v1/chat/completions", question);
   assert.equal(res.status, 200);
-  assert.deepEqual(mcpCalls.map((item) => item.method), ["tools/call"]);
+  assert.deepEqual(
+    mcpCalls.map((item) => item.method),
+    ["tools/call"],
+  );
   const call = mcpCalls[0]!;
   assert.equal(call.session, "");
   assert.equal(call.version, "2026-07-28");
   assert.equal(call.name, "forecast");
-  assert.equal(((call.params._meta as JsonMap)["io.modelcontextprotocol/protocolVersion"]), "2026-07-28");
+  assert.equal((call.params._meta as JsonMap)["io.modelcontextprotocol/protocolVersion"], "2026-07-28");
   assert.equal(recordedDb.called("McpServer", "updateAndCount").length, 0);
 });
 
@@ -227,11 +242,17 @@ test("mixed tool calls go back to the caller without running MCP tools", async (
   const json = (await res.json()) as JsonMap;
   const choice = (json.choices as JsonMap[])[0]!;
   const calls = (choice.message as JsonMap).tool_calls as JsonMap[];
-  assert.deepEqual(calls.map((call) => (call.function as JsonMap).name), ["lookup"]);
+  assert.deepEqual(
+    calls.map((call) => (call.function as JsonMap).name),
+    ["lookup"],
+  );
   assert.equal(choice.finish_reason, "tool_calls");
   assert.equal(bodies.length, 1);
   assert.equal(mcpCalls.length, 0);
-  assert.deepEqual(((bodies[0]!.tools as JsonMap[]).map((tool) => (tool.function as JsonMap).name)), ["lookup", TOOL]);
+  assert.deepEqual(
+    (bodies[0]!.tools as JsonMap[]).map((tool) => (tool.function as JsonMap).name),
+    ["lookup", TOOL],
+  );
 });
 
 function sseReply(chunks: JsonMap[]): Response {
@@ -240,7 +261,14 @@ function sseReply(chunks: JsonMap[]): Response {
 }
 
 function chunk(delta: JsonMap, finish: string | null = null, usage?: JsonMap): JsonMap {
-  return { id: "chunk", object: "chat.completion.chunk", created: 1, model: MODEL, choices: [{ index: 0, delta, finish_reason: finish }], ...(usage ? { usage } : {}) };
+  return {
+    id: "chunk",
+    object: "chat.completion.chunk",
+    created: 1,
+    model: MODEL,
+    choices: [{ index: 0, delta, finish_reason: finish }],
+    ...(usage ? { usage } : {}),
+  };
 }
 
 test("streaming chat runs MCP rounds server-side and streams one continuous answer", async () => {
@@ -252,13 +280,27 @@ test("streaming chat runs MCP rounds server-side and streams one continuous answ
         chunk({ tool_calls: [{ index: 0, id: "call_1", type: "function", function: { name: TOOL, arguments: "" } }] }),
         chunk({ tool_calls: [{ index: 0, function: { arguments: '{"city":"Bern"}' } }] }),
         chunk({}, "tool_calls"),
-        { id: "chunk", object: "chat.completion.chunk", created: 1, model: MODEL, choices: [], usage: { prompt_tokens: 3, completion_tokens: 2, total_tokens: 5 } },
+        {
+          id: "chunk",
+          object: "chat.completion.chunk",
+          created: 1,
+          model: MODEL,
+          choices: [],
+          usage: { prompt_tokens: 3, completion_tokens: 2, total_tokens: 5 },
+        },
       ]),
     () =>
       sseReply([
         chunk({ role: "assistant", content: "Sunny." }),
         chunk({}, "stop"),
-        { id: "chunk", object: "chat.completion.chunk", created: 1, model: MODEL, choices: [], usage: { prompt_tokens: 4, completion_tokens: 1, total_tokens: 5 } },
+        {
+          id: "chunk",
+          object: "chat.completion.chunk",
+          created: 1,
+          model: MODEL,
+          choices: [],
+          usage: { prompt_tokens: 4, completion_tokens: 1, total_tokens: 5 },
+        },
       ]),
   ]);
   const res = await post("/api/v1/chat/completions", { ...question, stream: true, stream_options: { include_usage: true } });
@@ -311,7 +353,11 @@ test("streaming messages hide MCP tool_use blocks and renumber content blocks ac
         chunk({ tool_calls: [{ index: 0, id: "call_1", type: "function", function: { name: TOOL, arguments: '{"city":"Bern"}' } }] }),
         chunk({}, "tool_calls", { prompt_tokens: 3, completion_tokens: 2, total_tokens: 5 }),
       ]),
-    () => sseReply([chunk({ role: "assistant", content: "Sunny." }), chunk({}, "stop", { prompt_tokens: 4, completion_tokens: 1, total_tokens: 5 })]),
+    () =>
+      sseReply([
+        chunk({ role: "assistant", content: "Sunny." }),
+        chunk({}, "stop", { prompt_tokens: 4, completion_tokens: 1, total_tokens: 5 }),
+      ]),
   ]);
   const res = await post("/api/v1/messages", {
     model: MODEL,
@@ -458,7 +504,10 @@ test("restore mode hands MCP tools the real values and numbers their results lik
 
 test("the loop stops offering MCP tools at the step limit", async () => {
   const bodies = reset();
-  scripted(bodies, Array.from({ length: 10 }, () => () => toolCallReply([forecast])));
+  scripted(
+    bodies,
+    Array.from({ length: 10 }, () => () => toolCallReply([forecast])),
+  );
   const res = await post("/api/v1/chat/completions", question);
   const json = (await res.json()) as JsonMap;
   assert.equal(bodies.length, 8);

@@ -1,13 +1,4 @@
-import {
-  callRoute,
-  errorOf,
-  gateway,
-  gatewayPostRoutes,
-  MODEL,
-  MODEL_ROUTES,
-  OTHER_POST_ROUTES,
-  resetGateway,
-} from "./support/gateway-harness";
+import { callRoute, errorOf, gateway, gatewayPostRoutes, MODEL, MODEL_ROUTES, OTHER_POST_ROUTES, resetGateway } from "./support/gateway-harness";
 import assert from "node:assert/strict";
 import { test } from "bun:test";
 import type { PolicyGroup, ProviderPolicy, TemplateRules } from "@/types/model-templates";
@@ -212,10 +203,7 @@ test("model names are matched case-insensitively and normalized to lowercase", a
   assert.equal(modelOf({}, "fallback"), "fallback");
   const principal = keyPrincipal(["gemma-3-27b", "llama-70b"], ["template"]);
   assert.equal(modelPermitted(principal, "GEMMA-3-27b"), true);
-  assert.deepEqual(modelChain(principal, modelOf({ model: "Gemma-3-27B" }), { fallbacks: ["LLAMA-70B"] }), [
-    "gemma-3-27b",
-    "llama-70b",
-  ]);
+  assert.deepEqual(modelChain(principal, modelOf({ model: "Gemma-3-27B" }), { fallbacks: ["LLAMA-70B"] }), ["gemma-3-27b", "llama-70b"]);
   assert.deepEqual(createKeySchema.parse({ alias: "ci", models: ["Gemma-3-27B"] }).models, ["gemma-3-27b"]);
   assert.deepEqual(createTemplateSchema.parse({ name: "t", models: ["Llama-70B"] }).models, ["llama-70b"]);
 });
@@ -224,10 +212,7 @@ test("request fallbacks must be allowed for the key", async () => {
   const { modelChain } = await import("@/lib/gateway/access/gate");
   const { GateError } = await import("@/lib/gateway/errors");
   const principal = keyPrincipal(["claude-eu", "claude-fallback"], ["template"]);
-  assert.deepEqual(
-    modelChain(principal, "claude-eu", { fallbacks: ["claude-fallback"] }),
-    ["claude-eu", "claude-fallback"],
-  );
+  assert.deepEqual(modelChain(principal, "claude-eu", { fallbacks: ["claude-fallback"] }), ["claude-eu", "claude-fallback"]);
   assert.throws(
     () => modelChain(principal, "claude-eu", { fallbacks: ["gpt-4o"] }),
     (err: unknown) => err instanceof GateError && err.status === 403 && err.code === "model_access_denied",
@@ -240,10 +225,7 @@ test("request fallbacks must be allowed for the key", async () => {
 });
 
 test("the fallback sweep covers every gateway POST route", async () => {
-  assert.deepEqual(
-    [...MODEL_ROUTES.map((route) => route.path), ...OTHER_POST_ROUTES].sort(),
-    await gatewayPostRoutes(),
-  );
+  assert.deepEqual([...MODEL_ROUTES.map((route) => route.path), ...OTHER_POST_ROUTES].sort(), await gatewayPostRoutes());
 });
 
 test("every gateway model route checks request fallbacks against the key before contacting a provider", async () => {

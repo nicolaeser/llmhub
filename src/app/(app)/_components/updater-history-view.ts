@@ -17,7 +17,18 @@ const NOTABLE_SUMMARIES: ReadonlySet<UpdaterSummary> = new Set([
 
 export type UpdatePhase = (typeof UPDATE_PHASES)[number];
 export type StepState = "done" | "active" | "waiting";
-export type UpdaterSummary = "offline" | "requested" | "checking" | "running" | "recovery" | "failed" | "rolled_back" | "installed" | "pinned" | "available" | "current";
+export type UpdaterSummary =
+  | "offline"
+  | "requested"
+  | "checking"
+  | "running"
+  | "recovery"
+  | "failed"
+  | "rolled_back"
+  | "installed"
+  | "pinned"
+  | "available"
+  | "current";
 
 export function elapsedMilliseconds(start: string, end: string | number): number {
   const duration = (typeof end === "number" ? end : Date.parse(end)) - Date.parse(start);
@@ -31,18 +42,16 @@ export function recentUpdateRuns<T extends { id: string; finishedAt: string }>(h
     .slice(0, 5);
 }
 
-export function downloadView(download: {
-  downloadedBytes: number;
-  totalBytes: number | null;
-  layersCompleted: number;
-  layersTotal: number;
-}) {
+export function downloadView(download: { downloadedBytes: number; totalBytes: number | null; layersCompleted: number; layersTotal: number }) {
   const downloadedBytes = Number.isFinite(download.downloadedBytes) ? Math.max(0, download.downloadedBytes) : 0;
-  const totalBytes = download.totalBytes !== null && Number.isFinite(download.totalBytes)
-    && download.totalBytes > 0 && download.totalBytes >= downloadedBytes ? download.totalBytes : null;
+  const totalBytes =
+    download.totalBytes !== null && Number.isFinite(download.totalBytes) && download.totalBytes > 0 && download.totalBytes >= downloadedBytes
+      ? download.totalBytes
+      : null;
   const layersTotal = Number.isFinite(download.layersTotal) ? Math.max(0, Math.floor(download.layersTotal)) : 0;
   const layersCompleted = Number.isFinite(download.layersCompleted)
-    ? Math.min(layersTotal, Math.max(0, Math.floor(download.layersCompleted))) : 0;
+    ? Math.min(layersTotal, Math.max(0, Math.floor(download.layersCompleted)))
+    : 0;
   return { downloadedBytes, totalBytes, layersCompleted, layersTotal };
 }
 

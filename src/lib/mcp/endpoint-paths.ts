@@ -20,7 +20,8 @@ export function mcpInstanceEndpointPath(serverId: string, slug: string): string 
 }
 
 export function mcpEndpointPath(scope: McpEndpointScope): string {
-  if (scope.kind === "server") return scope.instance ? mcpInstanceEndpointPath(scope.serverId, scope.instance) : mcpServerEndpointPath(scope.serverId);
+  if (scope.kind === "server")
+    return scope.instance ? mcpInstanceEndpointPath(scope.serverId, scope.instance) : mcpServerEndpointPath(scope.serverId);
   if (scope.kind === "kb") return scope.storeId ? `${MCP_KB_PATH}/${encodeURIComponent(scope.storeId)}` : MCP_KB_PATH;
   return MCP_SYSTEM_PATH;
 }

@@ -355,8 +355,24 @@ test("an exhausted account-level window neither holds cooldowns nor moves the ne
 
 test("each bucket is its own meter ahead of the model families", () => {
   const perModel: LimitWindow[] = [
-    { scope: "claude-sonnet-4-6", exactScope: true, label: "Claude Sonnet 4.6", usedPercent: 40, windowSeconds: 0, resetsAt: iso(2), limitReached: false },
-    { scope: "gemini-3.1-pro-high", exactScope: true, label: "Gemini 3.1 Pro (High)", usedPercent: 0, windowSeconds: 0, resetsAt: null, limitReached: false },
+    {
+      scope: "claude-sonnet-4-6",
+      exactScope: true,
+      label: "Claude Sonnet 4.6",
+      usedPercent: 40,
+      windowSeconds: 0,
+      resetsAt: iso(2),
+      limitReached: false,
+    },
+    {
+      scope: "gemini-3.1-pro-high",
+      exactScope: true,
+      label: "Gemini 3.1 Pro (High)",
+      usedPercent: 0,
+      windowSeconds: 0,
+      resetsAt: null,
+      limitReached: false,
+    },
   ];
   const without = limitGroups("antigravity", limits(perModel), NOW);
   const groups = limitGroups("antigravity", limits([...perModel, ...antigravityQuotaBuckets(SUMMARY)]), NOW);
@@ -394,7 +410,11 @@ test("the marker survives the snapshot store and older snapshots read without it
     stored?.windows.map((window) => window.accountBucket),
     ["gemini-5h", "gemini-weekly", "3p-5h", "3p-weekly"],
   );
-  const older = limitsOf({ plan: "pro", windows: [{ scope: "gemini-2.5-flash", usedPercent: 100, windowSeconds: 0, resetsAt: iso(1), limitReached: true }], fetchedAt: iso(0) });
+  const older = limitsOf({
+    plan: "pro",
+    windows: [{ scope: "gemini-2.5-flash", usedPercent: 100, windowSeconds: 0, resetsAt: iso(1), limitReached: true }],
+    fetchedAt: iso(0),
+  });
   assert.equal(older?.windows.some(isAccountBucket), false);
   assert.equal(quotaExhausted(older ?? null, "gemini-2.5-flash", NOW), true);
 });

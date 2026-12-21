@@ -47,7 +47,10 @@ test("a picker keeps the saved alias and hides models of another kind", () => {
     ["embed", "gpt-4o"],
   );
   assert.deepEqual(
-    choicesForRole(models.filter((model) => model.role !== "embedding"), "rerank").map((model) => model.alias),
+    choicesForRole(
+      models.filter((model) => model.role !== "embedding"),
+      "rerank",
+    ).map((model) => model.alias),
     ["rerank"],
   );
   assert.deepEqual(

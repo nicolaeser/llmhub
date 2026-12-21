@@ -1,18 +1,6 @@
 "use client";
 
-import {
-  Children,
-  createContext,
-  isValidElement,
-  memo,
-  use,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ComponentProps,
-  type JSX,
-} from "react";
+import { Children, createContext, isValidElement, memo, use, useEffect, useMemo, useRef, useState, type ComponentProps, type JSX } from "react";
 import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown";
 import { Card, Separator, Table } from "@heroui/react";
 import { Image as ImageGlyph, Square, SquareCheck } from "lucide-react";
@@ -117,11 +105,7 @@ function SmallInlineCode({ children }: Md<"code">) {
 
 function TaskBox({ type, checked }: Md<"input">) {
   if (type !== "checkbox") return null;
-  return checked ? (
-    <SquareCheck size={16} aria-hidden className="text-accent" />
-  ) : (
-    <Square size={16} aria-hidden className="text-muted" />
-  );
+  return checked ? <SquareCheck size={16} aria-hidden className="text-accent" /> : <Square size={16} aria-hidden className="text-muted" />;
 }
 
 function taskItem(lineClass: string) {
@@ -272,11 +256,7 @@ const MarkdownBody = memo(function MarkdownBody({ source, small }: { source: str
     [footnotes],
   );
   return (
-    <ReactMarkdown
-      remarkPlugins={MARKDOWN_PLUGINS}
-      remarkRehypeOptions={options}
-      components={small ? SMALL_COMPONENTS : BASE_COMPONENTS}
-    >
+    <ReactMarkdown remarkPlugins={MARKDOWN_PLUGINS} remarkRehypeOptions={options} components={small ? SMALL_COMPONENTS : BASE_COMPONENTS}>
       {source}
     </ReactMarkdown>
   );

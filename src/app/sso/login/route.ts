@@ -2,13 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { env } from "@/lib/env";
 import { SESSION_COOKIE } from "@/lib/auth/cookie";
 import { readyProviderBySlug, readyProviders, resolveProvider } from "@/lib/auth/identity-providers";
-import {
-  buildAuthorizationUrl,
-  fetchOidcDiscovery,
-  oidcFailureFields,
-  oidcStateCookieOptions,
-  signOidcState,
-} from "@/lib/auth/oidc";
+import { buildAuthorizationUrl, fetchOidcDiscovery, oidcFailureFields, oidcStateCookieOptions, signOidcState } from "@/lib/auth/oidc";
 import { sanitizeReturnPath, withReturnQuery } from "@/lib/auth/return-path";
 import { sessionProvider } from "@/lib/auth/sso-sessions";
 import { errorFields } from "@/lib/logging/format";

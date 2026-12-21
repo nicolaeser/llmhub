@@ -35,13 +35,7 @@ async function signInProvider(providerId: string) {
   return provider && providerReady(provider) ? provider : null;
 }
 
-async function finishRoleCheck(input: {
-  code: string;
-  nonce: string;
-  verifier: string;
-  idpError: string;
-  providerId: string;
-}) {
+async function finishRoleCheck(input: { code: string; nonce: string; verifier: string; idpError: string; providerId: string }) {
   const result = await completeAppRolesCheck(input);
   const target = result ? "/settings?tab=sign-in" : "/account/login";
   const res = NextResponse.redirect(new URL(target, env.NEXT_PUBLIC_APP_URL));

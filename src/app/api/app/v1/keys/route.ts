@@ -7,6 +7,4 @@ export const dynamic = "force-dynamic";
 
 export const GET = appRoute({ permission: PERMISSIONS.KEYS_READ }, () => loadKeysPage());
 
-export const POST = appRoute({ permission: PERMISSIONS.KEYS_MANAGE, body: appKeyCreateSchema }, ({ body }) =>
-  createKey(body),
-);
+export const POST = appRoute({ permission: PERMISSIONS.KEYS_MANAGE, body: appKeyCreateSchema }, ({ body }) => createKey(body));

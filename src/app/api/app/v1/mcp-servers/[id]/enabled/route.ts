@@ -8,7 +8,6 @@ export const dynamic = "force-dynamic";
 
 const MANAGER = { anyOf: [PERMISSIONS.MCP_MANAGE] };
 
-export const PUT = appRoute(
-  { permission: MANAGER, platformOnly: true, params: idParamsSchema, body: mcpEnabledSchema },
-  ({ params, body }) => setMcpServerEnabled({ id: params.id, enabled: body.enabled }),
+export const PUT = appRoute({ permission: MANAGER, platformOnly: true, params: idParamsSchema, body: mcpEnabledSchema }, ({ params, body }) =>
+  setMcpServerEnabled({ id: params.id, enabled: body.enabled }),
 );

@@ -6,7 +6,8 @@ import type { BrowseEntry, ConnectorContext, SyncConnector, SyncItem } from "@/t
 const LIST_LIMIT = 10_000;
 const BROWSE_LIMIT = 200;
 
-const LIST_QUERY = "query ($limit: Int, $locale: String) { pages { list(limit: $limit, locale: $locale, orderBy: PATH) { id path locale title updatedAt isPublished } } }";
+const LIST_QUERY =
+  "query ($limit: Int, $locale: String) { pages { list(limit: $limit, locale: $locale, orderBy: PATH) { id path locale title updatedAt isPublished } } }";
 const SINGLE_QUERY = "query ($id: Int!) { pages { single(id: $id) { id path locale title description content render contentType updatedAt } } }";
 
 export function wikiEndpoint(config: Record<string, unknown>): string {
@@ -14,7 +15,12 @@ export function wikiEndpoint(config: Record<string, unknown>): string {
   return base.endsWith("/graphql") ? base : `${base}/graphql`;
 }
 
-async function graphql(ctx: ConnectorContext, query: string, variables: Record<string, unknown>, maxBytes?: number): Promise<Record<string, unknown>> {
+async function graphql(
+  ctx: ConnectorContext,
+  query: string,
+  variables: Record<string, unknown>,
+  maxBytes?: number,
+): Promise<Record<string, unknown>> {
   const response = await ctx.http.request(wikiEndpoint(ctx.connection.config), {
     method: "POST",
     headers: {

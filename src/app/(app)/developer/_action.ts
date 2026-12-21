@@ -11,14 +11,7 @@ import { loadPlaygroundKnowledge } from "@/lib/rag/playground-knowledge";
 import { createSetupTicket } from "@/lib/tool-setup/tickets";
 
 export async function loadDeveloperTabsAction() {
-  return runAction(() =>
-    grantedPermissions([
-      PERMISSIONS.PLAYGROUND_USE,
-      PERMISSIONS.KEYS_READ,
-      PERMISSIONS.MCP_READ,
-      PERMISSIONS.MCP_CONNECT,
-    ]),
-  );
+  return runAction(() => grantedPermissions([PERMISSIONS.PLAYGROUND_USE, PERMISSIONS.KEYS_READ, PERMISSIONS.MCP_READ, PERMISSIONS.MCP_CONNECT]));
 }
 
 export async function loadReplayAction(...args: Parameters<typeof loadReplay>) {

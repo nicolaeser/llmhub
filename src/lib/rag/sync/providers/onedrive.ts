@@ -44,7 +44,11 @@ export function graphPath(item: Record<string, unknown>): string {
 async function scopePath(ctx: ConnectorContext, source: Record<string, unknown>): Promise<string> {
   const folderId = textOf(source.folderId);
   if (!folderId) return "";
-  const item = jsonOf(await ctx.http.request(`${driveBase(ctx, source)}/items/${segment(folderId)}?$select=id,name,parentReference,root`, { headers: await authorized(ctx) }));
+  const item = jsonOf(
+    await ctx.http.request(`${driveBase(ctx, source)}/items/${segment(folderId)}?$select=id,name,parentReference,root`, {
+      headers: await authorized(ctx),
+    }),
+  );
   return item.root ? "" : graphPath(item);
 }
 
@@ -84,7 +88,10 @@ export const onedriveConnector: SyncConnector = {
       }));
       return appOnly(ctx)
         ? siteEntries
-        : [{ id: "me", name: "", kind: "drive", hint: "my_drive", config: { siteId: "", driveId: "", folderId: "" }, browsable: true }, ...siteEntries];
+        : [
+            { id: "me", name: "", kind: "drive", hint: "my_drive", config: { siteId: "", driveId: "", folderId: "" }, browsable: true },
+            ...siteEntries,
+          ];
     }
     if (siteId && !driveId) {
       const drives = jsonOf(await ctx.http.request(`${GRAPH_API}/sites/${segment(siteId)}/drives?$select=id,name,webUrl`, { headers }));
@@ -99,7 +106,9 @@ export const onedriveConnector: SyncConnector = {
     }
     const base = driveBase(ctx, { siteId, driveId });
     const parent = folderId ? `${base}/items/${segment(folderId)}` : `${base}/root`;
-    const children = jsonOf(await ctx.http.request(`${parent}/children?$top=${BROWSE_LIMIT}&$select=id,name,folder,parentReference`, { headers }));
+    const children = jsonOf(
+      await ctx.http.request(`${parent}/children?$top=${BROWSE_LIMIT}&$select=id,name,folder,parentReference`, { headers }),
+    );
     return listOf(children.value)
       .filter((item) => item.folder)
       .map((item): BrowseEntry => ({

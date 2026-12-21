@@ -55,12 +55,9 @@ function reusedError(message: string): GateError {
 }
 
 function inProgressError(): GateError {
-  return new GateError(
-    409,
-    "idempotency_key_in_progress",
-    "a request with this Idempotency-Key is still in progress; retry after it finished",
-    { param: IDEMPOTENCY_HEADER },
-  );
+  return new GateError(409, "idempotency_key_in_progress", "a request with this Idempotency-Key is still in progress; retry after it finished", {
+    param: IDEMPOTENCY_HEADER,
+  });
 }
 
 export function idempotencyKeyOf(headers: Headers): string | null {
@@ -74,7 +71,11 @@ function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical);
   if (!value || typeof value !== "object") return value;
   const record = value as Record<string, unknown>;
-  return Object.fromEntries(Object.keys(record).sort().map((name) => [name, canonical(record[name])]));
+  return Object.fromEntries(
+    Object.keys(record)
+      .sort()
+      .map((name) => [name, canonical(record[name])]),
+  );
 }
 
 function sha256(value: string | Uint8Array): string {
@@ -181,7 +182,9 @@ export async function claimIdempotencyKey(
 ): Promise<IdempotencyOutcome> {
   const id = idempotencyRowId(scope, key);
   for (let attempt = 0; attempt < CLAIM_ATTEMPTS; attempt += 1) {
-    const row = await db.orm.public.StoredObject.select(...ROW_FIELDS).where({ id }).first();
+    const row = await db.orm.public.StoredObject.select(...ROW_FIELDS)
+      .where({ id })
+      .first();
     if (row) {
       if (!abandoned(row, now)) return existingOutcome(row, fingerprint);
       const claim = await takeOver(id, row, fingerprint, now);
@@ -232,10 +235,7 @@ async function releaseLogged(claim: IdempotencyClaim): Promise<void> {
   });
 }
 
-async function completeLogged(
-  claim: IdempotencyClaim,
-  outcome: Parameters<typeof completeIdempotencyKey>[1],
-): Promise<boolean> {
+async function completeLogged(claim: IdempotencyClaim, outcome: Parameters<typeof completeIdempotencyKey>[1]): Promise<boolean> {
   return completeIdempotencyKey(claim, outcome).catch((err) => {
     logger.error("gateway.idempotency_store_failed", { rowId: claim.id, ...errorFields(err) });
     return false;
@@ -318,11 +318,7 @@ function replayMode(principal: Principal, bytes: number): IdempotencyReplayMode 
   return bytes > MAX_IDEMPOTENT_BODY_BYTES ? "too_large" : "body";
 }
 
-async function runClaimed(
-  claim: IdempotencyClaim,
-  request: IdempotentRequest,
-  run: () => Promise<Response>,
-): Promise<Response> {
+async function runClaimed(claim: IdempotencyClaim, request: IdempotentRequest, run: () => Promise<Response>): Promise<Response> {
   let kept = false;
   try {
     const response = await run();

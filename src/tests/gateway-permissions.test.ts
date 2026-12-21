@@ -50,10 +50,7 @@ async function providerChanges(): Promise<Call[]> {
     ["completeSignIn", () => connections.completeSignIn({ ticket: "ticket", code: "code" })],
     ["relinkProvider", () => connections.relinkProvider({ id: "p1", signIn: "sealed" })],
     ["saveAccountRouting", () => routing.saveAccountRouting({ kind: "codex", strategy: "smart" })],
-    [
-      "saveAutoReset",
-      () => routing.saveAutoReset({ kind: "codex", enabled: true, percent: 5000, scope: "pool" } as AutoResetInput),
-    ],
+    ["saveAutoReset", () => routing.saveAutoReset({ kind: "codex", enabled: true, percent: 5000, scope: "pool" } as AutoResetInput)],
     ["saveApiFallback", () => routing.saveApiFallback({ kind: "claude", enabled: true })],
     ["loadAssignmentOptions", () => routing.loadAssignmentOptions()],
     ["saveAssignments", () => routing.saveAssignments({ providerId: "p1", restricted: true, targets: [] })],
@@ -117,9 +114,8 @@ async function settingsReads(): Promise<Call[]> {
 
 async function settingsChanges(): Promise<Call[]> {
   const { saveGeneralSettings } = await import("@/lib/settings/general");
-  const { checkOidcIssuer, createIdentityProvider, issueScimToken, revokeScimToken, updateIdentityProvider } = await import(
-    "@/lib/settings/sign-in"
-  );
+  const { checkOidcIssuer, createIdentityProvider, issueScimToken, revokeScimToken, updateIdentityProvider } =
+    await import("@/lib/settings/sign-in");
   const { saveStorageSettings, testStorageSettings } = await import("@/lib/settings/storage");
   const { saveLogging } = await import("@/lib/settings/logging-alerts");
   const { saveCache } = await import("@/lib/settings/caching");
@@ -167,11 +163,7 @@ test("a company user with provider permissions on the role still cannot reach pr
 
 test("the viewer template is refused every provider, model, and settings change before reading data", async () => {
   const viewer = caller(roleTemplates.viewer);
-  await assertRefused(
-    viewer,
-    [...(await providerChanges()), ...(await modelChanges()), ...(await settingsChanges())],
-    /FORBIDDEN/,
-  );
+  await assertRefused(viewer, [...(await providerChanges()), ...(await modelChanges()), ...(await settingsChanges())], /FORBIDDEN/);
 });
 
 test("a role with only providers:read reads providers but changes nothing", async () => {
@@ -242,9 +234,7 @@ test("the provider console lists the model presets behind each provider only for
   const reader = await runAsPrincipal(caller([PERMISSIONS.PROVIDERS_READ]), () => loadProviderConsole());
   assert.equal(reader.presets, null);
   assert.equal(recordedDb.called("ModelTemplate").length, 0);
-  const modeler = await runAsPrincipal(caller([PERMISSIONS.PROVIDERS_READ, PERMISSIONS.MODELS_READ]), () =>
-    loadProviderConsole(),
-  );
+  const modeler = await runAsPrincipal(caller([PERMISSIONS.PROVIDERS_READ, PERMISSIONS.MODELS_READ]), () => loadProviderConsole());
   assert.deepEqual(modeler.presets, { p1: ["EU only"], p2: ["EU only", "Zero retention"], gone: ["Zero retention"] });
   const presets = recordedDb.called("ModelTemplate", "all")[0];
   assert.deepEqual(
@@ -438,18 +428,19 @@ test("health distinguishes recent traffic from older cooldowns and flags provide
   const ids = ["rejected", "limited", "idle"];
   recordedDb.reset({
     Deployment: {
-      all: () => ids.map((id) => ({
-        id,
-        kind: "claude",
-        groupAlias: "alias",
-        model: id,
-        provider: {
-          id: `provider-${id}`,
-          name: "Claude",
-          login: id === "rejected" ? { account: "local", tokens: "sensitive" } : null,
-          connect: id === "limited" ? { account: "shared" } : null,
-        },
-      })),
+      all: () =>
+        ids.map((id) => ({
+          id,
+          kind: "claude",
+          groupAlias: "alias",
+          model: id,
+          provider: {
+            id: `provider-${id}`,
+            name: "Claude",
+            login: id === "rejected" ? { account: "local", tokens: "sensitive" } : null,
+            connect: id === "limited" ? { account: "shared" } : null,
+          },
+        })),
     },
   });
   recordRejection("rejected", now + 30 * 60_000, now, { reason: "rejected", status: 403 });
@@ -465,7 +456,10 @@ test("health distinguishes recent traffic from older cooldowns and flags provide
   const admin = await runAsPrincipal(caller(["providers:read", "providers:manage"]), () => loadProviderHealth(15));
   assert.equal(admin.canManage, true);
   assert.equal(report.deployments.filter((row) => row.cooldownUntil).length, 2);
-  assert.deepEqual(report.deployments.filter((row) => row.rejected).map((row) => row.id), ["rejected"]);
+  assert.deepEqual(
+    report.deployments.filter((row) => row.rejected).map((row) => row.id),
+    ["rejected"],
+  );
 });
 
 test("a single cooldown reset does not clear unrelated endpoints or expand to an API provider", async () => {
@@ -478,12 +472,16 @@ test("a single cooldown reset does not clear unrelated endpoints or expand to an
   const provider = { id: "provider", kind: "openai", usageCeiling: 100 };
   recordedDb.reset({
     Deployment: {
-      all: (call) => ids
-        .filter((id) => matchesWhere({ id, providerId: provider.id }, call.where))
-        .map((id) => ({ id, kind: provider.kind, model: "test", provider })),
+      all: (call) =>
+        ids
+          .filter((id) => matchesWhere({ id, providerId: provider.id }, call.where))
+          .map((id) => ({ id, kind: provider.kind, model: "test", provider })),
     },
   });
-  await assert.rejects(runAsPrincipal(manager, () => resetCooldown({ id: provider.id, scope: "account" })), /VALIDATION/);
+  await assert.rejects(
+    runAsPrincipal(manager, () => resetCooldown({ id: provider.id, scope: "account" })),
+    /VALIDATION/,
+  );
   const result = await runAsPrincipal(manager, () => resetCooldown({ id: ids[0], scope: "endpoint" }));
   assert.deepEqual(result, { cleared: [ids[0]], blocked: 0, unknown: false });
   assert.deepEqual([...(await coolingDown(ids))], [ids[1]]);

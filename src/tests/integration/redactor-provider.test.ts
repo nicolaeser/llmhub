@@ -1,12 +1,7 @@
 import assert from "node:assert/strict";
 import { test, afterAll } from "bun:test";
 import db from "@/lib/db/prisma";
-import {
-  REDACTOR_ALIAS,
-  REDACTOR_DEPLOYMENT_ID,
-  REDACTOR_PROVIDER_ID,
-  syncRedactorProvider,
-} from "@/lib/bootstrap/redactor-provider";
+import { REDACTOR_ALIAS, REDACTOR_DEPLOYMENT_ID, REDACTOR_PROVIDER_ID, syncRedactorProvider } from "@/lib/bootstrap/redactor-provider";
 import { hiddenFrom } from "@/lib/gateway/routing/route-pool";
 import { loadGroup } from "@/lib/gateway/routing/runtime";
 import { assertModelRoles, featureModelChoices } from "@/lib/models/aliases";
@@ -24,7 +19,10 @@ test("LLMHUB_REDACTOR_URL keeps one internal-only pii-tracer route and switches 
     await syncRedactorProvider("http://redactor.test:8080");
     await syncRedactorProvider("http://redactor.test:9090");
     const provider = await db.orm.public.ProviderConnection.where({ id: REDACTOR_PROVIDER_ID }).firstOrThrow();
-    assert.deepEqual([provider.kind, provider.baseUrl, provider.internal, provider.enabled], ["openai_compat", "http://redactor.test:9090", true, true]);
+    assert.deepEqual(
+      [provider.kind, provider.baseUrl, provider.internal, provider.enabled],
+      ["openai_compat", "http://redactor.test:9090", true, true],
+    );
     assert.equal((await db.orm.public.Deployment.where({ groupAlias: REDACTOR_ALIAS, providerId: REDACTOR_PROVIDER_ID }).all()).length, 1);
 
     const group = await loadGroup(REDACTOR_ALIAS);

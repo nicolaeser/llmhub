@@ -33,13 +33,7 @@ import {
   usageBlockedUntil,
 } from "@/lib/gateway/upstreams/limit-store";
 import { limitsUpdatedAt } from "@/lib/gateway/upstreams/observed-limits";
-import {
-  parseResetState,
-  RESET_STATE_PREFIX,
-  resetCreditsView,
-  resetStateKey,
-  RETRY_WINDOW_MS,
-} from "@/lib/gateway/upstreams/reset-state";
+import { parseResetState, RESET_STATE_PREFIX, resetCreditsView, resetStateKey, RETRY_WINDOW_MS } from "@/lib/gateway/upstreams/reset-state";
 import { limitsSnapshot } from "@/lib/gateway/upstreams/subscription-limits";
 import { acquireLease, releaseLease } from "@/lib/jobs/lease";
 import { errorFields } from "@/lib/logging/format";
@@ -115,9 +109,7 @@ function liveWindow(window: LimitWindow, now: number): LimitWindow {
 }
 
 function resettableWindows(limits: SubscriptionLimits, now: number): LimitWindow[] {
-  return limits.windows
-    .filter((window) => !window.scope || isModelLimitWindow(window))
-    .map((window) => liveWindow(window, now));
+  return limits.windows.filter((window) => !window.scope || isModelLimitWindow(window)).map((window) => liveWindow(window, now));
 }
 
 export function accountUsage(limits: SubscriptionLimits | null, now: number): number | null {
@@ -258,10 +250,7 @@ async function cachedRead<T>(
     if (!res.value) logger.warn("provider.reset_status_invalid", { providerId: provider.id, kind: provider.kind });
     return entry;
   }
-  readBackoff.set(
-    provider.id,
-    res.status === 429 ? await rateLimitedUntil(provider, res.retryAfterMs, now) : now + READ_BACKOFF_MS,
-  );
+  readBackoff.set(provider.id, res.status === 429 ? await rateLimitedUntil(provider, res.retryAfterMs, now) : now + READ_BACKOFF_MS);
   logger.warn("provider.reset_status_failed", { providerId: provider.id, kind: provider.kind, status: res.status });
   return hit;
 }
@@ -335,23 +324,13 @@ async function settleStaleLocked(provider: ResetProvider, actor: string, now: nu
   return true;
 }
 
-function codexOptions(
-  limits: SubscriptionLimits | null,
-  list: CodexCreditList | null,
-  now: number,
-  rules: ResetOptionRules,
-): ResetOption[] {
+function codexOptions(limits: SubscriptionLimits | null, list: CodexCreditList | null, now: number, rules: ResetOptionRules): ResetOption[] {
   const listed = codexCreditViews(list, now);
   const credits = listed.length ? listed : [UNLISTED_CREDIT];
   return codexResetOptions(limits?.resetCredits?.applicable ?? 0, credits, limits?.windows ?? [], now, rules).options;
 }
 
-function claudeOptions(
-  provider: ResetProvider,
-  block: ClaudeResetBlock,
-  now: number,
-  rules: ResetOptionRules,
-): ResetOption[] {
+function claudeOptions(provider: ResetProvider, block: ClaudeResetBlock, now: number, rules: ResetOptionRules): ResetOption[] {
   const windows = block.windows.length ? block.windows : (limitsSnapshot(provider.id)?.windows ?? []);
   return claudeResetOptions(block, windows, now, rules).options;
 }
@@ -408,9 +387,7 @@ function scheduleRecheck(provider: ResetProvider, deployments: string[]): void {
 async function afterReset(provider: ResetProvider): Promise<void> {
   forgetResetStatus(provider.id);
   await expireViewQuietly(provider.id);
-  const deployments = (
-    await db.orm.public.Deployment.where({ providerId: provider.id }).select("id").all()
-  ).map((row) => row.id);
+  const deployments = (await db.orm.public.Deployment.where({ providerId: provider.id }).select("id").all()).map((row) => row.id);
   await clearCooldowns(deployments);
   const limits = await freshLimits(provider, 0).catch((err: unknown) => {
     logger.warn("provider.reset_refresh_failed", { providerId: provider.id, ...errorFields(err) });
@@ -507,9 +484,7 @@ async function resetView(
     stored = credits ? { ...credits, checkedAt: limits.fetchedAt } : null;
   } else {
     const status = await readClaude(provider, refresh ? CLAUDE_REFRESH_AGE_MS : CLAUDE_VIEW_AGE_MS, now);
-    stored = status?.value
-      ? { ...claudeResetCredits(status.value, now), checkedAt: iso(status.at), claude: status.value }
-      : null;
+    stored = status?.value ? { ...claudeResetCredits(status.value, now), checkedAt: iso(status.at), claude: status.value } : null;
   }
   const view = resetCreditsView(provider.kind, limits, stored, state, now);
   if (!view) return null;
@@ -524,13 +499,7 @@ export async function withResetDetails(
   const kind = provider.kind;
   if (!limits || !isResetKind(kind)) return limits;
   try {
-    const credits = await resetView(
-      { ...provider, kind },
-      limits,
-      options.refresh === true,
-      options.locked === true,
-      options.now ?? Date.now(),
-    );
+    const credits = await resetView({ ...provider, kind }, limits, options.refresh === true, options.locked === true, options.now ?? Date.now());
     return credits ? { ...limits, resetCredits: credits } : limits;
   } catch (err) {
     logger.warn("provider.reset_view_failed", { providerId: provider.id, kind, ...errorFields(err) });
@@ -547,10 +516,7 @@ export function resetViewDue(kind: string, resetsAt: number | null, refresh: boo
   return isResetKind(kind) && (resetsAt === null || now - resetsAt >= viewAgeMs(kind, refresh));
 }
 
-export async function refreshResetView(
-  provider: ResetProvider,
-  options: { refresh: boolean; now?: number },
-): Promise<boolean> {
+export async function refreshResetView(provider: ResetProvider, options: { refresh: boolean; now?: number }): Promise<boolean> {
   const kind = provider.kind;
   if (!isResetKind(kind)) return false;
   const now = options.now ?? Date.now();
@@ -577,11 +543,7 @@ async function usageLimits(provider: ResetProvider, now: number): Promise<Subscr
   });
 }
 
-async function applicableNow(
-  provider: ResetProvider & { kind: ResetKind },
-  now: number,
-  rules: ResetOptionRules,
-): Promise<boolean> {
+async function applicableNow(provider: ResetProvider & { kind: ResetKind }, now: number, rules: ResetOptionRules): Promise<boolean> {
   let options: ResetOption[];
   if (provider.kind === "codex") {
     const limits = await usageLimits(provider, now);
@@ -650,12 +612,7 @@ async function redeemDue(
   return outcomes.length ? outcomes : [skipped(reason)];
 }
 
-async function evaluateKind(
-  kind: ResetKind,
-  policy: AutoResetPolicy,
-  focusId: string | null,
-  now: number,
-): Promise<AutoResetOutcome[]> {
+async function evaluateKind(kind: ResetKind, policy: AutoResetPolicy, focusId: string | null, now: number): Promise<AutoResetOutcome[]> {
   const accounts = await db.orm.public.ProviderConnection.where({ kind, enabled: true })
     .where((provider) => provider.login.some({ status: "active" }))
     .select("id", "kind", "apiKey")

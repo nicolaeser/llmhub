@@ -29,11 +29,7 @@ export class DeadlineReader<T> {
   }
 }
 
-export function withIdleTimeout<T>(
-  source: ReadableStream<T>,
-  idleMs: number,
-  stalled: () => Error,
-): ReadableStream<T> {
+export function withIdleTimeout<T>(source: ReadableStream<T>, idleMs: number, stalled: () => Error): ReadableStream<T> {
   const reader = source.getReader();
   const reads = new DeadlineReader(reader);
   return new ReadableStream<T>(

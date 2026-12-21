@@ -36,9 +36,7 @@ test("the same authenticator code submitted in parallel is accepted once", async
     const { secret } = await enrollTotp(user.id);
     const code = await totpCode(secret);
 
-    const results = await Promise.allSettled(
-      Array.from({ length: 4 }, () => verifySecondFactor(user.id, { method: "totp", code })),
-    );
+    const results = await Promise.allSettled(Array.from({ length: 4 }, () => verifySecondFactor(user.id, { method: "totp", code })));
 
     assert.equal(results.filter((result) => result.status === "fulfilled").length, 1);
     for (const result of results.filter((entry) => entry.status === "rejected")) {
@@ -56,26 +54,19 @@ test("a recovery code signs in once, even in parallel, and is recorded", async (
     const { recoveryCodes } = await enrollTotp(user.id);
     const [first, second] = recoveryCodes;
 
-    const results = await Promise.allSettled(
-      Array.from({ length: 3 }, () => verifySecondFactor(user.id, { method: "recovery", code: first })),
-    );
-    assert.deepEqual(
-      results.map((result) => result.status).sort(),
-      ["fulfilled", "rejected", "rejected"],
-    );
-    await assert.rejects(
-      verifySecondFactor(user.id, { method: "recovery", code: first.toUpperCase() }),
-      authError("INVALID_SECOND_FACTOR"),
-    );
+    const results = await Promise.allSettled(Array.from({ length: 3 }, () => verifySecondFactor(user.id, { method: "recovery", code: first })));
+    assert.deepEqual(results.map((result) => result.status).sort(), ["fulfilled", "rejected", "rejected"]);
+    await assert.rejects(verifySecondFactor(user.id, { method: "recovery", code: first.toUpperCase() }), authError("INVALID_SECOND_FACTOR"));
+    assert.equal(await verifySecondFactor(user.id, { method: "recovery", code: second.replace("-", "") }), "RECOVERY");
     assert.equal(
-      await verifySecondFactor(user.id, { method: "recovery", code: second.replace("-", "") }),
-      "RECOVERY",
-    );
-    assert.equal((await db.orm.public.RecoveryCode.where({ userId: user.id }).where((row) => row.usedAt.isNotNull()).all()).length, 2);
-    assert.equal(
-      (await db.orm.public.UserSecurityEvent.where({ userId: user.id, action: "2fa.recovery_used" }).all()).length,
+      (
+        await db.orm.public.RecoveryCode.where({ userId: user.id })
+          .where((row) => row.usedAt.isNotNull())
+          .all()
+      ).length,
       2,
     );
+    assert.equal((await db.orm.public.UserSecurityEvent.where({ userId: user.id, action: "2fa.recovery_used" }).all()).length, 2);
   } finally {
     await data.cleanup();
   }
@@ -87,14 +78,8 @@ test("a failed check keeps its attempt and a successful one clears the user's fa
     const user = await data.user();
     const { secret } = await enrollTotp(user.id);
 
-    await assert.rejects(
-      verifySecondFactor(user.id, { method: "totp", code: await wrongTotpCode(secret) }),
-      authError("INVALID_SECOND_FACTOR"),
-    );
-    await assert.rejects(
-      verifySecondFactor(user.id, { method: "recovery", code: "0000-0000-0000-0000" }),
-      authError("INVALID_SECOND_FACTOR"),
-    );
+    await assert.rejects(verifySecondFactor(user.id, { method: "totp", code: await wrongTotpCode(secret) }), authError("INVALID_SECOND_FACTOR"));
+    await assert.rejects(verifySecondFactor(user.id, { method: "recovery", code: "0000-0000-0000-0000" }), authError("INVALID_SECOND_FACTOR"));
     assert.equal(await secondFactorFailures(user.id), 2);
 
     await verifySecondFactor(user.id, { method: "totp", code: await totpCode(secret) });
@@ -141,10 +126,7 @@ test("the tenth failure locks second factors, ends pending sign-ins, and records
     }
     assert.equal((await db.orm.public.LoginChallenge.where({ userId: user.id }).all()).length, 1);
 
-    await assert.rejects(
-      verifySecondFactor(user.id, { method: "totp", code: await wrongTotpCode(secret) }),
-      authError("SECOND_FACTOR_LOCKED"),
-    );
+    await assert.rejects(verifySecondFactor(user.id, { method: "totp", code: await wrongTotpCode(secret) }), authError("SECOND_FACTOR_LOCKED"));
     assert.equal((await db.orm.public.LoginChallenge.where({ userId: user.id }).all()).length, 0);
     assert.equal((await db.orm.public.UserSecurityEvent.where({ userId: user.id, action: "2fa.locked" }).all()).length, 1);
 
@@ -157,10 +139,7 @@ test("the tenth failure locks second factors, ends pending sign-ins, and records
       authError("SECOND_FACTOR_LOCKED"),
     );
     assert.equal(verified, false);
-    await assert.rejects(
-      verifySecondFactor(user.id, { method: "totp", code: await totpCode(secret) }),
-      authError("SECOND_FACTOR_LOCKED"),
-    );
+    await assert.rejects(verifySecondFactor(user.id, { method: "totp", code: await totpCode(secret) }), authError("SECOND_FACTOR_LOCKED"));
   } finally {
     await data.cleanup();
   }
@@ -183,7 +162,7 @@ test("parallel guesses cannot run more checks than the lockout allows", async ()
 
     assert.ok(checks <= 10, `ran ${checks} checks`);
     assert.ok(results.every((result) => result.status === "rejected"));
-    assert.ok(await secondFactorFailures(user.id) <= 10);
+    assert.ok((await secondFactorFailures(user.id)) <= 10);
   } finally {
     await data.cleanup();
   }
@@ -222,18 +201,9 @@ test("thirty failures within a day lock second factors after the short window ha
     await failures(28, 2);
     await failures(5, 25);
 
-    await assert.rejects(
-      verifySecondFactor(user.id, { method: "totp", code: await wrongTotpCode(secret) }),
-      authError("INVALID_SECOND_FACTOR"),
-    );
-    await assert.rejects(
-      verifySecondFactor(user.id, { method: "totp", code: await wrongTotpCode(secret) }),
-      authError("SECOND_FACTOR_LOCKED"),
-    );
-    await assert.rejects(
-      verifySecondFactor(user.id, { method: "totp", code: await totpCode(secret) }),
-      authError("SECOND_FACTOR_LOCKED"),
-    );
+    await assert.rejects(verifySecondFactor(user.id, { method: "totp", code: await wrongTotpCode(secret) }), authError("INVALID_SECOND_FACTOR"));
+    await assert.rejects(verifySecondFactor(user.id, { method: "totp", code: await wrongTotpCode(secret) }), authError("SECOND_FACTOR_LOCKED"));
+    await assert.rejects(verifySecondFactor(user.id, { method: "totp", code: await totpCode(secret) }), authError("SECOND_FACTOR_LOCKED"));
   } finally {
     await data.cleanup();
   }

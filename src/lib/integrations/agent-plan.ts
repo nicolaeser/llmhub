@@ -78,9 +78,7 @@ function workflowOf(endpoints: readonly EndpointDraft[]): WorkflowGraph {
 }
 
 function rulesFor(endpoints: readonly EndpointDraft[], message: string): PolicyRule[] {
-  const writes = endpoints
-    .filter((endpoint) => endpoint.sideEffect === "write")
-    .map((endpoint) => endpoint.operationId);
+  const writes = endpoints.filter((endpoint) => endpoint.sideEffect === "write").map((endpoint) => endpoint.operationId);
   const rules: PolicyRule[] = [
     { effect: "deny", effects: ["destructive"] },
     { effect: "deny", effects: ["sensitive"] },
@@ -88,17 +86,14 @@ function rulesFor(endpoints: readonly EndpointDraft[], message: string): PolicyR
   ];
   if (writes.length && wantsNotes(message)) rules.push({ effect: "allow", effects: ["write"], operations: writes });
   if (forbids(message, /\b(delet\w*|lösch\w*|destroy|remove)\b/i)) {
-    rules.unshift({ effect: "deny", operations: ["*"] , effects: ["destructive"] });
+    rules.unshift({ effect: "deny", operations: ["*"], effects: ["destructive"] });
   }
   return rules;
 }
 
 function reused(message: string, existing: readonly KnownIntegration[]): KnownIntegration | null {
   const text = message.toLowerCase();
-  return (
-    existing.find((item) => text.includes(item.slug.replaceAll("_", " ")) || text.includes(item.name.toLowerCase())) ??
-    null
-  );
+  return existing.find((item) => text.includes(item.slug.replaceAll("_", " ")) || text.includes(item.name.toLowerCase())) ?? null;
 }
 
 function checksFor(endpoints: readonly EndpointDraft[], rules: readonly PolicyRule[]): CheckResult[] {
@@ -162,7 +157,10 @@ export function planIntegration(input: {
       outputSchema: { type: "object" },
       graph: workflowOf(chosen.filter((endpoint) => endpoint.sideEffect === "read").slice(0, 4)),
       executionPolicy: defaultPolicyFor(chosen[0]!),
-      operationIds: chosen.filter((endpoint) => endpoint.sideEffect === "read").slice(0, 4).map((endpoint) => endpoint.operationId),
+      operationIds: chosen
+        .filter((endpoint) => endpoint.sideEffect === "read")
+        .slice(0, 4)
+        .map((endpoint) => endpoint.operationId),
     });
   }
   const assumptions = [
@@ -184,7 +182,9 @@ export function planIntegration(input: {
     limitations: usable.limitations,
     explanation,
     checks: checksFor(usable.endpoints, rules),
-    endpoints: input.spec?.trim() ? usable.endpoints.map((endpoint) => ({ ...endpoint, enabled: chosen.some((item) => item.operationId === endpoint.operationId) })) : [],
+    endpoints: input.spec?.trim()
+      ? usable.endpoints.map((endpoint) => ({ ...endpoint, enabled: chosen.some((item) => item.operationId === endpoint.operationId) }))
+      : [],
     tools: match ? [] : tools,
     rules,
     modelCalled: false,

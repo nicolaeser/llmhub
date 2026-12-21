@@ -132,5 +132,12 @@ export function providerSlug(name: string): string {
 }
 
 export function emailDomains(raw: string): string[] {
-  return [...new Set(raw.split(/[\s,;]+/).map((domain) => domain.trim().toLowerCase()).filter(Boolean))];
+  return [
+    ...new Set(
+      raw
+        .split(/[\s,;]+/)
+        .map((domain) => domain.trim().toLowerCase())
+        .filter(Boolean),
+    ),
+  ];
 }

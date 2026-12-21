@@ -89,9 +89,6 @@ export function inviteTarget(url: string): InviteTarget | null {
   const name = parsed.hostname.toLowerCase();
   const secure = parsed.protocol === "https:";
   const privateAddress =
-    name === "localhost" ||
-    PRIVATE_SUFFIXES.some((suffix) => name.endsWith(suffix)) ||
-    PRIVATE_IPV4.test(name) ||
-    PRIVATE_IPV6.test(name);
+    name === "localhost" || PRIVATE_SUFFIXES.some((suffix) => name.endsWith(suffix)) || PRIVATE_IPV4.test(name) || PRIVATE_IPV6.test(name);
   return { host: parsed.host, secure, privateAddress };
 }

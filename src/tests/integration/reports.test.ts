@@ -31,11 +31,7 @@ test("report actions need budgets:manage and spend:read-all", async () => {
     const spendOnly = sessionOf(await data.user(), { permissions: ["spend:read-all", "tenancy:read"] });
     const budgetOnly = sessionOf(await data.user(), { permissions: ["budgets:manage", "tenancy:read"] });
 
-    for (const call of [
-      () => saveReport(reportInput(org.id)),
-      () => deleteReport(report.id),
-      () => sendReportNow(report.id),
-    ]) {
+    for (const call of [() => saveReport(reportInput(org.id)), () => deleteReport(report.id), () => sendReportNow(report.id)]) {
       await assert.rejects(runAsPrincipal(spendOnly, call), (err: unknown) => err instanceof AuthError && err.code === "FORBIDDEN");
       await assert.rejects(runAsPrincipal(budgetOnly, call), failsWith("FORBIDDEN"));
     }
@@ -44,7 +40,10 @@ test("report actions need budgets:manage and spend:read-all", async () => {
     const reporter = sessionOf(await data.user(), { permissions: REPORTER });
     const saved = await runAsPrincipal(reporter, () => saveReport(reportInput(org.id)));
     assert.ok(saved.reports.some((row) => row.orgId === org.id && row.cadence === "weekly"));
-    await assert.rejects(runAsPrincipal(reporter, () => sendReportNow(report.id)), failsWith("MAIL_DISABLED"));
+    await assert.rejects(
+      runAsPrincipal(reporter, () => sendReportNow(report.id)),
+      failsWith("MAIL_DISABLED"),
+    );
   } finally {
     await data.cleanup();
   }
@@ -60,17 +59,35 @@ test("reports stay inside the caller's company and its departments", async () =>
     const manager = sessionOf(await data.user({ orgId: home.id }), { permissions: REPORTER });
     const as = <T>(fn: () => Promise<T>) => runAsPrincipal(manager, fn);
 
-    await assert.rejects(as(() => saveReport(reportInput(away.id))), failsWith("ORG_NOT_FOUND"));
-    await assert.rejects(as(() => saveReport(reportInput(home.id, { teamId: awayTeam.id }))), failsWith("TEAM_NOT_IN_ORG"));
-    await assert.rejects(as(() => saveReport(reportInput(home.id, { id: awayReport.id }))), failsWith("NOT_FOUND"));
-    await assert.rejects(as(() => deleteReport(awayReport.id)), failsWith("NOT_FOUND"));
-    await assert.rejects(as(() => sendReportNow(awayReport.id)), failsWith("NOT_FOUND"));
+    await assert.rejects(
+      as(() => saveReport(reportInput(away.id))),
+      failsWith("ORG_NOT_FOUND"),
+    );
+    await assert.rejects(
+      as(() => saveReport(reportInput(home.id, { teamId: awayTeam.id }))),
+      failsWith("TEAM_NOT_IN_ORG"),
+    );
+    await assert.rejects(
+      as(() => saveReport(reportInput(home.id, { id: awayReport.id }))),
+      failsWith("NOT_FOUND"),
+    );
+    await assert.rejects(
+      as(() => deleteReport(awayReport.id)),
+      failsWith("NOT_FOUND"),
+    );
+    await assert.rejects(
+      as(() => sendReportNow(awayReport.id)),
+      failsWith("NOT_FOUND"),
+    );
     assert.equal((await db.orm.public.UsageReport.where({ id: awayReport.id }).aggregate((aggregate) => ({ rows: aggregate.count() }))).rows, 1);
 
     const saved = await as(() => saveReport(reportInput(home.id)));
     assert.deepEqual([...new Set(saved.reports.map((row) => row.orgId))], [home.id]);
     const structure = await as(() => loadStructure());
-    assert.deepEqual(structure.reports.map((row) => row.orgId), [home.id]);
+    assert.deepEqual(
+      structure.reports.map((row) => row.orgId),
+      [home.id],
+    );
     assert.equal(structure.canReport, true);
   } finally {
     await data.cleanup();

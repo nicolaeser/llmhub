@@ -154,7 +154,10 @@ test("live log payload parsers drop malformed parts", () => {
     at: NOW,
     items: [{ id: "r1", startedAt: "2026-11-25T11:59:50.000Z", model: "m", endpoint: "/v1/chat/completions" }, { id: "r2" }],
   });
-  assert.deepEqual(running?.items.map((item) => item.id), ["r1"]);
+  assert.deepEqual(
+    running?.items.map((item) => item.id),
+    ["r1"],
+  );
   assert.equal(running?.items[0]?.stream, false);
   assert.equal(running?.items[0]?.output, "none");
   assert.equal(running?.items[0]?.sessionId, "");
@@ -207,9 +210,8 @@ test("usageRatio counts boosts into the cap and has no ratio without a cap", () 
 });
 
 test("request activity tracks a running request until its log row is written", async () => {
-  const { announceRequestLog, finishRequest, runningEntries, trackRequest, watchRequestActivity } = await import(
-    "@/lib/gateway/request-logs/request-activity"
-  );
+  const { announceRequestLog, finishRequest, runningEntries, trackRequest, watchRequestActivity } =
+    await import("@/lib/gateway/request-logs/request-activity");
   const seen: RequestActivity[] = [];
   const stop = watchRequestActivity((item) => seen.push(item));
   const trace = { endpoint: "/v1/messages" } as RequestTrace;
@@ -315,9 +317,15 @@ test("logStream sends running requests, new rows, and key budget for its filters
     const first = await readUntil(reader, (text) => text.includes("event: key"));
     assert.equal(afterCalls[0], NOW - 5_000);
     const [rowsEvent] = eventsOf(first, "rows") as { rows: RequestLogRow[] }[];
-    assert.deepEqual(rowsEvent?.rows.map((item) => item.id), ["old"]);
+    assert.deepEqual(
+      rowsEvent?.rows.map((item) => item.id),
+      ["old"],
+    );
     const [running] = eventsOf(first, "running") as { items: { id: string; orgId?: string }[] }[];
-    assert.deepEqual(running?.items.map((item) => item.id), ["run-1"]);
+    assert.deepEqual(
+      running?.items.map((item) => item.id),
+      ["run-1"],
+    );
     assert.equal(running?.items[0]?.orgId, undefined);
     const [key] = eventsOf(first, "key") as { usage: KeyBudgetUsage }[];
     assert.equal(key?.usage.spend, 1);
@@ -329,7 +337,10 @@ test("logStream sends running requests, new rows, and key budget for its filters
     emit(activity("row"));
     const second = await readUntil(reader, (text) => text.includes("event: key"));
     const [fresh] = eventsOf(second, "rows") as { rows: RequestLogRow[] }[];
-    assert.deepEqual(fresh?.rows.map((item) => item.id), ["new"]);
+    assert.deepEqual(
+      fresh?.rows.map((item) => item.id),
+      ["new"],
+    );
     assert.equal((eventsOf(second, "key")[0] as { usage: KeyBudgetUsage }).usage.spend, 2);
     assert.equal(eventsOf(second, "running").length, 0);
   } finally {
@@ -365,9 +376,8 @@ test("live output is shown only for running requests the viewer may read", () =>
 });
 
 test("noteStreamOutput keeps the first snapshot and skips another inside the gap", async () => {
-  const { finishRequest, noteStreamOutput, runningEntries, trackRequest, watchRequestOutput } = await import(
-    "@/lib/gateway/request-logs/request-activity"
-  );
+  const { finishRequest, noteStreamOutput, runningEntries, trackRequest, watchRequestOutput } =
+    await import("@/lib/gateway/request-logs/request-activity");
   const trace = { endpoint: "/v1/chat/completions" } as RequestTrace;
   const sessionId = "sess-note-pace";
   let notes = 0;
@@ -402,9 +412,8 @@ test("noteStreamOutput keeps the first snapshot and skips another inside the gap
 });
 
 test("noteRequestOutput stays empty until a snapshot has text", async () => {
-  const { finishRequest, noteRequestOutput, runningEntries, trackRequest, watchRequestOutput } = await import(
-    "@/lib/gateway/request-logs/request-activity"
-  );
+  const { finishRequest, noteRequestOutput, runningEntries, trackRequest, watchRequestOutput } =
+    await import("@/lib/gateway/request-logs/request-activity");
   const trace = { endpoint: "/v1/chat/completions" } as RequestTrace;
   const sessionId = "sess-note-output";
   let notes = 0;
@@ -445,9 +454,8 @@ test("noteRequestOutput stays empty until a snapshot has text", async () => {
 });
 
 test("live output honors content logging opt-outs and masks PII entities", async () => {
-  const { finishRequest, noteRequestOutput, runningEntries, setRequestLivePolicy, trackRequest } = await import(
-    "@/lib/gateway/request-logs/request-activity"
-  );
+  const { finishRequest, noteRequestOutput, runningEntries, setRequestLivePolicy, trackRequest } =
+    await import("@/lib/gateway/request-logs/request-activity");
   const keyOffTrace = { endpoint: "/v1/chat/completions" } as RequestTrace;
   const systemTrace = { endpoint: "/v1/chat/completions" } as RequestTrace;
   const maskedTrace = { endpoint: "/v1/chat/completions" } as RequestTrace;
@@ -464,11 +472,7 @@ test("live output honors content logging opt-outs and masks PII entities", async
       { model: "m", stream: true },
       Date.now(),
     );
-    trackRequest(
-      { ...base, system: "pii", trace: systemTrace } as unknown as Principal,
-      { model: "m", stream: true },
-      Date.now(),
-    );
+    trackRequest({ ...base, system: "pii", trace: systemTrace } as unknown as Principal, { model: "m", stream: true }, Date.now());
     trackRequest({ ...base, trace: maskedTrace } as unknown as Principal, { model: "m", stream: true }, Date.now());
     trackRequest({ ...base, trace: blockedTrace } as unknown as Principal, { model: "m", stream: true }, Date.now());
 
@@ -496,9 +500,8 @@ test("live output honors content logging opt-outs and masks PII entities", async
 });
 
 test("requests of a connected hub never show up as running requests or stream their output", async () => {
-  const { finishRequest, noteRequestOutput, runningEntries, trackRequest, watchRequestActivity } = await import(
-    "@/lib/gateway/request-logs/request-activity"
-  );
+  const { finishRequest, noteRequestOutput, runningEntries, trackRequest, watchRequestActivity } =
+    await import("@/lib/gateway/request-logs/request-activity");
   const trace = { endpoint: "/api/connect/v1/messages" } as RequestTrace;
   const principal = {
     orgId: "",
@@ -564,7 +567,7 @@ test("logStream sends live output only to a viewer who can read that org", async
         message: {
           role: "assistant",
           content: phrase,
-          tool_calls: [{ id: "call_live", type: "function", function: { name: "lookup", arguments: "{\"q\":1}" } }],
+          tool_calls: [{ id: "call_live", type: "function", function: { name: "lookup", arguments: '{"q":1}' } }],
         },
       },
     ],
@@ -607,7 +610,11 @@ test("logStream sends live output only to a viewer who can read that org", async
     assert.equal(running?.items.length, 1);
     assert.equal(running?.items[0]?.output, "live");
     assert.equal(running?.items[0]?.orgId, undefined);
-    const [output] = eventsOf(allowedText, "output") as { id: string; clipped: boolean; entries: { text: string; callId?: string; name?: string }[] }[];
+    const [output] = eventsOf(allowedText, "output") as {
+      id: string;
+      clipped: boolean;
+      entries: { text: string; callId?: string; name?: string }[];
+    }[];
     assert.equal(output?.entries[0]?.text, phrase);
     assert.equal(output?.entries[1]?.name, "lookup");
     assert.equal(output?.entries[1]?.callId, "call_live");

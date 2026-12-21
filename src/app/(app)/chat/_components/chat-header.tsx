@@ -2,17 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import { Button, Chip, Dropdown, Separator, Skeleton, Spinner, Tooltip, useOverlayState } from "@heroui/react";
-import {
-  MoreHorizontal,
-  PanelLeftOpen,
-  Pencil,
-  Pin,
-  PinOff,
-  SlidersHorizontal,
-  SquarePen,
-  Trash2,
-  type LucideIcon,
-} from "lucide-react";
+import { MoreHorizontal, PanelLeftOpen, Pencil, Pin, PinOff, SlidersHorizontal, SquarePen, Trash2, type LucideIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import ConfirmDialog from "@/components/console/confirm-dialog";
 import { useMediaQuery } from "@/lib/hooks/use-media-query";

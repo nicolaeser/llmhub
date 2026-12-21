@@ -8,13 +8,7 @@ import { useSecurityError } from "@/components/security/use-security-error";
 import type { SecurityOverview } from "@/types/security";
 import { changePasswordAction } from "../_action";
 
-export default function PasswordCard({
-  changedAt,
-  onChange,
-}: {
-  changedAt: string | null;
-  onChange: (overview: SecurityOverview) => void;
-}) {
+export default function PasswordCard({ changedAt, onChange }: { changedAt: string | null; onChange: (overview: SecurityOverview) => void }) {
   const t = useTranslations("Account.password");
   const format = useFormatter();
   const errorText = useSecurityError();
@@ -28,9 +22,7 @@ export default function PasswordCard({
       <Card.Header>
         <Card.Title>{t("title")}</Card.Title>
         <Card.Description>
-          {changedAt
-            ? t("changedAt", { date: format.dateTime(new Date(changedAt), { dateStyle: "medium" }) })
-            : t("neverChanged")}
+          {changedAt ? t("changedAt", { date: format.dateTime(new Date(changedAt), { dateStyle: "medium" }) }) : t("neverChanged")}
         </Card.Description>
       </Card.Header>
       <Form
@@ -53,29 +45,17 @@ export default function PasswordCard({
           });
         }}
       >
-        <TextField fullWidth
-          isRequired
-          type="password"
-          value={currentPassword}
-          onChange={setCurrentPassword}
-          isDisabled={pending}
-        >
+        <TextField fullWidth isRequired type="password" value={currentPassword} onChange={setCurrentPassword} isDisabled={pending}>
           <Label>{t("current")}</Label>
           <Input autoComplete="current-password" />
         </TextField>
-        <TextField fullWidth
-          isRequired
-          type="password"
-          minLength={10}
-          value={newPassword}
-          onChange={setNewPassword}
-          isDisabled={pending}
-        >
+        <TextField fullWidth isRequired type="password" minLength={10} value={newPassword} onChange={setNewPassword} isDisabled={pending}>
           <Label>{t("new")}</Label>
           <Input autoComplete="new-password" />
           <FieldError />
         </TextField>
-        <TextField fullWidth
+        <TextField
+          fullWidth
           isRequired
           type="password"
           value={confirmation}

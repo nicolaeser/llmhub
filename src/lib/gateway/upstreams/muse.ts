@@ -11,8 +11,7 @@ export const MUSE_DEVICE_URL = "https://auth.meta.com/oidc/device/authorization/
 export const MUSE_TOKEN_URL = "https://auth.meta.com/oidc/device/token/";
 export const MUSE_MINT_URL = "https://api.meta.ai/muse-code/key";
 export const MUSE_AUTH_USER_AGENT = "muse-code/1.0.2";
-export const MUSE_USER_AGENT =
-  "muse-build/1.3.0 (interactive; macos-aarch64; build ac7280f2aca67769d1455a8847bb502b617d50f6)";
+export const MUSE_USER_AGENT = "muse-build/1.3.0 (interactive; macos-aarch64; build ac7280f2aca67769d1455a8847bb502b617d50f6)";
 export const MUSE_CLIENT_TAG = "tbh:tui";
 export const MUSE_KEY_EXPIRES_AT = Date.UTC(9999, 0, 1);
 export const MUSE_USAGE_EVENT = "response.subscription_usage";
@@ -97,12 +96,9 @@ export function museFailure(data: JsonMap, now = Date.now()): GateError {
   const code = Number(error.code);
   const status = Number.isInteger(code) && code >= 400 && code <= 599 ? code : 502;
   const resetsAt = asNumber(error.resets_at, 0) * 1000;
-  return new GateError(
-    status,
-    "upstream_error",
-    asString(error.message) || asString(data.message) || "upstream response failed",
-    { retryAt: status === 429 && resetsAt > now ? resetsAt : null },
-  );
+  return new GateError(status, "upstream_error", asString(error.message) || asString(data.message) || "upstream response failed", {
+    retryAt: status === 429 && resetsAt > now ? resetsAt : null,
+  });
 }
 
 export function museStreamOptions(onUsage?: (windows: LimitWindow[]) => void): ResponsesStreamOptions {

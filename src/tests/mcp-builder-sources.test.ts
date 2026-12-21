@@ -155,9 +155,7 @@ const SOURCE_TEXT = ["Pets guide", "# Reference", "Pasted note", "DELETE /pets",
 function assertNothingStored() {
   const writes = recordedDb.calls.filter((call) => !READS.has(call.method));
   assert.deepEqual(
-    writes
-      .map((call) => `${call.model}.${call.method}`)
-      .filter((write) => !METERING_WRITES.has(write) && !write.endsWith(".increment")),
+    writes.map((call) => `${call.model}.${call.method}`).filter((write) => !METERING_WRITES.has(write) && !write.endsWith(".increment")),
     [],
   );
   for (const call of writes) {
@@ -207,7 +205,10 @@ test("every source reaches the model with its own section while credentials stay
     ],
   );
   assert.equal(result.source, "model");
-  assert.deepEqual(result.tools.map((tool) => tool.name), ["list_pets"]);
+  assert.deepEqual(
+    result.tools.map((tool) => tool.name),
+    ["list_pets"],
+  );
   assert.equal(result.importedFrom, null);
   const operations = new Map((result.coverage?.operations ?? []).map((entry) => [`${entry.method} ${entry.path}`, entry]));
   assert.equal(operations.get("GET /pets")?.status, "covered");
@@ -215,7 +216,9 @@ test("every source reaches the model with its own section while credentials stay
   assert.equal(operations.get("GET /owners")?.code, "no_answer");
   assert.equal(operations.get("POST /pets")?.code, "no_answer");
   assert.equal(result.coverage?.pending, 0);
-  const batch = gateway.upstream.map((call) => call.body!).find((body) => String(userParts(body)[0]!.text).includes("Operations in this batch"))!;
+  const batch = gateway.upstream
+    .map((call) => call.body!)
+    .find((body) => String(userParts(body)[0]!.text).includes("Operations in this batch"))!;
   const parts = userParts(batch);
   const text = String(parts[0]!.text);
   assert.match(text, /### op\d+: GET \/pets/);
@@ -243,16 +246,19 @@ test("every source reaches the model with its own section while credentials stay
 
 test("OpenAPI documents on one API base are imported and a spec for another base is reported", async () => {
   prepare();
-  const result = await draft(
-    { template: "readonly", instruction: "Build the read operations.", docs: "Some prose about the API." },
-    [upload("orders.yaml", "application/yaml", YAML_SPEC), upload("other.json", "application/json", SPEC)],
-  );
+  const result = await draft({ template: "readonly", instruction: "Build the read operations.", docs: "Some prose about the API." }, [
+    upload("orders.yaml", "application/yaml", YAML_SPEC),
+    upload("other.json", "application/json", SPEC),
+  ]);
   assert.equal(result.source, "openapi");
   assert.equal(result.name, "Uploaded Orders");
   assert.equal(result.baseUrl, "https://orders.example.com/api");
   assert.deepEqual(result.importedFrom, { kind: "file", name: "orders.yaml" });
   assert.deepEqual(result.unused, [{ kind: "file", name: "other.json" }]);
-  assert.deepEqual(result.tools.map((tool) => tool.name), ["listOrders"]);
+  assert.deepEqual(
+    result.tools.map((tool) => tool.name),
+    ["listOrders"],
+  );
   assert.equal(result.coverage?.covered, 1);
   assert.equal(gateway.upstream.length, 0);
   assertNothingStored();
@@ -285,9 +291,18 @@ test("documentation pages next to an OpenAPI document add the operations the spe
   const operations = new Map((result.coverage?.operations ?? []).map((entry) => [`${entry.method} ${entry.path}`, entry]));
   assert.deepEqual([...operations.keys()].sort(), ["GET /pets", "POST /pets"]);
   assert.equal(operations.get("GET /pets")?.tool, "listPets");
-  assert.deepEqual(operations.get("GET /pets")?.sources.map((source) => source.origin).sort(), ["hint", "spec", "text"]);
+  assert.deepEqual(
+    operations
+      .get("GET /pets")
+      ?.sources.map((source) => source.origin)
+      .sort(),
+    ["hint", "spec", "text"],
+  );
   assert.equal(operations.get("POST /pets")?.tool, "create_pet");
-  assert.deepEqual(result.tools.map((tool) => tool.name), ["listPets", "create_pet"]);
+  assert.deepEqual(
+    result.tools.map((tool) => tool.name),
+    ["listPets", "create_pet"],
+  );
   assert.deepEqual(result.importedFrom, { kind: "file", name: "other.json" });
   const prompts = gateway.upstream.map((call) => String((call.body!.messages as JsonMap[])[1]!.content));
   assert.ok(prompts.some((prompt) => /### op\d+: POST \/pets/.test(prompt)));
@@ -311,7 +326,10 @@ test("a rejected credential answers MCP_BUILDER_FETCH_AUTH for that link without
     draft({
       template: "readonly",
       instruction: "x",
-      links: [link("/reference", { auth: "query", name: "api_key", secret: QUERY }), link("/guide", { auth: "bearer", secret: `${BEARER}-old` })],
+      links: [
+        link("/reference", { auth: "query", name: "api_key", secret: QUERY }),
+        link("/guide", { auth: "bearer", secret: `${BEARER}-old` }),
+      ],
     }),
   );
   assert.ok(err instanceof McpSourceError);
@@ -336,7 +354,13 @@ test("uploads are limited in number, size, and type", async () => {
   prepare();
   const small = upload("a.md", "text/markdown", "# a");
   const base = { template: "readonly", instruction: "x" };
-  await assert.rejects(draft(base, Array.from({ length: 11 }, () => small)), /^Error: MCP_BUILDER_FILES_COUNT$/);
+  await assert.rejects(
+    draft(
+      base,
+      Array.from({ length: 11 }, () => small),
+    ),
+    /^Error: MCP_BUILDER_FILES_COUNT$/,
+  );
   const big = upload("big.pdf", "application/pdf", new Uint8Array(MAX_BUILDER_FILE_BYTES + 1));
   await assert.rejects(
     draft(base, [small, big]),

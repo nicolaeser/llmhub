@@ -146,7 +146,8 @@ const FETCH_PAGE: JsonMap = {
   type: "function",
   function: {
     name: "fetch_page",
-    description: "Load a documentation page that was not crawled, on the site of one of the documentation links. It uses the sign-in of that link.",
+    description:
+      "Load a documentation page that was not crawled, on the site of one of the documentation links. It uses the sign-in of that link.",
     parameters: {
       type: "object",
       properties: {
@@ -276,7 +277,10 @@ async function runTool(ctx: AgentContext, call: McpToolCall, room: number): Prom
     const listed = await library.list(filter, cursor, LIST_PAGE_SIZE);
     if (!listed.pages.length) return "No crawled page matches.";
     const lines = listed.pages.map((page) => `- ${page.url}${page.title ? ` | ${page.title}` : ""}`);
-    const more = listed.next !== null ? `\nShowing ${cursor + 1}-${listed.next} of ${listed.total}. Call list_pages with cursor ${listed.next} for more.` : "";
+    const more =
+      listed.next !== null
+        ? `\nShowing ${cursor + 1}-${listed.next} of ${listed.total}. Call list_pages with cursor ${listed.next} for more.`
+        : "";
     return clipped(`${lines.join("\n")}${more}`, Math.min(READ_PAGE_CHARS, room));
   }
   if (call.name === "read_page" || call.name === "fetch_page") {
@@ -394,7 +398,10 @@ export function nextBatch(operations: McpOperation[]): McpOperation[] {
   const redrafts = pending.filter(isRedraft);
   if (redrafts.length) {
     const page = redrafts[0]!.sources[0]?.url ?? "";
-    const ordered = [...redrafts.filter((operation) => (operation.sources[0]?.url ?? "") === page), ...redrafts.filter((operation) => (operation.sources[0]?.url ?? "") !== page)];
+    const ordered = [
+      ...redrafts.filter((operation) => (operation.sources[0]?.url ?? "") === page),
+      ...redrafts.filter((operation) => (operation.sources[0]?.url ?? "") !== page),
+    ];
     return ordered.slice(0, RETRY_BATCH_OPERATIONS);
   }
   const fewest = Math.min(...pending.map((operation) => operation.attempts));
@@ -402,7 +409,10 @@ export function nextBatch(operations: McpOperation[]): McpOperation[] {
   const size = first.attempts > 0 ? RETRY_BATCH_OPERATIONS : BATCH_OPERATIONS;
   const page = first.sources[0]?.url ?? "";
   const peers = pending.filter((operation) => operation.attempts === fewest);
-  const ordered = [...peers.filter((operation) => (operation.sources[0]?.url ?? "") === page), ...peers.filter((operation) => (operation.sources[0]?.url ?? "") !== page)];
+  const ordered = [
+    ...peers.filter((operation) => (operation.sources[0]?.url ?? "") === page),
+    ...peers.filter((operation) => (operation.sources[0]?.url ?? "") !== page),
+  ];
   return ordered.slice(0, size);
 }
 
@@ -576,13 +586,7 @@ function worseDraft(candidate: { issues: McpJevIssue[]; score: number }, previou
   return candidate.score < previous.score;
 }
 
-function settleDraft(
-  ctx: ReviewContext,
-  drafted: Drafted,
-  issues: McpJevIssue[],
-  score: number,
-  judged: boolean,
-): void {
+function settleDraft(ctx: ReviewContext, drafted: Drafted, issues: McpJevIssue[], score: number, judged: boolean): void {
   const { state } = ctx.run;
   const { operation } = drafted;
   const previous = operation.review;
@@ -591,8 +595,10 @@ function settleDraft(
   recordIssues(state.review, issues);
   let best = { issues, score };
   const kept = state.tools.some((tool) => tool.name === operation.tool);
-  if (drafted.candidate && previous && kept && worseDraft({ issues, score }, previous)) best = { issues: previous.issues, score: previous.score };
-  else if (drafted.candidate && kept) state.tools = state.tools.map((tool) => (tool.name === operation.tool ? { ...drafted.tool, name: operation.tool } : tool));
+  if (drafted.candidate && previous && kept && worseDraft({ issues, score }, previous))
+    best = { issues: previous.issues, score: previous.score };
+  else if (drafted.candidate && kept)
+    state.tools = state.tools.map((tool) => (tool.name === operation.tool ? { ...drafted.tool, name: operation.tool } : tool));
   else if (drafted.candidate) state.tools = mergeTools(state.tools, [{ ...drafted.tool, name: operation.tool }], Number.MAX_SAFE_INTEGER);
   const passed = !blocking(best.issues);
   operation.review = { status: statusAfter(passed, judged, previous, specOnly(operation)), rounds, score: best.score, issues: best.issues };
@@ -624,7 +630,11 @@ async function reviewDrafts(ctx: ReviewContext, drafted: Drafted[]): Promise<boo
   let verdicts = new Map<string, { score: number; issues: McpJevIssue[] }>();
   if (wanted.length && jevOpen()) {
     const items: JevItem[] = await Promise.all(
-      wanted.map(async ({ entry }) => ({ operation: entry.operation, tool: entry.tool, context: await run.contextOf(entry.operation).catch(() => "") })),
+      wanted.map(async ({ entry }) => ({
+        operation: entry.operation,
+        tool: entry.tool,
+        context: await run.contextOf(entry.operation).catch(() => ""),
+      })),
     );
     const outcome = await judgeOperations(items, jevAsk(ctx), reviewBase(run), run.state.server ?? undefined);
     verdicts = outcome.verdicts;
@@ -640,7 +650,12 @@ async function reviewDrafts(ctx: ReviewContext, drafted: Drafted[]): Promise<boo
   return exhausted;
 }
 
-async function reviewBatch(ctx: ReviewContext, batch: McpOperation[], candidates: Map<string, HostedTool>, redrafting: Set<string>): Promise<boolean> {
+async function reviewBatch(
+  ctx: ReviewContext,
+  batch: McpOperation[],
+  candidates: Map<string, HostedTool>,
+  redrafting: Set<string>,
+): Promise<boolean> {
   const drafted: Drafted[] = [];
   for (const operation of batch) {
     if (redrafting.has(operation.id)) {
@@ -658,7 +673,9 @@ async function reviewBatch(ctx: ReviewContext, batch: McpOperation[], candidates
 
 async function reviewImported(ctx: ReviewContext): Promise<"done" | "stopped" | "exhausted"> {
   const { state } = ctx.run;
-  const open = state.operations.filter((operation) => operation.status === "covered" && !operation.review && operation.code !== "existing" && specOnly(operation));
+  const open = state.operations.filter(
+    (operation) => operation.status === "covered" && !operation.review && operation.code !== "existing" && specOnly(operation),
+  );
   for (let start = 0; start < open.length; start += SPEC_LINT_CHUNK) {
     const drafted = open.slice(start, start + SPEC_LINT_CHUNK).flatMap((operation) => {
       const tool = toolNamed(state, operation.tool);
@@ -673,12 +690,16 @@ async function reviewImported(ctx: ReviewContext): Promise<"done" | "stopped" | 
 function reviewContext(run: CoverageRun, ctx: AgentContext): ReviewContext | null {
   if (!run.review) return null;
   run.state.review ??= emptyLedger(Boolean(run.review.jev), run.review.model);
-  const judge = run.review.jev ? { complete: run.review.jev, library: run.library, tools: reviewerTools(run.library), deadline: ctx.deadline } : null;
+  const judge = run.review.jev
+    ? { complete: run.review.jev, library: run.library, tools: reviewerTools(run.library), deadline: ctx.deadline }
+    : null;
   return { run, review: run.review, judge, failures: 0 };
 }
 
 export function batchSystem(lessons: string[]): string {
-  return lessons.length ? `${BATCH_SYSTEM}\nLessons the reviewer found in earlier batches of this API:\n${lessons.map((lesson) => `- ${lesson}`).join("\n")}` : BATCH_SYSTEM;
+  return lessons.length
+    ? `${BATCH_SYSTEM}\nLessons the reviewer found in earlier batches of this API:\n${lessons.map((lesson) => `- ${lesson}`).join("\n")}`
+    : BATCH_SYSTEM;
 }
 
 async function stopForBudget(run: CoverageRun): Promise<McpCoverageState> {
@@ -794,7 +815,10 @@ export async function discoverOperations(input: {
           ],
           null,
         );
-        found = discoveredOf(turn.text, taken.map((page) => page.url));
+        found = discoveredOf(
+          turn.text,
+          taken.map((page) => page.url),
+        );
         succeeded = true;
       } catch (err) {
         if (isBudgetError(err)) throw err;

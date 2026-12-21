@@ -15,11 +15,7 @@ import { createProvider } from "@/lib/providers/connections";
 import { GET as instanceRoute } from "@/app/api/app/v1/instance/route";
 import { GET as setupRoute } from "@/app/api/app/v1/chat/setup/route";
 import { GET as listRoute, POST as createRoute } from "@/app/api/app/v1/chat/conversations/route";
-import {
-  DELETE as deleteRoute,
-  GET as getRoute,
-  PATCH as patchRoute,
-} from "@/app/api/app/v1/chat/conversations/[id]/route";
+import { DELETE as deleteRoute, GET as getRoute, PATCH as patchRoute } from "@/app/api/app/v1/chat/conversations/[id]/route";
 import { POST as sendRoute } from "@/app/api/app/v1/chat/conversations/[id]/messages/route";
 import { POST as stopRoute } from "@/app/api/app/v1/chat/conversations/[id]/stop/route";
 import { POST as uploadRoute } from "@/app/api/app/v1/chat/attachments/route";
@@ -59,7 +55,15 @@ let held: { release: () => void; promise: Promise<void> } | null = null;
 let upstreamRefusal: { status: number; message: string } | null = null;
 
 type Problem = { code?: string; status?: number; title?: string; detail?: string; errors?: { pointer?: string; parameter?: string }[] };
-type CallInit = { method?: string; token?: string; json?: unknown; body?: BodyInit; params?: Record<string, string>; search?: string; signal?: AbortSignal };
+type CallInit = {
+  method?: string;
+  token?: string;
+  json?: unknown;
+  body?: BodyInit;
+  params?: Record<string, string>;
+  search?: string;
+  signal?: AbortSignal;
+};
 
 function hold() {
   let release = () => {};
@@ -109,7 +113,10 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   const body = typeof init?.body === "string" ? (JSON.parse(init.body) as JsonMap) : null;
   if (url === `${UPSTREAM}/chat/completions`) {
     if (upstreamRefusal) {
-      return Response.json({ error: { message: upstreamRefusal.message, type: "invalid_request_error", code: "invalid_api_key" } }, { status: upstreamRefusal.status });
+      return Response.json(
+        { error: { message: upstreamRefusal.message, type: "invalid_request_error", code: "invalid_api_key" } },
+        { status: upstreamRefusal.status },
+      );
     }
     if (body?.stream === true) return streamed(init?.signal);
     return Response.json({
@@ -173,7 +180,12 @@ function eventsOf(text: string): StreamEvent[] {
     .filter((lines) => lines.length > 0)
     .map((lines) => ({
       event: lines.find((line) => line.startsWith("event: "))?.slice(7) ?? "",
-      data: JSON.parse(lines.filter((line) => line.startsWith("data: ")).map((line) => line.slice(6)).join("\n")) as JsonMap,
+      data: JSON.parse(
+        lines
+          .filter((line) => line.startsWith("data: "))
+          .map((line) => line.slice(6))
+          .join("\n"),
+      ) as JsonMap,
     }));
 }
 
@@ -225,7 +237,9 @@ async function chatUser(permissions: readonly Permission[] = [P.CHAT_USE]) {
 }
 
 async function png(width: number, height: number): Promise<Buffer> {
-  return sharp({ create: { width, height, channels: 3, background: { r: 40, g: 90, b: 200 } } }).png().toBuffer();
+  return sharp({ create: { width, height, channels: 3, background: { r: 40, g: 90, b: 200 } } })
+    .png()
+    .toBuffer();
 }
 
 function upload(bytes: Buffer, name: string, type: string): FormData {
@@ -299,7 +313,10 @@ test("conversations are created, paged, searched, read, changed, and deleted onl
   const marker = uniqueName("title").slice(-12);
 
   const setup = await ok<ChatSetup>(setupRoute, { token: alice.token });
-  assert.ok(setup.models.some((model) => model.id === alias), "the model is offered");
+  assert.ok(
+    setup.models.some((model) => model.id === alias),
+    "the model is offered",
+  );
   assert.equal(setup.limits.maxAttachments, 10);
 
   const plain = await ok<ChatConversation>(createRoute, { method: "POST", token: alice.token, json: { model: alias } });
@@ -320,10 +337,18 @@ test("conversations are created, paged, searched, read, changed, and deleted onl
   assert.equal(named.settings.reasoning, "low");
 
   const unknownField = await refused(createRoute, { method: "POST", token: alice.token, json: { model: alias, bogus: 1 } }, 422, "VALIDATION");
-  assert.ok(unknownField.errors?.some((entry) => entry.pointer === "#/bogus"), JSON.stringify(unknownField.errors));
+  assert.ok(
+    unknownField.errors?.some((entry) => entry.pointer === "#/bogus"),
+    JSON.stringify(unknownField.errors),
+  );
   const unknownParameter = await refused(listRoute, { token: alice.token, search: "?bogus=1" }, 400, "INVALID_PARAMETER");
   assert.ok(unknownParameter.errors?.length);
-  await refused(sendRoute, { method: "POST", token: alice.token, params: { id: plain.id }, json: { text: "x", extra: true } }, 422, "VALIDATION");
+  await refused(
+    sendRoute,
+    { method: "POST", token: alice.token, params: { id: plain.id }, json: { text: "x", extra: true } },
+    422,
+    "VALIDATION",
+  );
 
   const created = [plain.id, named.id];
   for (let index = created.length; index < CHAT_PAGE_SIZE + 3; index += 1) {
@@ -342,10 +367,16 @@ test("conversations are created, paged, searched, read, changed, and deleted onl
   assert.deepEqual([...listed].sort(), [...created].sort());
   await refused(listRoute, { token: alice.token, search: "?cursor=not-a-cursor" }, 400, "INVALID_PARAMETER");
   const blank = await ok<ChatConversationPage>(listRoute, { token: alice.token, search: "?cursor=&q=" });
-  assert.deepEqual(blank.rows.map((row) => row.id), first.rows.map((row) => row.id));
+  assert.deepEqual(
+    blank.rows.map((row) => row.id),
+    first.rows.map((row) => row.id),
+  );
 
   const found = await ok<ChatConversationPage>(listRoute, { token: alice.token, search: `?q=${encodeURIComponent(`${marker} ALPHA`)}` });
-  assert.deepEqual(found.rows.map((row) => row.id), [named.id]);
+  assert.deepEqual(
+    found.rows.map((row) => row.id),
+    [named.id],
+  );
 
   const renamed = await ok<ChatConversation>(patchRoute, {
     method: "PATCH",
@@ -427,7 +458,10 @@ test("a message streams the answer in contract order and stores it; a second sen
   assert.match(res.headers.get("content-type") ?? "", /^text\/event-stream/);
   const events = await streamReader(res).rest();
   const names = events.map((entry) => entry.event);
-  assert.ok(names.every((name) => STREAM_EVENTS.has(name)), names.join(","));
+  assert.ok(
+    names.every((name) => STREAM_EVENTS.has(name)),
+    names.join(","),
+  );
   assert.equal(names[0], "message.start");
   assert.equal(names.at(-1), "message.end");
   assert.equal(names.filter((name) => name === "message.end").length, 1);
@@ -440,7 +474,10 @@ test("a message streams the answer in contract order and stores it; a second sen
   assert.equal(start.user.role, "user");
   assert.equal(textOf(start.user), "Hello there");
   assert.equal(start.assistant.model, alias);
-  const deltas = events.filter((entry) => entry.event === "text.delta").map((entry) => String(entry.data.text)).join("");
+  const deltas = events
+    .filter((entry) => entry.event === "text.delta")
+    .map((entry) => String(entry.data.text))
+    .join("");
   assert.equal(deltas, "Hello from the stub.");
   const usage = events[usageAt]!.data as { prompt: number; completion: number; total: number };
   assert.deepEqual([usage.prompt, usage.completion, usage.total], [7, 5, 12]);
@@ -452,7 +489,10 @@ test("a message streams the answer in contract order and stores it; a second sen
 
   const reread = await ok<ChatConversation>(getRoute, { token: alice.token, params: target });
   assert.equal(reread.running, false);
-  assert.deepEqual(reread.messages?.map((message) => message.role), ["user", "assistant"]);
+  assert.deepEqual(
+    reread.messages?.map((message) => message.role),
+    ["user", "assistant"],
+  );
   assert.equal(reread.messages?.[0]?.id, start.user.id);
   assert.deepEqual(reread.messages?.[1], stored);
   assert.equal(reread.messageCount, 2);

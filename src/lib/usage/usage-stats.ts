@@ -1,9 +1,6 @@
 import type { ChargebackParts, SliceRow, UsageSlice, UsageSummary } from "@/types/usage";
 
-type SliceKey = keyof Pick<
-  UsageSlice,
-  "model" | "teamId" | "orgId" | "projectId" | "memberId" | "keyId" | "userId"
->;
+type SliceKey = keyof Pick<UsageSlice, "model" | "teamId" | "orgId" | "projectId" | "memberId" | "keyId" | "userId">;
 
 const CHARGEBACK_PARTS = ["orgId", "teamId", "projectId", "memberId", "keyId", "userId", "model"] as const;
 const SLICE_DIMENSIONS = ["day", "keyId", "teamId", "orgId", "projectId", "memberId", "userId", "model"] as const;
@@ -61,15 +58,11 @@ export function sliceName(row: UsageSlice, key: SliceKey): string {
 }
 
 export function groupSpend(rows: UsageSlice[], key: SliceKey): SliceRow[] {
-  return rollUp(rows.filter(billable), (row) => sliceName(row, key)).sort(
-    (a, b) => b.spend - a.spend,
-  );
+  return rollUp(rows.filter(billable), (row) => sliceName(row, key)).sort((a, b) => b.spend - a.spend);
 }
 
 export function groupRequestHealth(rows: UsageSlice[], key: SliceKey): SliceRow[] {
-  return rollUp(rows, (row) => sliceName(row, key)).sort(
-    (a, b) => (b.requests ?? 0) - (a.requests ?? 0),
-  );
+  return rollUp(rows, (row) => sliceName(row, key)).sort((a, b) => (b.requests ?? 0) - (a.requests ?? 0));
 }
 
 export function groupCache(rows: UsageSlice[], key: SliceKey): SliceRow[] {
@@ -163,9 +156,7 @@ export function labelBreakdown(daily: UsageSlice[], labeled: UsageSlice[]): Usag
 }
 
 export function groupByLabel(rows: UsageSlice[]): SliceRow[] {
-  return rollUp(rows, (row) => row.label ?? "").sort(
-    (a, b) => b.spend - a.spend || (b.requests ?? 0) - (a.requests ?? 0),
-  );
+  return rollUp(rows, (row) => row.label ?? "").sort((a, b) => b.spend - a.spend || (b.requests ?? 0) - (a.requests ?? 0));
 }
 
 export const CHARGEBACK_COLUMNS = [
@@ -242,14 +233,7 @@ export function chargebackTable(
   });
 }
 
-export const LABEL_SUMMARY_COLUMNS = [
-  "label_key",
-  "label_value",
-  "requests",
-  "spend",
-  "prompt_tokens",
-  "completion_tokens",
-] as const;
+export const LABEL_SUMMARY_COLUMNS = ["label_key", "label_value", "requests", "spend", "prompt_tokens", "completion_tokens"] as const;
 
 export function labelSummaryTable(
   groups: { key: string; rows: SliceRow[] }[],
@@ -267,9 +251,7 @@ export function labelSummaryTable(
 }
 
 export function usageDays(start: Date, count: number): string[] {
-  return Array.from({ length: count }, (_, index) =>
-    new Date(start.getTime() + index * 86400000).toISOString().slice(0, 10),
-  );
+  return Array.from({ length: count }, (_, index) => new Date(start.getTime() + index * 86400000).toISOString().slice(0, 10));
 }
 
 export function summarizeUsage(rows: UsageSlice[], days: string[]): UsageSummary {

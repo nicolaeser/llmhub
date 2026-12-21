@@ -20,9 +20,7 @@ export default function SpendMeter({ budget, label }: { budget: BudgetView; labe
   return (
     <div className="min-w-0 space-y-1.5">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 text-xs">
-        <span className="text-foreground tabular-nums">
-          {t("spendOf", { spend: budget.spend, cap: budget.maxBudget + budget.boost })}
-        </span>
+        <span className="text-foreground tabular-nums">{t("spendOf", { spend: budget.spend, cap: budget.maxBudget + budget.boost })}</span>
         <span className={`tabular-nums ${RATIO_TEXT[meterColor(ratio)]}`}>{format.number(ratio, "percent")}</span>
       </div>
       <Meter size="sm" value={ratio * 100} color={meterColor(ratio)} aria-label={label}>

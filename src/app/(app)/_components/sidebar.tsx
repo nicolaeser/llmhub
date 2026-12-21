@@ -103,15 +103,7 @@ function NavItems({
   );
 }
 
-function NavSections({
-  sections,
-  collapsed,
-  onNavigate,
-}: {
-  sections: NavSection[];
-  collapsed: boolean;
-  onNavigate?: () => void;
-}) {
+function NavSections({ sections, collapsed, onNavigate }: { sections: NavSection[]; collapsed: boolean; onNavigate?: () => void }) {
   const t = useTranslations("Sidebar");
   const idPrefix = useId();
 
@@ -139,12 +131,7 @@ function NavSections({
                 {t(section.labelKey)}
               </p>
             )}
-            <NavItems
-              items={section.items}
-              collapsed={false}
-              labelledBy={section.untitled ? undefined : labelId}
-              onNavigate={onNavigate}
-            />
+            <NavItems items={section.items} collapsed={false} labelledBy={section.untitled ? undefined : labelId} onNavigate={onNavigate} />
           </div>
         );
       })}
@@ -169,11 +156,7 @@ function ConsoleNavigation({
   return (
     <nav aria-label={t("primaryNav")} className="flex min-h-0 flex-1 flex-col">
       <div className={`min-h-0 flex-1 overflow-y-auto py-2 ${collapsed ? "px-2" : "px-3"}`}>
-        <NavSections
-          sections={sections.filter((section) => !section.pinned)}
-          collapsed={collapsed}
-          onNavigate={onNavigate}
-        />
+        <NavSections sections={sections.filter((section) => !section.pinned)} collapsed={collapsed} onNavigate={onNavigate} />
       </div>
       {pinned.length ? (
         <div className={collapsed ? "px-2 py-2" : "px-3 py-2"}>
@@ -194,9 +177,7 @@ function BrandLink({ permissions, collapsed }: { permissions: readonly Permissio
       className={`flex h-14 shrink-0 items-center gap-2.5 ${collapsed ? "justify-center" : "px-5"}`}
     >
       <BrandMark />
-      {collapsed ? null : (
-        <span className="truncate text-sm font-semibold tracking-tight text-foreground">{t("appName")}</span>
-      )}
+      {collapsed ? null : <span className="truncate text-sm font-semibold tracking-tight text-foreground">{t("appName")}</span>}
     </Link>
   );
 }
@@ -222,18 +203,12 @@ export default function Sidebar({
 
   const openDrawer = useCallback(() => setDrawerPath(pathname), [pathname]);
   const toggleCollapsed = useCallback(() => writeSidebarCookie(!collapsed), [collapsed]);
-  const navigation = useMemo(
-    () => ({ open: openDrawer, collapsed, toggleCollapsed }),
-    [openDrawer, collapsed, toggleCollapsed],
-  );
+  const navigation = useMemo(() => ({ open: openDrawer, collapsed, toggleCollapsed }), [openDrawer, collapsed, toggleCollapsed]);
 
   return (
     <ConsoleNav.Provider value={navigation}>
       <div className="flex h-svh bg-background text-foreground">
-        <aside
-          aria-label={t("sidebar")}
-          className={`hidden shrink-0 flex-col bg-background md:flex ${collapsed ? "w-16" : "w-60"}`}
-        >
+        <aside aria-label={t("sidebar")} className={`hidden shrink-0 flex-col bg-background md:flex ${collapsed ? "w-16" : "w-60"}`}>
           <BrandLink permissions={permissions} collapsed={collapsed} />
           <ScopeSwitcher variant={collapsed ? "rail" : "expanded"} />
           <ConsoleNavigation permissions={permissions} collapsed={collapsed} />
@@ -247,11 +222,7 @@ export default function Sidebar({
         </aside>
         <Separator orientation="vertical" className="hidden md:block" />
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
-        <Drawer.Backdrop
-          variant="blur"
-          isOpen={drawerOpen}
-          onOpenChange={(open) => setDrawerPath(open ? pathname : null)}
-        >
+        <Drawer.Backdrop variant="blur" isOpen={drawerOpen} onOpenChange={(open) => setDrawerPath(open ? pathname : null)}>
           <Drawer.Content placement="left">
             <Drawer.Dialog>
               <Drawer.CloseTrigger aria-label={tCommon("close")} />

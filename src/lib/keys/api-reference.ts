@@ -8,10 +8,7 @@ import { listKeys } from "@/lib/keys/view";
 
 export async function loadApiRef() {
   const session = await requirePermission(PERMISSIONS.KEYS_READ);
-  const [keys, models] = await Promise.all([
-    listKeys(session),
-    apiModelChoices(),
-  ]);
+  const [keys, models] = await Promise.all([listKeys(session), apiModelChoices()]);
   return {
     paths: OPENAPI_PATHS,
     models: models.map((choice) => choice.alias),

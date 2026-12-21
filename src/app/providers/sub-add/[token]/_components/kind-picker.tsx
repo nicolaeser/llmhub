@@ -33,11 +33,7 @@ export default function KindPicker({
       {kinds.map((kind) => {
         const selected = value === kind;
         return (
-          <Card
-            key={kind}
-            variant="secondary"
-            className={selected ? "border border-accent bg-accent/8 p-0" : "border border-transparent p-0"}
-          >
+          <Card key={kind} variant="secondary" className={selected ? "border border-accent bg-accent/8 p-0" : "border border-transparent p-0"}>
             <Radio value={kind} className="mt-0 h-full w-full">
               <Radio.Content className="h-full w-full items-start gap-3 p-3">
                 <IconTile icon={kindIcon(kind)} tone={selected ? "accent" : "neutral"} />

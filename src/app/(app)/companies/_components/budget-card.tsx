@@ -6,13 +6,7 @@ import { useFormatter, useTranslations } from "next-intl";
 import AnimatedNumber from "@/components/console/animated-number";
 import { useClock } from "@/lib/hooks/use-clock";
 import { Link } from "@/i18n/routing";
-import {
-  budgetPeriod,
-  exhaustionParts,
-  headroom,
-  meterColor,
-  parseBudgetPeriodParts,
-} from "@/lib/utils/budget";
+import { budgetPeriod, exhaustionParts, headroom, meterColor, parseBudgetPeriodParts } from "@/lib/utils/budget";
 import type { BudgetView, CapLink } from "@/types/structure";
 import { budgetRatio } from "@/lib/tenancy/company-view";
 
@@ -45,16 +39,7 @@ export default function BudgetCard({
   const resetsAt = budget.resetsAt ? new Date(budget.resetsAt) : null;
   const period = budgetPeriod(budget.budgetDuration) ?? "";
   const periodParts = parseBudgetPeriodParts(period);
-  const periodPreset =
-    period === "1h"
-      ? "hourly"
-      : period === "1d"
-        ? "daily"
-        : period === "7d"
-          ? "weekly"
-          : period === "30d"
-            ? "monthly"
-            : null;
+  const periodPreset = period === "1h" ? "hourly" : period === "1d" ? "daily" : period === "7d" ? "weekly" : period === "30d" ? "monthly" : null;
   const periodLabel = periodPreset
     ? tBudgets("periods", { period: periodPreset })
     : periodParts
@@ -124,9 +109,7 @@ export default function BudgetCard({
           </div>
           <div className="min-w-0">
             <dt className="text-xs text-muted">{t("available")}</dt>
-            <dd
-              className={`text-lg font-semibold tabular-nums ${binding && binding.amount <= 0 ? "text-danger" : ""}`}
-            >
+            <dd className={`text-lg font-semibold tabular-nums ${binding && binding.amount <= 0 ? "text-danger" : ""}`}>
               {binding ? <AnimatedNumber value={binding.amount} format="currency" fromZero /> : t("unlimited")}
             </dd>
           </div>
@@ -146,11 +129,7 @@ export default function BudgetCard({
             })}
           </p>
         ) : null}
-        {exhaust ? (
-          <p className="text-sm text-muted">
-            {tBudgets("exhausts", { unit: exhaust.unit, count: exhaust.count })}
-          </p>
-        ) : null}
+        {exhaust ? <p className="text-sm text-muted">{tBudgets("exhausts", { unit: exhaust.unit, count: exhaust.count })}</p> : null}
         {limitedBy ? (
           <Alert status={limitedBy.amount <= 0 ? "danger" : "warning"}>
             <Alert.Indicator />

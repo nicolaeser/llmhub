@@ -39,11 +39,7 @@ export function metadataOf(value: unknown): CredentialMetadata {
   };
 }
 
-export function authHeadersFor(
-  method: AuthMethod,
-  envelope: SecretEnvelope,
-  metadata: CredentialMetadata,
-): Record<string, string> {
+export function authHeadersFor(method: AuthMethod, envelope: SecretEnvelope, metadata: CredentialMetadata): Record<string, string> {
   if (method === "api_key" && envelope.apiKey) {
     return { [metadata.headerName || "x-api-key"]: envelope.apiKey };
   }

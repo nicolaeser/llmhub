@@ -11,12 +11,7 @@ export function parseBudgetDurationMs(duration: string): number | null {
   return parts.count * (parts.unit === "hour" ? MS_PER_HOUR : MS_PER_DAY);
 }
 
-export function periodElapsed(
-  duration: string,
-  resetAt: Date | null | undefined,
-  now: Date,
-  createdAt?: Date | null,
-): boolean {
+export function periodElapsed(duration: string, resetAt: Date | null | undefined, now: Date, createdAt?: Date | null): boolean {
   const windowMs = parseBudgetDurationMs(duration);
   if (windowMs == null) return false;
   const start = resetAt ?? createdAt ?? now;
@@ -25,10 +20,7 @@ export function periodElapsed(
 
 export type PeriodSpend = { spend: number; resetsAt: string | null };
 
-export function periodSpend(
-  holder: Pick<SpendHolder, "spend" | "budgetDuration" | "spendResetAt" | "createdAt">,
-  now: Date,
-): PeriodSpend {
+export function periodSpend(holder: Pick<SpendHolder, "spend" | "budgetDuration" | "spendResetAt" | "createdAt">, now: Date): PeriodSpend {
   if (periodElapsed(holder.budgetDuration, holder.spendResetAt, now, holder.createdAt)) {
     return { spend: 0, resetsAt: null };
   }
@@ -40,12 +32,7 @@ export function periodSpend(
   };
 }
 
-export function capExceeded(
-  spend: number,
-  maxBudget: number,
-  extra = 0,
-): boolean {
+export function capExceeded(spend: number, maxBudget: number, extra = 0): boolean {
   if (!(maxBudget > 0)) return false;
   return spend >= maxBudget + extra;
 }
-

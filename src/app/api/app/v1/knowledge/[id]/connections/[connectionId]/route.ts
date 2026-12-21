@@ -14,10 +14,7 @@ export const PATCH = appRoute(
   },
 );
 
-export const DELETE = appRoute(
-  { permission: PERMISSIONS.KNOWLEDGE_MANAGE, params: connectionParamsSchema },
-  async ({ params }) => {
-    await assertConnectionOfStore(params.id, params.connectionId);
-    return deleteKnowledgeConnection(params.connectionId);
-  },
-);
+export const DELETE = appRoute({ permission: PERMISSIONS.KNOWLEDGE_MANAGE, params: connectionParamsSchema }, async ({ params }) => {
+  await assertConnectionOfStore(params.id, params.connectionId);
+  return deleteKnowledgeConnection(params.connectionId);
+});

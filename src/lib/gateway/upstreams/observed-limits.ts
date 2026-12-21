@@ -15,7 +15,7 @@ const OBSERVED_WINDOWS = [
 const MODEL_WINDOW = { claim: "seven_day_overage_included", key: "7d_oi" } as const;
 const CODEX_PREFIX = "x-codex";
 const CODEX_SLOTS = ["primary", "secondary"] as const;
-const UNIFIED_STATUSES =["allowed", "allowed_warning", "rejected"] as const;
+const UNIFIED_STATUSES = ["allowed", "allowed_warning", "rejected"] as const;
 const MAX_UTILIZATION = 1.5;
 const FULL_PERCENT = 100;
 const SECONDS_EPOCH_LIMIT = 100_000_000_000;
@@ -76,7 +76,8 @@ export function claudeSessionEvidence(headers: Headers, windows: LimitWindow[]):
     unified(headers, "representative-claim") === "five_hour" ||
     unifiedStatus(unified(headers, "5h-status")) ||
     resetTime(unified(headers, "5h-reset")) !== null
-  ) return true;
+  )
+    return true;
   return sessionEvidence(windows);
 }
 
@@ -143,8 +144,7 @@ export function claudeRejectionReset(headers: Headers, now: number): number | nu
   const rejected = windows.filter((window) => window.status === "rejected");
   const anyAllowed = windows.some((window) => window.status === "allowed" || window.status === "allowed_warning");
   const unreported = !overall && windows.every((window) => window.status === null);
-  const claimRejected =
-    overall === "rejected" && (OBSERVED_WINDOWS.some((spec) => spec.claim === claim) || !anyAllowed);
+  const claimRejected = overall === "rejected" && (OBSERVED_WINDOWS.some((spec) => spec.claim === claim) || !anyAllowed);
   if (!rejected.length && !claimRejected && !unreported) {
     const reset = modelRejected(headers) ? modelReset(headers, true) : null;
     return reset !== null && reset > now ? reset : null;
@@ -170,9 +170,7 @@ function resetMs(window: LimitWindow): number | null {
 }
 
 function sameReading(a: LimitWindow, b: LimitWindow): boolean {
-  return (
-    sameWindow(a, b) && a.usedPercent === b.usedPercent && a.resetsAt === b.resetsAt && a.limitReached === b.limitReached
-  );
+  return sameWindow(a, b) && a.usedPercent === b.usedPercent && a.resetsAt === b.resetsAt && a.limitReached === b.limitReached;
 }
 
 export function observedWindowsSince(before: LimitWindow[], after: LimitWindow[]): LimitWindow[] {
@@ -213,11 +211,7 @@ function resetAhead(window: LimitWindow, now: number): boolean {
   return reset === null || reset > now;
 }
 
-export function withModelLimitReached(
-  limits: SubscriptionLimits,
-  reached: LimitWindow,
-  now: number,
-): SubscriptionLimits | null {
+export function withModelLimitReached(limits: SubscriptionLimits, reached: LimitWindow, now: number): SubscriptionLimits | null {
   const index = limits.windows.findIndex(isModelLimitWindow);
   const prior = index < 0 ? null : limits.windows[index]!;
   if (prior?.limitReached && resetAhead(prior, now) && (reached.resetsAt === null || !resetMoved(prior, reached))) {

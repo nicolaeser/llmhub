@@ -39,15 +39,11 @@ export function numberSpec(locale: string, options: Intl.NumberFormatOptions, va
   const signDisplay = quietSign(options);
   if (options.notation === "compact") {
     const digits = options.maximumSignificantDigits;
-    const step = digits
-      ? Math.pow(10, magnitude(value) - digits + 1)
-      : Math.pow(10, -(options.maximumFractionDigits ?? 0));
+    const step = digits ? Math.pow(10, magnitude(value) - digits + 1) : Math.pow(10, -(options.maximumFractionDigits ?? 0));
     return { locale, frame: { ...options, signDisplay }, step };
   }
   const parts = Number.isFinite(value) ? new Intl.NumberFormat(locale, options).formatToParts(value) : [];
-  const decimals = parts
-    .filter((part) => part.type === "fraction")
-    .reduce((total, part) => total + part.value.length, 0);
+  const decimals = parts.filter((part) => part.type === "fraction").reduce((total, part) => total + part.value.length, 0);
   const scale = options.style === "percent" ? 100 : 1;
   return {
     locale,
@@ -69,11 +65,7 @@ export function frameFormat(spec: NumberSpec): (value: number) => string {
   return (value) => formatter.format(value);
 }
 
-export function countPlan(
-  previous: number | null,
-  next: number,
-  options: { reduced: boolean; fromZero: boolean; step: number },
-): CountPlan {
+export function countPlan(previous: number | null, next: number, options: { reduced: boolean; fromZero: boolean; step: number }): CountPlan {
   if (!Number.isFinite(next)) return { from: next, to: next, animate: false };
   const start = previous ?? (options.fromZero ? 0 : next);
   const from = Number.isFinite(start) ? start : next;
@@ -85,12 +77,7 @@ export function restThreshold(from: number, to: number, step: number): number {
   return Math.max(step / 2, Math.abs(to - from) * REST_SHARE);
 }
 
-export function springStep(
-  state: SpringState,
-  target: number,
-  seconds: number,
-  config: SpringConfig = COUNT_SPRING,
-): SpringState {
+export function springStep(state: SpringState, target: number, seconds: number, config: SpringConfig = COUNT_SPRING): SpringState {
   let { position, velocity } = state;
   let left = Math.max(0, seconds);
   while (left > 0) {

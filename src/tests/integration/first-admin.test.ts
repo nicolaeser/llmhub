@@ -26,8 +26,7 @@ test("setup refuses to create a second owner once any user exists", async () => 
 
     assert.deepEqual(result, { ok: false, error: "SETUP_ALREADY_COMPLETE" });
     assert.equal(
-      (await db.orm.public.User.where((row, { fns }) => fns.or(row.email.eq(input.email), row.username.eq(input.username))).all())
-        .length,
+      (await db.orm.public.User.where((row, { fns }) => fns.or(row.email.eq(input.email), row.username.eq(input.username))).all()).length,
       0,
     );
     assert.equal(
@@ -65,7 +64,7 @@ test("setup reports input problems with their policy codes and allows ten attemp
 });
 
 test("racing setup requests on an empty user table create exactly one owner and no session", async () => {
-  if (((await db.orm.public.User.all()).length) > 0) {
+  if ((await db.orm.public.User.all()).length > 0) {
     console.warn("skipped: the user table is not empty");
     return;
   }
@@ -79,10 +78,11 @@ test("racing setup requests on an empty user table create exactly one owner and 
       }),
     );
 
-    assert.deepEqual(
-      results.map((result) => (result.ok ? "ok" : result.error)).sort(),
-      ["SETUP_ALREADY_COMPLETE", "SETUP_ALREADY_COMPLETE", "ok"],
-    );
+    assert.deepEqual(results.map((result) => (result.ok ? "ok" : result.error)).sort(), [
+      "SETUP_ALREADY_COMPLETE",
+      "SETUP_ALREADY_COMPLETE",
+      "ok",
+    ]);
     const owners = await db.orm.public.User.where((row) => row.email.in(inputs.map((input) => input.email)))
       .include("role")
       .all();

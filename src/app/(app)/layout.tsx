@@ -11,11 +11,7 @@ import { requireAuth } from "@/lib/auth/guards";
 import { currentBuild } from "@/lib/updates/build";
 import { SIDEBAR_COOKIE, sidebarCollapsed } from "@/lib/utils/sidebar-cookie";
 
-export default async function AppLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const session = await requireAuth();
   const scope = await consoleScopeOf(session);
   const collapsed = sidebarCollapsed((await cookies()).get(SIDEBAR_COOKIE)?.value);

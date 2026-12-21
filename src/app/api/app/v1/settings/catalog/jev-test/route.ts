@@ -5,7 +5,6 @@ import { jevConnectionTestBodySchema } from "@/schemas/app/settings";
 
 export const dynamic = "force-dynamic";
 
-export const POST = appRoute(
-  { permission: PERMISSIONS.SETTINGS_MANAGE, platformOnly: true, body: jevConnectionTestBodySchema },
-  ({ body }) => testJevConnection(body),
+export const POST = appRoute({ permission: PERMISSIONS.SETTINGS_MANAGE, platformOnly: true, body: jevConnectionTestBodySchema }, ({ body }) =>
+  testJevConnection(body),
 );

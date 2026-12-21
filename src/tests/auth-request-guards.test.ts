@@ -7,15 +7,9 @@ const APP = "https://hub.example.com";
 
 test("same-origin check accepts the app origin and the request host", () => {
   assert.equal(isSameOriginRequest(new Headers({ origin: APP }), APP), true);
+  assert.equal(isSameOriginRequest(new Headers({ origin: "http://localhost:3000", host: "localhost:3000" }), APP), true);
   assert.equal(
-    isSameOriginRequest(new Headers({ origin: "http://localhost:3000", host: "localhost:3000" }), APP),
-    true,
-  );
-  assert.equal(
-    isSameOriginRequest(
-      new Headers({ origin: "https://proxy.example.com", "x-forwarded-host": "proxy.example.com", host: "app:3000" }),
-      APP,
-    ),
+    isSameOriginRequest(new Headers({ origin: "https://proxy.example.com", "x-forwarded-host": "proxy.example.com", host: "app:3000" }), APP),
     true,
   );
   assert.equal(isSameOriginRequest(new Headers({ "sec-fetch-site": "same-origin" }), APP), true);
@@ -27,10 +21,7 @@ test("same-origin check rejects cross-site and opaque origins", () => {
   assert.equal(isSameOriginRequest(new Headers({ origin: "null" }), APP), false);
   assert.equal(isSameOriginRequest(new Headers({ "sec-fetch-site": "cross-site", origin: APP }), APP), false);
   assert.equal(isSameOriginRequest(new Headers({ "sec-fetch-site": "same-site" }), APP), false);
-  assert.equal(
-    isSameOriginRequest(new Headers({ origin: "https://evil.example", host: "hub.example.com" }), APP),
-    false,
-  );
+  assert.equal(isSameOriginRequest(new Headers({ origin: "https://evil.example", host: "hub.example.com" }), APP), false);
 });
 
 test("memory request windows enforce the limit and reset after the window", () => {

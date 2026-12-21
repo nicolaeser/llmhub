@@ -136,7 +136,13 @@ test("rate validation enforces count, bounds, units, match values, and unique un
     ],
   ];
   for (const input of refused) assert.equal(mediaRatesSchema.safeParse(input).success, false, JSON.stringify(input).slice(0, 80));
-  assert.equal(mediaRatesSchema.safeParse([{ unit: "image", price: 10_000 }, { unit: "second", price: 0 }]).success, true);
+  assert.equal(
+    mediaRatesSchema.safeParse([
+      { unit: "image", price: 10_000 },
+      { unit: "second", price: 0 },
+    ]).success,
+    true,
+  );
   assert.throws(() => normalizeRates([{ unit: "image", price: -1 }]));
   assert.deepEqual(normalizeRates([{ unit: "image", price: 0.05, match: { size: " 1024x1024 " } }]), [
     { unit: "image", price: 0.05, match: { size: "1024x1024" } },
@@ -421,10 +427,7 @@ test("the media estimate uses operator rates, then reference rates, then the tok
   const body = { model: "imagen", prompt: "a cat", n: 3 };
   const plan = { operation: "image.generation" as const };
   assert.equal(estimateMediaCost(imagen, group("imagen", [imagen]), body, plan, at, "", null), 0.12);
-  assert.equal(
-    estimateMediaCost(imagen, group("imagen", [imagen]), body, plan, at, "", [{ unit: "image", price: 0.5 }]),
-    1.5,
-  );
+  assert.equal(estimateMediaCost(imagen, group("imagen", [imagen]), body, plan, at, "", [{ unit: "image", price: 0.5 }]), 1.5);
   const gpt = deployment("gpt-image-1");
   const tokenBody = { model: "gpt-image-1", prompt: "abcd", n: 2, size: "1024x1024", quality: "low" };
   assert.equal(estimateMediaCost(gpt, group("gpt-image-1", [gpt]), tokenBody, plan, at, "", null), 0.021765);

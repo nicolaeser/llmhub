@@ -142,8 +142,7 @@ test("account rows flag held refreshes and providers without limit reports", () 
 });
 
 test("a shared account without a manage link is flagged", () => {
-  const shared = (manageActive: boolean) =>
-    accountRow(provider({ sharedVia: "Team", manageActive }), undefined, true, NOW).manageOff;
+  const shared = (manageActive: boolean) => accountRow(provider({ sharedVia: "Team", manageActive }), undefined, true, NOW).manageOff;
   assert.equal(shared(false), true);
   assert.equal(shared(true), false);
   assert.equal(accountRow(provider({ sharedVia: null }), undefined, true, NOW).manageOff, false);

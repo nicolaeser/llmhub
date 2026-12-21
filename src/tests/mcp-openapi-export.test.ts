@@ -6,7 +6,13 @@ import { exportOpenApi } from "@/lib/mcp/openapi-export";
 import type { JsonMap } from "@/types/gateway";
 import type { HostedParam, HostedSpec, HostedTool } from "@/types/mcp";
 
-const server = { name: "Shop", description: "Orders and files.", baseUrl: "https://api.example.com/v2", authType: "header" as const, authHeader: "X-Api-Key" };
+const server = {
+  name: "Shop",
+  description: "Orders and files.",
+  baseUrl: "https://api.example.com/v2",
+  authType: "header" as const,
+  authHeader: "X-Api-Key",
+};
 
 const spec: HostedSpec = {
   headers: { "Notion-Version": "2022-06-28" },
@@ -46,7 +52,10 @@ const spec: HostedSpec = {
       headers: { Accept: "application/vnd.shop+json", "X-Client": "hub" },
       response: {
         accept: "application/vnd.shop+json",
-        outputSchema: { type: "object", properties: { data: { type: "array", items: { type: "object", properties: { id: { type: "string" } } } } } },
+        outputSchema: {
+          type: "object",
+          properties: { data: { type: "array", items: { type: "object", properties: { id: { type: "string" } } } } },
+        },
         items: "/data",
         pagination: { kind: "cursor", param: "cursor", next: "/meta/next" },
         headers: ["X-Total-Count"],
@@ -189,15 +198,27 @@ test("exportOpenApi writes a valid OpenAPI 3.1 document", () => {
   assert.deepEqual(document["x-llmhub-headers"], spec.headers);
   assert.deepEqual(document["x-llmhub-session"], spec.session);
   const paths = document.paths as Record<string, Record<string, JsonMap>>;
-  assert.deepEqual(Object.keys(paths), ["/orders", "/orders/{id}", "/files", "/tags", "/graphql", "/graphql#users", "/items/search", "/reports/{report_id}"]);
-  const list = paths["/orders"]!.get!;
-  assert.deepEqual((list.parameters as JsonMap[]).map((parameter) => [parameter.name, parameter.in, parameter.style ?? null]), [
-    ["status", "query", null],
-    ["filter", "query", "deepObject"],
-    ["page[size]", "query", null],
-    ["cursor", "query", null],
-    ["X-Client", "header", null],
+  assert.deepEqual(Object.keys(paths), [
+    "/orders",
+    "/orders/{id}",
+    "/files",
+    "/tags",
+    "/graphql",
+    "/graphql#users",
+    "/items/search",
+    "/reports/{report_id}",
   ]);
+  const list = paths["/orders"]!.get!;
+  assert.deepEqual(
+    (list.parameters as JsonMap[]).map((parameter) => [parameter.name, parameter.in, parameter.style ?? null]),
+    [
+      ["status", "query", null],
+      ["filter", "query", "deepObject"],
+      ["page[size]", "query", null],
+      ["cursor", "query", null],
+      ["X-Client", "header", null],
+    ],
+  );
   assert.equal(list["x-llmhub-items"], "/data");
   assert.deepEqual(Object.keys((list.responses as JsonMap)["200"] as JsonMap), ["description", "content", "headers"]);
   const update = paths["/orders/{id}"]!.patch!;
@@ -205,7 +226,11 @@ test("exportOpenApi writes a valid OpenAPI 3.1 document", () => {
     required: true,
     content: {
       "application/merge-patch+json": {
-        schema: { type: "object", properties: { id: { type: "string", "x-llmhub-arg": "body_id" }, note: { type: "string" } }, required: ["note"] },
+        schema: {
+          type: "object",
+          properties: { id: { type: "string", "x-llmhub-arg": "body_id" }, note: { type: "string" } },
+          required: ["note"],
+        },
       },
     },
   });
@@ -261,7 +286,16 @@ test("an imported OpenAPI document survives export and import unchanged", () => 
           responses: {
             "200": {
               description: "ok",
-              content: { "application/json": { schema: { type: "object", properties: { results: { type: "array", items: { type: "object", properties: { name: { type: "string", nullable: true } } } } } } } },
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    properties: {
+                      results: { type: "array", items: { type: "object", properties: { name: { type: "string", nullable: true } } } },
+                    },
+                  },
+                },
+              },
             },
           },
         },
@@ -271,7 +305,11 @@ test("an imported OpenAPI document survives export and import unchanged", () => 
             required: true,
             content: {
               "application/json": {
-                schema: { type: "object", required: ["name"], properties: { name: { type: "string" }, "birth-date": { type: "string", format: "date" } } },
+                schema: {
+                  type: "object",
+                  required: ["name"],
+                  properties: { name: { type: "string" }, "birth-date": { type: "string", format: "date" } },
+                },
                 example: { name: "Rex", "birth-date": "2020-01-01" },
               },
             },

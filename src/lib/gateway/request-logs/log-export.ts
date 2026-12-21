@@ -23,24 +23,17 @@ function decimalText(value: string): string {
   return value.includes(".") ? value.replace(/\.?0+$/, "") : value;
 }
 
-export async function exportLogs(
-  session: AuthenticatedSession,
-  params: Record<string, string | undefined>,
-): Promise<Response> {
+export async function exportLogs(session: AuthenticatedSession, params: Record<string, string | undefined>): Promise<Response> {
   if (!hasPerm(session.permissions, PERMISSIONS.SPEND_READ)) throw new ApiProblem("FORBIDDEN");
   const kind = params.kind ?? "requests";
   const format = params.format ?? "jsonl";
   if (!KINDS.has(kind) || !FORMATS.has(format)) {
-    throw new ApiProblem(
-      "INVALID_PARAMETER",
-      "kind must be requests, sessions, spend, or audit and format must be csv or jsonl",
-    );
+    throw new ApiProblem("INVALID_PARAMETER", "kind must be requests, sessions, spend, or audit and format must be csv or jsonl");
   }
 
   const scope = spendScope(session);
   const filters = parseLogFilters(params);
-  const withContent =
-    kind === "requests" && format === "jsonl" && hasPerm(session.permissions, PERMISSIONS.LOGS_CONTENT);
+  const withContent = kind === "requests" && format === "jsonl" && hasPerm(session.permissions, PERMISSIONS.LOGS_CONTENT);
 
   let rows: Record<string, unknown>[];
   if (kind === "requests") {
@@ -150,9 +143,7 @@ export async function exportLogs(
     if (!seesAllSpend(session) || companyOf(session)) {
       throw new ApiProblem("FORBIDDEN");
     }
-    const data = await db.orm.public.GatewayAuditLog.where(
-      auditLogWhere(filters, hasPerm(session.permissions, PERMISSIONS.PROVIDERS_READ)),
-    )
+    const data = await db.orm.public.GatewayAuditLog.where(auditLogWhere(filters, hasPerm(session.permissions, PERMISSIONS.PROVIDERS_READ)))
       .orderBy((audit) => audit.createdAt.desc())
       .limit(ROW_LIMIT)
       .all();
@@ -176,10 +167,7 @@ export async function exportLogs(
 }
 
 export async function downloadAttachment(session: AuthenticatedSession, sha256: string): Promise<Response> {
-  if (
-    !hasPerm(session.permissions, PERMISSIONS.SPEND_READ) ||
-    !hasPerm(session.permissions, PERMISSIONS.LOGS_CONTENT)
-  ) {
+  if (!hasPerm(session.permissions, PERMISSIONS.SPEND_READ) || !hasPerm(session.permissions, PERMISSIONS.LOGS_CONTENT)) {
     throw new ApiProblem("FORBIDDEN");
   }
   const found = await readAttachment(spendScope(session), sha256);

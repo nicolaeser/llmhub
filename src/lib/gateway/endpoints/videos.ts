@@ -63,11 +63,7 @@ export function videoFailed(upstream: unknown): boolean {
   return asRecord(upstream)?.status === FAILED;
 }
 
-export function videoMeasure(
-  operation: MediaOperation,
-  body: JsonMap,
-  hit: Pick<ProxyFirstResult, "dep" | "alias" | "json">,
-): MediaMeasure {
+export function videoMeasure(operation: MediaOperation, body: JsonMap, hit: Pick<ProxyFirstResult, "dep" | "alias" | "json">): MediaMeasure {
   if (videoFailed(hit.json)) return { operation, quantities: [] };
   return measureVideo(operation, body, hit.json, mediaSpecFor([hit.dep.model, hit.alias]));
 }
@@ -136,9 +132,7 @@ export async function listVideos(principal: Principal, search: URLSearchParams):
   const owner = ownerId(principal);
   const empty = { object: "list", data: [], first_id: null, last_id: null, has_more: false };
   if (!owner) return empty;
-  const anchor = after
-    ? await db.orm.public.StoredObject.select("id", "createdAt").where({ id: after, kind: VIDEO_KIND, owner }).first()
-    : null;
+  const anchor = after ? await db.orm.public.StoredObject.select("id", "createdAt").where({ id: after, kind: VIDEO_KIND, owner }).first() : null;
   if (after && !anchor) throw new GateError(400, "invalid_request", "after names no video of this caller", { param: "after" });
   const rows = await db.orm.public.StoredObject.select("id", "payload", "createdAt")
     .where({ kind: VIDEO_KIND, owner })

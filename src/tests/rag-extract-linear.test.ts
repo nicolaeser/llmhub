@@ -94,8 +94,8 @@ function pptxText(bytes: Uint8Array, entries: ZipEntry[]): string | null {
 function xlsxText(bytes: Uint8Array, entries: ZipEntry[]): string | null {
   const sheets = numbered(entries, /^xl\/worksheets\/sheet(\d+)\.xml$/);
   if (!sheets.length) return null;
-  const shared = [...(readZipText(bytes, entries, "xl/sharedStrings.xml") ?? "").matchAll(/<si>([\s\S]*?)<\/si>/g)].map(
-    (match) => decodeEntities([...match[1]!.matchAll(/<t(?:\s[^>]*)?>([^<]*)<\/t>/g)].map((t) => t[1]).join("")),
+  const shared = [...(readZipText(bytes, entries, "xl/sharedStrings.xml") ?? "").matchAll(/<si>([\s\S]*?)<\/si>/g)].map((match) =>
+    decodeEntities([...match[1]!.matchAll(/<t(?:\s[^>]*)?>([^<]*)<\/t>/g)].map((t) => t[1]).join("")),
   );
   return sheets
     .map((name) => {
@@ -174,12 +174,7 @@ function epubText(bytes: Uint8Array): Extraction {
 function officeText(bytes: Uint8Array, extension: string): Extraction {
   if (!isZip(bytes)) return failure("invalid_file", `the .${extension} file is not a valid Office document`);
   const entries = zipEntries(bytes);
-  const text =
-    extension === "docx"
-      ? docxText(bytes, entries)
-      : extension === "pptx"
-        ? pptxText(bytes, entries)
-        : xlsxText(bytes, entries);
+  const text = extension === "docx" ? docxText(bytes, entries) : extension === "pptx" ? pptxText(bytes, entries) : xlsxText(bytes, entries);
   if (text === null) return failure("invalid_file", `the .${extension} file has no readable content`);
   return { kind: "text", text };
 }
@@ -284,7 +279,7 @@ function xlsxFiles(shared: string, sheet: string): Record<string, string> {
 const EPUB_PACKAGE = [
   "<package><manifest>",
   '<item id="c1" href="text/one.xhtml" media-type="application/xhtml+xml"/>',
-  "</manifest><spine><itemref idref=\"c1\"/></spine></package>",
+  '</manifest><spine><itemref idref="c1"/></spine></package>',
 ].join("");
 
 function epubFiles(container: string, packageXml = EPUB_PACKAGE): Record<string, string> {
@@ -398,11 +393,70 @@ const HTML_EDGE_CASES = [
 ];
 
 const HTML_ALPHABET = [
-  "<", ">", "/", "!", "-", "<!--", "-->", "<script", "</script", "<SCRIPT", "<style", "</style>", "<svg", "</SvG >",
-  "<noscript", "</noscript>", "<template", "</template\n>", "<br", "<BR/>", "<p", "</p>", "<P ", "<pre", "<h1", "<h7",
-  "<td", "</td", "</TH>", "<b>", "blockquote", "<div", "&amp;", "&#", "&#x", "&#60;", "&#x3c;", "&nbsp;", "&lt", ";",
-  "1", "a", "x", "p", "_", "=", '"', "'", " ", "  ", "\t", "\n", "\f", "\v", "\r", " ", " ", "﻿",
-  "K", "ſ", "İ", "ı", "K", "S",
+  "<",
+  ">",
+  "/",
+  "!",
+  "-",
+  "<!--",
+  "-->",
+  "<script",
+  "</script",
+  "<SCRIPT",
+  "<style",
+  "</style>",
+  "<svg",
+  "</SvG >",
+  "<noscript",
+  "</noscript>",
+  "<template",
+  "</template\n>",
+  "<br",
+  "<BR/>",
+  "<p",
+  "</p>",
+  "<P ",
+  "<pre",
+  "<h1",
+  "<h7",
+  "<td",
+  "</td",
+  "</TH>",
+  "<b>",
+  "blockquote",
+  "<div",
+  "&amp;",
+  "&#",
+  "&#x",
+  "&#60;",
+  "&#x3c;",
+  "&nbsp;",
+  "&lt",
+  ";",
+  "1",
+  "a",
+  "x",
+  "p",
+  "_",
+  "=",
+  '"',
+  "'",
+  " ",
+  "  ",
+  "\t",
+  "\n",
+  "\f",
+  "\v",
+  "\r",
+  " ",
+  " ",
+  "﻿",
+  "K",
+  "ſ",
+  "İ",
+  "ı",
+  "K",
+  "S",
 ];
 
 const WORD_EDGE_CASES = [
@@ -449,8 +503,35 @@ const WORD_EDGE_CASES = [
 ];
 
 const WORD_ALPHABET = [
-  "<w:t", "<w:t>", "</w:t>", "<w:tab/>", "<w:tab", "<w:br", "<w:cr", "<w:br/>", "/>", "</w:p>", "<w:p>", "<w:r>", ">", "<",
-  "/", " ", "\t", " ", "a", "&amp;", "&#65;", "&#", "<w:tbl>", "\n", 'xml:space="preserve"', "w", ":", "_", "t",
+  "<w:t",
+  "<w:t>",
+  "</w:t>",
+  "<w:tab/>",
+  "<w:tab",
+  "<w:br",
+  "<w:cr",
+  "<w:br/>",
+  "/>",
+  "</w:p>",
+  "<w:p>",
+  "<w:r>",
+  ">",
+  "<",
+  "/",
+  " ",
+  "\t",
+  " ",
+  "a",
+  "&amp;",
+  "&#65;",
+  "&#",
+  "<w:tbl>",
+  "\n",
+  'xml:space="preserve"',
+  "w",
+  ":",
+  "_",
+  "t",
 ];
 
 const DRAWING_EDGE_CASES = [
@@ -459,11 +540,11 @@ const DRAWING_EDGE_CASES = [
   "",
   "<a:t>a",
   "</a:t>",
-  "<a:t lang=\"en\">x</a:t>",
+  '<a:t lang="en">x</a:t>',
   "<a:br/>",
   "<a:br>",
   "<a:brx/>",
-  "<a:br a=\"1\" />",
+  '<a:br a="1" />',
   "</a:p></a:p>",
   "<a:t></a:t>",
   "<a:t\nx>y</a:t>",
@@ -474,8 +555,26 @@ const DRAWING_EDGE_CASES = [
 ];
 
 const DRAWING_ALPHABET = [
-  "<a:t", "<a:t>", "</a:t>", "<a:br", "<a:br/>", "/>", "</a:p>", "<a:p>", ">", "<", "/", " ", "\n", "a", "&amp;", "&#x41;",
-  "<a:tab/>", "x", ":", "_",
+  "<a:t",
+  "<a:t>",
+  "</a:t>",
+  "<a:br",
+  "<a:br/>",
+  "/>",
+  "</a:p>",
+  "<a:p>",
+  ">",
+  "<",
+  "/",
+  " ",
+  "\n",
+  "a",
+  "&amp;",
+  "&#x41;",
+  "<a:tab/>",
+  "x",
+  ":",
+  "_",
 ];
 
 const SHARED_EDGE_CASES = [
@@ -483,7 +582,7 @@ const SHARED_EDGE_CASES = [
   "",
   "<si>",
   "<si><t>a</t>",
-  "<si><r><t>a</t></r><r><t xml:space=\"preserve\"> b</t></r></si>",
+  '<si><r><t>a</t></r><r><t xml:space="preserve"> b</t></r></si>',
   "<si></si><si><t>&amp;</t></si>",
   "<si><t>a</si><t>b</t></si>",
   "</si><si><t>z</t></si>",
@@ -506,16 +605,41 @@ const SHEET_EDGE_CASES = [
   '<row><c t="str"><v>a&amp;b</v></c><c xt="s"><v>0</v></c></row>',
   "<row><c><t>a</t><v>1</v></c><c><v>1<v>2</v></c></row>",
   "<row><c><v>x</v><v>y</v></c></row>",
-  "<row><c <c t=\"s\"><v>0</v></c></row>",
-  "<row><c t=\"s\"><v>0</v></c></row></row><row></row>",
-  "<row a=\">\"><c><v>1</v></c></row>",
+  '<row><c <c t="s"><v>0</v></c></row>',
+  '<row><c t="s"><v>0</v></c></row></row><row></row>',
+  '<row a=">"><c><v>1</v></c></row>',
 ];
 
 const SHARED_ALPHABET = ["<si>", "</si>", "<t>", "<t", "</t>", "<r>", "</r>", " ", ">", "<", "/", "a", "&amp;", "&#66;", "si", "\n"];
 
 const SHEET_ALPHABET = [
-  "<row", "<row>", "</row>", "<rows", "<c", "<c>", "</c>", "<cx", ' t="s"', 't="s"', "<v>", "</v>", "0", "1", "2", "<t>",
-  "</t>", "<is>", "</is>", ">", "<", "/", " ", "x", "&lt;", "&#", "\n",
+  "<row",
+  "<row>",
+  "</row>",
+  "<rows",
+  "<c",
+  "<c>",
+  "</c>",
+  "<cx",
+  ' t="s"',
+  't="s"',
+  "<v>",
+  "</v>",
+  "0",
+  "1",
+  "2",
+  "<t>",
+  "</t>",
+  "<is>",
+  "</is>",
+  ">",
+  "<",
+  "/",
+  " ",
+  "x",
+  "&lt;",
+  "&#",
+  "\n",
 ];
 
 const SPINE_EDGE_CASES = [
@@ -532,7 +656,7 @@ const SPINE_EDGE_CASES = [
   "<item",
   "<item id='a' href='x.xhtml'",
   "<item id='a' href='x.xhtml'><itemref idref='a'>",
-  "<opf:item id=\"a\" href=\"a.html\"/><opf:itemref idref=\"a\"/>",
+  '<opf:item id="a" href="a.html"/><opf:itemref idref="a"/>',
   "<OPF:ITEM ID='a' HREF='b.xhtml'/><ItemRef IdRef='a'/>",
   "<items id='a' href='x'/><itemref idref='a'/>",
   "<item id='a' href='x'/><itemrefs idref='a'/>",
@@ -543,14 +667,40 @@ const SPINE_EDGE_CASES = [
   "<item id='a' href='x' media-type='image/png'/><itemref idref='a'/>",
   "<item id='a' href='x' media-type=''/><itemref idref='a'/>",
   "<item id='a\" href='x'/><itemref idref='a\"/>",
-  "<item id=\"a' href=\"x\"/>",
+  '<item id="a\' href="x"/>',
   "<opf:<item id='a' href='q'/><itemref idref='a'>",
 ];
 
 const SPINE_ALPHABET = [
-  "<item", "<ITEM", "<opf:item", "<itemref", "<opf:itemref", "<items", "<opf:", ' id="a"', " id='b'", ' idref="a"', " idref='b'",
-  ' href="x.xhtml"', " href='../y.html'", ' media-type="application/xhtml+xml"', ' media-type="text/css"', "/>", ">", "<",
-  " ", "=", '"', "'", "id", "idref", "&amp;", "a", "b", "\n", "#",
+  "<item",
+  "<ITEM",
+  "<opf:item",
+  "<itemref",
+  "<opf:itemref",
+  "<items",
+  "<opf:",
+  ' id="a"',
+  " id='b'",
+  ' idref="a"',
+  " idref='b'",
+  ' href="x.xhtml"',
+  " href='../y.html'",
+  ' media-type="application/xhtml+xml"',
+  ' media-type="text/css"',
+  "/>",
+  ">",
+  "<",
+  " ",
+  "=",
+  '"',
+  "'",
+  "id",
+  "idref",
+  "&amp;",
+  "a",
+  "b",
+  "\n",
+  "#",
 ];
 
 const CONTAINER_EDGE_CASES = [
@@ -562,15 +712,30 @@ const CONTAINER_EDGE_CASES = [
   "<rootfiles full-path='OEBPS/content.opf'><rootfile full-path='OEBPS/content.opf'/>",
   "<ROOTFILE FULL-PATH='OEBPS/content.opf'/>",
   "<rootfile full-path='missing.opf'/><rootfile full-path='OEBPS/content.opf'/>",
-  "<rootfile full-path = \"OEBPS/content.opf\" >",
+  '<rootfile full-path = "OEBPS/content.opf" >',
   "<rootfile full-path='OEBPS&#47;content.opf'/>",
   "<rootfile\nfull-path='OEBPS/content.opf'>",
   "<rootfile_ full-path='OEBPS/content.opf'>",
 ];
 
 const CONTAINER_ALPHABET = [
-  "<rootfile", "<rootfiles>", "<ROOTFILE", "<rootfile_", ' full-path="OEBPS/content.opf"', " full-path='OEBPS/content.opf'",
-  ' full-path="missing.opf"', " full-path=", ">", "/>", "<", " ", "=", '"', "'", "a", "\n",
+  "<rootfile",
+  "<rootfiles>",
+  "<ROOTFILE",
+  "<rootfile_",
+  ' full-path="OEBPS/content.opf"',
+  " full-path='OEBPS/content.opf'",
+  ' full-path="missing.opf"',
+  " full-path=",
+  ">",
+  "/>",
+  "<",
+  " ",
+  "=",
+  '"',
+  "'",
+  "a",
+  "\n",
 ];
 
 const ENTITY_ALPHABET = ["&", "#", "x", "X", ";", "0", "1", "6", "f", "F", "amp", "AMP", "lt", "gt", "quot", "apos", "nbsp", "a", " "];
@@ -588,7 +753,11 @@ test("decodeEntities matches the previous implementation on random entity text",
 test("docx text matches the previous implementation on fixtures, edge cases, and random markup", () => {
   const bodies = [...WORD_EDGE_CASES, ...randomInputs(4, WORD_ALPHABET)];
   assert.deepEqual(
-    mismatches(bodies, (body) => extracted("a.docx", docxFiles(body)), (body) => legacyOffice("docx", docxFiles(body))),
+    mismatches(
+      bodies,
+      (body) => extracted("a.docx", docxFiles(body)),
+      (body) => legacyOffice("docx", docxFiles(body)),
+    ),
     [],
   );
   const withNotes = pairs(randomInputs(5, WORD_ALPHABET, 12), randomInputs(6, WORD_ALPHABET, 12)).slice(0, 1000);
@@ -624,9 +793,10 @@ test("pptx text matches the previous implementation on fixtures, edge cases, and
 
 test("xlsx text matches the previous implementation on fixtures, edge cases, and random markup", () => {
   const edgePairs = SHARED_EDGE_CASES.flatMap((shared) => SHEET_EDGE_CASES.map((sheet): [string, string] => [shared, sheet]));
-  const sharedRandom = pairs(randomInputs(9, SHARED_ALPHABET), randomInputs(10, SHEET_ALPHABET, 4)).map(
-    ([shared, sheet]): [string, string] => [shared, `<row><c t="s"><v>0</v></c><c t="s"><v>1</v></c>${sheet}</row>`],
-  );
+  const sharedRandom = pairs(randomInputs(9, SHARED_ALPHABET), randomInputs(10, SHEET_ALPHABET, 4)).map(([shared, sheet]): [string, string] => [
+    shared,
+    `<row><c t="s"><v>0</v></c><c t="s"><v>1</v></c>${sheet}</row>`,
+  ]);
   const sheetRandom = pairs(randomInputs(11, SHARED_ALPHABET, 8), randomInputs(12, SHEET_ALPHABET, 32));
   assert.deepEqual(
     mismatches(
@@ -641,7 +811,11 @@ test("xlsx text matches the previous implementation on fixtures, edge cases, and
 test("epubSpine matches the previous implementation on fixtures, edge cases, and random packages", () => {
   const inputs = [...SPINE_EDGE_CASES, ...randomInputs(13, SPINE_ALPHABET), ...randomInputs(14, SPINE_ALPHABET, 60)];
   assert.deepEqual(
-    mismatches(inputs, (xml) => current.epubSpine(xml, PACKAGE_PATH), (xml) => epubSpine(xml, PACKAGE_PATH)),
+    mismatches(
+      inputs,
+      (xml) => current.epubSpine(xml, PACKAGE_PATH),
+      (xml) => epubSpine(xml, PACKAGE_PATH),
+    ),
     [],
   );
 });
@@ -704,7 +878,11 @@ test("every UTF-16 code unit after a tag name is classified like the previous re
       .join(""),
   );
   assert.deepEqual(
-    mismatches(spineTemplates, (xml) => current.epubSpine(xml, PACKAGE_PATH), (xml) => epubSpine(xml, PACKAGE_PATH)),
+    mismatches(
+      spineTemplates,
+      (xml) => current.epubSpine(xml, PACKAGE_PATH),
+      (xml) => epubSpine(xml, PACKAGE_PATH),
+    ),
     [],
   );
 });
@@ -743,8 +921,21 @@ function documentRun(filename: string, files: Record<string, string>): () => unk
 
 test("htmlText stays linear on repeated unterminated markup", () => {
   const units = [
-    "<!--", "<script", "</script", "<style ", "<template", "<p ", "</p ", "<", "<<>", "<br ", "</td ", "&#",
-    " \t\f\v", " \n ", "<script></scrip",
+    "<!--",
+    "<script",
+    "</script",
+    "<style ",
+    "<template",
+    "<p ",
+    "</p ",
+    "<",
+    "<<>",
+    "<br ",
+    "</td ",
+    "&#",
+    " \t\f\v",
+    " \n ",
+    "<script></scrip",
   ];
   for (const unit of units) {
     assertLinear(`htmlText ${JSON.stringify(unit)}`, (bytes) => {
@@ -781,14 +972,10 @@ test("xlsx extraction stays linear on repeated unterminated rows, cells, and str
     assertLinear(`sheet ${JSON.stringify(unit)}`, (bytes) => documentRun("a.xlsx", xlsxFiles("", repeated(unit, bytes))));
   }
   for (const unit of ["<c ", "<c>", '<c t="s"', "<c><t ", "<c><v>"]) {
-    assertLinear(`row ${JSON.stringify(unit)}`, (bytes) =>
-      documentRun("a.xlsx", xlsxFiles("", `<row>${repeated(unit, bytes)}</row>`)),
-    );
+    assertLinear(`row ${JSON.stringify(unit)}`, (bytes) => documentRun("a.xlsx", xlsxFiles("", `<row>${repeated(unit, bytes)}</row>`)));
   }
   for (const unit of ["<t ", "<t>", "<v>", "<v>1<"]) {
-    assertLinear(`cell ${JSON.stringify(unit)}`, (bytes) =>
-      documentRun("a.xlsx", xlsxFiles("", `<row><c>${repeated(unit, bytes)}</c></row>`)),
-    );
+    assertLinear(`cell ${JSON.stringify(unit)}`, (bytes) => documentRun("a.xlsx", xlsxFiles("", `<row><c>${repeated(unit, bytes)}</c></row>`)));
   }
 });
 

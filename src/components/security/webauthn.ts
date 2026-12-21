@@ -8,8 +8,7 @@ import {
   type PublicKeyCredentialRequestOptionsJSON,
 } from "@simplewebauthn/browser";
 
-const passkeysSupported = () =>
-  typeof window !== "undefined" && browserSupportsWebAuthn();
+const passkeysSupported = () => typeof window !== "undefined" && browserSupportsWebAuthn();
 
 const noSubscription = () => () => {};
 

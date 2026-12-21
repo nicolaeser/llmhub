@@ -11,7 +11,6 @@ export const PATCH = appRoute(
   ({ params, body }) => updateTemplate({ ...body, id: params.id }),
 );
 
-export const DELETE = appRoute(
-  { permission: PERMISSIONS.MODELS_MANAGE, platformOnly: true, params: idParamsSchema },
-  ({ params }) => deleteTemplate(params.id),
+export const DELETE = appRoute({ permission: PERMISSIONS.MODELS_MANAGE, platformOnly: true, params: idParamsSchema }, ({ params }) =>
+  deleteTemplate(params.id),
 );

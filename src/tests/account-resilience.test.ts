@@ -135,9 +135,12 @@ test("a request whose client already left is not sent upstream", async () => {
   const client = new AbortController();
   client.abort();
   const served: string[] = [];
-  await assert.rejects(route(alias, async (dep) => served.push(dep.provider_id), { signal: client.signal }), {
-    status: 499,
-  });
+  await assert.rejects(
+    route(alias, async (dep) => served.push(dep.provider_id), { signal: client.signal }),
+    {
+      status: 499,
+    },
+  );
   assert.deepEqual(served, []);
 });
 
@@ -466,7 +469,10 @@ test("the Claude Code session header keys the run like metadata.user_id", async 
   const fromHeader = runSession({ messages: [] }, { "X-Claude-Code-Session-Id": "header-run" });
   assert.notEqual(fromHeader, "");
   assert.equal(fromHeader, runSession(session("header-run")));
-  assert.equal(runSession({ prompt_cache_key: "key-run" }, { "x-claude-code-session-id": "header-run" }), runSession({ prompt_cache_key: "key-run" }));
+  assert.equal(
+    runSession({ prompt_cache_key: "key-run" }, { "x-claude-code-session-id": "header-run" }),
+    runSession({ prompt_cache_key: "key-run" }),
+  );
   assert.equal(runSession(session("meta-run"), { "x-claude-code-session-id": "header-run" }), runSession(session("meta-run")));
   assert.equal(runSession({}, {}), "");
   const alias = freshGroup();

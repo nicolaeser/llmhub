@@ -1,16 +1,7 @@
 "use client";
 
 import { useId } from "react";
-import {
-  Button,
-  Card,
-  Description,
-  Label,
-  Switch,
-  TimeField,
-  ToggleButton,
-  ToggleButtonGroup,
-} from "@heroui/react";
+import { Button, Card, Description, Label, Switch, TimeField, ToggleButton, ToggleButtonGroup } from "@heroui/react";
 import { Plus, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import TimeZonePicker from "@/components/console/time-zone-picker";
@@ -50,10 +41,7 @@ export default function AccessWindowFields({
   }
 
   function add() {
-    onWindowsChange([
-      ...windows,
-      { key: Math.max(0, ...windows.map((w) => w.key)) + 1, days: WORK_DAYS, ...WORK_HOURS },
-    ]);
+    onWindowsChange([...windows, { key: Math.max(0, ...windows.map((w) => w.key)) + 1, days: WORK_DAYS, ...WORK_HOURS }]);
   }
 
   return (
@@ -112,9 +100,7 @@ export default function AccessWindowFields({
                 <TimeField
                   fullWidth
                   value={clockTime(w.start)}
-                  onChange={(value) =>
-                    patch(w.key, { start: value ? minuteClock(value.hour * 60 + value.minute) : "" })
-                  }
+                  onChange={(value) => patch(w.key, { start: value ? minuteClock(value.hour * 60 + value.minute) : "" })}
                   isInvalid={start === null}
                   isDisabled={isDisabled}
                 >
@@ -126,9 +112,7 @@ export default function AccessWindowFields({
                 <TimeField
                   fullWidth
                   value={clockTime(w.end)}
-                  onChange={(value) =>
-                    patch(w.key, { end: value ? minuteClock(value.hour * 60 + value.minute) : "" })
-                  }
+                  onChange={(value) => patch(w.key, { end: value ? minuteClock(value.hour * 60 + value.minute) : "" })}
                   isInvalid={end === null}
                   isDisabled={isDisabled}
                 >
@@ -162,12 +146,7 @@ export default function AccessWindowFields({
           onChange={onTimeZoneChange}
         />
       ) : null}
-      <Button
-        size="sm"
-        variant="secondary"
-        isDisabled={isDisabled || windows.length >= MAX_ACCESS_WINDOWS}
-        onPress={add}
-      >
+      <Button size="sm" variant="secondary" isDisabled={isDisabled || windows.length >= MAX_ACCESS_WINDOWS} onPress={add}>
         <Plus size={14} aria-hidden />
         {t("add")}
       </Button>

@@ -1,13 +1,6 @@
 import { cappedLimits, latestRecovery, quotaExhausted } from "@/lib/gateway/routing/quota";
 import { isAccountBucketGroup, limitGroups } from "@/lib/gateway/upstreams/limit-groups";
-import type {
-  AccountLimits,
-  AccountState,
-  LimitGroup,
-  PartialLimits,
-  ProviderView,
-  SubscriptionLimits,
-} from "@/types/providers";
+import type { AccountLimits, AccountState, LimitGroup, PartialLimits, ProviderView, SubscriptionLimits } from "@/types/providers";
 
 export const ACCOUNT_STATE_COLOR = {
   paused: "default",
@@ -43,12 +36,7 @@ function latestReset(groups: LimitGroup[]): number | null {
   return Math.max(...resets);
 }
 
-export function accountState(
-  row: ProviderView,
-  entry: AccountLimits | undefined,
-  reports: boolean,
-  now = Date.now(),
-): AccountState {
+export function accountState(row: ProviderView, entry: AccountLimits | undefined, reports: boolean, now = Date.now()): AccountState {
   if (!row.enabled) return "paused";
   if (row.connect && (row.connect.status !== "active" || row.connect.held)) return "withheld";
   if (row.signIn?.status !== "active") return "expired";

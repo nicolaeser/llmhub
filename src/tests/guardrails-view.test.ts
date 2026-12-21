@@ -74,12 +74,27 @@ test("rule list helpers add, replace, remove, search, and name without collision
   const first = rule("Rule 1", ["secret"]);
   const second = rule("Codenames", ["falcon", "osprey"]);
   const rules = upsertRule([first], second);
-  assert.deepEqual(rules.map((item) => item.name), ["Rule 1", "Codenames"]);
-  assert.deepEqual(upsertRule(rules, { ...first, name: "Renamed" }).map((item) => item.name), ["Renamed", "Codenames"]);
-  assert.deepEqual(withoutRule(rules, first.id).map((item) => item.name), ["Codenames"]);
+  assert.deepEqual(
+    rules.map((item) => item.name),
+    ["Rule 1", "Codenames"],
+  );
+  assert.deepEqual(
+    upsertRule(rules, { ...first, name: "Renamed" }).map((item) => item.name),
+    ["Renamed", "Codenames"],
+  );
+  assert.deepEqual(
+    withoutRule(rules, first.id).map((item) => item.name),
+    ["Codenames"],
+  );
   assert.equal(ruleMatches(second, "osp"), true);
   assert.equal(ruleMatches(second, "code"), true);
   assert.equal(ruleMatches(second, "nothing"), false);
-  assert.equal(nextRuleName([rule("Rule 2", ["a"]), rule("Rule 3", ["b"])], (n) => `Rule ${n}`), "Rule 4");
-  assert.equal(nextRuleName([first], (n) => `Rule ${n}`), "Rule 2");
+  assert.equal(
+    nextRuleName([rule("Rule 2", ["a"]), rule("Rule 3", ["b"])], (n) => `Rule ${n}`),
+    "Rule 4",
+  );
+  assert.equal(
+    nextRuleName([first], (n) => `Rule ${n}`),
+    "Rule 2",
+  );
 });

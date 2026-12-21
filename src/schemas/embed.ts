@@ -1,13 +1,6 @@
 import { z } from "zod";
 import { EMBED_MAX_ORIGINS, EMBED_ORIGIN_MAX_LENGTH } from "@/lib/embed/origins";
-import {
-  EMBED_LOCALES,
-  EMBED_METRICS,
-  EMBED_PERIODS,
-  EMBED_SIZES,
-  EMBED_THEMES,
-  EMBED_VISUALS,
-} from "@/types/embed";
+import { EMBED_LOCALES, EMBED_METRICS, EMBED_PERIODS, EMBED_SIZES, EMBED_THEMES, EMBED_VISUALS } from "@/types/embed";
 
 export const EMBED_TITLE_MAX = 80;
 export const EMBED_MAX_DAYS = 366;

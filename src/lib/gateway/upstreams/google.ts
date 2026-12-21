@@ -4,12 +4,7 @@ import { AnthropicSseTranslator, chatToAnthropic, withCacheBreakpoints } from "@
 import { withAnthropicModelParams } from "@/lib/gateway/protocols/anthropic-model-params";
 import { completionFromSse } from "@/lib/gateway/protocols/sse-completion";
 import { AntigravitySseTranslator, chatToAntigravity } from "@/lib/gateway/upstreams/antigravity";
-import {
-  VERTEX_ANTHROPIC_VERSION,
-  vertexAspectRatio,
-  vertexModelRoute,
-  vertexTarget,
-} from "@/lib/gateway/upstreams/vertex-target";
+import { VERTEX_ANTHROPIC_VERSION, vertexAspectRatio, vertexModelRoute, vertexTarget } from "@/lib/gateway/upstreams/vertex-target";
 import { parseJsonOrNull } from "@/lib/utils/json";
 import type { ChatSseTranslator, JsonMap } from "@/types/gateway";
 import type { ThinkingLevel, VertexModelRoute } from "@/types/providers";
@@ -86,7 +81,10 @@ function unsupportedEndpoint(kind: string): GateError {
 }
 
 export function geminiRoot(base: string): string {
-  const trimmed = base.trim().replace(/\/+$/, "").replace(/\/openai$/, "");
+  const trimmed = base
+    .trim()
+    .replace(/\/+$/, "")
+    .replace(/\/openai$/, "");
   return VERSION_SEGMENT.test(trimmed) ? trimmed : `${trimmed}/${GEMINI_API_VERSION}`;
 }
 
@@ -193,7 +191,8 @@ function embeddingTexts(input: unknown): string[] {
     if (texts.length > 0 && texts.length === input.length) return texts;
     if (input.length > 0) throw new GateError(400, "unsupported_parameter", "Vertex AI embeddings take text, not token ids", { param: "input" });
   }
-  if (typeof input === "number") throw new GateError(400, "unsupported_parameter", "Vertex AI embeddings take text, not token ids", { param: "input" });
+  if (typeof input === "number")
+    throw new GateError(400, "unsupported_parameter", "Vertex AI embeddings take text, not token ids", { param: "input" });
   throw new GateError(400, "missing_required_parameter", "input is required", { param: "input" });
 }
 

@@ -60,11 +60,7 @@ export default function TargetPicker({
               <SearchField.ClearButton />
             </SearchField.Group>
           </SearchField>
-          <ListBox
-            aria-label={label}
-            className="max-h-80 overflow-y-auto"
-            renderEmptyState={() => <EmptyState>{t("noResults")}</EmptyState>}
-          >
+          <ListBox aria-label={label} className="max-h-80 overflow-y-auto" renderEmptyState={() => <EmptyState>{t("noResults")}</EmptyState>}>
             {shown.map((group) => (
               <ListBox.Section key={group.id} id={group.id}>
                 <Header>{group.label}</Header>

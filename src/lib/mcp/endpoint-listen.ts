@@ -72,7 +72,8 @@ function hashOf(value: unknown): string {
 }
 
 async function snapshotOf(tools: McpEndpointTools, filter: McpListenFilter, signal: AbortSignal): Promise<Snapshot> {
-  const features = filter.promptsListChanged || filter.resourcesListChanged || filter.resourceSubscriptions?.length ? await (tools.features?.() ?? {}) : {};
+  const features =
+    filter.promptsListChanged || filter.resourcesListChanged || filter.resourceSubscriptions?.length ? await (tools.features?.() ?? {}) : {};
   const resources = features.resources;
   const [toolList, prompts, resourceMark, versions] = await Promise.all([
     filter.toolsListChanged ? tools.list(signal).then(hashOf) : "",
@@ -82,7 +83,9 @@ async function snapshotOf(tools: McpEndpointTools, filter: McpListenFilter, sign
         ? resources.fingerprint(signal)
         : resources.list(undefined, signal).then(hashOf)
       : "",
-    filter.resourceSubscriptions?.length && resources?.versions ? resources.versions(filter.resourceSubscriptions, signal) : new Map<string, string>(),
+    filter.resourceSubscriptions?.length && resources?.versions
+      ? resources.versions(filter.resourceSubscriptions, signal)
+      : new Map<string, string>(),
   ]);
   return { tools: toolList, prompts, resources: resourceMark, versions };
 }
@@ -93,7 +96,8 @@ function changes(before: Snapshot, after: Snapshot): { method: string; params: J
   if (before.prompts !== after.prompts) out.push({ method: "notifications/prompts/list_changed", params: {} });
   if (before.resources !== after.resources) out.push({ method: "notifications/resources/list_changed", params: {} });
   for (const [uri, version] of after.versions) {
-    if (before.versions.has(uri) && before.versions.get(uri) !== version) out.push({ method: "notifications/resources/updated", params: { uri } });
+    if (before.versions.has(uri) && before.versions.get(uri) !== version)
+      out.push({ method: "notifications/resources/updated", params: { uri } });
   }
   return out;
 }

@@ -3,20 +3,7 @@
 import type { ReactNode } from "react";
 import { Card } from "@heroui/react";
 import { useFormatter, useTranslations } from "next-intl";
-import {
-  Area,
-  AreaChart,
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  Pie,
-  PieChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import ChartTooltip from "@/components/console/chart-tooltip";
 import type { HealthPoint, ModelPoint, SpendPoint, UsageDay } from "@/types/usage";
 
@@ -55,11 +42,7 @@ function ChartPanel({
         <Card.Title>{title}</Card.Title>
         {legend}
       </Card.Header>
-      {empty ? (
-        <Card.Description>{emptyLabel}</Card.Description>
-      ) : (
-        <div className={heightClass}>{children}</div>
-      )}
+      {empty ? <Card.Description>{emptyLabel}</Card.Description> : <div className={heightClass}>{children}</div>}
     </Card>
   );
 }
@@ -87,48 +70,22 @@ function GroupSpendChart({
   return (
     <ChartPanel title={title} empty={false} emptyLabel={emptyLabel} heightClass="h-72">
       <ResponsiveContainer width="100%" height="100%">
-        <BarChart
-          layout="vertical"
-          data={rows}
-          margin={{ top: 8, right: 16, left: 8, bottom: 8 }}
-        >
+        <BarChart layout="vertical" data={rows} margin={{ top: 8, right: 16, left: 8, bottom: 8 }}>
           <CartesianGrid {...GRID} horizontal={false} vertical />
-          <XAxis
-            type="number"
-            tick={TICK}
-            tickLine={false}
-            axisLine={false}
-            tickFormatter={(value) => formatTick(Number(value))}
-          />
-          <YAxis
-            type="category"
-            dataKey="name"
-            tick={TICK}
-            tickLine={false}
-            axisLine={false}
-            width={112}
-            tickFormatter={shortName}
-          />
+          <XAxis type="number" tick={TICK} tickLine={false} axisLine={false} tickFormatter={(value) => formatTick(Number(value))} />
+          <YAxis type="category" dataKey="name" tick={TICK} tickLine={false} axisLine={false} width={112} tickFormatter={shortName} />
           <Tooltip
             cursor={HOVER}
             content={(props) => (
               <ChartTooltip
                 active={props.active}
                 payload={props.payload}
-                labelText={
-                  typeof props.label === "string" ? props.label : undefined
-                }
+                labelText={typeof props.label === "string" ? props.label : undefined}
                 formatValue={formatValue}
               />
             )}
           />
-          <Bar
-            dataKey="spend"
-            name={spendLabel}
-            fill="var(--accent)"
-            maxBarSize={20}
-            radius={[0, 6, 6, 0]}
-          />
+          <Bar dataKey="spend" name={spendLabel} fill="var(--accent)" maxBarSize={20} radius={[0, 6, 6, 0]} />
         </BarChart>
       </ResponsiveContainer>
     </ChartPanel>
@@ -210,11 +167,7 @@ export default function UsageCharts({
 
   return (
     <div className="mt-6 space-y-5">
-      <ChartPanel
-        title={t("charts.dailySpend")}
-        empty={quiet}
-        emptyLabel={t("empty")}
-      >
+      <ChartPanel title={t("charts.dailySpend")} empty={quiet} emptyLabel={t("empty")}>
         <ResponsiveContainer width="100%" height="100%">
           <AreaChart data={daily} margin={{ top: 8, right: 8, left: 4, bottom: 0 }}>
             <defs>
@@ -224,14 +177,7 @@ export default function UsageCharts({
               </linearGradient>
             </defs>
             <CartesianGrid {...GRID} />
-            <XAxis
-              dataKey="day"
-              tick={TICK}
-              tickLine={false}
-              axisLine={false}
-              minTickGap={24}
-              tickFormatter={formatDay}
-            />
+            <XAxis dataKey="day" tick={TICK} tickLine={false} axisLine={false} minTickGap={24} tickFormatter={formatDay} />
             <YAxis
               tick={TICK}
               tickLine={false}
@@ -246,9 +192,7 @@ export default function UsageCharts({
                 <ChartTooltip
                   active={props.active}
                   payload={props.payload}
-                  labelText={
-                    props.label != null ? formatDay(String(props.label)) : undefined
-                  }
+                  labelText={props.label != null ? formatDay(String(props.label)) : undefined}
                   formatValue={formatValue}
                 />
               )}
@@ -281,20 +225,9 @@ export default function UsageCharts({
             }
           >
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart
-                data={requestSeries}
-                margin={{ top: 8, right: 8, left: 4, bottom: 0 }}
-                barCategoryGap="18%"
-              >
+              <BarChart data={requestSeries} margin={{ top: 8, right: 8, left: 4, bottom: 0 }} barCategoryGap="18%">
                 <CartesianGrid {...GRID} />
-                <XAxis
-                  dataKey="day"
-                  tick={TICK}
-                  tickLine={false}
-                  axisLine={false}
-                  minTickGap={24}
-                  tickFormatter={formatDay}
-                />
+                <XAxis dataKey="day" tick={TICK} tickLine={false} axisLine={false} minTickGap={24} tickFormatter={formatDay} />
                 <YAxis
                   tick={TICK}
                   tickLine={false}
@@ -310,22 +243,12 @@ export default function UsageCharts({
                     <ChartTooltip
                       active={props.active}
                       payload={props.payload}
-                      labelText={
-                        props.label != null ? formatDay(String(props.label)) : undefined
-                      }
+                      labelText={props.label != null ? formatDay(String(props.label)) : undefined}
                       formatValue={formatValue}
                     />
                   )}
                 />
-                <Bar
-                  dataKey="ok"
-                  name={t("ok")}
-                  stackId="req"
-                  fill="var(--accent)"
-                  maxBarSize={36}
-                  radius={[4, 4, 0, 0]}
-                  {...GAP}
-                />
+                <Bar dataKey="ok" name={t("ok")} stackId="req" fill="var(--accent)" maxBarSize={36} radius={[4, 4, 0, 0]} {...GAP} />
                 <Bar
                   dataKey="errors"
                   name={t("metrics.errors")}
@@ -370,15 +293,7 @@ export default function UsageCharts({
                       <Cell key={row.key} fill={row.fill} />
                     ))}
                   </Pie>
-                  <Tooltip
-                    content={(props) => (
-                      <ChartTooltip
-                        active={props.active}
-                        payload={props.payload}
-                        formatValue={formatValue}
-                      />
-                    )}
-                  />
+                  <Tooltip content={(props) => <ChartTooltip active={props.active} payload={props.payload} formatValue={formatValue} />} />
                 </PieChart>
               </ResponsiveContainer>
               <ul className="space-y-3 text-sm">
@@ -392,9 +307,7 @@ export default function UsageCharts({
                 </li>
                 <li>
                   <div className="text-xs text-muted">{t("successRate")}</div>
-                  <div className="font-semibold">
-                    {format.number(requests > 0 ? okCount / requests : 0, "percent")}
-                  </div>
+                  <div className="font-semibold">{format.number(requests > 0 ? okCount / requests : 0, "percent")}</div>
                 </li>
               </ul>
             </div>
@@ -457,11 +370,7 @@ export default function UsageCharts({
           }
         >
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart
-              layout="vertical"
-              data={healthSeries}
-              margin={{ top: 8, right: 16, left: 8, bottom: 8 }}
-            >
+            <BarChart layout="vertical" data={healthSeries} margin={{ top: 8, right: 16, left: 8, bottom: 8 }}>
               <CartesianGrid {...GRID} horizontal={false} vertical />
               <XAxis
                 type="number"
@@ -471,42 +380,20 @@ export default function UsageCharts({
                 allowDecimals={false}
                 tickFormatter={(value) => format.number(Number(value), "integer")}
               />
-              <YAxis
-                type="category"
-                dataKey="name"
-                tick={TICK}
-                tickLine={false}
-                axisLine={false}
-                width={112}
-                tickFormatter={shortName}
-              />
+              <YAxis type="category" dataKey="name" tick={TICK} tickLine={false} axisLine={false} width={112} tickFormatter={shortName} />
               <Tooltip
                 cursor={HOVER}
                 content={(props) => (
                   <ChartTooltip
                     active={props.active}
                     payload={props.payload}
-                    labelText={
-                      typeof props.label === "string" ? props.label : undefined
-                    }
+                    labelText={typeof props.label === "string" ? props.label : undefined}
                     formatValue={formatValue}
                   />
                 )}
               />
-              <Bar
-                dataKey="errors"
-                name={t("metrics.errors")}
-                fill="var(--danger)"
-                maxBarSize={16}
-                radius={[0, 6, 6, 0]}
-              />
-              <Bar
-                dataKey="rate429"
-                name={t("metrics.rate429")}
-                fill="var(--warning)"
-                maxBarSize={16}
-                radius={[0, 6, 6, 0]}
-              />
+              <Bar dataKey="errors" name={t("metrics.errors")} fill="var(--danger)" maxBarSize={16} radius={[0, 6, 6, 0]} />
+              <Bar dataKey="rate429" name={t("metrics.rate429")} fill="var(--warning)" maxBarSize={16} radius={[0, 6, 6, 0]} />
             </BarChart>
           </ResponsiveContainer>
         </ChartPanel>

@@ -11,7 +11,10 @@ import type { McpFetch } from "@/types/mcp";
 const NULL_BODY_STATUS = new Set([101, 204, 205, 304]);
 
 export function pinnedLookup(internal: boolean): LookupFunction {
-  return screenedLookup((address) => addressAllowed(address, internal), () => new McpError("MCP_URL_BLOCKED"));
+  return screenedLookup(
+    (address) => addressAllowed(address, internal),
+    () => new McpError("MCP_URL_BLOCKED"),
+  );
 }
 
 export function responseHeaders(res: IncomingMessage): Headers {
@@ -55,7 +58,7 @@ export function guardedFetch(internal: boolean): McpFetch {
           );
         },
       );
-      req.on("error", (err) => reject(err instanceof McpError ? err : (err.cause instanceof McpError ? err.cause : err)));
+      req.on("error", (err) => reject(err instanceof McpError ? err : err.cause instanceof McpError ? err.cause : err));
       if (init.bytes !== undefined) req.write(init.bytes);
       else if (init.body !== undefined) req.write(init.body);
       req.end();

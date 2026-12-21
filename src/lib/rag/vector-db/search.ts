@@ -17,21 +17,13 @@ import {
   vectorLiteral,
 } from "@/lib/rag/vector-db/sql";
 import { confirmFiles, markStoreDirty } from "@/lib/rag/vector-db/writer";
-import type {
-  AllowedFile,
-  ChunkSimilarity,
-  RankedChunk,
-  VectorFileState,
-  VectorStoreQuery,
-} from "@/types/vector-index";
+import type { AllowedFile, ChunkSimilarity, RankedChunk, VectorFileState, VectorStoreQuery } from "@/types/vector-index";
 
 const SEARCH_TIMEOUT_MS = 3_000;
 const TABLE_CHUNKS_TTL_MS = 60_000;
 const CONFIRM_LIMIT = 200;
 
-export type StoreReadiness =
-  | { ready: true; excluded: string[]; docs: number; totalLength: number }
-  | { ready: false; confirm: AllowedFile[] };
+export type StoreReadiness = { ready: true; excluded: string[]; docs: number; totalLength: number } | { ready: false; confirm: AllowedFile[] };
 
 export function fileStates(rows: Record<string, unknown>[]): Map<string, VectorFileState> {
   return new Map(

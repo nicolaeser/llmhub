@@ -101,7 +101,6 @@ function keyPrincipal(
 
 const sample = { model: "m", messages: [{ role: "user", content: "mail ada@acme.com from 8.8.8.8" }] };
 
-
 function assertOverrideTargets(targets: OverrideTarget[]): void {
   const where = recordedDb.called("PolicyOverride", "all").at(-1)?.where ?? [];
   for (const target of targets) assert.ok(rowMatches(overrideRow(target, {}), where), JSON.stringify(target));
@@ -156,10 +155,7 @@ test("a key override masks only its own entities and returns them for output red
 
 test("a key override in block mode rejects matching prompts", async () => {
   await assert.rejects(
-    applyGuardrails(
-      structuredClone(sample),
-      keyPrincipal({ enabled: true, mode: "block", output: true, entities: ["EMAIL_ADDRESS"] }),
-    ),
+    applyGuardrails(structuredClone(sample), keyPrincipal({ enabled: true, mode: "block", output: true, entities: ["EMAIL_ADDRESS"] })),
     (err: unknown) => err instanceof GateError && err.status === 400 && err.code === "pii_blocked",
   );
   const clean = await applyGuardrails(
@@ -179,10 +175,7 @@ test("a disabled key override passes prompts through and skips output redaction"
 });
 
 test("an override without entities uses the default set", async () => {
-  const { output } = await applyGuardrails(
-    structuredClone(sample),
-    keyPrincipal({ enabled: true, mode: "mask", output: true, entities: [] }),
-  );
+  const { output } = await applyGuardrails(structuredClone(sample), keyPrincipal({ enabled: true, mode: "mask", output: true, entities: [] }));
   assert.deepEqual(output?.pii, defaultEntityIds());
 });
 
@@ -190,10 +183,7 @@ test("saved entity lists from before the internal IP split let internal addresse
   const savedBefore = defaultEntityIds().filter((id) => id !== "PRIVATE_IP_ADDRESS");
   const prompt = { model: "m", messages: [{ role: "user", content: "ssh 192.168.10.4, then dig 8.8.8.8 and fd00::12" }] };
   for (const entities of [[], savedBefore, ["IP_ADDRESS"]]) {
-    const { body } = await applyGuardrails(
-      structuredClone(prompt),
-      keyPrincipal({ enabled: true, mode: "mask", output: false, entities }),
-    );
+    const { body } = await applyGuardrails(structuredClone(prompt), keyPrincipal({ enabled: true, mode: "mask", output: false, entities }));
     assert.equal(
       (body.messages as { content: string }[])[0]?.content,
       "ssh 192.168.10.4, then dig [IP_ADDRESS] and fd00::12",
@@ -204,10 +194,7 @@ test("saved entity lists from before the internal IP split let internal addresse
     structuredClone(prompt),
     keyPrincipal({ enabled: true, mode: "mask", output: false, entities: ["IP_ADDRESS", "PRIVATE_IP_ADDRESS"] }),
   );
-  assert.equal(
-    (body.messages as { content: string }[])[0]?.content,
-    "ssh [PRIVATE_IP_ADDRESS], then dig [IP_ADDRESS] and [PRIVATE_IP_ADDRESS]",
-  );
+  assert.equal((body.messages as { content: string }[])[0]?.content, "ssh [PRIVATE_IP_ADDRESS], then dig [IP_ADDRESS] and [PRIVATE_IP_ADDRESS]");
 });
 
 test("resolvePolicies takes each part from the most specific level that sets it", async () => {
@@ -274,10 +261,7 @@ test("a traced request reads its policies and settings once", async () => {
 });
 
 test("the guardrail sweep covers every gateway POST route", async () => {
-  assert.deepEqual(
-    [...MODEL_ROUTES.map((route) => route.path), ...OTHER_POST_ROUTES].sort(),
-    await gatewayPostRoutes(),
-  );
+  assert.deepEqual([...MODEL_ROUTES.map((route) => route.path), ...OTHER_POST_ROUTES].sort(), await gatewayPostRoutes());
 });
 
 test("every gateway model route applies the caller's guardrails before contacting a provider", async () => {

@@ -39,9 +39,7 @@ function mediaOf(log: JsonMap | undefined): JsonMap {
 }
 
 function spendOf(model: string): number[] {
-  return recordedDb
-    .called(model, "increment")
-    .map((call: DbCall) => (call.args[1] as { spend: number }).spend);
+  return recordedDb.called(model, "increment").map((call: DbCall) => (call.args[1] as { spend: number }).spend);
 }
 
 function imageAnswer(count: number, extra: JsonMap = {}): Response {
@@ -128,7 +126,9 @@ test("multipart edits forward the form untouched and book the answered image cou
   form.set("n", "4");
   form.set("image", new Blob([new Uint8Array([137, 80, 78, 71])], { type: "image/png" }), "in.png");
   const { POST } = await import("@/app/api/v1/images/edits/route");
-  const res = await POST(new Request("http://hub.local/api/v1/images/edits", { method: "POST", headers: { authorization: `Bearer ${API_KEY}` }, body: form }));
+  const res = await POST(
+    new Request("http://hub.local/api/v1/images/edits", { method: "POST", headers: { authorization: `Bearer ${API_KEY}` }, body: form }),
+  );
   assert.equal(res.status, 200);
   const [log] = await bookedLogs();
   const media = mediaOf(log);
@@ -189,17 +189,13 @@ test("upstream errors keep their status and are booked without a media capture",
 test("a per-request cost cap refuses an image request whose planned cost is too high", async () => {
   setup(() => imageAnswer(4));
   const { POST } = await import("@/app/api/v1/images/generations/route");
-  const res = await POST(
-    gatewayRequest("/api/v1/images/generations", { model: IMAGEN, prompt: "x", n: 4 }, { "x-hub-max-cost": "0.1" }),
-  );
+  const res = await POST(gatewayRequest("/api/v1/images/generations", { model: IMAGEN, prompt: "x", n: 4 }, { "x-hub-max-cost": "0.1" }));
   assert.equal(res.status, 400);
   const body = (await res.json()) as { error: { code: string; message: string } };
   assert.equal(body.error.code, "cost_limit_exceeded");
   assert.match(body.error.message, /0\.160000/);
   assert.equal(gateway.upstream.length, 0);
-  const allowed = await POST(
-    gatewayRequest("/api/v1/images/generations", { model: IMAGEN, prompt: "x", n: 2 }, { "x-hub-max-cost": "0.1" }),
-  );
+  const allowed = await POST(gatewayRequest("/api/v1/images/generations", { model: IMAGEN, prompt: "x", n: 2 }, { "x-hub-max-cost": "0.1" }));
   assert.equal(allowed.status, 200);
 });
 

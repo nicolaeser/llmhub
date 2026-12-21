@@ -56,7 +56,13 @@ export async function saveAgent(raw: unknown): Promise<IntegrationPage> {
   try {
     const saved = input.id
       ? await db.orm.public.HubAgent.where({ id: input.id }).update({ name: input.name, slug, description: input.description ?? "" })
-      : await db.orm.public.HubAgent.create({ orgId, slug, name: input.name, description: input.description ?? "", createdById: session.user.id });
+      : await db.orm.public.HubAgent.create({
+          orgId,
+          slug,
+          name: input.name,
+          description: input.description ?? "",
+          createdById: session.user.id,
+        });
     if (!saved) fail("INTEGRATION_NOT_FOUND");
     if (saved.orgId !== orgId) fail("FORBIDDEN");
     await audit(session, "integration.agent_save", saved.id, { orgId, slug });

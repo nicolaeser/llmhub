@@ -55,7 +55,11 @@ function parseTarget(value: string): { scope: McpRuleScope; id: string } | null 
   return scope ? { scope, id: value.slice(index + 1) } : null;
 }
 
-export function targetGroups(options: McpTargetOptions, scopeLabel: (scope: McpRuleScope) => string, companyOf: (orgId: string) => string): TargetGroup[] {
+export function targetGroups(
+  options: McpTargetOptions,
+  scopeLabel: (scope: McpRuleScope) => string,
+  companyOf: (orgId: string) => string,
+): TargetGroup[] {
   return RULE_SCOPE_ORDER.map((scope) => ({
     id: scope,
     label: scopeLabel(scope),
@@ -226,9 +230,7 @@ export default function AccessGrantDialog({
                   onChange={(next) => patch(next)}
                   isDisabled={pending}
                 />
-                {draft.mode === "only" && draft.extraTools.length === 0 ? (
-                  <p className="text-xs text-warning">{t("onlyEmpty")}</p>
-                ) : null}
+                {draft.mode === "only" && draft.extraTools.length === 0 ? <p className="text-xs text-warning">{t("onlyEmpty")}</p> : null}
               </>
             )}
           </Disclosure.Body>

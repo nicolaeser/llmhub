@@ -21,9 +21,7 @@ export default function ProviderSelect({
   const t = useTranslations("Models");
   const tProviders = useTranslations("Providers");
   const value = dep.providerId || (dep.kind ? `kind:${dep.kind}` : "none");
-  const kinds = PROVIDER_CATALOG.filter(
-    (k) => `kind:${k.kind}` === value || (withCatalog && !providers.some((p) => p.kind === k.kind)),
-  );
+  const kinds = PROVIDER_CATALOG.filter((k) => `kind:${k.kind}` === value || (withCatalog && !providers.some((p) => p.kind === k.kind)));
   function detail(kind: string, internal = false) {
     if (isSignInKind(kind)) {
       return tProviders("poolDetail", { pool: "subscription", channel: tProviders("channel", { kind }) });

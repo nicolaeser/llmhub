@@ -126,9 +126,7 @@ export function accessOf(server: McpServerView): { first: string; allowed: numbe
 
 export function connectedOrgsOf(server: McpServerView): string[] {
   return server.installations
-    .filter((row) =>
-      row.enabled && (row.authType === "oauth" ? row.oauth?.status === "active" : row.authType === "none" || row.hasSecret),
-    )
+    .filter((row) => row.enabled && (row.authType === "oauth" ? row.oauth?.status === "active" : row.authType === "none" || row.hasSecret))
     .map((row) => row.orgId);
 }
 

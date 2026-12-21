@@ -19,7 +19,6 @@ import {
   type StoredNotification,
 } from "@/types/notifications";
 
-
 export function readerOfSession(session: AuthenticatedSession): NotificationReader {
   return {
     id: session.user.id,
@@ -44,9 +43,7 @@ export function decodeNotificationCursor(value: string): { createdAt: Date; id: 
 function targetOf(row: StoredNotification): NotificationTarget | null {
   if (!row.subjectType || !NOTIFICATION_TARGET_KINDS.includes(row.subjectType as NotificationTargetKind)) return null;
   const raw = row.subjectParams && typeof row.subjectParams === "object" ? (row.subjectParams as Record<string, unknown>) : {};
-  const params = Object.fromEntries(
-    Object.entries(raw).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
-  );
+  const params = Object.fromEntries(Object.entries(raw).filter((entry): entry is [string, string] => typeof entry[1] === "string"));
   return {
     kind: row.subjectType as NotificationTargetKind,
     id: row.subjectId,
@@ -74,13 +71,11 @@ export function notificationItem(row: StoredNotification, text: NotificationText
 type Cursor = { createdAt: Date; id: string };
 
 function olderThan(cursor: Cursor): RowFilter<"Notification"> {
-  return (row, { fns }) =>
-    fns.or(row.createdAt.lt(cursor.createdAt), fns.and(row.createdAt.eq(cursor.createdAt), row.id.lt(cursor.id)));
+  return (row, { fns }) => fns.or(row.createdAt.lt(cursor.createdAt), fns.and(row.createdAt.eq(cursor.createdAt), row.id.lt(cursor.id)));
 }
 
 function newerThan(cursor: Cursor): RowFilter<"Notification"> {
-  return (row, { fns }) =>
-    fns.or(row.createdAt.gt(cursor.createdAt), fns.and(row.createdAt.eq(cursor.createdAt), row.id.gt(cursor.id)));
+  return (row, { fns }) => fns.or(row.createdAt.gt(cursor.createdAt), fns.and(row.createdAt.eq(cursor.createdAt), row.id.gt(cursor.id)));
 }
 
 function visibleRows(session: AuthenticatedSession) {
@@ -131,10 +126,7 @@ async function unreadCount(session: AuthenticatedSession): Promise<number> {
   return unread;
 }
 
-export async function markNotificationsRead(
-  session: AuthenticatedSession,
-  input: { ids?: string[]; all?: true },
-): Promise<{ unread: number }> {
+export async function markNotificationsRead(session: AuthenticatedSession, input: { ids?: string[]; all?: true }): Promise<{ unread: number }> {
   const ids = input.ids;
   const unread = visibleRows(session).where({ readAt: null });
   await (ids ? unread.where((row) => row.id.in(ids)) : unread).updateAndCount({ readAt: new Date() });

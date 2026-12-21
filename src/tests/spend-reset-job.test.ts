@@ -138,7 +138,10 @@ test("the maintenance sweep runs spend resets with its clock and survives their 
   const failures = logged.mock.calls
     .map((call) => JSON.parse(String(call[0])))
     .filter((line) => line.event === "worker.job_failed" && line.job === "spend_resets");
-  assert.deepEqual(failures.map((line) => line.err), ["spend reset query failed"]);
+  assert.deepEqual(
+    failures.map((line) => line.err),
+    ["spend reset query failed"],
+  );
   assert.ok(recordedDb.called("Project", "all").some((call) => selects(call, "alias")));
 });
 

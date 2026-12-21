@@ -40,12 +40,7 @@ export async function totpEnrollment(label: string, secret: string) {
   return { secret, uri, qrDataUrl };
 }
 
-export async function matchTotp(
-  secret: string,
-  code: string,
-  lastTimeStep: number | null,
-  epoch?: number,
-): Promise<number | null> {
+export async function matchTotp(secret: string, code: string, lastTimeStep: number | null, epoch?: number): Promise<number | null> {
   if (!/^\d{6}$/.test(code)) return null;
   try {
     const result = await totp.verify(code, {

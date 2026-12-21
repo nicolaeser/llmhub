@@ -40,7 +40,9 @@ function features(): McpEndpointFeatures {
       async list(cursor) {
         const offset = cursorOffset(cursor);
         if (offset === null) throw new McpEndpointError(INVALID_PARAMS, "Invalid cursor");
-        return offset ? { items: [{ uri: "lab://b", name: "b" }] } : { items: [{ uri: "lab://a", name: "a", icons: [{ src: "https://icons.test/a.png" }] }], nextCursor: offsetCursor(1) };
+        return offset
+          ? { items: [{ uri: "lab://b", name: "b" }] }
+          : { items: [{ uri: "lab://a", name: "a", icons: [{ src: "https://icons.test/a.png" }] }], nextCursor: offsetCursor(1) };
       },
       async templates() {
         return { items: [{ uriTemplate: "lab://{name}", name: "lab" }] };
@@ -98,7 +100,11 @@ function labTools(seen: Seen = {}, count = 1): McpEndpointTools {
         return { content: [{ type: "text", text: "slow done" }], isError: false };
       }
       if (name === "confirm") {
-        const answer = await context?.elicit("confirm", { mode: "form", message: "Delete?", requestedSchema: { type: "object", properties: {} } });
+        const answer = await context?.elicit("confirm", {
+          mode: "form",
+          message: "Delete?",
+          requestedSchema: { type: "object", properties: {} },
+        });
         return { content: [{ type: "text", text: `answer ${String(answer?.action ?? "none")}` }], isError: false };
       }
       return {
@@ -226,7 +232,9 @@ test("tools/list pages with opaque cursors and rejects foreign ones", async () =
 
 test("resources, templates, prompts, and completion answer in both eras", async () => {
   const tools = labTools();
-  const listed = resultOf((await answerMcp(legacy("resources/list"), new Headers({ "MCP-Protocol-Version": "2025-06-18" }), tools, signal())).body);
+  const listed = resultOf(
+    (await answerMcp(legacy("resources/list"), new Headers({ "MCP-Protocol-Version": "2025-06-18" }), tools, signal())).body,
+  );
   assert.deepEqual(listed.resources, [{ uri: "lab://a", name: "a" }]);
   const next = resultOf((await answerMcp(legacy("resources/list", { cursor: listed.nextCursor }), new Headers(), tools, signal())).body);
   assert.deepEqual(next.resources, [{ uri: "lab://b", name: "b" }]);
@@ -241,18 +249,39 @@ test("resources, templates, prompts, and completion answer in both eras", async 
   assert.equal(resultOf(modernRead.body).resultType, "complete");
   assert.equal(typeof resultOf(modernRead.body).ttlMs, "number");
   assert.equal(resultOf(modernRead.body).cacheScope, "private");
-  const modernMissing = await answerMcp(modern("resources/read", { uri: "lab://zzz" }), modernHeaders("resources/read", "lab://zzz"), tools, signal());
+  const modernMissing = await answerMcp(
+    modern("resources/read", { uri: "lab://zzz" }),
+    modernHeaders("resources/read", "lab://zzz"),
+    tools,
+    signal(),
+  );
   assert.equal(errorOf(modernMissing.body).code, INVALID_PARAMS);
   const modernList = await answerMcp(modern("prompts/list"), modernHeaders("prompts/list"), tools, signal());
   assert.equal(resultOf(modernList.body).cacheScope, "private");
 
-  const prompt = resultOf((await answerMcp(legacy("prompts/get", { name: "greet", arguments: { who: "Ada" } }), new Headers({ "MCP-Protocol-Version": "2025-03-26" }), tools, signal())).body);
+  const prompt = resultOf(
+    (
+      await answerMcp(
+        legacy("prompts/get", { name: "greet", arguments: { who: "Ada" } }),
+        new Headers({ "MCP-Protocol-Version": "2025-03-26" }),
+        tools,
+        signal(),
+      )
+    ).body,
+  );
   assert.deepEqual(prompt.messages, [
     { role: "user", content: { type: "text", text: "Hello Ada" } },
     { role: "user", content: { type: "text", text: "[resource link: a lab://a]" } },
   ]);
   const completion = resultOf(
-    (await answerMcp(legacy("completion/complete", { ref: { type: "ref/prompt", name: "greet" }, argument: { name: "who", value: "al" } }), new Headers(), tools, signal())).body,
+    (
+      await answerMcp(
+        legacy("completion/complete", { ref: { type: "ref/prompt", name: "greet" }, argument: { name: "who", value: "al" } }),
+        new Headers(),
+        tools,
+        signal(),
+      )
+    ).body,
   );
   assert.deepEqual(completion.completion, { values: ["alice", "albert"], hasMore: false });
 });
@@ -260,7 +289,10 @@ test("resources, templates, prompts, and completion answer in both eras", async 
 test("subscribe and setLevel are legacy methods; ping is gone in the modern era", async () => {
   const tools = labTools();
   assert.deepEqual(resultOf((await answerMcp(legacy("logging/setLevel", { level: "info" }), new Headers(), tools, signal())).body), {});
-  assert.equal(errorOf((await answerMcp(legacy("logging/setLevel", { level: "loud" }), new Headers(), tools, signal())).body).code, INVALID_PARAMS);
+  assert.equal(
+    errorOf((await answerMcp(legacy("logging/setLevel", { level: "loud" }), new Headers(), tools, signal())).body).code,
+    INVALID_PARAMS,
+  );
   assert.deepEqual(resultOf((await answerMcp(legacy("resources/subscribe", { uri: "lab://a" }), new Headers(), tools, signal())).body), {});
   assert.deepEqual(resultOf((await answerMcp(legacy("ping"), new Headers(), tools, signal())).body), {});
   const ping = await answerMcp(modern("ping"), modernHeaders("ping"), tools, signal());
@@ -285,7 +317,11 @@ test("Streamable HTTP sessions are minted from 2025-03-26, bound to the caller, 
   assert.equal(listed.status, 200);
   const forged = await post(tools, legacy("tools/list"), { "Mcp-Session-Id": `${session.slice(0, -2)}xx` });
   assert.equal(forged.status, 404);
-  const modernIgnores = await post(tools, modern("tools/list"), { "Mcp-Session-Id": "whatever", "MCP-Protocol-Version": MCP_PROTOCOL_VERSION, "Mcp-Method": "tools/list" });
+  const modernIgnores = await post(tools, modern("tools/list"), {
+    "Mcp-Session-Id": "whatever",
+    "MCP-Protocol-Version": MCP_PROTOCOL_VERSION,
+    "Mcp-Method": "tools/list",
+  });
   assert.equal(modernIgnores.status, 200);
 });
 
@@ -303,7 +339,11 @@ test("tools/call streams progress over SSE and stops when the client cancels", a
   const cancel = await post(tools, { jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 2 } });
   assert.equal(cancel.status, 202);
   const all = await reading;
-  assert.deepEqual(all[0], { jsonrpc: "2.0", method: "notifications/progress", params: { progressToken: "p", progress: 1, total: 2, message: "half" } });
+  assert.deepEqual(all[0], {
+    jsonrpc: "2.0",
+    method: "notifications/progress",
+    params: { progressToken: "p", progress: 1, total: 2, message: "half" },
+  });
   assert.equal(seen.aborted, true);
 
   const json = await post(tools, legacy("tools/call", { name: "echo", arguments: { text: "y" } }), { Accept: "application/json" });
@@ -314,7 +354,10 @@ test("legacy clients answer elicitation on the tool call's own stream", async ()
   const tools = labTools();
   const init = await post(tools, legacy("initialize", { protocolVersion: "2025-06-18", capabilities: { elicitation: {} } }));
   const session = init.headers.get("mcp-session-id")!;
-  const res = await post(tools, legacy("tools/call", { name: "confirm" }, 9), { "Mcp-Session-Id": session, "MCP-Protocol-Version": "2025-06-18" });
+  const res = await post(tools, legacy("tools/call", { name: "confirm" }, 9), {
+    "Mcp-Session-Id": session,
+    "MCP-Protocol-Version": "2025-06-18",
+  });
   const reader = sseEvents(res.body!, { total: 1 << 20, event: 1 << 20 });
   let asked: JsonMap | null = null;
   for await (const event of reader) {
@@ -323,7 +366,11 @@ test("legacy clients answer elicitation on the tool call's own stream", async ()
     if (message.method === "elicitation/create") {
       asked = message;
       assert.equal((message.params as JsonMap).mode, undefined);
-      const reply = await post(tools, { jsonrpc: "2.0", id: message.id, result: { action: "accept", content: {} } }, { "Mcp-Session-Id": session, "MCP-Protocol-Version": "2025-06-18" });
+      const reply = await post(
+        tools,
+        { jsonrpc: "2.0", id: message.id, result: { action: "accept", content: {} } },
+        { "Mcp-Session-Id": session, "MCP-Protocol-Version": "2025-06-18" },
+      );
       assert.equal(reply.status, 202);
       continue;
     }
@@ -336,7 +383,12 @@ test("legacy clients answer elicitation on the tool call's own stream", async ()
 test("modern clients get input_required with signed state and retry with their answers", async () => {
   const tools = labTools();
   const meta = { ...META, "io.modelcontextprotocol/clientCapabilities": { elicitation: { form: {} } } };
-  const headers = { "MCP-Protocol-Version": MCP_PROTOCOL_VERSION, "Mcp-Method": "tools/call", "Mcp-Name": "confirm", Accept: "application/json" };
+  const headers = {
+    "MCP-Protocol-Version": MCP_PROTOCOL_VERSION,
+    "Mcp-Method": "tools/call",
+    "Mcp-Name": "confirm",
+    Accept: "application/json",
+  };
   const first = (await (await post(tools, modern("tools/call", { name: "confirm", arguments: {} }, 1, meta), headers)).json()) as JsonMap;
   const pending = resultOf(first);
   assert.equal(pending.resultType, "input_required");
@@ -368,7 +420,11 @@ test("subscriptions/listen acknowledges the filter and tags notifications", asyn
   const abort = new AbortController();
   const res = await post(
     tools,
-    modern("subscriptions/listen", { notifications: { toolsListChanged: true, promptsListChanged: true, resourceSubscriptions: ["lab://a"] } }, 42),
+    modern(
+      "subscriptions/listen",
+      { notifications: { toolsListChanged: true, promptsListChanged: true, resourceSubscriptions: ["lab://a"] } },
+      42,
+    ),
     { "MCP-Protocol-Version": MCP_PROTOCOL_VERSION, "Mcp-Method": "subscriptions/listen" },
     abort.signal,
   );
@@ -450,7 +506,11 @@ test("relay hooks forward upstream progress and logs to the caller", () => {
     elicit: async () => null,
   };
   const hooks = relayHooks(context)!;
-  hooks.onNotification?.({ jsonrpc: "2.0", method: "notifications/progress", params: { progressToken: hooks.progressToken, progress: 3, total: 4 } });
+  hooks.onNotification?.({
+    jsonrpc: "2.0",
+    method: "notifications/progress",
+    params: { progressToken: hooks.progressToken, progress: 3, total: 4 },
+  });
   hooks.onNotification?.({ jsonrpc: "2.0", method: "notifications/progress", params: { progressToken: "foreign", progress: 9 } });
   hooks.onNotification?.({ jsonrpc: "2.0", method: "notifications/message", params: { level: "info", data: "hello" } });
   assert.deepEqual(progress, [[3, 4, undefined]]);
@@ -464,13 +524,18 @@ function modernUpstream(): { fetch: McpFetch; calls: JsonMap[] } {
     calls.push(body);
     const params = (body.params as JsonMap) ?? {};
     const reply = (result: JsonMap) => Response.json({ jsonrpc: "2.0", id: body.id, result: { resultType: "complete", ...result } });
-    if (body.method === "server/discover") return reply({ supportedVersions: [MCP_PROTOCOL_VERSION], capabilities: { tools: {}, resources: {}, prompts: {} } });
+    if (body.method === "server/discover")
+      return reply({ supportedVersions: [MCP_PROTOCOL_VERSION], capabilities: { tools: {}, resources: {}, prompts: {} } });
     if (body.method === "resources/list") return reply({ resources: [{ uri: "up://1", name: "one" }], nextCursor: "c2" });
     if (body.method === "tools/call" && !params.inputResponses) {
       return Response.json({
         jsonrpc: "2.0",
         id: body.id,
-        result: { resultType: "input_required", inputRequests: { ok: { method: "elicitation/create", params: { message: "Sure?" } } }, requestState: "up-state" },
+        result: {
+          resultType: "input_required",
+          inputRequests: { ok: { method: "elicitation/create", params: { message: "Sure?" } } },
+          requestState: "up-state",
+        },
       });
     }
     if (body.method === "tools/call") {

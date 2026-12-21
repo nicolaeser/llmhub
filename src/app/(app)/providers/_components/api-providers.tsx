@@ -14,14 +14,7 @@ import { PROVIDER_CATALOG } from "@/lib/gateway/upstreams/provider-kinds";
 import type { ProviderListActions, ProviderPolicyInput, ProviderPresetUsage, ProviderView } from "@/types/providers";
 import PolicyChips from "./policy-chips";
 import RowMenu, { type RowMenuItem } from "@/components/providers/row-menu";
-import {
-  byProviderOrder,
-  providerMatches,
-  providerMenuActions,
-  providerRow,
-  providerStatus,
-  type ProviderMenuAction,
-} from "./provider-rows";
+import { byProviderOrder, providerMatches, providerMenuActions, providerRow, providerStatus, type ProviderMenuAction } from "./provider-rows";
 import { useProviderRowActions } from "./use-provider-row-actions";
 
 const SEARCH_FROM = 6;
@@ -49,9 +42,7 @@ function providerSortValue(row: ProviderView, column: string): SortValue {
 function sortableColumn(id: string, label: string, rowHeader = false) {
   return (
     <Table.Column allowsSorting id={id} isRowHeader={rowHeader}>
-      {({ sortDirection }) => (
-        <Table.SortableColumnHeader sortDirection={sortDirection}>{label}</Table.SortableColumnHeader>
-      )}
+      {({ sortDirection }) => <Table.SortableColumnHeader sortDirection={sortDirection}>{label}</Table.SortableColumnHeader>}
     </Table.Column>
   );
 }
@@ -159,9 +150,7 @@ export default function ApiProviders({
       <div className="min-w-0 space-y-1">
         <PolicyChips policy={row.policy} fallback={<span className="text-sm text-muted">{t("dataHandling.unset")}</span>} />
         {names.length ? (
-          <p className="text-xs break-words text-muted">
-            {t("presets.usedBy", { count: names.length, names: format.list(names) })}
-          </p>
+          <p className="text-xs break-words text-muted">{t("presets.usedBy", { count: names.length, names: format.list(names) })}</p>
         ) : null}
       </div>
     );
@@ -173,9 +162,7 @@ export default function ApiProviders({
 
   const ordered = [...rows].sort(byProviderOrder);
   const searchable = rows.length >= SEARCH_FROM;
-  const matched = searchable
-    ? ordered.filter((row) => providerMatches(row, query, [t("kindName", { kind: row.kind })]))
-    : ordered;
+  const matched = searchable ? ordered.filter((row) => providerMatches(row, query, [t("kindName", { kind: row.kind })])) : ordered;
   const shown = sortByColumn(matched, sort, providerSortValue);
   const missing = rows.filter((row) => providerStatus(row) === "missing");
 
@@ -192,9 +179,7 @@ export default function ApiProviders({
           <Alert.Indicator />
           <Alert.Content>
             <Alert.Title>{t("overview.missingTitle", { count: missing.length })}</Alert.Title>
-            <Alert.Description>
-              {t("overview.missingHint", { names: format.list(missing.map((row) => row.name)) })}
-            </Alert.Description>
+            <Alert.Description>{t("overview.missingHint", { names: format.list(missing.map((row) => row.name)) })}</Alert.Description>
           </Alert.Content>
         </Alert>
       ) : null}

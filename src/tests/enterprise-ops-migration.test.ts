@@ -7,12 +7,7 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const MIGRATION = "prisma/migrations/20261006000000_init/migration.sql";
 
-const SPEND_RESET_TABLES = [
-  "VirtualKey",
-  "Team",
-  "Organization",
-  "Project",
-] as const;
+const SPEND_RESET_TABLES = ["VirtualKey", "Team", "Organization", "Project"] as const;
 
 function file(relativePath: string) {
   return readFile(path.join(root, relativePath), "utf8");
@@ -27,9 +22,7 @@ function modelBlock(schema: string, name: string) {
 }
 
 function prismaFields(block: string) {
-  return [...block.matchAll(/^\s+([A-Za-z_]\w*)\s+/gm)].map(
-    (match) => match[1],
-  );
+  return [...block.matchAll(/^\s+([A-Za-z_]\w*)\s+/gm)].map((match) => match[1]);
 }
 
 function createTable(sql: string, table: string) {
@@ -43,29 +36,18 @@ function createTable(sql: string, table: string) {
 function sqlTableColumns(block: string) {
   const open = block.indexOf("(");
   const close = block.lastIndexOf(")");
-  return [...block.slice(open + 1, close).matchAll(/^\s+"(\w+)"/gm)].map(
-    (match) => match[1],
-  );
+  return [...block.slice(open + 1, close).matchAll(/^\s+"(\w+)"/gm)].map((match) => match[1]);
 }
 
 test("spend and audit retention stay in enterprise settings JSON, not SQL", async () => {
-  const [sql, settings] = await Promise.all([
-    file(MIGRATION),
-    file("src/lib/settings/enterprise.ts"),
-  ]);
-  assert.doesNotMatch(
-    sql,
-    /spend_retention|audit_retention|spendRetention|auditRetention/,
-  );
+  const [sql, settings] = await Promise.all([file(MIGRATION), file("src/lib/settings/enterprise.ts")]);
+  assert.doesNotMatch(sql, /spend_retention|audit_retention|spendRetention|auditRetention/);
   assert.match(settings, /spend_retention_days:/);
   assert.match(settings, /audit_retention_days:/);
 });
 
 test("prisma models match the enterprise ops SQL", async () => {
-  const [sql, gateway] = await Promise.all([
-    file(MIGRATION),
-    file("prisma/schema/gateway.prisma"),
-  ]);
+  const [sql, gateway] = await Promise.all([file(MIGRATION), file("prisma/schema/gateway.prisma")]);
   const schemaByTable = {
     Organization: gateway,
     Team: gateway,

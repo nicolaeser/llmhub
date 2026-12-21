@@ -127,7 +127,11 @@ test("the daily archive exports closed days, holds database retention, retries f
       leaseKey: uniqueName("lease"),
       holds: await archiveRetentionHolds(await getEnterprise()),
     });
-    assert.equal((await db.orm.public.GatewayAuditLog.where({ actor }).aggregate((aggregate) => ({ rows: aggregate.count() }))).rows, 6, "retention waits for the archive");
+    assert.equal(
+      (await db.orm.public.GatewayAuditLog.where({ actor }).aggregate((aggregate) => ({ rows: aggregate.count() }))).rows,
+      6,
+      "retention waits for the archive",
+    );
 
     const tick = await runComplianceArchive(NOW);
     assert.equal(tick.planned, 2);
@@ -137,15 +141,28 @@ test("the daily archive exports closed days, holds database retention, retries f
       .where((run, { fns }) => fns.and(run.day.gte("2000-02-28"), run.day.lt("2000-03-01")))
       .orderBy((run) => run.day.asc())
       .all();
-    assert.deepEqual(runs.map((run) => [run.status, run.format]), [["done", "jsonl_gzip"], ["done", "jsonl_gzip"]]);
+    assert.deepEqual(
+      runs.map((run) => [run.status, run.format]),
+      [
+        ["done", "jsonl_gzip"],
+        ["done", "jsonl_gzip"],
+      ],
+    );
     assert.equal(runs[0].objectKey, "llmhub/it-archive/audit/2000/02/audit-2000-02-28.jsonl.gz");
     assert.equal(runs[0].manifestKey, "llmhub/it-archive/audit/2000/02/audit-2000-02-28.manifest.json");
 
     const object = s3.objects.get(runs[0].objectKey);
     assert.ok(object, "archive object");
-    const lines = gunzipSync(object).toString("utf8").trim().split("\n").map((line) => JSON.parse(line) as Record<string, unknown>);
+    const lines = gunzipSync(object)
+      .toString("utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
     const mine = lines.filter((line) => line.actor === actor);
-    assert.deepEqual(mine.map((line) => line.created_at), ["2000-02-28T08:00:00.000Z", "2000-02-28T09:00:00.000Z", "2000-02-28T23:59:59.000Z"]);
+    assert.deepEqual(
+      mine.map((line) => line.created_at),
+      ["2000-02-28T08:00:00.000Z", "2000-02-28T09:00:00.000Z", "2000-02-28T23:59:59.000Z"],
+    );
     assert.deepEqual(mine[0].after, { n: 1 });
     assert.equal(runs[0].rows, lines.length);
     assert.equal(runs[0].sha256, createHash("sha256").update(object).digest("hex"));
@@ -216,7 +233,10 @@ test("archive settings need settings:manage, keep the password sealed, and requi
       runAsPrincipal(reader, () => saveComplianceArchive(input)),
       (err) => err instanceof AuthError && err.code === "FORBIDDEN",
     );
-    await assert.rejects(runAsPrincipal(manager, () => saveComplianceArchive({ ...input, enabled: true })), /ARCHIVE_STORAGE_REQUIRED/);
+    await assert.rejects(
+      runAsPrincipal(manager, () => saveComplianceArchive({ ...input, enabled: true })),
+      /ARCHIVE_STORAGE_REQUIRED/,
+    );
 
     const saved = await runAsPrincipal(manager, () => saveComplianceArchive(input));
     assert.equal(saved.passwordSet, true);
@@ -234,7 +254,10 @@ test("archive settings need settings:manage, keep the password sealed, and requi
 
     const kept = await runAsPrincipal(manager, () => saveComplianceArchive({ ...input, password: "" }));
     assert.equal(kept.passwordSet, true);
-    await assert.rejects(runAsPrincipal(manager, () => saveComplianceArchive({ ...input, password: "", clearPassword: true })), /ARCHIVE_PASSWORD_REQUIRED/);
+    await assert.rejects(
+      runAsPrincipal(manager, () => saveComplianceArchive({ ...input, password: "", clearPassword: true })),
+      /ARCHIVE_PASSWORD_REQUIRED/,
+    );
     const loaded = await runAsPrincipal(reader, () => loadComplianceArchive());
     assert.equal(loaded.canManage, false);
     assert.equal(loaded.storage.ready, false);

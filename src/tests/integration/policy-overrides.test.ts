@@ -5,12 +5,7 @@ import { runAsPrincipal } from "@/lib/auth/delegation";
 import { permissions } from "@/lib/auth/permissions";
 import { keyPrincipal } from "@/lib/gateway/access/principal";
 import { resolvePolicies } from "@/lib/settings/enterprise";
-import {
-  loadCompanyPolicies,
-  loadGuardrails,
-  removePolicyOverride,
-  savePolicyOverride,
-} from "@/lib/settings/guardrail-policies";
+import { loadCompanyPolicies, loadGuardrails, removePolicyOverride, savePolicyOverride } from "@/lib/settings/guardrail-policies";
 import type { AuthenticatedSession } from "@/types/auth";
 import type { GuardrailRule, PiiPolicy, PolicyLayer, PolicyScope } from "@/types/guardrails";
 import { closeDatabase } from "./support/database";
@@ -33,9 +28,7 @@ function rule(name: string): GuardrailRule {
 
 function saver(session: AuthenticatedSession) {
   return (scope: PolicyScope, id: string, sections: Partial<PolicyLayer>) =>
-    runAsPrincipal(session, () =>
-      savePolicyOverride({ scope, id, pii: null, injection: null, secrets: null, rules: null, ...sections }),
-    );
+    runAsPrincipal(session, () => savePolicyOverride({ scope, id, pii: null, injection: null, secrets: null, rules: null, ...sections }));
 }
 
 test("each part is inherited on its own along key, project, department, and company", async () => {
@@ -58,7 +51,10 @@ test("each part is inherited on its own along key, project, department, and comp
     assert.ok(principal);
     const resolved = await resolvePolicies(principal);
     assert.equal(resolved.pii.mode, "block");
-    assert.deepEqual(resolved.guardrails.rules.map((row) => row.name), ["department"]);
+    assert.deepEqual(
+      resolved.guardrails.rules.map((row) => row.name),
+      ["department"],
+    );
     assert.equal(resolved.guardrails.injection.enabled, true);
 
     const view = await runAsPrincipal(admin, () => loadGuardrails());
@@ -70,7 +66,10 @@ test("each part is inherited on its own along key, project, department, and comp
     await runAsPrincipal(admin, () => removePolicyOverride({ scope: "team", id: team.id }));
     assert.equal((await db.orm.public.PolicyOverride.where({ teamId: team.id }).all()).length, 0);
     const fallback = await resolvePolicies((await keyPrincipal(key.id))!);
-    assert.deepEqual(fallback.guardrails.rules.map((row) => row.name), ["company"]);
+    assert.deepEqual(
+      fallback.guardrails.rules.map((row) => row.name),
+      ["company"],
+    );
 
     const company = await runAsPrincipal(admin, () => loadCompanyPolicies(org.id));
     assert.deepEqual(
@@ -125,7 +124,6 @@ test("the company scope edits only that company's overrides", async () => {
   }
 });
 
-
 test("policy writes enforce one target without database-only constraints", async () => {
   const data = new TestData();
   try {
@@ -140,12 +138,12 @@ test("policy writes enforce one target without database-only constraints", async
       await assert.rejects(save({ ...sections, ...ref }), /VALIDATION/);
     }
     const targets = [
-      { scope: "org", id: org.id }, { scope: "team", id: team.id },
-      { scope: "project", id: project.id }, { scope: "key", id: key.id },
+      { scope: "org", id: org.id },
+      { scope: "team", id: team.id },
+      { scope: "project", id: project.id },
+      { scope: "key", id: key.id },
     ];
-    await Promise.all(targets.map((ref) => save({ ...sections, ...ref,
-      orgId: org.id, teamId: team.id, projectId: project.id, keyId: key.id,
-    })));
+    await Promise.all(targets.map((ref) => save({ ...sections, ...ref, orgId: org.id, teamId: team.id, projectId: project.id, keyId: key.id })));
     const rows = await db.orm.public.PolicyOverride.where((row, { fns }) =>
       fns.or(row.orgId.eq(org.id), row.teamId.eq(team.id), row.projectId.eq(project.id), row.keyId.eq(key.id)),
     ).all();

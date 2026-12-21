@@ -6,17 +6,7 @@ import remarkParse from "remark-parse";
 import { unified } from "unified";
 import { splitPiiPlaceholders } from "@/lib/gateway/safety/pii";
 import type { RequestLogDocument, RequestLogDocumentEntry, RequestLogDocumentField } from "@/types/logs";
-import {
-  canvas,
-  COLORS,
-  CONTENT_W,
-  drawFooter,
-  drawHeader,
-  drawRunningHeader,
-  FOOTER_RULE,
-  MARGIN,
-  pdfDocument,
-} from "./pdf";
+import { canvas, COLORS, CONTENT_W, drawFooter, drawHeader, drawRunningHeader, FOOTER_RULE, MARGIN, pdfDocument } from "./pdf";
 import { unicodeTypeface } from "./pdf-unicode";
 import type { PdfCanvas, PdfColor, PdfFont } from "@/types/export";
 
@@ -57,9 +47,7 @@ function clean(value: string): string {
 }
 
 function sameStyle(a: Segment, b: Run): boolean {
-  return (
-    !a.fill && !b.fill && a.font === b.font && a.size === b.size && a.color === b.color && a.strike === b.strike
-  );
+  return !a.fill && !b.fill && a.font === b.font && a.size === b.size && a.color === b.color && a.strike === b.strike;
 }
 
 function charPieces(text: string, width: number, measure: (char: string) => number): { text: string; width: number }[] {
@@ -332,8 +320,7 @@ export function requestLogPdf(doc: RequestLogDocument): Uint8Array {
     const indent = Math.max(INDENT, widest);
     node.children.forEach((item, index) => {
       if (index) gap(node.spread ? 5 : 2);
-      const label =
-        item.checked === true ? "[x]" : item.checked === false ? "[ ]" : node.ordered ? `${start + index}.` : "•";
+      const label = item.checked === true ? "[x]" : item.checked === false ? "[ ]" : node.ordered ? `${start + index}.` : "•";
       const inner = { ...frame, x: frame.x + indent, width: frame.width - indent };
       marker = (target, top) => target.text(label, frame.x, top - LEADING * BASELINE, style);
       if (item.children.length) blocks(item.children, inner);
@@ -355,17 +342,13 @@ export function requestLogPdf(doc: RequestLogDocument): Uint8Array {
         }),
       ),
     );
-    const natural = Array.from({ length: columns }, (_, column) =>
-      Math.max(
-        24,
-        ...cells.map((runs) => runs[column]!.reduce((sum, run) => sum + measure(run.text, run), 0)),
-      ) + CELL_PAD * 2,
+    const natural = Array.from(
+      { length: columns },
+      (_, column) => Math.max(24, ...cells.map((runs) => runs[column]!.reduce((sum, run) => sum + measure(run.text, run), 0))) + CELL_PAD * 2,
     );
     const widths = columnWidths(natural, frame.width);
     cells.forEach((tableRow, rowIndex) => {
-      const wrapped = tableRow.map((runs, column) =>
-        wrap(runs, widths[column]! - CELL_PAD * 2, measure).slice(0, MAX_CELL_LINES),
-      );
+      const wrapped = tableRow.map((runs, column) => wrap(runs, widths[column]! - CELL_PAD * 2, measure).slice(0, MAX_CELL_LINES));
       const height = Math.max(...wrapped.map((lines) => lines.length)) * leading + CELL_PAD;
       row(
         height,
@@ -425,11 +408,12 @@ export function requestLogPdf(doc: RequestLogDocument): Uint8Array {
         paragraph(textRuns(node.value, { ...style, color: COLORS.muted }), frame);
         return;
       case "footnoteDefinition":
-        marker = (target, top) => target.text(`[^${node.label ?? node.identifier}]`, frame.x, top - LEADING * BASELINE, {
-          ...style,
-          size: BODY - 2,
-          color: COLORS.muted,
-        });
+        marker = (target, top) =>
+          target.text(`[^${node.label ?? node.identifier}]`, frame.x, top - LEADING * BASELINE, {
+            ...style,
+            size: BODY - 2,
+            color: COLORS.muted,
+          });
         blocks(node.children, { ...frame, x: frame.x + INDENT * 2, width: frame.width - INDENT * 2 });
         marker = null;
         return;

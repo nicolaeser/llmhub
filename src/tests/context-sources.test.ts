@@ -186,10 +186,16 @@ test("console helpers keep the source of each window and summarize estimates", (
     max: 1_000_000,
     borrowed: "some",
   });
-  assert.deepEqual(contextRange([{ tokens: 400_000, from: "A" }, { tokens: 400_000, from: "B" }]), {
-    range: "single",
-    min: 400_000,
-    max: 400_000,
-    borrowed: "all",
-  });
+  assert.deepEqual(
+    contextRange([
+      { tokens: 400_000, from: "A" },
+      { tokens: 400_000, from: "B" },
+    ]),
+    {
+      range: "single",
+      min: 400_000,
+      max: 400_000,
+      borrowed: "all",
+    },
+  );
 });

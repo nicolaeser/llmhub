@@ -39,18 +39,13 @@ export function softwareAuthenticator(origin: string) {
 
   const flags = (userVerified: boolean) => USER_PRESENT | (userVerified ? USER_VERIFIED : 0);
 
-  const clientData = (type: string, challenge: string) =>
-    Buffer.from(JSON.stringify({ type, challenge, origin, crossOrigin: false }));
+  const clientData = (type: string, challenge: string) => Buffer.from(JSON.stringify({ type, challenge, origin, crossOrigin: false }));
 
   return {
     credentialId,
     coseKey,
     assertion(challenge: string, options: { counter: number; userVerified?: boolean }) {
-      const authenticatorData = Buffer.concat([
-        sha256(rpId),
-        Buffer.from([flags(options.userVerified ?? true)]),
-        uint32(options.counter),
-      ]);
+      const authenticatorData = Buffer.concat([sha256(rpId), Buffer.from([flags(options.userVerified ?? true)]), uint32(options.counter)]);
       const clientDataJSON = clientData("webauthn.get", challenge);
       const signer = createSign("SHA256");
       signer.update(Buffer.concat([authenticatorData, sha256(clientDataJSON)]));

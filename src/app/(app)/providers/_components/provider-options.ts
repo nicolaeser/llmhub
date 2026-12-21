@@ -53,8 +53,8 @@ function byOrder(order: readonly string[]) {
 
 export const API_CATALOG = PROVIDER_CATALOG.filter((spec) => !isSignInKind(spec.kind)).sort(byOrder(API_KIND_ORDER));
 
-export const SUBSCRIPTION_CATALOG = PROVIDER_CATALOG.filter(
-  (spec): spec is ProviderKindSpec & { kind: SignInKind } => isSignInKind(spec.kind),
+export const SUBSCRIPTION_CATALOG = PROVIDER_CATALOG.filter((spec): spec is ProviderKindSpec & { kind: SignInKind } =>
+  isSignInKind(spec.kind),
 ).sort(byOrder(SIGN_IN_KIND_ORDER));
 
 export function providerOptions(section: AddProviderSection): AddProviderOption[] {

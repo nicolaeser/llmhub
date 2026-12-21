@@ -3,12 +3,7 @@ import db from "@/lib/db/prisma";
 import { logger } from "@/lib/logging/logger";
 import { allowRequest } from "@/lib/rate-limit/window";
 import { resolveClient, touchClient } from "@/lib/oauth/clients";
-import {
-  AUTHORIZATION_REQUEST_TTL_MS,
-  AUTHORIZE_LIMIT,
-  MAX_STATE_LENGTH,
-  OAUTH_CONSENT_PATH,
-} from "@/lib/oauth/constants";
+import { AUTHORIZATION_REQUEST_TTL_MS, AUTHORIZE_LIMIT, MAX_STATE_LENGTH, OAUTH_CONSENT_PATH } from "@/lib/oauth/constants";
 import { OAuthError } from "@/lib/oauth/http";
 import { oauthIssuer } from "@/lib/oauth/issuer";
 import { chooseRedirectUri, redirectKind, withQuery } from "@/lib/oauth/redirect-uri";

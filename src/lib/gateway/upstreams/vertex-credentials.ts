@@ -16,14 +16,7 @@ import {
 import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
 import { parseJsonOrNull, readJsonOr } from "@/lib/utils/json";
-import type {
-  GoogleAccessToken,
-  ServiceAccount,
-  UpstreamAuth,
-  VertexConnectionInput,
-  VertexCredential,
-  VertexView,
-} from "@/types/providers";
+import type { GoogleAccessToken, ServiceAccount, UpstreamAuth, VertexConnectionInput, VertexCredential, VertexView } from "@/types/providers";
 
 export const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
 export const CLOUD_PLATFORM_SCOPE = "https://www.googleapis.com/auth/cloud-platform";
@@ -185,12 +178,7 @@ function stillFresh(token: GoogleAccessToken, now: number): boolean {
   return token.expiresAt - now > REFRESH_MARGIN_MS;
 }
 
-export async function vertexAccessToken(
-  providerId: string,
-  sealed: string,
-  account: ServiceAccount,
-  now = Date.now(),
-): Promise<string> {
+export async function vertexAccessToken(providerId: string, sealed: string, account: ServiceAccount, now = Date.now()): Promise<string> {
   const cached = tokens.get(providerId);
   if (cached && cached.sealed === sealed && stillFresh(cached, now)) return cached.token;
   const running = pending.get(providerId);

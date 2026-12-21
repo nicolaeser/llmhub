@@ -15,14 +15,7 @@ type SessionNavProps = {
   onCreate: () => void;
 };
 
-export function SessionPicker({
-  sessions,
-  currentId,
-  pending,
-  onSelect,
-  onRemove,
-  onCreate,
-}: SessionNavProps) {
+export function SessionPicker({ sessions, currentId, pending, onSelect, onRemove, onCreate }: SessionNavProps) {
   const t = useTranslations("Playground");
   return (
     <div className="mb-3 flex items-center gap-2 md:hidden">
@@ -34,13 +27,7 @@ export function SessionPicker({
         onChange={onSelect}
         className="min-w-0 flex-1"
       />
-      <Button
-        isIconOnly
-        variant="ghost"
-        isDisabled={pending}
-        aria-label={t("deleteSession")}
-        onPress={() => currentId && onRemove(currentId)}
-      >
+      <Button isIconOnly variant="ghost" isDisabled={pending} aria-label={t("deleteSession")} onPress={() => currentId && onRemove(currentId)}>
         <Trash2 size={14} aria-hidden />
       </Button>
       <Button isIconOnly variant="secondary" isDisabled={pending} aria-label={t("newSession")} onPress={onCreate}>
@@ -50,27 +37,13 @@ export function SessionPicker({
   );
 }
 
-export default function SessionSidebar({
-  sessions,
-  currentId,
-  pending,
-  onSelect,
-  onRemove,
-  onCreate,
-}: SessionNavProps) {
+export default function SessionSidebar({ sessions, currentId, pending, onSelect, onRemove, onCreate }: SessionNavProps) {
   const t = useTranslations("Playground");
   return (
     <Card render={(props) => <aside {...props} />} className="hidden w-64 shrink-0 md:flex">
       <Card.Header className="flex-row items-center justify-between gap-2">
         <Card.Title>{t("sessions")}</Card.Title>
-        <Button
-          isIconOnly
-          size="sm"
-          variant="secondary"
-          isDisabled={pending}
-          aria-label={t("newSession")}
-          onPress={onCreate}
-        >
+        <Button isIconOnly size="sm" variant="secondary" isDisabled={pending} aria-label={t("newSession")} onPress={onCreate}>
           <Plus size={14} aria-hidden />
         </Button>
       </Card.Header>
@@ -88,14 +61,7 @@ export default function SessionSidebar({
               >
                 <span className="truncate">{s.title || t("untitled")}</span>
               </Button>
-              <Button
-                isIconOnly
-                size="sm"
-                variant="ghost"
-                isDisabled={pending}
-                aria-label={t("deleteSession")}
-                onPress={() => onRemove(s.id)}
-              >
+              <Button isIconOnly size="sm" variant="ghost" isDisabled={pending} aria-label={t("deleteSession")} onPress={() => onRemove(s.id)}>
                 <Trash2 size={14} aria-hidden />
               </Button>
             </li>

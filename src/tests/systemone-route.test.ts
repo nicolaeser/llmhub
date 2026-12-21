@@ -159,14 +159,19 @@ test("System One decodes compressed SDK requests and forwards only the explicit 
   const body = { ...imageRequest, assets: { camera: { format: "png", data_base64: image.toString("base64") } } };
   const bytes = Buffer.from(JSON.stringify(body));
   gateway.reply = () => Response.json(imageDecision);
-  for (const [encoding, payload] of [["gzip", gzipSync(bytes)], ["zstd", zstdCompressSync(bytes)]] as const) {
-    const res = await POST(postBody(payload, {
-      "content-encoding": encoding,
-      "content-type": "application/json",
-      "TypeSafe-Danger-Zone-Long-Context": "true",
-      "TypeSafe-Danger-Zone-Other": "true",
-      "anthropic-beta": "other",
-    }));
+  for (const [encoding, payload] of [
+    ["gzip", gzipSync(bytes)],
+    ["zstd", zstdCompressSync(bytes)],
+  ] as const) {
+    const res = await POST(
+      postBody(payload, {
+        "content-encoding": encoding,
+        "content-type": "application/json",
+        "TypeSafe-Danger-Zone-Long-Context": "true",
+        "TypeSafe-Danger-Zone-Other": "true",
+        "anthropic-beta": "other",
+      }),
+    );
     assert.equal(res.status, 200);
     assert.deepEqual(await res.json(), imageDecision);
     const call = gateway.upstream.at(-1)!;
@@ -211,9 +216,12 @@ test("OpenRouter receives compressed SDK multipart assets as inline JSON images"
     image,
     Buffer.from("\r\n--sdk--\r\n"),
   ]);
-  const res = await POST(postBody(zstdCompressSync(bytes), {
-    "content-encoding": "zstd", "content-type": "multipart/form-data; boundary=sdk",
-  }));
+  const res = await POST(
+    postBody(zstdCompressSync(bytes), {
+      "content-encoding": "zstd",
+      "content-type": "multipart/form-data; boundary=sdk",
+    }),
+  );
   assert.equal(res.status, 200);
   assert.deepEqual(gateway.upstream[0].body?.assets, {
     camera: { type: "image", format: "png", data_base64: image.toString("base64") },
@@ -298,10 +306,19 @@ test("System One restores score legend text only for the caller and meters withh
   assert.partialDeepStrictEqual(await res.json(), { answers: { urgency: { legend: { "0": "owner@example.org" } } } });
   assert.match(JSON.stringify(gateway.upstream[0].body), /\[EMAIL_ADDRESS_1\]/);
   resetGateway();
-  setKeyOverride({ rules: [{
-    id: "sensitive", name: "Sensitive", kind: "denylist", target: "output", action: "block",
-    patterns: ["priority"], caseSensitive: false,
-  }] });
+  setKeyOverride({
+    rules: [
+      {
+        id: "sensitive",
+        name: "Sensitive",
+        kind: "denylist",
+        target: "output",
+        action: "block",
+        patterns: ["priority"],
+        caseSensitive: false,
+      },
+    ],
+  });
   gateway.reply = () => Response.json(response);
   const blocked = await POST(gatewayRequest(path, body));
   assert.equal(blocked.status, 400);
@@ -313,8 +330,14 @@ test("System One restores score legend text only for the caller and meters withh
 
 test("System One rejects choices, scores and answer keys outside the requested questions", async () => {
   const cases = [
-    [{ type: "choice", criteria: { yes: "Yes", no: "No" } }, { type: "choice", choice: "other" }],
-    [{ type: "score", criteria: ["low", "high"] }, { type: "score", score: 2 }],
+    [
+      { type: "choice", criteria: { yes: "Yes", no: "No" } },
+      { type: "choice", choice: "other" },
+    ],
+    [
+      { type: "score", criteria: ["low", "high"] },
+      { type: "score", score: 2 },
+    ],
   ];
   for (const [question, answer] of cases) {
     gateway.reply = () => Response.json({ answers: { billing: answer } });

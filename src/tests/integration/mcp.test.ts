@@ -43,8 +43,7 @@ test("MCP access levels reach down the tenancy chain and lower levels only narro
   const team = await db.orm.public.Team.create({ alias: uniqueName("team"), orgId: org.id });
   const project = await db.orm.public.Project.create({ alias: uniqueName("project"), orgId: org.id, teamId: team.id });
   const member = await db.orm.public.Member.create({ name: uniqueName("person"), orgId: org.id, teamId: team.id });
-  const key = (data: object) =>
-    db.orm.public.VirtualKey.create({ hash: uniqueName("hash"), prefix: "sk-it", ...data });
+  const key = (data: object) => db.orm.public.VirtualKey.create({ hash: uniqueName("hash"), prefix: "sk-it", ...data });
   const projectKey = await key({ projectId: project.id, orgId: org.id, teamId: team.id });
   const personKey = await key({ memberId: member.id, orgId: org.id, teamId: team.id });
   const otherKey = await key({ orgId: other.id });
@@ -113,9 +112,8 @@ test("MCP access levels reach down the tenancy chain and lower levels only narro
       ),
       /NOT_FOUND/,
     );
-    await assert.rejects(
-      db.orm.public.McpAssignment.create({ serverId, orgId: org.id }),
-      (err: unknown) => isUniqueViolation(err, "McpAssignment_serverId_orgId_key"),
+    await assert.rejects(db.orm.public.McpAssignment.create({ serverId, orgId: org.id }), (err: unknown) =>
+      isUniqueViolation(err, "McpAssignment_serverId_orgId_key"),
     );
 
     await db.orm.public.VirtualKey.where({ id: personKey.id }).delete();
@@ -235,7 +233,10 @@ test("a key's own level narrows, grants, or blocks a server tool by tool", async
     assert.deepEqual(before.chain, { ...chain, serverIds: [], keyNarrowsOnly: false });
     const entry = before.servers.find((row) => row.serverId === server!.id)!;
     assert.equal(entry.rule, null);
-    assert.deepEqual(entry.inherited.map((rule) => [rule.scope, rule.access]), [["org", "all"]]);
+    assert.deepEqual(
+      entry.inherited.map((rule) => [rule.scope, rule.access]),
+      [["org", "all"]],
+    );
     assert.equal(entry.tools.find((tool) => tool.name === "delete")?.action, "delete");
     assert.deepEqual(toolNames(await loadMcpServers(chain), server!.id), ["search", "fetch", "delete"]);
 
@@ -250,17 +251,13 @@ test("a key's own level narrows, grants, or blocks a server tool by tool", async
     assert.deepEqual(narrowedRule?.blockedTools, ["fetch"]);
     assert.deepEqual(toolNames(await loadMcpServers(chain), server!.id), ["search"]);
 
-    const granted = await runAsPrincipal(owner, () =>
-      saveKeyMcpAccess({ keyId: key.id, servers: [{ serverId: other!.id, access: "read" }] }),
-    );
+    const granted = await runAsPrincipal(owner, () => saveKeyMcpAccess({ keyId: key.id, servers: [{ serverId: other!.id, access: "read" }] }));
     assert.equal(granted.servers.find((row) => row.serverId === other!.id)?.rule?.access, "read");
     assert.deepEqual(toolNames(await loadMcpServers(chain), other!.id), ["search", "fetch"]);
     assert.deepEqual(toolNames(await loadMcpServers(chain), server!.id), ["search"]);
 
     await assert.rejects(
-      runAsPrincipal(owner, () =>
-        saveKeyMcpAccess({ keyId: key.id, servers: [{ serverId: server!.id, access: "allow" }] }),
-      ),
+      runAsPrincipal(owner, () => saveKeyMcpAccess({ keyId: key.id, servers: [{ serverId: server!.id, access: "allow" }] })),
       /VALIDATION/,
     );
     await assert.rejects(
@@ -268,9 +265,7 @@ test("a key's own level narrows, grants, or blocks a server tool by tool", async
       /NOT_FOUND/,
     );
 
-    await runAsPrincipal(owner, () =>
-      saveKeyMcpAccess({ keyId: key.id, servers: [{ serverId: server!.id, access: "none" }] }),
-    );
+    await runAsPrincipal(owner, () => saveKeyMcpAccess({ keyId: key.id, servers: [{ serverId: server!.id, access: "none" }] }));
     assert.equal(toolNames(await loadMcpServers(chain), server!.id), null);
 
     const cleared = await runAsPrincipal(owner, () =>
@@ -339,7 +334,10 @@ test("a company connects its own key to an offered server from the company pages
     assert.equal((await db.orm.public.McpServer.where({ id: offered.id }).firstOrThrow()).lastError, "");
     assert.ok(saved.server.installations.every((row) => row.orgId === org.id));
     assert.ok(!JSON.stringify(saved).includes("company-secret-token"));
-    await assert.rejects(runAsPrincipal(owner, () => loadCompanyMcpServers("missing-org")), /ORG_NOT_FOUND/);
+    await assert.rejects(
+      runAsPrincipal(owner, () => loadCompanyMcpServers("missing-org")),
+      /ORG_NOT_FOUND/,
+    );
   } finally {
     await db.orm.public.McpServer.where((row) => row.id.in([offered.id, plain.id])).deleteAndCount();
     await db.orm.public.Organization.where({ id: org.id }).delete();
@@ -389,7 +387,15 @@ test("a shared hosted server reaches a company rule once the company connects wi
 
     const connect = (authHeader: string) =>
       runAsPrincipal(owner, () =>
-        saveCompanyMcpInstallation({ serverId, orgId: org.id, enabled: true, baseUrl: "", authType: "query", authHeader, secret: "company-key" }),
+        saveCompanyMcpInstallation({
+          serverId,
+          orgId: org.id,
+          enabled: true,
+          baseUrl: "",
+          authType: "query",
+          authHeader,
+          secret: "company-key",
+        }),
       );
     const saved = await connect("");
     assert.equal(saved.server.installations[0]?.authHeader, "");
@@ -480,7 +486,10 @@ test("console users can hold a rule, company callers only reach their own users,
 
     const targets = await runAsPrincipal(installer, () => loadMcpTargets());
     assert.ok(targets.options.user.some((option) => option.id === ada.id));
-    assert.equal(targets.options.user.some((option) => option.id === stranger.id), false);
+    assert.equal(
+      targets.options.user.some((option) => option.id === stranger.id),
+      false,
+    );
     assert.ok(targets.options.org.every((option) => option.id === org.id));
     await assert.rejects(
       runAsPrincipal(installer, () =>
@@ -488,7 +497,10 @@ test("console users can hold a rule, company callers only reach their own users,
       ),
       /NOT_FOUND/,
     );
-    await assert.rejects(runAsPrincipal(installer, () => loadMcpTargets({ orgId: other.id })), /FORBIDDEN/);
+    await assert.rejects(
+      runAsPrincipal(installer, () => loadMcpTargets({ orgId: other.id })),
+      /FORBIDDEN/,
+    );
 
     await assert.rejects(
       runAsPrincipal(platformInstaller, () => saveMcpAssignments({ serverId: server.id, defaultAccess: "all", assignments: [] })),
@@ -496,7 +508,10 @@ test("console users can hold a rule, company callers only reach their own users,
     );
     const scoped = await runAsPrincipal(platformInstaller, () => loadMcpTargets({ orgId: org.id }));
     assert.equal(scoped.companyId, org.id);
-    assert.equal(scoped.options.user.some((option) => option.id === stranger.id), false);
+    assert.equal(
+      scoped.options.user.some((option) => option.id === stranger.id),
+      false,
+    );
     const saved = await runAsPrincipal(platformInstaller, () =>
       saveMcpAssignments({
         serverId: server.id,
@@ -582,7 +597,9 @@ test("the MCP access rework adoption moves settings aliases and offered servers 
     await db.orm.public.Setting.where({ key: MCP_ACCESS_REWORK_ADOPTED }).deleteAndCount();
     const adopted = await adoptMcpAccessRework();
     assert.ok(adopted.roles >= 2);
-    const byId = new Map((await db.orm.public.Role.where((role) => role.id.in(roles.map((row) => row.id))).all()).map((role) => [role.id, role]));
+    const byId = new Map(
+      (await db.orm.public.Role.where((role) => role.id.in(roles.map((row) => row.id))).all()).map((role) => [role.id, role]),
+    );
     assert.deepEqual(byId.get(roles[0]!.id)?.permissions, ["settings:read", "settings:manage", "mcp:read", "mcp:connect", "mcp:manage"]);
     assert.deepEqual(byId.get(roles[1]!.id)?.permissions, ["keys:read", "keys:manage", "mcp:connect"]);
     assert.deepEqual(byId.get(roles[2]!.id)?.permissions, ["spend:read"]);

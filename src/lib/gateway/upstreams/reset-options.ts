@@ -94,9 +94,7 @@ function grantWindowKey(usageKey: string): string {
 function claudeScopedKey(window: LimitWindow): string | null {
   if (window.windowSeconds <= 0) return null;
   if (isModelLimitWindow(window)) return MODEL_LIMIT;
-  const spec = CLAUDE_WINDOWS.find(
-    (item) => item.scope && (item.key === window.key || scopeKey(item.scope) === scopeKey(window.scope)),
-  );
+  const spec = CLAUDE_WINDOWS.find((item) => item.scope && (item.key === window.key || scopeKey(item.scope) === scopeKey(window.scope)));
   return spec ? grantWindowKey(spec.key) : null;
 }
 
@@ -226,11 +224,7 @@ function fit(option: ResetOption, reached: ReadonlySet<string>): { missed: numbe
   };
 }
 
-function withRecommended(
-  options: ResetOption[],
-  preferredId: string,
-  reached: ReadonlySet<string> = new Set(),
-): ResetOption[] {
+function withRecommended(options: ResetOption[], preferredId: string, reached: ReadonlySet<string> = new Set()): ResetOption[] {
   const [pick] = options
     .filter((option) => option.blocker === null && option.helpsNow)
     .map((option) => ({ option, ...fit(option, reached) }))
@@ -244,18 +238,11 @@ function withRecommended(
   return options.map((option) => ({ ...option, recommended: option.id === pick?.option.id }));
 }
 
-export function claudeResetOptions(
-  block: ClaudeResetBlock,
-  windows: LimitWindow[],
-  now: number,
-  rules: ResetOptionRules = {},
-): ResetView {
+export function claudeResetOptions(block: ClaudeResetBlock, windows: LimitWindow[], now: number, rules: ResetOptionRules = {}): ResetView {
   const live = claudeLiveLimits(windows, now);
   const byKey = new Map(live.map((item) => [item.limit.key, item]));
   const trustExhausted = rules.exhaustedIsCurrent !== false;
-  const reached = new Set(
-    live.filter((item) => item.window.windowSeconds > 0 && reachedAt(item.limit, rules)).map((item) => item.limit.key),
-  );
+  const reached = new Set(live.filter((item) => item.window.windowSeconds > 0 && reachedAt(item.limit, rules)).map((item) => item.limit.key));
   for (const key of block.exhausted) {
     const seen = byKey.get(key);
     if (!seen || (trustExhausted && !seen.lapsed)) reached.add(key);
@@ -273,10 +260,7 @@ export function claudeResetOptions(
       const refills = keys.map(limitFor);
       const back = grant.givesBackWeekly ? returnedBy(grant, model) : null;
       const noneBack =
-        back !== null &&
-        (back.returned === "none" ||
-          grant.blocking.includes(WEEKLY_LIMIT) ||
-          grant.unavailableReason === "blocked_seven_day");
+        back !== null && (back.returned === "none" || grant.blocking.includes(WEEKLY_LIMIT) || grant.unavailableReason === "blocked_seven_day");
       const eases = (key: string) => keys.includes(key) || (key === WEEKLY_LIMIT && back !== null && !noneBack);
       const helps = (key: string) => keys.includes(key) || (key === WEEKLY_LIMIT && back?.returned === "some" && !noneBack);
       const staysBlocked = PLAN_LIMITS.some((key) => reached.has(key) && !eases(key));
@@ -333,24 +317,22 @@ export function codexResetOptions(
   const refills = limits.filter((limit) => !limit.scope);
   const helpsNow = refills.some((limit) => reachedAt(limit, rules));
   const blocker: ResetBlocker | null = applicable > 0 ? null : helpsNow ? "not_usable" : "needs_limit";
-  const options = credits.map(
-    (credit): ResetOption => ({
-      id: credit.id,
-      family: "full",
-      scope: "",
-      label: credit.title,
-      refills,
-      givesBack: null,
-      movesWeeklyResetDay: true,
-      left: 1,
-      total: 1,
-      expiresAt: credit.expiresAt,
-      blocker,
-      blockedBy: null,
-      helpsNow,
-      recommended: false,
-    }),
-  );
+  const options = credits.map((credit): ResetOption => ({
+    id: credit.id,
+    family: "full",
+    scope: "",
+    label: credit.title,
+    refills,
+    givesBack: null,
+    movesWeeklyResetDay: true,
+    left: 1,
+    total: 1,
+    expiresAt: credit.expiresAt,
+    blocker,
+    blockedBy: null,
+    helpsNow,
+    recommended: false,
+  }));
   return { options: withRecommended(options, ""), limits };
 }
 

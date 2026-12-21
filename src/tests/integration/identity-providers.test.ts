@@ -4,18 +4,8 @@ import { test, afterAll } from "bun:test";
 import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { adoptIdentityProviders } from "@/lib/auth/identity-provider-adoption";
-import {
-  IDENTITY_PROVIDERS_ADOPTED,
-  providerById,
-  readyProviderForEmail,
-  readyProviders,
-} from "@/lib/auth/identity-providers";
-import {
-  currentLocalSignInPolicy,
-  hasEmergencyAccess,
-  localSessionRefused,
-  localSignInAccess,
-} from "@/lib/auth/local-sign-in";
+import { IDENTITY_PROVIDERS_ADOPTED, providerById, readyProviderForEmail, readyProviders } from "@/lib/auth/identity-providers";
+import { currentLocalSignInPolicy, hasEmergencyAccess, localSessionRefused, localSignInAccess } from "@/lib/auth/local-sign-in";
 import { deleteScimUser, getScimUser, listScimUsers, requireScimToken, updateScimUser } from "@/lib/auth/scim";
 import { deleteScimGroup, getScimGroup, listScimGroups, patchScimGroup } from "@/lib/auth/scim-groups";
 import { signInWithSso, SsoError } from "@/lib/auth/sso-user";
@@ -106,7 +96,9 @@ async function scopeOf(token: string): Promise<ScimScope> {
 }
 
 async function clearProviders() {
-  const sessions = await db.orm.public.SsoSession.where((row) => row.providerId.isNotNull()).select("sessionId").all();
+  const sessions = await db.orm.public.SsoSession.where((row) => row.providerId.isNotNull())
+    .select("sessionId")
+    .all();
   if (sessions.length) {
     await db.orm.public.Session.where((row) => row.id.in(sessions.map((entry) => entry.sessionId))).deleteAndCount();
   }
@@ -182,7 +174,10 @@ test("boot adopts the stored OIDC configuration once as a platform provider and 
     const settings = await settingsOf(adopted.id);
     assert.equal(settings.secretSource, "environment");
     assert.equal(settings.clientSecret, "integration-oidc-client-secret");
-    assert.deepEqual((await readyProviders()).map((entry) => entry.id), [adopted.id]);
+    assert.deepEqual(
+      (await readyProviders()).map((entry) => entry.id),
+      [adopted.id],
+    );
 
     assert.equal((await db.orm.public.UserIdentity.where({ id: linked.id }).firstOrThrow()).providerId, adopted.id);
     assert.equal((await db.orm.public.UserIdentity.where({ id: other.id }).firstOrThrow()).providerId, null);
@@ -220,7 +215,10 @@ test("parallel boots adopt the configuration exactly once, and nothing is adopte
   await withSettings({ enterprise }, async () => {
     const existing = await provider({ orgId: null });
     assert.equal(await adoptIdentityProviders(), "providers_exist");
-    assert.deepEqual((await db.orm.public.IdentityProvider.all()).map((row) => row.id), [existing.id]);
+    assert.deepEqual(
+      (await db.orm.public.IdentityProvider.all()).map((row) => row.id),
+      [existing.id],
+    );
   });
   await clearProviders();
 });
@@ -330,17 +328,20 @@ test("a company provider's SCIM token sees, changes, and deletes only people and
   assert.equal(listed.total, listed.users.length);
   assert.equal((await listScimUsers(`userName eq "${inB.email}"`, PAGE, scopeA)).total, 0);
   assert.equal(await getScimUser(inB.id, scopeA), null);
-  await assert.rejects(
-    updateScimUser(inB.id, [{ op: "replace", attribute: "active", value: false }], null, scopeA),
-    { status: 404 },
-  );
+  await assert.rejects(updateScimUser(inB.id, [{ op: "replace", attribute: "active", value: false }], null, scopeA), { status: 404 });
   await assert.rejects(deleteScimUser(inB.id, scopeA), { status: 404 });
   const untouched = await db.orm.public.User.where({ id: inB.id }).firstOrThrow();
   assert.equal(untouched.blocked, false);
 
   const groups = await listScimGroups(null, PAGE, true, scopeA);
-  assert.deepEqual(groups.groups.map((group) => group.id), [groupA.id]);
-  assert.deepEqual(groups.groups[0]?.members?.map(({ user }) => user?.id), [inA.id]);
+  assert.deepEqual(
+    groups.groups.map((group) => group.id),
+    [groupA.id],
+  );
+  assert.deepEqual(
+    groups.groups[0]?.members?.map(({ user }) => user?.id),
+    [inA.id],
+  );
   assert.equal(await getScimGroup(groupB.id, scopeA), null);
   await assert.rejects(patchScimGroup(groupB.id, [{ kind: "removeMembers", ids: null }], null, scopeA), { status: 404 });
   await assert.rejects(deleteScimGroup(groupB.id, null, scopeA), { status: 404 });
@@ -380,10 +381,16 @@ test("an email domain belongs to one provider, and Continue with SSO finds only 
     sso_only: false,
     role_fields_touched: true,
   };
-  await assert.rejects(runAsPrincipal(owner, () => createIdentityProvider(input)), { message: "DOMAIN_TAKEN" });
-  await assert.rejects(runAsPrincipal(owner, () => createIdentityProvider({ ...input, domains: [], slug: claimed.slug })), {
-    message: "SLUG_TAKEN",
-  });
+  await assert.rejects(
+    runAsPrincipal(owner, () => createIdentityProvider(input)),
+    { message: "DOMAIN_TAKEN" },
+  );
+  await assert.rejects(
+    runAsPrincipal(owner, () => createIdentityProvider({ ...input, domains: [], slug: claimed.slug })),
+    {
+      message: "SLUG_TAKEN",
+    },
+  );
   await assert.rejects(
     runAsPrincipal(owner, () => createIdentityProvider({ ...input, domains: [], org_id: "missing-org" })),
     { message: "ORG_NOT_FOUND" },
@@ -395,9 +402,7 @@ test("an email domain belongs to one provider, and Continue with SSO finds only 
   );
   const other = await provider({ orgId: null, clientSecret: null });
   await assert.rejects(
-    runAsPrincipal(owner, () =>
-      updateIdentityProvider({ ...input, id: other.id, slug: other.slug, domains: [domain], client_secret: "" }),
-    ),
+    runAsPrincipal(owner, () => updateIdentityProvider({ ...input, id: other.id, slug: other.slug, domains: [domain], client_secret: "" })),
     { message: "DOMAIN_TAKEN" },
   );
 
@@ -415,7 +420,12 @@ test("deleting a provider ends the sessions it started, deletes its SCIM groups,
   const person = await trackedUser();
   const started = await session(person.id, target.id);
   const elsewhere = await session(person.id, keep.id);
-  const link = await db.orm.public.UserIdentity.create({ userId: person.id, issuer: target.issuer, subject: uniqueName("sub"), providerId: target.id });
+  const link = await db.orm.public.UserIdentity.create({
+    userId: person.id,
+    issuer: target.issuer,
+    subject: uniqueName("sub"),
+    providerId: target.id,
+  });
   const group = await db.orm.public.ScimGroup.create({ displayName: uniqueName("group"), providerId: target.id });
 
   const view = await runAsPrincipal(owner, () => deleteIdentityProvider({ id: target.id }));

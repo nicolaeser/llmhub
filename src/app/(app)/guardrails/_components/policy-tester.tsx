@@ -9,13 +9,7 @@ import { useErrorToast } from "@/components/console/use-error-toast";
 import { guardrailsValid, MAX_TEST_TEXT } from "@/lib/gateway/safety/guardrails";
 import { effectivePolicies, fullLayer, sameRef, sectionSummaries } from "@/lib/gateway/safety/policy-layers";
 import { isActionFail } from "@/lib/http/action-result";
-import type {
-  EffectivePolicies,
-  GuardrailDirection,
-  PolicyRef,
-  PolicySection,
-  PolicyTestResult,
-} from "@/types/guardrails";
+import type { EffectivePolicies, GuardrailDirection, PolicyRef, PolicySection, PolicyTestResult } from "@/types/guardrails";
 import { testPoliciesAction } from "../_action";
 import ChoiceSelect from "./choice-select";
 import { SectionChip, SectionDetail, useSourceLabel } from "@/components/guardrails/policy-labels";
@@ -109,9 +103,7 @@ export default function PolicyTester({ book }: { book: PolicyBook }) {
                     <SectionChip summary={summary} />
                     <SectionDetail summary={summary} />
                   </dd>
-                  {source === "target" ? (
-                    <dd className="text-xs break-words text-muted">{origin(summary.section)}</dd>
-                  ) : null}
+                  {source === "target" ? <dd className="text-xs break-words text-muted">{origin(summary.section)}</dd> : null}
                 </div>
               ))}
             </dl>
@@ -120,9 +112,7 @@ export default function PolicyTester({ book }: { book: PolicyBook }) {
             <TextField fullWidth value={sample} onChange={setSample}>
               <Label>{t("test.sample")}</Label>
               <TextArea rows={5} maxLength={MAX_TEST_TEXT} />
-              {policies?.pii.enabled && policies.pii.detector !== "patterns" ? (
-                <Description>{t("test.patternsOnly")}</Description>
-              ) : null}
+              {policies?.pii.enabled && policies.pii.detector !== "patterns" ? <Description>{t("test.patternsOnly")}</Description> : null}
             </TextField>
             <ChoiceSelect
               label={t("test.direction")}
@@ -136,11 +126,7 @@ export default function PolicyTester({ book }: { book: PolicyBook }) {
           </div>
         </Card.Content>
         <Card.Footer>
-          <Button
-            isPending={pending}
-            isDisabled={!policies || !sample.trim() || !guardrailsValid(policies.guardrails)}
-            onPress={run}
-          >
+          <Button isPending={pending} isDisabled={!policies || !sample.trim() || !guardrailsValid(policies.guardrails)} onPress={run}>
             {({ isPending }) => (
               <>
                 {isPending ? <Spinner color="current" size="sm" /> : <Play size={14} aria-hidden />}
@@ -173,9 +159,7 @@ export default function PolicyTester({ book }: { book: PolicyBook }) {
               </div>
             ) : null}
             <div className="space-y-2">
-              <p className="text-xs text-muted">
-                {result.blocked ? t("test.blockedText", { direction }) : t("test.output", { direction })}
-              </p>
+              <p className="text-xs text-muted">{result.blocked ? t("test.blockedText", { direction }) : t("test.output", { direction })}</p>
               <Surface className="overflow-x-auto rounded-xl p-3">
                 <pre className="text-xs break-words whitespace-pre-wrap">{result.text}</pre>
               </Surface>

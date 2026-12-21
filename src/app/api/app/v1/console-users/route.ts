@@ -8,7 +8,6 @@ export const dynamic = "force-dynamic";
 
 export const GET = appRoute({ permission: PERMISSIONS.USERS_READ, platformOnly: true }, () => loadUsersConsole());
 
-export const POST = appRoute(
-  { permission: PERMISSIONS.USERS_MANAGE, platformOnly: true, body: userCreateBodySchema },
-  ({ body }) => createConsoleUser(body),
+export const POST = appRoute({ permission: PERMISSIONS.USERS_MANAGE, platformOnly: true, body: userCreateBodySchema }, ({ body }) =>
+  createConsoleUser(body),
 );

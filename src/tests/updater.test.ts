@@ -15,13 +15,7 @@ import {
 } from "../../scripts/updater/recreate.mjs";
 import { replayLogText } from "../../scripts/updater/log.mjs";
 import { REDIS_SNAPSHOT_FLAGS, snapshotRedisCommand, switchRedisToSnapshots } from "../../scripts/updater/stack.mjs";
-import {
-  digestsFor,
-  isPinned,
-  normalizeRepository,
-  parseImageRef,
-  updateAvailable,
-} from "../../scripts/updater/image-ref.mjs";
+import { digestsFor, isPinned, normalizeRepository, parseImageRef, updateAvailable } from "../../scripts/updater/image-ref.mjs";
 import { signBody, updaterKey as scriptKey, verifySignature } from "../../scripts/updater/signature.mjs";
 import type { StoredUpdaterStatus, UpdaterCommand, UpdaterReport, UpdaterSnapshot } from "@/types/updates";
 
@@ -206,9 +200,15 @@ function redisDocker(container: ReturnType<typeof redisContainer>, { failHealth 
       id === container.Id
         ? { ...container, State: stopped ? { Running: false, Status: "exited", ExitCode: stopExitCode } : container.State }
         : id === "sha256:created"
-          ? { State: { Status: "running", Health: { Status: failHealth ? "unhealthy" : "healthy" } }, Config: { Healthcheck: { Test: ["CMD", "redis-cli", "ping"] } } }
+          ? {
+              State: { Status: "running", Health: { Status: failHealth ? "unhealthy" : "healthy" } },
+              Config: { Healthcheck: { Test: ["CMD", "redis-cli", "ping"] } },
+            }
           : null,
-    inspectImage: async () => ({ Id: "sha256:redis", Config: { Cmd: ["redis-server"], Entrypoint: ["docker-entrypoint.sh"], Env: ["PATH=/usr/local/bin"] } }),
+    inspectImage: async () => ({
+      Id: "sha256:redis",
+      Config: { Cmd: ["redis-server"], Entrypoint: ["docker-entrypoint.sh"], Env: ["PATH=/usr/local/bin"] },
+    }),
     stop: async (id: string, seconds: number) => {
       stopped = id === container.Id || stopped;
       calls.push(["stop", id, seconds]);
@@ -247,8 +247,18 @@ test("the updater moves a healthy bundled Redis to snapshots once and keeps ever
   const { docker, calls, created } = redisDocker(container);
   assert.deepEqual(await switchRedisToSnapshots(docker, "llmhub", { waitOptions: { pollMs: 1 } }), ["llmhub-redis-1"]);
   assert.deepEqual(calls[0], ["list", "com.docker.compose.project=llmhub", "com.docker.compose.service=redis"]);
-  assert.deepEqual(calls.find(([name]) => name === "stop"), ["stop", container.Id, UPDATE_DRAIN_SECONDS]);
-  const body = created[0] as { Cmd: string[]; Env: string[]; Image: string; StopTimeout?: number; HostConfig: { Binds: string[] }; Healthcheck: unknown };
+  assert.deepEqual(
+    calls.find(([name]) => name === "stop"),
+    ["stop", container.Id, UPDATE_DRAIN_SECONDS],
+  );
+  const body = created[0] as {
+    Cmd: string[];
+    Env: string[];
+    Image: string;
+    StopTimeout?: number;
+    HostConfig: { Binds: string[] };
+    Healthcheck: unknown;
+  };
   assert.deepEqual(body.Cmd, ["redis-server", ...REDIS_SNAPSHOT_FLAGS, "--requirepass", "secret"]);
   assert.equal(body.Image, container.Image);
   assert.deepEqual(body.Env, ["REDISCLI_AUTH=secret"]);
@@ -271,7 +281,10 @@ test("the updater leaves Redis alone when it is unhealthy, customized, foreign, 
   const failing = redisDocker(redisContainer(), { failHealth: true });
   const skip = new Set<string>();
   assert.deepEqual(await switchRedisToSnapshots(failing.docker, "llmhub", { skip, waitOptions: { pollMs: 1 } }), []);
-  assert.deepEqual(failing.calls.slice(-3).map(([name]) => name), ["remove", "start", "rename"]);
+  assert.deepEqual(
+    failing.calls.slice(-3).map(([name]) => name),
+    ["remove", "start", "rename"],
+  );
   assert.equal(skip.size, 1);
   const before = failing.created.length;
   assert.deepEqual(await switchRedisToSnapshots(failing.docker, "llmhub", { skip }), []);
@@ -283,7 +296,10 @@ test("Redis keeps its append-only file when it could not write its final snapsho
   const { docker, calls, created } = redisDocker(container, { stopExitCode: 137 });
   assert.deepEqual(await switchRedisToSnapshots(docker, "llmhub", { waitOptions: { pollMs: 1 } }), []);
   assert.equal(created.length, 0);
-  assert.deepEqual(calls.map(([name]) => name), ["list", "stop", "start"]);
+  assert.deepEqual(
+    calls.map(([name]) => name),
+    ["list", "stop", "start"],
+  );
 });
 
 async function recreateRecorded(container: ReturnType<typeof appContainer>) {
@@ -313,8 +329,14 @@ async function recreateRecorded(container: ReturnType<typeof appContainer>) {
 test("recreating a container drains it briefly and keeps the full grace period on the new container", async () => {
   const container = appContainer();
   const calls = await recreateRecorded(container);
-  assert.deepEqual(calls.find(([name]) => name === "stop"), ["stop", container.Id, UPDATE_DRAIN_SECONDS]);
-  assert.deepEqual(calls.find(([name]) => name === "create"), ["create", "llmhub-app-1", 330]);
+  assert.deepEqual(
+    calls.find(([name]) => name === "stop"),
+    ["stop", container.Id, UPDATE_DRAIN_SECONDS],
+  );
+  assert.deepEqual(
+    calls.find(([name]) => name === "create"),
+    ["create", "llmhub-app-1", 330],
+  );
   const tuned = await recreateRecorded(appContainer({ StopTimeout: 45 }));
   assert.deepEqual(tuned.find(([name]) => name === "stop")?.[2], UPDATE_DRAIN_SECONDS);
   assert.deepEqual(tuned.find(([name]) => name === "create")?.[2], 45);
@@ -469,7 +491,7 @@ test("the updater lists stopped labeled containers of its image next to the runn
       listed.push([labels, all]);
       return containers.map(({ Id }) => ({ Id }));
     },
-    inspectContainer: async (id: string) => (id === self.Id ? self : containers.find((container) => container.Id === id) ?? null),
+    inspectContainer: async (id: string) => (id === self.Id ? self : (containers.find((container) => container.Id === id) ?? null)),
     inspectImage: async () => ({ RepoDigests: [`ghcr.io/nicolaeser/llmhub@${DIGEST_A}`] }),
     distribution: async () => ({ Descriptor: { digest: DIGEST_B } }),
   };
@@ -484,8 +506,14 @@ test("the updater lists stopped labeled containers of its image next to the runn
     [["com.docker.compose.project=llmhub"], true],
     [["com.docker.compose.project=llmhub", "llmhub.updater.target=true"], true],
   ]);
-  assert.deepEqual(target?.containers.map((container) => container.Id), ["app", "redactor"]);
-  assert.deepEqual(target?.stopped.map((container) => container.Id), ["fetch"]);
+  assert.deepEqual(
+    target?.containers.map((container) => container.Id),
+    ["app", "redactor"],
+  );
+  assert.deepEqual(
+    target?.stopped.map((container) => container.Id),
+    ["fetch"],
+  );
   assert.equal(agent.status.targets, 2);
   assert.equal(agent.status.available, true);
 });
@@ -540,17 +568,24 @@ test("image references, digests, and pinned tags are recognized", () => {
     assert.equal(ref?.digest, DIGEST_A);
     assert.equal(isPinned(ref), true, tag);
   }
-  for (const tag of ["v2026.10.12.abc1234", "vdev2026.11.15.abc1234", "dev-2026.10.12.abc1234", "abc1234", "sha-abc1234", "dev-abc1234", "a".repeat(40)]) {
+  for (const tag of [
+    "v2026.10.12.abc1234",
+    "vdev2026.11.15.abc1234",
+    "dev-2026.10.12.abc1234",
+    "abc1234",
+    "sha-abc1234",
+    "dev-abc1234",
+    "a".repeat(40),
+  ]) {
     assert.equal(isPinned(parseImageRef(`ghcr.io/nicolaeser/llmhub:${tag}`)), true, tag);
   }
   assert.equal(isPinned(parseImageRef(`ghcr.io/nicolaeser/llmhub@${DIGEST_A}`)), true);
   assert.equal(normalizeRepository("busybox"), "docker.io/library/busybox");
   assert.equal(normalizeRepository("docker.io/library/busybox"), "docker.io/library/busybox");
   assert.equal(normalizeRepository("localhost:5000/hub"), "localhost:5000/hub");
-  assert.deepEqual(
-    digestsFor([`ghcr.io/nicolaeser/llmhub@${DIGEST_A}`, `ghcr.io/other/llmhub@${DIGEST_B}`], "ghcr.io/nicolaeser/llmhub"),
-    [DIGEST_A],
-  );
+  assert.deepEqual(digestsFor([`ghcr.io/nicolaeser/llmhub@${DIGEST_A}`, `ghcr.io/other/llmhub@${DIGEST_B}`], "ghcr.io/nicolaeser/llmhub"), [
+    DIGEST_A,
+  ]);
   assert.deepEqual(digestsFor([`busybox@${DIGEST_B}`], "docker.io/library/busybox"), [DIGEST_B]);
   assert.deepEqual(digestsFor(null, "busybox"), []);
   assert.equal(updateAvailable(DIGEST_B, [DIGEST_A]), true);
@@ -655,7 +690,11 @@ test("the updater route rejects unsigned, forged, and stale reports before touch
   settingStore();
   const key = scriptKey(process.env.APP_SECRET ?? "");
   const body = JSON.stringify(report());
-  for (const header of [null, signBody(scriptKey("another-secret-0123456789abcdef0123"), body, Date.now()), signBody(key, body, Date.now() - 120_000)]) {
+  for (const header of [
+    null,
+    signBody(scriptKey("another-secret-0123456789abcdef0123"), body, Date.now()),
+    signBody(key, body, Date.now() - 120_000),
+  ]) {
     const res = await postReport(body, header);
     assert.equal(res.status, 401);
     assert.match(res.headers.get("content-type") ?? "", /^application\/problem\+json/);
@@ -696,9 +735,8 @@ test("a signed report is stored and answered with the signed desired state, and 
 });
 
 test("updater views mark stale updaters as disconnected and expire old commands", async () => {
-  const { commandActive, desiredState, isRestarting, livePayload, updaterView, UPDATER_COMMAND_TTL_MS } = await import(
-    "@/lib/updates/updater-view"
-  );
+  const { commandActive, desiredState, isRestarting, livePayload, updaterView, UPDATER_COMMAND_TTL_MS } =
+    await import("@/lib/updates/updater-view");
   const now = Date.parse("2026-10-19T10:00:00.000Z");
   const status: StoredUpdaterStatus = { ...report({ state: "recreating" }), seenAt: new Date(now - 10_000).toISOString() };
   const command: UpdaterCommand = { id: "command-0001", action: "check", requestedAt: new Date(now).toISOString(), requestedBy: "u" };
@@ -747,17 +785,11 @@ test("the browser derives its badge from the live link and parses only complete 
   assert.equal(healthOf({ ...base, link: "lost", lostAt: 1, now: 2 }), "reconnecting");
   assert.equal(healthOf({ ...base, link: "lost", lostAt: 1, now: 2, reachable: false }), "down");
   assert.equal(healthOf({ ...base, link: "lost", lostAt: 1, now: 2, updating: true, reachable: false }), "updating");
-  assert.equal(
-    healthOf({ ...base, link: "lost", lostAt: 1, now: 2 + UPDATING_GRACE_MS, updating: true, reachable: false }),
-    "down",
-  );
+  assert.equal(healthOf({ ...base, link: "lost", lostAt: 1, now: 2 + UPDATING_GRACE_MS, updating: true, reachable: false }), "down");
   assert.equal(healthOf({ ...base, link: "lost", lostAt: 1, restartAt: 1, now: 2 }), "restarting");
   assert.equal(healthOf({ ...base, link: "lost", lostAt: 1, restartAt: 1, now: 2, updating: true }), "updating");
   assert.equal(healthOf({ ...base, link: "open", restartAt: 1, now: 2 }), "live");
-  assert.equal(
-    healthOf({ ...base, link: "lost", lostAt: 1, restartAt: 1, now: 2 + RESTARTING_GRACE_MS, reachable: false }),
-    "down",
-  );
+  assert.equal(healthOf({ ...base, link: "lost", lostAt: 1, restartAt: 1, now: 2 + RESTARTING_GRACE_MS, reachable: false }), "down");
   const build = { version: "v2026.10.12.abc1234", startedAt: "2026-10-19T09:00:00.000Z" };
   assert.deepEqual(liveStatusOf({ build, updater: null, updating: false, canRead: true, canManage: false }), {
     build,
@@ -889,7 +921,12 @@ function updateHarness(freeBytes: number[]) {
   const repo = "ghcr.io/nicolaeser/llmhub";
   const docker = {
     listContainers: async (labels: string[]) =>
-      labels.length ? [{ Id: app.Id }] : [{ Id: app.Id, ImageID: "sha256:old" }, { Id: "other", ImageID: "sha256:used" }],
+      labels.length
+        ? [{ Id: app.Id }]
+        : [
+            { Id: app.Id, ImageID: "sha256:old" },
+            { Id: "other", ImageID: "sha256:used" },
+          ],
     inspectContainer: async (id: string) => (id === self.Id ? self : id === app.Id ? app : null),
     inspectImage: async (id: string) => ({
       ...oldImage(),

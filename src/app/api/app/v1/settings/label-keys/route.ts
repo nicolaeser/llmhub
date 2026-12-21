@@ -5,7 +5,6 @@ import { labelKeysBodySchema } from "@/schemas/app/settings";
 
 export const dynamic = "force-dynamic";
 
-export const PUT = appRoute(
-  { permission: PERMISSIONS.SETTINGS_MANAGE, platformOnly: true, body: labelKeysBodySchema },
-  ({ body }) => savePlatformLabelKeys(body.keys),
+export const PUT = appRoute({ permission: PERMISSIONS.SETTINGS_MANAGE, platformOnly: true, body: labelKeysBodySchema }, ({ body }) =>
+  savePlatformLabelKeys(body.keys),
 );

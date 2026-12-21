@@ -46,9 +46,7 @@ export const mcpInstanceCreateSchema = z
   .object({ serverId: id, orgId: id.nullable().default(null), ...instanceFields })
   .superRefine(checkConnection);
 
-export const mcpInstanceUpdateSchema = z
-  .object({ serverId: id, instanceId: id, ...instanceFields })
-  .superRefine(checkConnection);
+export const mcpInstanceUpdateSchema = z.object({ serverId: id, instanceId: id, ...instanceFields }).superRefine(checkConnection);
 
 export const mcpInstanceTargetSchema = z.object({ serverId: id, instanceId: id });
 

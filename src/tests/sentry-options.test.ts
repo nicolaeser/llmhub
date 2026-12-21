@@ -54,10 +54,7 @@ test("Sentry uses the runtime DSN, the build as release, and optional metadata",
 });
 
 test("the browser may reach only the ingest origin of the public DSN", () => {
-  assert.equal(
-    sentryIngestOrigin({ NEXT_PUBLIC_SENTRY_DSN: "https://key@o1.ingest.sentry.example/42" }),
-    "https://o1.ingest.sentry.example",
-  );
+  assert.equal(sentryIngestOrigin({ NEXT_PUBLIC_SENTRY_DSN: "https://key@o1.ingest.sentry.example/42" }), "https://o1.ingest.sentry.example");
   assert.equal(sentryIngestOrigin({ SENTRY_DSN: "https://key@server-only.example/1" }), undefined);
   assert.equal(sentryIngestOrigin({ NEXT_PUBLIC_SENTRY_DSN: "not a url" }), undefined);
 });
@@ -75,33 +72,24 @@ test("Sentry keeps request data, cookies and users out of events", () => {
   assert.equal(dataCollection.queues, false);
   assert.equal(dataCollection.stackFrameVariables, false);
   assert.deepEqual(dataCollection.genAI, { inputs: false, outputs: false });
-  for (const direction of [
-    dataCollection.httpHeaders.request,
-    dataCollection.httpHeaders.response,
-  ]) {
+  for (const direction of [dataCollection.httpHeaders.request, dataCollection.httpHeaders.response]) {
     for (const header of ["authorization", "cookie", "set-cookie"]) {
       assert.ok(direction.deny.includes(header));
     }
     for (const header of [peerAddressHeader(), "cf-connecting-ip", "cf-connecting-ipv6", "x-forwarded-for", "x-real-ip"]) {
-      assert.ok(direction.deny.some((entry) => header.includes(entry)), header);
+      assert.ok(
+        direction.deny.some((entry) => header.includes(entry)),
+        header,
+      );
     }
   }
 });
 
 test("add-account link tokens and URL parameter values never leave the scrubber", () => {
-  assert.equal(
-    scrubText(`https://hub.example/de/providers/sub-add/${SUB_ADD_TOKEN}`),
-    "https://hub.example/de/providers/sub-add/[Filtered]",
-  );
-  assert.equal(
-    scrubText(`/providers/sub-add/manage/${SUB_ADD_TOKEN}?x=1`),
-    "/providers/sub-add/manage/[Filtered]?x=[Filtered]",
-  );
+  assert.equal(scrubText(`https://hub.example/de/providers/sub-add/${SUB_ADD_TOKEN}`), "https://hub.example/de/providers/sub-add/[Filtered]");
+  assert.equal(scrubText(`/providers/sub-add/manage/${SUB_ADD_TOKEN}?x=1`), "/providers/sub-add/manage/[Filtered]?x=[Filtered]");
   assert.equal(scrubText("GET /providers/sub-add/[token]"), "GET /providers/sub-add/[token]");
-  assert.equal(
-    scrubText(`https://hub.example/embed/lhw_${SUB_ADD_TOKEN}/data`),
-    "https://hub.example/embed/lhw_[Filtered]/data",
-  );
+  assert.equal(scrubText(`https://hub.example/embed/lhw_${SUB_ADD_TOKEN}/data`), "https://hub.example/embed/lhw_[Filtered]/data");
   assert.equal(
     scrubText("/account/reset-password?token=secret-reset&lang=de#state=s1"),
     "/account/reset-password?token=[Filtered]&lang=[Filtered]#state=[Filtered]",
@@ -112,11 +100,20 @@ test("add-account link tokens and URL parameter values never leave the scrubber"
 test("events lose secret URLs and multi-line error text but keep stack frames", () => {
   const frame = { filename: "/app/.next/server/chunk.js?v=1", function: "render" };
   const event = scrubEvent({
-    request: { url: `https://hub.example/providers/sub-add/${SUB_ADD_TOKEN}`, headers: { Referer: "https://hub.example/account/reset-password?token=t" } },
+    request: {
+      url: `https://hub.example/providers/sub-add/${SUB_ADD_TOKEN}`,
+      headers: { Referer: "https://hub.example/account/reset-password?token=t" },
+    },
     contexts: { nextjs: { request_path: "/sso/callback?code=c&state=s" } },
     breadcrumbs: [{ category: "navigation", data: { from: "/keys", to: `/providers/sub-add/manage/${SUB_ADD_TOKEN}` } }],
     exception: {
-      values: [{ type: "Error", value: `Invalid \`prisma.user.create()\` invocation:\n{ email: "owner@example.com" }`, stacktrace: { frames: [frame] } }],
+      values: [
+        {
+          type: "Error",
+          value: `Invalid \`prisma.user.create()\` invocation:\n{ email: "owner@example.com" }`,
+          stacktrace: { frames: [frame] },
+        },
+      ],
     },
   });
   assert.equal(event.request.url, "https://hub.example/providers/sub-add/[Filtered]");
@@ -158,9 +155,7 @@ test("a real Sentry client drops credentials, bodies, cookies, and client addres
     req.on("data", (chunk: Buffer) => chunks.push(chunk));
     req.on("end", () =>
       setImmediate(() => {
-        Sentry.withIsolationScope(requestScope, () =>
-          Sentry.captureException(new Error("upstream failed\nprompt: my secret prompt")),
-        );
+        Sentry.withIsolationScope(requestScope, () => Sentry.captureException(new Error("upstream failed\nprompt: my secret prompt")));
         res.end(String(Buffer.concat(chunks).length));
       }),
     );

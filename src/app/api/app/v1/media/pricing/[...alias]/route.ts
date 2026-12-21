@@ -11,7 +11,6 @@ export const PUT = appRoute(
   ({ params, body }) => putMediaPrice(params.alias, body.rates),
 );
 
-export const DELETE = appRoute(
-  { permission: PERMISSIONS.MODELS_MANAGE, platformOnly: true, params: aliasParamsSchema },
-  ({ params }) => deleteMediaPrice(params.alias),
+export const DELETE = appRoute({ permission: PERMISSIONS.MODELS_MANAGE, platformOnly: true, params: aliasParamsSchema }, ({ params }) =>
+  deleteMediaPrice(params.alias),
 );

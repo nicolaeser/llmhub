@@ -226,9 +226,7 @@ function providerIds(groups: readonly CatalogGroup[]): string[] {
 
 export async function loadMediaCatalog(): Promise<MediaCatalog> {
   const [groups, prices] = await Promise.all([loadGroups(), operatorPriceMap()]);
-  const unmatched = groups.filter(
-    (group) => !mediaSpecFor([...group.deployments.map((route) => route.model), group.alias].filter(Boolean)),
-  );
+  const unmatched = groups.filter((group) => !mediaSpecFor([...group.deployments.map((route) => route.model), group.alias].filter(Boolean)));
   const discovered = await loadDiscovered(providerIds(unmatched));
   const classified = groups.flatMap((group) => {
     const found = classify(group, discovered);

@@ -123,7 +123,8 @@ export function readinessOf(serverId: string, facts: ReadinessFacts, chain: McpC
   }
   const noInstance = Boolean(facts.noInstance);
   if (facts.lacking) return { serverId, ...lackingState(row, chain, noInstance), server, grant: null };
-  if (facts.toolless && credentialModeOf(row) === "person" && !facts.hasPersonal) return { serverId, ...lackingState(row, chain, noInstance), server, grant: null };
+  if (facts.toolless && credentialModeOf(row) === "person" && !facts.hasPersonal)
+    return { serverId, ...lackingState(row, chain, noInstance), server, grant: null };
   if (facts.toolless) return { serverId, state: "no_tools", nextAction: ASK_ADMIN, server, grant: null };
   return unavailableReadiness(serverId);
 }
@@ -202,17 +203,15 @@ export function instanceCandidates(row: InstanceCandidateRow, chain: Pick<McpCha
   const company = installableMode(mode, fallback) && chain.orgId ? ordered.filter((item) => item.orgId === chain.orgId) : [];
   return [
     ...(offersDefaultInstance(mode, fallback) ? [own] : []),
-    ...[...platform, ...company].map(
-      (item): InstanceCandidate => ({
-        id: item.id,
-        slug: instanceSlugOf(item),
-        name: item.name || instanceSlugOf(item),
-        scope: instanceScopeOf(item),
-        orgId: item.orgId,
-        lastError: item.lastError,
-        checkedAt: item.checkedAt?.toISOString() ?? null,
-      }),
-    ),
+    ...[...platform, ...company].map((item): InstanceCandidate => ({
+      id: item.id,
+      slug: instanceSlugOf(item),
+      name: item.name || instanceSlugOf(item),
+      scope: instanceScopeOf(item),
+      orgId: item.orgId,
+      lastError: item.lastError,
+      checkedAt: item.checkedAt?.toISOString() ?? null,
+    })),
   ];
 }
 

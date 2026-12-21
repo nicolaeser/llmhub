@@ -17,8 +17,7 @@ function EntryBody({ entry }: { entry: TranscriptEntry }) {
   const t = useTranslations("Logs.detail");
   const tChat = useTranslations("Logs.chat");
   if (entry.kind === "tool_call" || entry.kind === "tool_result") {
-    const title =
-      entry.kind === "tool_result" ? t("toolResult") : entry.name ? t("toolCall", { name: entry.name }) : tChat("toolCall");
+    const title = entry.kind === "tool_result" ? t("toolResult") : entry.name ? t("toolCall", { name: entry.name }) : tChat("toolCall");
     return (
       <div className="space-y-1">
         <EntryTitle>{title}</EntryTitle>

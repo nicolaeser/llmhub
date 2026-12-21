@@ -31,19 +31,13 @@ const optionalSampleRate = optionalTrimmedString.refine(
   "must be a number from 0 to 1",
 );
 
-const optionalCount = optionalTrimmedString.refine(
-  (v) => v === undefined || /^\d+$/.test(v),
-  "must be a whole number of 0 or more",
-);
+const optionalCount = optionalTrimmedString.refine((v) => v === undefined || /^\d+$/.test(v), "must be a whole number of 0 or more");
 
 export const envSchema = z.object({
   NODE_ENV: z.enum(["development", "production"]),
   DATABASE_URL: z.string().min(1),
   APP_SECRET: z.string().min(32),
-  NEXT_PUBLIC_APP_URL: z.preprocess(
-    emptyToUndefined,
-    z.string().default("http://localhost:3000"),
-  ),
+  NEXT_PUBLIC_APP_URL: z.preprocess(emptyToUndefined, z.string().default("http://localhost:3000")),
   S3_ACCESS_KEY_ID: optionalString,
   S3_SECRET_ACCESS_KEY: optionalString,
   SMTP_URL: optionalString,
@@ -51,10 +45,7 @@ export const envSchema = z.object({
   OIDC_CLIENT_SECRET: optionalString,
   REDIS_URL: optionalTrimmedString,
   VECTOR_DATABASE_URL: optionalPostgresUrl,
-  IP_MODE: z.preprocess(
-    (v) => (typeof v === "string" ? v.trim() || undefined : v),
-    z.enum(IP_MODES).default("proxy"),
-  ),
+  IP_MODE: z.preprocess((v) => (typeof v === "string" ? v.trim() || undefined : v), z.enum(IP_MODES).default("proxy")),
   BUILD_ID: optionalString,
   LLMHUB_REDACTOR_URL: optionalHttpUrl,
   SENTRY_DSN: optionalHttpUrl,

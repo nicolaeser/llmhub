@@ -58,10 +58,7 @@ test("group summary counts named endpoints and keeps unique targets", () => {
 });
 
 test("group summary reports a group without endpoints", () => {
-  const summary = groupSummary(
-    { deployments: [], strategy: "priority", fallbackGroups: [], overflowGroup: "", billingMode: "nope" },
-    nameOf,
-  );
+  const summary = groupSummary({ deployments: [], strategy: "priority", fallbackGroups: [], overflowGroup: "", billingMode: "nope" }, nameOf);
   assert.equal(summary.spread, "none");
   assert.equal(summary.billing, "routed");
   assert.equal(groupMatches({ alias: "gpt-4o", vendor: "openai", displayName: "" }, ["OpenAI API"], "api"), true);

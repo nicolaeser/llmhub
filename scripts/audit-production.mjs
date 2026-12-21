@@ -24,7 +24,11 @@ function parsedJsonOrNull(text) {
 export function auditReport({ status, stdout, stderr }) {
   const report = parsedJsonOrNull(stdout);
   if ((status === 0 || status === 1) && report && typeof report === "object" && !Array.isArray(report)) return { report };
-  const reason = String(stderr ?? "").split("\n").map((line) => line.trim()).find(Boolean) ?? `exit status ${status}`;
+  const reason =
+    String(stderr ?? "")
+      .split("\n")
+      .map((line) => line.trim())
+      .find(Boolean) ?? `exit status ${status}`;
   return { error: `bun audit failed: ${reason}` };
 }
 
@@ -34,7 +38,13 @@ export function blockingAdvisories(report) {
     for (const advisory of Array.isArray(advisories) ? advisories : []) {
       if (!BLOCKING.has(advisory?.severity)) continue;
       const id = advisoryId(advisory.url);
-      found.set(`${id} ${name}`, { advisory: id, package: name, range: advisory.vulnerable_versions, severity: advisory.severity, title: advisory.title });
+      found.set(`${id} ${name}`, {
+        advisory: id,
+        package: name,
+        range: advisory.vulnerable_versions,
+        severity: advisory.severity,
+        title: advisory.title,
+      });
     }
   }
   return [...found.values()];

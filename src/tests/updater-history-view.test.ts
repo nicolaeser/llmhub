@@ -18,7 +18,10 @@ import { finishedRunChime } from "../lib/updates/update-chime";
 test("history selects five newest distinct runs without mutating the producer snapshot", () => {
   const runs = Array.from({ length: 7 }, (_, index) => ({ id: String(index), finishedAt: `2026-11-15T00:00:0${index}Z` }));
   const snapshot = structuredClone(runs);
-  assert.deepEqual(recentUpdateRuns([...runs, runs[6]]).map((run) => run.id), ["6", "5", "4", "3", "2"]);
+  assert.deepEqual(
+    recentUpdateRuns([...runs, runs[6]]).map((run) => run.id),
+    ["6", "5", "4", "3", "2"],
+  );
   assert.deepEqual(runs, snapshot);
   assert.deepEqual(recentUpdateRuns(), []);
 });
@@ -38,10 +41,16 @@ test("unknown or inconsistent download totals never become a known total", () =>
 
 test("cached layers can finish with zero bytes and invalid counts stay bounded", () => {
   assert.deepEqual(downloadView({ downloadedBytes: 0, totalBytes: 0, layersCompleted: 4, layersTotal: 4 }), {
-    downloadedBytes: 0, totalBytes: null, layersCompleted: 4, layersTotal: 4,
+    downloadedBytes: 0,
+    totalBytes: null,
+    layersCompleted: 4,
+    layersTotal: 4,
   });
   assert.deepEqual(downloadView({ downloadedBytes: NaN, totalBytes: null, layersCompleted: 9, layersTotal: 3 }), {
-    downloadedBytes: 0, totalBytes: null, layersCompleted: 3, layersTotal: 3,
+    downloadedBytes: 0,
+    totalBytes: null,
+    layersCompleted: 3,
+    layersTotal: 3,
   });
 });
 
@@ -72,11 +81,22 @@ test("phase percent follows the download, then the replaced services, and ignore
 });
 
 test("run steps mark earlier phases done and swap the tail for a rollback", () => {
-  assert.deepEqual(runSteps("recreating").map((step) => step.state), ["done", "done", "active", "waiting"]);
-  assert.deepEqual(runSteps("rolling_back").map((step) => [step.phase, step.state]), [
-    ["checking", "done"], ["pulling", "done"], ["rolling_back", "active"],
-  ]);
-  assert.deepEqual(runSteps("idle").map((step) => step.state), ["waiting", "waiting", "waiting", "waiting"]);
+  assert.deepEqual(
+    runSteps("recreating").map((step) => step.state),
+    ["done", "done", "active", "waiting"],
+  );
+  assert.deepEqual(
+    runSteps("rolling_back").map((step) => [step.phase, step.state]),
+    [
+      ["checking", "done"],
+      ["pulling", "done"],
+      ["rolling_back", "active"],
+    ],
+  );
+  assert.deepEqual(
+    runSteps("idle").map((step) => step.state),
+    ["waiting", "waiting", "waiting", "waiting"],
+  );
 });
 
 test("summary ranks connection, recovery, activity, requests, failures, and fresh installs", () => {

@@ -241,12 +241,7 @@ test("an open link offers only its kinds that can sign in and looks the token up
 
 test("unknown, expired, used-up, and malformed links all answer the same neutral code", async () => {
   const { token } = newSubAddToken();
-  const cases = [
-    null,
-    link({ expiresAt: new Date(Date.now() - 1000) }),
-    link({ added: 1 }),
-    link({ kinds: ["antigravity"] }),
-  ];
+  const cases = [null, link({ expiresAt: new Date(Date.now() - 1000) }), link({ added: 1 }), link({ kinds: ["antigravity"] })];
   for (const row of cases) {
     recordedDb.reset({ SubAddLink: linkLookup(token, row) });
     await assert.rejects(openSubAddLink({ token }), { message: "SUB_ADD_UNAVAILABLE" });
@@ -278,10 +273,9 @@ test("console tickets and tickets of another link are rejected before any upstre
     await assert.rejects(pollSubAddSignIn({ token, ticket: sealTicket(uid, codexDevice()), interval: 5 }), {
       message: "SIGN_IN_EXPIRED",
     });
-    await assert.rejects(
-      completeSubAddSignIn({ token, ticket: sealTicket(uid, claudeDevice()), code: "code#state-1" }),
-      { message: "SIGN_IN_EXPIRED" },
-    );
+    await assert.rejects(completeSubAddSignIn({ token, ticket: sealTicket(uid, claudeDevice()), code: "code#state-1" }), {
+      message: "SIGN_IN_EXPIRED",
+    });
   }
   assert.deepEqual(fetched, []);
 });
@@ -291,12 +285,18 @@ test("link tickets are rejected by the console sign-in", async () => {
   const manager = caller(["providers:manage"]);
   const codexTicket = sealTicket(subAddUid("link-1"), codexDevice());
   const claudeTicket = sealTicket(subAddUid("link-1"), claudeDevice());
-  await assert.rejects(runAsPrincipal(manager, () => pollSignIn({ ticket: codexTicket, interval: 5 })), {
-    message: "SIGN_IN_EXPIRED",
-  });
-  await assert.rejects(runAsPrincipal(manager, () => completeSignIn({ ticket: claudeTicket, code: "code#state-1" })), {
-    message: "SIGN_IN_EXPIRED",
-  });
+  await assert.rejects(
+    runAsPrincipal(manager, () => pollSignIn({ ticket: codexTicket, interval: 5 })),
+    {
+      message: "SIGN_IN_EXPIRED",
+    },
+  );
+  await assert.rejects(
+    runAsPrincipal(manager, () => completeSignIn({ ticket: claudeTicket, code: "code#state-1" })),
+    {
+      message: "SIGN_IN_EXPIRED",
+    },
+  );
   assert.deepEqual(fetched, []);
 });
 
@@ -304,10 +304,9 @@ test("a ticket for a kind the link no longer offers is refused", async () => {
   const { token } = newSubAddToken();
   recordedDb.reset({ SubAddLink: linkLookup(token, link({ kinds: ["claude"] })) });
   stubFetch(() => Response.json({}));
-  await assert.rejects(
-    pollSubAddSignIn({ token, ticket: sealTicket(subAddUid("link-1"), codexDevice()), interval: 5 }),
-    { message: "SUB_ADD_UNAVAILABLE" },
-  );
+  await assert.rejects(pollSubAddSignIn({ token, ticket: sealTicket(subAddUid("link-1"), codexDevice()), interval: 5 }), {
+    message: "SUB_ADD_UNAVAILABLE",
+  });
   assert.deepEqual(fetched, []);
 });
 
@@ -390,10 +389,9 @@ test("the account limit is checked again inside the transaction that adds the ac
   const { token } = newSubAddToken();
   recordedDb.reset({ SubAddLink: linkLookup(token, link(), link({ added: 1 })) });
   stubFetch((url) => (isTokenUrl(url) ? claudeTokens() : Response.json({})));
-  await assert.rejects(
-    completeSubAddSignIn({ token, ticket: sealTicket(subAddUid("link-1"), claudeDevice()), code: "code-1#state-1" }),
-    { message: "SUB_ADD_UNAVAILABLE" },
-  );
+  await assert.rejects(completeSubAddSignIn({ token, ticket: sealTicket(subAddUid("link-1"), claudeDevice()), code: "code-1#state-1" }), {
+    message: "SUB_ADD_UNAVAILABLE",
+  });
   assert.deepEqual(recordedDb.called("ProviderConnection", "create"), []);
   assert.deepEqual(recordedDb.called("SubAddLink", "increment"), []);
   assert.deepEqual(recordedDb.called("SubAddLink", "delete"), []);
@@ -456,13 +454,10 @@ test("a sign-in the provider rejects or cannot confirm leaves an already connect
     [503, "SUB_ADD_LOGIN_UNVERIFIED"],
   ] as const) {
     connectedAccount(token);
-    stubFetch((url) =>
-      isTokenUrl(url) ? claudeTokens() : isUsageUrl(url) ? Response.json({}, { status }) : Response.json({}),
-    );
-    await assert.rejects(
-      completeSubAddSignIn({ token, ticket: sealTicket(subAddUid("link-1"), claudeDevice()), code: "code-1#state-1" }),
-      { message: code },
-    );
+    stubFetch((url) => (isTokenUrl(url) ? claudeTokens() : isUsageUrl(url) ? Response.json({}, { status }) : Response.json({})));
+    await assert.rejects(completeSubAddSignIn({ token, ticket: sealTicket(subAddUid("link-1"), claudeDevice()), code: "code-1#state-1" }), {
+      message: code,
+    });
     assert.deepEqual(recordedDb.called("ProviderConnection", "update"), []);
     assert.deepEqual(recordedDb.called("ProviderConnection", "create"), []);
     assert.deepEqual(recordedDb.called("SubAddAccount"), []);
@@ -475,9 +470,7 @@ test("a new account is added without probing the provider again", async () => {
     SubAddLink: linkLookup(token, link({ maxAccounts: null })),
     ProviderConnection: createdProviders("provider-4"),
   });
-  stubFetch((url) =>
-    isTokenUrl(url) ? claudeTokens() : isUsageUrl(url) ? Response.json({}, { status: 401 }) : Response.json({}),
-  );
+  stubFetch((url) => (isTokenUrl(url) ? claudeTokens() : isUsageUrl(url) ? Response.json({}, { status: 401 }) : Response.json({})));
   const done = await completeSubAddSignIn({
     token,
     ticket: sealTicket(subAddUid("link-1"), claudeDevice()),
@@ -495,10 +488,9 @@ test("a used-up or expired link renews no connection", async () => {
       ProviderConnection: { all: () => [{ id: "provider-9", login: null }] },
     });
     stubFetch((url) => (isTokenUrl(url) ? claudeTokens() : Response.json({})));
-    await assert.rejects(
-      completeSubAddSignIn({ token, ticket: sealTicket(subAddUid("link-1"), claudeDevice()), code: "code-1#state-1" }),
-      { message: "SUB_ADD_UNAVAILABLE" },
-    );
+    await assert.rejects(completeSubAddSignIn({ token, ticket: sealTicket(subAddUid("link-1"), claudeDevice()), code: "code-1#state-1" }), {
+      message: "SUB_ADD_UNAVAILABLE",
+    });
     assert.deepEqual(recordedDb.called("ProviderConnection", "update"), []);
     assert.deepEqual(recordedDb.called("ProviderConnection", "create"), []);
   }
@@ -895,39 +887,53 @@ test("creating a link needs a fresh second factor and checks the input before sp
   const input = { label: "Team", kinds: ["codex"], days: 7, maxAccounts: 1, restricted: false, targets: [] };
   const valid = await totpCode(factor.secret);
   const wrong = await wrongTotpCode(factor.secret);
-  await assert.rejects(runAsPrincipal(manager, () => createSubAddLink(input)), { message: "VALIDATION" });
   await assert.rejects(
-    runAsPrincipal(manager, () =>
-      createSubAddLink({ ...input, restricted: true, targets: [{ scope: "org", id: "missing" }], code: valid }),
-    ),
+    runAsPrincipal(manager, () => createSubAddLink(input)),
+    { message: "VALIDATION" },
+  );
+  await assert.rejects(
+    runAsPrincipal(manager, () => createSubAddLink({ ...input, restricted: true, targets: [{ scope: "org", id: "missing" }], code: valid })),
     { message: "NOT_FOUND" },
   );
   assert.deepEqual(recordedDb.called("UserTotp"), []);
-  await assert.rejects(runAsPrincipal(manager, () => createSubAddLink({ ...input, code: wrong })), {
-    message: "INVALID_SECOND_FACTOR",
-  });
+  await assert.rejects(
+    runAsPrincipal(manager, () => createSubAddLink({ ...input, code: wrong })),
+    {
+      message: "INVALID_SECOND_FACTOR",
+    },
+  );
   assert.deepEqual(recordedDb.called("SubAddLink", "create"), []);
 });
 
 test("link management needs providers:manage and validates kinds, expiry, and targets", async () => {
   const input = { label: "Team", kinds: ["codex"], days: 7, maxAccounts: 1, restricted: false, targets: [], code: "123456" };
-  await assert.rejects(runAsPrincipal(caller(["providers:read"]), () => createSubAddLink(input)), {
-    message: "FORBIDDEN",
-  });
-  await assert.rejects(runAsPrincipal(caller(["providers:read"]), () => deleteSubAddLink("link-1")), {
-    message: "FORBIDDEN",
-  });
-  const manager = caller(["providers:manage"]);
-  await assert.rejects(runAsPrincipal(manager, () => createSubAddLink({ ...input, kinds: ["openai"] })), {
-    message: "UNKNOWN_PROVIDER_KIND",
-  });
-  await assert.rejects(runAsPrincipal(manager, () => createSubAddLink({ ...input, days: 120 })), {
-    message: "VALIDATION",
-  });
   await assert.rejects(
-    runAsPrincipal(manager, () =>
-      createSubAddLink({ ...input, restricted: true, targets: [{ scope: "org", id: "missing" }] }),
-    ),
+    runAsPrincipal(caller(["providers:read"]), () => createSubAddLink(input)),
+    {
+      message: "FORBIDDEN",
+    },
+  );
+  await assert.rejects(
+    runAsPrincipal(caller(["providers:read"]), () => deleteSubAddLink("link-1")),
+    {
+      message: "FORBIDDEN",
+    },
+  );
+  const manager = caller(["providers:manage"]);
+  await assert.rejects(
+    runAsPrincipal(manager, () => createSubAddLink({ ...input, kinds: ["openai"] })),
+    {
+      message: "UNKNOWN_PROVIDER_KIND",
+    },
+  );
+  await assert.rejects(
+    runAsPrincipal(manager, () => createSubAddLink({ ...input, days: 120 })),
+    {
+      message: "VALIDATION",
+    },
+  );
+  await assert.rejects(
+    runAsPrincipal(manager, () => createSubAddLink({ ...input, restricted: true, targets: [{ scope: "org", id: "missing" }] })),
     { message: "NOT_FOUND" },
   );
   assert.deepEqual(recordedDb.called("SubAddLink", "create"), []);
@@ -959,7 +965,10 @@ test("revoking a link deletes it once and writes one audit row with the reason",
   });
   const manager = caller(["providers:manage"]);
   assert.deepEqual(await runAsPrincipal(manager, () => deleteSubAddLink("link-1")), { id: "link-1" });
-  await assert.rejects(runAsPrincipal(manager, () => deleteSubAddLink("link-1")), { message: "NOT_FOUND" });
+  await assert.rejects(
+    runAsPrincipal(manager, () => deleteSubAddLink("link-1")),
+    { message: "NOT_FOUND" },
+  );
   assert.equal(recordedDb.called("SubAddLink", "deleteAndCount").length, 1);
   const audits = auditRows();
   assert.equal(audits.length, 1);

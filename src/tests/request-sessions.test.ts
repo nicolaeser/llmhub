@@ -80,10 +80,7 @@ test("the agent comes from x-llmhub-agent, else the Claude Code or Codex client 
   assert.equal(agentName("Claude Code"), "claude_code");
   assert.equal(requestClient(headers({ "user-agent": "claude-cli/2.1.0 (external, cli)" })).agent, "claude_code");
   assert.equal(requestClient(headers({ "x-claude-code-session-id": CLAUDE_RUN })).agent, "claude_code");
-  assert.equal(
-    requestClient(headers(), { metadata: { user_id: `user_abc_account_def_session_${CLAUDE_RUN}` } }).agent,
-    "claude_code",
-  );
+  assert.equal(requestClient(headers(), { metadata: { user_id: `user_abc_account_def_session_${CLAUDE_RUN}` } }).agent, "claude_code");
   assert.equal(requestClient(headers({ originator: "codex_cli_rs" })).agent, "codex");
   assert.equal(requestClient(headers({ "user-agent": "codex_exec/0.50.0 (Linux)" })).agent, "codex");
   assert.equal(requestClient(headers({ "x-llmhub-agent": "aider", originator: "codex_cli_rs" })).agent, "aider");
@@ -227,7 +224,7 @@ async function loggedRows(): Promise<JsonMap[]> {
   for (let wait = 0; wait < 400 && !recordedDb.called("RequestLog", "create").length; wait++) {
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
-  return recordedDb.called("RequestLog", "create").map((call) => (call.data as JsonMap));
+  return recordedDb.called("RequestLog", "create").map((call) => call.data as JsonMap);
 }
 
 test("gateway routes log the session and agent of each request", async () => {
@@ -280,11 +277,7 @@ test("logged session ids are masked with the effective PII policy like tags", as
   const chat = await import("@/app/api/v1/chat/completions/route");
   const send = (session: string) =>
     chat.POST(
-      gatewayRequest(
-        "/api/v1/chat/completions",
-        { model: MODEL, messages: [{ role: "user", content: "hi" }] },
-        { "x-llmhub-session": session },
-      ),
+      gatewayRequest("/api/v1/chat/completions", { model: MODEL, messages: [{ role: "user", content: "hi" }] }, { "x-llmhub-session": session }),
     );
   assert.equal((await send("run for ada@acme.com")).status, 200);
   const [masked] = await loggedRows();

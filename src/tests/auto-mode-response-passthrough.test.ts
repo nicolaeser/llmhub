@@ -119,7 +119,19 @@ function mcpServerRow() {
     toolsRestricted: false,
     allowedTools: [],
     tools: [{ name: "forecast", description: "Weather forecast", inputSchema: { type: "object", properties: { city: { type: "string" } } } }],
-    assignments: [{ serverId: "srv1", orgId: null, teamId: null, projectId: null, memberId: null, keyId: "key-1", access: "all", extraTools: [], blockedTools: [] }],
+    assignments: [
+      {
+        serverId: "srv1",
+        orgId: null,
+        teamId: null,
+        projectId: null,
+        memberId: null,
+        keyId: "key-1",
+        access: "all",
+        extraTools: [],
+        blockedTools: [],
+      },
+    ],
   };
 }
 
@@ -151,7 +163,11 @@ function textBlock(index: number, text: string): string[] {
 
 function closing(results: JsonMap, extra: JsonMap = {}): string[] {
   return [
-    sse("message_delta", { delta: { stop_reason: "tool_use", stop_sequence: null, safeguard_results: results }, usage: { output_tokens: 9 }, ...extra }),
+    sse("message_delta", {
+      delta: { stop_reason: "tool_use", stop_sequence: null, safeguard_results: results },
+      usage: { output_tokens: 9 },
+      ...extra,
+    }),
     sse("message_stop", {}),
   ];
 }
@@ -201,7 +217,9 @@ function sameBytes(actual: unknown, expected: unknown): void {
   assert.equal(JSON.stringify(actual), JSON.stringify(expected));
 }
 
-const CLIENT_TOOLS = [{ name: "Bash", description: "Run a command", input_schema: { type: "object", properties: { command: { type: "string" } } } }];
+const CLIENT_TOOLS = [
+  { name: "Bash", description: "Run a command", input_schema: { type: "object", properties: { command: { type: "string" } } } },
+];
 
 async function messages(body: JsonMap, headers: Record<string, string> = {}): Promise<Response> {
   const { POST } = await import("@/app/api/v1/messages/route");
@@ -215,7 +233,13 @@ function ask(model: string, content = "Run ls", stream = true): JsonMap {
 test("a streamed answer reaches the client with pings, tool_use ids, and the final message_delta byte for byte", async () => {
   const alias = anthropicGroup();
   gateway.reply = () =>
-    upstream([start(), PING, ...toolBlock(0, TOOL_ID, "Bash", '{"command":"ls"}'), `event: message_delta\ndata: ${RAW_DELTA}\n\n`, sse("message_stop", {})]);
+    upstream([
+      start(),
+      PING,
+      ...toolBlock(0, TOOL_ID, "Bash", '{"command":"ls"}'),
+      `event: message_delta\ndata: ${RAW_DELTA}\n\n`,
+      sse("message_stop", {}),
+    ]);
   const res = await messages(ask(alias), { "anthropic-beta": "dangerous-tool-use-2026-09-03" });
   assert.equal(res.status, 200);
   const list = frames(await res.text());
@@ -297,7 +321,10 @@ test("a non-streaming answer keeps top-level safeguard_results and the tool_use 
   assert.equal(res.status, 200);
   const json = (await res.json()) as JsonMap;
   sameBytes(json.safeguard_results, SAFEGUARD_RESULTS);
-  assert.deepEqual((json.content as JsonMap[]).map((block) => block.id ?? null), [null, TOOL_ID]);
+  assert.deepEqual(
+    (json.content as JsonMap[]).map((block) => block.id ?? null),
+    [null, TOOL_ID],
+  );
   assert.equal(json.model, alias);
 });
 
@@ -316,13 +343,25 @@ test("PII restore puts real values into text and tool input but leaves safeguard
   const res = await messages(ask(alias, `Mail ${EMAIL} the listing`));
   const text = await res.text();
   const list = frames(text);
-  const said = list
-    .filter((frame) => frame.event === "content_block_delta")
-    .map((frame) => frame.json.delta as JsonMap);
-  assert.equal(said.filter((delta) => delta.type === "text_delta").map((delta) => delta.text).join(""), `Mailing ${EMAIL}.`);
-  assert.deepEqual(JSON.parse(said.filter((delta) => delta.type === "input_json_delta").map((delta) => delta.partial_json).join("")), {
-    command: `mail ${EMAIL}`,
-  });
+  const said = list.filter((frame) => frame.event === "content_block_delta").map((frame) => frame.json.delta as JsonMap);
+  assert.equal(
+    said
+      .filter((delta) => delta.type === "text_delta")
+      .map((delta) => delta.text)
+      .join(""),
+    `Mailing ${EMAIL}.`,
+  );
+  assert.deepEqual(
+    JSON.parse(
+      said
+        .filter((delta) => delta.type === "input_json_delta")
+        .map((delta) => delta.partial_json)
+        .join(""),
+    ),
+    {
+      command: `mail ${EMAIL}`,
+    },
+  );
   assert.deepEqual(toolIds(list), [TOOL_ID]);
   sameBytes((finalDelta(list).delta as JsonMap).safeguard_results, results);
   assert.ok(list.some((frame) => frame.event === "ping"));
@@ -357,7 +396,11 @@ test("the Messages restorer passes events it does not change through byte for by
   const vault = new PiiVault();
   const token = vault.placeholder("EMAIL_ADDRESS", EMAIL);
   const text = await restoreMessagesSse(
-    upstream([PING, `event: message_delta\ndata: ${RAW_DELTA}\n\n`, sse("content_block_delta", { index: 0, delta: { type: "text_delta", text: token } })]),
+    upstream([
+      PING,
+      `event: message_delta\ndata: ${RAW_DELTA}\n\n`,
+      sse("content_block_delta", { index: 0, delta: { type: "text_delta", text: token } }),
+    ]),
     vault,
   ).text();
   const list = frames(text);
@@ -371,11 +414,18 @@ test("a guardrail block drops later blocks with their stop events but keeps the 
   setKeyOverride({
     guardrails: {
       ...defaultGuardrails(),
-      rules: [{ id: "r1", name: "Codenames", kind: "denylist", target: "output", action: "block", patterns: ["Project Falcon"], caseSensitive: false }],
+      rules: [
+        { id: "r1", name: "Codenames", kind: "denylist", target: "output", action: "block", patterns: ["Project Falcon"], caseSensitive: false },
+      ],
     },
   });
   gateway.reply = () =>
-    upstream([start(), ...textBlock(0, "The codename is Project Falcon."), ...toolBlock(1, TOOL_ID, "Bash", "{}"), ...closing(SAFEGUARD_RESULTS)]);
+    upstream([
+      start(),
+      ...textBlock(0, "The codename is Project Falcon."),
+      ...toolBlock(1, TOOL_ID, "Bash", "{}"),
+      ...closing(SAFEGUARD_RESULTS),
+    ]);
   const res = await messages(ask(alias));
   const list = frames(await res.text());
   assert.deepEqual(
@@ -447,7 +497,10 @@ test("the non-streaming MCP loop returns the last round's verdicts with the call
   const res = await messages(ask(alias, "Weather in Bern, then run ls", false));
   const json = (await res.json()) as JsonMap;
   assert.equal(calls, 2);
-  assert.deepEqual((json.content as JsonMap[]).map((block) => block.id), [TOOL_ID]);
+  assert.deepEqual(
+    (json.content as JsonMap[]).map((block) => block.id),
+    [TOOL_ID],
+  );
   assert.equal(json.stop_reason, "tool_use");
   sameBytes(json.safeguard_results, SAFEGUARD_RESULTS);
 });
@@ -460,7 +513,10 @@ test("translated upstreams produce no safeguard_results", async () => {
   const alias = chatGroup();
   gateway.reply = () =>
     upstream([
-      chatChunk({ role: "assistant", tool_calls: [{ index: 0, id: TOOL_ID, type: "function", function: { name: "Bash", arguments: '{"command":"ls"}' } }] }),
+      chatChunk({
+        role: "assistant",
+        tool_calls: [{ index: 0, id: TOOL_ID, type: "function", function: { name: "Bash", arguments: '{"command":"ls"}' } }],
+      }),
       chatChunk({}, "tool_calls"),
       "data: [DONE]\n\n",
     ]);
@@ -468,14 +524,15 @@ test("translated upstreams produce no safeguard_results", async () => {
   assert.deepEqual(toolIds(frames(streamed)), [TOOL_ID]);
   assert.equal(streamed.includes("safeguard_results"), false);
   assert.equal(frames(streamed).at(-1)?.event, "message_stop");
-  gateway.reply = () => Response.json({
-    id: "chatcmpl-1",
-    object: "chat.completion",
-    created: 1,
-    model: "m",
-    choices: [{ index: 0, message: { role: "assistant", content: "ok" }, finish_reason: "stop" }],
-    usage: { prompt_tokens: 3, completion_tokens: 2, total_tokens: 5 },
-  });
+  gateway.reply = () =>
+    Response.json({
+      id: "chatcmpl-1",
+      object: "chat.completion",
+      created: 1,
+      model: "m",
+      choices: [{ index: 0, message: { role: "assistant", content: "ok" }, finish_reason: "stop" }],
+      usage: { prompt_tokens: 3, completion_tokens: 2, total_tokens: 5 },
+    });
   const json = (await (await messages(ask(alias, "Run ls", false))).json()) as JsonMap;
   assert.equal("safeguard_results" in json, false);
 });
@@ -503,5 +560,8 @@ test("relayEvent keeps the upstream bytes of an event the map leaves alone and r
   });
   const data = JSON.parse(changed!.split("data: ")[1]!) as JsonMap;
   assert.deepEqual(data.usage, { output_tokens: 10 });
-  assert.equal(JSON.stringify((data.delta as JsonMap).safeguard_results), JSON.stringify((JSON.parse(RAW_DELTA) as JsonMap & { delta: JsonMap }).delta.safeguard_results));
+  assert.equal(
+    JSON.stringify((data.delta as JsonMap).safeguard_results),
+    JSON.stringify((JSON.parse(RAW_DELTA) as JsonMap & { delta: JsonMap }).delta.safeguard_results),
+  );
 });

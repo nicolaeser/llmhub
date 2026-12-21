@@ -6,14 +6,7 @@ import { affinitySession, SESSION_AFFINITY_HEADER } from "@/lib/gateway/routing/
 import { env } from "@/lib/env";
 import { parseJsonOrNull } from "@/lib/utils/json";
 import type { JsonMap, Principal, RequestTrace } from "@/types/gateway";
-import type {
-  AffinityOutcome,
-  ResolvedDeployment,
-  ResolvedModelGroup,
-  RunAffinity,
-  RunRouting,
-  SessionAffinity,
-} from "@/types/routing";
+import type { AffinityOutcome, ResolvedDeployment, ResolvedModelGroup, RunAffinity, RunRouting, SessionAffinity } from "@/types/routing";
 
 export const DEPLOYMENT_PIN_TTL_MS = 30 * 60_000;
 export const DEPLOYMENT_HEADER = "x-llmhub-deployment";
@@ -104,11 +97,7 @@ export function sessionHeaders(headers: Headers): Record<string, string> {
   return found;
 }
 
-export function runAffinity(
-  principal: Principal | undefined,
-  body: JsonMap | null,
-  headers?: Record<string, string>,
-): RunAffinity {
+export function runAffinity(principal: Principal | undefined, body: JsonMap | null, headers?: Record<string, string>): RunAffinity {
   const merged = { ...principal?.trace?.sessionHeaders, ...headers };
   return {
     request: { body, headers: Object.keys(merged).length ? merged : undefined, scope: affinityScope(principal) },

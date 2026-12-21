@@ -1,11 +1,4 @@
-export const INTEGRATION_STATUSES = [
-  "draft",
-  "configured",
-  "validated",
-  "reviewed",
-  "published",
-  "deprecated",
-] as const;
+export const INTEGRATION_STATUSES = ["draft", "configured", "validated", "reviewed", "published", "deprecated"] as const;
 
 export type IntegrationStatus = (typeof INTEGRATION_STATUSES)[number];
 
@@ -21,16 +14,7 @@ export const SPEC_KINDS = ["openapi", "postman", "graphql", "manual", "json_sche
 
 export type SpecKind = (typeof SPEC_KINDS)[number];
 
-export const AUTH_METHODS = [
-  "none",
-  "api_key",
-  "bearer",
-  "oauth2",
-  "basic",
-  "header",
-  "service_account",
-  "custom",
-] as const;
+export const AUTH_METHODS = ["none", "api_key", "bearer", "oauth2", "basic", "header", "service_account", "custom"] as const;
 
 export type AuthMethod = (typeof AUTH_METHODS)[number];
 
@@ -38,14 +22,7 @@ export const SIDE_EFFECTS = ["read", "write", "destructive", "sensitive"] as con
 
 export type SideEffect = (typeof SIDE_EFFECTS)[number];
 
-export const POLICY_SCOPES = [
-  "platform",
-  "company",
-  "integration",
-  "connection",
-  "tool",
-  "agent",
-] as const;
+export const POLICY_SCOPES = ["platform", "company", "integration", "connection", "tool", "agent"] as const;
 
 export type PolicyScopeName = (typeof POLICY_SCOPES)[number];
 

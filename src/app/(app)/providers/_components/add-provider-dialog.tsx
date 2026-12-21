@@ -45,10 +45,7 @@ import { ADD_PROVIDER_SECTIONS, filterOf, kindSearchText, optionById, providerOp
 
 const IMPORT_ICONS = { files: FileJson, server: Server, link: Link2 } as const satisfies Record<ImportOption, LucideIcon>;
 
-const TYPE_ICONS = { api: KeyRound, subscription: UserRound, import: Upload } as const satisfies Record<
-  AddProviderSection,
-  LucideIcon
->;
+const TYPE_ICONS = { api: KeyRound, subscription: UserRound, import: Upload } as const satisfies Record<AddProviderSection, LucideIcon>;
 
 function stayInSearch() {
   return undefined;
@@ -90,9 +87,7 @@ export default function AddProviderDialog({
   const [locked, setLocked] = useState(presetSpec !== null);
   const [search, setSearch] = useState("");
   const [picked, setPicked] = useState<string | null>(presetSpec?.kind ?? null);
-  const [draft, setDraft] = useState(() =>
-    draftFor(presetSpec, null, presetSpec ? t("kindName", { kind: presetSpec.kind }) : ""),
-  );
+  const [draft, setDraft] = useState(() => draftFor(presetSpec, null, presetSpec ? t("kindName", { kind: presetSpec.kind }) : ""));
   const [pending, start] = useTransition();
   const choice = optionById(picked);
   const spec = choice && choice.section !== "import" ? choice.spec : null;
@@ -265,9 +260,7 @@ export default function AddProviderDialog({
   const connectStep: DialogStep = {
     id: "connect",
     title: tAdd("step", { step: "connect" }),
-    description: spec
-      ? t("form.connectionHint", { method: signInKind ? "signIn" : spec.kind === "vertex" ? "vertex" : "apiKey" })
-      : undefined,
+    description: spec ? t("form.connectionHint", { method: signInKind ? "signIn" : spec.kind === "vertex" ? "vertex" : "apiKey" }) : undefined,
     isValid: spec !== null && !needsSetup(spec.kind) && draftReady(spec, null, draft),
     content: spec ? (
       <>
@@ -276,9 +269,7 @@ export default function AddProviderDialog({
             <IconTile icon={kindIcon(spec.kind)} />
             <div className="min-w-0 flex-1">
               <Card.Title className="break-words">{t("kindName", { kind: spec.kind })}</Card.Title>
-              <Card.Description>
-                {t("poolHint", { pool: signInKind ? "subscription" : draft.internal ? "internal" : "api" })}
-              </Card.Description>
+              <Card.Description>{t("poolHint", { pool: signInKind ? "subscription" : draft.internal ? "internal" : "api" })}</Card.Description>
             </div>
             {locked ? (
               <Button size="sm" variant="secondary" isDisabled={pending} onPress={() => setLocked(false)}>

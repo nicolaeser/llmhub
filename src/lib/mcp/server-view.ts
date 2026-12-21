@@ -10,14 +10,7 @@ import { offersDefaultInstance } from "@/lib/mcp/default-instance";
 import { instanceCount } from "@/lib/mcp/instance-count";
 import { eraOf, toolSpecs } from "@/lib/mcp/client";
 import { defaultAccessOf, toolActionsOf } from "@/lib/mcp/resolve";
-import {
-  credentialFallbackOf,
-  credentialModeOf,
-  installableMode,
-  installAuthTypeOf,
-  serverKindOf,
-  serverRecord,
-} from "@/lib/mcp/toolset";
+import { credentialFallbackOf, credentialModeOf, installableMode, installAuthTypeOf, serverKindOf, serverRecord } from "@/lib/mcp/toolset";
 
 import type { AuthenticatedSession } from "@/types/auth";
 import type {
@@ -235,9 +228,7 @@ export function viewOf(
     lastError: row.lastError,
     status: statusOf(row, companyId, viewerUserId),
     assignments: canRead
-      ? assignmentViews(
-          companyId ? row.assignments.filter((assignment) => holderOrg(assignment) === companyId) : row.assignments,
-        )
+      ? assignmentViews(companyId ? row.assignments.filter((assignment) => holderOrg(assignment) === companyId) : row.assignments)
       : [],
     updatedAt: row.updatedAt.toISOString(),
   };

@@ -9,10 +9,7 @@ const SONNET = "claude-sonnet-5";
 const SONNET_55 = "claude-sonnet-5-5";
 
 const catalog = (enabled: string[], disabled: string[] = []) =>
-  anthropicAliasIndex([
-    ...enabled.map((alias) => ({ alias, enabled: true })),
-    ...disabled.map((alias) => ({ alias, enabled: false })),
-  ]);
+  anthropicAliasIndex([...enabled.map((alias) => ({ alias, enabled: true })), ...disabled.map((alias) => ({ alias, enabled: false }))]);
 
 test("dated, qualified, and bracketed Anthropic ids resolve to the one catalog model", () => {
   const aliases = catalog([HAIKU, SONNET_55, "claude-opus-4-20250514"]);

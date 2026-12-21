@@ -23,12 +23,7 @@ export async function previousConversation(id: string, principal: Principal) {
     return (await loadStoredResponse(id, principal)).messages;
   } catch (err) {
     if (err instanceof GateError && err.status === 404) {
-      throw new GateError(
-        400,
-        "previous_response_not_found",
-        `previous response with id '${id}' not found`,
-        { param: "previous_response_id" },
-      );
+      throw new GateError(400, "previous_response_not_found", `previous response with id '${id}' not found`, { param: "previous_response_id" });
     }
     throw err;
   }

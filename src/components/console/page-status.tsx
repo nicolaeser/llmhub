@@ -112,14 +112,7 @@ export function LoadError({ state, className }: { state: LoadStatus; className?:
   );
 }
 
-export default function PageStatus({
-  title,
-  subtitle,
-  icon,
-  back,
-  state,
-  ...shape
-}: HeaderProps & LoadingShape & { state: LoadStatus }) {
+export default function PageStatus({ title, subtitle, icon, back, state, ...shape }: HeaderProps & LoadingShape & { state: LoadStatus }) {
   if (state.error === null) return <PageLoading title={title} subtitle={subtitle} icon={icon} back={back} {...shape} />;
   if (!title) return <LoadError state={state} />;
   return (

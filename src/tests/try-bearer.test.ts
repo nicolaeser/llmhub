@@ -1,11 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "bun:test";
-import {
-  isTryBearer,
-  mintTryBearer,
-  TRY_BEARER_TTL_SEC,
-  verifyTryBearer,
-} from "@/lib/gateway/access/try-bearer";
+import { isTryBearer, mintTryBearer, TRY_BEARER_TTL_SEC, verifyTryBearer } from "@/lib/gateway/access/try-bearer";
 
 test("mintTryBearer verifies and expires", () => {
   const now = 1_700_000_000;

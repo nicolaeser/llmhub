@@ -3,13 +3,7 @@ import { markupPercent } from "@/lib/gateway/billing/billing";
 import { releaseHolds, reserveBudget } from "@/lib/gateway/billing/budget-hold";
 import { estimateCost, estimateMediaCost } from "@/lib/gateway/billing/cost-cap";
 import { applyMarkup } from "@/lib/gateway/billing/markup-policy";
-import {
-  grantedOutput,
-  limitOutput,
-  outputWanted,
-  requestChoices,
-  restoreOutput,
-} from "@/lib/gateway/billing/output-fit";
+import { grantedOutput, limitOutput, outputWanted, requestChoices, restoreOutput } from "@/lib/gateway/billing/output-fit";
 import { promptLength, tokensForLength } from "@/lib/gateway/billing/tokens";
 import { plainModel } from "@/lib/gateway/catalog/model-alias";
 import { GateError } from "@/lib/gateway/errors";
@@ -60,12 +54,7 @@ async function mediaHoldSizing(
   return { base: wanted, wanted, minimum, perChoice: 0, floorPerChoice: 0 };
 }
 
-async function holdSizing(
-  plan: HoldPlan,
-  dep: ResolvedDeployment,
-  group: ResolvedModelGroup,
-  at: Date,
-): Promise<HoldSizing> {
+async function holdSizing(plan: HoldPlan, dep: ResolvedDeployment, group: ResolvedModelGroup, at: Date): Promise<HoldSizing> {
   if (plan.media) return mediaHoldSizing(plan, plan.media, dep, group, at);
   const { body, principal } = plan;
   const { perChoice, floorPerChoice } = outputWanted(body);
@@ -95,12 +84,7 @@ function holdRejection(outcome: Extract<HoldOutcome, { granted: false }>, minimu
   );
 }
 
-export async function holdRequestBudget(
-  plan: HoldPlan,
-  dep: ResolvedDeployment,
-  group: ResolvedModelGroup,
-  now = new Date(),
-): Promise<void> {
+export async function holdRequestBudget(plan: HoldPlan, dep: ResolvedDeployment, group: ResolvedModelGroup, now = new Date()): Promise<void> {
   const trace = plan.principal.trace;
   if (!trace) return;
   restoreOutput(plan.body, plan.output);
@@ -111,10 +95,7 @@ export async function holdRequestBudget(
     trace.holds = (trace.holds ?? []).filter((id) => !release.includes(id));
     return;
   }
-  const outcome = await reserveBudget(
-    { ceilings: plan.ceilings, wanted: sizing.wanted, minimum: sizing.minimum, release },
-    now,
-  );
+  const outcome = await reserveBudget({ ceilings: plan.ceilings, wanted: sizing.wanted, minimum: sizing.minimum, release }, now);
   trace.holds = (trace.holds ?? []).filter((id) => !release.includes(id));
   if (!outcome.granted) throw holdRejection(outcome, sizing.minimum);
   if (outcome.holdId) {

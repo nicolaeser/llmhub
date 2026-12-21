@@ -4,6 +4,4 @@ import { PERMISSIONS } from "@/lib/auth/permissions";
 
 export const dynamic = "force-dynamic";
 
-export const GET = appRoute({ permission: PERMISSIONS.MODELS_READ, platformOnly: true }, ({ principal }) =>
-  mediaCatalogView(principal),
-);
+export const GET = appRoute({ permission: PERMISSIONS.MODELS_READ, platformOnly: true }, ({ principal }) => mediaCatalogView(principal));

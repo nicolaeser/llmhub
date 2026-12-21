@@ -171,8 +171,7 @@ function charged(model: string): Charge[] {
   return calls
     .filter(
       (call) =>
-        call.model === model &&
-        (call.method === "increment" || (call.method === "updateAndCount" && (call.data as Row).spend !== undefined)),
+        call.model === model && (call.method === "increment" || (call.method === "updateAndCount" && (call.data as Row).spend !== undefined)),
     )
     .map((call) => ({
       method: call.method,

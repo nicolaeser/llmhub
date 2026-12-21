@@ -152,7 +152,10 @@ test("a reset that gives usage back eases the weekly limit by that share", () =>
 
 test("limits a reset does not touch stay full, and unknown usage of a reached limit counts as full", () => {
   const fable = limit({ key: "fable", family: "scoped", scope: "Fable", usedPercent: null, limitReached: true });
-  const short = option({ family: "five_hour", refills: [limit({ key: "five_hour", family: "five_hour", usedPercent: null, limitReached: true })] });
+  const short = option({
+    family: "five_hour",
+    refills: [limit({ key: "five_hour", family: "five_hour", usedPercent: null, limitReached: true })],
+  });
   const effects = resetEffects(short, [short.refills[0]!, weeklyFull, fable]);
   assert.deepEqual(
     effects.refills.map((effect) => [effect.before, effect.after]),
@@ -191,7 +194,13 @@ test("the preselection is the recommended option, a lone spendable one, or nothi
   assert.equal(defaultResetOption([a, b]), null);
   assert.equal(defaultResetOption([a, { ...b, recommended: true }])?.id, "b");
   assert.equal(defaultResetOption([a, { ...b, blocker: "paused" }])?.id, "a");
-  assert.equal(defaultResetOption([{ ...a, blocker: "paused", recommended: true }, { ...b, blocker: "exhausted" }]), null);
+  assert.equal(
+    defaultResetOption([
+      { ...a, blocker: "paused", recommended: true },
+      { ...b, blocker: "exhausted" },
+    ]),
+    null,
+  );
 });
 
 test("the flow skips the choice for one option, retries a pending claim, and falls back without options", () => {

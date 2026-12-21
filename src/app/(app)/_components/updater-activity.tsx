@@ -82,12 +82,7 @@ function StepDetail({ updater, phase }: { updater: UpdaterView; phase: UpdatePha
     const percent = download ? downloadPercent(download) : null;
     return (
       <div className="space-y-1.5">
-        <ProgressBar
-          size="sm"
-          aria-label={t("step", { phase })}
-          value={percent ?? undefined}
-          isIndeterminate={percent === null}
-        >
+        <ProgressBar size="sm" aria-label={t("step", { phase })} value={percent ?? undefined} isIndeterminate={percent === null}>
           <ProgressBar.Track>
             <ProgressBar.Fill />
           </ProgressBar.Track>
@@ -123,9 +118,7 @@ function StepDetail({ updater, phase }: { updater: UpdaterView; phase: UpdatePha
         ) : null}
         <p className="flex flex-wrap justify-between gap-x-3 text-xs tabular-nums text-muted">
           {progress.service ? <span className="min-w-0 break-words">{t("service", { service: progress.service })}</span> : null}
-          {progress.total > 0 ? (
-            <span>{t("serviceProgress", { completed: progress.completed, total: progress.total })}</span>
-          ) : null}
+          {progress.total > 0 ? <span>{t("serviceProgress", { completed: progress.completed, total: progress.total })}</span> : null}
         </p>
         {startup ? <p className="text-xs text-muted">{t("startup", { startup })}</p> : null}
       </div>
@@ -177,7 +170,7 @@ export function useUpdaterHeadline(updater: UpdaterView) {
   const summary = updaterSummary(updater, now.getTime());
   const running = summary === "running";
   const look = running
-    ? { icon: RUNNING_ICONS[updater.state], tone: updater.state === "rolling_back" ? "warning" : "accent" } as const
+    ? ({ icon: RUNNING_ICONS[updater.state], tone: updater.state === "rolling_back" ? "warning" : "accent" } as const)
     : SUMMARY_LOOK[summary];
   const when = (iso: string) => format.relativeTime(new Date(iso), now);
   const result = updater.lastResult;
@@ -230,9 +223,8 @@ export default function UpdaterActivity({ updater }: { updater: UpdaterView }) {
   const t = useTranslations("Common.updater");
   const build = useBuildStatus();
   const { now, summary, running, look, title, detail, elapsed } = useUpdaterHeadline(updater);
-  const recovery = updater.progress?.startup === "manual_recovery" || updater.progress?.startup === "migration_failed"
-    ? updater.progress.startup
-    : null;
+  const recovery =
+    updater.progress?.startup === "manual_recovery" || updater.progress?.startup === "migration_failed" ? updater.progress.startup : null;
   const interrupted = build?.liveConnected === false && (running || summary === "requested");
 
   return (

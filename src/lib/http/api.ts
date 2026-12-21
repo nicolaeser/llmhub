@@ -2,9 +2,7 @@ import "server-only";
 import { cancelQuietly } from "@/lib/utils/streams";
 
 export function bearerToken(req: Request): string {
-  return (req.headers.get("Authorization") ?? "")
-    .replace(/^Bearer\s+/i, "")
-    .trim();
+  return (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
 }
 
 export const MAX_JSON_BYTES = 32 * 1024 * 1024;

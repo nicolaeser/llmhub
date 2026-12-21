@@ -85,7 +85,9 @@ export default function HostedToolDialog({
                               <div className="flex flex-wrap items-center gap-2">
                                 <span className="font-mono text-xs break-all text-foreground">{param.arg}</span>
                                 {param.name !== param.arg ? (
-                                  <span className="font-mono text-xs break-all text-muted">{t("toolDetail.wireName", { name: param.name })}</span>
+                                  <span className="font-mono text-xs break-all text-muted">
+                                    {t("toolDetail.wireName", { name: param.name })}
+                                  </span>
                                 ) : null}
                                 <Chip size="sm" variant="soft">
                                   {t("toolDetail.location", { location: param.location })}
@@ -116,14 +118,30 @@ export default function HostedToolDialog({
                           {tool.body ? (
                             <Fact label={t("toolDetail.encoding")} value={t("toolDetail.encodingName", { encoding: tool.body.encoding })} />
                           ) : null}
-                          {tool.body?.contentType ? <Fact label={t("toolDetail.contentType")} value={<code className="font-mono text-xs">{tool.body.contentType}</code>} /> : null}
-                          {tool.body?.root ? <Fact label={t("toolDetail.root")} value={<code className="font-mono text-xs">{tool.body.root}</code>} /> : null}
-                          {tool.body?.into ? <Fact label={t("toolDetail.into")} value={<code className="font-mono text-xs">{tool.body.into}</code>} /> : null}
+                          {tool.body?.contentType ? (
+                            <Fact
+                              label={t("toolDetail.contentType")}
+                              value={<code className="font-mono text-xs">{tool.body.contentType}</code>}
+                            />
+                          ) : null}
+                          {tool.body?.root ? (
+                            <Fact label={t("toolDetail.root")} value={<code className="font-mono text-xs">{tool.body.root}</code>} />
+                          ) : null}
+                          {tool.body?.into ? (
+                            <Fact label={t("toolDetail.into")} value={<code className="font-mono text-xs">{tool.body.into}</code>} />
+                          ) : null}
                           {tool.body?.files?.length ? (
-                            <Fact label={t("toolDetail.files")} value={<code className="font-mono text-xs break-all">{tool.body.files.join(", ")}</code>} />
+                            <Fact
+                              label={t("toolDetail.files")}
+                              value={<code className="font-mono text-xs break-all">{tool.body.files.join(", ")}</code>}
+                            />
                           ) : null}
                           {headers.map(([name, value]) => (
-                            <Fact key={name} label={t("toolDetail.header", { name })} value={<code className="font-mono text-xs break-all">{value}</code>} />
+                            <Fact
+                              key={name}
+                              label={t("toolDetail.header", { name })}
+                              value={<code className="font-mono text-xs break-all">{value}</code>}
+                            />
                           ))}
                         </dl>
                         {tool.body?.fixed ? (
@@ -137,8 +155,12 @@ export default function HostedToolDialog({
                     <Section title={t("toolDetail.response")}>
                       <dl className="flex flex-col gap-1">
                         <Fact label={t("toolDetail.kind")} value={t("toolDetail.kindName", { kind: response?.kind ?? "json" })} />
-                        {response?.accept ? <Fact label={t("toolDetail.accept")} value={<code className="font-mono text-xs">{response.accept}</code>} /> : null}
-                        {response?.items ? <Fact label={t("toolDetail.items")} value={<code className="font-mono text-xs break-all">{response.items}</code>} /> : null}
+                        {response?.accept ? (
+                          <Fact label={t("toolDetail.accept")} value={<code className="font-mono text-xs">{response.accept}</code>} />
+                        ) : null}
+                        {response?.items ? (
+                          <Fact label={t("toolDetail.items")} value={<code className="font-mono text-xs break-all">{response.items}</code>} />
+                        ) : null}
                         {response?.pagination ? (
                           <Fact
                             label={t("toolDetail.pagination")}
@@ -150,9 +172,15 @@ export default function HostedToolDialog({
                           />
                         ) : null}
                         {response?.headers?.length ? (
-                          <Fact label={t("toolDetail.responseHeaders")} value={<code className="font-mono text-xs break-all">{response.headers.join(", ")}</code>} />
+                          <Fact
+                            label={t("toolDetail.responseHeaders")}
+                            value={<code className="font-mono text-xs break-all">{response.headers.join(", ")}</code>}
+                          />
                         ) : null}
-                        <Fact label={t("toolDetail.outputSchema")} value={t("toolDetail.outputSchemaState", { known: String(Boolean(response?.outputSchema)) })} />
+                        <Fact
+                          label={t("toolDetail.outputSchema")}
+                          value={t("toolDetail.outputSchemaState", { known: String(Boolean(response?.outputSchema)) })}
+                        />
                       </dl>
                       {response?.outputSchema ? (
                         <Disclosure>

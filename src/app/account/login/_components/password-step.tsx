@@ -8,19 +8,11 @@ import { Link } from "@/i18n/routing";
 import { withReturnQuery } from "@/lib/auth/return-path";
 import { isActionFail } from "@/lib/http/action-result";
 import { useSecurityError } from "@/components/security/use-security-error";
-import {
-  PasskeyCancelledError,
-  passkeyAssertion,
-  usePasskeySupport,
-} from "@/components/security/webauthn";
+import { PasskeyCancelledError, passkeyAssertion, usePasskeySupport } from "@/components/security/webauthn";
 import type { SsoProviderOption } from "@/types/identity-providers";
 import type { LoginResult } from "@/types/security";
 import SsoOptions from "./sso-options";
-import {
-  passwordSignInAction,
-  passwordlessOptionsAction,
-  verifyPasswordlessAction,
-} from "../_action";
+import { passwordSignInAction, passwordlessOptionsAction, verifyPasswordlessAction } from "../_action";
 
 export default function PasswordStep({
   ssoEnabled,
@@ -90,51 +82,25 @@ export default function PasswordStep({
   }
 
   const passwordForm = (
-    <Form
-      validationBehavior="native"
-      onSubmit={handleSubmit}
-      className="space-y-5"
-      aria-label={t("signIn")}
-    >
+    <Form validationBehavior="native" onSubmit={handleSubmit} className="space-y-5" aria-label={t("signIn")}>
       <TextField fullWidth isRequired name="email" type="email" value={email} onChange={setEmail}>
         <Label>{t("email")}</Label>
-        <Input
-          autoComplete="username webauthn"
-          placeholder={t("emailPlaceholder")}
-        />
+        <Input autoComplete="username webauthn" placeholder={t("emailPlaceholder")} />
       </TextField>
       <div className="space-y-1">
-        <TextField fullWidth
-          isRequired
-          name="password"
-          type="password"
-          value={password}
-          onChange={setPassword}
-        >
+        <TextField fullWidth isRequired name="password" type="password" value={password} onChange={setPassword}>
           <Label>{t("password")}</Label>
-          <Input
-            autoComplete="current-password"
-            placeholder={t("passwordPlaceholder")}
-          />
+          <Input autoComplete="current-password" placeholder={t("passwordPlaceholder")} />
         </TextField>
         {passwordResetEnabled ? (
           <div className="flex justify-end">
-            <Link
-              href={withReturnQuery("/account/forgot-password", returnParam)}
-              className="mt-1 text-xs text-muted hover:text-accent"
-            >
+            <Link href={withReturnQuery("/account/forgot-password", returnParam)} className="mt-1 text-xs text-muted hover:text-accent">
               {t("forgotPassword")}
             </Link>
           </div>
         ) : null}
       </div>
-      <Button
-        type="submit"
-        fullWidth
-        size="lg"
-        isPending={pending}
-        isDisabled={busy}
-      >
+      <Button type="submit" fullWidth size="lg" isPending={pending} isDisabled={busy}>
         {({ isPending }) => (
           <>
             {isPending ? <Spinner color="current" size="sm" /> : null}
@@ -160,21 +126,10 @@ export default function PasswordStep({
 
   const passkeyButton =
     passkeysEnabled && browserPasskeys ? (
-      <Button
-        variant="secondary"
-        fullWidth
-        size="lg"
-        isPending={passkeyPending}
-        isDisabled={busy}
-        onPress={signInWithPasskey}
-      >
+      <Button variant="secondary" fullWidth size="lg" isPending={passkeyPending} isDisabled={busy} onPress={signInWithPasskey}>
         {({ isPending }) => (
           <>
-            {isPending ? (
-              <Spinner color="current" size="sm" />
-            ) : (
-              <KeyRound size={16} aria-hidden />
-            )}
+            {isPending ? <Spinner color="current" size="sm" /> : <KeyRound size={16} aria-hidden />}
             {t("passkey")}
           </>
         )}
@@ -209,9 +164,7 @@ export default function PasswordStep({
       {passwordForm}
       {passkeyButton || ssoEnabled ? (
         <div className="mt-5 space-y-3">
-          <p className="text-center text-xs uppercase tracking-widest text-muted">
-            {t("or")}
-          </p>
+          <p className="text-center text-xs uppercase tracking-widest text-muted">{t("or")}</p>
           {passkeyButton}
           {ssoEnabled ? ssoOptions : null}
         </div>

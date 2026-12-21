@@ -82,9 +82,7 @@ export default function PolicyOverrides({
     if (column === "target") return row.target.alias || null;
     if (column === "changes") {
       const changes = overrideChanges(book, row);
-      return changes.length
-        ? changes.map((change) => `${change.section}:${change.to.state}:${change.to.count}`).join(", ")
-        : null;
+      return changes.length ? changes.map((change) => `${change.section}:${change.to.state}:${change.to.count}`).join(", ") : null;
     }
     return null;
   });
@@ -127,14 +125,7 @@ export default function PolicyOverrides({
     ) : null;
 
   if (overrides.length === 0) {
-    return (
-      <EmptyState
-        icon={Layers}
-        title={t("overrides.emptyTitle")}
-        description={t("overrides.emptyHint")}
-        action={addButton}
-      />
-    );
+    return <EmptyState icon={Layers} title={t("overrides.emptyTitle")} description={t("overrides.emptyHint")} action={addButton} />;
   }
 
   return (
@@ -164,9 +155,7 @@ export default function PolicyOverrides({
                 key={refKey(row.target)}
                 title={row.target.alias}
                 description={[t("scopeLabel", { scope: row.target.scope }), ...row.target.path].join(" · ")}
-                details={[
-                  { label: t("overrides.changes"), value: <ChangeList changes={overrideChanges(book, row)} />, wide: true },
-                ]}
+                details={[{ label: t("overrides.changes"), value: <ChangeList changes={overrideChanges(book, row)} />, wide: true }]}
                 actions={canManage ? actions(row) : undefined}
               />
             ))}

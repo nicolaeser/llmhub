@@ -5,7 +5,6 @@ import { signInFileBodySchema } from "@/schemas/app/providers";
 
 export const dynamic = "force-dynamic";
 
-export const POST = appRoute(
-  { permission: PERMISSIONS.PROVIDERS_MANAGE, platformOnly: true, body: signInFileBodySchema },
-  ({ body }) => importSignInFile(body.kind, body.content),
+export const POST = appRoute({ permission: PERMISSIONS.PROVIDERS_MANAGE, platformOnly: true, body: signInFileBodySchema }, ({ body }) =>
+  importSignInFile(body.kind, body.content),
 );

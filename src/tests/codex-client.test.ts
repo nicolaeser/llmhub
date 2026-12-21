@@ -45,7 +45,11 @@ function toolCallReply(name: string): Response {
     choices: [
       {
         index: 0,
-        message: { role: "assistant", content: null, tool_calls: [{ id: "call_1", type: "function", function: { name, arguments: "{\"task\":\"x\"}" } }] },
+        message: {
+          role: "assistant",
+          content: null,
+          tool_calls: [{ id: "call_1", type: "function", function: { name, arguments: '{"task":"x"}' } }],
+        },
         finish_reason: "tool_calls",
       },
     ],
@@ -55,8 +59,23 @@ function toolCallReply(name: string): Response {
 
 function toolCallStream(name: string): Response {
   const chunks = [
-    { id: "c", object: "chat.completion.chunk", model: MODEL, choices: [{ index: 0, delta: { role: "assistant", tool_calls: [{ index: 0, id: "call_1", type: "function", function: { name, arguments: "" } }] } }] },
-    { id: "c", object: "chat.completion.chunk", model: MODEL, choices: [{ index: 0, delta: { tool_calls: [{ index: 0, function: { arguments: "{\"task\":\"x\"}" } }] } }] },
+    {
+      id: "c",
+      object: "chat.completion.chunk",
+      model: MODEL,
+      choices: [
+        {
+          index: 0,
+          delta: { role: "assistant", tool_calls: [{ index: 0, id: "call_1", type: "function", function: { name, arguments: "" } }] },
+        },
+      ],
+    },
+    {
+      id: "c",
+      object: "chat.completion.chunk",
+      model: MODEL,
+      choices: [{ index: 0, delta: { tool_calls: [{ index: 0, function: { arguments: '{"task":"x"}' } }] } }],
+    },
     { id: "c", object: "chat.completion.chunk", model: MODEL, choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }] },
     { id: "c", object: "chat.completion.chunk", model: MODEL, choices: [], usage: { prompt_tokens: 3, completion_tokens: 2, total_tokens: 5 } },
   ];
@@ -96,7 +115,10 @@ test("client tools merge additional tools, flatten namespaces, and drop hosted w
   );
   assert.deepEqual(namespaces.get(SPAWN), { namespace: "multi_agent_v1", name: "spawn_agent" });
   const input = body.input as JsonMap[];
-  assert.equal(input.some((item) => item.type === "additional_tools"), false);
+  assert.equal(
+    input.some((item) => item.type === "additional_tools"),
+    false,
+  );
   const call = input.find((item) => item.type === "function_call")!;
   assert.equal(call.name, SPAWN);
   assert.equal("namespace" in call, false);
@@ -150,7 +172,7 @@ test("responses accept Codex requests and answer namespaced calls with their nam
   const call = (json.output as JsonMap[]).find((item) => item.type === "function_call");
   assert.equal(call?.name, "spawn_agent");
   assert.equal(call?.namespace, "multi_agent_v1");
-  assert.equal(call?.arguments, "{\"task\":\"x\"}");
+  assert.equal(call?.arguments, '{"task":"x"}');
 });
 
 test("streamed Codex responses restore namespaces in every event", async () => {
@@ -170,7 +192,10 @@ test("streamed Codex responses restore namespaces in every event", async () => {
     ...(((event.response as JsonMap | undefined)?.output as JsonMap[] | undefined) ?? []),
     event.type === "response.function_call_arguments.done" ? event : undefined,
   ]);
-  assert.equal(calls.some((call) => call?.name === SPAWN), false);
+  assert.equal(
+    calls.some((call) => call?.name === SPAWN),
+    false,
+  );
 });
 
 test("catalog facts take the smallest known window and the confirmed speed tiers per alias and pool", () => {
@@ -181,10 +206,26 @@ test("catalog facts take the smallest known window and the confirmed speed tiers
     {
       alias: "claude-sonnet",
       deployments: [
-        { kind: "claude", model: "claude-sonnet-4-6", provider: { kind: "claude", internal: false, discovered: discovered("claude-sonnet-4-6", 200_000) } },
-        { kind: "anthropic", model: "claude-sonnet-4-6", provider: { kind: "anthropic", internal: false, discovered: discovered("claude-sonnet-4-6", 1_000_000) } },
-        { kind: "anthropic", model: "claude-sonnet-4-6", provider: { kind: "anthropic", internal: false, discovered: discovered("claude-sonnet-4-6", 400_000) } },
-        { kind: "anthropic", model: "claude-sonnet-4-6", provider: { kind: "anthropic", internal: true, discovered: discovered("claude-sonnet-4-6", 100_000) } },
+        {
+          kind: "claude",
+          model: "claude-sonnet-4-6",
+          provider: { kind: "claude", internal: false, discovered: discovered("claude-sonnet-4-6", 200_000) },
+        },
+        {
+          kind: "anthropic",
+          model: "claude-sonnet-4-6",
+          provider: { kind: "anthropic", internal: false, discovered: discovered("claude-sonnet-4-6", 1_000_000) },
+        },
+        {
+          kind: "anthropic",
+          model: "claude-sonnet-4-6",
+          provider: { kind: "anthropic", internal: false, discovered: discovered("claude-sonnet-4-6", 400_000) },
+        },
+        {
+          kind: "anthropic",
+          model: "claude-sonnet-4-6",
+          provider: { kind: "anthropic", internal: true, discovered: discovered("claude-sonnet-4-6", 100_000) },
+        },
       ],
     },
     {
@@ -193,7 +234,11 @@ test("catalog facts take the smallest known window and the confirmed speed tiers
         {
           kind: "codex",
           model: "gpt-6-astra",
-          provider: { kind: "codex", internal: false, discovered: discovered("gpt-6-astra", 272_000, { serviceTiers: ["priority", "ultrafast"] }) },
+          provider: {
+            kind: "codex",
+            internal: false,
+            discovered: discovered("gpt-6-astra", 272_000, { serviceTiers: ["priority", "ultrafast"] }),
+          },
         },
         { kind: "openai", model: "gpt-6-astra", provider: { kind: "openai", internal: false, discovered: [] } },
       ],
@@ -201,7 +246,11 @@ test("catalog facts take the smallest known window and the confirmed speed tiers
     {
       alias: "gpt-plus",
       deployments: [
-        { kind: "codex", model: "gpt-plus", provider: { kind: "codex", internal: false, discovered: discovered("gpt-plus", 0, { serviceTiers: [] }) } },
+        {
+          kind: "codex",
+          model: "gpt-plus",
+          provider: { kind: "codex", internal: false, discovered: discovered("gpt-plus", 0, { serviceTiers: [] }) },
+        },
         { kind: "codex", model: "gpt-unknown", provider: { kind: "codex", internal: false, discovered: [] } },
       ],
     },
@@ -235,7 +284,10 @@ test("the Codex catalog lists chat models with Codex metadata and the full Codex
   };
   const catalog = codexCatalog(entries, "subscription", facts);
   const models = catalog.models as JsonMap[];
-  assert.deepEqual(models.map((model) => model.slug), ["claude-sonnet", "grok-4.20-non-reasoning", "api/claude-sonnet"]);
+  assert.deepEqual(
+    models.map((model) => model.slug),
+    ["claude-sonnet", "grok-4.20-non-reasoning", "api/claude-sonnet"],
+  );
   const [sonnet, plain, api] = models as [JsonMap, JsonMap, JsonMap];
   assert.equal(sonnet.display_name, "Claude Sonnet");
   assert.equal(sonnet.visibility, "list");
@@ -245,7 +297,10 @@ test("the Codex catalog lists chat models with Codex metadata and the full Codex
   assert.equal(sonnet.base_instructions, CODEX_BASE_INSTRUCTIONS);
   assert.equal(sonnet.context_window, 200_000);
   assert.equal(sonnet.default_reasoning_level, "medium");
-  assert.deepEqual((sonnet.supported_reasoning_levels as JsonMap[]).map((level) => level.effort), ["low", "medium", "high"]);
+  assert.deepEqual(
+    (sonnet.supported_reasoning_levels as JsonMap[]).map((level) => level.effort),
+    ["low", "medium", "high"],
+  );
   assert.deepEqual(sonnet.truncation_policy, { mode: "bytes", limit: 10_000 });
   assert.equal(plain.display_name, "grok-4.20-non-reasoning");
   assert.deepEqual(plain.supported_reasoning_levels, []);
@@ -253,7 +308,10 @@ test("the Codex catalog lists chat models with Codex metadata and the full Codex
   assert.equal("context_window" in plain, false);
   assert.equal(api.context_window, 1_000_000);
   assert.notEqual(api.description, sonnet.description);
-  assert.deepEqual(models.map((model) => model.priority), [0, 1, 2]);
+  assert.deepEqual(
+    models.map((model) => model.priority),
+    [0, 1, 2],
+  );
   assert.equal((codexCatalog(entries, "api", facts).models as JsonMap[])[0]!.description, null);
 });
 
@@ -272,20 +330,24 @@ test("the Codex catalog offers Fast and Ultrafast where a route confirms them an
     },
   };
   const extraNames: JsonMap[] = [{ id: "gpt-6.0-astra", display_name: "GPT-6 Astra", route: "subscription" }];
-  const [base, variant, api, extra] = codexCatalog(entries, "subscription", facts, extraNames).models as [
-    JsonMap,
-    JsonMap,
-    JsonMap,
-    JsonMap,
-  ];
-  assert.deepEqual((base.service_tiers as JsonMap[]).map((tier) => tier.id), ["priority", "ultrafast"]);
-  assert.deepEqual((base.service_tiers as JsonMap[]).map((tier) => tier.name), ["Fast", "Ultrafast"]);
+  const [base, variant, api, extra] = codexCatalog(entries, "subscription", facts, extraNames).models as [JsonMap, JsonMap, JsonMap, JsonMap];
+  assert.deepEqual(
+    (base.service_tiers as JsonMap[]).map((tier) => tier.id),
+    ["priority", "ultrafast"],
+  );
+  assert.deepEqual(
+    (base.service_tiers as JsonMap[]).map((tier) => tier.name),
+    ["Fast", "Ultrafast"],
+  );
   assert.deepEqual([base.visibility, variant.visibility, api.visibility, extra.visibility], ["list", "hide", "list", "hide"]);
   assert.deepEqual(base.additional_speed_tiers, ["fast"]);
   assert.deepEqual(variant.service_tiers, []);
   assert.deepEqual(variant.additional_speed_tiers, []);
   assert.equal(variant.context_window, 272_000);
-  assert.deepEqual((api.service_tiers as JsonMap[]).map((tier) => tier.name), ["Fast"]);
+  assert.deepEqual(
+    (api.service_tiers as JsonMap[]).map((tier) => tier.name),
+    ["Fast"],
+  );
 });
 
 test("the Codex catalog falls back to the compact prompt when the full one would pass the size cap", () => {
@@ -299,14 +361,16 @@ test("the Codex catalog falls back to the compact prompt when the full one would
   });
   const models = catalog.models as JsonMap[];
   assert.equal(models.length, many.length);
-  assert.equal(models.every((model) => model.base_instructions === CODEX_COMPACT_INSTRUCTIONS), true);
+  assert.equal(
+    models.every((model) => model.base_instructions === CODEX_COMPACT_INSTRUCTIONS),
+    true,
+  );
   assert.ok(Buffer.byteLength(JSON.stringify(catalog)) <= CODEX_CATALOG_LIMIT);
 });
 
 test("the models list answers Codex in its catalog format when client_version is sent", async () => {
   const { GET } = await import("@/app/api/v1/models/route");
-  const request = (query: string) =>
-    new Request(`http://hub.local/api/v1/models${query}`, { headers: { authorization: "Bearer sk-hub-test" } });
+  const request = (query: string) => new Request(`http://hub.local/api/v1/models${query}`, { headers: { authorization: "Bearer sk-hub-test" } });
   const codex = (await (await GET(request("?client_version=0.162.1"))).json()) as JsonMap;
   const slugs = (codex.models as JsonMap[]).map((model) => model.slug);
   assert.ok(slugs.includes(MODEL));

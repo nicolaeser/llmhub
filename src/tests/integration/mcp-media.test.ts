@@ -75,7 +75,7 @@ async function serverTools(secret: string, serverId: string): Promise<string[]> 
   const res = await serverCall(serverId, bearer(secret, `/api/v1/mcp/${serverId}`, { jsonrpc: "2.0", id: 1, method: "tools/list" }));
   if (res.status === 404) return [];
   assert.equal(res.status, 200);
-  return (((await res.json()) as { result: { tools: JsonMap[] } }).result.tools).map((tool) => String(tool.name));
+  return ((await res.json()) as { result: { tools: JsonMap[] } }).result.tools.map((tool) => String(tool.name));
 }
 
 async function fetchLink(link: string): Promise<Response> {
@@ -130,17 +130,17 @@ test("media tools work from the console through the hub endpoint and the gateway
     );
     const { server } = await runAsPrincipal(owner, () => createMediaMcpServer(input));
     serverId = server.id;
+    assert.deepEqual([server.kind, server.status, server.url, server.global, server.defaultAccess], ["media", "connected", "", false, "none"]);
     assert.deepEqual(
-      [server.kind, server.status, server.url, server.global, server.defaultAccess],
-      ["media", "connected", "", false, "none"],
+      server.tools.map((tool) => [tool.name, tool.action]),
+      [
+        ["generate_image", "write"],
+        ["text_to_speech", "write"],
+        ["generate_video", "write"],
+        ["get_video", "read"],
+        ["transcribe_audio", "read"],
+      ],
     );
-    assert.deepEqual(server.tools.map((tool) => [tool.name, tool.action]), [
-      ["generate_image", "write"],
-      ["text_to_speech", "write"],
-      ["generate_video", "write"],
-      ["get_video", "read"],
-      ["transcribe_audio", "read"],
-    ]);
     assert.ok((await runAsPrincipal(owner, () => loadMcpServerList())).servers.some((row) => row.id === serverId));
 
     const org = await data.org();
@@ -159,19 +159,18 @@ test("media tools work from the console through the hub endpoint and the gateway
     await runAsPrincipal(owner, () =>
       saveMcpAssignments({ serverId, defaultAccess: "none", assignments: [{ scope: "org", id: org.id, access: "all" }] }),
     );
-    assert.deepEqual(await serverTools(secret, serverId), named(["generate_image", "text_to_speech", "generate_video", "get_video", "transcribe_audio"]));
-
-    await runAsPrincipal(owner, () =>
-      saveKeyMcpAccess({ keyId, servers: [{ serverId, access: "read", extraTools: [], blockedTools: [] }] }),
+    assert.deepEqual(
+      await serverTools(secret, serverId),
+      named(["generate_image", "text_to_speech", "generate_video", "get_video", "transcribe_audio"]),
     );
+
+    await runAsPrincipal(owner, () => saveKeyMcpAccess({ keyId, servers: [{ serverId, access: "read", extraTools: [], blockedTools: [] }] }));
     const keyAccess = await runAsPrincipal(owner, () => loadKeyMcpAccess(keyId));
     const entry = keyAccess.servers.find((row) => row.serverId === serverId);
     assert.deepEqual([entry?.kind, entry?.rule?.access, entry?.inherited.map((rule) => rule.access)], ["media", "read", ["all"]]);
     assert.deepEqual(await serverTools(secret, serverId), named(["get_video", "transcribe_audio"]));
 
-    await runAsPrincipal(owner, () =>
-      saveKeyMcpAccess({ keyId, servers: [{ serverId, access: "inherit", extraTools: [], blockedTools: [] }] }),
-    );
+    await runAsPrincipal(owner, () => saveKeyMcpAccess({ keyId, servers: [{ serverId, access: "inherit", extraTools: [], blockedTools: [] }] }));
     const meta = { "io.modelcontextprotocol/protocolVersion": MCP_PROTOCOL_VERSION, "io.modelcontextprotocol/clientCapabilities": {} };
     const toolName = named(["generate_image"])[0]!;
     const called = await serverCall(
@@ -196,7 +195,10 @@ test("media tools work from the console through the hub endpoint and the gateway
     const stored = await db.orm.public.StoredObject.where({ id: String(image.file_id) }).firstOrThrow();
     assert.deepEqual([stored.kind, stored.purpose, stored.owner], ["file", "media", keyId]);
     const logged = await db.orm.public.RequestLog.where({ model: aliases.image }).all();
-    assert.deepEqual(logged.map((row) => [row.endpoint, row.keyId, row.status]), [["/api/v1/images/generations", keyId, 200]]);
+    assert.deepEqual(
+      logged.map((row) => [row.endpoint, row.keyId, row.status]),
+      [["/api/v1/images/generations", keyId, 200]],
+    );
 
     const pii = JSON.stringify({ pii: { enabled: true, mode: "block", output: true, entities: [] } });
     await db.orm.public.Setting.upsert({ create: { key: "enterprise", value: pii }, update: { value: pii }, conflictOn: { key: "enterprise" } });
@@ -213,7 +215,10 @@ test("media tools work from the console through the hub endpoint and the gateway
     assert.ok(offered.some((tool) => (tool.function as JsonMap).name === `hub__${input.name}__generate_image`));
 
     const updated = await runAsPrincipal(owner, () => updateMediaMcpServer({ id: serverId, ...input, videoModel: "", transcriptionModel: "" }));
-    assert.deepEqual(updated.server.tools.map((tool) => tool.name), ["generate_image", "text_to_speech"]);
+    assert.deepEqual(
+      updated.server.tools.map((tool) => tool.name),
+      ["generate_image", "text_to_speech"],
+    );
     assert.deepEqual(await serverTools(secret, serverId), named(["generate_image", "text_to_speech"]));
     await runAsPrincipal(owner, () => setMcpServerEnabled({ id: serverId, enabled: false }));
     assert.deepEqual(await serverTools(secret, serverId), []);

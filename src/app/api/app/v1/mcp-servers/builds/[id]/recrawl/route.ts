@@ -8,7 +8,6 @@ export const dynamic = "force-dynamic";
 
 const MANAGER = { anyOf: [PERMISSIONS.MCP_MANAGE] };
 
-export const POST = appRoute(
-  { permission: MANAGER, platformOnly: true, params: idParamsSchema, body: emptyBodySchema },
-  ({ params }) => recrawlMcpBuild({ id: params.id }),
+export const POST = appRoute({ permission: MANAGER, platformOnly: true, params: idParamsSchema, body: emptyBodySchema }, ({ params }) =>
+  recrawlMcpBuild({ id: params.id }),
 );

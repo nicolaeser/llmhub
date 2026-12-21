@@ -67,7 +67,10 @@ function completion(content: string): Response {
 }
 
 function toolOf(id: string, method: string, path: string): JsonMap {
-  const name = `${method.toLowerCase()}_${path.replace(/[{}]/g, "").replace(/[^a-z0-9]+/gi, "_").replace(/^_|_$/g, "")}`;
+  const name = `${method.toLowerCase()}_${path
+    .replace(/[{}]/g, "")
+    .replace(/[^a-z0-9]+/gi, "_")
+    .replace(/^_|_$/g, "")}`;
   return {
     operation: id,
     name,
@@ -87,12 +90,16 @@ function modelReply(body: JsonMap): Response {
   const prompt = String(messages[1]?.content ?? "");
   prompts.push(prompt);
   if (system.startsWith("You find the HTTP operations")) {
-    const operations = prompt.includes("Stock report") ? [{ method: "GET", path: "/v2/reports/stock", title: "Stock report", page: `${origin}/reference/reports.html` }] : [];
+    const operations = prompt.includes("Stock report")
+      ? [{ method: "GET", path: "/v2/reports/stock", title: "Stock report", page: `${origin}/reference/reports.html` }]
+      : [];
     return completion(JSON.stringify({ operations }));
   }
   const listed = [...prompt.matchAll(/^### (op\d+): (GET|POST|PUT|PATCH|DELETE) (\S+)/gm)];
   const tools = listed.filter((match) => match[3] !== "/your-callback").map((match) => toolOf(match[1]!, match[2]!, match[3]!));
-  const skipped = listed.filter((match) => match[3] === "/your-callback").map((match) => ({ operation: match[1], reason: "A webhook Acme sends." }));
+  const skipped = listed
+    .filter((match) => match[3] === "/your-callback")
+    .map((match) => ({ operation: match[1], reason: "A webhook Acme sends." }));
   return completion(
     JSON.stringify({
       name: "Acme Inventory",
@@ -129,7 +136,11 @@ beforeAll(async () => {
     deployments: (relation) => relation.create([{ kind: "openai_compat", providerId, model: "gpt-4o-mini" }]),
   });
   restoreModel = await preserveSetting(BUILDER_MODEL_KEY);
-  await db.orm.public.Setting.upsert({ create: { key: BUILDER_MODEL_KEY, value: alias }, update: { value: alias }, conflictOn: { key: BUILDER_MODEL_KEY } });
+  await db.orm.public.Setting.upsert({
+    create: { key: BUILDER_MODEL_KEY, value: alias },
+    update: { value: alias },
+    conflictOn: { key: BUILDER_MODEL_KEY },
+  });
 });
 
 afterAll(async () => {
@@ -162,10 +173,18 @@ test("a background build crawls HTML-only docs, drafts every operation, and crea
   const session = sessionOf(user, { owner: true });
   const stranger = sessionOf(await data.user({ isOwner: true }), { owner: true });
   const started = await runAsPrincipal(session, () =>
-    startMcpBuild({ template: "full", instruction: "Build every operation.", links: [docsLink("/reference/")], address: "https://api.acme.test/v2" }),
+    startMcpBuild({
+      template: "full",
+      instruction: "Build every operation.",
+      links: [docsLink("/reference/")],
+      address: "https://api.acme.test/v2",
+    }),
   );
   assert.equal(started.build.status, "waiting");
-  await assert.rejects(runAsPrincipal(stranger, () => loadMcpBuild({ id: started.build.id })), /NOT_FOUND/);
+  await assert.rejects(
+    runAsPrincipal(stranger, () => loadMcpBuild({ id: started.build.id })),
+    /NOT_FOUND/,
+  );
 
   const done = await settle(session, started.build.id);
   assert.equal(done.status, "done", done.error);
@@ -186,9 +205,11 @@ test("a background build crawls HTML-only docs, drafts every operation, and crea
 
   const chunks = await db.orm.public.McpDocsChunk.where({ crawlId: done.crawlId }).aggregate((aggregate) => ({ count: aggregate.count() }));
   assert.ok(Number(chunks.count) >= 7);
-  const unchunked = await db.orm.public.McpDocsPage.where({ crawlId: done.crawlId, status: "indexed", chunkedHash: "" }).aggregate((aggregate) => ({
-    count: aggregate.count(),
-  }));
+  const unchunked = await db.orm.public.McpDocsPage.where({ crawlId: done.crawlId, status: "indexed", chunkedHash: "" }).aggregate(
+    (aggregate) => ({
+      count: aggregate.count(),
+    }),
+  );
   assert.equal(Number(unchunked.count), 0);
 
   const draft = done.draft!;
@@ -218,7 +239,17 @@ test("a background build crawls HTML-only docs, drafts every operation, and crea
   const crawl = await db.orm.public.McpDocsCrawl.where({ id: done.crawlId }).first();
   assert.equal(crawl?.serverId, created.server.id);
   await assert.rejects(
-    runAsPrincipal(session, () => createServerFromBuild({ buildId: done.id, name: uniqueName("Again"), description: "", baseUrl: draft.baseUrl, internal: false, authType: "none", tools: chosen })),
+    runAsPrincipal(session, () =>
+      createServerFromBuild({
+        buildId: done.id,
+        name: uniqueName("Again"),
+        description: "",
+        baseUrl: draft.baseUrl,
+        internal: false,
+        authType: "none",
+        tools: chosen,
+      }),
+    ),
     /VALIDATION/,
   );
 
@@ -231,7 +262,10 @@ test("a background build crawls HTML-only docs, drafts every operation, and crea
   const existing = extended.coverage!.operations.filter((entry) => entry.code === "existing");
   assert.equal(existing.length, chosen.length);
   const fresh = extended.draft!.tools.filter((tool) => !chosen.includes(tool.name));
-  assert.deepEqual(fresh.map((tool) => `${tool.method} ${tool.path}`), [`${held.method} ${held.path}`]);
+  assert.deepEqual(
+    fresh.map((tool) => `${tool.method} ${tool.path}`),
+    [`${held.method} ${held.path}`],
+  );
   const added = await runAsPrincipal(session, () =>
     extendServerFromBuild({ buildId: extended.id, tools: fresh.map((tool) => tool.name), actions: {} }),
   );
@@ -284,7 +318,9 @@ test("a build stops at its model budget, ends the rest as failed with code budge
     runAsPrincipal(session, () => retryMcpBuildOperations({ id: stopped.id, budget: { modelCalls: 0, inputTokens: 5_000_000 } })),
     /VALIDATION/,
   );
-  const retried = await runAsPrincipal(session, () => retryMcpBuildOperations({ id: stopped.id, budget: { modelCalls: 40, inputTokens: 5_000_000 } }));
+  const retried = await runAsPrincipal(session, () =>
+    retryMcpBuildOperations({ id: stopped.id, budget: { modelCalls: 40, inputTokens: 5_000_000 } }),
+  );
   assert.deepEqual(retried.build.input.budget, { modelCalls: 40, inputTokens: 5_000_000 });
   assert.equal(retried.build.progress.usage.modelCalls, 0);
   const finished = await settle(session, stopped.id);

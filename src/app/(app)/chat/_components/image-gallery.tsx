@@ -15,7 +15,8 @@ const GRID_COLUMNS = { 1: "grid-cols-1", 2: "grid-cols-2", 3: "grid-cols-2 sm:gr
 
 const TILE_LINK = "group block rounded-xl outline-none focus-visible:status-focused";
 const TILE_IMAGE = "rounded-xl bg-default ring-1 ring-border motion-safe:transition-opacity group-hover:opacity-90";
-const TILE_MISSING = "flex flex-col items-center justify-center gap-1.5 rounded-xl bg-default p-2 text-center text-xs text-muted ring-1 ring-border";
+const TILE_MISSING =
+  "flex flex-col items-center justify-center gap-1.5 rounded-xl bg-default p-2 text-center text-xs text-muted ring-1 ring-border";
 
 function plainClick(event: MouseEvent<HTMLAnchorElement>): boolean {
   return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
@@ -119,21 +120,12 @@ export default function ImageGallery({
       ) : single ? (
         <figure className="space-y-2">
           {tile(single, 0)}
-          {single.prompt ? (
-            <figcaption className="line-clamp-2 max-w-md text-xs text-muted">{single.prompt}</figcaption>
-          ) : null}
+          {single.prompt ? <figcaption className="line-clamp-2 max-w-md text-xs text-muted">{single.prompt}</figcaption> : null}
         </figure>
       ) : (
         <div className={`grid max-w-xl gap-2 ${GRID_COLUMNS[columns]}`}>{items.map(tile)}</div>
       )}
-      <ImageLightbox
-        items={items}
-        index={view.index}
-        isOpen={view.open}
-        onIndex={onIndex}
-        onClose={onClose}
-        attachmentHref={attachmentHref}
-      />
+      <ImageLightbox items={items} index={view.index} isOpen={view.open} onIndex={onIndex} onClose={onClose} attachmentHref={attachmentHref} />
     </>
   );
 }

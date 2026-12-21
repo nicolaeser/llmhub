@@ -21,16 +21,7 @@ import type { S3Settings } from "@/types/s3";
 import type { ComplianceArchiveSettings } from "@/types/archive";
 import type { UpdaterView, UpdateStatus } from "@/types/updates";
 
-export type SettingsTab =
-  | "general"
-  | "updates"
-  | "sign-in"
-  | "storage"
-  | "logging"
-  | "archive"
-  | "cache"
-  | "catalog"
-  | "mobile-app";
+export type SettingsTab = "general" | "updates" | "sign-in" | "storage" | "logging" | "archive" | "cache" | "catalog" | "mobile-app";
 
 export type GeneralSettingsInput = z.infer<typeof generalSettingsSchema>;
 

@@ -57,15 +57,7 @@ export function useAutoUpdate(onView: ViewSetter) {
   return { setAuto, pending };
 }
 
-export function AutoUpdateSwitch({
-  updater,
-  onView,
-  isDisabled = false,
-}: {
-  updater: UpdaterView;
-  onView: ViewSetter;
-  isDisabled?: boolean;
-}) {
+export function AutoUpdateSwitch({ updater, onView, isDisabled = false }: { updater: UpdaterView; onView: ViewSetter; isDisabled?: boolean }) {
   const t = useTranslations("Common");
   const { setAuto, pending } = useAutoUpdate(onView);
   return (
@@ -81,15 +73,7 @@ export function AutoUpdateSwitch({
   );
 }
 
-export function UpdaterButtons({
-  updater,
-  onView,
-  size = "md",
-}: {
-  updater: UpdaterView;
-  onView: ViewSetter;
-  size?: "sm" | "md";
-}) {
+export function UpdaterButtons({ updater, onView, size = "md" }: { updater: UpdaterView; onView: ViewSetter; size?: "sm" | "md" }) {
   const t = useTranslations("Common");
   const { request, checking, installing } = useUpdaterRequest(onView);
   if (!updater.connected || recoveryRequired(updater) || updaterActive(updater)) return null;
@@ -120,11 +104,7 @@ export function UpdaterButtons({
           pending={installing}
           onConfirm={() => request("update")}
         >
-          <Button
-            size={size}
-            isPending={installing || updater.pending === "update"}
-            isDisabled={busy}
-          >
+          <Button size={size} isPending={installing || updater.pending === "update"} isDisabled={busy}>
             {({ isPending }) => (
               <>
                 {isPending ? <Spinner size="sm" color="current" /> : <Download size={14} aria-hidden />}

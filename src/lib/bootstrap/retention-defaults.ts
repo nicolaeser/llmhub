@@ -1,9 +1,6 @@
 import "server-only";
 import db, { type Queryable } from "@/lib/db/prisma";
-import {
-  DEFAULT_OBJECT_RETENTION_DAYS,
-  DEFAULT_SECURITY_RETENTION_DAYS,
-} from "@/lib/settings/retention-defaults";
+import { DEFAULT_OBJECT_RETENTION_DAYS, DEFAULT_SECURITY_RETENTION_DAYS } from "@/lib/settings/retention-defaults";
 
 export const RETENTION_DEFAULTS_ADOPTED = "retention_defaults_7d_5gb";
 
@@ -37,9 +34,7 @@ function storedNumber(record: Record<string, unknown>, field: string, fallback: 
 
 export function withAdoptedRetentionDefaults(stored: unknown): Record<string, unknown> | null {
   if (!isRecord(stored)) return null;
-  const tuned = Object.entries(UNCHANGED_DEFAULTS).some(
-    ([field, fallback]) => storedNumber(stored, field, fallback) !== fallback,
-  );
+  const tuned = Object.entries(UNCHANGED_DEFAULTS).some(([field, fallback]) => storedNumber(stored, field, fallback) !== fallback);
   if (tuned) return null;
   const stale = Object.entries(REPLACED_DEFAULTS)
     .filter(([field, previous]) => field in stored && storedNumber(stored, field, previous) === previous)

@@ -7,12 +7,7 @@ import { loadCache, loadCacheStats, saveCache } from "@/lib/settings/caching";
 import { loadCatalogSettings, saveCatalogSettings, testJevConnection } from "@/lib/settings/catalog";
 import { loadGeneralSettings, saveGeneralSettings } from "@/lib/settings/general";
 import { loadLogging, saveLogging } from "@/lib/settings/logging-alerts";
-import {
-  loadComplianceArchive,
-  retryComplianceArchive,
-  saveComplianceArchive,
-  testComplianceArchive,
-} from "@/lib/settings/compliance-archive";
+import { loadComplianceArchive, retryComplianceArchive, saveComplianceArchive, testComplianceArchive } from "@/lib/settings/compliance-archive";
 import { savePlatformLabelKeys } from "@/lib/settings/request-labels";
 import { testFeatureModel } from "@/lib/models/feature-model-test";
 import { startAppRolesCheck } from "@/lib/auth/app-roles-check";

@@ -88,13 +88,67 @@ const CONTENT_RUN = 3;
 const MIN_SECRET_CHARS = 6;
 
 const ASSET_EXTENSIONS = new Set([
-  "css", "js", "mjs", "cjs", "map", "wasm",
-  "png", "jpg", "jpeg", "gif", "svg", "webp", "avif", "ico", "bmp", "tif", "tiff",
-  "woff", "woff2", "ttf", "otf", "eot",
-  "zip", "gz", "tgz", "tar", "rar", "7z", "bz2", "xz", "jar", "war",
-  "mp3", "mp4", "m4a", "webm", "ogg", "wav", "avi", "mov", "mkv", "flac",
-  "exe", "dmg", "msi", "apk", "iso", "bin", "deb", "rpm",
-  "pdf", "doc", "docx", "ppt", "pptx", "xls", "xlsx", "odt", "ods", "odp", "epub",
+  "css",
+  "js",
+  "mjs",
+  "cjs",
+  "map",
+  "wasm",
+  "png",
+  "jpg",
+  "jpeg",
+  "gif",
+  "svg",
+  "webp",
+  "avif",
+  "ico",
+  "bmp",
+  "tif",
+  "tiff",
+  "woff",
+  "woff2",
+  "ttf",
+  "otf",
+  "eot",
+  "zip",
+  "gz",
+  "tgz",
+  "tar",
+  "rar",
+  "7z",
+  "bz2",
+  "xz",
+  "jar",
+  "war",
+  "mp3",
+  "mp4",
+  "m4a",
+  "webm",
+  "ogg",
+  "wav",
+  "avi",
+  "mov",
+  "mkv",
+  "flac",
+  "exe",
+  "dmg",
+  "msi",
+  "apk",
+  "iso",
+  "bin",
+  "deb",
+  "rpm",
+  "pdf",
+  "doc",
+  "docx",
+  "ppt",
+  "pptx",
+  "xls",
+  "xlsx",
+  "odt",
+  "ods",
+  "odp",
+  "epub",
 ]);
 const SESSION_PATH = /log[-_]?out|log[-_]?off|sign[-_]?out|sign[-_]?off|abmelden|ausloggen/i;
 const DESTRUCTIVE_SEGMENT = /^(?:delete|remove|destroy)$/i;
@@ -317,7 +371,14 @@ function follows(site: McpDocsSite): (url: URL) => boolean {
   return (url) => !sameSite(site.session.start, url) || skippedUrl(url) !== "session";
 }
 
-async function visit(site: McpDocsSite, session: McpDocsSession, item: CrawlItem, found: Map<number, McpDocsPage>, queue: CrawlItem[], next: () => number) {
+async function visit(
+  site: McpDocsSite,
+  session: McpDocsSession,
+  item: CrawlItem,
+  found: Map<number, McpDocsPage>,
+  queue: CrawlItem[],
+  next: () => number,
+) {
   const { budget } = site;
   budget.pages -= 1;
   const limit = Math.min(CRAWL_PAGE_BYTES, Math.max(0, budget.bytes));
@@ -462,12 +523,7 @@ export async function fetchSitePage(site: McpDocsSite, raw: string): Promise<Mcp
   site.budget.fetches -= 1;
   let response: McpDocsResponse;
   try {
-    response = await loadDocsPage(
-      { ...site.session, signal: AbortSignal.timeout(FETCH_PAGE_TIMEOUT_MS) },
-      url,
-      CRAWL_PAGE_BYTES,
-      follows(site),
-    );
+    response = await loadDocsPage({ ...site.session, signal: AbortSignal.timeout(FETCH_PAGE_TIMEOUT_MS) }, url, CRAWL_PAGE_BYTES, follows(site));
   } catch (err) {
     return { error: fetchProblem(err instanceof Error ? err.message : "") };
   }
@@ -591,7 +647,11 @@ function siblingHost(start: URL, target: URL): boolean {
 }
 
 function plainText(markdown: string): string {
-  return markdown.replace(/\{#[^}]*\}/g, "").replace(/[#`|*>-]/g, " ").replace(/\s+/g, " ").trim();
+  return markdown
+    .replace(/\{#[^}]*\}/g, "")
+    .replace(/[#`|*>-]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function firstHeading(text: string): string {
@@ -726,7 +786,13 @@ class DocsCrawler {
     this.pendingRecords.push(record);
   }
 
-  private record(item: Pick<McpDocsQueued, "url" | "depth">, kind: McpDocsPageKind, status: McpDocsRecord["status"], reason: McpDocsReason, extra: Partial<McpDocsRecord> = {}): void {
+  private record(
+    item: Pick<McpDocsQueued, "url" | "depth">,
+    kind: McpDocsPageKind,
+    status: McpDocsRecord["status"],
+    reason: McpDocsReason,
+    extra: Partial<McpDocsRecord> = {},
+  ): void {
     this.settle({
       url: item.url,
       title: "",
@@ -811,7 +877,11 @@ class DocsCrawler {
 
   private async loadRobots(site: DocsSite): Promise<void> {
     const url = new URL("/robots.txt", site.start);
-    const fetched = await site.fetcher.fetch(url, { maxBytes: MAX_ROBOTS_BYTES, accept: "text/plain, */*;q=0.5", follows: (next) => sameSite(site.start, next) });
+    const fetched = await site.fetcher.fetch(url, {
+      maxBytes: MAX_ROBOTS_BYTES,
+      accept: "text/plain, */*;q=0.5",
+      follows: (next) => sameSite(site.start, next),
+    });
     if (!fetched.ok) {
       site.robots = emptyPolicy();
       this.event({ url: url.href, source: "robots", outcome: fetched.reason === "not_found" ? "none" : "failed", urls: 0 });
@@ -941,11 +1011,24 @@ class DocsCrawler {
     this.stats.discovered = true;
   }
 
-  private indexText(site: DocsSite, item: Pick<McpDocsQueued, "url" | "depth">, fetched: McpDocsFetchOk, text: string, title: string, kind: McpDocsPageKind = "page", reason: McpDocsReason = ""): void {
+  private indexText(
+    site: DocsSite,
+    item: Pick<McpDocsQueued, "url" | "depth">,
+    fetched: McpDocsFetchOk,
+    text: string,
+    title: string,
+    kind: McpDocsPageKind = "page",
+    reason: McpDocsReason = "",
+  ): void {
     const { auth } = site.fetcher.session;
     const clean = withoutSecrets(text, auth);
     const hash = digest(clean);
-    const base = { bytes: fetched.bytes.byteLength, attempts: fetched.attempts, fetchedAt: new Date(this.run.deps.now()), title: withoutSecrets(title, auth) };
+    const base = {
+      bytes: fetched.bytes.byteLength,
+      attempts: fetched.attempts,
+      fetchedAt: new Date(this.run.deps.now()),
+      title: withoutSecrets(title, auth),
+    };
     if (this.hashes.has(hash) && this.hashes.get(hash) !== item.url) {
       this.record(item, kind, "skipped", "duplicate", base);
       return;
@@ -953,9 +1036,15 @@ class DocsCrawler {
     this.record(item, kind, "indexed", reason, { ...base, text: clean, contentHash: hash });
   }
 
-  private indexSpec(site: DocsSite, item: Pick<McpDocsQueued, "url" | "depth">, fetched: McpDocsFetchOk, spec: ApiDocumentText, converted: boolean): void {
+  private indexSpec(
+    site: DocsSite,
+    item: Pick<McpDocsQueued, "url" | "depth">,
+    fetched: McpDocsFetchOk,
+    spec: ApiDocumentText,
+    converted: boolean,
+  ): void {
     const info = typeof spec.document.info === "object" && spec.document.info ? (spec.document.info as Record<string, unknown>) : {};
-    const title = typeof info.title === "string" ? info.title : fetched.url.pathname.split("/").pop() ?? "";
+    const title = typeof info.title === "string" ? info.title : (fetched.url.pathname.split("/").pop() ?? "");
     this.indexText(site, item, fetched, spec.text, title, "spec", converted || spec.converted ? "converted_spec" : "");
   }
 
@@ -976,7 +1065,13 @@ class DocsCrawler {
           this.known.set(url, "queued");
           this.count("queued", 1);
         }
-        this.indexSpec(site, { url, depth: item.depth }, fetched, { document: spec.document, text, format: "openapi", converted: false }, spec.converted);
+        this.indexSpec(
+          site,
+          { url, depth: item.depth },
+          fetched,
+          { document: spec.document, text, format: "openapi", converted: false },
+          spec.converted,
+        );
         count += 1;
       }
     }
@@ -989,7 +1084,11 @@ class DocsCrawler {
     const values = embeddedJson(text);
     const label = fetched.url.pathname.split("/").pop() ?? "API";
     if (!this.embeddedSpecs(site, item, fetched, values, label)) {
-      this.record(item, "spec", "skipped", "script_without_docs", { bytes: fetched.bytes.byteLength, attempts: fetched.attempts, fetchedAt: new Date(this.run.deps.now()) });
+      this.record(item, "spec", "skipped", "script_without_docs", {
+        bytes: fetched.bytes.byteLength,
+        attempts: fetched.attempts,
+        fetchedAt: new Date(this.run.deps.now()),
+      });
     }
   }
 
@@ -1019,7 +1118,12 @@ class DocsCrawler {
   private async handleHtml(site: DocsSite, item: McpDocsQueued, fetched: McpDocsFetchOk, html: string): Promise<void> {
     const final = fetched.url;
     const parsed = parseDocsHtml(html, final);
-    const meta = { bytes: fetched.bytes.byteLength, attempts: fetched.attempts, fetchedAt: new Date(this.run.deps.now()), title: withoutSecrets(parsed.title, site.fetcher.session.auth) };
+    const meta = {
+      bytes: fetched.bytes.byteLength,
+      attempts: fetched.attempts,
+      fetchedAt: new Date(this.run.deps.now()),
+      title: withoutSecrets(parsed.title, site.fetcher.session.auth),
+    };
     const text = plainText(parsed.markdown);
     if (loginWall(html, text, fetched)) {
       this.stats.loginWalls += 1;
@@ -1084,7 +1188,11 @@ class DocsCrawler {
     }
     const body = decodeBody(fetched.bytes, fetched.contentType);
     if (body.includes("\u0000") || (!TEXT_TYPES.test(media) && media && !/html|xml/.test(media))) {
-      this.record(item, item.kind, "skipped", "not_text", { bytes: fetched.bytes.byteLength, attempts: fetched.attempts, fetchedAt: new Date(this.run.deps.now()) });
+      this.record(item, item.kind, "skipped", "not_text", {
+        bytes: fetched.bytes.byteLength,
+        attempts: fetched.attempts,
+        fetchedAt: new Date(this.run.deps.now()),
+      });
       return;
     }
     if (isHtml(fetched.contentType, body.slice(0, 1024))) {
@@ -1323,7 +1431,10 @@ export function runDocsCrawl(run: McpDocsCrawlRun): Promise<DocsCrawlOutcome> {
   return new DocsCrawler(run).crawl();
 }
 
-export function memoryDocsStore(): McpDocsCrawlStore & { rows: Map<string, McpDocsRecord | (McpDocsQueued & { status: "queued" })>; stats: McpDocsCrawlStats | null } {
+export function memoryDocsStore(): McpDocsCrawlStore & {
+  rows: Map<string, McpDocsRecord | (McpDocsQueued & { status: "queued" })>;
+  stats: McpDocsCrawlStats | null;
+} {
   const rows = new Map<string, McpDocsRecord | (McpDocsQueued & { status: "queued" })>();
   const store = {
     rows,

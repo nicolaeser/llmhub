@@ -42,7 +42,11 @@ export async function loadPlaygroundKnowledge(): Promise<{ knowledgeBases: Playg
   return { knowledgeBases: rows.map((row) => ({ id: row.id, name: row.name, orgName: row.org?.alias ?? "" })) };
 }
 
-export async function playgroundSearchStores(session: AuthenticatedSession, ids: readonly string[], now = new Date()): Promise<SearchableStore[]> {
+export async function playgroundSearchStores(
+  session: AuthenticatedSession,
+  ids: readonly string[],
+  now = new Date(),
+): Promise<SearchableStore[]> {
   if (!seesKnowledge(session)) throw new GateError(403, "permission_denied", "knowledge bases need the knowledge read permission");
   if (!(await sessionKnowledgeAccess(session)).enabled) {
     throw new GateError(403, "permission_denied", "knowledge bases are not enabled for this account; ask an administrator to enable them");

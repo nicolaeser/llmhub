@@ -63,6 +63,4 @@ export const buildServerBodySchema = bodyOf(
   }),
 );
 
-export const buildExtendBodySchema = bodyOf(
-  z.object({ tools: buildServerSchema.shape.tools, actions: buildServerSchema.shape.actions }),
-);
+export const buildExtendBodySchema = bodyOf(z.object({ tools: buildServerSchema.shape.tools, actions: buildServerSchema.shape.actions }));

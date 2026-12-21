@@ -5,7 +5,6 @@ import { instanceParamsSchema, mcpInstanceTestBodySchema } from "@/schemas/app/m
 
 export const dynamic = "force-dynamic";
 
-export const POST = appRoute(
-  { permission: MCP_INSTALLER, params: instanceParamsSchema, body: mcpInstanceTestBodySchema },
-  ({ params, body }) => testMcpInstance({ ...body, serverId: params.id, instanceId: params.instanceId }),
+export const POST = appRoute({ permission: MCP_INSTALLER, params: instanceParamsSchema, body: mcpInstanceTestBodySchema }, ({ params, body }) =>
+  testMcpInstance({ ...body, serverId: params.id, instanceId: params.instanceId }),
 );

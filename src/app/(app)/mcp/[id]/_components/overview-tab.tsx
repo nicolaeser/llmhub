@@ -13,15 +13,7 @@ import { connectParams } from "../../_components/connect-target";
 import NextStepButton from "../../_components/next-step";
 import { chooseInstancePerCall, instancesSupported, serverHasDefault } from "@/components/mcp/instance-view";
 import { HealthLine, InstanceChips, ReadinessLine, ServerEndpoint, ServerTools, StatusChip } from "../../_components/server-row";
-import {
-  accessOf,
-  HEALTH_TONE,
-  healthOf,
-  localKind,
-  nextStepOf,
-  READINESS_TONE,
-  type StepRole,
-} from "../../_components/server-view";
+import { accessOf, HEALTH_TONE, healthOf, localKind, nextStepOf, READINESS_TONE, type StepRole } from "../../_components/server-view";
 
 export default function OverviewTab({
   server,

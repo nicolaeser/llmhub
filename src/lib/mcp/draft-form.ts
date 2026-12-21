@@ -10,9 +10,7 @@ import type { McpBuildView } from "@/types/mcp-build";
 
 async function uploadsOf(form: FormData): Promise<McpBuilderUpload[]> {
   const files = form.getAll("file").filter((entry): entry is File => entry instanceof File);
-  return Promise.all(
-    files.map(async (file) => ({ name: file.name, type: file.type, bytes: new Uint8Array(await file.arrayBuffer()) })),
-  );
+  return Promise.all(files.map(async (file) => ({ name: file.name, type: file.type, bytes: new Uint8Array(await file.arrayBuffer()) })));
 }
 
 async function withSourceProblems<T>(run: () => Promise<T>): Promise<T> {

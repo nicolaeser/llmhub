@@ -168,7 +168,13 @@ export const providerConfigSchemas = {
   }),
 } satisfies Record<ConnectionProvider, z.ZodType>;
 
-export const AUTH_MODE_VALUES = ["static", "oauth", "app_secret", "app_certificate", "service_account"] as const satisfies readonly ConnectionAuthMode[];
+export const AUTH_MODE_VALUES = [
+  "static",
+  "oauth",
+  "app_secret",
+  "app_certificate",
+  "service_account",
+] as const satisfies readonly ConnectionAuthMode[];
 
 export const secretInputSchema = z.record(z.string().min(1).max(64), z.string().max(16384)).default({});
 
@@ -215,32 +221,93 @@ const glob = z.string().trim().min(1).max(MAX_GLOB_LENGTH);
 export const globListSchema = z.array(glob).max(MAX_GLOBS).default([]);
 
 export const sourceLocationSchemas = {
-  s3: z.object({ bucket: z.string().trim().min(3).max(63).regex(/^[a-z0-9][a-z0-9.-]*[a-z0-9]$/), prefix: slugText.default("") }),
+  s3: z.object({
+    bucket: z
+      .string()
+      .trim()
+      .min(3)
+      .max(63)
+      .regex(/^[a-z0-9][a-z0-9.-]*[a-z0-9]$/),
+    prefix: slugText.default(""),
+  }),
   webdav: z.object({ path: slugText.default("/") }),
   git: z.object({
-    repo: z.string().trim().min(1).max(300).regex(/^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)+$/),
-    ref: z.string().trim().max(255).regex(/^[^\s~^:?*[\\]*$/).default(""),
+    repo: z
+      .string()
+      .trim()
+      .min(1)
+      .max(300)
+      .regex(/^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)+$/),
+    ref: z
+      .string()
+      .trim()
+      .max(255)
+      .regex(/^[^\s~^:?*[\\]*$/)
+      .default(""),
     path: slugText.default(""),
   }),
   google_drive: z.object({
-    folderId: z.string().trim().max(200).regex(/^[A-Za-z0-9_-]*$/).default("root"),
-    driveId: z.string().trim().max(200).regex(/^[A-Za-z0-9_-]*$/).default(""),
+    folderId: z
+      .string()
+      .trim()
+      .max(200)
+      .regex(/^[A-Za-z0-9_-]*$/)
+      .default("root"),
+    driveId: z
+      .string()
+      .trim()
+      .max(200)
+      .regex(/^[A-Za-z0-9_-]*$/)
+      .default(""),
     label: short.default(""),
   }),
   onedrive: z.object({
-    siteId: z.string().trim().max(300).regex(/^[A-Za-z0-9,._-]*$/).default(""),
-    driveId: z.string().trim().max(200).regex(/^[A-Za-z0-9!_-]*$/).default(""),
-    folderId: z.string().trim().max(200).regex(/^[A-Za-z0-9!_-]*$/).default(""),
+    siteId: z
+      .string()
+      .trim()
+      .max(300)
+      .regex(/^[A-Za-z0-9,._-]*$/)
+      .default(""),
+    driveId: z
+      .string()
+      .trim()
+      .max(200)
+      .regex(/^[A-Za-z0-9!_-]*$/)
+      .default(""),
+    folderId: z
+      .string()
+      .trim()
+      .max(200)
+      .regex(/^[A-Za-z0-9!_-]*$/)
+      .default(""),
     label: short.default(""),
   }),
-  confluence: z.object({ spaceKey: z.string().trim().min(1).max(255).regex(/^[A-Za-z0-9_~.-]+$/), label: short.default("") }),
+  confluence: z.object({
+    spaceKey: z
+      .string()
+      .trim()
+      .min(1)
+      .max(255)
+      .regex(/^[A-Za-z0-9_~.-]+$/),
+    label: short.default(""),
+  }),
   notion: z.object({
     rootType: z.enum(["all", "page", "database"]).default("all"),
-    rootId: z.string().trim().max(64).regex(/^[A-Za-z0-9-]*$/).default(""),
+    rootId: z
+      .string()
+      .trim()
+      .max(64)
+      .regex(/^[A-Za-z0-9-]*$/)
+      .default(""),
     label: short.default(""),
   }),
   wikijs: z.object({
-    locale: z.string().trim().max(16).regex(/^[A-Za-z0-9_-]*$/).default(""),
+    locale: z
+      .string()
+      .trim()
+      .max(16)
+      .regex(/^[A-Za-z0-9_-]*$/)
+      .default(""),
     pathPrefix: slugText.default(""),
   }),
 } satisfies Record<ConnectionProvider, z.ZodType>;

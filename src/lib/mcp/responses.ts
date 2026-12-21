@@ -36,10 +36,7 @@ export function mcpResponse(run: McpChatRun, skeleton: JsonMap): JsonMap {
   return { ...answered, output, output_text: outputText(output) };
 }
 
-export function responsesSink(
-  encoder: ResponsesStreamEncoder,
-  onDone: (transcript: JsonMap[]) => Promise<void>,
-): McpStreamSink {
+export function responsesSink(encoder: ResponsesStreamEncoder, onDone: (transcript: JsonMap[]) => Promise<void>): McpStreamSink {
   const ids = new Map<number, string>();
   return {
     start: () => encoder.start(),
@@ -71,9 +68,7 @@ export function responsesSink(
     toolEnd(index, record) {
       const item = mcpCallItem(record, ids.get(index));
       if (isFileSearchBound(record.bound)) return encoder.endItem(index, item, ["response.file_search_call.completed"]);
-      return encoder.endItem(index, item, [
-        record.outcome.isError ? "response.mcp_call.failed" : "response.mcp_call.completed",
-      ]);
+      return encoder.endItem(index, item, [record.outcome.isError ? "response.mcp_call.failed" : "response.mcp_call.completed"]);
     },
     finish: () => encoder.finish(),
     fail: (message) => encoder.fail(message),

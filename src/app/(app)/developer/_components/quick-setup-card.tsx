@@ -93,11 +93,7 @@ export default function QuickSetupCard({
       ? {
           mcp: {
             auth: mcpAuth,
-            ...(mcpAuth === "token" && trimmedToken
-              ? { token: trimmedToken }
-              : mcpAuth === "apiKey" && trimmedKey
-                ? { token: trimmedKey }
-                : {}),
+            ...(mcpAuth === "token" && trimmedToken ? { token: trimmedToken } : mcpAuth === "apiKey" && trimmedKey ? { token: trimmedKey } : {}),
             entries: mcpTargets.map((target) => ({
               name: target.name,
               title: target.title,
@@ -128,9 +124,7 @@ export default function QuickSetupCard({
   const commandText = activeTicket ? (setupShell === "sh" ? activeTicket.commandSh : activeTicket.commandPs1) : "";
   const scriptFileName = `llmhub-setup-${tool}.${setupShell}`;
 
-  const remainingSeconds = activeTicket
-    ? Math.max(0, Math.ceil((new Date(activeTicket.expiresAt).getTime() - now.getTime()) / 1000))
-    : 0;
+  const remainingSeconds = activeTicket ? Math.max(0, Math.ceil((new Date(activeTicket.expiresAt).getTime() - now.getTime()) / 1000)) : 0;
   const remainingMinutes = Math.floor(remainingSeconds / 60);
   const remainingSecPart = remainingSeconds % 60;
   const expired = Boolean(activeTicket && remainingSeconds <= 0);
@@ -195,21 +189,12 @@ export default function QuickSetupCard({
             </>
           )}
         </Button>
-        <Button
-          size="sm"
-          variant="secondary"
-          onPress={() => downloadFile(scriptFileName, scriptText, scriptMimeType(setupShell))}
-        >
+        <Button size="sm" variant="secondary" onPress={() => downloadFile(scriptFileName, scriptText, scriptMimeType(setupShell))}>
           <Download size={14} aria-hidden />
           {t("downloadScript")}
         </Button>
         {configs.map((config) => (
-          <Button
-            key={config.id}
-            size="sm"
-            variant="secondary"
-            onPress={() => downloadFile(config.fileName, config.content, config.mimeType)}
-          >
+          <Button key={config.id} size="sm" variant="secondary" onPress={() => downloadFile(config.fileName, config.content, config.mimeType)}>
             <FileCode2 size={14} aria-hidden />
             {t("downloadConfig", { file: config.fileName })}
           </Button>
@@ -267,11 +252,7 @@ export default function QuickSetupCard({
               <div className="flex flex-wrap items-center justify-between gap-2 px-3 pt-2">
                 <code className="min-w-0 font-mono text-xs break-words text-muted">{scriptFileName}</code>
                 <div className="flex flex-wrap items-center gap-1">
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onPress={() => downloadFile(scriptFileName, scriptText, scriptMimeType(setupShell))}
-                  >
+                  <Button size="sm" variant="ghost" onPress={() => downloadFile(scriptFileName, scriptText, scriptMimeType(setupShell))}>
                     <Download size={14} aria-hidden />
                     {t("downloadScript")}
                   </Button>

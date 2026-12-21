@@ -76,14 +76,7 @@ export default function ForgotPasswordPage() {
             });
           }}
         >
-          <TextField fullWidth
-            isRequired
-            name="email"
-            type="email"
-            value={email}
-            onChange={setEmail}
-            isDisabled={pending}
-          >
+          <TextField fullWidth isRequired name="email" type="email" value={email} onChange={setEmail} isDisabled={pending}>
             <Label>{t("email")}</Label>
             <Input autoComplete="email" />
           </TextField>
@@ -94,12 +87,7 @@ export default function ForgotPasswordPage() {
               </Alert.Content>
             </Alert>
           ) : null}
-          <Button
-            type="submit"
-            fullWidth
-            size="lg"
-            isPending={pending}
-          >
+          <Button type="submit" fullWidth size="lg" isPending={pending}>
             {({ isPending }) => (
               <>
                 {isPending ? <Spinner color="current" size="sm" /> : null}

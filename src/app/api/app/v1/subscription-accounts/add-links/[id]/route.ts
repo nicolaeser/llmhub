@@ -5,7 +5,6 @@ import { idParamsSchema } from "@/schemas/app/strict";
 
 export const dynamic = "force-dynamic";
 
-export const DELETE = appRoute(
-  { permission: PERMISSIONS.PROVIDERS_MANAGE, platformOnly: true, params: idParamsSchema },
-  ({ params }) => deleteSubAddLink(params.id),
+export const DELETE = appRoute({ permission: PERMISSIONS.PROVIDERS_MANAGE, platformOnly: true, params: idParamsSchema }, ({ params }) =>
+  deleteSubAddLink(params.id),
 );

@@ -73,11 +73,7 @@ export function reportView(row: UsageReportRow, now = new Date()): UsageReportVi
   };
 }
 
-export async function buildReportMail(
-  report: UsageReportTarget,
-  period: ReportPeriod,
-  now = new Date(),
-): Promise<MailInput> {
+export async function buildReportMail(report: UsageReportTarget, period: ReportPeriod, now = new Date()): Promise<MailInput> {
   const locale = routing.locales.find((value) => value === report.locale) ?? routing.defaultLocale;
   const messages = (await loadLocaleMessages(locale)) as Messages;
   const intl = { locale, messages, formats, timeZone: "UTC", now };
@@ -156,11 +152,7 @@ export async function buildReportMail(
     ],
     table: {
       caption: t("pdf.byModel"),
-      columns: [
-        { label: t("pdf.colModel") },
-        { label: t("pdf.colSpend"), align: "end" },
-        { label: t("pdf.colShare"), align: "end" },
-      ],
+      columns: [{ label: t("pdf.colModel") }, { label: t("pdf.colSpend"), align: "end" }, { label: t("pdf.colShare"), align: "end" }],
       rows: byModel
         .slice(0, MAIL_MODELS)
         .map((row) => [

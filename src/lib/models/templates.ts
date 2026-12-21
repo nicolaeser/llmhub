@@ -34,12 +34,14 @@ async function loadTemplate(id: string) {
   return row;
 }
 
-function toTemplateView(row: Parameters<typeof templateRulesOf>[0] & {
-  id: string;
-  name: string;
-  description: string;
-  keys: number;
-}): ModelTemplateView {
+function toTemplateView(
+  row: Parameters<typeof templateRulesOf>[0] & {
+    id: string;
+    name: string;
+    description: string;
+    keys: number;
+  },
+): ModelTemplateView {
   return {
     id: row.id,
     name: row.name,
@@ -66,7 +68,9 @@ function parseTemplate<T extends TemplateRules>(schema: ZodType<T>, raw: unknown
 async function assertProviders(ids: string[], stored: readonly string[] = []) {
   const added = ids.filter((id) => !stored.includes(id));
   if (!added.length) return;
-  const found = await db.orm.public.ProviderConnection.where((provider) => provider.id.in(added)).select("id").all();
+  const found = await db.orm.public.ProviderConnection.where((provider) => provider.id.in(added))
+    .select("id")
+    .all();
   if (found.length !== added.length) throw new Error("NOT_FOUND");
 }
 
@@ -137,9 +141,7 @@ export async function updateTemplate(raw: unknown) {
   const input = parseTemplate(updateTemplateSchema, raw);
   const existing = await loadTemplate(input.id);
   await assertProviders(input.providerIds, templateRulesOf(existing).providerIds);
-  const updated = await saveTemplate(() =>
-    db.orm.public.ModelTemplate.where({ id: input.id }).select("id").update(templateData(input)),
-  );
+  const updated = await saveTemplate(() => db.orm.public.ModelTemplate.where({ id: input.id }).select("id").update(templateData(input)));
   if (!updated) throw new Error("NOT_FOUND");
   const row = await loadTemplate(input.id);
   await writeAudit({

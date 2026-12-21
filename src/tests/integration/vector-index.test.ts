@@ -272,7 +272,10 @@ test.skipIf(skip)("large stores search through HNSW with an iterative scan and s
   const store = await createStore();
   for (const seed of [21, 22, 23]) await seedFile(store, { seed, count: 4_000 });
   await syncUntilIdle();
-  for (const [i, words] of [[WORDS[0], WORDS[9]], [WORDS[3], WORDS[1]]].entries()) {
+  for (const [i, words] of [
+    [WORDS[0], WORDS[9]],
+    [WORDS[3], WORDS[1]],
+  ].entries()) {
     await compareBackends(await storeQuery(store, request([words.join(" ")]), 200 + i), 8);
   }
   const vectorOnly = request([WORDS[0]!], { ranking: m.rank.rankingOptions({ ranker: "none" }) });
@@ -285,7 +288,11 @@ test.skipIf(skip)("large stores search through HNSW with an iterative scan and s
 test.skipIf(skip)("hook writes are confirmed on first search and a stale file falls back until the sweep repairs it", async () => {
   const file = await seedFile(storeA, { seed: 31, count: 20, status: "in_progress" });
   const key = { storeId: storeA.id, fileId: file.fileId };
-  await m.index.indexFileVectors(key, file.chunks.map((chunk) => ({ text: chunk.text, tokens: 12, position: chunk.position })), file.chunks.map((chunk) => chunk.vector));
+  await m.index.indexFileVectors(
+    key,
+    file.chunks.map((chunk) => ({ text: chunk.text, tokens: 12, position: chunk.position })),
+    file.chunks.map((chunk) => chunk.vector),
+  );
   const pending = await admin.query("SELECT stamp, chunk_count FROM kb_files WHERE store_id = $1 AND file_id = $2", [storeA.id, file.fileId]);
   assert.deepEqual([Number(pending.rows[0]?.stamp), Number(pending.rows[0]?.chunk_count)], [0, 20]);
   const indexedAt = new Date();

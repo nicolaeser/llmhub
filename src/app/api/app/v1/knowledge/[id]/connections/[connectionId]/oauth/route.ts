@@ -6,10 +6,7 @@ import { connectionParamsSchema } from "@/schemas/app/knowledge";
 
 export const dynamic = "force-dynamic";
 
-export const DELETE = appRoute(
-  { permission: PERMISSIONS.KNOWLEDGE_MANAGE, params: connectionParamsSchema },
-  async ({ params }) => {
-    await assertConnectionOfStore(params.id, params.connectionId);
-    return disconnectKnowledgeConnection(params.connectionId);
-  },
-);
+export const DELETE = appRoute({ permission: PERMISSIONS.KNOWLEDGE_MANAGE, params: connectionParamsSchema }, async ({ params }) => {
+  await assertConnectionOfStore(params.id, params.connectionId);
+  return disconnectKnowledgeConnection(params.connectionId);
+});

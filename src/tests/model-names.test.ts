@@ -86,10 +86,13 @@ test("the name index skips real aliases, reserved names, and names another model
     ],
     new Set(["alpha", "beta", "zeta"]),
   );
-  assert.deepEqual([...index], [
-    ["shared", "alpha"],
-    ["zeta-short", "zeta"],
-  ]);
+  assert.deepEqual(
+    [...index],
+    [
+      ["shared", "alpha"],
+      ["zeta-short", "zeta"],
+    ],
+  );
 });
 
 test("named models keep their route prefix and leave unknown names alone", () => {

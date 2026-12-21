@@ -41,7 +41,11 @@ function logList(what: string, items: JsonMap[], page: number, pageSize: number,
 }
 
 const logPageFields = {
-  cursor: z.string().regex(/^\d{1,6}$/).optional().describe("Page number from next_cursor; starts at 1"),
+  cursor: z
+    .string()
+    .regex(/^\d{1,6}$/)
+    .optional()
+    .describe("Page number from next_cursor; starts at 1"),
   limit: z.number().int().min(10).max(100).default(25),
 };
 

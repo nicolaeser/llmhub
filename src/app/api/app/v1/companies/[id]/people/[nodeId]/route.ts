@@ -7,9 +7,8 @@ export const dynamic = "force-dynamic";
 
 const MANAGE = [PERMISSIONS.TENANCY_MANAGE, PERMISSIONS.TENANCY_READ];
 
-export const PATCH = appRoute(
-  { permission: MANAGE, params: nodeParamsSchema, body: personUpdateSchema },
-  ({ params, body }) => saveCompanyMember({ ...body, id: params.nodeId, orgId: params.id }),
+export const PATCH = appRoute({ permission: MANAGE, params: nodeParamsSchema, body: personUpdateSchema }, ({ params, body }) =>
+  saveCompanyMember({ ...body, id: params.nodeId, orgId: params.id }),
 );
 
 export const DELETE = appRoute({ permission: MANAGE, params: nodeParamsSchema }, ({ params }) =>

@@ -6,6 +6,4 @@ export const dynamic = "force-dynamic";
 
 export const GET = appRoute({ permission: null }, () => loadOwnManagementKeys());
 
-export const POST = appRoute({ permission: null, body: managementKeyCreateSchema, stepUp: true }, ({ body }) =>
-  createOwnManagementKey(body),
-);
+export const POST = appRoute({ permission: null, body: managementKeyCreateSchema, stepUp: true }, ({ body }) => createOwnManagementKey(body));

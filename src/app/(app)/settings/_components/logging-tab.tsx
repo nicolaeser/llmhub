@@ -1,13 +1,7 @@
 "use client";
 
 import { useRef, useState, useTransition } from "react";
-import {
-  Button,
-  Description,
-  Label,
-  NumberField,
-  toast,
-} from "@heroui/react";
+import { Button, Description, Label, NumberField, toast } from "@heroui/react";
 import { Plus } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { SettingSection, SettingSwitch } from "./setting-fields";
@@ -163,13 +157,7 @@ export default function LoggingTab() {
       <Description>{hint}</Description>
     </NumberField>
   );
-  const numberField = (
-    value: number,
-    onChange: (next: number) => void,
-    label: string,
-    hint: string,
-    maxValue = RETENTION_MAX_DAYS,
-  ) => (
+  const numberField = (value: number, onChange: (next: number) => void, label: string, hint: string, maxValue = RETENTION_MAX_DAYS) => (
     <NumberField
       fullWidth
       value={value}
@@ -198,11 +186,7 @@ export default function LoggingTab() {
         subtitle={t("alertsHint")}
         footer={
           view.canManage ? (
-            <Button
-              variant="secondary"
-              isDisabled={disabled || webhooks.length >= MAX_ALERT_WEBHOOKS}
-              onPress={addWebhook}
-            >
+            <Button variant="secondary" isDisabled={disabled || webhooks.length >= MAX_ALERT_WEBHOOKS} onPress={addWebhook}>
               <Plus size={16} aria-hidden />
               {t("addWebhook")}
             </Button>
@@ -217,9 +201,7 @@ export default function LoggingTab() {
               position={index + 1}
               canEdit={view.canManage}
               isDisabled={disabled}
-              onChange={(next) =>
-                setWebhooks((current) => current.map((item) => (item.key === hook.key ? next : item)))
-              }
+              onChange={(next) => setWebhooks((current) => current.map((item) => (item.key === hook.key ? next : item)))}
               onRemove={() => setWebhooks((current) => current.filter((item) => item.key !== hook.key))}
             />
           ))
@@ -282,9 +264,7 @@ export default function LoggingTab() {
       <BudgetAlertsCard
         thresholds={view.budgetAlerts.thresholds}
         canManage={view.budgetAlerts.canManage}
-        onSaved={(thresholds) =>
-          setView((current) => ({ ...current, budgetAlerts: { ...current.budgetAlerts, thresholds } }))
-        }
+        onSaved={(thresholds) => setView((current) => ({ ...current, budgetAlerts: { ...current.budgetAlerts, thresholds } }))}
       />
       <LabelKeysCard
         keys={view.labelKeys}
@@ -292,13 +272,7 @@ export default function LoggingTab() {
         onSaved={(labelKeys) => setView((current) => ({ ...current, labelKeys }))}
       />
       <SettingSection title={t("contentTitle")} subtitle={t("contentSubtitle")}>
-        <SettingSwitch
-          label={t("content")}
-          isSelected={content}
-          onChange={setContent}
-          isDisabled={disabled}
-          hint={t("contentHint")}
-        />
+        <SettingSwitch label={t("content")} isSelected={content} onChange={setContent} isDisabled={disabled} hint={t("contentHint")} />
         <SettingSwitch
           label={t("attachments")}
           isSelected={content && attachments}
@@ -307,7 +281,12 @@ export default function LoggingTab() {
           hint={t("attachmentsHint")}
         />
         <div className="grid gap-4 md:grid-cols-3 md:items-start">
-          {numberField(contentRetention, setContentRetention, t("contentRetention"), t("contentRetentionHint", { days: DEFAULT_CONTENT_RETENTION_DAYS }))}
+          {numberField(
+            contentRetention,
+            setContentRetention,
+            t("contentRetention"),
+            t("contentRetentionHint", { days: DEFAULT_CONTENT_RETENTION_DAYS }),
+          )}
           {numberField(contentMax, setContentMax, t("contentMax"), t("contentMaxHint", { gb: DEFAULT_CONTENT_MAX_GB }), CONTENT_MAX_GB_LIMIT)}
         </div>
         {view.storage ? (
@@ -330,8 +309,18 @@ export default function LoggingTab() {
           {numberField(spendRetention, setSpendRetention, t("spendRetention"), t("spendRetentionHint"))}
           {numberField(usageRetention, setUsageRetention, t("usageRetention"), t("usageRetentionHint"))}
           {numberField(auditRetention, setAuditRetention, t("auditRetention"), t("auditRetentionHint"))}
-          {numberField(securityRetention, setSecurityRetention, t("securityRetention"), t("securityRetentionHint", { days: DEFAULT_SECURITY_RETENTION_DAYS }))}
-          {numberField(objectRetention, setObjectRetention, t("objectRetention"), t("objectRetentionHint", { days: DEFAULT_OBJECT_RETENTION_DAYS }))}
+          {numberField(
+            securityRetention,
+            setSecurityRetention,
+            t("securityRetention"),
+            t("securityRetentionHint", { days: DEFAULT_SECURITY_RETENTION_DAYS }),
+          )}
+          {numberField(
+            objectRetention,
+            setObjectRetention,
+            t("objectRetention"),
+            t("objectRetentionHint", { days: DEFAULT_OBJECT_RETENTION_DAYS }),
+          )}
           {numberField(fileRetention, setFileRetention, t("fileRetention"), t("fileRetentionHint"))}
           {numberField(docsRetention, setDocsRetention, t("docsRetention"), t("docsRetentionHint", { days: DEFAULT_DOCS_RETENTION_DAYS }))}
         </div>

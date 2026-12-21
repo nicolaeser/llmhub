@@ -40,7 +40,7 @@ const STATIC_LEVELS: Readonly<Record<string, readonly string[]>> = {
   "grok-4-5": ["low", "medium", "high"],
   "grok-4-6": ["low", "medium", "high", "xhigh"],
   "grok-4-7": ["low", "medium", "high", "xhigh"],
-  "inkling": ["none", "low", "medium", "high", "xhigh", "max"],
+  inkling: ["none", "low", "medium", "high", "xhigh", "max"],
   "deepseek-v4-flash": ["high", "max"],
   "deepseek-v4-1-flash": ["high", "max"],
   "deepseek-v4-pro": ["high", "max"],
@@ -273,12 +273,7 @@ function tiered(uid: string, tier: DevinTierMode, variants: readonly string[] | 
   return variants.includes(candidate) ? candidate : uid;
 }
 
-export function devinModelUid(
-  rawModel: string,
-  requestedEffort: string,
-  variants?: readonly string[],
-  tier: DevinTierMode = "",
-): string {
+export function devinModelUid(rawModel: string, requestedEffort: string, variants?: readonly string[], tier: DevinTierMode = ""): string {
   let model = rawModel.trim();
   if (!model) return DEFAULT_MODEL;
   if (model.toLowerCase().startsWith(NAMESPACE_PREFIX)) model = model.slice(NAMESPACE_PREFIX.length);

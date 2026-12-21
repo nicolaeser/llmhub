@@ -69,7 +69,10 @@ test("the standalone trace carries the PDF fonts with their licenses to both exp
 test("every stage builds on the rolling Alpine tag of the packageManager's Bun major", async () => {
   const [dockerfile, pkg] = await Promise.all([file("Dockerfile"), file("package.json")]);
   const froms = [...dockerfile.matchAll(/^FROM (\S+) AS (\S+)$/gm)];
-  assert.deepEqual(froms.map((match) => match[2]), ["base", "deps", "prismacli", "builder", "runner"]);
+  assert.deepEqual(
+    froms.map((match) => match[2]),
+    ["base", "deps", "prismacli", "builder", "runner"],
+  );
   const major = /^bun@(\d+)\.\d+\.\d+$/.exec(JSON.parse(pkg).packageManager)?.[1];
   assert.ok(major);
   assert.equal(froms[0][1], `oven/bun:${major}-alpine`, "a major tag picks up Bun and Alpine security releases on every build");
@@ -158,7 +161,10 @@ test("the Google OAuth client secret enters the image only as a BuildKit secret"
 
   const ci = await file(".github/workflows/ci.yml");
   assert.deepEqual(
-    ci.split("\n").filter((line) => /antigravity/i.test(line)).map((line) => line.trim()),
+    ci
+      .split("\n")
+      .filter((line) => /antigravity/i.test(line))
+      .map((line) => line.trim()),
     ["antigravity_client_secret=${{ secrets.ANTIGRAVITY_CLIENT_SECRET }}"],
   );
   assert.match(ci, /secrets: \|\n {12}antigravity_client_secret=\$\{\{ secrets\.ANTIGRAVITY_CLIENT_SECRET \}\}\n/);
@@ -180,7 +186,10 @@ test("only the publish jobs of release pushes may write to the registry", async 
   assert.match(ci, /^permissions: \{\}$/m);
   const build = jobs["publish-image"].steps.find((step: { id?: string }) => step.id === "build");
   assert.equal(build.with.outputs, "type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true");
-  assert.match(ci, /cancel-in-progress: \$\{\{ github\.event_name != 'push' \|\| \(github\.ref != 'refs\/heads\/main' && github\.ref != 'refs\/heads\/development'\) \}\}/);
+  assert.match(
+    ci,
+    /cancel-in-progress: \$\{\{ github\.event_name != 'push' \|\| \(github\.ref != 'refs\/heads\/main' && github\.ref != 'refs\/heads\/development'\) \}\}/,
+  );
 });
 
 test("CI smoke-tests each platform image natively before tagging it", async () => {
@@ -210,17 +219,18 @@ test("the image answers every legacy node command of existing compose files and 
   assert.ok(runner.indexOf("ln -s bun /usr/local/bin/node") < runner.indexOf("USER node"));
   assert.match(runner, /^CMD \["bun", "start\.mjs"\]$/m);
   for (const command of [
-    'node --liftoff-only --wasm-lazy-compilation keeper/keeper.mjs',
+    "node --liftoff-only --wasm-lazy-compilation keeper/keeper.mjs",
     'docker exec "${keeper}" node keeper/keeper.mjs --healthcheck',
     '"${image}" node updater.mjs >/dev/null',
     'docker exec "${updater}" node updater.mjs --healthcheck',
-    'node redactor.mjs --healthcheck',
+    "node redactor.mjs --healthcheck",
     '"${image}" node recover-compatibility.mjs --help',
     '--entrypoint node "${image}" ./node_modules/@prisma/prisma7/build/prisma7.js --version',
     '"${image}" migrate-deploy.mjs',
     '--user 0:0 "${image}" node -e',
     '--entrypoint node "${image}" -e',
-  ]) assert.ok(script.includes(command), command);
+  ])
+    assert.ok(script.includes(command), command);
   assert.ok(script.includes(`"\${app}:${STARTUP_STATUS_PATH}"`), "the smoke test reads the startup status like an older updater");
   assert.match(script, /\.execPath == "\/usr\/local\/bin\/bun"/);
   assert.match(script, /^expect_no_node_binary$/m);
@@ -255,7 +265,10 @@ test("releases emit mode=max provenance, attest SLSA and SPDX SBOM, sign with Co
     "cosign sign --yes",
     "gh release create",
   ].map((marker) => publish.indexOf(marker));
-  assert.ok(order.every((index, i) => index > 0 && (i === 0 || index > order[i - 1]!)), String(order));
+  assert.ok(
+    order.every((index, i) => index > 0 && (i === 0 || index > order[i - 1]!)),
+    String(order),
+  );
 });
 
 test("CI runs upgrades, integration tests, and database-free checks independently", async () => {
@@ -265,10 +278,12 @@ test("CI runs upgrades, integration tests, and database-free checks independentl
     assert.equal(job.needs, "gate");
     assert.equal(job.if, "needs.gate.outputs.verify == 'true'");
     assert.deepEqual(job.permissions, { contents: "read" });
-    assert.deepEqual(commands(job).filter((command: string) => !command.startsWith("bun scripts/build-version")).slice(0, 2), [
-      "bun install --frozen-lockfile",
-      "bun run db:generate",
-    ]);
+    assert.deepEqual(
+      commands(job)
+        .filter((command: string) => !command.startsWith("bun scripts/build-version"))
+        .slice(0, 2),
+      ["bun install --frozen-lockfile", "bun run db:generate"],
+    );
   }
   for (const job of [integration, migrations]) {
     assert.equal(job.services.postgres.image, "postgres:18-alpine");
@@ -294,12 +309,15 @@ test("CI checks migration order before migrating and verifying the integration d
   assert.equal(order.env.BASE_REF, "${{ github.base_ref }}");
   assert.equal(order.env.BEFORE, "${{ github.event.before }}");
   assert.ok(order.run.includes('bun run migrations:check "${base}"'));
-  assert.deepEqual(steps.map((step: { run: string }) => step.run), [
-    "bun run db:migrate",
-    "bun --bun prisma migration check",
-    "bun --bun prisma db verify --strict",
-    "bun run test:integration --only-failures",
-  ]);
+  assert.deepEqual(
+    steps.map((step: { run: string }) => step.run),
+    [
+      "bun run db:migrate",
+      "bun --bun prisma migration check",
+      "bun --bun prisma db verify --strict",
+      "bun run test:integration --only-failures",
+    ],
+  );
   const pkg = JSON.parse(await file("package.json"));
   assert.equal(pkg.scripts["migrations:check"], "bun scripts/check-migration-order.mjs");
   assert.equal(pkg.scripts["db:migrate"], "bun scripts/migrate-deploy.mjs");
@@ -370,7 +388,10 @@ test("the migration wrapper uses the shipped baseline without rewriting records"
 
 test("the image ships both migration histories, the recovery tool and all runtime entry points", async () => {
   const dockerfile = await file("Dockerfile");
-  assert.match(dockerfile, /const keep = \["prisma", "@prisma\/orm-postgres", "@prisma\/orm-framework", "@prisma\/orm-family-sql", "@prisma\/orm-target-postgres", "@prisma\/orm-toolchain", "@prisma\/prisma7", "temporal-polyfill", "pg"\]/);
+  assert.match(
+    dockerfile,
+    /const keep = \["prisma", "@prisma\/orm-postgres", "@prisma\/orm-framework", "@prisma\/orm-family-sql", "@prisma\/orm-target-postgres", "@prisma\/orm-toolchain", "@prisma\/prisma7", "temporal-polyfill", "pg"\]/,
+  );
   const runner = dockerfile.slice(dockerfile.indexOf("AS runner")).replace(/\\\n +/g, " ");
   for (const dir of ["schema", "migrations", "contract-migrations"]) {
     assert.ok(runner.includes("COPY --chown=node:node prisma/" + dir + " ./prisma/" + dir + "\n"), dir);
@@ -378,24 +399,40 @@ test("the image ships both migration histories, the recovery tool and all runtim
   assert.match(runner, /COPY --from=builder --chown=node:node \/app\/src\/generated\/prisma \.\/src\/generated\/prisma\n/);
   const files = [...runner.matchAll(/^COPY --chown=node:node (.+) \.\/$/gm)].flatMap((match) => match[1].split(" "));
   for (const name of [
-    "prisma.config.ts", "prisma7.config.ts", "scripts/start.mjs", "scripts/startup-status.mjs",
-    "scripts/prisma-runner.mjs", "scripts/migrate-deploy.mjs", "scripts/recover-compatibility.mjs",
-    "scripts/mcp-access-preflight.mjs", "scripts/updater.mjs", "scripts/redactor.mjs",
-  ]) assert.ok(files.includes(name), name);
+    "prisma.config.ts",
+    "prisma7.config.ts",
+    "scripts/start.mjs",
+    "scripts/startup-status.mjs",
+    "scripts/prisma-runner.mjs",
+    "scripts/migrate-deploy.mjs",
+    "scripts/recover-compatibility.mjs",
+    "scripts/mcp-access-preflight.mjs",
+    "scripts/updater.mjs",
+    "scripts/redactor.mjs",
+  ])
+    assert.ok(files.includes(name), name);
 });
 
 test("image context excludes secrets and local build output", async () => {
   const ignore = (await file(".dockerignore")).split("\n");
-  for (const entry of ["**/.env*", "**/.npmrc", ".git", "node_modules", ".next", "src/generated", "src/tests", "scripts/updater-test", "scripts/loadtest", "docker-compose*.yml*"]) {
+  for (const entry of [
+    "**/.env*",
+    "**/.npmrc",
+    ".git",
+    "node_modules",
+    ".next",
+    "src/generated",
+    "src/tests",
+    "scripts/updater-test",
+    "scripts/loadtest",
+    "docker-compose*.yml*",
+  ]) {
     assert.ok(ignore.includes(entry), entry);
   }
 });
 
 test("deploy compose pulls the published image and dev compose builds it", async () => {
-  const [deploy, dev] = await Promise.all([
-    file("docker-compose.yml"),
-    file("docker-compose.dev.yml"),
-  ]);
+  const [deploy, dev] = await Promise.all([file("docker-compose.yml"), file("docker-compose.dev.yml")]);
   assert.match(deploy, /image: ghcr\.io\/nicolaeser\/llmhub:\$\{LLMHUB_TAG:-latest\}/);
   assert.doesNotMatch(deploy + dev, /:\?/);
   assert.doesNotMatch(deploy, /build:/);
@@ -467,10 +504,7 @@ test("compose runs the optional pgvector database next to the main database with
     assert.deepEqual(config.vector.healthcheck.test, ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]);
     assert.match(vector, /"shared_buffers=\d+MB"/);
     assert.match(vector, /"maintenance_work_mem=\d+MB"/);
-    assert.match(
-      app,
-      /^ {6}VECTOR_DATABASE_URL: postgresql:\/\/\$\{POSTGRES_USER\}:\$\{POSTGRES_PASSWORD\}@vector:5432\/\$\{POSTGRES_DB\}$/m,
-    );
+    assert.match(app, /^ {6}VECTOR_DATABASE_URL: postgresql:\/\/\$\{POSTGRES_USER\}:\$\{POSTGRES_PASSWORD\}@vector:5432\/\$\{POSTGRES_DB\}$/m);
     assert.doesNotMatch(app, /^ {6}vector:$/m);
   }
   const deployVector = composeServices(deploy).get("vector") ?? "";
@@ -512,18 +546,12 @@ test("production compose drains requests on stop, rotates logs, and caps memory"
 });
 
 test("compose files read credentials from the generated .env", async () => {
-  const [deploy, dev] = await Promise.all([
-    file("docker-compose.yml"),
-    file("docker-compose.dev.yml"),
-  ]);
+  const [deploy, dev] = await Promise.all([file("docker-compose.yml"), file("docker-compose.dev.yml")]);
   for (const source of [deploy, dev]) {
     for (const name of ["POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB"]) {
       assert.match(source, new RegExp(`${name}: \\$\\{${name}\\}`), name);
     }
-    assert.match(
-      source,
-      /DATABASE_URL: postgresql:\/\/\$\{POSTGRES_USER\}:\$\{POSTGRES_PASSWORD\}@postgres:5432\/\$\{POSTGRES_DB\}/,
-    );
+    assert.match(source, /DATABASE_URL: postgresql:\/\/\$\{POSTGRES_USER\}:\$\{POSTGRES_PASSWORD\}@postgres:5432\/\$\{POSTGRES_DB\}/);
     assert.match(source, /REDIS_URL: redis:\/\/:\$\{REDIS_PASSWORD\}@redis:6379/);
     assert.match(source, /"--requirepass", "\$\{REDIS_PASSWORD\}"/);
     assert.match(source, /REDISCLI_AUTH: \$\{REDIS_PASSWORD\}/);
@@ -733,11 +761,7 @@ test("Redis snapshots atomically and keeps accepting writes when a snapshot fail
 });
 
 test("the auto-update overlay labels the app and keeper and adds the updater", async () => {
-  const [deploy, dev, au] = await Promise.all([
-    file("docker-compose.yml"),
-    file("docker-compose.dev.yml"),
-    file("docker-compose.au.yml"),
-  ]);
+  const [deploy, dev, au] = await Promise.all([file("docker-compose.yml"), file("docker-compose.dev.yml"), file("docker-compose.au.yml")]);
   assert.doesNotMatch(deploy + dev, /docker\.sock|updater/);
   const target = '    labels:\n      llmhub.updater.target: "true"\n\n';
   const services = composeServices(au);
@@ -760,11 +784,7 @@ test("the auto-update overlay labels the app and keeper and adds the updater", a
 });
 
 test("the redaction model overlay runs PII-Tracer on an internal network next to the app", async () => {
-  const [deploy, au, rm] = await Promise.all([
-    file("docker-compose.yml"),
-    file("docker-compose.au.yml"),
-    file("docker-compose.rm.yml"),
-  ]);
+  const [deploy, au, rm] = await Promise.all([file("docker-compose.yml"), file("docker-compose.au.yml"), file("docker-compose.rm.yml")]);
   assert.doesNotMatch(deploy + au, /redactor/);
   assert.match(rm, /^x-logging: &logging\n {2}driver: json-file\n {2}options:\n {4}max-size: "\d+m"\n {4}max-file: "\d+"\n/);
   assert.doesNotMatch(rm, /ports:|docker\.sock|privileged|cap_add|build:|:latest|user: "0:0"/);

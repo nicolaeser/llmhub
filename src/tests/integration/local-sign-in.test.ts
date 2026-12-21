@@ -130,10 +130,7 @@ test("a provider-linked account signs in only through the provider while roles c
     const again = await signInLocally(linked, 1);
     assert.equal(again.result.step, "done");
     assert.equal(again.deferred.length, 0);
-    assert.equal(
-      await count(db.orm.public.UserSecurityEvent.where({ userId: linked.user.id, action: "emergency_access.sign_in" })),
-      0,
-    );
+    assert.equal(await count(db.orm.public.UserSecurityEvent.where({ userId: linked.user.id, action: "emergency_access.sign_in" })), 0);
   } finally {
     jar.delete(SESSION_COOKIE);
     await rolesFromProvider(false);
@@ -204,7 +201,11 @@ test("granting emergency access needs a step-up code and is limited to a few acc
     }
     const granted = await db.orm.public.UserSecurityEvent.where({ userId: first.user.id, action: "emergency_access.granted" }).firstOrThrow();
     assert.equal(granted.actor, `user:${manager.user.id}`);
-    await db.orm.public.GatewayAuditLog.where({ objectId: first.user.id, action: "user.emergency_access", actor: manager.user.id }).firstOrThrow();
+    await db.orm.public.GatewayAuditLog.where({
+      objectId: first.user.id,
+      action: "user.emergency_access",
+      actor: manager.user.id,
+    }).firstOrThrow();
     await assert.rejects(
       setEmergencyAccess(manager.session, { userId: fourth.user.id, enabled: true, code: codes.shift() }),
       authError("EMERGENCY_ACCESS_LIMIT"),

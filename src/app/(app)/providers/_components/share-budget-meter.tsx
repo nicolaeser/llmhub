@@ -8,15 +8,7 @@ import type { ConnectBudgetPeriod, ConnectBudgetUsage } from "@/types/connect";
 
 const USED_TEXT = { accent: "text-muted", warning: "text-warning", danger: "text-danger" } as const;
 
-export default function ShareBudgetMeter({
-  usage,
-  period,
-  label,
-}: {
-  usage: ConnectBudgetUsage;
-  period: ConnectBudgetPeriod;
-  label: string;
-}) {
+export default function ShareBudgetMeter({ usage, period, label }: { usage: ConnectBudgetUsage; period: ConnectBudgetPeriod; label: string }) {
   const t = useTranslations("HubConnect.shares.budgetMeter");
   const ratio = usageRatio(usage) ?? 0;
   const cap = usage.maxBudget + usage.boost;
@@ -33,9 +25,7 @@ export default function ShareBudgetMeter({
         aria-valuetext={t("used", { used: ratio })}
       >
         <div className="flex w-full flex-wrap items-baseline justify-between gap-x-3">
-          <Label className="text-sm font-normal text-foreground tabular-nums">
-            {t("spent", { spend: usage.spend, cap, period })}
-          </Label>
+          <Label className="text-sm font-normal text-foreground tabular-nums">{t("spent", { spend: usage.spend, cap, period })}</Label>
           <span className={`text-xs font-medium tabular-nums ${USED_TEXT[tone]}`}>{t("used", { used: ratio })}</span>
         </div>
         <Meter.Track>

@@ -79,7 +79,10 @@ test("the media catalog and operator prices are platform-only and round-trip to 
     assert.equal(catalog.data?.currency, "USD");
     assert.match(String(catalog.data?.revision), /^[0-9a-f]+$/);
     const routes = catalog.data?.routes as { operation: string; path: string; models: string[] }[];
-    assert.ok(routes.every((route) => route.path.startsWith("/api/v1/")), JSON.stringify(routes.map((route) => route.path)));
+    assert.ok(
+      routes.every((route) => route.path.startsWith("/api/v1/")),
+      JSON.stringify(routes.map((route) => route.path)),
+    );
     assert.ok(routes.find((route) => route.operation === "audio.speech")?.models.includes(alias));
     const listed = (catalog.data!.models as Record<string, unknown>[]).find((model) => model.alias === alias);
     assert.equal(listed?.indexedBy, "registry");
@@ -176,13 +179,83 @@ test("media usage and requests stay inside the caller's spend scope and never re
     const key = await data.key({ orgId: mine.id, userId: member.user.id });
     const now = Date.now();
     const rows = [
-      { orgId: mine.id, userId: member.user.id, keyId: key.id, model: voice, endpoint: "/api/v1/audio/speech", status: 200, cost: 0.5, media: capture(0.5, 100), at: now - HOUR_MS },
-      { orgId: mine.id, userId: auditor.user.id, keyId: "", model: voice, endpoint: "/api/v1/audio/speech", status: 502, cost: 0, media: null, at: now - 2 * HOUR_MS },
-      { orgId: mine.id, userId: auditor.user.id, keyId: "", model: painter, endpoint: "/api/v1/images/generations", status: 200, cost: 2, media: null, at: now - 3 * 24 * HOUR_MS },
-      { orgId: mine.id, userId: auditor.user.id, keyId: "", model: painter, endpoint: "/api/v1/videos/vid_123/remix", status: 200, cost: 1.25, media: null, at: now - 4 * HOUR_MS },
-      { orgId: mine.id, userId: auditor.user.id, keyId: "", model: painter, endpoint: "/api/v1/chat/completions", status: 200, cost: 9, media: null, at: now - HOUR_MS },
-      { orgId: mine.id, userId: auditor.user.id, keyId: "", model: painter, endpoint: "/api/v1/images/generations", status: 200, cost: 7, media: null, at: now - 30 * 24 * HOUR_MS },
-      { orgId: theirs.id, userId: stranger.user.id, keyId: "", model: voice, endpoint: "/api/v1/audio/speech", status: 200, cost: 4, media: null, at: now - HOUR_MS },
+      {
+        orgId: mine.id,
+        userId: member.user.id,
+        keyId: key.id,
+        model: voice,
+        endpoint: "/api/v1/audio/speech",
+        status: 200,
+        cost: 0.5,
+        media: capture(0.5, 100),
+        at: now - HOUR_MS,
+      },
+      {
+        orgId: mine.id,
+        userId: auditor.user.id,
+        keyId: "",
+        model: voice,
+        endpoint: "/api/v1/audio/speech",
+        status: 502,
+        cost: 0,
+        media: null,
+        at: now - 2 * HOUR_MS,
+      },
+      {
+        orgId: mine.id,
+        userId: auditor.user.id,
+        keyId: "",
+        model: painter,
+        endpoint: "/api/v1/images/generations",
+        status: 200,
+        cost: 2,
+        media: null,
+        at: now - 3 * 24 * HOUR_MS,
+      },
+      {
+        orgId: mine.id,
+        userId: auditor.user.id,
+        keyId: "",
+        model: painter,
+        endpoint: "/api/v1/videos/vid_123/remix",
+        status: 200,
+        cost: 1.25,
+        media: null,
+        at: now - 4 * HOUR_MS,
+      },
+      {
+        orgId: mine.id,
+        userId: auditor.user.id,
+        keyId: "",
+        model: painter,
+        endpoint: "/api/v1/chat/completions",
+        status: 200,
+        cost: 9,
+        media: null,
+        at: now - HOUR_MS,
+      },
+      {
+        orgId: mine.id,
+        userId: auditor.user.id,
+        keyId: "",
+        model: painter,
+        endpoint: "/api/v1/images/generations",
+        status: 200,
+        cost: 7,
+        media: null,
+        at: now - 30 * 24 * HOUR_MS,
+      },
+      {
+        orgId: theirs.id,
+        userId: stranger.user.id,
+        keyId: "",
+        model: voice,
+        endpoint: "/api/v1/audio/speech",
+        status: 200,
+        cost: 4,
+        media: null,
+        at: now - HOUR_MS,
+      },
     ];
     for (const row of rows) {
       const created = await db.orm.public.RequestLog.create({
@@ -236,7 +309,12 @@ test("media usage and requests stay inside the caller's spend scope and never re
       ],
     );
     assert.deepEqual(
-      (week.data!.byModel as ({ model: string; modality: string } & Counts)[]).map((entry) => [entry.model, entry.modality, entry.requests, entry.cost]),
+      (week.data!.byModel as ({ model: string; modality: string } & Counts)[]).map((entry) => [
+        entry.model,
+        entry.modality,
+        entry.requests,
+        entry.cost,
+      ]),
       [
         [painter, "image", 2, 3.25],
         [voice, "audio", 2, 0.5],
@@ -245,7 +323,10 @@ test("media usage and requests stay inside the caller's spend scope and never re
     const daily = week.data?.daily as ({ day: string } & Counts)[];
     assert.ok(daily.length === 7 || daily.length === 8);
     assert.equal(daily.at(-1)?.day, new Date(Date.now()).toISOString().slice(0, 10));
-    assert.equal(daily.reduce((sum, day) => sum + day.requests, 0), 4);
+    assert.equal(
+      daily.reduce((sum, day) => sum + day.requests, 0),
+      4,
+    );
     assert.ok(daily.every((day, index) => index === 0 || day.day > daily[index - 1]!.day));
 
     const quarter = await call(usageGet, { token: auditor.token, search: "?days=90" });

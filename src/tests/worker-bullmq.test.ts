@@ -69,7 +69,9 @@ async function flush(condition: () => boolean = () => true) {
 
 const bullmqUnavailable = () => logLines.filter((line) => line.event === "worker.bullmq_unavailable");
 const leaseClaims = () =>
-  recordedDb.called("Setting", "createAndCount").flatMap((call) => (call.data as SettingRow[]).filter((row) => row.key === "maintenance_sweep_lock"));
+  recordedDb
+    .called("Setting", "createAndCount")
+    .flatMap((call) => (call.data as SettingRow[]).filter((row) => row.key === "maintenance_sweep_lock"));
 const sweeps = () => recordedDb.called("PasswordResetToken", "deleteAndCount");
 
 test("a worker with Redis configured but unreachable falls back to local timers without building BullMQ workers", async () => {
@@ -148,9 +150,10 @@ test("claimLease takes a free or expired lease and yields to a live one", async 
   calls.length = 0;
   leaseHeldElsewhere = false;
   assert.equal(await claimLease("probe_lock", 1_000, 5_000), true);
-  assert.deepEqual(calls.map((call) => [call.model, call.method, call.args]), [
-    ["Setting", "createAndCount", [[{ key: "probe_lock", value: "6000" }], { onConflict: "skip" }]],
-  ]);
+  assert.deepEqual(
+    calls.map((call) => [call.model, call.method, call.args]),
+    [["Setting", "createAndCount", [[{ key: "probe_lock", value: "6000" }], { onConflict: "skip" }]]],
+  );
 
   calls.length = 0;
   leaseHeldElsewhere = true;

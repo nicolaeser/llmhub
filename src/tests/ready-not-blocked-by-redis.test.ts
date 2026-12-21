@@ -29,7 +29,10 @@ test("the ready probe answers from the database alone while Redis is configured 
     ["User.aggregate"],
   );
   assert.equal(socketConnects.mock.calls.length, 0);
-  assert.deepEqual(loadedModules("../../src/app/internal-api/ready/route.ts").filter((id) => redisModule.test(id)), []);
+  assert.deepEqual(
+    loadedModules("../../src/app/internal-api/ready/route.ts").filter((id) => redisModule.test(id)),
+    [],
+  );
 });
 
 test("the health probe reports the worker without loading or contacting Redis", async () => {
@@ -40,5 +43,8 @@ test("the health probe reports the worker without loading or contacting Redis", 
   assert.equal(body.status, "ok");
   assert.deepEqual(body.worker, { mode: "unavailable" });
   assert.equal(socketConnects.mock.calls.length, 0);
-  assert.deepEqual(loadedModules("../../src/app/internal-api/health/route.ts").filter((id) => redisModule.test(id)), []);
+  assert.deepEqual(
+    loadedModules("../../src/app/internal-api/health/route.ts").filter((id) => redisModule.test(id)),
+    [],
+  );
 });

@@ -228,40 +228,89 @@ afterEach(() => {
 });
 
 test("accounts are polled every three minutes with jitter and right after an exhausted window resets", async () => {
-  const { nextPollAt, LIMITS_POLL_MS, MIN_POLL_GAP_MS, RESET_GRACE_MS } = await import(
-    "@/lib/gateway/upstreams/limit-store"
-  );
+  const { nextPollAt, LIMITS_POLL_MS, MIN_POLL_GAP_MS, RESET_GRACE_MS } = await import("@/lib/gateway/upstreams/limit-store");
   const now = 1_000_000_000_000;
-  assert.equal(nextPollAt("codex", null, now, () => 0), now + Math.round(LIMITS_POLL_MS * 0.85));
-  assert.equal(nextPollAt("codex", null, now, () => 0.5), now + LIMITS_POLL_MS);
+  assert.equal(
+    nextPollAt("codex", null, now, () => 0),
+    now + Math.round(LIMITS_POLL_MS * 0.85),
+  );
+  assert.equal(
+    nextPollAt("codex", null, now, () => 0.5),
+    now + LIMITS_POLL_MS,
+  );
   assert.ok(nextPollAt("codex", null, now, () => 0.999) <= now + LIMITS_POLL_MS * 1.15);
-  assert.equal(nextPollAt("codex", limitsAt(40, now + 2 * MINUTE, now), now, () => 0.5), now + LIMITS_POLL_MS);
-  assert.equal(nextPollAt("codex", limitsAt(100, now + 2 * MINUTE, now), now, () => 0), now + 2 * MINUTE + RESET_GRACE_MS);
-  assert.equal(nextPollAt("codex", limitsAt(100, now + 10_000, now), now, () => 0), now + MIN_POLL_GAP_MS);
-  assert.equal(nextPollAt("codex", limitsAt(100, now + 2 * HOUR, now), now, () => 0.5), now + LIMITS_POLL_MS);
-  assert.equal(nextPollAt("codex", limitsAt(100, now + 2 * MINUTE, now, "Opus"), now, () => 0), now + 2 * MINUTE + RESET_GRACE_MS);
-  assert.equal(nextPollAt("codex", limitsAt(100, null, now), now, () => 0.5), now + LIMITS_POLL_MS);
+  assert.equal(
+    nextPollAt("codex", limitsAt(40, now + 2 * MINUTE, now), now, () => 0.5),
+    now + LIMITS_POLL_MS,
+  );
+  assert.equal(
+    nextPollAt("codex", limitsAt(100, now + 2 * MINUTE, now), now, () => 0),
+    now + 2 * MINUTE + RESET_GRACE_MS,
+  );
+  assert.equal(
+    nextPollAt("codex", limitsAt(100, now + 10_000, now), now, () => 0),
+    now + MIN_POLL_GAP_MS,
+  );
+  assert.equal(
+    nextPollAt("codex", limitsAt(100, now + 2 * HOUR, now), now, () => 0.5),
+    now + LIMITS_POLL_MS,
+  );
+  assert.equal(
+    nextPollAt("codex", limitsAt(100, now + 2 * MINUTE, now, "Opus"), now, () => 0),
+    now + 2 * MINUTE + RESET_GRACE_MS,
+  );
+  assert.equal(
+    nextPollAt("codex", limitsAt(100, null, now), now, () => 0.5),
+    now + LIMITS_POLL_MS,
+  );
 });
 
 test("Claude accounts are polled every three minutes, every thirty while traffic reports open limits, and after an exhausted window resets", async () => {
   const { nextPollAt, HEADER_POLL_MS, RESET_GRACE_MS } = await import("@/lib/gateway/upstreams/limit-store");
   const now = 1_000_000_000_000;
   assert.equal(HEADER_POLL_MS, 30 * MINUTE);
-  assert.equal(nextPollAt("claude", null, now, () => 0.5, true), now + 30 * MINUTE);
-  assert.equal(nextPollAt("claude", null, now, () => 0, true), now + Math.round(30 * MINUTE * 0.85));
-  assert.equal(nextPollAt("claude", null, now, () => 1, true), now + Math.round(30 * MINUTE * 1.15));
-  assert.equal(nextPollAt("claude", null, now, () => 0.5, false), now + 3 * MINUTE);
+  assert.equal(
+    nextPollAt("claude", null, now, () => 0.5, true),
+    now + 30 * MINUTE,
+  );
+  assert.equal(
+    nextPollAt("claude", null, now, () => 0, true),
+    now + Math.round(30 * MINUTE * 0.85),
+  );
+  assert.equal(
+    nextPollAt("claude", null, now, () => 1, true),
+    now + Math.round(30 * MINUTE * 1.15),
+  );
+  assert.equal(
+    nextPollAt("claude", null, now, () => 0.5, false),
+    now + 3 * MINUTE,
+  );
   const exhausted = limitsAt(100, now + 2 * MINUTE, now);
-  assert.equal(nextPollAt("claude", exhausted, now, () => 0), now + 2 * MINUTE + RESET_GRACE_MS);
+  assert.equal(
+    nextPollAt("claude", exhausted, now, () => 0),
+    now + 2 * MINUTE + RESET_GRACE_MS,
+  );
   const observedExhausted = { ...exhausted, observedAt: new Date(now - 1 * MINUTE).toISOString() };
-  assert.equal(nextPollAt("claude", observedExhausted, now, () => 0), now + 2 * MINUTE + RESET_GRACE_MS);
+  assert.equal(
+    nextPollAt("claude", observedExhausted, now, () => 0),
+    now + 2 * MINUTE + RESET_GRACE_MS,
+  );
   const open = limitsAt(40, now + 2 * MINUTE, now);
   const observedOpen = { ...open, observedAt: new Date(now - 1 * MINUTE).toISOString() };
-  assert.equal(nextPollAt("claude", observedOpen, now, () => 0.5), now + 30 * MINUTE);
+  assert.equal(
+    nextPollAt("claude", observedOpen, now, () => 0.5),
+    now + 30 * MINUTE,
+  );
   const staleOpen = { ...open, observedAt: new Date(now - 40 * MINUTE).toISOString() };
-  assert.equal(nextPollAt("claude", staleOpen, now, () => 0.5), now + 3 * MINUTE);
+  assert.equal(
+    nextPollAt("claude", staleOpen, now, () => 0.5),
+    now + 3 * MINUTE,
+  );
   const stale = { ...exhausted, observedAt: new Date(now - 40 * MINUTE).toISOString() };
-  assert.equal(nextPollAt("claude", stale, now, () => 0), now + 2 * MINUTE + RESET_GRACE_MS);
+  assert.equal(
+    nextPollAt("claude", stale, now, () => 0),
+    now + 2 * MINUTE + RESET_GRACE_MS,
+  );
 });
 
 test("failed checks back off from one minute to thirty, sign-in failures start at five, and a 429 waits for Retry-After", async () => {
@@ -290,8 +339,14 @@ test("consecutive 429s wait 15, 30, 60, then 120 minutes, never less than Retry-
   assert.equal(rateLimitWait(1, 0), 15 * MINUTE);
   assert.equal(rateLimitWait(2, 3 * HOUR), 3 * HOUR);
   const limited = { code: "UPSTREAM_RATE_LIMITED" as const, retryAfterMs: null };
-  assert.equal(failureDelay(limited, 4, () => 1), 2 * HOUR + 12 * MINUTE);
-  assert.equal(failureDelay(limited, 2, () => 0.5), 31 * MINUTE + 30_000);
+  assert.equal(
+    failureDelay(limited, 4, () => 1),
+    2 * HOUR + 12 * MINUTE,
+  );
+  assert.equal(
+    failureDelay(limited, 2, () => 0.5),
+    31 * MINUTE + 30_000,
+  );
 });
 
 test("an account is due when its time came, never during a Retry-After, and again after a new sign-in fixed a failure", async () => {
@@ -579,7 +634,14 @@ test("the snapshot view adds the pending reset claim and keeps Codex reset count
   assert.deepEqual(plain.limits?.resetCredits?.credits, view.credits);
   assert.equal(plain.retryAt, null);
   assert.equal(plain.nextAt, new Date(now + MINUTE).toISOString());
-  const pending = { kind: "codex" as const, requestId: "req-1", startedAt: now - RETRY_WINDOW_MS - 1, attempts: 1, trigger: "manual" as const, actor: "u" };
+  const pending = {
+    kind: "codex" as const,
+    requestId: "req-1",
+    startedAt: now - RETRY_WINDOW_MS - 1,
+    attempts: 1,
+    trigger: "manual" as const,
+    actor: "u",
+  };
   const claimed = snapshotView("codex", base, { pending, lastAutoAt: 0 }, now);
   assert.equal(claimed.limits?.resetCredits?.pending?.retryable, false);
   assert.equal(claimed.limits?.resetCredits?.canRedeem, false);
@@ -595,9 +657,7 @@ test("the snapshot view adds the pending reset claim and keeps Codex reset count
 });
 
 test("a reset claim, a stored reset view, and a nudge bump or reschedule the snapshot without calling the provider", async () => {
-  const { nudgeLimits, storeResetView, touchLimitSnapshot, expireResetView } = await import(
-    "@/lib/gateway/upstreams/limit-store"
-  );
+  const { nudgeLimits, storeResetView, touchLimitSnapshot, expireResetView } = await import("@/lib/gateway/upstreams/limit-store");
   const target = await account();
   const now = Date.now();
   seedSnapshot(target.id, { checkedAt: new Date(now - 2 * MINUTE), nextAt: new Date(now + 4 * MINUTE), version: 2 });
@@ -767,9 +827,7 @@ test("Codex response headers become plan windows with their reset times", async 
 });
 
 test("Codex traffic headers update the stored plan windows live, keep scoped windows, and poll every thirty minutes", async () => {
-  const { observeCodexLimits, readStoredSnapshot, nextPollAt, HEADER_POLL_MS } = await import(
-    "@/lib/gateway/upstreams/limit-store"
-  );
+  const { observeCodexLimits, readStoredSnapshot, nextPollAt, HEADER_POLL_MS } = await import("@/lib/gateway/upstreams/limit-store");
   const { limitsSnapshot } = await import("@/lib/gateway/upstreams/subscription-limits");
   const now = Date.now();
   const target = await account("codex");
@@ -800,11 +858,21 @@ test("Codex traffic headers update the stored plan windows live, keep scoped win
   assert.equal(stored?.nextAt, now + HEADER_POLL_MS);
   assert.deepEqual(
     stored?.limits?.windows.map((window) => [window.scope, window.usedPercent]),
-    [["", 55], ["", 30], ["GPT-5.3-Codex-Spark", 5]],
+    [
+      ["", 55],
+      ["", 30],
+      ["GPT-5.3-Codex-Spark", 5],
+    ],
   );
   assert.equal(limitsSnapshot(target.id)?.windows[0]?.usedPercent, 55);
-  assert.equal(nextPollAt("codex", stored!.limits, now, () => 0.5), now + HEADER_POLL_MS);
-  assert.equal(nextPollAt("codex", { ...stored!.limits!, observedAt: undefined }, now, () => 0.5), now + 3 * MINUTE);
+  assert.equal(
+    nextPollAt("codex", stored!.limits, now, () => 0.5),
+    now + HEADER_POLL_MS,
+  );
+  assert.equal(
+    nextPollAt("codex", { ...stored!.limits!, observedAt: undefined }, now, () => 0.5),
+    now + 3 * MINUTE,
+  );
   assert.equal(upstreamCalls.length, 0);
 });
 
@@ -823,7 +891,11 @@ test("traffic headers update the plan windows, keep model limits and extra usage
   assert.equal(stored?.limits?.observedAt, new Date(now).toISOString());
   assert.deepEqual(
     stored?.limits?.windows.map((window) => [window.scope, window.usedPercent]),
-    [["", 42], ["", 25], ["Opus", 70]],
+    [
+      ["", 42],
+      ["", 25],
+      ["Opus", 70],
+    ],
   );
   assert.deepEqual(stored?.limits?.extraUsage, { usedCents: 300, limitCents: 2_000, percent: 15 });
   assert.equal(limitsSnapshot(target.id)?.windows[0]?.usedPercent, 42);
@@ -856,10 +928,7 @@ test("traffic header writes are throttled per account and skipped when nothing m
   assert.equal(rejected?.limits?.windows[0]?.limitReached, true);
   assert.equal(limitsSnapshot(target.id)?.windows[0]?.limitReached, true);
   assert.equal(await observeClaudeLimits(target.id, unifiedHeaders(1, 0.2, now, "rejected"), now + 2 * MINUTE), false);
-  assert.equal(
-    await observeClaudeLimits(target.id, unifiedHeaders(1, 0.2, now, "rejected"), now + 55_000 + OBSERVED_REFRESH_MS),
-    true,
-  );
+  assert.equal(await observeClaudeLimits(target.id, unifiedHeaders(1, 0.2, now, "rejected"), now + 55_000 + OBSERVED_REFRESH_MS), true);
   assert.equal((await readStoredSnapshot(target.id))?.version, 5);
   assert.equal(upstreamCalls.length, 0);
 });
@@ -932,9 +1001,7 @@ test("a Fable rejection marks the stored Fable limit full once and keeps Sonnet 
 });
 
 test("header writes keep a forgotten snapshot off routing and build plan windows for an account without limits", async () => {
-  const { observeClaudeLimits, readStoredSnapshot, storeObservedLimits, hydrateLimits } = await import(
-    "@/lib/gateway/upstreams/limit-store"
-  );
+  const { observeClaudeLimits, readStoredSnapshot, storeObservedLimits, hydrateLimits } = await import("@/lib/gateway/upstreams/limit-store");
   const { claudeHeaderWindows } = await import("@/lib/gateway/upstreams/observed-limits");
   const { limitsSnapshot } = await import("@/lib/gateway/upstreams/subscription-limits");
   const now = Date.now();
@@ -952,16 +1019,17 @@ test("header writes keep a forgotten snapshot off routing and build plan windows
   assert.equal(await storeObservedLimits(fresh.id, claudeHeaderWindows(unifiedHeaders(0.1, 0.05, now)), now), true);
   const built = await readStoredSnapshot(fresh.id);
   assert.equal(built?.limits?.plan, "");
-  assert.deepEqual(built?.limits?.windows.map((window) => window.usedPercent), [10, 5]);
+  assert.deepEqual(
+    built?.limits?.windows.map((window) => window.usedPercent),
+    [10, 5],
+  );
   assert.equal(built?.error, "UPSTREAM_RATE_LIMITED");
   assert.equal(built?.nextAt, now + HOUR);
   assert.equal(await storeObservedLimits("missing-account", [], now), false);
 });
 
 test("header data serves fresh reads, and a 429 that carried the headers does not nudge the poll", async () => {
-  const { freshLimits, nudgeLimits, observeClaudeLimits, readStoredSnapshot } = await import(
-    "@/lib/gateway/upstreams/limit-store"
-  );
+  const { freshLimits, nudgeLimits, observeClaudeLimits, readStoredSnapshot } = await import("@/lib/gateway/upstreams/limit-store");
   const now = Date.now();
   const target = await seededClaude(now);
   forbidUpstream();
@@ -982,9 +1050,8 @@ test("header data serves fresh reads, and a 429 that carried the headers does no
 });
 
 test("a header observation that lands while a poll is in flight survives the poll's write", async () => {
-  const { refreshLimits, readStoredSnapshot, storeObservedLimits, CLAUDE_MANUAL_REFRESH_GAP_MS } = await import(
-    "@/lib/gateway/upstreams/limit-store"
-  );
+  const { refreshLimits, readStoredSnapshot, storeObservedLimits, CLAUDE_MANUAL_REFRESH_GAP_MS } =
+    await import("@/lib/gateway/upstreams/limit-store");
   const { claudeHeaderWindows } = await import("@/lib/gateway/upstreams/observed-limits");
   const { limitsSnapshot } = await import("@/lib/gateway/upstreams/subscription-limits");
   const now = Date.now();
@@ -1000,7 +1067,11 @@ test("a header observation that lands while a poll is in flight survives the pol
   assert.equal(raced?.limits?.observedAt, new Date(now + 5_000).toISOString());
   assert.deepEqual(
     raced?.limits?.windows.map((window) => [window.scope, window.usedPercent, window.limitReached]),
-    [["", 100, true], ["", 30, false], ["Opus", 70, false]],
+    [
+      ["", 100, true],
+      ["", 30, false],
+      ["Opus", 70, false],
+    ],
   );
   assert.equal(limitsSnapshot(target.id)?.windows[0]?.limitReached, true);
   respond(() => claudeUsage(80));
@@ -1010,7 +1081,11 @@ test("a header observation that lands while a poll is in flight survives the pol
   assert.equal(polled?.limits?.observedAt, new Date(now + 5_000).toISOString());
   assert.deepEqual(
     polled?.limits?.windows.map((window) => [window.scope, window.usedPercent, window.limitReached]),
-    [["", 80, false], ["", 20, false], ["Opus", 70, false]],
+    [
+      ["", 80, false],
+      ["", 20, false],
+      ["Opus", 70, false],
+    ],
   );
 });
 
@@ -1033,9 +1108,7 @@ test("gateway responses from a Claude account feed its limits on success and on 
   const auth = { key: "access", headers: {} };
   let headers = unifiedHeaders(0.33, 0.21, now);
   let status = 200;
-  respond(() =>
-    Response.json(status === 200 ? { type: "message", content: [], usage: {} } : { type: "error" }, { status, headers }),
-  );
+  respond(() => Response.json(status === 200 ? { type: "message", content: [], usage: {} } : { type: "error" }, { status, headers }));
   await proxyJson({ dep, auth, path: "/v1/messages", body: { model: "claude-sonnet-4-5", messages: [] } });
   await settle();
   assert.equal((await readStoredSnapshot(target.id))?.limits?.windows[0]?.usedPercent, 33);
@@ -1112,12 +1185,18 @@ test("refreshing all accounts answers within its wait, and a stalled provider ho
   const startedAt = Date.now();
   const first = await refreshAccountsLimits(everyone, { waitMs: 300 });
   assert.ok(Date.now() - startedAt < 5_000);
-  assert.deepEqual(answering.map((item) => first[item.id]), ["refreshed", "refreshed"]);
+  assert.deepEqual(
+    answering.map((item) => first[item.id]),
+    ["refreshed", "refreshed"],
+  );
   assert.ok(stalled.every((item) => first[item.id] === "pending"));
   assert.ok(answering.every((item) => snapshotRows.get(item.id)?.fetchedAt));
   assert.equal(upstreamCalls.filter(anthropic).length, MANUAL_KIND_CONCURRENCY);
   const second = await refreshAccountsLimits(everyone, { waitMs: 50 });
-  assert.deepEqual(answering.map((item) => second[item.id]), ["recent", "recent"]);
+  assert.deepEqual(
+    answering.map((item) => second[item.id]),
+    ["recent", "recent"],
+  );
   assert.ok(stalled.every((item) => second[item.id] === "pending"));
   assert.equal(upstreamCalls.filter(anthropic).length, MANUAL_KIND_CONCURRENCY);
   gate.release();
@@ -1308,10 +1387,7 @@ test("a refresh cap holds back the most recently checked accounts of its kind an
   ];
   assert.deepEqual([...overRefreshCap(accounts, { claude: 2 }, new Set(), now)].sort(), ["middle", "newest"]);
   assert.deepEqual([...overRefreshCap(accounts, { claude: 2 }, new Set(["never"]), now)].sort(), ["middle", "newest"]);
-  assert.deepEqual(
-    [...overRefreshCap(accounts, { claude: 2 }, new Set(["never", "recent"]), now)].sort(),
-    ["middle", "newest", "oldest"],
-  );
+  assert.deepEqual([...overRefreshCap(accounts, { claude: 2 }, new Set(["never", "recent"]), now)].sort(), ["middle", "newest", "oldest"]);
   assert.equal(overRefreshCap(accounts, {}, new Set(), now).size, 0);
   assert.equal(overRefreshCap(accounts, { claude: 0, codex: 2 }, new Set(), now).size, 0);
   assert.deepEqual([...overRefreshCap(accounts, { codex: 1 }, new Set(), now)], ["codex-2"]);
@@ -1326,7 +1402,10 @@ test("refreshing all accounts under a cap reads only that many and reports the r
     return creditsRead(url) ? noCredits() : usage(12);
   }) as typeof fetch;
   const outcomes = await refreshAccountsLimits(targets, { waitMs: 5_000, caps: { codex: 2 } });
-  assert.deepEqual(targets.map((item) => outcomes[item.id]), ["refreshed", "refreshed", "capped"]);
+  assert.deepEqual(
+    targets.map((item) => outcomes[item.id]),
+    ["refreshed", "refreshed", "capped"],
+  );
   assert.equal(upstreamCalls.filter((url) => !creditsRead(url)).length, 2);
   assert.equal(snapshotRows.get(targets[2]!.id)?.fetchedAt ?? null, null);
   const uncapped = await refreshAccountsLimits([targets[2]!], { waitMs: 5_000 });
@@ -1432,7 +1511,10 @@ test("an idle Claude account shows a five hour window only when its plan is know
   assert.equal(carried?.sessionWindow, true);
   assert.deepEqual(planWindows(carried).at(0), [18_000, 0, null]);
   assert.equal((await refreshLimits(known, { kind: "live" }, { now: now + MINUTE })).status, "fetched");
-  assert.deepEqual(planWindows((await readStoredSnapshot(known.id))?.limits).map(([seconds]) => seconds), [18_000, 604_800]);
+  assert.deepEqual(
+    planWindows((await readStoredSnapshot(known.id))?.limits).map(([seconds]) => seconds),
+    [18_000, 604_800],
+  );
 
   const invented = await seededClaude(now, {
     limits: {
@@ -1446,20 +1528,35 @@ test("an idle Claude account shows a five hour window only when its plan is know
   assert.equal((await refreshLimits(invented, { kind: "live" }, { now })).status, "fetched");
   const cleaned = (await readStoredSnapshot(invented.id))?.limits;
   assert.equal(cleaned?.sessionWindow, undefined);
-  assert.deepEqual(planWindows(cleaned).map(([seconds]) => seconds), [604_800]);
+  assert.deepEqual(
+    planWindows(cleaned).map(([seconds]) => seconds),
+    [604_800],
+  );
 
   const expired = await seededClaude(now);
   assert.equal((await refreshLimits(expired, { kind: "live" }, { now })).status, "fetched");
-  assert.deepEqual(planWindows((await readStoredSnapshot(expired.id))?.limits).map(([seconds]) => seconds), [604_800]);
+  assert.deepEqual(
+    planWindows((await readStoredSnapshot(expired.id))?.limits).map(([seconds]) => seconds),
+    [604_800],
+  );
 
   const fresh = await account("claude");
   assert.equal((await refreshLimits(fresh, { kind: "live" }, { now })).status, "fetched");
-  assert.deepEqual(planWindows((await readStoredSnapshot(fresh.id))?.limits).map(([seconds]) => seconds), [604_800]);
+  assert.deepEqual(
+    planWindows((await readStoredSnapshot(fresh.id))?.limits).map(([seconds]) => seconds),
+    [604_800],
+  );
   respond(() => claudeUsage(35));
   assert.equal((await refreshLimits(fresh, { kind: "live" }, { now: now + MINUTE })).status, "fetched");
   const started = (await readStoredSnapshot(fresh.id))?.limits;
   assert.equal(started?.sessionWindow, undefined);
-  assert.deepEqual(planWindows(started).map(([seconds, used]) => [seconds, used]), [[18_000, 35], [604_800, 20]]);
+  assert.deepEqual(
+    planWindows(started).map(([seconds, used]) => [seconds, used]),
+    [
+      [18_000, 35],
+      [604_800, 20],
+    ],
+  );
 });
 
 test("a changed Claude plan forgets whether the old plan had a five hour window", async () => {
@@ -1474,8 +1571,14 @@ test("a changed Claude plan forgets whether the old plan had a five hour window"
   const changed = (await readStoredSnapshot(target.id))?.limits;
   assert.equal(changed?.plan, "pro");
   assert.equal(changed?.sessionWindow, undefined);
-  assert.deepEqual(planWindows(changed).map(([seconds]) => seconds), [604_800]);
-  assert.deepEqual(auditRows.map((entry) => entry.action), ["provider.plan_change"]);
+  assert.deepEqual(
+    planWindows(changed).map(([seconds]) => seconds),
+    [604_800],
+  );
+  assert.deepEqual(
+    auditRows.map((entry) => entry.action),
+    ["provider.plan_change"],
+  );
 });
 
 test("Claude traffic without five hour headers removes an idle five hour window and keeps a running one", async () => {
@@ -1487,7 +1590,13 @@ test("Claude traffic without five hour headers removes an idle five hour window 
   assert.equal(await observeClaudeLimits(running.id, weeklyHeaders(0.31, now), now), true);
   const kept = (await readStoredSnapshot(running.id))?.limits;
   assert.equal(kept?.sessionWindow, undefined);
-  assert.deepEqual(planWindows(kept).map(([seconds, used]) => [seconds, used]), [[18_000, 10], [604_800, 31]]);
+  assert.deepEqual(
+    planWindows(kept).map(([seconds, used]) => [seconds, used]),
+    [
+      [18_000, 10],
+      [604_800, 31],
+    ],
+  );
 
   const idle = await seededClaude(now, {
     limits: {
@@ -1505,20 +1614,35 @@ test("Claude traffic without five hour headers removes an idle five hour window 
   assert.equal(dropped?.sessionWindow, false);
   assert.deepEqual(
     dropped?.windows.map((window) => [window.scope, window.windowSeconds, window.usedPercent]),
-    [["", 604_800, 22], ["Opus", 604_800, 70]],
+    [
+      ["", 604_800, 22],
+      ["Opus", 604_800, 70],
+    ],
   );
   respond(() => claudeIdleUsage());
   assert.equal((await refreshLimits(idle, { kind: "live" }, { now: now + MINUTE })).status, "fetched");
   const polled = (await readStoredSnapshot(idle.id))?.limits;
   assert.equal(polled?.sessionWindow, false);
-  assert.deepEqual(planWindows(polled).map(([seconds]) => seconds), [604_800]);
-  assert.deepEqual(planWindows(limitsSnapshot(idle.id)).map(([seconds]) => seconds), [604_800]);
+  assert.deepEqual(
+    planWindows(polled).map(([seconds]) => seconds),
+    [604_800],
+  );
+  assert.deepEqual(
+    planWindows(limitsSnapshot(idle.id)).map(([seconds]) => seconds),
+    [604_800],
+  );
 
   forbidUpstream();
   assert.equal(await observeClaudeLimits(idle.id, unifiedHeaders(0.05, 0.22, now + 2 * MINUTE), now + 2 * MINUTE), true);
   const back = (await readStoredSnapshot(idle.id))?.limits;
   assert.equal(back?.sessionWindow, true);
-  assert.deepEqual(planWindows(back).map(([seconds, used]) => [seconds, used]), [[18_000, 5], [604_800, 22]]);
+  assert.deepEqual(
+    planWindows(back).map(([seconds, used]) => [seconds, used]),
+    [
+      [18_000, 5],
+      [604_800, 22],
+    ],
+  );
 });
 
 function catalogTimers(): Map<string, ReturnType<typeof setTimeout>> {
@@ -1538,7 +1662,13 @@ test("a changed plan drops what the new plan no longer reports and restarts the 
   const row = snapshotRows.get(target.id)!;
   row.resetsAt = new Date(now - 5 * MINUTE);
   row.kickoffAt = new Date(now - 30 * MINUTE);
-  assert.deepEqual(planWindows(limitsSnapshot(target.id)).map(([seconds, used]) => [seconds, used]), [[18_000, 85], [604_800, 40]]);
+  assert.deepEqual(
+    planWindows(limitsSnapshot(target.id)).map(([seconds, used]) => [seconds, used]),
+    [
+      [18_000, 85],
+      [604_800, 40],
+    ],
+  );
   assert.equal(auditRows.length, 0);
 
   respond(() =>
@@ -1558,8 +1688,14 @@ test("a changed plan drops what the new plan no longer reports and restarts the 
   const restarted = await readStoredSnapshot(target.id);
   assert.equal(restarted?.limits?.plan, "pro_lite");
   assert.equal(restarted?.limits?.observedAt, undefined);
-  assert.deepEqual(planWindows(restarted?.limits).map(([seconds, used]) => [seconds, used]), [[604_800, 12]]);
-  assert.deepEqual(planWindows(limitsSnapshot(target.id)).map(([seconds, used]) => [seconds, used]), [[604_800, 12]]);
+  assert.deepEqual(
+    planWindows(restarted?.limits).map(([seconds, used]) => [seconds, used]),
+    [[604_800, 12]],
+  );
+  assert.deepEqual(
+    planWindows(limitsSnapshot(target.id)).map(([seconds, used]) => [seconds, used]),
+    [[604_800, 12]],
+  );
   assert.equal(restarted?.resetsAt, null);
   assert.equal(snapshotRows.get(target.id)?.kickoffAt, null);
   assert.deepEqual(scheduled, [`catalog-provider-${target.id}`]);
@@ -1606,7 +1742,10 @@ test("a header write during a poll adds only what it observed, not windows the r
   assert.equal((await refreshLimits(target, { kind: "live" }, { now })).status, "fetched");
   const raced = await readStoredSnapshot(target.id);
   assert.equal(raced?.limits?.observedAt, new Date(now + 5_000).toISOString());
-  assert.deepEqual(planWindows(raced?.limits).map(([seconds, used]) => [seconds, used]), [[604_800, 33]]);
+  assert.deepEqual(
+    planWindows(raced?.limits).map(([seconds, used]) => [seconds, used]),
+    [[604_800, 33]],
+  );
   assert.equal(auditRows.length, 0);
 });
 
@@ -1619,7 +1758,13 @@ test("the per-process copy takes a newer read under another plan whole and merge
   assert.equal(newestLimits(before, upgraded), upgraded);
   assert.equal(newestLimits(upgraded, before), upgraded);
   const samePlan = { ...upgraded, plan: "pro" };
-  assert.deepEqual(planWindows(newestLimits(before, samePlan)).map(([seconds, used]) => [seconds, used]), [[18_000, 90], [604_800, 5]]);
+  assert.deepEqual(
+    planWindows(newestLimits(before, samePlan)).map(([seconds, used]) => [seconds, used]),
+    [
+      [18_000, 90],
+      [604_800, 5],
+    ],
+  );
 });
 
 test("Claude limit refresh frees only recovered models and preserves upstream rejections, retry times and failure streaks", async () => {
@@ -1635,10 +1780,12 @@ test("Claude limit refresh frees only recovered models and preserves upstream re
   recordFailure(ids[3], now, now + HOUR, { reason: "limit", status: 429, retryAt: now + MINUTE });
   recordFailure(ids[4], now, now + HOUR, { reason: "transient", status: 503, retryAt: now + HOUR });
   recordFailure(ids[5], now);
-  respond(() => Response.json({
-    five_hour: { utilization: 0, resets_at: null },
-    seven_day_opus: { utilization: 100, resets_at: new Date(now + HOUR).toISOString() },
-  }));
+  respond(() =>
+    Response.json({
+      five_hour: { utilization: 0, resets_at: null },
+      seven_day_opus: { utilization: 100, resets_at: new Date(now + HOUR).toISOString() },
+    }),
+  );
   await refreshLimits(target, { kind: "scheduled" }, { now, random: () => 0.5 });
   assert.deepEqual([...(await coolingDown(ids, now))], [ids[0], ids[2], ids[3], ids[4]]);
   recordFailure(ids[5], now + 1);

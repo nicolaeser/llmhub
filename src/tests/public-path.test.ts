@@ -1,12 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "bun:test";
-import {
-  isSubAddPage,
-  routePathname,
-  shouldHardenTransport,
-  subAddManagePath,
-  subAddPath,
-} from "@/lib/http/public-path";
+import { isSubAddPage, routePathname, shouldHardenTransport, subAddManagePath, subAddPath } from "@/lib/http/public-path";
 
 test("routePathname strips en/de prefixes", () => {
   assert.equal(routePathname("/"), "/");

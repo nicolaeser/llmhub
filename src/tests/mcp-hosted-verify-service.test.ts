@@ -79,7 +79,10 @@ test("verification and tool details refuse callers without mcp:manage before rea
     await signedIn();
     recordedDb.reset({ Session: { first: () => sessionRow(["mcp:read"]) } });
     await assert.rejects(call(), /FORBIDDEN/);
-    assert.deepEqual(recordedDb.calls.filter((entry) => entry.model !== "Session").map((entry) => `${entry.model}.${entry.method}`), []);
+    assert.deepEqual(
+      recordedDb.calls.filter((entry) => entry.model !== "Session").map((entry) => `${entry.model}.${entry.method}`),
+      [],
+    );
   }
 });
 
@@ -91,14 +94,13 @@ test("verification stores results in the spec, keeps other spec fields, and audi
   });
   const requests: string[] = [];
   const fetchImpl: McpFetch = async (url, init) => {
-    requests.push(`${init.method} ${new URL(url).pathname} ${init.headers.Authorization === `Bearer ${TOKEN}`} ${init.headers["X-Version"] ?? ""}`);
+    requests.push(
+      `${init.method} ${new URL(url).pathname} ${init.headers.Authorization === `Bearer ${TOKEN}`} ${init.headers["X-Version"] ?? ""}`,
+    );
     if (url.endsWith("/v1/pets")) return Response.json([{ id: "p-1", name: "Private Name" }]);
     return Response.json({ id: "p-1", name: "Private Name", age: 3 });
   };
-  const result = await verifyHostedServer(
-    { serverId: "srv1" },
-    { fetchFor: () => fetchImpl, at: () => new Date("2026-12-16T10:00:00.000Z") },
-  );
+  const result = await verifyHostedServer({ serverId: "srv1" }, { fetchFor: () => fetchImpl, at: () => new Date("2026-12-16T10:00:00.000Z") });
   assert.deepEqual(requests, ["GET /v1/pets true 2", "GET /v1/pets/p-1 true 2"]);
   assert.equal(result.summary.passed, 2);
   assert.equal(result.summary.skipped, 1);
@@ -148,11 +150,14 @@ test("tool details and the OpenAPI export read the stored hosted spec", async ()
   });
   const details = await loadHostedTools({ serverId: "srv1" });
   assert.deepEqual(details.headers, { "X-Version": "2" });
-  assert.deepEqual(details.tools.map((tool) => [tool.name, tool.required]), [
-    ["list_pets", []],
-    ["get_pet", ["petId"]],
-    ["delete_pet", ["petId"]],
-  ]);
+  assert.deepEqual(
+    details.tools.map((tool) => [tool.name, tool.required]),
+    [
+      ["list_pets", []],
+      ["get_pet", ["petId"]],
+      ["delete_pet", ["petId"]],
+    ],
+  );
   const json = await exportHostedOpenApi({ serverId: "srv1" }, "json");
   assert.equal(json.filename, "pet-store.openapi.json");
   const document = JSON.parse(json.text) as JsonMap;

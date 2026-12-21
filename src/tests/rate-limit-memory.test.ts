@@ -1,9 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "bun:test";
-import {
-  incrementRateWindow,
-  resetRateLimitMemory,
-} from "@/lib/rate-limit/shared";
+import { incrementRateWindow, resetRateLimitMemory } from "@/lib/rate-limit/shared";
 
 test("memory rate window counts requests up front and tokens afterwards", async () => {
   resetRateLimitMemory();

@@ -14,15 +14,7 @@ import type { ConsoleUserNode } from "@/types/structure";
 
 type PolicyLoader = (orgId: string) => Promise<CompanyPolicies | ActionFail>;
 
-function PolicySummary({
-  orgId,
-  load,
-  hrefOf,
-}: {
-  orgId: string;
-  load: PolicyLoader;
-  hrefOf: (row: PolicyOverrideSummary) => string | null;
-}) {
+function PolicySummary({ orgId, load, hrefOf }: { orgId: string; load: PolicyLoader; hrefOf: (row: PolicyOverrideSummary) => string | null }) {
   const t = useTranslations("Companies.access.policies");
   const sectionText = useSectionText();
   const state = useActionData(() => load(orgId));
@@ -117,10 +109,7 @@ export default function AccessTab({
                 <Card.Description>{t("users.hint")}</Card.Description>
               </div>
             </div>
-            <Link
-              href={`/users?company=${encodeURIComponent(orgId)}`}
-              className={buttonVariants({ size: "sm", variant: "secondary" })}
-            >
+            <Link href={`/users?company=${encodeURIComponent(orgId)}`} className={buttonVariants({ size: "sm", variant: "secondary" })}>
               {t("users.manage")}
             </Link>
           </Card.Header>

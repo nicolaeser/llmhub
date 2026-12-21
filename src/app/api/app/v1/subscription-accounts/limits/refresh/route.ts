@@ -5,7 +5,6 @@ import { emptyBodySchema } from "@/schemas/app/auth";
 
 export const dynamic = "force-dynamic";
 
-export const POST = appRoute(
-  { permission: PERMISSIONS.PROVIDERS_MANAGE, platformOnly: true, body: emptyBodySchema },
-  () => loadSubscriptionLimits({ refresh: true }),
+export const POST = appRoute({ permission: PERMISSIONS.PROVIDERS_MANAGE, platformOnly: true, body: emptyBodySchema }, () =>
+  loadSubscriptionLimits({ refresh: true }),
 );

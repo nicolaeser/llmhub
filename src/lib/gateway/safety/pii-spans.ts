@@ -212,14 +212,18 @@ export function createSlots(limit: number, maxWaiting: number): Slots {
         active += 1;
         return Promise.resolve(release);
       }
-      if (queue.length >= maxWaiting) return Promise.reject(Object.assign(new Error("PII detector queue is full"), { code: "PII_DETECTOR_BUSY" }));
+      if (queue.length >= maxWaiting)
+        return Promise.reject(Object.assign(new Error("PII detector queue is full"), { code: "PII_DETECTOR_BUSY" }));
       return new Promise((resolve, reject) => {
         const entry = {
           grant: () => resolve(release),
-          timer: setTimeout(() => {
-            queue.splice(queue.indexOf(entry), 1);
-            reject(Object.assign(new Error("PII detector timed out in its queue"), { code: "PII_DETECTOR_TIMEOUT" }));
-          }, Math.max(0, deadline - Date.now())),
+          timer: setTimeout(
+            () => {
+              queue.splice(queue.indexOf(entry), 1);
+              reject(Object.assign(new Error("PII detector timed out in its queue"), { code: "PII_DETECTOR_TIMEOUT" }));
+            },
+            Math.max(0, deadline - Date.now()),
+          ),
         };
         queue.push(entry);
       });

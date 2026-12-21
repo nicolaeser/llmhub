@@ -159,7 +159,11 @@ export async function sendMessages(
   let sent = 0;
   for (let index = 0; index < batch.length; index += SEND_CHUNK) {
     const chunk = batch.slice(index, index + SEND_CHUNK);
-    const answer = await postExpo(expoPushUrl(), chunk.map((entry) => entry.message), policy);
+    const answer = await postExpo(
+      expoPushUrl(),
+      chunk.map((entry) => entry.message),
+      policy,
+    );
     const tickets = Array.isArray(answer.data) ? (answer.data as Ticket[]) : [];
     const gone: string[] = [];
     const accepted: { id: string; deviceId: string; notificationId: string | null }[] = [];

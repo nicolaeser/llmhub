@@ -91,9 +91,7 @@ export async function providerLinkedUserIds(policy: LocalSignInPolicy, userIds?:
   const issued = db.orm.public.UserIdentity.where((identity) => identity.issuer.in(issuers));
   const external = db.orm.public.User.where((user) => user.externalId.isNotNull());
   const [identities, provisioned] = await Promise.all([
-    issuers.length
-      ? (userIds ? issued.where((identity) => identity.userId.in([...userIds])) : issued).select("userId").all()
-      : [],
+    issuers.length ? (userIds ? issued.where((identity) => identity.userId.in([...userIds])) : issued).select("userId").all() : [],
     (userIds ? external.where((user) => user.id.in([...userIds])) : external).select("id").all(),
   ]);
   return new Set([...identities.map((row) => row.userId), ...provisioned.map((row) => row.id)]);
@@ -179,11 +177,7 @@ async function notifyEmergencySignIn(account: SignedInAccount, ipAddress: string
   }
 }
 
-export async function recordEmergencySignIn(
-  account: SignedInAccount,
-  method: SessionFactor,
-  ipAddress: string | null,
-): Promise<void> {
+export async function recordEmergencySignIn(account: SignedInAccount, method: SessionFactor, ipAddress: string | null): Promise<void> {
   await db.orm.public.UserSecurityEvent.create({
     userId: account.id,
     ...securityEvent(userActor(account.id), "emergency_access.sign_in", ipAddress),

@@ -1,18 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import {
-  Alert,
-  Breadcrumbs,
-  Button,
-  Card,
-  Checkbox,
-  Chip,
-  Dropdown,
-  SearchField,
-  Spinner,
-  Table,
-} from "@heroui/react";
+import { Alert, Breadcrumbs, Button, Card, Checkbox, Chip, Dropdown, SearchField, Spinner, Table } from "@heroui/react";
 import { FileText, Folder, FolderInput, MoreHorizontal, SearchX, Trash2 } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import EmptyState from "@/components/console/empty-state";
@@ -89,7 +78,9 @@ export default function DocumentsBrowser({
 
   const rows = useMemo<Row[]>(() => {
     if (filtering) {
-      return documents.filter((document) => matchesFilters(document, { query, type, creator })).map((document) => ({ kind: "document", document }));
+      return documents
+        .filter((document) => matchesFilters(document, { query, type, creator }))
+        .map((document) => ({ kind: "document", document }));
     }
     return [
       ...childFolders(folders, folderId).map((folder): Row => ({ kind: "folder", folder })),
@@ -111,12 +102,13 @@ export default function DocumentsBrowser({
   }
 
   function onTableSelection(keys: TableSelection) {
-    const picked = keys === "all"
-      ? visibleIds
-      : [...keys].flatMap((key) => {
-          const value = String(key);
-          return value.startsWith("document:") ? [value.slice("document:".length)] : [];
-        });
+    const picked =
+      keys === "all"
+        ? visibleIds
+        : [...keys].flatMap((key) => {
+            const value = String(key);
+            return value.startsWith("document:") ? [value.slice("document:".length)] : [];
+          });
     const visible = new Set(visibleIds);
     setSelected((current) => {
       const next = new Set(current);
@@ -391,11 +383,7 @@ export default function DocumentsBrowser({
                 >
                   <Table.Header>
                     <Table.Column id="select">
-                      {canManage && visibleIds.length ? (
-                        checkbox(t("selectAll"), true)
-                      ) : (
-                        <span className="sr-only">{t("selectAll")}</span>
-                      )}
+                      {canManage && visibleIds.length ? checkbox(t("selectAll"), true) : <span className="sr-only">{t("selectAll")}</span>}
                     </Table.Column>
                     <Table.Column isRowHeader id="name">
                       {t("columns.name")}
@@ -426,10 +414,7 @@ export default function DocumentsBrowser({
                         </Table.Cell>
                         <Table.Cell>
                           <span className="text-sm">
-                            {format.relativeTime(
-                              new Date(row.kind === "document" ? row.document.updatedAt : row.folder.createdAt),
-                              now,
-                            )}
+                            {format.relativeTime(new Date(row.kind === "document" ? row.document.updatedAt : row.folder.createdAt), now)}
                           </span>
                         </Table.Cell>
                         <Table.Cell>{rowActions(row)}</Table.Cell>

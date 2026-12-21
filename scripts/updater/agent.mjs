@@ -36,19 +36,49 @@ const DIGEST = /^sha256:[0-9a-f]{64}$/;
 const SOCKET_ERRORS = new Set(["ENOENT", "EACCES", "ECONNREFUSED", "EPERM"]);
 
 const PHASES = ["checking", "pulling", "recreating", "verifying", "rolling_back"];
-const boundedDetail = (value) => value == null ? null : [...String(value)].map((char) => char.codePointAt(0) < 32 || char.codePointAt(0) === 127 ? " " : char).join("").slice(0, 300);
-const serviceNames = (values) => [...new Set(values.map((value) => String(value).replace(/[^A-Za-z0-9_.-]/g, "_").slice(0, 64)).filter(Boolean))].slice(0, 8);
+const boundedDetail = (value) =>
+  value == null
+    ? null
+    : [...String(value)]
+        .map((char) => (char.codePointAt(0) < 32 || char.codePointAt(0) === 127 ? " " : char))
+        .join("")
+        .slice(0, 300);
+const serviceNames = (values) =>
+  [
+    ...new Set(
+      values
+        .map((value) =>
+          String(value)
+            .replace(/[^A-Za-z0-9_.-]/g, "_")
+            .slice(0, 64),
+        )
+        .filter(Boolean),
+    ),
+  ].slice(0, 8);
 
 export function boundedHistory(values) {
   if (!Array.isArray(values)) return [];
-  return values.filter((value) => value && COMMAND_ID.test(value.id ?? "") &&
-    Number.isFinite(Date.parse(value.startedAt)) && Number.isFinite(Date.parse(value.finishedAt)) &&
-    RESULT_OUTCOMES.has(value.outcome)).slice(0, 5).map((value) => ({
-    id: value.id, startedAt: new Date(value.startedAt).toISOString(), finishedAt: new Date(value.finishedAt).toISOString(),
-    outcome: value.outcome, detail: boundedDetail(value.detail),
-    services: serviceNames(Array.isArray(value.services) ? value.services : []),
-    phases: Object.fromEntries(PHASES.map((phase) => [phase, Number.isSafeInteger(value.phases?.[phase]) && value.phases[phase] >= 0 ? value.phases[phase] : 0])),
-  }));
+  return values
+    .filter(
+      (value) =>
+        value &&
+        COMMAND_ID.test(value.id ?? "") &&
+        Number.isFinite(Date.parse(value.startedAt)) &&
+        Number.isFinite(Date.parse(value.finishedAt)) &&
+        RESULT_OUTCOMES.has(value.outcome),
+    )
+    .slice(0, 5)
+    .map((value) => ({
+      id: value.id,
+      startedAt: new Date(value.startedAt).toISOString(),
+      finishedAt: new Date(value.finishedAt).toISOString(),
+      outcome: value.outcome,
+      detail: boundedDetail(value.detail),
+      services: serviceNames(Array.isArray(value.services) ? value.services : []),
+      phases: Object.fromEntries(
+        PHASES.map((phase) => [phase, Number.isSafeInteger(value.phases?.[phase]) && value.phases[phase] >= 0 ? value.phases[phase] : 0]),
+      ),
+    }));
 }
 
 export async function dockerDiskSpace(where = "/") {
@@ -90,11 +120,11 @@ async function mountedContainerId() {
 function restorableResult(value) {
   return Boolean(
     value &&
-      COMMAND_ACTIONS.has(value.action) &&
-      RESULT_OUTCOMES.has(value.outcome) &&
-      !Number.isNaN(Date.parse(value.at)) &&
-      (value.detail === null || typeof value.detail === "string") &&
-      (value.commandId === null || COMMAND_ID.test(String(value.commandId))),
+    COMMAND_ACTIONS.has(value.action) &&
+    RESULT_OUTCOMES.has(value.outcome) &&
+    !Number.isNaN(Date.parse(value.at)) &&
+    (value.detail === null || typeof value.detail === "string") &&
+    (value.commandId === null || COMMAND_ID.test(String(value.commandId))),
   );
 }
 
@@ -167,14 +197,25 @@ export function createAgent({
       activeRun,
       progress: status.progress,
     });
-    saving = saving.catch(() => undefined).then(async () => {
-      await mkdir(stateDir, { recursive: true, mode: 0o700 });
-      const file = await open(`${stateFile}.tmp`, "w", 0o600);
-      try { await file.writeFile(saved); await file.sync(); } finally { await file.close(); }
-      await rename(`${stateFile}.tmp`, stateFile);
-      const directory = await open(stateDir, "r");
-      try { await directory.sync(); } finally { await directory.close(); }
-    });
+    saving = saving
+      .catch(() => undefined)
+      .then(async () => {
+        await mkdir(stateDir, { recursive: true, mode: 0o700 });
+        const file = await open(`${stateFile}.tmp`, "w", 0o600);
+        try {
+          await file.writeFile(saved);
+          await file.sync();
+        } finally {
+          await file.close();
+        }
+        await rename(`${stateFile}.tmp`, stateFile);
+        const directory = await open(stateDir, "r");
+        try {
+          await directory.sync();
+        } finally {
+          await directory.close();
+        }
+      });
     await saving;
   }
 
@@ -294,7 +335,10 @@ export function createAgent({
     };
     if (action === "update" && activeRun) {
       accountPhase();
-      status.history = boundedHistory([{ ...activeRun, finishedAt: status.lastResult.at, outcome, detail }, ...status.history.filter((entry) => entry.id !== activeRun.id)]);
+      status.history = boundedHistory([
+        { ...activeRun, finishedAt: status.lastResult.at, outcome, detail },
+        ...status.history.filter((entry) => entry.id !== activeRun.id),
+      ]);
       activeRun = null;
     }
     const level = outcome === "failed" || outcome === "rolled_back" ? "error" : "info";
@@ -490,7 +534,14 @@ export function createAgent({
     if (manualRecovery) return;
     if (!initialized) await initialize();
     if (manualRecovery) return;
-    activeRun = { id: commandId ?? randomUUID(), startedAt: isoNow(), services: [], phases: Object.fromEntries(PHASES.map((phase) => [phase, 0])), phase: null, phaseAt: Date.now() };
+    activeRun = {
+      id: commandId ?? randomUUID(),
+      startedAt: isoNow(),
+      services: [],
+      phases: Object.fromEntries(PHASES.map((phase) => [phase, 0])),
+      phase: null,
+      phaseAt: Date.now(),
+    };
     await persist();
     const target = checked ?? (await check());
     if (!target) {
@@ -502,7 +553,9 @@ export function createAgent({
       return;
     }
     const targets = [...target.containers, ...target.stopped];
-    activeRun.services = serviceNames(targets.map((container) => container.Config?.Labels?.["com.docker.compose.service"] ?? containerName(container)));
+    activeRun.services = serviceNames(
+      targets.map((container) => container.Config?.Labels?.["com.docker.compose.service"] ?? containerName(container)),
+    );
     const imageRef = imageRefOf(target.ref);
     let pulled = false;
     status.progress = { startedAt: activeRun.startedAt, phaseStartedAt: isoNow(), service: null, completed: 0, total: targets.length };
@@ -512,14 +565,18 @@ export function createAgent({
       await setPhase("pulling");
       log("info", "updater.pulling", { image: imageRef });
       const runningImage = await docker.inspectImage(target.containers[0].Image);
-      const platform = runningImage?.Os && runningImage?.Architecture
-        ? [runningImage.Os, runningImage.Architecture, runningImage.Variant].filter(Boolean).join("/")
-        : undefined;
-      await docker.pull(target.ref.name, target.ref.tag, { platform, onProgress: (download) => {
-        if (status.progress) status.progress.download = download;
-        void persist().catch((err) => log("warn", "updater.progress_not_saved", { err: errorMessage(err) }));
-        void sync();
-      } });
+      const platform =
+        runningImage?.Os && runningImage?.Architecture
+          ? [runningImage.Os, runningImage.Architecture, runningImage.Variant].filter(Boolean).join("/")
+          : undefined;
+      await docker.pull(target.ref.name, target.ref.tag, {
+        platform,
+        onProgress: (download) => {
+          if (status.progress) status.progress.download = download;
+          void persist().catch((err) => log("warn", "updater.progress_not_saved", { err: errorMessage(err) }));
+          void sync();
+        },
+      });
       const image = await docker.inspectImage(imageRef, true);
       if (!image) throw new Error("the pulled image cannot be inspected");
       const freshDigests = digestsFor(image.RepoDigests, target.ref.name);
@@ -531,10 +588,18 @@ export function createAgent({
       const stale = targets.filter((container) => container.Image !== image.Id);
       status.progress.total = stale.length;
       let switchAnnounced = false;
-      await recreateGroup(docker, stale, { imageRef, image, journalFile,
+      await recreateGroup(docker, stale, {
+        imageRef,
+        image,
+        journalFile,
         waitOptions: { onStartup },
         onPhase: async (phase, progress) => {
-          if (progress) Object.assign(status.progress, { service: serviceNames([progress.service ?? ""])[0] ?? null, completed: progress.completed, total: progress.total });
+          if (progress)
+            Object.assign(status.progress, {
+              service: serviceNames([progress.service ?? ""])[0] ?? null,
+              completed: progress.completed,
+              total: progress.total,
+            });
           await setPhase(phase);
           if (phase === "recreating" && !switchAnnounced) {
             await sync();
@@ -544,7 +609,10 @@ export function createAgent({
       });
       status.progress.completed = stale.length;
       status.progress.service = null;
-      await removeImages(stale.map((container) => container.Image), image.Id);
+      await removeImages(
+        stale.map((container) => container.Image),
+        image.Id,
+      );
       status.currentDigest = freshDigests[0] ?? status.currentDigest;
       status.available = updateAvailable(status.latestDigest, freshDigests);
       status.failedDigest = null;
@@ -552,9 +620,7 @@ export function createAgent({
       status.progress = null;
       await setPhase("idle");
       await maintainStack();
-      await maybeSelfUpdate(target.ref, image).catch((err) =>
-        log("error", "updater.self_update_failed", { err: errorMessage(err) }),
-      );
+      await maybeSelfUpdate(target.ref, image).catch((err) => log("error", "updater.self_update_failed", { err: errorMessage(err) }));
     } catch (err) {
       if (err?.committed === true) {
         status.currentDigest = status.latestDigest;
@@ -699,8 +765,11 @@ export function createAgent({
     const original = previous ? containerName(previous) : name.replace(/-next$/, "");
     if (previous) {
       const ownProject = self.Config?.Labels?.[COMPOSE_PROJECT_LABEL];
-      if (!ownProject || previous.Config?.Labels?.[COMPOSE_PROJECT_LABEL] !== ownProject ||
-          previous.Config?.Labels?.["com.docker.compose.service"] !== self.Config?.Labels?.["com.docker.compose.service"]) {
+      if (
+        !ownProject ||
+        previous.Config?.Labels?.[COMPOSE_PROJECT_LABEL] !== ownProject ||
+        previous.Config?.Labels?.["com.docker.compose.service"] !== self.Config?.Labels?.["com.docker.compose.service"]
+      ) {
         throw new Error("the predecessor does not belong to this updater service");
       }
       const inherited = await docker.readFile(previous.Id, STATE_FILE).catch((err) => {
@@ -739,16 +808,33 @@ export function createAgent({
     }
     let recovery = null;
     try {
-      recovery = await recoverGroup(docker, `${COMPOSE_PROJECT_LABEL}=${project}`, { journalFile, onPhase: setPhase, waitOptions: { onStartup } });
+      recovery = await recoverGroup(docker, `${COMPOSE_PROJECT_LABEL}=${project}`, {
+        journalFile,
+        onPhase: setPhase,
+        waitOptions: { onStartup },
+      });
       await recoverLeftovers(docker, `${COMPOSE_PROJECT_LABEL}=${project}`);
     } catch (err) {
       if (err?.manualRecovery !== true) throw err;
       manualRecovery = true;
       status.state = "failed";
-      status.progress = { startedAt: activeRun?.startedAt ?? isoNow(), phaseStartedAt: isoNow(), service: null, completed: 0, total: 0, startup: "manual_recovery" };
+      status.progress = {
+        startedAt: activeRun?.startedAt ?? isoNow(),
+        phaseStartedAt: isoNow(),
+        service: null,
+        completed: 0,
+        total: 0,
+        startup: "manual_recovery",
+      };
       if (activeRun) await result("update", "failed", errorMessage(err), pendingCommand?.id);
     }
-    if (activeRun) await result("update", recovery?.recovered ? (recovery.committed ? "updated" : "rolled_back") : "failed", "Updater restarted during this update; recovery completed before further work", pendingCommand?.id);
+    if (activeRun)
+      await result(
+        "update",
+        recovery?.recovered ? (recovery.committed ? "updated" : "rolled_back") : "failed",
+        "Updater restarted during this update; recovery completed before further work",
+        pendingCommand?.id,
+      );
     initialized = true;
   }
 

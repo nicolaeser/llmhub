@@ -9,13 +9,7 @@ import {
   setCatalogGroupActive,
   setCatalogGroupAutoRoutes,
 } from "@/lib/models/catalog";
-import {
-  createModelGroup,
-  deleteModelGroup,
-  loadModels,
-  setModelGroupEnabled,
-  updateModelGroup,
-} from "@/lib/models/groups";
+import { createModelGroup, deleteModelGroup, loadModels, setModelGroupEnabled, updateModelGroup } from "@/lib/models/groups";
 import { createTemplate, deleteTemplate, loadTemplates, updateTemplate } from "@/lib/models/templates";
 
 export async function loadModelsAction(...args: Parameters<typeof loadModels>) {

@@ -90,11 +90,7 @@ export default function MobileAppTab() {
           hint={t("access.limitRolesHint")}
         />
         {form.allowedRoleIds !== null ? (
-          <CheckboxGroup
-            value={form.allowedRoleIds}
-            onChange={(allowedRoleIds) => update({ allowedRoleIds })}
-            isDisabled={disabled}
-          >
+          <CheckboxGroup value={form.allowedRoleIds} onChange={(allowedRoleIds) => update({ allowedRoleIds })} isDisabled={disabled}>
             <Label>{t("access.roles")}</Label>
             {view.roles.map((role) => (
               <Checkbox key={role.id} value={role.id}>
@@ -112,12 +108,7 @@ export default function MobileAppTab() {
       </SettingSection>
 
       <SettingSection title={t("push.title")} subtitle={t("push.subtitle")}>
-        <SettingSwitch
-          label={t("push.enabled")}
-          isSelected={form.push}
-          onChange={(push) => update({ push })}
-          isDisabled={disabled}
-        />
+        <SettingSwitch label={t("push.enabled")} isSelected={form.push} onChange={(push) => update({ push })} isDisabled={disabled} />
         <Alert status="default">
           <Alert.Indicator />
           <Alert.Content>

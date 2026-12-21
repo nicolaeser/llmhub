@@ -95,7 +95,7 @@ test("pipe blocks survive arbitrary chunk boundaries", async () => {
     blocks.map((block) => block.event || "chunk"),
     ["chunk", HUB_FAIL],
   );
-  assert.equal((((blocks[0]!.data.choices as JsonMap[])[0]!.delta as JsonMap).content as string), "é");
+  assert.equal(((blocks[0]!.data.choices as JsonMap[])[0]!.delta as JsonMap).content as string, "é");
 });
 
 const weather: McpBoundTool = {
@@ -130,7 +130,15 @@ test("the loop sink forwards chunks, tool events, failures, the tool limit, and 
   assert.equal(started.index, 0);
   assert.deepEqual(parsePipeBlock(started.events[0]!.trim()), {
     event: HUB_TOOL_START,
-    data: { index: 0, callId: "call_1", server: "srv-weather", serverName: "Weather", tool: "forecast", title: "Forecast", arguments: '{"city":"Bern"}' },
+    data: {
+      index: 0,
+      callId: "call_1",
+      server: "srv-weather",
+      serverName: "Weather",
+      tool: "forecast",
+      title: "Forecast",
+      arguments: '{"city":"Bern"}',
+    },
   });
   const ended = parsePipeBlock(sink.toolEnd(0, record(weather, { text: "Sunny", isError: false }))[0]!.trim());
   assert.deepEqual(ended, { event: HUB_TOOL_END, data: { index: 0, status: "ok", output: "Sunny" } });
@@ -139,9 +147,14 @@ test("the loop sink forwards chunks, tool events, failures, the tool limit, and 
     isError: false,
     item: { results: [{ file_id: "f1", filename: "travel.md", score: 0.9, text: "Train tickets", attributes: {} }] },
   });
-  assert.deepEqual(parsePipeBlock(sink.toolEnd(1, search)[0]!.trim())?.data.results, [{ file_id: "f1", filename: "travel.md", text: "Train tickets" }]);
+  assert.deepEqual(parsePipeBlock(sink.toolEnd(1, search)[0]!.trim())?.data.results, [
+    { file_id: "f1", filename: "travel.md", text: "Train tickets" },
+  ]);
   const cause = new Error("blocked");
-  assert.deepEqual(parsePipeBlock(sink.fail("an upstream text with sk-secret", "guardrail_blocked", cause)[0]!.trim()), { event: HUB_FAIL, data: { code: "GUARDRAIL_BLOCKED" } });
+  assert.deepEqual(parsePipeBlock(sink.fail("an upstream text with sk-secret", "guardrail_blocked", cause)[0]!.trim()), {
+    event: HUB_FAIL,
+    data: { code: "GUARDRAIL_BLOCKED" },
+  });
   const relayed = sink.fail("Incorrect API key provided: sk-live-1234", "invalid_api_key");
   assert.deepEqual(parsePipeBlock(relayed[0]!.trim()), { event: HUB_FAIL, data: { code: "UPSTREAM_ERROR" } });
   assert.doesNotMatch(relayed.join(""), /sk-live|Incorrect/);
@@ -166,9 +179,15 @@ test("the turn builder splits text around tools and measures reasoning runs", ()
   assert.deepEqual(names(turn.chunk(delta({ content: "Checking " }))), ["text.delta"]);
   turn.chunk(delta({ content: "the weather." }));
   time.advance(50);
-  const start = turn.take({ event: HUB_TOOL_START, data: { index: 0, callId: "call_0", server: "s", serverName: "Weather", tool: "forecast", title: "", arguments: '{"city":"Bern"}' } });
+  const start = turn.take({
+    event: HUB_TOOL_START,
+    data: { index: 0, callId: "call_0", server: "s", serverName: "Weather", tool: "forecast", title: "", arguments: '{"city":"Bern"}' },
+  });
   assert.deepEqual(start.events, [
-    { event: "tool.start", data: { callId: "call_0", server: "s", serverName: "Weather", tool: "forecast", title: "forecast", arguments: '{"city":"Bern"}' } },
+    {
+      event: "tool.start",
+      data: { callId: "call_0", server: "s", serverName: "Weather", tool: "forecast", title: "forecast", arguments: '{"city":"Bern"}' },
+    },
   ]);
   assert.equal(turn.running, true);
   time.advance(250);
@@ -180,7 +199,11 @@ test("the turn builder splits text around tools and measures reasoning runs", ()
   turn.chunk(delta({ content: "It is sunny." }));
   assert.equal(turn.modelRounds, 2);
   turn.chunk(delta({}, "stop"));
-  turn.chunk({ id: "c1", choices: [], usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15, completion_tokens_details: { reasoning_tokens: 2 } } });
+  turn.chunk({
+    id: "c1",
+    choices: [],
+    usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15, completion_tokens_details: { reasoning_tokens: 2 } },
+  });
   turn.close(false);
   assert.deepEqual(
     turn.parts.map((part) => part.type),
@@ -220,7 +243,10 @@ test("tool arguments and outputs are cut for display on a character boundary", (
 
 test("search results become numbered citations and generated images become image parts", () => {
   const turn = new ChatTurnBuilder();
-  turn.take({ event: HUB_TOOL_START, data: { index: 0, callId: "s1", server: "knowledge", serverName: "Travel", tool: "file_search", arguments: '{"queries":["train"]}' } });
+  turn.take({
+    event: HUB_TOOL_START,
+    data: { index: 0, callId: "s1", server: "knowledge", serverName: "Travel", tool: "file_search", arguments: '{"queries":["train"]}' },
+  });
   const end = turn.take({
     event: HUB_TOOL_END,
     data: {
@@ -242,9 +268,15 @@ test("search results become numbered citations and generated images become image
   assert.equal(second.index, 2);
   assert.equal(second.title, "f2");
   assert.equal([...second.snippet].length, CHAT_SNIPPET_CHARS);
-  assert.deepEqual(turn.cite(end.hits.slice(0, 1), () => "Travel policy"), []);
+  assert.deepEqual(
+    turn.cite(end.hits.slice(0, 1), () => "Travel policy"),
+    [],
+  );
   turn.take({ event: HUB_TOOL_START, data: { index: 1, callId: "img", tool: "generate_image", arguments: '{"prompt":"a red fox"}' } });
-  const image = turn.take({ event: HUB_TOOL_END, data: { index: 1, status: "ok", output: "{}", images: [{ file_id: "obj1" }, { nope: 1 }] } }).end!;
+  const image = turn.take({
+    event: HUB_TOOL_END,
+    data: { index: 1, status: "ok", output: "{}", images: [{ file_id: "obj1" }, { nope: 1 }] },
+  }).end!;
   assert.deepEqual(image.images, [{ fileId: "obj1", prompt: "a red fox" }]);
   const attachment: ChatAttachment = { id: "att1", name: "image-1.png", mimeType: "image/png", size: 10, kind: "image", width: 1, height: 1 };
   assert.deepEqual(turn.image(attachment, "a red fox"), [{ event: "image", data: { attachment, prompt: "a red fox" } }]);
@@ -271,14 +303,23 @@ test("failures end running tools as denied or error and map to error codes", () 
   failed.take({ event: HUB_FAIL, data: { message: "upstream\nstream   stalled" } });
   failed.close(false);
   assert.equal(failed.parts[1]?.type === "tool" && failed.parts[1].status, "error");
-  assert.deepEqual(failed.outcome({ stopped: false, toolLimit: false }).error, { code: "UPSTREAM_ERROR", detail: CHAT_ERRORS.UPSTREAM_ERROR.detail });
+  assert.deepEqual(failed.outcome({ stopped: false, toolLimit: false }).error, {
+    code: "UPSTREAM_ERROR",
+    detail: CHAT_ERRORS.UPSTREAM_ERROR.detail,
+  });
   const foreign = new ChatTurnBuilder();
   foreign.take({ event: HUB_FAIL, data: { message: "You exceeded your quota for org-1 (key sk-live-1234)", code: "insufficient_quota" } });
-  assert.deepEqual(foreign.outcome({ stopped: false, toolLimit: false }).error, { code: "UPSTREAM_ERROR", detail: CHAT_ERRORS.UPSTREAM_ERROR.detail });
+  assert.deepEqual(foreign.outcome({ stopped: false, toolLimit: false }).error, {
+    code: "UPSTREAM_ERROR",
+    detail: CHAT_ERRORS.UPSTREAM_ERROR.detail,
+  });
   const crashed = new ChatTurnBuilder();
   crashed.fail("INTERNAL_ERROR");
   crashed.fail("BUDGET_EXCEEDED");
-  assert.deepEqual(crashed.outcome({ stopped: false, toolLimit: false }).error, { code: "INTERNAL_ERROR", detail: CHAT_ERRORS.INTERNAL_ERROR.detail });
+  assert.deepEqual(crashed.outcome({ stopped: false, toolLimit: false }).error, {
+    code: "INTERNAL_ERROR",
+    detail: CHAT_ERRORS.INTERNAL_ERROR.detail,
+  });
   const stopped = new ChatTurnBuilder();
   stopped.take({ event: HUB_FAIL, data: { message: "aborted", code: "client_closed" } });
   assert.deepEqual(stopped.outcome({ stopped: true, toolLimit: false }), { finish: "stopped", error: null });
@@ -369,9 +410,16 @@ test("history replays assistant transcripts, document blocks, and image notes", 
     { role: "assistant", content: "Answer" },
   ];
   assert.deepEqual(assistantMessages({ transcript, parts: [{ type: "text", text: "ignored" }] }), transcript);
-  assert.deepEqual(assistantMessages({ transcript: [], parts: [{ type: "text", text: "Hello" }, { type: "text", text: " there" }] }), [
-    { role: "assistant", content: "Hello there" },
-  ]);
+  assert.deepEqual(
+    assistantMessages({
+      transcript: [],
+      parts: [
+        { type: "text", text: "Hello" },
+        { type: "text", text: " there" },
+      ],
+    }),
+    [{ role: "assistant", content: "Hello there" }],
+  );
   assert.deepEqual(assistantMessages({ transcript: [], parts: [] }), []);
   assert.deepEqual([...recentImageIds(["a", "b", "c"], 2)], ["b", "c"]);
 });
@@ -395,19 +443,34 @@ test("the context window drops the oldest exchanges but never the system prompt 
   assert.ok(total <= 8_192 + 100);
   const tiny = buildMessages({ system: "", turns, contextTokens: 100 });
   assert.deepEqual(tiny, [{ role: "user", content: "latest" }]);
-  assert.equal(messageTokens({ role: "user", content: [{ type: "image_url", image_url: { url: `data:image/png;base64,${"A".repeat(40_000)}` } }] }) < 1_100, true);
+  assert.equal(
+    messageTokens({ role: "user", content: [{ type: "image_url", image_url: { url: `data:image/png;base64,${"A".repeat(40_000)}` } }] }) < 1_100,
+    true,
+  );
 });
 
 test("large images are downscaled for the model and small ones keep their size and type", async () => {
-  const big = new Uint8Array(await sharp({ create: { width: 3000, height: 1500, channels: 3, background: "#336699" } }).png().toBuffer());
+  const big = new Uint8Array(
+    await sharp({ create: { width: 3000, height: 1500, channels: 3, background: "#336699" } })
+      .png()
+      .toBuffer(),
+  );
   const scaled = await modelImage(big, "image/png");
   const meta = await sharp(scaled.bytes).metadata();
   assert.deepEqual([scaled.mimeType, meta.width, meta.height], ["image/png", CHAT_IMAGE_MAX_PX, 1024]);
-  const small = new Uint8Array(await sharp({ create: { width: 20, height: 10, channels: 3, background: "#336699" } }).jpeg().toBuffer());
+  const small = new Uint8Array(
+    await sharp({ create: { width: 20, height: 10, channels: 3, background: "#336699" } })
+      .jpeg()
+      .toBuffer(),
+  );
   const kept = await modelImage(small, "image/jpeg");
   const keptMeta = await sharp(kept.bytes).metadata();
   assert.deepEqual([kept.mimeType, keptMeta.format, keptMeta.width, keptMeta.height], ["image/jpeg", "jpeg", 20, 10]);
-  const gif = new Uint8Array(await sharp({ create: { width: 20, height: 10, channels: 3, background: "#336699" } }).gif().toBuffer());
+  const gif = new Uint8Array(
+    await sharp({ create: { width: 20, height: 10, channels: 3, background: "#336699" } })
+      .gif()
+      .toBuffer(),
+  );
   assert.equal((await modelImage(gif, "image/gif")).mimeType, "image/png");
 });
 
@@ -420,7 +483,13 @@ test("titles are cleaned and fall back to the start of the first message", () =>
 });
 
 test("the turn cost sums every log row once all model rounds are written", () => {
-  const row = (endpoint: string, cost: number, prompt = 0, completion = 0) => ({ endpoint, cost, promptTokens: prompt, completionTokens: completion, cacheReadTokens: 0 });
+  const row = (endpoint: string, cost: number, prompt = 0, completion = 0) => ({
+    endpoint,
+    cost,
+    promptTokens: prompt,
+    completionTokens: completion,
+    cacheReadTokens: 0,
+  });
   const rows = [row(CHAT_ENDPOINT, 0.01, 10, 2), row("/v1/images/generations", 0.04), row(CHAT_ENDPOINT, 0.02, 12, 3)];
   const done = summarizeTurn(rows, 2);
   assert.ok(Math.abs(done.costUsd! - 0.07) < 1e-9);
@@ -461,7 +530,11 @@ function recordOf(id: string, kind: string, spec: JsonMap = {}) {
 test("the conversation selection only narrows the granted servers, and image generation has its own switch", () => {
   const imageSpec = { image: { model: "img" }, speech: { model: "tts" } };
   const mediaTools = mediaToolSpecs(mediaSpec(imageSpec)).map((tool) => tool.name);
-  const servers = [effective("crm", ["search", "update"], ["update"]), effective("media", mediaTools), effective("other-media", ["generate_image"])];
+  const servers = [
+    effective("crm", ["search", "update"], ["update"]),
+    effective("media", mediaTools),
+    effective("other-media", ["generate_image"]),
+  ];
   const records = new Map([
     ["crm", recordOf("crm", "remote")],
     ["media", recordOf("media", "media", imageSpec)],
@@ -476,7 +549,11 @@ test("the conversation selection only narrows the granted servers, and image gen
   assert.deepEqual(image, { serverId: "media", model: "img" });
   const grants = { servers, meta, records, image };
   const pick = (serverIds: string[], imageGeneration: boolean) =>
-    selectedServers(grants, { serverIds, imageGeneration }).map((server) => [server.serverId, server.tools.map((tool) => tool.name), server.pinned ?? []]);
+    selectedServers(grants, { serverIds, imageGeneration }).map((server) => [
+      server.serverId,
+      server.tools.map((tool) => tool.name),
+      server.pinned ?? [],
+    ]);
   assert.deepEqual(pick([], false), []);
   assert.deepEqual(pick(["missing", "blocked"], false), []);
   assert.deepEqual(pick(["crm"], false), [["crm", ["search", "update"], ["update"]]]);
@@ -490,15 +567,32 @@ test("the conversation selection only narrows the granted servers, and image gen
 });
 
 test("generated images reach the chat as file ids while the model only learns they are shown", async () => {
-  const outcome = { text: JSON.stringify({ images: [{ url: "https://hub.example.test/api/media/o1?signature=x", file_id: "o1", content_type: "image/png", revised_prompt: "a fox" }], note: "Links open without an API key." }), isError: false };
+  const outcome = {
+    text: JSON.stringify({
+      images: [{ url: "https://hub.example.test/api/media/o1?signature=x", file_id: "o1", content_type: "image/png", revised_prompt: "a fox" }],
+      note: "Links open without an API key.",
+    }),
+    isError: false,
+  };
   const inner = { call: async () => outcome, timeoutMs: () => 1_000, close: async () => {} };
   const executor = chatExecutor(inner, { image: { serverId: "media", model: "img" } });
-  const bound = (serverId: string, name: string): McpBoundTool => ({ name: `hub__${serverId}__${name}`, serverId, serverName: serverId, tool: { name, title: "", description: "", inputSchema: {} } });
+  const bound = (serverId: string, name: string): McpBoundTool => ({
+    name: `hub__${serverId}__${name}`,
+    serverId,
+    serverName: serverId,
+    tool: { name, title: "", description: "", inputSchema: {} },
+  });
   const shown = await executor.call(bound("media", "generate_image"), {}, AbortSignal.timeout(1_000));
   assert.doesNotMatch(shown.text, /https?:/);
   assert.deepEqual(JSON.parse(shown.text), { images: [{ image: 1, revised_prompt: "a fox" }], note: CHAT_IMAGE_NOTE });
   assert.deepEqual(shown.structured, { images: [{ file_id: "o1", revised_prompt: "a fox" }] });
   assert.equal((await executor.call(bound("other", "generate_image"), {}, AbortSignal.timeout(1_000))).text, outcome.text);
-  const failing = chatExecutor({ ...inner, call: async () => ({ text: "generate_image failed.", isError: true }) }, { image: { serverId: "media", model: "img" } });
-  assert.deepEqual(await failing.call(bound("media", "generate_image"), {}, AbortSignal.timeout(1_000)), { text: "generate_image failed.", isError: true });
+  const failing = chatExecutor(
+    { ...inner, call: async () => ({ text: "generate_image failed.", isError: true }) },
+    { image: { serverId: "media", model: "img" } },
+  );
+  assert.deepEqual(await failing.call(bound("media", "generate_image"), {}, AbortSignal.timeout(1_000)), {
+    text: "generate_image failed.",
+    isError: true,
+  });
 });

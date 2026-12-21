@@ -20,14 +20,7 @@ import {
   testMcpInstanceAction,
 } from "@/app/(app)/mcp/_action";
 import type { InstanceServer } from "./instance-dialog";
-import {
-  INSTANCE_PERSONAL_TONE,
-  INSTANCE_TONE,
-  instancePersonalStateOf,
-  instanceStateOf,
-  instanceTestable,
-  withTest,
-} from "./instance-view";
+import { INSTANCE_PERSONAL_TONE, INSTANCE_TONE, instancePersonalStateOf, instanceStateOf, instanceTestable, withTest } from "./instance-view";
 
 type MenuAction = "test" | "tools" | "edit" | "personal" | "signout" | "delete";
 

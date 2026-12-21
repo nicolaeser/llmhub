@@ -42,8 +42,14 @@ const SPACE_CODES = new Set([9, 10, 11, 12, 13, 32, 160, 5760, 8232, 8233, 8239,
 const isSpace: CharTest = (code) => SPACE_CODES.has(code) || (code >= 8192 && code <= 8202);
 const isLineEnd: CharTest = (code) => code === 10 || code === 13 || code === 8232 || code === 8233;
 const anyButLineEnd: CharTest = (code) => !isLineEnd(code);
-const not = (test: CharTest): CharTest => (code) => !test(code);
-const exactly = (value: number): CharTest => (code) => code === value;
+const not =
+  (test: CharTest): CharTest =>
+  (code) =>
+    !test(code);
+const exactly =
+  (value: number): CharTest =>
+  (code) =>
+    code === value;
 
 const CLASS_ESCAPES: Record<string, CharTest> = {
   d: isDigit,
@@ -98,9 +104,9 @@ class RegexParser {
 
   private bounds(): { min: number; max: number } | null {
     const char = this.peek();
-    if (char === "*") return (this.at += 1), { min: 0, max: Infinity };
-    if (char === "+") return (this.at += 1), { min: 1, max: Infinity };
-    if (char === "?") return (this.at += 1), { min: 0, max: 1 };
+    if (char === "*") return ((this.at += 1), { min: 0, max: Infinity });
+    if (char === "+") return ((this.at += 1), { min: 1, max: Infinity });
+    if (char === "?") return ((this.at += 1), { min: 0, max: 1 });
     if (char !== "{") return null;
     this.at += 1;
     const min = this.number();

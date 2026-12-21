@@ -38,7 +38,15 @@ function schemaIssues(name: string, schema: JsonMap): McpJevIssue[] {
   const found: McpJevIssue[] = [];
   const unknown = types.filter((type) => !JSON_TYPES.has(type));
   if (unknown.length) {
-    found.push(issue("param_type", "major", field, `Type ${unknown.join(", ")} is not a JSON Schema type.`, "Use string, number, integer, boolean, object, or array."));
+    found.push(
+      issue(
+        "param_type",
+        "major",
+        field,
+        `Type ${unknown.join(", ")} is not a JSON Schema type.`,
+        "Use string, number, integer, boolean, object, or array.",
+      ),
+    );
   }
   if ("enum" in schema) {
     const values = Array.isArray(schema.enum) ? schema.enum : null;
@@ -65,13 +73,37 @@ function paramIssues(tool: HostedTool, properties: JsonMap): McpJevIssue[] {
   for (const [index, param] of (tool.params ?? []).entries()) {
     const field = `params[${index}]`;
     if (!(param.arg in properties)) {
-      found.push(issue("param_missing", "major", field, `Parameter ${param.name} maps argument ${param.arg}, which the input schema does not have.`, `Add ${param.arg} to inputSchema or drop the mapping.`));
+      found.push(
+        issue(
+          "param_missing",
+          "major",
+          field,
+          `Parameter ${param.name} maps argument ${param.arg}, which the input schema does not have.`,
+          `Add ${param.arg} to inputSchema or drop the mapping.`,
+        ),
+      );
     }
     if (param.in === "path" && !placeholders.has(param.arg)) {
-      found.push(issue("param_location", "blocker", field, `Path parameter ${param.name} has no {${param.arg}} placeholder in the path.`, "Use the documented location, or put the placeholder in the path."));
+      found.push(
+        issue(
+          "param_location",
+          "blocker",
+          field,
+          `Path parameter ${param.name} has no {${param.arg}} placeholder in the path.`,
+          "Use the documented location, or put the placeholder in the path.",
+        ),
+      );
     }
     if (param.in !== "path" && placeholders.has(param.arg)) {
-      found.push(issue("param_location", "blocker", field, `Argument ${param.arg} is a path placeholder but is mapped to ${param.in}.`, "Map path placeholders with in: path."));
+      found.push(
+        issue(
+          "param_location",
+          "blocker",
+          field,
+          `Argument ${param.arg} is a path placeholder but is mapped to ${param.in}.`,
+          "Map path placeholders with in: path.",
+        ),
+      );
     }
     const wire = `${param.in}:${param.in === "header" ? param.name.toLowerCase() : param.name}`;
     if (seen.has(wire)) {
@@ -79,12 +111,28 @@ function paramIssues(tool: HostedTool, properties: JsonMap): McpJevIssue[] {
     }
     seen.add(wire);
     if (param.in === "header" && AUTH_HEADERS.has(param.name.toLowerCase())) {
-      found.push(issue("auth_wrong", "major", field, `Header ${param.name} carries the credential, which the server login sends.`, "Drop the credential header; set the server authType instead."));
+      found.push(
+        issue(
+          "auth_wrong",
+          "major",
+          field,
+          `Header ${param.name} carries the credential, which the server login sends.`,
+          "Drop the credential header; set the server authType instead.",
+        ),
+      );
     }
     if (param.style === "deepObject") {
       const schema = asMap(properties[param.arg]);
       if (schema && typesOf(schema).length && !typesOf(schema).includes("object")) {
-        found.push(issue("query_style", "minor", field, `deepObject style on ${param.name}, which is not an object.`, "Use deepObject only for object parameters."));
+        found.push(
+          issue(
+            "query_style",
+            "minor",
+            field,
+            `deepObject style on ${param.name}, which is not an object.`,
+            "Use deepObject only for object parameters.",
+          ),
+        );
       }
     }
   }
@@ -99,24 +147,68 @@ function bodyIssues(tool: HostedTool, properties: JsonMap): McpJevIssue[] {
   const bodyArgs = Object.keys(properties).filter((name) => !mapped.has(name) && !placeholders.has(name) && !tool.query.includes(name));
   const readMethod = tool.method === "GET" || tool.method === "DELETE";
   if (readMethod && body) {
-    found.push(issue("body_encoding", "major", "body", `${tool.method} calls do not send a body, but a ${body.encoding} body is set.`, "Send these arguments as query parameters, or fix the method."));
+    found.push(
+      issue(
+        "body_encoding",
+        "major",
+        "body",
+        `${tool.method} calls do not send a body, but a ${body.encoding} body is set.`,
+        "Send these arguments as query parameters, or fix the method.",
+      ),
+    );
   }
   if (!body) return found;
   const files = body.files ?? [];
   if (files.length && body.encoding !== "multipart") {
-    found.push(issue("body_encoding", "blocker", "body.files", `File arguments need a multipart body, but the encoding is ${body.encoding}.`, "Use multipart/form-data for file uploads."));
+    found.push(
+      issue(
+        "body_encoding",
+        "blocker",
+        "body.files",
+        `File arguments need a multipart body, but the encoding is ${body.encoding}.`,
+        "Use multipart/form-data for file uploads.",
+      ),
+    );
   }
   for (const name of files) {
-    if (!(name in properties)) found.push(issue("param_missing", "major", "body.files", `File argument ${name} is not in the input schema.`, `Add ${name} to inputSchema.`));
+    if (!(name in properties))
+      found.push(
+        issue("param_missing", "major", "body.files", `File argument ${name} is not in the input schema.`, `Add ${name} to inputSchema.`),
+      );
   }
   if (body.root && !(body.root in properties)) {
-    found.push(issue("body_shape", "blocker", "body.root", `The body root argument ${body.root} is not in the input schema.`, `Add ${body.root} to inputSchema or drop root.`));
+    found.push(
+      issue(
+        "body_shape",
+        "blocker",
+        "body.root",
+        `The body root argument ${body.root} is not in the input schema.`,
+        `Add ${body.root} to inputSchema or drop root.`,
+      ),
+    );
   }
   if (body.root && bodyArgs.some((name) => name !== body.root)) {
-    found.push(issue("body_shape", "major", "body.root", `The whole body is ${body.root}, but other arguments would also go to the body.`, "Map the other arguments to path, query, or header, or drop root."));
+    found.push(
+      issue(
+        "body_shape",
+        "major",
+        "body.root",
+        `The whole body is ${body.root}, but other arguments would also go to the body.`,
+        "Map the other arguments to path, query, or header, or drop root.",
+      ),
+    );
   }
   for (const name of Object.keys(body.fields ?? {})) {
-    if (!(name in properties)) found.push(issue("body_shape", "major", "body.fields", `Body field mapping names unknown argument ${name}.`, `Add ${name} to inputSchema or drop the mapping.`));
+    if (!(name in properties))
+      found.push(
+        issue(
+          "body_shape",
+          "major",
+          "body.fields",
+          `Body field mapping names unknown argument ${name}.`,
+          `Add ${name} to inputSchema or drop the mapping.`,
+        ),
+      );
   }
   return found;
 }
@@ -128,22 +220,56 @@ export function lintTool(tool: HostedTool, operation: Pick<McpOperation, "method
   const required = new Set(Array.isArray(schema.required) ? schema.required.filter((name): name is string => typeof name === "string") : []);
   if (operation) {
     if (operation.method !== tool.method) {
-      found.push(issue("method_wrong", "blocker", "method", `The operation is ${operation.method} but the tool calls ${tool.method}.`, `Use ${operation.method}.`));
+      found.push(
+        issue(
+          "method_wrong",
+          "blocker",
+          "method",
+          `The operation is ${operation.method} but the tool calls ${tool.method}.`,
+          `Use ${operation.method}.`,
+        ),
+      );
     } else if (toolKey(tool, context.basePath, context.serverBase) !== operationKeyOf(operation, context.basePath, context.serverBase)) {
       const expected = pathSkeleton(operation.path);
-      found.push(issue("path_wrong", "major", "path", `The tool path ${tool.path} does not match the operation path ${operation.path}.`, `Use the documented path ${operation.path} (shape ${expected}).`));
+      found.push(
+        issue(
+          "path_wrong",
+          "major",
+          "path",
+          `The tool path ${tool.path} does not match the operation path ${operation.path}.`,
+          `Use the documented path ${operation.path} (shape ${expected}).`,
+        ),
+      );
     }
   }
   for (const name of pathNames(tool.path)) {
     if (!(name in properties)) {
-      found.push(issue("param_missing", "blocker", `inputSchema.properties.${name}`, `Path placeholder {${name}} has no argument.`, `Add ${name} as a required string argument.`));
+      found.push(
+        issue(
+          "param_missing",
+          "blocker",
+          `inputSchema.properties.${name}`,
+          `Path placeholder {${name}} has no argument.`,
+          `Add ${name} as a required string argument.`,
+        ),
+      );
     } else if (!required.has(name)) {
-      found.push(issue("param_required", "major", "inputSchema.required", `Path argument ${name} is not required.`, `Mark ${name} as required.`));
+      found.push(
+        issue("param_required", "major", "inputSchema.required", `Path argument ${name} is not required.`, `Mark ${name} as required.`),
+      );
     }
   }
   for (const name of required) {
     if (!(name in properties)) {
-      found.push(issue("param_required", "major", "inputSchema.required", `Required argument ${name} is not defined.`, `Define ${name} or remove it from required.`));
+      found.push(
+        issue(
+          "param_required",
+          "major",
+          "inputSchema.required",
+          `Required argument ${name} is not defined.`,
+          `Define ${name} or remove it from required.`,
+        ),
+      );
     }
   }
   for (const [name, value] of Object.entries(properties)) {
@@ -152,7 +278,9 @@ export function lintTool(tool: HostedTool, operation: Pick<McpOperation, "method
   }
   found.push(...paramIssues(tool, properties), ...bodyIssues(tool, properties));
   if (!tool.description.trim()) {
-    found.push(issue("description_poor", "minor", "description", "The tool has no description.", "Describe in one sentence what the call does."));
+    found.push(
+      issue("description_poor", "minor", "description", "The tool has no description.", "Describe in one sentence what the call does."),
+    );
   }
   return found;
 }

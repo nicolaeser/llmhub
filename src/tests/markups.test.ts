@@ -266,10 +266,7 @@ const slice = (row: Partial<UsageSlice>): UsageSlice => ({
 });
 
 test("purchase cost rolls up only when it was loaded", () => {
-  const priced = [
-    slice({ orgId: "o1", cost: 1.15, purchaseCost: 1 }),
-    slice({ orgId: "o1", cost: 2.3, purchaseCost: 2 }),
-  ];
+  const priced = [slice({ orgId: "o1", cost: 1.15, purchaseCost: 1 }), slice({ orgId: "o1", cost: 2.3, purchaseCost: 2 })];
   const [org] = groupSpend(priced, "orgId");
   assert.ok(Math.abs((org?.purchase ?? 0) - 3) < 1e-9);
   assert.ok(Math.abs((org?.spend ?? 0) - 3.45) < 1e-9);
@@ -370,22 +367,29 @@ test("usage loads purchase cost only with the margins permission", async () => {
   db.usage = [usageRow({ cost: 1.2, purchaseCost: 1 }), usageRow({ cost: 2.4, purchaseCost: 2, model: "claude-x" })];
   const priced = await asCaller(["spend:read", "pricing:read"], () => loadUsage(7));
   near(priced.purchase ?? -1, 3);
-  assert.deepEqual(priced.chargeback.map((row) => row.purchase), [2, 1]);
+  assert.deepEqual(
+    priced.chargeback.map((row) => row.purchase),
+    [2, 1],
+  );
   near(priced.byOrg[0]?.purchase ?? -1, 3);
   const blind = await asCaller(["spend:read"], () => loadUsage(7));
   assert.equal(blind.purchase, null);
   near(blind.spend, 3.6);
-  assert.equal(blind.chargeback.some((row) => "purchase" in row), false);
-  assert.equal(blind.byOrg.some((row) => "purchase" in row), false);
+  assert.equal(
+    blind.chargeback.some((row) => "purchase" in row),
+    false,
+  );
+  assert.equal(
+    blind.byOrg.some((row) => "purchase" in row),
+    false,
+  );
 });
 
 test("the chargeback export adds purchase cost and margin only for callers who may see margins", async () => {
   const { GET } = await import("@/app/internal-api/usage/chargeback/route");
   db.usage = [usageRow({ cost: 1.2, purchaseCost: 1 })];
   const download = (permissions: Permission[]) =>
-    asCaller(permissions, async () =>
-      (await GET(new NextRequest("http://hub.local/internal-api/usage/chargeback"))).text(),
-    );
+    asCaller(permissions, async () => (await GET(new NextRequest("http://hub.local/internal-api/usage/chargeback"))).text());
   const [pricedHeader] = (await download(["spend:read", "pricing:read"])).split("\n");
   assert.equal(pricedHeader, CHARGEBACK_MARGIN_COLUMNS.join(","));
   const [blindHeader, blindLine] = (await download(["spend:read"])).split("\n");

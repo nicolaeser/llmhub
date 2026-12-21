@@ -362,9 +362,7 @@ export class McpClient {
     const relayed = typeof message.method === "string" && this.hooks?.onRequest ? await this.hooks.onRequest(message).catch(() => null) : null;
     const reply = relayed ? { jsonrpc: "2.0", id: message.id, result: relayed } : legacyReply(message);
     if (!reply) return;
-    const res = await this.send("POST", this.options.url, this.legacyHeaders(), JSON.stringify(reply), signal).catch(
-      () => null,
-    );
+    const res = await this.send("POST", this.options.url, this.legacyHeaders(), JSON.stringify(reply), signal).catch(() => null);
     await cancelQuietly(res?.body);
   }
 
@@ -415,8 +413,7 @@ export class McpClient {
       return legacy ? new EraSwitch("legacy", reason, legacy) : reason;
     }
     if (code !== null && MODERN_ERRORS.has(code)) return rpcError(message!);
-    const reason =
-      message?.error ? rpcError(message) : new McpError(status >= 300 ? "MCP_HTTP_ERROR" : "MCP_PROTOCOL_ERROR", `HTTP ${status}`);
+    const reason = message?.error ? rpcError(message) : new McpError(status >= 300 ? "MCP_HTTP_ERROR" : "MCP_PROTOCOL_ERROR", `HTTP ${status}`);
     if (code === METHOD_NOT_FOUND && method === "server/discover") return new EraSwitch("legacy", reason);
     if (status === 404 && code === METHOD_NOT_FOUND) return reason;
     if (FALLBACK_STATUS.has(status)) return new EraSwitch("legacy", reason);
@@ -431,7 +428,11 @@ export class McpClient {
       const requests = asMap(result.inputRequests) ?? {};
       const state = typeof result.requestState === "string" ? { requestState: result.requestState } : {};
       const needed = Object.keys(requests).length > 0;
-      const responses = !needed ? {} : round < MAX_INPUT_ROUNDS && this.hooks?.onInputRequired ? await this.hooks.onInputRequired(requests) : null;
+      const responses = !needed
+        ? {}
+        : round < MAX_INPUT_ROUNDS && this.hooks?.onInputRequired
+          ? await this.hooks.onInputRequired(requests)
+          : null;
       if (!responses || round >= MAX_INPUT_ROUNDS) throw new McpError("MCP_INPUT_REQUIRED");
       current = { ...params, ...(needed ? { inputResponses: responses } : {}), ...state };
     }
@@ -511,13 +512,7 @@ export class McpClient {
     const id = this.nextId++;
     const signal = this.signal(outer);
     const initialize = method === "initialize";
-    const res = await this.send(
-      "POST",
-      this.options.url,
-      this.legacyHeaders(),
-      JSON.stringify({ jsonrpc: "2.0", id, method, params }),
-      signal,
-    );
+    const res = await this.send("POST", this.options.url, this.legacyHeaders(), JSON.stringify({ jsonrpc: "2.0", id, method, params }), signal);
     if (res.status === 404 && this.sessionId && !initialize) {
       await cancelQuietly(res.body);
       throw new McpError("MCP_HTTP_ERROR", "session expired");
@@ -534,13 +529,7 @@ export class McpClient {
   }
 
   private async legacyNotify(method: string, outer?: AbortSignal): Promise<void> {
-    const res = await this.send(
-      "POST",
-      this.options.url,
-      this.legacyHeaders(),
-      JSON.stringify({ jsonrpc: "2.0", method }),
-      this.signal(outer),
-    );
+    const res = await this.send("POST", this.options.url, this.legacyHeaders(), JSON.stringify({ jsonrpc: "2.0", method }), this.signal(outer));
     await cancelQuietly(res.body);
     if (!res.ok) throw new McpError("MCP_HTTP_ERROR", `HTTP ${res.status}`);
   }
@@ -706,7 +695,12 @@ export class McpClient {
       const previous = this.hooks;
       this.hooks = hooks ?? null;
       try {
-        return await this.request("tools/call", { name, arguments: args, ...meta }, outer, input ? paramHeaders(headerParams(input) ?? [], args) : {});
+        return await this.request(
+          "tools/call",
+          { name, arguments: args, ...meta },
+          outer,
+          input ? paramHeaders(headerParams(input) ?? [], args) : {},
+        );
       } finally {
         this.hooks = previous;
       }

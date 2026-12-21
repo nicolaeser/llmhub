@@ -9,15 +9,7 @@ import type {
   McpDocsFetchPolicy,
   McpDocsReason,
 } from "@/types/mcp-docs";
-import type {
-  McpDocsAuth,
-  McpDocsCookie,
-  McpDocsJar,
-  McpDocsResponse,
-  McpDocsSession,
-  McpFetch,
-  McpLinkedDocument,
-} from "@/types/mcp";
+import type { McpDocsAuth, McpDocsCookie, McpDocsJar, McpDocsResponse, McpDocsSession, McpFetch, McpLinkedDocument } from "@/types/mcp";
 
 export const MAX_LINKED_DOCS_BYTES = 8_000_000;
 const FETCH_TIMEOUT_MS = 20_000;
@@ -300,7 +292,8 @@ export const DOCS_FETCH_POLICY: McpDocsFetchPolicy = {
   maxRetryWaitMs: 120_000,
 };
 
-const CRAWL_ACCEPT = "text/html, application/xhtml+xml, text/markdown, text/plain;q=0.9, application/json;q=0.9, application/yaml;q=0.8, */*;q=0.5";
+const CRAWL_ACCEPT =
+  "text/html, application/xhtml+xml, text/markdown, text/plain;q=0.9, application/json;q=0.9, application/yaml;q=0.8, */*;q=0.5";
 const CRAWL_REDIRECTS = 5;
 const RETRY_STATUS = new Set([408, 425, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524]);
 const PAUSE_STATUS = new Set([429, 503]);

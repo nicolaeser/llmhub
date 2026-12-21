@@ -29,10 +29,7 @@ export default function ConfirmDialog({
   children?: ReactNode;
 }) {
   const backdrop = (
-    <AlertDialog.Backdrop
-      variant="blur"
-      {...(children ? {} : { isOpen: state?.isOpen ?? false, onOpenChange: state?.setOpen })}
-    >
+    <AlertDialog.Backdrop variant="blur" {...(children ? {} : { isOpen: state?.isOpen ?? false, onOpenChange: state?.setOpen })}>
       <AlertDialog.Container>
         <AlertDialog.Dialog className="max-w-md">
           <AlertDialog.Header>
@@ -49,12 +46,7 @@ export default function ConfirmDialog({
             <Button slot="close" variant="tertiary" autoFocus={focusCancel}>
               {cancelLabel}
             </Button>
-            <Button
-              slot="close"
-              variant={status === "danger" ? "danger" : "primary"}
-              isPending={pending}
-              onPress={onConfirm}
-            >
+            <Button slot="close" variant={status === "danger" ? "danger" : "primary"} isPending={pending} onPress={onConfirm}>
               {confirmLabel}
             </Button>
           </AlertDialog.Footer>

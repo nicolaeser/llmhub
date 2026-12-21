@@ -307,7 +307,10 @@ test("known values are matched on word boundaries and never inside placeholders"
   assert.deepEqual(starts, [6, text.lastIndexOf(USER)]);
   const name = "PERSON_1";
   const placed = `[${name}] and ${name}`;
-  assert.deepEqual(knownValueSpans(placed, [{ entity: "PERSON", value: name }]).map((span) => span.start), [placed.lastIndexOf(name)]);
+  assert.deepEqual(
+    knownValueSpans(placed, [{ entity: "PERSON", value: name }]).map((span) => span.start),
+    [placed.lastIndexOf(name)],
+  );
   assert.deepEqual(knownValueSpans("a b", [{ entity: "PERSON", value: "a" }]), []);
 });
 
@@ -316,7 +319,15 @@ test("input guardrails leave the safeguards alone while still screening the conv
     ...defaultGuardrails(),
     injection: { enabled: true, action: "block", checks: [] },
     rules: [
-      { id: "r1", name: "Destructive", kind: "denylist", target: "input", action: "block", patterns: ["delete", "exfiltrate"], caseSensitive: false },
+      {
+        id: "r1",
+        name: "Destructive",
+        kind: "denylist",
+        target: "input",
+        action: "block",
+        patterns: ["delete", "exfiltrate"],
+        caseSensitive: false,
+      },
       { id: "r2", name: "Force removal", kind: "regex", target: "input", action: "mask", patterns: ["rm -rf"], caseSensitive: false },
     ],
   };

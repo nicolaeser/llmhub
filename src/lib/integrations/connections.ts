@@ -39,7 +39,10 @@ export async function saveConnection(raw: unknown): Promise<IntegrationPage> {
       ? { apiKey: input.secret }
       : input.authMethod === "oauth2"
         ? { clientSecret: input.secret }
-        : { apiKey: input.secret, accessToken: input.authMethod === "bearer" || input.authMethod === "service_account" ? input.secret : undefined }
+        : {
+            apiKey: input.secret,
+            accessToken: input.authMethod === "bearer" || input.authMethod === "service_account" ? input.secret : undefined,
+          }
     : null;
   const secretData = envelope ? sealEnvelope(envelope) : undefined;
   if (input.authMethod !== "none" && !secretData && !input.id) fail("CREDENTIAL_REQUIRED");
@@ -72,7 +75,14 @@ export async function saveConnection(raw: unknown): Promise<IntegrationPage> {
         sealedSecret: secretData,
         metadata: asJson(metadata),
       },
-      update: { sealedSecret: secretData, label: input.label ?? "", kind: input.authMethod, metadata: asJson(metadata), revokedAt: null, rotatedAt: new Date() },
+      update: {
+        sealedSecret: secretData,
+        label: input.label ?? "",
+        kind: input.authMethod,
+        metadata: asJson(metadata),
+        revokedAt: null,
+        rotatedAt: new Date(),
+      },
     });
   }
   await audit(session, "integration.connection_save", connection.id, { authMethod: input.authMethod, hasSecret: Boolean(secretData) });
@@ -159,7 +169,11 @@ export async function checkConnection(connectionId: string): Promise<Integration
   if (!connection.baseUrl) healthError = "MCP_URL_INVALID";
   else {
     try {
-      const response = await guardedFetch(connection.internal)(connection.baseUrl, { method: "GET", headers: {}, signal: AbortSignal.timeout(10_000) });
+      const response = await guardedFetch(connection.internal)(connection.baseUrl, {
+        method: "GET",
+        headers: {},
+        signal: AbortSignal.timeout(10_000),
+      });
       await response.body?.cancel();
       status = response.status >= 200 && response.status < 300 ? "healthy" : "error";
       healthError = status === "healthy" ? "" : `http_${response.status}`;

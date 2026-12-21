@@ -32,18 +32,7 @@ export type S3AddressingSetting = "auto" | "path" | "virtual-hosted" | "domain";
 
 export type S3AddressingStyle = Exclude<S3AddressingSetting, "auto">;
 
-export type S3PresetId =
-  | "aws"
-  | "r2"
-  | "minio"
-  | "rustfs"
-  | "hetzner"
-  | "b2"
-  | "wasabi"
-  | "spaces"
-  | "scaleway"
-  | "ionos"
-  | "custom";
+export type S3PresetId = "aws" | "r2" | "minio" | "rustfs" | "hetzner" | "b2" | "wasabi" | "spaces" | "scaleway" | "ionos" | "custom";
 
 export type S3Preset = {
   id: S3PresetId;

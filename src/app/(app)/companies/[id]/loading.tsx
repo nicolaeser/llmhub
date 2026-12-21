@@ -13,14 +13,5 @@ export default function CompanyLoading() {
   const scope = useConsoleScope();
   const alias = scope.scope.kind === "platform" ? companyAlias(scope, params.id ?? "") : undefined;
   if (!alias) return <PageLoading header tabs stats={4} layout="panels" />;
-  return (
-    <PageLoading
-      icon={Building2}
-      title={alias}
-      back={{ href: "/companies", label: t("detail.back") }}
-      tabs
-      stats={4}
-      layout="panels"
-    />
-  );
+  return <PageLoading icon={Building2} title={alias} back={{ href: "/companies", label: t("detail.back") }} tabs stats={4} layout="panels" />;
 }

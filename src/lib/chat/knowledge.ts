@@ -53,6 +53,9 @@ export async function chatKnowledgeStores(session: AuthenticatedSession, ids: re
   const rows = await visibleStores(session, ids);
   if (!rows.length) return [];
   const names = new Map(rows.map((row) => [row.id, row.name]));
-  const stores = await playgroundSearchStores(session, rows.map((row) => row.id));
+  const stores = await playgroundSearchStores(
+    session,
+    rows.map((row) => row.id),
+  );
   return stores.map((store) => ({ store, name: names.get(store.id) ?? store.id }));
 }

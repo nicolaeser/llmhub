@@ -70,8 +70,7 @@ export default function LogsPage() {
   const missedRows = useRef(false);
   const staleOthers = useRef(false);
   const logsState = useActionData(
-    () =>
-      loadLogsAction({ page: 1, pageSize: PAGE_SIZE, filters: queryFilters(logFiltersFromSearch(window.location.search)) }),
+    () => loadLogsAction({ page: 1, pageSize: PAGE_SIZE, filters: queryFilters(logFiltersFromSearch(window.location.search)) }),
     (data) => {
       if (data.page !== 1) return;
       staleOthers.current = false;
@@ -214,15 +213,12 @@ export default function LogsPage() {
   }, [page, filters, connected, setLogs]);
 
   if (!logs || !options) {
-    return (
-      <PageStatus icon={Activity} title={t("title")} subtitle={t("subtitle")} state={logsState} filters={5} tabs layout="rows" />
-    );
+    return <PageStatus icon={Activity} title={t("title")} subtitle={t("subtitle")} state={logsState} filters={5} tabs layout="rows" />;
   }
 
   const kind = activeKind;
   const keyLabel = (id: string) => options.keys.find((item) => item.id === id)?.label ?? "";
-  const total =
-    kind === "requests" ? logs.requestTotal : kind === "spend" ? logs.spendTotal : logs.auditTotal;
+  const total = kind === "requests" ? logs.requestTotal : kind === "spend" ? logs.spendTotal : logs.auditTotal;
   const newer = page > 1 && fresh && fresh.since === newestSeen && fresh.count > 0 ? fresh : null;
 
   return (
@@ -259,13 +255,7 @@ export default function LogsPage() {
           </Dropdown>
         }
       />
-      <LogFilters
-        key={`filters:${filterKey}`}
-        pending={pending}
-        options={options}
-        initial={filters}
-        onApply={applyFilters}
-      />
+      <LogFilters key={`filters:${filterKey}`} pending={pending} options={options} initial={filters} onApply={applyFilters} />
       {filters.keyId ? <KeyUsageCard key={filters.keyId} keyId={filters.keyId} stream={stream} className="mb-4" /> : null}
       <Tabs
         variant="secondary"
@@ -317,65 +307,57 @@ export default function LogsPage() {
           stream={stream}
           keyLabel={keyLabel}
           onOpen={openSession}
-          onClearBlocking={() =>
-            applyFilters({ ...filters, status: "", pii: false, guardrail: "", guardrailHit: "", label: "", to: "" })
-          }
+          onClearBlocking={() => applyFilters({ ...filters, status: "", pii: false, guardrail: "", guardrailHit: "", label: "", to: "" })}
         />
       ) : (
         <>
-        {newer ? (
-          <div className="mb-4 flex flex-wrap items-center gap-2" aria-live="polite">
-            <Button size="sm" variant="secondary" isPending={pending} onPress={() => load(1, filters)}>
-              <ArrowUp size={14} aria-hidden />
-              {t("newRequests", { count: newer.count, capped: String(newer.capped) })}
-            </Button>
-          </div>
-        ) : null}
-
-        {kind === "requests" && page === 1 && !pending ? (
-          <RunningRequests
-            items={stream.running}
-            outputById={stream.output}
-            keyLabel={keyLabel}
-            action={
-              <Button size="sm" variant="secondary" onPress={() => setSearchParams({ tab: "live" })}>
-                <Radio size={14} aria-hidden />
-                {t("live.board.open")}
+          {newer ? (
+            <div className="mb-4 flex flex-wrap items-center gap-2" aria-live="polite">
+              <Button size="sm" variant="secondary" isPending={pending} onPress={() => load(1, filters)}>
+                <ArrowUp size={14} aria-hidden />
+                {t("newRequests", { count: newer.count, capped: String(newer.capped) })}
               </Button>
-            }
-            className="mb-4"
-          />
-        ) : null}
+            </div>
+          ) : null}
 
-        {pending ? <SectionLoading shape="table" rows={8} /> : <LogTable kind={kind} logs={logs} onOpen={openDetail} />}
+          {kind === "requests" && page === 1 && !pending ? (
+            <RunningRequests
+              items={stream.running}
+              outputById={stream.output}
+              keyLabel={keyLabel}
+              action={
+                <Button size="sm" variant="secondary" onPress={() => setSearchParams({ tab: "live" })}>
+                  <Radio size={14} aria-hidden />
+                  {t("live.board.open")}
+                </Button>
+              }
+              className="mb-4"
+            />
+          ) : null}
 
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-          {pending ? (
-            <Skeleton className="h-3.5 w-40 rounded-lg" />
-          ) : (
-            <p className="text-sm text-muted">{t("pageStatus", { page, total, pageSize: logs.pageSize })}</p>
-          )}
-          <div className="flex gap-2">
-            <Button
-              variant="secondary"
-              size="sm"
-              isDisabled={page <= 1}
-              isPending={pending}
-              onPress={() => load(page - 1, filters)}
-            >
-              {t("prev")}
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              isDisabled={page * logs.pageSize >= total}
-              isPending={pending}
-              onPress={() => load(page + 1, filters)}
-            >
-              {t("next")}
-            </Button>
+          {pending ? <SectionLoading shape="table" rows={8} /> : <LogTable kind={kind} logs={logs} onOpen={openDetail} />}
+
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+            {pending ? (
+              <Skeleton className="h-3.5 w-40 rounded-lg" />
+            ) : (
+              <p className="text-sm text-muted">{t("pageStatus", { page, total, pageSize: logs.pageSize })}</p>
+            )}
+            <div className="flex gap-2">
+              <Button variant="secondary" size="sm" isDisabled={page <= 1} isPending={pending} onPress={() => load(page - 1, filters)}>
+                {t("prev")}
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                isDisabled={page * logs.pageSize >= total}
+                isPending={pending}
+                onPress={() => load(page + 1, filters)}
+              >
+                {t("next")}
+              </Button>
+            </div>
           </div>
-        </div>
         </>
       )}
 

@@ -241,13 +241,7 @@ export function parseClaudeResets(payload: JsonMap | null): ClaudeResetBlock | n
   const weeklyResetsAt = timestamp(block.weekly_resets_at);
   const cooldownUntil = timestamp(block.cooldown_until);
   const exhausted = windowList(block.exhausted);
-  if (
-    reason === undefined ||
-    atLimit === undefined ||
-    weeklyResetsAt === undefined ||
-    cooldownUntil === undefined ||
-    exhausted === undefined
-  ) {
+  if (reason === undefined || atLimit === undefined || weeklyResetsAt === undefined || cooldownUntil === undefined || exhausted === undefined) {
     return null;
   }
   const next = block.next_grant_id;

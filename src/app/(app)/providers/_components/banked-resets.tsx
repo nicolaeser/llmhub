@@ -63,13 +63,9 @@ export default function BankedResets({
           <TimerReset size={14} aria-hidden className="text-muted" />
           <p className="text-sm font-medium">{t("title")}</p>
         </div>
-        {canRedeem ? (
-          <ResetButton name={row.name} retry={redeem.retry} pending={redeem.pending} onPress={() => redeem.show()} />
-        ) : null}
+        {canRedeem ? <ResetButton name={row.name} retry={redeem.retry} pending={redeem.pending} onPress={() => redeem.show()} /> : null}
       </div>
-      <p className="text-sm text-muted">
-        {tLimits("resetCredits", { available: credits.available, applicable: credits.applicable })}
-      </p>
+      <p className="text-sm text-muted">{tLimits("resetCredits", { available: credits.available, applicable: credits.applicable })}</p>
       {credits.expiresAt ? (
         <p className="text-xs text-muted">
           {t("expires", { when: format.relativeTime(new Date(credits.expiresAt), now), date: stamp(credits.expiresAt) })}
@@ -124,9 +120,7 @@ export default function BankedResets({
         <p className="text-xs text-muted">{t("ineligible", { reason: credits.ineligibleReason ?? "unknown" })}</p>
       ) : null}
       {cooling && options.length === 0 ? (
-        <p className="text-xs text-warning">
-          {t("cooldown", { when: format.relativeTime(cooling, now), date: stamp(credits.cooldownUntil!) })}
-        </p>
+        <p className="text-xs text-warning">{t("cooldown", { when: format.relativeTime(cooling, now), date: stamp(credits.cooldownUntil!) })}</p>
       ) : null}
       {waitingForLimit && options.length === 0 ? <p className="text-xs text-muted">{t("needsLimit")}</p> : null}
       {credits.pending ? (

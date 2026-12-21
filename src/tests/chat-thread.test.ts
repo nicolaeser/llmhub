@@ -140,10 +140,7 @@ test("repairStreamingMarkdown holds a table back until its delimiter row is comp
   assert.equal(repairStreamingMarkdown("Results:\n\n| a | b |"), "Results:");
   assert.equal(repairStreamingMarkdown("Results:\n\n| a | b |\n| --- | -"), "Results:");
   assert.equal(repairStreamingMarkdown("Results:\n\n| a | b |\n| --- | --- |\n"), "Results:\n\n| a | b |\n| --- | --- |\n");
-  assert.equal(
-    repairStreamingMarkdown("Results:\n\n| a | b |\n| --- | --- |\n| 1 | 2"),
-    "Results:\n\n| a | b |\n| --- | --- |\n| 1 | 2",
-  );
+  assert.equal(repairStreamingMarkdown("Results:\n\n| a | b |\n| --- | --- |\n| 1 | 2"), "Results:\n\n| a | b |\n| --- | --- |\n| 1 | 2");
 });
 
 test("repairStreamingMarkdown closes unfinished inline code and bold text", () => {
@@ -196,8 +193,14 @@ test("userContent splits text, images, and documents", () => {
     { type: "text", text: "second" },
   ]);
   assert.equal(content.text, "first\n\nsecond");
-  assert.deepEqual(content.images.map((item) => item.attachment.id), ["a"]);
-  assert.deepEqual(content.documents.map((item) => item.id), ["d"]);
+  assert.deepEqual(
+    content.images.map((item) => item.attachment.id),
+    ["a"],
+  );
+  assert.deepEqual(
+    content.documents.map((item) => item.id),
+    ["d"],
+  );
 });
 
 test("answerText joins the visible text parts for copying", () => {
@@ -305,24 +308,9 @@ test("looksCut only reports text the server shortened", () => {
 });
 
 test("pickSuggestions only offers what the user has and fills with general prompts", () => {
-  assert.deepEqual(pickSuggestions({ tools: 0, knowledge: 0, images: false, documents: false }), [
-    "write",
-    "explain",
-    "code",
-    "plan",
-  ]);
-  assert.deepEqual(pickSuggestions({ tools: 2, knowledge: 0, images: true, documents: false }), [
-    "tools",
-    "image",
-    "write",
-    "explain",
-  ]);
-  assert.deepEqual(pickSuggestions({ tools: 1, knowledge: 3, images: true, documents: true }), [
-    "tools",
-    "knowledge",
-    "image",
-    "document",
-  ]);
+  assert.deepEqual(pickSuggestions({ tools: 0, knowledge: 0, images: false, documents: false }), ["write", "explain", "code", "plan"]);
+  assert.deepEqual(pickSuggestions({ tools: 2, knowledge: 0, images: true, documents: false }), ["tools", "image", "write", "explain"]);
+  assert.deepEqual(pickSuggestions({ tools: 1, knowledge: 3, images: true, documents: true }), ["tools", "knowledge", "image", "document"]);
 });
 
 test("greeting helpers read the hour and the first name", () => {

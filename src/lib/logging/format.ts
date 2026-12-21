@@ -17,12 +17,19 @@ export function writeLogLine(level: LogLevel, event: string, meta?: LogMeta): vo
 }
 
 export function errorSummary(text: string): string {
-  const summary = text.split("\n").map((part) => part.trim()).find(Boolean) ?? "";
+  const summary =
+    text
+      .split("\n")
+      .map((part) => part.trim())
+      .find(Boolean) ?? "";
   return summary.slice(0, MAX_ERROR_TEXT);
 }
 
 export function errorReason(text: string): string {
-  const lines = text.split("\n").map((part) => part.trim()).filter(Boolean);
+  const lines = text
+    .split("\n")
+    .map((part) => part.trim())
+    .filter(Boolean);
   const [heading = "", ...rest] = lines;
   const detail = rest.at(-1) ?? "";
   const reason = heading.endsWith(":") && detail && !detail.includes('"') ? `${heading} ${detail}` : heading;

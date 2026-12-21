@@ -29,11 +29,7 @@ export function appSessionFields(device: AppDevice): SessionFields {
   };
 }
 
-export async function finishAppSession(
-  issue: IssuedSession,
-  factor: SessionFactor,
-  device: AppDevice,
-): Promise<AppSessionGrant> {
+export async function finishAppSession(issue: IssuedSession, factor: SessionFactor, device: AppDevice): Promise<AppSessionGrant> {
   const row = await db.orm.public.Session.where({ tokenHash: issue.tokenHash })
     .select("id", "userId", "createdAt", "expiresAt", "ipAddress")
     .first();
@@ -71,11 +67,7 @@ export async function loadAppSession(): Promise<AppSessionPayload> {
   const principal = await requireAppSession();
   const row = await db.orm.public.Session.where({ id: principal.sessionId })
     .select("createdAt", "expiresAt", "deviceName", "platform")
-    .include("sso", (sso) =>
-      sso
-        .select("refreshToken", "validatedAt", "providerId", "issuer")
-        .include("provider", (provider) => provider),
-    )
+    .include("sso", (sso) => sso.select("refreshToken", "validatedAt", "providerId", "issuer").include("provider", (provider) => provider))
     .first();
   if (!row) throw new Error("Unauthorized");
   const factor = SESSION_FACTORS.find((value) => value === principal.secondFactor);

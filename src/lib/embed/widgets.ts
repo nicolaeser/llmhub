@@ -10,7 +10,13 @@ import { embedUrl, newEmbedToken } from "@/lib/embed/tokens";
 import { env } from "@/lib/env";
 import { reportsLimits } from "@/lib/gateway/upstreams/provider-kinds";
 import { requireConsoleUser } from "@/lib/oauth/actor";
-import { EMBED_MAX_DAYS, embedWidgetEnabledSchema, embedWidgetInputSchema, embedWidgetRefSchema, embedWidgetUpdateSchema } from "@/schemas/embed";
+import {
+  EMBED_MAX_DAYS,
+  embedWidgetEnabledSchema,
+  embedWidgetInputSchema,
+  embedWidgetRefSchema,
+  embedWidgetUpdateSchema,
+} from "@/schemas/embed";
 import type { Row } from "@/lib/db/types";
 import type { AuthenticatedSession } from "@/types/auth";
 import type { ScopeKind } from "@/types/console";
@@ -28,14 +34,7 @@ import type {
   EmbedWidgetsPayload,
   EmbedWidgetView,
 } from "@/types/embed";
-import {
-  EMBED_LOCALES,
-  EMBED_METRICS,
-  EMBED_PERIODS,
-  EMBED_SIZES,
-  EMBED_THEMES,
-  EMBED_VISUALS,
-} from "@/types/embed";
+import { EMBED_LOCALES, EMBED_METRICS, EMBED_PERIODS, EMBED_SIZES, EMBED_THEMES, EMBED_VISUALS } from "@/types/embed";
 
 export const EMBED_WIDGETS_PER_USER = 50;
 const DAY_MS = 86_400_000;
@@ -122,17 +121,19 @@ async function targetOptions(session: AuthenticatedSession): Promise<EmbedWidget
   const platform = scopeOf(session) === "platform";
   const [companies, accounts] = await Promise.all([
     platform && hasPerm(session.permissions, PERMISSIONS.TENANCY_READ)
-      ? db.orm.public.Organization.select("id", "alias").orderBy((row) => row.alias.asc()).all()
+      ? db.orm.public.Organization.select("id", "alias")
+          .orderBy((row) => row.alias.asc())
+          .all()
       : [],
     platform && hasPerm(session.permissions, PERMISSIONS.PROVIDERS_READ)
-      ? db.orm.public.ProviderConnection.select("id", "name", "kind").orderBy((row) => row.name.asc()).all()
+      ? db.orm.public.ProviderConnection.select("id", "name", "kind")
+          .orderBy((row) => row.name.asc())
+          .all()
       : [],
   ]);
   return {
     company: companies.map((row): EmbedTargetOption => ({ id: row.id, label: row.alias })),
-    account: accounts
-      .filter((row) => reportsLimits(row.kind))
-      .map((row): EmbedTargetOption => ({ id: row.id, label: row.name })),
+    account: accounts.filter((row) => reportsLimits(row.kind)).map((row): EmbedTargetOption => ({ id: row.id, label: row.name })),
   };
 }
 

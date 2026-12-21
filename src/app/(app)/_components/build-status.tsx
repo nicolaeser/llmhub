@@ -1,15 +1,6 @@
 "use client";
 
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-  useTransition,
-  type ReactNode,
-} from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { Button, toast } from "@heroui/react";
 import { ArrowUpCircle, ExternalLink, RotateCw } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -43,14 +34,7 @@ import {
   UPDATE_RECHECK_MS,
   VERSION_POLL_MS,
 } from "@/lib/updates/build-change";
-import type {
-  BuildInfo,
-  LiveLink,
-  LiveStatus,
-  ServerHealth,
-  UpdaterView,
-  UpdateStatus,
-} from "@/types/updates";
+import type { BuildInfo, LiveLink, LiveStatus, ServerHealth, UpdaterView, UpdateStatus } from "@/types/updates";
 import { loadConsoleAccessAction, loadUpdateStatusAction } from "../_action";
 import InstallUpdate from "./install-update";
 import { updaterActive } from "./updater-history-view";
@@ -91,15 +75,7 @@ async function fetchServedBuild(): Promise<BuildInfo | null> {
   }
 }
 
-export default function BuildStatusProvider({
-  version,
-  access,
-  children,
-}: {
-  version: string;
-  access: string;
-  children: React.ReactNode;
-}) {
+export default function BuildStatusProvider({ version, access, children }: { version: string; access: string; children: React.ReactNode }) {
   const t = useTranslations("Common");
   const [link, setLink] = useState<LiveLink>("connecting");
   const [lostAt, setLostAt] = useState<number | null>(null);
@@ -144,12 +120,9 @@ export default function BuildStatusProvider({
 
   const loadUpdate = useCallback(() => {
     updateCheckedAt.current = Date.now();
-    loadUpdateStatusAction().then(
-      (result) => {
-        if (!isActionFail(result)) setUpdate(result);
-      },
-      check,
-    );
+    loadUpdateStatusAction().then((result) => {
+      if (!isActionFail(result)) setUpdate(result);
+    }, check);
   }, [check]);
 
   const setUpdater = useCallback((view: UpdaterView | null) => {
@@ -392,28 +365,15 @@ export function BuildNotice({ collapsed, fallback = null }: { collapsed: boolean
   if (reloadRequired(status.loaded, status.served?.version ?? null)) {
     return collapsed ? (
       <div className="flex justify-center">
-        <Button
-          isIconOnly
-          size="sm"
-          variant="secondary"
-          aria-label={t("version.reloadLabel")}
-          onPress={reloadPage}
-        >
+        <Button isIconOnly size="sm" variant="secondary" aria-label={t("version.reloadLabel")} onPress={reloadPage}>
           <RotateCw size={14} aria-hidden />
         </Button>
       </div>
     ) : (
       <div className="flex items-center gap-2.5 px-2 py-1">
         <IconTile icon={RotateCw} tone="success" size="sm" />
-        <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
-          {t("version.ready")}
-        </span>
-        <Button
-          size="sm"
-          variant="secondary"
-          aria-label={t("version.reloadLabel")}
-          onPress={reloadPage}
-        >
+        <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">{t("version.ready")}</span>
+        <Button size="sm" variant="secondary" aria-label={t("version.reloadLabel")} onPress={reloadPage}>
           {t("version.reload")}
         </Button>
       </div>
@@ -450,12 +410,8 @@ export function BuildNotice({ collapsed, fallback = null }: { collapsed: boolean
       {!collapsed ? (
         <>
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm font-medium text-foreground">
-              {t("version.updateAvailable")}
-            </span>
-            <span className="block truncate text-xs text-muted">
-              {update.latest}
-            </span>
+            <span className="block truncate text-sm font-medium text-foreground">{t("version.updateAvailable")}</span>
+            <span className="block truncate text-xs text-muted">{update.latest}</span>
           </span>
           <ExternalLink size={14} aria-hidden className="shrink-0 text-muted" />
         </>

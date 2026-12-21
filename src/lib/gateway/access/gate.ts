@@ -91,12 +91,9 @@ export function usageLimitHeaders(gate: GateError, anthropic: boolean, now = Dat
 }
 
 export function restartingError(now = Date.now()): GateError {
-  return new GateError(
-    503,
-    "server_restarting",
-    `the gateway is restarting; retry in ${DRAIN_RETRY_SECONDS} seconds`,
-    { retryAt: now + DRAIN_RETRY_SECONDS * 1000 },
-  );
+  return new GateError(503, "server_restarting", `the gateway is restarting; retry in ${DRAIN_RETRY_SECONDS} seconds`, {
+    retryAt: now + DRAIN_RETRY_SECONDS * 1000,
+  });
 }
 
 export function allowServing(): void {
@@ -238,12 +235,9 @@ export function allowModel(principal: Principal, model: string, requested?: stri
   }
   if (!modelPermitted(principal, model)) {
     const label = modelLabel(model, requested ?? principal.trace?.requestedModel);
-    throw new GateError(
-      403,
-      "model_access_denied",
-      label ? `model ${label} is not allowed for this key` : "model is not allowed for this key",
-      { param: "model" },
-    );
+    throw new GateError(403, "model_access_denied", label ? `model ${label} is not allowed for this key` : "model is not allowed for this key", {
+      param: "model",
+    });
   }
 }
 
@@ -277,10 +271,7 @@ async function rejectRequest(principal: Principal, body: JsonMap, error: GateErr
   throw error;
 }
 
-export async function applyGuardrails(
-  body: JsonMap,
-  principal: Principal,
-): Promise<{ body: JsonMap; output: OutputGuard | null }> {
+export async function applyGuardrails(body: JsonMap, principal: Principal): Promise<{ body: JsonMap; output: OutputGuard | null }> {
   const trace = principal.trace;
   if (trace) {
     trace.request = body;
@@ -296,12 +287,7 @@ export async function applyGuardrails(
   if (trace) trace.request = screened.body;
   if (screened.blocked) {
     if (trace) trace.guardBlocked = true;
-    await rejectRequest(
-      principal,
-      body,
-      new GateError(400, "guardrail_blocked", "request blocked by guardrail policy"),
-      "guardrail_blocked",
-    );
+    await rejectRequest(principal, body, new GateError(400, "guardrail_blocked", "request blocked by guardrail policy"), "guardrail_blocked");
   }
   if (!pii.enabled) return { body: screened.body, output: outputGuard(guardrails, null) };
   const entities = pii.entities.length ? pii.entities : defaultEntityIds();
@@ -323,12 +309,7 @@ export async function applyGuardrails(
   }
   if (pii.mode === "block" && found.size) {
     void alertPiiBlocked(principal, found);
-    await rejectRequest(
-      principal,
-      body,
-      new GateError(400, "pii_blocked", "request blocked by PII policy"),
-      "pii_blocked",
-    );
+    await rejectRequest(principal, body, new GateError(400, "pii_blocked", "request blocked by PII policy"), "pii_blocked");
   }
   const flagOnly = pii.mode === "flag";
   return {

@@ -46,8 +46,14 @@ test("setConsoleLocale stores a supported locale for a console user and rejects 
   assert.deepEqual(await runAsPrincipal(consoleUser, () => setConsoleLocale("de")), { locale: "de" });
   assert.equal((await cookies()).get(LOCALE_COOKIE.name)?.value, "de");
 
-  await assert.rejects(runAsPrincipal(consoleUser, () => setConsoleLocale("fr")), /^Error: VALIDATION$/);
-  await assert.rejects(runAsPrincipal(consoleUser, () => setConsoleLocale(["en"])), /^Error: VALIDATION$/);
+  await assert.rejects(
+    runAsPrincipal(consoleUser, () => setConsoleLocale("fr")),
+    /^Error: VALIDATION$/,
+  );
+  await assert.rejects(
+    runAsPrincipal(consoleUser, () => setConsoleLocale(["en"])),
+    /^Error: VALIDATION$/,
+  );
   assert.equal((await cookies()).get(LOCALE_COOKIE.name)?.value, "de");
 });
 

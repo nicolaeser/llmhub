@@ -47,13 +47,6 @@ function providerLabel(row: Pick<ProviderView, "name">): string {
   return row.name.toLocaleLowerCase();
 }
 
-export function byProviderOrder(
-  a: Pick<ProviderView, "id" | "name" | "enabled">,
-  b: Pick<ProviderView, "id" | "name" | "enabled">,
-): number {
-  return (
-    Number(!a.enabled) - Number(!b.enabled) ||
-    providerLabel(a).localeCompare(providerLabel(b)) ||
-    a.id.localeCompare(b.id)
-  );
+export function byProviderOrder(a: Pick<ProviderView, "id" | "name" | "enabled">, b: Pick<ProviderView, "id" | "name" | "enabled">): number {
+  return Number(!a.enabled) - Number(!b.enabled) || providerLabel(a).localeCompare(providerLabel(b)) || a.id.localeCompare(b.id);
 }

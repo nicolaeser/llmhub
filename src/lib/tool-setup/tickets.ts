@@ -75,10 +75,7 @@ export async function loadAccessibleMcpTargets(session: AuthenticatedSession): P
   if (!canSeeConnectMcp(session)) return [];
   const company = companyOf(session);
   const principal = consolePrincipal(session);
-  const [loadedServers, kbAccess] = await Promise.all([
-    loadMcpServers(chainOf(principal)),
-    sessionKnowledgeAccess(session),
-  ]);
+  const [loadedServers, kbAccess] = await Promise.all([loadMcpServers(chainOf(principal)), sessionKnowledgeAccess(session)]);
   const stores = kbAccess.enabled
     ? await grantableKnowledgeBases({
         userId: session.user.id,
@@ -143,11 +140,7 @@ export async function loadAccessibleMcpTargets(session: AuthenticatedSession): P
   return [...serverTargets, ...kbTargets, ...systemTargets];
 }
 
-function resolveMcpEntries(
-  requested: readonly SetupMcpTargetRef[],
-  accessible: readonly ConnectMcpTarget[],
-  origin: string,
-): SetupMcpEntry[] {
+function resolveMcpEntries(requested: readonly SetupMcpTargetRef[], accessible: readonly ConnectMcpTarget[], origin: string): SetupMcpEntry[] {
   const servers = new Map<string, ConnectMcpTarget>();
   const kbs = new Map<string | null, ConnectMcpTarget>();
   let systemTarget: ConnectMcpTarget | null = null;
@@ -161,11 +154,7 @@ function resolveMcpEntries(
   const entries: SetupMcpEntry[] = [];
   for (const ref of requested) {
     const matched =
-      ref.kind === "server"
-        ? (servers.get(ref.serverId) ?? null)
-        : ref.kind === "kb"
-          ? (kbs.get(ref.storeId) ?? null)
-          : systemTarget;
+      ref.kind === "server" ? (servers.get(ref.serverId) ?? null) : ref.kind === "kb" ? (kbs.get(ref.storeId) ?? null) : systemTarget;
     if (!matched) throw new AuthError("FORBIDDEN");
     if (seen.has(matched.id)) continue;
     seen.add(matched.id);
@@ -198,9 +187,7 @@ export async function createSetupTicket(raw: unknown): Promise<CreatedSetupTicke
   }
 
   const origin = canonicalOrigin(input.origin);
-  const mcpEntries = input.mcp
-    ? resolveMcpEntries(input.mcp.targets, await loadAccessibleMcpTargets(session), origin)
-    : undefined;
+  const mcpEntries = input.mcp ? resolveMcpEntries(input.mcp.targets, await loadAccessibleMcpTargets(session), origin) : undefined;
 
   const plan = setupPlanSchema.parse({
     tool: input.tool,

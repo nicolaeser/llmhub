@@ -47,16 +47,9 @@ export function UpdaterFacts({ updater }: { updater: UpdaterView }) {
         ) : null}
       </ul>
       {disk && disk.totalBytes > 0 ? (
-        <Meter
-          size="sm"
-          value={disk.totalBytes - disk.freeBytes}
-          maxValue={disk.totalBytes}
-          color={low ? "warning" : "accent"}
-        >
+        <Meter size="sm" value={disk.totalBytes - disk.freeBytes} maxValue={disk.totalBytes} color={low ? "warning" : "accent"}>
           <Label>{t("diskLabel")}</Label>
-          <Meter.Output>
-            {t("disk", { free: formatBytes(format, disk.freeBytes), total: formatBytes(format, disk.totalBytes) })}
-          </Meter.Output>
+          <Meter.Output>{t("disk", { free: formatBytes(format, disk.freeBytes), total: formatBytes(format, disk.totalBytes) })}</Meter.Output>
           <Meter.Track>
             <Meter.Fill />
           </Meter.Track>

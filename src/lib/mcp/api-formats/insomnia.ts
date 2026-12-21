@@ -63,7 +63,15 @@ function bodyOf(value: unknown): SampleBody | null {
       const name = text(map?.name);
       if (!map || !name) return [];
       const note = text(map.description);
-      return [{ name, value: text(map.value), description: note, required: map.disabled !== true && requiredHint(note), file: text(map.type) === "file" }];
+      return [
+        {
+          name,
+          value: text(map.value),
+          description: note,
+          required: map.disabled !== true && requiredHint(note),
+          file: text(map.type) === "file",
+        },
+      ];
     });
     return { kind: mimeType === "multipart/form-data" ? "multipart" : "form", fields };
   }
@@ -83,14 +91,22 @@ function parse(raw: string): unknown {
   }
 }
 
-function requestOf(entry: JsonMap, variables: Map<string, string>, tags: string[], inherited: SampleAuth | null | undefined): SampleRequest | null {
+function requestOf(
+  entry: JsonMap,
+  variables: Map<string, string>,
+  tags: string[],
+  inherited: SampleAuth | null | undefined,
+): SampleRequest | null {
   const split = splitTemplateUrl(text(entry.url), variables);
   if (!split) return null;
   const headers = pairs(entry.headers);
-  const query = [...pairs(entry.parameters), ...split.query.filter((param) => !pairs(entry.parameters).some((known) => known.name === param.name))];
+  const query = [
+    ...pairs(entry.parameters),
+    ...split.query.filter((param) => !pairs(entry.parameters).some((known) => known.name === param.name)),
+  ];
   const pathValues = new Map(pairs(entry.pathParameters).map((param) => [param.name, param]));
   const explicit = authOf(entry.authentication);
-  const auth = explicit !== undefined ? explicit : inherited !== undefined ? inherited : headerAuth(headers) ?? queryAuth(query) ?? undefined;
+  const auth = explicit !== undefined ? explicit : inherited !== undefined ? inherited : (headerAuth(headers) ?? queryAuth(query) ?? undefined);
   return {
     name: text(entry.name),
     description: clip(text(entry.description), 4_000),
@@ -108,7 +124,9 @@ function requestOf(entry: JsonMap, variables: Map<string, string>, tags: string[
 }
 
 export function insomniaV4ToOpenApi(root: JsonMap): JsonMap | null {
-  const resources = asList(root.resources).slice(0, MAX_RESOURCES).flatMap((entry) => (asMap(entry) ? [entry as JsonMap] : []));
+  const resources = asList(root.resources)
+    .slice(0, MAX_RESOURCES)
+    .flatMap((entry) => (asMap(entry) ? [entry as JsonMap] : []));
   const byId = new Map(resources.map((resource) => [text(resource._id), resource]));
   const variables = new Map<string, string>();
   for (const resource of resources) {
@@ -130,7 +148,10 @@ export function insomniaV4ToOpenApi(root: JsonMap): JsonMap | null {
     if (resource._type !== "request") continue;
     const groups = groupsOf(resource);
     for (const group of groups) for (const [key, value] of variablesOf(group.environment)) if (!variables.has(key)) variables.set(key, value);
-    const inherited = groups.reduceRight<SampleAuth | null | undefined>((found, group) => (found !== undefined ? found : authOf(group.authentication)), undefined);
+    const inherited = groups.reduceRight<SampleAuth | null | undefined>(
+      (found, group) => (found !== undefined ? found : authOf(group.authentication)),
+      undefined,
+    );
     const names = groups.map((group) => text(group.name)).filter(Boolean);
     const request = requestOf(resource, variables, names.length ? [names.join(" / ")] : [], inherited);
     if (request) requests.push(request);
@@ -153,16 +174,27 @@ export function insomniaV5ToOpenApi(root: JsonMap): JsonMap | null {
       if (!entry || requests.length >= MAX_RESOURCES) continue;
       if (Array.isArray(entry.children)) {
         const own = authOf(entry.authentication);
-        for (const [key, value] of variablesOf(asMap(entry.environment) ?? entry.environment)) if (!variables.has(key)) variables.set(key, value);
+        for (const [key, value] of variablesOf(asMap(entry.environment) ?? entry.environment))
+          if (!variables.has(key)) variables.set(key, value);
         const name = text(entry.name);
         visit(entry.children, name ? [...tags, name] : tags, own !== undefined ? own : auth, depth + 1);
         continue;
       }
       if (!text(entry.url)) continue;
-      const request = requestOf({ ...entry, description: text(asMap(entry.meta)?.description) || text(entry.description) }, variables, tags.length ? [tags.join(" / ")] : [], auth);
+      const request = requestOf(
+        { ...entry, description: text(asMap(entry.meta)?.description) || text(entry.description) },
+        variables,
+        tags.length ? [tags.join(" / ")] : [],
+        auth,
+      );
       if (request) requests.push(request);
     }
   };
   visit(root.collection, [], undefined, 0);
-  return collectionDocument({ title: text(root.name) || "Insomnia collection", description: text(asMap(root.meta)?.description), requests, auth: null });
+  return collectionDocument({
+    title: text(root.name) || "Insomnia collection",
+    description: text(asMap(root.meta)?.description),
+    requests,
+    auth: null,
+  });
 }

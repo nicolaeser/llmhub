@@ -64,10 +64,7 @@ export default function ChatThread({
     seen.current = { first, lastUser, streaming: streamingId };
     if (!pane) return;
     const moved =
-      !previous ||
-      previous.first !== first ||
-      previous.lastUser !== lastUser ||
-      (streamingId !== null && previous.streaming !== streamingId);
+      !previous || previous.first !== first || previous.lastUser !== lastUser || (streamingId !== null && previous.streaming !== streamingId);
     if (!moved) return;
     follow.current = true;
     pane.scrollTop = pane.scrollHeight;

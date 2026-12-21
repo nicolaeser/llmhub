@@ -108,12 +108,27 @@ test("the documents view filters by search, origin, extension, and creator and w
     docs.filter((doc) => matchesFilters(doc, { ...none, query: "release" })).map((doc) => doc.fileId),
     ["one"],
   );
-  assert.deepEqual(docs.filter((doc) => matchesFilters(doc, { ...none, query: "example.test" })).map((doc) => doc.fileId), ["three"]);
-  assert.deepEqual(docs.filter((doc) => matchesFilters(doc, { ...none, type: "origin:url" })).map((doc) => doc.fileId), ["three"]);
-  assert.deepEqual(docs.filter((doc) => matchesFilters(doc, { ...none, type: "ext:pdf" })).map((doc) => doc.fileId), ["two"]);
-  assert.deepEqual(docs.filter((doc) => matchesFilters(doc, { ...none, creator: "u2" })).map((doc) => doc.fileId), ["two"]);
+  assert.deepEqual(
+    docs.filter((doc) => matchesFilters(doc, { ...none, query: "example.test" })).map((doc) => doc.fileId),
+    ["three"],
+  );
+  assert.deepEqual(
+    docs.filter((doc) => matchesFilters(doc, { ...none, type: "origin:url" })).map((doc) => doc.fileId),
+    ["three"],
+  );
+  assert.deepEqual(
+    docs.filter((doc) => matchesFilters(doc, { ...none, type: "ext:pdf" })).map((doc) => doc.fileId),
+    ["two"],
+  );
+  assert.deepEqual(
+    docs.filter((doc) => matchesFilters(doc, { ...none, creator: "u2" })).map((doc) => doc.fileId),
+    ["two"],
+  );
   assert.deepEqual(typeOptions(docs), { origins: ["file", "text", "url"], extensions: ["html", "md", "pdf"] });
-  assert.deepEqual(childFolders(folders, null).map((row) => row.name), ["Archive", "Guides"]);
+  assert.deepEqual(
+    childFolders(folders, null).map((row) => row.name),
+    ["Archive", "Guides"],
+  );
   assert.equal(folderPathLabel(folders, "b"), "Guides / Deep");
   assert.equal(folderDocumentCount(folders, docs, "a"), 2);
 });
@@ -149,8 +164,14 @@ test("live status polls only while a store or one of its sources is busy", () =>
   ] as VectorStoreView[];
   assert.deepEqual(busyStoreIds(stores), ["b", "c"]);
   const merged = mergeStores(stores, [{ ...stores[1]!, status: "completed" }]);
-  assert.deepEqual(merged.map((store) => store.status), ["completed", "completed", "completed"]);
-  assert.deepEqual(mergeStores(stores, [], ["b"]).map((store) => store.id), ["a", "c"]);
+  assert.deepEqual(
+    merged.map((store) => store.status),
+    ["completed", "completed", "completed"],
+  );
+  assert.deepEqual(
+    mergeStores(stores, [], ["b"]).map((store) => store.id),
+    ["a", "c"],
+  );
   assert.equal(detailBusy([{ status: "completed" }], [{ status: "idle" }]), false);
   assert.equal(detailBusy([{ status: "in_progress" }], []), true);
   assert.equal(detailBusy([], [{ status: "running" }]), true);

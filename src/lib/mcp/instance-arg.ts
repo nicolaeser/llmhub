@@ -32,7 +32,9 @@ export function instanceArgDescription(choices: readonly Choice[]): string {
 }
 
 export function withInstanceArg(schema: JsonMap, name: string, choices: readonly Choice[]): JsonMap {
-  const required = Array.isArray(schema.required) ? schema.required.filter((item): item is string => typeof item === "string" && item !== name) : [];
+  const required = Array.isArray(schema.required)
+    ? schema.required.filter((item): item is string => typeof item === "string" && item !== name)
+    : [];
   return {
     ...schema,
     type: "object",

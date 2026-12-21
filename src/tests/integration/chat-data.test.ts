@@ -34,13 +34,7 @@ import {
   CHAT_THUMB_PX,
   CHAT_UNBOUND_TTL_MS,
 } from "@/lib/chat/constants";
-import {
-  createConversation,
-  deleteConversation,
-  getConversation,
-  listConversations,
-  updateConversation,
-} from "@/lib/chat/conversations";
+import { createConversation, deleteConversation, getConversation, listConversations, updateConversation } from "@/lib/chat/conversations";
 import { stopLocalCatalogTasks } from "@/lib/gateway/catalog/catalog-tasks";
 import { putObject } from "@/lib/gateway/storage/objects";
 import { ApiProblem } from "@/lib/http/problem";
@@ -81,7 +75,9 @@ async function rejectsCode(promise: Promise<unknown>, code: string) {
 }
 
 async function png(width: number, height: number): Promise<Buffer> {
-  return sharp({ create: { width, height, channels: 3, background: { r: 40, g: 90, b: 200 } } }).png().toBuffer();
+  return sharp({ create: { width, height, channels: 3, background: { r: 40, g: 90, b: 200 } } })
+    .png()
+    .toBuffer();
 }
 
 function form(bytes: Uint8Array, name: string, type = "application/octet-stream"): FormData {
@@ -145,7 +141,9 @@ afterAll(async () => {
   stopLocalCatalogTasks();
   if (userIds.length) {
     await db.orm.public.ChatConversation.where((row) => row.userId.in(userIds)).deleteAndCount();
-    await db.orm.public.StoredObject.where({ kind: CHAT_OBJECT_KIND }).where((row) => row.owner.in(userIds)).deleteAndCount();
+    await db.orm.public.StoredObject.where({ kind: CHAT_OBJECT_KIND })
+      .where((row) => row.owner.in(userIds))
+      .deleteAndCount();
   }
   await db.orm.public.ModelGroup.where({ alias }).deleteAndCount();
   if (providerId) await db.orm.public.ProviderConnection.where({ id: providerId }).deleteAndCount();
@@ -161,22 +159,54 @@ test("every chat service refuses a person without chat:use and delegated credent
   const allowed = await chatSession();
   const managementKey: AuthenticatedSession = { ...allowed, secondFactor: "MANAGEMENT_KEY" };
   for (const session of [keysOnly, managementKey]) {
-    await rejectsCode(as(session, () => listConversations()), "FORBIDDEN");
-    await rejectsCode(as(session, () => createConversation({ model: alias })), "FORBIDDEN");
-    await rejectsCode(as(session, () => getConversation("c1")), "FORBIDDEN");
-    await rejectsCode(as(session, () => updateConversation("c1", { pinned: true })), "FORBIDDEN");
-    await rejectsCode(as(session, () => deleteConversation("c1")), "FORBIDDEN");
-    await rejectsCode(as(session, async () => uploadAttachment(textForm("hello", "a.txt"))), "FORBIDDEN");
-    await rejectsCode(as(session, () => attachmentContent("a1")), "FORBIDDEN");
+    await rejectsCode(
+      as(session, () => listConversations()),
+      "FORBIDDEN",
+    );
+    await rejectsCode(
+      as(session, () => createConversation({ model: alias })),
+      "FORBIDDEN",
+    );
+    await rejectsCode(
+      as(session, () => getConversation("c1")),
+      "FORBIDDEN",
+    );
+    await rejectsCode(
+      as(session, () => updateConversation("c1", { pinned: true })),
+      "FORBIDDEN",
+    );
+    await rejectsCode(
+      as(session, () => deleteConversation("c1")),
+      "FORBIDDEN",
+    );
+    await rejectsCode(
+      as(session, async () => uploadAttachment(textForm("hello", "a.txt"))),
+      "FORBIDDEN",
+    );
+    await rejectsCode(
+      as(session, () => attachmentContent("a1")),
+      "FORBIDDEN",
+    );
   }
   await rejectsCode(listConversations(), "Unauthorized");
 });
 
 test("conversations are created, renamed, pinned, configured, and deleted without reordering the list", async () => {
   const session = await chatSession();
-  await rejectsProblem(as(session, () => createConversation({ model: uniqueName("missing") })), "VALIDATION", "model");
-  await rejectsProblem(as(session, () => createConversation({ model: alias, extra: true })), "VALIDATION");
-  await rejectsProblem(as(session, () => createConversation({})), "VALIDATION", "model");
+  await rejectsProblem(
+    as(session, () => createConversation({ model: uniqueName("missing") })),
+    "VALIDATION",
+    "model",
+  );
+  await rejectsProblem(
+    as(session, () => createConversation({ model: alias, extra: true })),
+    "VALIDATION",
+  );
+  await rejectsProblem(
+    as(session, () => createConversation({})),
+    "VALIDATION",
+    "model",
+  );
 
   const created = await as(session, () => createConversation({ model: alias, settings: { system: "Be brief.", reasoning: "low" } }));
   assert.equal(created.title, "");
@@ -207,9 +237,20 @@ test("conversations are created, renamed, pinned, configured, and deleted withou
   assert.deepEqual(configured.settings, { ...created.settings, serverIds: ["s1"], imageGeneration: true });
   const narrowed = await as(session, () => updateConversation(created.id, { settings: { serverIds: [] } }));
   assert.deepEqual(narrowed.settings, { ...created.settings, serverIds: [], imageGeneration: true });
-  await rejectsProblem(as(session, () => updateConversation(created.id, { model: uniqueName("missing") })), "VALIDATION", "model");
-  await rejectsProblem(as(session, () => updateConversation(created.id, { title: "" })), "VALIDATION", "title");
-  await rejectsProblem(as(session, () => updateConversation(created.id, { color: "red" })), "VALIDATION");
+  await rejectsProblem(
+    as(session, () => updateConversation(created.id, { model: uniqueName("missing") })),
+    "VALIDATION",
+    "model",
+  );
+  await rejectsProblem(
+    as(session, () => updateConversation(created.id, { title: "" })),
+    "VALIDATION",
+    "title",
+  );
+  await rejectsProblem(
+    as(session, () => updateConversation(created.id, { color: "red" })),
+    "VALIDATION",
+  );
   assert.deepEqual(await as(session, () => updateConversation(created.id, {})), narrowed);
 
   const loaded = await as(session, () => getConversation(created.id));
@@ -217,8 +258,14 @@ test("conversations are created, renamed, pinned, configured, and deleted withou
   assert.equal(loaded.title, "Renamed");
 
   await as(session, () => deleteConversation(created.id));
-  await rejectsCode(as(session, () => getConversation(created.id)), "NOT_FOUND");
-  await rejectsCode(as(session, () => deleteConversation(created.id)), "NOT_FOUND");
+  await rejectsCode(
+    as(session, () => getConversation(created.id)),
+    "NOT_FOUND",
+  );
+  await rejectsCode(
+    as(session, () => deleteConversation(created.id)),
+    "NOT_FOUND",
+  );
 });
 
 test("the list puts pinned first, then the newest, pages with a cursor, and searches titles", async () => {
@@ -244,16 +291,28 @@ test("the list puts pinned first, then the newest, pages with a cursor, and sear
   assert.ok(first.nextCursor);
   const second = await as(session, () => listConversations({ cursor: first.nextCursor! }));
   assert.equal(second.nextCursor, null);
-  assert.deepEqual([...first.rows, ...second.rows].map((row) => row.id), expected);
+  assert.deepEqual(
+    [...first.rows, ...second.rows].map((row) => row.id),
+    expected,
+  );
   assert.deepEqual(Object.keys(first.rows[0]!).sort(), ["createdAt", "id", "messageCount", "model", "pinned", "preview", "title", "updatedAt"]);
 
   const search = await as(session, () => listConversations({ q: "topic 1" }));
   assert.deepEqual(
     search.rows.map((row) => row.title).sort(),
-    plain.map((row) => row.title).filter((title) => title.toLowerCase().includes("topic 1")).sort(),
+    plain
+      .map((row) => row.title)
+      .filter((title) => title.toLowerCase().includes("topic 1"))
+      .sort(),
   );
-  assert.deepEqual((await as(session, () => listConversations({ q: "0% PIN" }))).rows.map((row) => row.id), [pinnedOld.id]);
-  assert.deepEqual((await as(session, () => listConversations({ q: "%" }))).rows.map((row) => row.id), [pinnedOld.id]);
+  assert.deepEqual(
+    (await as(session, () => listConversations({ q: "0% PIN" }))).rows.map((row) => row.id),
+    [pinnedOld.id],
+  );
+  assert.deepEqual(
+    (await as(session, () => listConversations({ q: "%" }))).rows.map((row) => row.id),
+    [pinnedOld.id],
+  );
   assert.deepEqual((await as(session, () => listConversations({ q: "_" }))).rows, []);
   assert.deepEqual((await as(session, () => listConversations({ q: "other" }))).rows, []);
 
@@ -276,9 +335,20 @@ test("the list puts pinned first, then the newest, pages with a cursor, and sear
     [...[...pinnedRows].reverse(), ...tail].map((row) => row.id),
   );
 
-  await rejectsProblem(as(session, () => listConversations({ cursor: "garbage" })), "VALIDATION", "cursor");
-  await rejectsProblem(as(session, () => listConversations({ q: "x".repeat(201) })), "VALIDATION", "q");
-  await rejectsProblem(as(session, () => listConversations({ page: 2 })), "VALIDATION");
+  await rejectsProblem(
+    as(session, () => listConversations({ cursor: "garbage" })),
+    "VALIDATION",
+    "cursor",
+  );
+  await rejectsProblem(
+    as(session, () => listConversations({ q: "x".repeat(201) })),
+    "VALIDATION",
+    "q",
+  );
+  await rejectsProblem(
+    as(session, () => listConversations({ page: 2 })),
+    "VALIDATION",
+  );
 });
 
 test("another person, the owner, and unknown ids get NOT_FOUND for a conversation and its attachments", async () => {
@@ -287,16 +357,40 @@ test("another person, the owner, and unknown ids get NOT_FOUND for a conversatio
   const conversation = await as(alice, () => createConversation({ model: alias }));
   const attachment = await as(alice, async () => uploadAttachment(textForm("private notes", "notes.txt")));
   for (const intruder of [bob, owner]) {
-    await rejectsCode(as(intruder, () => getConversation(conversation.id)), "NOT_FOUND");
-    await rejectsCode(as(intruder, () => updateConversation(conversation.id, { title: "Mine now" })), "NOT_FOUND");
-    await rejectsCode(as(intruder, () => deleteConversation(conversation.id)), "NOT_FOUND");
-    await rejectsCode(as(intruder, () => attachmentContent(attachment.id)), "NOT_FOUND");
-    assert.equal((await as(intruder, () => listConversations())).rows.some((row) => row.id === conversation.id), false);
+    await rejectsCode(
+      as(intruder, () => getConversation(conversation.id)),
+      "NOT_FOUND",
+    );
+    await rejectsCode(
+      as(intruder, () => updateConversation(conversation.id, { title: "Mine now" })),
+      "NOT_FOUND",
+    );
+    await rejectsCode(
+      as(intruder, () => deleteConversation(conversation.id)),
+      "NOT_FOUND",
+    );
+    await rejectsCode(
+      as(intruder, () => attachmentContent(attachment.id)),
+      "NOT_FOUND",
+    );
+    assert.equal(
+      (await as(intruder, () => listConversations())).rows.some((row) => row.id === conversation.id),
+      false,
+    );
     await rejectsProblem(claimAttachments(intruder.user.id, [attachment.id]), "VALIDATION", "attachmentIds");
   }
-  await rejectsCode(as(alice, () => getConversation(uniqueName("missing"))), "NOT_FOUND");
-  await rejectsCode(as(alice, () => getConversation("x".repeat(500))), "NOT_FOUND");
-  await rejectsCode(as(alice, () => attachmentContent(uniqueName("missing"))), "NOT_FOUND");
+  await rejectsCode(
+    as(alice, () => getConversation(uniqueName("missing"))),
+    "NOT_FOUND",
+  );
+  await rejectsCode(
+    as(alice, () => getConversation("x".repeat(500))),
+    "NOT_FOUND",
+  );
+  await rejectsCode(
+    as(alice, () => attachmentContent(uniqueName("missing"))),
+    "NOT_FOUND",
+  );
   const kept = await db.orm.public.ChatConversation.where({ id: conversation.id }).firstOrThrow();
   assert.equal(kept.title, "");
   assert.ok(await attachmentRow(attachment.id));
@@ -331,7 +425,11 @@ test("an uploaded image keeps its true size and type and serves the original and
   assert.equal(preview.format, "webp");
   assert.equal(preview.width, CHAT_THUMB_PX);
   assert.equal(preview.height, 320);
-  await rejectsProblem(as(session, () => attachmentContent(uploaded.id, "huge" as "thumb")), "VALIDATION", "variant");
+  await rejectsProblem(
+    as(session, () => attachmentContent(uploaded.id, "huge" as "thumb")),
+    "VALIDATION",
+    "variant",
+  );
 
   const rotated = await sharp({ create: { width: 300, height: 200, channels: 3, background: { r: 200, g: 40, b: 40 } } })
     .jpeg()
@@ -365,7 +463,9 @@ test("documents are stored with their text, PDFs wait for OCR, and documents hav
   assert.equal(notesRow?.textState, "ready");
   assert.equal(notesRow?.thumb, null);
 
-  const page = await as(session, async () => uploadAttachment(textForm("<html><body><h1>Title</h1><script>alert(1)</script><p>Body text</p></body></html>", "page.html")));
+  const page = await as(session, async () =>
+    uploadAttachment(textForm("<html><body><h1>Title</h1><script>alert(1)</script><p>Body text</p></body></html>", "page.html")),
+  );
   const pageRow = await attachmentRow(page.id);
   assert.equal(page.mimeType, "text/html");
   assert.match(pageRow?.text ?? "", /Title/);
@@ -374,9 +474,14 @@ test("documents are stored with their text, PDFs wait for OCR, and documents hav
   assert.equal(served.headers.get("content-type"), "text/html");
   assert.match(served.headers.get("content-disposition") ?? "", /^attachment; filename="page\.html"/);
   assert.equal(served.headers.get("content-security-policy"), "default-src 'none'; sandbox");
-  await rejectsCode(as(session, () => attachmentContent(page.id, "thumb")), "NOT_FOUND");
+  await rejectsCode(
+    as(session, () => attachmentContent(page.id, "thumb")),
+    "NOT_FOUND",
+  );
 
-  const pdf = await as(session, async () => uploadAttachment(form(new Uint8Array(Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n")), "paper.pdf", "application/pdf")));
+  const pdf = await as(session, async () =>
+    uploadAttachment(form(new Uint8Array(Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n")), "paper.pdf", "application/pdf")),
+  );
   assert.equal(pdf.mimeType, "application/pdf");
   const pdfRow = await attachmentRow(pdf.id);
   assert.equal(pdfRow?.textState, "");
@@ -394,14 +499,41 @@ test("oversized, unsupported, broken, and missing files are refused and nothing 
   const before = await db.orm.public.ChatAttachment.where({ userId: session.user.id }).select("id").all();
   const oversized = new Uint8Array(CHAT_MAX_ATTACHMENT_BYTES + 1);
   oversized.set(Buffer.from("plain text"));
-  await rejectsProblem(as(session, async () => uploadAttachment(form(oversized, "big.txt"))), "PAYLOAD_TOO_LARGE");
-  await rejectsProblem(as(session, async () => uploadAttachment(form(new Uint8Array([0x4d, 0x5a, 0x90, 0, 3, 0, 0, 0]), "tool.exe"))), "VALIDATION", "file");
-  await rejectsProblem(as(session, async () => uploadAttachment(textForm("<svg xmlns='http://www.w3.org/2000/svg'/>", "logo.svg"))), "VALIDATION", "file");
+  await rejectsProblem(
+    as(session, async () => uploadAttachment(form(oversized, "big.txt"))),
+    "PAYLOAD_TOO_LARGE",
+  );
+  await rejectsProblem(
+    as(session, async () => uploadAttachment(form(new Uint8Array([0x4d, 0x5a, 0x90, 0, 3, 0, 0, 0]), "tool.exe"))),
+    "VALIDATION",
+    "file",
+  );
+  await rejectsProblem(
+    as(session, async () => uploadAttachment(textForm("<svg xmlns='http://www.w3.org/2000/svg'/>", "logo.svg"))),
+    "VALIDATION",
+    "file",
+  );
   const real = await png(64, 64);
-  await rejectsProblem(as(session, async () => uploadAttachment(form(real.subarray(0, Math.floor(real.byteLength / 2)), "cut.png"))), "VALIDATION", "file");
-  await rejectsProblem(as(session, async () => uploadAttachment(form(new Uint8Array(Buffer.from("PK\u0003\u0004garbage")), "report.docx"))), "VALIDATION", "file");
-  await rejectsProblem(as(session, async () => uploadAttachment(new FormData())), "VALIDATION", "file");
-  await rejectsProblem(as(session, async () => uploadAttachment(form(new Uint8Array(), "empty.txt"))), "VALIDATION", "file");
+  await rejectsProblem(
+    as(session, async () => uploadAttachment(form(real.subarray(0, Math.floor(real.byteLength / 2)), "cut.png"))),
+    "VALIDATION",
+    "file",
+  );
+  await rejectsProblem(
+    as(session, async () => uploadAttachment(form(new Uint8Array(Buffer.from("PK\u0003\u0004garbage")), "report.docx"))),
+    "VALIDATION",
+    "file",
+  );
+  await rejectsProblem(
+    as(session, async () => uploadAttachment(new FormData())),
+    "VALIDATION",
+    "file",
+  );
+  await rejectsProblem(
+    as(session, async () => uploadAttachment(form(new Uint8Array(), "empty.txt"))),
+    "VALIDATION",
+    "file",
+  );
   const after = await db.orm.public.ChatAttachment.where({ userId: session.user.id }).select("id").all();
   assert.equal(after.length, before.length);
   assert.equal((await db.orm.public.StoredObject.where({ kind: CHAT_OBJECT_KIND, owner: session.user.id }).select("id").all()).length, 0);
@@ -491,7 +623,9 @@ test("the sweep removes stale unbound uploads and old orphaned objects, never bo
 
   const orphan = await putObject({ kind: CHAT_OBJECT_KIND, owner: session.user.id, filename: "orphan.txt", payload: Buffer.from("orphan") });
   const young = await putObject({ kind: CHAT_OBJECT_KIND, owner: session.user.id, filename: "young.txt", payload: Buffer.from("young") });
-  await db.orm.public.StoredObject.where({ id: orphan.id }).updateAndCount({ createdAt: new Date(now.getTime() - CHAT_ORPHAN_GRACE_MS - 60_000) });
+  await db.orm.public.StoredObject.where({ id: orphan.id }).updateAndCount({
+    createdAt: new Date(now.getTime() - CHAT_ORPHAN_GRACE_MS - 60_000),
+  });
   const staleObject = (await attachmentRow(stale.id))!.objectId;
 
   assert.ok((await purgeChatAttachments(now)) >= 2);
@@ -515,11 +649,19 @@ test("reading a conversation whose run lease died finalizes the unfinished answe
   assert.equal(loaded.running, false);
   assert.deepEqual(
     loaded.messages?.map((message) => [message.role, message.finish]),
-    [["user", null], ["assistant", "stop"], ["user", null], ["assistant", "error"]],
+    [
+      ["user", null],
+      ["assistant", "stop"],
+      ["user", null],
+      ["assistant", "error"],
+    ],
   );
   assert.deepEqual(loaded.messages?.at(-1)?.error, { code: "INTERRUPTED", detail: "The answer was interrupted." });
   assert.equal(loaded.messages?.at(-1)?.id, unfinished.id);
-  assert.equal(loaded.messages?.some((message) => "transcript" in message), false);
+  assert.equal(
+    loaded.messages?.some((message) => "transcript" in message),
+    false,
+  );
   const cleared = await db.orm.public.ChatConversation.where({ id: dead.id }).firstOrThrow();
   assert.equal(cleared.runId, "");
   assert.equal(cleared.runLeaseUntil, null);
@@ -629,11 +771,22 @@ test("an office file whose zip directory declares too many unpacked bytes is ref
     "word/document.xml": { content: documentXml, declared: half },
     "word/styles.xml": { content: "<w:styles/>", declared: half },
   });
-  await rejectsProblem(as(session, async () => uploadAttachment(form(bomb, "bomb.docx"))), "VALIDATION", "file");
+  await rejectsProblem(
+    as(session, async () => uploadAttachment(form(bomb, "bomb.docx"))),
+    "VALIDATION",
+    "file",
+  );
   const sheet = officeZip({ "xl/workbook.xml": { content: "<workbook/>", declared: CHAT_MAX_OFFICE_UNPACKED_BYTES + 1 } });
-  await rejectsProblem(as(session, async () => uploadAttachment(form(sheet, "sheet.xlsx"))), "VALIDATION", "file");
+  await rejectsProblem(
+    as(session, async () => uploadAttachment(form(sheet, "sheet.xlsx"))),
+    "VALIDATION",
+    "file",
+  );
   const rows = await db.orm.public.ChatAttachment.where({ userId: session.user.id }).select("id").all();
-  assert.deepEqual(rows.map((row) => row.id), [fine.id]);
+  assert.deepEqual(
+    rows.map((row) => row.id),
+    [fine.id],
+  );
   assert.equal((await db.orm.public.StoredObject.where({ kind: CHAT_OBJECT_KIND, owner: session.user.id }).select("id").all()).length, 1);
 });
 

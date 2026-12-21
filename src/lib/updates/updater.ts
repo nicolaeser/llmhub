@@ -5,20 +5,18 @@ import { PERMISSIONS } from "@/lib/auth/permissions";
 import { writeAudit } from "@/lib/audit";
 import { patchEnterprise } from "@/lib/settings/enterprise";
 import { publishLive } from "@/lib/updates/live";
-import {
-  claimCommand,
-  clearCommand,
-  readUpdaterRows,
-  UPDATER_STATUS_SETTING,
-  writeSetting,
-} from "@/lib/updates/updater-store";
+import { claimCommand, clearCommand, readUpdaterRows, UPDATER_STATUS_SETTING, writeSetting } from "@/lib/updates/updater-store";
 import { commandActive, desiredState, recoveryRequired, updaterConnected, updaterView } from "@/lib/updates/updater-view";
 import { updaterActionSchema } from "@/schemas/updater";
 import type { UpdaterCommand, UpdaterDesired, UpdaterReport, UpdaterView } from "@/types/updates";
 
 export async function receiveUpdaterReport(report: UpdaterReport, now = Date.now()): Promise<UpdaterDesired> {
   const rows = await readUpdaterRows();
-  await writeSetting(UPDATER_STATUS_SETTING, { ...report, history: report.history ?? rows.status?.history ?? [], seenAt: new Date(now).toISOString() });
+  await writeSetting(UPDATER_STATUS_SETTING, {
+    ...report,
+    history: report.history ?? rows.status?.history ?? [],
+    seenAt: new Date(now).toISOString(),
+  });
   const command = rows.command;
   if (rows.commandRaw && (command?.id === report.ackCommandId || !commandActive(command, now))) {
     await clearCommand(rows.commandRaw);
@@ -61,7 +59,7 @@ export async function requestUpdaterCommand(raw: unknown): Promise<UpdaterView |
       requestedAt: new Date(now).toISOString(),
       requestedBy: session.user.id,
     };
-    if (!await claimCommand(rows.commandRaw, command)) continue;
+    if (!(await claimCommand(rows.commandRaw, command))) continue;
     await writeAudit({
       actor: session.user.id,
       action: "updater.command",

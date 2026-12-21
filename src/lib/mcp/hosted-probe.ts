@@ -48,7 +48,15 @@ function result(error: string): McpProbeResult {
 async function startHostedSession(record: McpServerRecord, auth: McpHostedAuth, fetchImpl: McpFetch): Promise<string> {
   if (!record.spec.session || !auth.login) return "";
   try {
-    await hostedSessionTokens(record.url, record.internal, record.spec.session, auth.login, fetchImpl, AbortSignal.timeout(HOSTED_PROBE_TIMEOUT_MS), true);
+    await hostedSessionTokens(
+      record.url,
+      record.internal,
+      record.spec.session,
+      auth.login,
+      fetchImpl,
+      AbortSignal.timeout(HOSTED_PROBE_TIMEOUT_MS),
+      true,
+    );
     return "";
   } catch (err) {
     return hostedErrorCode(err);
@@ -66,9 +74,19 @@ export async function probeHosted(record: McpServerRecord, fetchImpl: McpFetch =
     if (accessRefused(base.status)) return result("MCP_AUTH_FAILED");
     return result(base.status >= 500 ? "MCP_HTTP_ERROR" : "");
   }
-  const operation = await probeHostedTool(record.url, record.internal, record.spec, tool, {}, AbortSignal.timeout(HOSTED_PROBE_TIMEOUT_MS), fetchImpl, auth);
+  const operation = await probeHostedTool(
+    record.url,
+    record.internal,
+    record.spec,
+    tool,
+    {},
+    AbortSignal.timeout(HOSTED_PROBE_TIMEOUT_MS),
+    fetchImpl,
+    auth,
+  );
   if ("error" in operation) {
-    if (operation.error === "VALIDATION") return result(accessRefused(base.status) ? "MCP_AUTH_FAILED" : base.status >= 500 ? "MCP_HTTP_ERROR" : "");
+    if (operation.error === "VALIDATION")
+      return result(accessRefused(base.status) ? "MCP_AUTH_FAILED" : base.status >= 500 ? "MCP_HTTP_ERROR" : "");
     return result(operation.error);
   }
   if (accessRefused(operation.status)) return result("MCP_AUTH_FAILED");

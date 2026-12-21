@@ -96,7 +96,9 @@ async function withUpstream<T>(
     await client.close();
     const connection = client.connection;
     if (connection && (connection.transport !== record.transport || connection.protocolVersion !== record.protocolVersion)) {
-      await rememberRecordConnection(record, connection).catch((err) => logger.warn("mcp.connection_store_failed", { serverId: record.id, ...errorFields(err) }));
+      await rememberRecordConnection(record, connection).catch((err) =>
+        logger.warn("mcp.connection_store_failed", { serverId: record.id, ...errorFields(err) }),
+      );
     }
   }
 }
@@ -164,7 +166,11 @@ export function relayHooks(context?: McpCallContext): McpRpcHooks | undefined {
     onNotification(message) {
       const params = asMap(message.params) ?? {};
       if (message.method === "notifications/progress" && token && params.progressToken === token && typeof params.progress === "number") {
-        context.progress(params.progress, typeof params.total === "number" ? params.total : undefined, typeof params.message === "string" ? params.message : undefined);
+        context.progress(
+          params.progress,
+          typeof params.total === "number" ? params.total : undefined,
+          typeof params.message === "string" ? params.message : undefined,
+        );
       }
       if (message.method === "notifications/message" && typeof params.level === "string") {
         const level = params.level as Parameters<McpCallContext["log"]>[0];

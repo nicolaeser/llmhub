@@ -95,10 +95,7 @@ export default function MarkupsTab() {
     const team = data.teams.find((row) => row.id === project.teamId);
     return {
       label: project.alias,
-      detail: format.list(
-        [t("scope", { scope: "project" }), orgAlias(project.orgId), team?.alias ?? ""].filter(Boolean),
-        { type: "unit" },
-      ),
+      detail: format.list([t("scope", { scope: "project" }), orgAlias(project.orgId), team?.alias ?? ""].filter(Boolean), { type: "unit" }),
       missing: false,
     };
   }
@@ -156,14 +153,10 @@ export default function MarkupsTab() {
   const q = query.trim().toLowerCase();
   const sorted = [...data.markups].sort(
     (a, b) =>
-      markupScopeRank(a.scope) - markupScopeRank(b.scope) ||
-      target(a).label.localeCompare(target(b).label) ||
-      a.model.localeCompare(b.model),
+      markupScopeRank(a.scope) - markupScopeRank(b.scope) || target(a).label.localeCompare(target(b).label) || a.model.localeCompare(b.model),
   );
   const markups = q
-    ? sorted.filter((row) =>
-        [target(row).label, row.model || t("allModels"), row.note].some((text) => text.toLowerCase().includes(q)),
-      )
+    ? sorted.filter((row) => [target(row).label, row.model || t("allModels"), row.note].some((text) => text.toLowerCase().includes(q)))
     : sorted;
   const shown = sortByColumn(markups, sort, (row, column) => {
     if (column === "rule") return summary(row) || null;
@@ -195,9 +188,7 @@ export default function MarkupsTab() {
     return (
       <span className="font-mono text-xs break-all">
         {markup.model}
-        <span className="ml-2 font-sans text-muted">
-          {t("modelKind", { kind: isModelPattern(markup.model) ? "pattern" : "one" })}
-        </span>
+        <span className="ml-2 font-sans text-muted">{t("modelKind", { kind: isModelPattern(markup.model) ? "pattern" : "one" })}</span>
       </span>
     );
   }
@@ -246,32 +237,20 @@ export default function MarkupsTab() {
           icon={ShoppingCart}
           tone="neutral"
           label={t("summaryStats.purchase", { days: data.windowDays })}
-          value={data.totals.purchase} format="currency"
+          value={data.totals.purchase}
+          format="currency"
         />
-        <StatCard
-          icon={Tag}
-          label={t("summaryStats.sale", { days: data.windowDays })}
-          value={data.totals.sale} format="currency"
-        />
+        <StatCard icon={Tag} label={t("summaryStats.sale", { days: data.windowDays })} value={data.totals.sale} format="currency" />
         <StatCard
           icon={margin < 0 ? TrendingDown : TrendingUp}
           tone={margin < 0 ? "danger" : "success"}
           label={t("summaryStats.margin", { days: data.windowDays })}
-          value={
-            share === null
-              ? format.number(margin, "currency")
-              : t("summaryStats.marginValue", { amount: margin, share })
-          }
+          value={share === null ? format.number(margin, "currency") : t("summaryStats.marginValue", { amount: margin, share })}
         />
       </div>
 
       {data.markups.length === 0 ? (
-        <EmptyState
-          icon={BadgePercent}
-          title={t("emptyTitle")}
-          description={t("empty")}
-          action={createButton ?? undefined}
-        />
+        <EmptyState icon={BadgePercent} title={t("emptyTitle")} description={t("empty")} action={createButton ?? undefined} />
       ) : (
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -322,30 +301,22 @@ export default function MarkupsTab() {
                     <Table.Header>
                       <Table.Column isRowHeader allowsSorting id="rule">
                         {({ sortDirection }) => (
-                          <Table.SortableColumnHeader sortDirection={sortDirection}>
-                            {t("columns.rule")}
-                          </Table.SortableColumnHeader>
+                          <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.rule")}</Table.SortableColumnHeader>
                         )}
                       </Table.Column>
                       <Table.Column allowsSorting id="scope">
                         {({ sortDirection }) => (
-                          <Table.SortableColumnHeader sortDirection={sortDirection}>
-                            {t("columns.scope")}
-                          </Table.SortableColumnHeader>
+                          <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.scope")}</Table.SortableColumnHeader>
                         )}
                       </Table.Column>
                       <Table.Column allowsSorting id="model">
                         {({ sortDirection }) => (
-                          <Table.SortableColumnHeader sortDirection={sortDirection}>
-                            {t("columns.model")}
-                          </Table.SortableColumnHeader>
+                          <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.model")}</Table.SortableColumnHeader>
                         )}
                       </Table.Column>
                       <Table.Column allowsSorting id="percent">
                         {({ sortDirection }) => (
-                          <Table.SortableColumnHeader sortDirection={sortDirection}>
-                            {t("columns.percent")}
-                          </Table.SortableColumnHeader>
+                          <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.percent")}</Table.SortableColumnHeader>
                         )}
                       </Table.Column>
                       <Table.Column>
@@ -405,9 +376,7 @@ export default function MarkupsTab() {
                     const Icon = SCOPE_ICONS[scope];
                     return (
                       <li key={scope} className="flex items-center gap-3 rounded-lg bg-default px-3 py-2">
-                        <span className="text-xs font-semibold text-muted tabular-nums">
-                          {format.number(index + 1, "integer")}
-                        </span>
+                        <span className="text-xs font-semibold text-muted tabular-nums">{format.number(index + 1, "integer")}</span>
                         <Icon size={14} aria-hidden className="text-accent" />
                         <span className="text-sm font-medium">{t("scope", { scope })}</span>
                       </li>

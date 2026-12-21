@@ -2,18 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import {
-  Alert,
-  Button,
-  Card,
-  Description,
-  FieldError,
-  Form,
-  Input,
-  Label,
-  Spinner,
-  TextField,
-} from "@heroui/react";
+import { Alert, Button, Card, Description, FieldError, Form, Input, Label, Spinner, TextField } from "@heroui/react";
 import { useTranslations } from "next-intl";
 import BrandMark from "@/components/brand/brand-mark";
 import { createFirstAdminAction } from "./_action";
@@ -66,14 +55,7 @@ export default function SetupPage() {
             <Input autoComplete="email" />
             <FieldError />
           </TextField>
-          <TextField
-            isRequired
-            fullWidth
-            name="password"
-            type="password"
-            minLength={10}
-            isDisabled={pending}
-          >
+          <TextField isRequired fullWidth name="password" type="password" minLength={10} isDisabled={pending}>
             <Label>{t("password")}</Label>
             <Input autoComplete="new-password" />
             <Description>{t("passwordRules")}</Description>

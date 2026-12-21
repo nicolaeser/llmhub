@@ -132,9 +132,15 @@ test("a second model that was already cooling never carries the first model's pr
   gateway.reply = (call) => (call.body?.model === second ? googleLimit("120s") : googleLimit());
   await postEmbeddings(second);
   gateway.upstream.length = 0;
-  const failure = await forwardToModel([alias, second], systemPrincipal("model_test"), "/embeddings", { model: alias, input: "hi" }, {
-    pool: "internal",
-  }).then(
+  const failure = await forwardToModel(
+    [alias, second],
+    systemPrincipal("model_test"),
+    "/embeddings",
+    { model: alias, input: "hi" },
+    {
+      pool: "internal",
+    },
+  ).then(
     () => null,
     (err: unknown) => err,
   );
@@ -145,10 +151,7 @@ test("a second model that was already cooling never carries the first model's pr
   assert.ok(failure instanceof GateError);
   assert.equal(failure.status, 429);
   assert.equal(failure.code, "rate_limit_exceeded");
-  assert.match(
-    failure.message,
-    /^all deployments for this model are rate limited; the next one is available again at \S+ \(in 2m\)$/,
-  );
+  assert.match(failure.message, /^all deployments for this model are rate limited; the next one is available again at \S+ \(in 2m\)$/);
 });
 
 test("a long provider wait never hides a deployment that is back within seconds", async () => {

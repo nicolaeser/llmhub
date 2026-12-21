@@ -28,18 +28,14 @@ export function updaterConnected(status: Pick<StoredUpdaterStatus, "seenAt"> | n
 
 export function isRestarting(status: Pick<StoredUpdaterStatus, "seenAt" | "state"> | null, now: number): boolean {
   return Boolean(
-    status && RESTARTING_STATES.includes(status.state) &&
-      now - Date.parse(status.seenAt) >= -UPDATER_CONNECTED_MS &&
-      now - Date.parse(status.seenAt) < UPDATER_RESTART_WINDOW_MS,
+    status &&
+    RESTARTING_STATES.includes(status.state) &&
+    now - Date.parse(status.seenAt) >= -UPDATER_CONNECTED_MS &&
+    now - Date.parse(status.seenAt) < UPDATER_RESTART_WINDOW_MS,
   );
 }
 
-export function updaterView(
-  status: StoredUpdaterStatus | null,
-  command: UpdaterCommand | null,
-  auto: boolean,
-  now: number,
-): UpdaterView | null {
+export function updaterView(status: StoredUpdaterStatus | null, command: UpdaterCommand | null, auto: boolean, now: number): UpdaterView | null {
   if (!status) return null;
   const connected = updaterConnected(status, now);
   return {
@@ -72,10 +68,7 @@ export function desiredState(auto: boolean, command: UpdaterCommand | null, now:
   };
 }
 
-export function livePayload(
-  snapshot: UpdaterSnapshot,
-  access: { canRead: boolean; canManage: boolean },
-): LiveStatus {
+export function livePayload(snapshot: UpdaterSnapshot, access: { canRead: boolean; canManage: boolean }): LiveStatus {
   return {
     build: snapshot.build,
     updater: access.canRead ? snapshot.updater : null,

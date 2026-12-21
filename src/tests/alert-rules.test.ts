@@ -101,10 +101,7 @@ const realFetch = globalThis.fetch;
 let messages: { event: string; message: string }[] = [];
 
 function webhooks(events: string[], extra: Record<string, unknown> = {}) {
-  db.settings.set(
-    "enterprise",
-    JSON.stringify({ alert_webhooks: [{ id: "ops", url: "https://ops.test/hook", secret: "", events }], ...extra }),
-  );
+  db.settings.set("enterprise", JSON.stringify({ alert_webhooks: [{ id: "ops", url: "https://ops.test/hook", secret: "", events }], ...extra }));
 }
 
 beforeEach(() => {
@@ -194,15 +191,15 @@ test("runSpendAnomalyAlerts compares the last hour with the same hour on previou
   spend("k3", "", 50, 10 * 60 * 1000);
 
   assert.equal(await runSpendAnomalyAlerts(NOW), 2);
+  assert.deepEqual(messages.map((m) => m.message).sort(), [
+    "key prod spent $25.00 in the last hour; the same hour averaged $2.00 over the previous 7 days",
+    "project search spent $25.00 in the last hour; the same hour averaged $2.00 over the previous 7 days",
+  ]);
   assert.deepEqual(
-    messages.map((m) => m.message).sort(),
-    [
-      "key prod spent $25.00 in the last hour; the same hour averaged $2.00 over the previous 7 days",
-      "project search spent $25.00 in the last hour; the same hour averaged $2.00 over the previous 7 days",
-    ],
-  );
-  assert.deepEqual(
-    db.audit.filter((a) => a.action === "spend_anomaly").map((a) => a.objectId).sort(),
+    db.audit
+      .filter((a) => a.action === "spend_anomaly")
+      .map((a) => a.objectId)
+      .sort(),
     ["k1", "p1"],
   );
 
@@ -402,7 +399,13 @@ test("runErrorRateAlerts alerts once per scope above the threshold with enough t
   requests(NOW, "claude", 60, 503);
   const next = new Date(NOW.getTime() + MINUTE);
   assert.equal(await runErrorRateAlerts(next), 2);
-  assert.deepEqual(messages.slice(1).map((m) => m.message.split(":")[0]).sort(), ["all models", "model claude"]);
+  assert.deepEqual(
+    messages
+      .slice(1)
+      .map((m) => m.message.split(":")[0])
+      .sort(),
+    ["all models", "model claude"],
+  );
   assert.equal(await runErrorRateAlerts(new Date(NOW.getTime() + 2 * MINUTE)), 0);
   assert.equal(messages.length, 3);
 

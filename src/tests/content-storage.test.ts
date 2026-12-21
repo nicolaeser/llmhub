@@ -67,7 +67,8 @@ test("storage reports measured logical bytes and pending rows", async () => {
 
 test("backfill is bounded, updates size only, and matches the composite key", async () => {
   setup();
-  recordedDb.handlers.RequestLogContent.all = () => Array.from({ length: 25 }, (_, i) => ({ logId: String(i), createdAt: old, request: { a: "ä" }, response: null }));
+  recordedDb.handlers.RequestLogContent.all = () =>
+    Array.from({ length: 25 }, (_, i) => ({ logId: String(i), createdAt: old, request: { a: "ä" }, response: null }));
   recordedDb.handlers.RequestLogContent.updateAndCount = () => 1;
   assert.equal(await backfillContentSizes(), 1_000);
   assert.equal(recordedDb.called("RequestLogContent", "all").length, 40);
@@ -80,7 +81,11 @@ test("backfill is bounded, updates size only, and matches the composite key", as
 });
 
 test("pending measurements, disabled cap, archive hold all, and another replica's lease prevent cap deletion", async () => {
-  for (const policy of [{ now, cutoff, maxBytes: 1 }, { now, cutoff, maxBytes: 0 }, { now, cutoff: null, maxBytes: 1 }]) {
+  for (const policy of [
+    { now, cutoff, maxBytes: 1 },
+    { now, cutoff, maxBytes: 0 },
+    { now, cutoff: null, maxBytes: 1 },
+  ]) {
     setup(1);
     assert.equal(await maintainContentStorage(policy), 0);
     assert.equal(recordedDb.called("RequestLogContent", "deleteAndCount").length, 0);
@@ -93,13 +98,19 @@ test("pending measurements, disabled cap, archive hold all, and another replica'
 
 test("cap deletes only enough oldest content using composite keys and a cutoff no later than today", async () => {
   setup();
-  recordedDb.handlers.RequestLogContent.all = (call) => measuring(call) ? [] : [
-    { logId: "same", createdAt: old, sizeBytes: 60 },
-    { logId: "next", createdAt: new Date(old.getTime() + 1), sizeBytes: 30 },
-  ];
+  recordedDb.handlers.RequestLogContent.all = (call) =>
+    measuring(call)
+      ? []
+      : [
+          { logId: "same", createdAt: old, sizeBytes: 60 },
+          { logId: "next", createdAt: new Date(old.getTime() + 1), sizeBytes: 30 },
+        ];
   recordedDb.handlers.RequestLogContent.deleteAndCount = () => 1;
   assert.equal(await maintainContentStorage({ now, cutoff: new Date("2030-01-01"), maxBytes: 50 }), 1);
-  assert.deepEqual(plain(recordedDb.called("RequestLogContent", "deleteAndCount")[0].where), compositeKeys(cutoff, [{ logId: "same", createdAt: old }]));
+  assert.deepEqual(
+    plain(recordedDb.called("RequestLogContent", "deleteAndCount")[0].where),
+    compositeKeys(cutoff, [{ logId: "same", createdAt: old }]),
+  );
   assert.deepEqual(recordedDb.transactions, [{ ...SERIALIZABLE, timeout: 5_000 }]);
   assert.equal(recordedDb.called("RequestLog").length, 0);
 });

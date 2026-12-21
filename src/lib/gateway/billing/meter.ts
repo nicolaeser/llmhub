@@ -22,8 +22,7 @@ export function meter(principal: Principal, model: string, body: JsonMap = {}) {
       response,
     });
   return {
-    ok: (hit: MeteredHit, usage: Partial<TokenUsage> = {}, response: unknown = hit.json) =>
-      book(hit, usage, response, hit.status ?? 200, "ok"),
+    ok: (hit: MeteredHit, usage: Partial<TokenUsage> = {}, response: unknown = hit.json) => book(hit, usage, response, hit.status ?? 200, "ok"),
     cancelled: (hit: MeteredHit, usage: Partial<TokenUsage> = {}, response: unknown = hit.json) =>
       book(hit, usage, response, CLIENT_CLOSED_STATUS, "cancelled"),
     fail: (err: unknown, hit?: MeteredHit, usage?: Partial<TokenUsage>) =>

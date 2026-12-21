@@ -90,7 +90,13 @@ test("requestTranscript reads chat, Anthropic, Responses, and prompt bodies", ()
     requestTranscript({
       messages: [
         { role: "system", content: "Be brief" },
-        { role: "user", content: [{ type: "text", text: "Look" }, { type: "image_url", image_url: { url: "x" } }] },
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "Look" },
+            { type: "image_url", image_url: { url: "x" } },
+          ],
+        },
         { role: "assistant", content: null, tool_calls: [{ id: "1", function: { name: "f", arguments: "{}" } }] },
         { role: "tool", tool_call_id: "1", content: "42" },
       ],
@@ -158,9 +164,9 @@ test("tool call ids are copied from Anthropic, Chat Completions, and Responses",
   ]);
   assert.deepEqual(
     responseTranscript({
-      choices: [{ message: { tool_calls: [{ id: "call_9", function: { name: "lookup", arguments: "{\"q\":1}" } }] } }],
+      choices: [{ message: { tool_calls: [{ id: "call_9", function: { name: "lookup", arguments: '{"q":1}' } }] } }],
     }),
-    [{ role: "assistant", kind: "tool_call", name: "lookup", text: "{\"q\":1}", callId: "call_9" }],
+    [{ role: "assistant", kind: "tool_call", name: "lookup", text: '{"q":1}', callId: "call_9" }],
   );
   assert.deepEqual(responseTranscript({ output: [{ type: "function_call", id: "fc_2", name: "f", arguments: "{}" }] }), [
     { role: "assistant", kind: "tool_call", name: "f", text: "{}", callId: "fc_2" },
@@ -177,13 +183,10 @@ test("responseTranscript reads chat, completions, Anthropic, Responses, audio, a
       { role: "assistant", kind: "text", text: "Hi" },
     ],
   );
-  assert.deepEqual(responseTranscript({ choices: [{ text: "done" }] }), [
-    { role: "assistant", kind: "text", text: "done" },
+  assert.deepEqual(responseTranscript({ choices: [{ text: "done" }] }), [{ role: "assistant", kind: "text", text: "done" }]);
+  assert.deepEqual(responseTranscript({ type: "message", role: "assistant", content: [{ type: "text", text: "Yo" }] }), [
+    { role: "assistant", kind: "text", text: "Yo" },
   ]);
-  assert.deepEqual(
-    responseTranscript({ type: "message", role: "assistant", content: [{ type: "text", text: "Yo" }] }),
-    [{ role: "assistant", kind: "text", text: "Yo" }],
-  );
   assert.deepEqual(
     responseTranscript({
       object: "response",
@@ -197,12 +200,8 @@ test("responseTranscript reads chat, completions, Anthropic, Responses, audio, a
       { role: "assistant", kind: "tool_call", name: "f", text: "{}" },
     ],
   );
-  assert.deepEqual(responseTranscript({ text: "transcribed" }), [
-    { role: "assistant", kind: "text", text: "transcribed" },
-  ]);
-  assert.deepEqual(responseTranscript({ data: [{ b64_json: "[binary · 9 chars]" }] }), [
-    { role: "assistant", kind: "media", text: "image" },
-  ]);
+  assert.deepEqual(responseTranscript({ text: "transcribed" }), [{ role: "assistant", kind: "text", text: "transcribed" }]);
+  assert.deepEqual(responseTranscript({ data: [{ b64_json: "[binary · 9 chars]" }] }), [{ role: "assistant", kind: "media", text: "image" }]);
   assert.deepEqual(responseTranscript({ data: [{ embedding: "[vector · 1536 numbers]" }] }), []);
 });
 

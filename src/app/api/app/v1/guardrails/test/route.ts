@@ -5,6 +5,4 @@ import { policyTestBodySchema } from "@/schemas/app/guardrails";
 
 export const dynamic = "force-dynamic";
 
-export const POST = appRoute({ permission: PERMISSIONS.SETTINGS_READ, body: policyTestBodySchema }, ({ body }) =>
-  testPolicies(body),
-);
+export const POST = appRoute({ permission: PERMISSIONS.SETTINGS_READ, body: policyTestBodySchema }, ({ body }) => testPolicies(body));

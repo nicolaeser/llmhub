@@ -58,15 +58,7 @@ function GroupSwitch({ group, handlers }: { group: CatalogGroupView; handlers: H
   );
 }
 
-function VariantBody({
-  group,
-  handlers,
-  inset = false,
-}: {
-  group: CatalogGroupView;
-  handlers: Handlers;
-  inset?: boolean;
-}) {
+function VariantBody({ group, handlers, inset = false }: { group: CatalogGroupView; handlers: Handlers; inset?: boolean }) {
   const t = useTranslations("ModelCatalog");
   const tProviders = useTranslations("Providers");
   const format = useFormatter();
@@ -75,9 +67,7 @@ function VariantBody({
   const entries = sortByColumn(group.entries, sort, entrySortValue);
 
   function kindLabel(entry: CatalogEntryView) {
-    return isSignInKind(entry.kind)
-      ? tProviders("channel", { kind: entry.kind })
-      : tProviders("kindName", { kind: entry.kind });
+    return isSignInKind(entry.kind) ? tProviders("channel", { kind: entry.kind }) : tProviders("kindName", { kind: entry.kind });
   }
 
   function modelCell(entry: CatalogEntryView) {
@@ -137,11 +127,7 @@ function VariantBody({
             isDisabled={!canManage || busy === `auto:${group.alias}`}
             className="max-w-sm"
           />
-          <Button
-            size="sm"
-            variant="secondary"
-            onPress={() => setSearchParams({ tab: "groups", group: group.alias })}
-          >
+          <Button size="sm" variant="secondary" onPress={() => setSearchParams({ tab: "groups", group: group.alias })}>
             {t("openModels")}
             <ArrowRight size={14} aria-hidden />
           </Button>
@@ -192,30 +178,22 @@ function VariantBody({
                 <Table.Header>
                   <Table.Column isRowHeader allowsSorting id="provider">
                     {({ sortDirection }) => (
-                      <Table.SortableColumnHeader sortDirection={sortDirection}>
-                        {t("columns.provider")}
-                      </Table.SortableColumnHeader>
+                      <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.provider")}</Table.SortableColumnHeader>
                     )}
                   </Table.Column>
                   <Table.Column allowsSorting id="model">
                     {({ sortDirection }) => (
-                      <Table.SortableColumnHeader sortDirection={sortDirection}>
-                        {t("columns.model")}
-                      </Table.SortableColumnHeader>
+                      <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.model")}</Table.SortableColumnHeader>
                     )}
                   </Table.Column>
                   <Table.Column allowsSorting id="match">
                     {({ sortDirection }) => (
-                      <Table.SortableColumnHeader sortDirection={sortDirection}>
-                        {t("columns.match")}
-                      </Table.SortableColumnHeader>
+                      <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.match")}</Table.SortableColumnHeader>
                     )}
                   </Table.Column>
                   <Table.Column allowsSorting id="active">
                     {({ sortDirection }) => (
-                      <Table.SortableColumnHeader sortDirection={sortDirection}>
-                        {t("columns.active")}
-                      </Table.SortableColumnHeader>
+                      <Table.SortableColumnHeader sortDirection={sortDirection}>{t("columns.active")}</Table.SortableColumnHeader>
                     )}
                   </Table.Column>
                   <Table.Column>{t("columns.actions")}</Table.Column>

@@ -157,13 +157,9 @@ export default function KeysPage() {
     </Button>
   ) : undefined;
   const setupIncomplete =
-    canManage &&
-    scope.kind === "platform" &&
-    (data.providers === 0 || options.models.length === 0 || data.keys.length === 0);
+    canManage && scope.kind === "platform" && (data.providers === 0 || options.models.length === 0 || data.keys.length === 0);
   const blockedOrPaused = data.keys.filter(
-    (row) =>
-      keyState({ blocked: row.blocked, paused: row.paused, pausedUntil: row.paused_until }, now, data.held[row.token_id]) !==
-      "active",
+    (row) => keyState({ blocked: row.blocked, paused: row.paused, pausedUntil: row.paused_until }, now, data.held[row.token_id]) !== "active",
   ).length;
 
   return (
@@ -198,11 +194,7 @@ export default function KeysPage() {
               />
               {overview ? (
                 <>
-                  <StatCard
-                    icon={CircleDollarSign}
-                    label={t("overview.spend")}
-                    value={overview.spend7d} format="money"
-                  />
+                  <StatCard icon={CircleDollarSign} label={t("overview.spend")} value={overview.spend7d} format="money" />
                   <StatCard
                     icon={Activity}
                     tone={overview.requests7d > 0 ? "success" : "neutral"}

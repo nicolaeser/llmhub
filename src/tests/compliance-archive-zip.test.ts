@@ -64,7 +64,7 @@ function parseZip(zip: Buffer): ParsedZip {
   let uncompressed = 0;
   let compressed = 0;
   let aesExtra: Buffer = Buffer.alloc(0);
-  for (let offset = 0; offset < extra.length; ) {
+  for (let offset = 0; offset < extra.length;) {
     const id = extra.readUInt16LE(offset);
     const size = extra.readUInt16LE(offset + 2);
     const body = extra.subarray(offset + 4, offset + 4 + size);
@@ -155,7 +155,7 @@ test("the WinZip counter keystream is identical however the data is split", () =
   const whole = new WinZipAesCtr(key).update(data);
   const split = new WinZipAesCtr(key);
   const pieces: Buffer[] = [];
-  for (let offset = 0, size = 1; offset < data.length; offset += size, size = (size * 7) % 61 + 1) {
+  for (let offset = 0, size = 1; offset < data.length; offset += size, size = ((size * 7) % 61) + 1) {
     pieces.push(split.update(data.subarray(offset, offset + size)));
   }
   assert.deepEqual(Buffer.concat(pieces), whole);
@@ -174,7 +174,10 @@ test("dosDateTime encodes UTC time with two-second resolution", () => {
 });
 
 test("jsonl and gzip encodings round-trip and count the records", async () => {
-  const records = [{ id: "a", n: 1 }, { id: "b", text: "ü" }];
+  const records = [
+    { id: "a", n: 1 },
+    { id: "b", text: "ü" },
+  ];
   const expected = Buffer.from(records.map((record) => `${JSON.stringify(record)}\n`).join(""));
   async function* source() {
     yield* records;
@@ -187,7 +190,9 @@ test("jsonl and gzip encodings round-trip and count the records", async () => {
   assert.equal(tally.hash.digest("hex"), createHash("sha256").update(expected).digest("hex"));
   const gzip = archiveEncoding("jsonl_gzip", "");
   assert.equal(gzip.extension, ".jsonl.gz");
-  const compressed = await collect(gzip.encode(jsonLines(source(), { rows: 0, bytes: 0, hash: createHash("sha256") }), { name: "x", modified: MODIFIED }));
+  const compressed = await collect(
+    gzip.encode(jsonLines(source(), { rows: 0, bytes: 0, hash: createHash("sha256") }), { name: "x", modified: MODIFIED }),
+  );
   assert.deepEqual(gunzipSync(compressed), expected);
   assert.deepEqual(
     [archiveEncoding("zip_aes", PASSWORD).extension, archiveEncoding("zip_aes", PASSWORD).encryption],

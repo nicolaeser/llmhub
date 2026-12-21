@@ -15,9 +15,7 @@ function matches(row: SettingRow, filter: Filter): boolean {
 }
 
 function selected(rows: Map<string, string>, call: DbCall): SettingRow[] {
-  return [...rows]
-    .map(([key, value]) => ({ key, value }))
-    .filter((row) => (call.where as Filter[]).every((filter) => matches(row, filter)));
+  return [...rows].map(([key, value]) => ({ key, value })).filter((row) => (call.where as Filter[]).every((filter) => matches(row, filter)));
 }
 
 export function settingTable(rows: Map<string, string>, onWrite?: (rows: Map<string, string>) => void): Record<string, DbHandler> {

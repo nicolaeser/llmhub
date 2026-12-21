@@ -17,10 +17,7 @@ import type { AuthenticatedSession } from "@/types/auth";
 import type { ChatConversation, ChatConversationPage, ChatConversationSummary } from "@/types/chat";
 
 type ConversationRow = Row<"ChatConversation">;
-type SummaryRow = Pick<
-  ConversationRow,
-  "id" | "title" | "model" | "pinned" | "preview" | "messageCount" | "createdAt" | "updatedAt"
->;
+type SummaryRow = Pick<ConversationRow, "id" | "title" | "model" | "pinned" | "preview" | "messageCount" | "createdAt" | "updatedAt">;
 
 export type ConversationCursor = { pinned: boolean; updatedAt: Date; id: string };
 
@@ -54,10 +51,7 @@ export function decodeConversationCursor(value: string): ConversationCursor {
   return { pinned: pinned === 1, updatedAt, id };
 }
 
-export function conversationRunning(
-  row: Pick<ConversationRow, "runId" | "runLeaseUntil">,
-  now: Date = new Date(),
-): boolean {
+export function conversationRunning(row: Pick<ConversationRow, "runId" | "runLeaseUntil">, now: Date = new Date()): boolean {
   return Boolean(row.runId) && row.runLeaseUntil !== null && row.runLeaseUntil.getTime() > now.getTime();
 }
 
@@ -112,8 +106,7 @@ export async function listConversations(input?: unknown): Promise<ChatConversati
       .all();
   };
   const pinned = !cursor || cursor.pinned ? await pageOf(true, cursor, wanted) : [];
-  const unpinned =
-    pinned.length < wanted ? await pageOf(false, cursor && !cursor.pinned ? cursor : null, wanted - pinned.length) : [];
+  const unpinned = pinned.length < wanted ? await pageOf(false, cursor && !cursor.pinned ? cursor : null, wanted - pinned.length) : [];
   const rows = [...pinned, ...unpinned];
   const page = rows.slice(0, CHAT_PAGE_SIZE);
   const last = page.at(-1);
@@ -192,9 +185,7 @@ export async function updateConversation(id: string, patch: unknown): Promise<Ch
     ...(body.title !== undefined ? { title: body.title, titleSource: "user" } : {}),
     ...(body.pinned !== undefined ? { pinned: body.pinned } : {}),
     ...(body.model !== undefined ? { model: body.model } : {}),
-    ...(body.settings !== undefined
-      ? { settings: mergeSettings(storedSettings(row.settings), body.settings) as JsonObject }
-      : {}),
+    ...(body.settings !== undefined ? { settings: mergeSettings(storedSettings(row.settings), body.settings) as JsonObject } : {}),
   };
   if (!Object.keys(changes).length) return conversationView(row);
   const updated = await db.orm.public.ChatConversation.where({ id: row.id, userId: session.user.id }).update(changes);
@@ -205,9 +196,7 @@ export async function updateConversation(id: string, patch: unknown): Promise<Ch
 export async function deleteConversation(id: string): Promise<void> {
   const session = await requireChat();
   const row = await ownedConversation(session.user.id, id);
-  const objects = await db.orm.public.ChatAttachment.where({ conversationId: row.id, userId: session.user.id })
-    .select("objectId")
-    .all();
+  const objects = await db.orm.public.ChatAttachment.where({ conversationId: row.id, userId: session.user.id }).select("objectId").all();
   for (const objectId of new Set(objects.map((object) => object.objectId))) await removeChatObject(objectId, session.user.id);
   await db.orm.public.ChatConversation.where({ id: row.id, userId: session.user.id }).deleteAndCount();
 }

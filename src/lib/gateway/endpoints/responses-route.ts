@@ -76,9 +76,7 @@ async function respond(
   const { body: requestBody, tool: searchTool } = takeFileSearchTool(clean);
   const request = validRequest(responsesRequestSchema, requestBody);
   const owner = ownerId(principal);
-  const history = request.previous_response_id
-    ? await previousConversation(request.previous_response_id, principal)
-    : [];
+  const history = request.previous_response_id ? await previousConversation(request.previous_response_id, principal) : [];
   const callerTools = (request.tools ?? []).map((tool) => tool.name);
   const mcpTools = await mcpToolsetFor(req, principal, searchTool ? [...callerTools, FILE_SEARCH] : callerTools);
   const kept = new Set([...callerTools, ...(mcpTools?.tools.map((tool) => tool.name) ?? [])]);
@@ -135,11 +133,7 @@ async function respond(
         const encoder = new ResponsesStreamEncoder(skeleton(id), request.include ?? null);
         return responsesSink(encoder, async (transcript) => {
           if (!storedId) return;
-          await updateObjectPayload(
-            storedId,
-            storedPayload(encoder.result(), [...conversation, ...transcript], items),
-            { model },
-          );
+          await updateObjectPayload(storedId, storedPayload(encoder.result(), [...conversation, ...transcript], items), { model });
         });
       },
     });
@@ -185,11 +179,7 @@ async function respond(
           encoder,
           onDone: async (transcript) => {
             if (!storedId) return;
-            await updateObjectPayload(
-              storedId,
-              storedPayload(encoder.result(), [...conversation, ...transcript], items),
-              { model },
-            );
+            await updateObjectPayload(storedId, storedPayload(encoder.result(), [...conversation, ...transcript], items), { model });
           },
         };
       },
@@ -241,15 +231,14 @@ async function respond(
       }
     }
     const encoder = new ResponsesStreamEncoder(responseSkeleton(request, id, createdAt), request.include ?? null);
-    return restoreClientResponsesStream(principal.trace, pipeChatStream(streamed, encoder, async () => {
-      if (!storedId) return;
-      const response = encoder.result();
-      await updateObjectPayload(
-        storedId,
-        storedPayload(response, [...conversation, ...responseMessages(response)], items),
-        { model },
-      );
-    }));
+    return restoreClientResponsesStream(
+      principal.trace,
+      pipeChatStream(streamed, encoder, async () => {
+        if (!storedId) return;
+        const response = encoder.result();
+        await updateObjectPayload(storedId, storedPayload(response, [...conversation, ...responseMessages(response)], items), { model });
+      }),
+    );
   }
 
   const dispatched = await dispatchChat({

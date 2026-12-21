@@ -233,18 +233,10 @@ export default function TwoFactorCard({
               ) : null}
             </Modal.Body>
             <Modal.Footer>
-              <Button
-                variant="tertiary"
-                isDisabled={pending}
-                onPress={cancelEnrollment}
-              >
+              <Button variant="tertiary" isDisabled={pending} onPress={cancelEnrollment}>
                 {tCommon("cancel")}
               </Button>
-              <Button
-                isPending={pending}
-                isDisabled={!/^\d{6}$/.test(value.code)}
-                onPress={() => activate(value.code)}
-              >
+              <Button isPending={pending} isDisabled={!/^\d{6}$/.test(value.code)} onPress={() => activate(value.code)}>
                 {({ isPending }) => (
                   <>
                     {isPending ? <Spinner color="current" size="sm" /> : null}
@@ -264,11 +256,7 @@ export default function TwoFactorCard({
               <Modal.Heading>{codesTitle}</Modal.Heading>
             </Modal.Header>
             <Modal.Body>
-              <RecoveryCodesPanel
-                codes={codes}
-                acknowledged={acknowledged}
-                onAcknowledgedChange={setAcknowledged}
-              />
+              <RecoveryCodesPanel codes={codes} acknowledged={acknowledged} onAcknowledgedChange={setAcknowledged} />
             </Modal.Body>
             <Modal.Footer>
               <Button

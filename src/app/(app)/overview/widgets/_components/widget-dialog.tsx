@@ -1,19 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import {
-  Button,
-  Description,
-  FieldError,
-  Input,
-  Label,
-  ListBox,
-  Select,
-  Switch,
-  TextField,
-  toast,
-  type useOverlayState,
-} from "@heroui/react";
+import { Button, Description, FieldError, Input, Label, ListBox, Select, Switch, TextField, toast, type useOverlayState } from "@heroui/react";
 import { Check, LayoutDashboard, Plus, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import ChoiceCards from "@/components/console/choice-cards";
@@ -103,9 +91,7 @@ export default function WidgetDialog({
   const t = useTranslations("Embed");
   const showError = useErrorToast();
   const [pending, start] = useTransition();
-  const [draft, setDraft] = useState<WidgetDraft>(() =>
-    mode.kind === "edit" ? mode.draft : defaultDraft(payload.metrics[0] ?? "spend"),
-  );
+  const [draft, setDraft] = useState<WidgetDraft>(() => (mode.kind === "edit" ? mode.draft : defaultDraft(payload.metrics[0] ?? "spend")));
   const [origin, setOrigin] = useState("");
   const [originError, setOriginError] = useState<string | null>(null);
   const scope = payload.scope;
@@ -235,13 +221,7 @@ export default function WidgetDialog({
           optional: true,
           content: (
             <>
-              <TextField
-                fullWidth
-                value={draft.title}
-                onChange={(title) => update({ title })}
-                maxLength={EMBED_TITLE_MAX}
-                isDisabled={pending}
-              >
+              <TextField fullWidth value={draft.title} onChange={(title) => update({ title })} maxLength={EMBED_TITLE_MAX} isDisabled={pending}>
                 <Label>{t("form.title")}</Label>
                 <Input placeholder={t(`metrics.${config.metric}.label`)} />
                 <Description>{t("form.titleHint")}</Description>

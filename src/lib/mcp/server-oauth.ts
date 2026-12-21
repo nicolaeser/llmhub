@@ -32,13 +32,7 @@ import { canConnectPersonalMcp, managesMcp, mcpAccess, requireMcpManager } from 
 import { assertUrl, parse } from "@/lib/mcp/server-input";
 import { probe, recordCheck, rememberProbedConnection, storeProbe, storeTools } from "@/lib/mcp/server-probe";
 import { loadRow, loadVisibleRow, scopedView, type ServerRow } from "@/lib/mcp/server-view";
-import {
-  credentialFallbackOf,
-  credentialModeOf,
-  installationOAuthAllowed,
-  instanceTarget,
-  serverRecord,
-} from "@/lib/mcp/toolset";
+import { credentialFallbackOf, credentialModeOf, installationOAuthAllowed, instanceTarget, serverRecord } from "@/lib/mcp/toolset";
 import { guardedFetch } from "@/lib/mcp/transport";
 import { forgetUpstreamCredential } from "@/lib/mcp/upstream";
 import { env } from "@/lib/env";
@@ -108,9 +102,7 @@ async function beginLogin(session: AuthenticatedSession, row: ServerRow, target:
   assertUrl(record.url, record.internal);
   const fetch = guardedFetch(record.internal);
   const previousScope = mergeScopes(previous?.scope ?? "", previous?.needsScope ?? "");
-  const discovery = await mcpStep(() =>
-    discoverOAuth({ url: record.url, scopes: record.oauthScopes, previousScope, offline: true }, fetch),
-  );
+  const discovery = await mcpStep(() => discoverOAuth({ url: record.url, scopes: record.oauthScopes, previousScope, offline: true }, fetch));
   const { server } = discovery;
   if (!server.authorizationEndpoint) throw new McpError("MCP_OAUTH_UNSUPPORTED", "authorization endpoint");
   if (!server.codeChallengeMethods.includes("S256")) throw new McpError("MCP_OAUTH_UNSUPPORTED", "PKCE S256");
@@ -183,7 +175,13 @@ export async function startInstanceOAuth(raw: unknown) {
   if (!found) throw new Error("NOT_FOUND");
   assertInstanceEditor(session, found.orgId);
   const installation = oauthInstance(row, found);
-  return beginLogin(session, row, { serverId: row.id, installationId: installation.id }, previousOf(installation.oauthLogin), instanceUrl(row, installation.id));
+  return beginLogin(
+    session,
+    row,
+    { serverId: row.id, installationId: installation.id },
+    previousOf(installation.oauthLogin),
+    instanceUrl(row, installation.id),
+  );
 }
 
 export async function disconnectInstanceOAuth(raw: unknown) {
@@ -199,7 +197,12 @@ export async function disconnectInstanceOAuth(raw: unknown) {
     action: "mcp_instance.oauth_disconnect",
     objectType: "mcp_server",
     objectId: row.id,
-    before: { instanceId: installation.id, scope: instanceScopeOf(installation), orgId: installation.orgId, connected: Boolean(installation.oauthLogin) },
+    before: {
+      instanceId: installation.id,
+      scope: instanceScopeOf(installation),
+      orgId: installation.orgId,
+      connected: Boolean(installation.oauthLogin),
+    },
     after: { revoked },
   });
   return { server: scopedView(await loadRow(row.id), session) };
@@ -212,7 +215,13 @@ export async function startInstallationOAuth(raw: unknown) {
   assertInstallationAccess(session, input.orgId);
   const row = await loadRow(input.serverId);
   const installation = oauthInstallation(row, input.orgId);
-  return beginLogin(session, row, { serverId: row.id, installationId: installation.id }, previousOf(installation.oauthLogin), instanceUrl(row, installation.id));
+  return beginLogin(
+    session,
+    row,
+    { serverId: row.id, installationId: installation.id },
+    previousOf(installation.oauthLogin),
+    instanceUrl(row, installation.id),
+  );
 }
 
 export async function installationOAuthHandoff(raw: unknown): Promise<{ url: string }> {
@@ -257,7 +266,13 @@ export async function startPersonalMcpOAuth(rawTarget: unknown) {
     .include("oauthLogin", (login) => login.select("issuer", "client", "scope", "needsScope"))
     .first();
   if (!credential) throw new Error("NOT_FOUND");
-  return beginLogin(session, row, { serverId: row.id, credentialId: credential.id }, previousOf(credential.oauthLogin), instanceUrl(row, target.installationId));
+  return beginLogin(
+    session,
+    row,
+    { serverId: row.id, credentialId: credential.id },
+    previousOf(credential.oauthLogin),
+    instanceUrl(row, target.installationId),
+  );
 }
 
 export async function disconnectPersonalMcpOAuth(rawTarget: unknown) {
@@ -332,7 +347,7 @@ export async function completeMcpOAuth(raw: unknown) {
     expectedUrl = instanceUrl(row, own.installationId);
   } else {
     row = await loadRow(pending.serverId);
-    installation = pending.installationId ? row.installations.find((item) => item.id === pending.installationId) ?? null : null;
+    installation = pending.installationId ? (row.installations.find((item) => item.id === pending.installationId) ?? null) : null;
     if (pending.installationId) {
       if (!installation) throw new McpError("MCP_OAUTH_STATE", "installation changed");
       assertInstanceEditor(session, installation.orgId);

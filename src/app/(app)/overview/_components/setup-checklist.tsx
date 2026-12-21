@@ -26,7 +26,9 @@ export default function SetupChecklist({ steps }: { steps: readonly OverviewStep
               <Disclosure.Trigger className="flex w-full items-center gap-2 text-left text-sm font-medium">
                 {!current ? <CircleCheck size={16} aria-hidden className="shrink-0 text-success" /> : null}
                 <span>{t("summary", { complete: String(!current) })}</span>
-                <Chip variant="soft" size="sm">{progress}</Chip>
+                <Chip variant="soft" size="sm">
+                  {progress}
+                </Chip>
                 <Disclosure.Indicator />
               </Disclosure.Trigger>
             </Disclosure.Heading>
@@ -69,12 +71,12 @@ export default function SetupChecklist({ steps }: { steps: readonly OverviewStep
                           {title}
                           <span className="sr-only"> {t("status", { done: String(step.done) })}</span>
                         </p>
-                        {!step.done && !isCurrent ? (
-                          <p className="text-sm text-muted">{t(`steps.${step.id}.hint`, stepValues(step))}</p>
-                        ) : null}
+                        {!step.done && !isCurrent ? <p className="text-sm text-muted">{t(`steps.${step.id}.hint`, stepValues(step))}</p> : null}
                       </div>
                       {isCurrent ? (
-                        <Chip size="sm" variant="soft" color="accent">{t("next")}</Chip>
+                        <Chip size="sm" variant="soft" color="accent">
+                          {t("next")}
+                        </Chip>
                       ) : step.href ? (
                         <Link
                           href={step.href}

@@ -11,13 +11,7 @@ import { useSecurityError } from "@/components/security/use-security-error";
 import type { SecurityOverview, SessionView } from "@/types/security";
 import { revokeOtherSessionsAction, revokeSessionAction } from "../_action";
 
-export default function SessionsCard({
-  sessions,
-  onChange,
-}: {
-  sessions: SessionView[];
-  onChange: (overview: SecurityOverview) => void;
-}) {
+export default function SessionsCard({ sessions, onChange }: { sessions: SessionView[]; onChange: (overview: SecurityOverview) => void }) {
   const t = useTranslations("Account.sessions");
   const format = useFormatter();
   const now = useClock(30_000);

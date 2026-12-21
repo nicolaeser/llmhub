@@ -26,10 +26,7 @@ export function RecoveryCodesPanel({
         </Alert.Content>
       </Alert>
       <Card variant="secondary">
-        <ol
-          aria-label={t("recoveryListLabel")}
-          className="grid grid-cols-1 gap-2 font-mono text-sm sm:grid-cols-2"
-        >
+        <ol aria-label={t("recoveryListLabel")} className="grid grid-cols-1 gap-2 font-mono text-sm sm:grid-cols-2">
           {codes.map((code) => (
             <li key={code} className="break-all tabular-nums">
               {code}
@@ -43,9 +40,7 @@ export function RecoveryCodesPanel({
           size="sm"
           variant="secondary"
           onPress={() => {
-            const url = URL.createObjectURL(
-              new Blob([`${t("recoveryFileHeader")}\n\n${text}\n`], { type: "text/plain" }),
-            );
+            const url = URL.createObjectURL(new Blob([`${t("recoveryFileHeader")}\n\n${text}\n`], { type: "text/plain" }));
             const link = document.createElement("a");
             link.href = url;
             link.download = "llmhub-recovery-codes.txt";

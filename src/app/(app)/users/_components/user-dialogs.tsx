@@ -1,18 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import {
-  Card,
-  Description,
-  Input,
-  Label,
-  Radio,
-  RadioGroup,
-  Switch,
-  TextField,
-  toast,
-  useOverlayState,
-} from "@heroui/react";
+import { Card, Description, Input, Label, Radio, RadioGroup, Switch, TextField, toast, useOverlayState } from "@heroui/react";
 import { Building2, Globe, type LucideIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import IconTile from "@/components/console/icon-tile";
@@ -23,11 +12,7 @@ import { StepUpDialog } from "@/components/security/step-up-dialog";
 import { useSecurityError } from "@/components/security/use-security-error";
 import type { RoleOption } from "@/types/auth";
 import type { ConsoleUser, UsersConsolePayload } from "@/types/users";
-import {
-  assignUserAccessAction,
-  createUserAction,
-  setUserPasswordAction,
-} from "../_action";
+import { assignUserAccessAction, createUserAction, setUserPasswordAction } from "../_action";
 import FormDialog from "@/components/console/form-dialog";
 
 type OverlayState = ReturnType<typeof useOverlayState>;
@@ -211,14 +196,7 @@ export function CreateUserDialog({
         <Description>{t("initialPasswordHint")}</Description>
       </TextField>
       <RoleSelect roles={roles} value={roleId} onChange={setRoleId} isDisabled={pending} />
-      <AccessFields
-        orgs={orgs}
-        mode={mode}
-        value={orgId}
-        onModeChange={setMode}
-        onChange={setOrgId}
-        isDisabled={pending}
-      />
+      <AccessFields orgs={orgs} mode={mode} value={orgId} onModeChange={setMode} onChange={setOrgId} isDisabled={pending} />
     </FormDialog>
   );
 }
@@ -283,14 +261,7 @@ export function ChangeAccessDialog({
         isDisabled={pending || Boolean(target?.managedBy)}
         description={target?.managedBy ? t("managed.hint", { provider: target.managedBy }) : undefined}
       />
-      <AccessFields
-        orgs={orgs}
-        mode={mode}
-        value={orgId}
-        onModeChange={setMode}
-        onChange={setOrgId}
-        isDisabled={pending}
-      />
+      <AccessFields orgs={orgs} mode={mode} value={orgId} onModeChange={setMode} onChange={setOrgId} isDisabled={pending} />
     </FormDialog>
   );
 }

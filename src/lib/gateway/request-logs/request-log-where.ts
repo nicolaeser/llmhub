@@ -26,11 +26,7 @@ export const PROVIDER_AUDIT_OBJECTS = ["provider", "account_routing", "provider_
 
 export function rangeConditions<C>(field: RangeField<C>, range: DateRange | undefined): C[] {
   if (!range) return [];
-  return [
-    ...(range.gte ? [field.gte(range.gte)] : []),
-    ...(range.lt ? [field.lt(range.lt)] : []),
-    ...(range.lte ? [field.lte(range.lte)] : []),
-  ];
+  return [...(range.gte ? [field.gte(range.gte)] : []), ...(range.lt ? [field.lt(range.lt)] : []), ...(range.lte ? [field.lte(range.lte)] : [])];
 }
 
 function scopedConditions<C>(
@@ -67,7 +63,12 @@ export function requestLogWhere(filters: LogFilterValues, scope: SpendScope): Ro
         : filters.guardrail === "blocked"
           ? [log.outcome.eq("guardrail_blocked")]
           : filters.guardrail === "flagged"
-            ? [fns.and(log.outcome.neq("guardrail_blocked"), fns.or(arrays.isNotEmpty(fns, log.guardInput), arrays.isNotEmpty(fns, log.guardOutput)))]
+            ? [
+                fns.and(
+                  log.outcome.neq("guardrail_blocked"),
+                  fns.or(arrays.isNotEmpty(fns, log.guardInput), arrays.isNotEmpty(fns, log.guardOutput)),
+                ),
+              ]
             : []),
       ...(filters.guardrailHit
         ? [fns.or(arrays.has(fns, log.guardInput, filters.guardrailHit), arrays.has(fns, log.guardOutput, filters.guardrailHit))]
@@ -84,8 +85,5 @@ export function spendEventWhere(filters: LogFilterValues, scope: SpendScope): Ro
 export function auditLogWhere(filters: LogFilterValues, seesProviders: boolean): RowFilter<"GatewayAuditLog"> {
   const createdAt = createdAtRange(filters.from, filters.to);
   return (audit, { fns }) =>
-    fns.and(
-      ...rangeConditions(audit.createdAt, createdAt),
-      ...(seesProviders ? [] : [audit.objectType.notIn(PROVIDER_AUDIT_OBJECTS)]),
-    );
+    fns.and(...rangeConditions(audit.createdAt, createdAt), ...(seesProviders ? [] : [audit.objectType.notIn(PROVIDER_AUDIT_OBJECTS)]));
 }

@@ -26,12 +26,7 @@ import {
   retryMcpBuildPages,
   reuseMcpBuildDocs,
 } from "@/lib/mcp/docs-build";
-import {
-  changeCredentialMode,
-  saveServerInstallation,
-  saveServerPermissions,
-  saveServerTemplate,
-} from "@/lib/mcp/catalog-console";
+import { changeCredentialMode, saveServerInstallation, saveServerPermissions, saveServerTemplate } from "@/lib/mcp/catalog-console";
 import {
   disconnectInstallationOAuth,
   disconnectInstanceOAuth,

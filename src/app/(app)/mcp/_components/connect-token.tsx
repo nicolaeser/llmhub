@@ -89,18 +89,18 @@ function CreateForm({
       {children}
       <div className="flex flex-wrap items-start gap-2">
         <TextField fullWidth value={name} onChange={setName} maxLength={TOKEN_NAME_MAX} isDisabled={pending} className="min-w-0 flex-1 basis-56">
-        <Label>{t("name")}</Label>
-        <Input />
-        <Description>{t("createHint", { kind: target.kind, count: grant.knowledgeStoreIds.length })}</Description>
-      </TextField>
-      <Button className="sm:mt-6" isPending={pending} isDisabled={!name.trim() || empty} onPress={create}>
-        {({ isPending }) => (
-          <>
-            {isPending ? <Spinner color="current" size="sm" /> : <Plus size={16} aria-hidden />}
-            {t("create")}
-          </>
-        )}
-      </Button>
+          <Label>{t("name")}</Label>
+          <Input />
+          <Description>{t("createHint", { kind: target.kind, count: grant.knowledgeStoreIds.length })}</Description>
+        </TextField>
+        <Button className="sm:mt-6" isPending={pending} isDisabled={!name.trim() || empty} onPress={create}>
+          {({ isPending }) => (
+            <>
+              {isPending ? <Spinner color="current" size="sm" /> : <Plus size={16} aria-hidden />}
+              {t("create")}
+            </>
+          )}
+        </Button>
       </div>
     </div>
   );
@@ -119,11 +119,7 @@ function ServerCreate({ serverId, ...props }: { serverId: string } & CreateProps
   return (
     <CreateForm {...props} grant={grant}>
       {server && chosen ? (
-        <Select
-          fullWidth
-          selectedKey={chosen}
-          onSelectionChange={(key) => setLevel(levels.find((item) => item === key) ?? null)}
-        >
+        <Select fullWidth selectedKey={chosen} onSelectionChange={(key) => setLevel(levels.find((item) => item === key) ?? null)}>
           <Label>{t("connectLevel")}</Label>
           <Select.Trigger>
             <Select.Value />
@@ -197,9 +193,7 @@ function TokenCard({ token, onChange }: { token: ConnectToken; onChange: () => v
       <div className="flex flex-wrap items-center gap-3">
         <IconTile icon={KeyRound} tone="success" size="sm" />
         <div className="min-w-0 flex-1 basis-40">
-          <p className="text-sm font-medium break-words text-foreground">
-            {token.created ? t("created", { name: token.name }) : t("pasted")}
-          </p>
+          <p className="text-sm font-medium break-words text-foreground">{token.created ? t("created", { name: token.name }) : t("pasted")}</p>
           <code className="font-mono text-xs break-all text-muted">{tokenPrefix(token.secret)}</code>
         </div>
         <div className="flex items-center gap-1">
@@ -241,12 +235,7 @@ export default function ConnectTokenPanel({
         <>
           {target.kind === "server" ? <ServerCreate serverId={target.serverId} {...create} /> : null}
           {target.kind === "system" ? <SystemCreate {...create} /> : null}
-          {target.kind === "kb" ? (
-            <CreateForm
-              {...create}
-              grant={knowledgeStoreIds ? { ...NO_GRANT, knowledgeStoreIds } : null}
-            />
-          ) : null}
+          {target.kind === "kb" ? <CreateForm {...create} grant={knowledgeStoreIds ? { ...NO_GRANT, knowledgeStoreIds } : null} /> : null}
           <div className="flex items-center gap-3">
             <Separator className="flex-1" />
             <span className="text-xs text-muted">{t("paste")}</span>

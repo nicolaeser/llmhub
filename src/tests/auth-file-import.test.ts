@@ -344,10 +344,11 @@ test("expiry values parse RFC 3339, plain times, unix seconds, and milliseconds"
 test("files may hold one account, an array of accounts, or a wrapper around them", async () => {
   const { authFileEntries, parseAuthFileEntry } = await import("@/lib/gateway/upstreams/auth-file-import");
   assert.equal(authFileEntries(JSON.stringify(codexFile())).length, 1);
-  const list = authFileEntries(
-    JSON.stringify([codexFile(), { type: "xai", access_token: "a", refresh_token: "r" }]),
+  const list = authFileEntries(JSON.stringify([codexFile(), { type: "xai", access_token: "a", refresh_token: "r" }]));
+  assert.deepEqual(
+    list.map((entry) => parseAuthFileEntry(entry).kind),
+    ["codex", "grok_build"],
   );
-  assert.deepEqual(list.map((entry) => parseAuthFileEntry(entry).kind), ["codex", "grok_build"]);
   const wrapped = authFileEntries(JSON.stringify({ accounts: [codexFile(), codexFile({ email: "b@example.com" })] }));
   assert.equal(wrapped.length, 2);
   assert.throws(() => authFileEntries("not json"), { message: "AUTH_FILE_INVALID" });
@@ -366,7 +367,10 @@ test("pasted text may hold several accounts, even one copied without its opening
     ["codex", "claude", "grok_build"],
   );
   const unclosed = authFileEntries(`${JSON.stringify(codexFile())}\n${claude.slice(0, -1)}`);
-  assert.deepEqual(unclosed.map((entry) => parseAuthFileEntry(entry).kind), ["codex", "claude"]);
+  assert.deepEqual(
+    unclosed.map((entry) => parseAuthFileEntry(entry).kind),
+    ["codex", "claude"],
+  );
   const mixed = authFileEntries(`${JSON.stringify(codexFile())}\n{"type": "claude", oops}`);
   assert.equal(mixed.length, 2);
   assert.equal(parseAuthFileEntry(mixed[0]).kind, "codex");
@@ -410,7 +414,10 @@ test("fresh tokens are imported without refreshing once the provider accepts the
   respondWith(() => Response.json({ plan_type: "plus" }));
   const parsed = parseAuthFileEntry(codexFile());
   assert.deepEqual(await freshAuthFileSession(parsed), parsed.session);
-  assert.deepEqual(calls.map((call) => call.url), ["https://chatgpt.com/backend-api/wham/usage"]);
+  assert.deepEqual(
+    calls.map((call) => call.url),
+    ["https://chatgpt.com/backend-api/wham/usage"],
+  );
 });
 
 test("an unreachable provider does not block the import of fresh tokens", async () => {
@@ -442,11 +449,7 @@ test("a rejected access token is renewed once and the rotated session is importe
   const session = await freshAuthFileSession(parsed);
   assert.deepEqual(
     calls.map((call) => call.url),
-    [
-      "https://api.anthropic.com/api/oauth/profile",
-      "https://platform.claude.com/v1/oauth/token",
-      "https://api.anthropic.com/api/oauth/profile",
-    ],
+    ["https://api.anthropic.com/api/oauth/profile", "https://platform.claude.com/v1/oauth/token", "https://api.anthropic.com/api/oauth/profile"],
   );
   assert.equal(session.tokens.access, "sk-ant-oat01-renewed");
   assert.equal(session.tokens.refresh, "sk-ant-ort01-rotated");
@@ -591,7 +594,10 @@ test("bulk import needs providers:manage and validates the upload", async () => 
     asCaller(() => importAuthFiles([{ name: "a.json", content: "{}" }]), ["providers:read"]),
     { message: "FORBIDDEN" },
   );
-  await assert.rejects(asCaller(() => importAuthFiles([])), { message: "VALIDATION" });
+  await assert.rejects(
+    asCaller(() => importAuthFiles([])),
+    { message: "VALIDATION" },
+  );
   await assert.rejects(
     asCaller(() => importAuthFiles([{ name: "big.json", content: "x".repeat(256 * 1024 + 1) }])),
     { message: "VALIDATION" },
@@ -608,9 +614,12 @@ test("single file import returns a sealed credential for the dialog", async () =
   assert.equal(result.plan, "plus");
   assert.equal(result.credential.includes("rt_codex"), false);
   assert.equal(openCredential(result.credential, "u1", "codex")?.session.tokens.refresh, "rt_codex");
-  await assert.rejects(asCaller(() => importSignInFile("claude", JSON.stringify(codexFile()))), {
-    message: "AUTH_FILE_KIND_MISMATCH",
-  });
+  await assert.rejects(
+    asCaller(() => importSignInFile("claude", JSON.stringify(codexFile()))),
+    {
+      message: "AUTH_FILE_KIND_MISMATCH",
+    },
+  );
   assert.equal(connections.length, 0);
 });
 
@@ -668,7 +677,10 @@ test("a CLIProxyAPI server lists its auth files and marks which ones LLM Hub can
         ["runtime-claude", "claude", false, false, ""],
       ],
     );
-    assert.deepEqual(cliproxy.requests.map((call) => `${call.method} ${call.path}`), ["GET /v0/management/auth-files"]);
+    assert.deepEqual(
+      cliproxy.requests.map((call) => `${call.method} ${call.path}`),
+      ["GET /v0/management/auth-files"],
+    );
     await assert.rejects(
       asCaller(() => listCliProxyAuthFiles({ url: cliproxy.url, key: "wrong" })),
       { message: "CLIPROXY_KEY_REJECTED" },
@@ -697,21 +709,33 @@ test("CLIProxyAPI refusals become clear error codes", async () => {
   });
   try {
     for (const [, , code] of answers) {
-      await assert.rejects(asCaller(() => listCliProxyAuthFiles({ url: cliproxy.url, key: "mgmt-key" })), { message: code });
+      await assert.rejects(
+        asCaller(() => listCliProxyAuthFiles({ url: cliproxy.url, key: "mgmt-key" })),
+        { message: code },
+      );
       answer += 1;
     }
   } finally {
     await cliproxy.close();
   }
-  await assert.rejects(asCaller(() => listCliProxyAuthFiles({ url: cliproxy.url, key: "mgmt-key" })), {
-    message: "CLIPROXY_UNREACHABLE",
-  });
-  await assert.rejects(asCaller(() => listCliProxyAuthFiles({ url: "ftp://cliproxy.test", key: "k" })), {
-    message: "CLIPROXY_URL_INVALID",
-  });
-  await assert.rejects(asCaller(() => listCliProxyAuthFiles({ url: "http://169.254.169.254", key: "k" })), {
-    message: "DESTINATION_BLOCKED",
-  });
+  await assert.rejects(
+    asCaller(() => listCliProxyAuthFiles({ url: cliproxy.url, key: "mgmt-key" })),
+    {
+      message: "CLIPROXY_UNREACHABLE",
+    },
+  );
+  await assert.rejects(
+    asCaller(() => listCliProxyAuthFiles({ url: "ftp://cliproxy.test", key: "k" })),
+    {
+      message: "CLIPROXY_URL_INVALID",
+    },
+  );
+  await assert.rejects(
+    asCaller(() => listCliProxyAuthFiles({ url: "http://169.254.169.254", key: "k" })),
+    {
+      message: "DESTINATION_BLOCKED",
+    },
+  );
 });
 
 test("importing from CLIProxyAPI moves the accounts and removes only fully imported files at the source", async () => {
@@ -760,7 +784,10 @@ test("importing from CLIProxyAPI moves the accounts and removes only fully impor
     const kept = await asCaller(() =>
       importCliProxyAuthFiles({ url: cliproxy.url, key: "mgmt-key", names: ["codex-dev@example.com-plus.json"], removeFromSource: false }),
     );
-    assert.deepEqual(kept.results.map((item) => item.status), ["updated"]);
+    assert.deepEqual(
+      kept.results.map((item) => item.status),
+      ["updated"],
+    );
     assert.deepEqual(kept.removed, []);
     assert.equal(cliproxy.requests.filter((call) => call.method === "DELETE").length, 1);
   } finally {
@@ -837,9 +864,7 @@ test("bulk import stores a Devin account on the pinned Devin base URL", async ()
   const imported = await asCaller(() =>
     importAuthFiles([{ name: "devin-user.json", content: JSON.stringify({ type: "devin", api_key: "eyJ.bulk", user_id: "user-42" }) }]),
   );
-  assert.deepEqual(imported.results, [
-    { file: "devin-user.json", kind: "devin", account: "devin@example.com", plan: "Pro", status: "created" },
-  ]);
+  assert.deepEqual(imported.results, [{ file: "devin-user.json", kind: "devin", account: "devin@example.com", plan: "Pro", status: "created" }]);
   assert.equal(imported.providers[0]!.kind, "devin");
   assert.equal(imported.providers[0]!.name, "Devin subscription");
   assert.equal(imported.providers[0]!.baseUrl, "https://server.codeium.com");

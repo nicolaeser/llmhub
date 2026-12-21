@@ -50,9 +50,7 @@ export const mcpAssignmentRules = db.orm.public.McpAssignment.fragment((assignme
     .orderBy((assignment) => assignment.createdAt.asc()),
 );
 
-export const mcpSharedRules = db.orm.public.McpAssignment.fragment((assignments) =>
-  assignments.where(sharedRuleRow).with(mcpAssignmentRules),
-);
+export const mcpSharedRules = db.orm.public.McpAssignment.fragment((assignments) => assignments.where(sharedRuleRow).with(mcpAssignmentRules));
 
 function target(row: McpAssignmentSource): { scope: McpRuleScope; id: string; label: string } | null {
   if (row.keyId) return { scope: "key", id: row.keyId, label: row.key?.keyAlias || row.key?.prefix || row.keyId };
@@ -187,11 +185,31 @@ async function found(ids: string[], read: () => PromiseLike<{ id: string }[]>): 
 
 async function targetsExist(ids: Record<McpRuleScope, string[]>): Promise<boolean> {
   const counts = await Promise.all([
-    found(ids.org, () => db.orm.public.Organization.where((row) => row.id.in(ids.org)).select("id").all()),
-    found(ids.team, () => db.orm.public.Team.where((row) => row.id.in(ids.team)).select("id").all()),
-    found(ids.project, () => db.orm.public.Project.where((row) => row.id.in(ids.project)).select("id").all()),
-    found(ids.member, () => db.orm.public.Member.where((row) => row.id.in(ids.member)).select("id").all()),
-    found(ids.user, () => db.orm.public.User.where((row) => row.id.in(ids.user)).select("id").all()),
+    found(ids.org, () =>
+      db.orm.public.Organization.where((row) => row.id.in(ids.org))
+        .select("id")
+        .all(),
+    ),
+    found(ids.team, () =>
+      db.orm.public.Team.where((row) => row.id.in(ids.team))
+        .select("id")
+        .all(),
+    ),
+    found(ids.project, () =>
+      db.orm.public.Project.where((row) => row.id.in(ids.project))
+        .select("id")
+        .all(),
+    ),
+    found(ids.member, () =>
+      db.orm.public.Member.where((row) => row.id.in(ids.member))
+        .select("id")
+        .all(),
+    ),
+    found(ids.user, () =>
+      db.orm.public.User.where((row) => row.id.in(ids.user))
+        .select("id")
+        .all(),
+    ),
     found(ids.key, () =>
       db.orm.public.VirtualKey.where({ kind: SHARED_RULE_KEY_KIND })
         .where((row) => row.id.in(ids.key))
@@ -245,11 +263,36 @@ async function targetsInCompany(rows: McpAssignmentInput[], orgId: string): Prom
   const ids = idsByScope(rows);
   if (ids.org.some((id) => id !== orgId)) return false;
   const [teams, projects, members, users, keys] = await Promise.all([
-    found(ids.team, () => db.orm.public.Team.where({ orgId }).where((row) => row.id.in(ids.team)).select("id").all()),
-    found(ids.project, () => db.orm.public.Project.where({ orgId }).where((row) => row.id.in(ids.project)).select("id").all()),
-    found(ids.member, () => db.orm.public.Member.where({ orgId }).where((row) => row.id.in(ids.member)).select("id").all()),
-    found(ids.user, () => db.orm.public.User.where({ orgId }).where((row) => row.id.in(ids.user)).select("id").all()),
-    found(ids.key, () => db.orm.public.VirtualKey.where({ orgId }).where((row) => row.id.in(ids.key)).select("id").all()),
+    found(ids.team, () =>
+      db.orm.public.Team.where({ orgId })
+        .where((row) => row.id.in(ids.team))
+        .select("id")
+        .all(),
+    ),
+    found(ids.project, () =>
+      db.orm.public.Project.where({ orgId })
+        .where((row) => row.id.in(ids.project))
+        .select("id")
+        .all(),
+    ),
+    found(ids.member, () =>
+      db.orm.public.Member.where({ orgId })
+        .where((row) => row.id.in(ids.member))
+        .select("id")
+        .all(),
+    ),
+    found(ids.user, () =>
+      db.orm.public.User.where({ orgId })
+        .where((row) => row.id.in(ids.user))
+        .select("id")
+        .all(),
+    ),
+    found(ids.key, () =>
+      db.orm.public.VirtualKey.where({ orgId })
+        .where((row) => row.id.in(ids.key))
+        .select("id")
+        .all(),
+    ),
   ]);
   return (
     teams === ids.team.length &&

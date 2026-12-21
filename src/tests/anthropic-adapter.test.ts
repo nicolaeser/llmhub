@@ -1,12 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "bun:test";
-import {
-  AnthropicSseTranslator,
-  anthropicToChat,
-  chatToAnthropic,
-  claudeVersion,
-  parseDataUrl,
-} from "@/lib/gateway/protocols/anthropic";
+import { AnthropicSseTranslator, anthropicToChat, chatToAnthropic, claudeVersion, parseDataUrl } from "@/lib/gateway/protocols/anthropic";
 import type { JsonMap } from "@/types/gateway";
 
 function translate(lines: string[]): JsonMap[] {
@@ -38,7 +32,13 @@ test("chatToAnthropic keeps system prompts and simple turns", () => {
 });
 
 test("chatToAnthropic accepts system arrays and keeps cache_control blocks", () => {
-  const plain = chatToAnthropic({ system: [{ type: "text", text: "a" }, { type: "text", text: "b" }], messages: [] });
+  const plain = chatToAnthropic({
+    system: [
+      { type: "text", text: "a" },
+      { type: "text", text: "b" },
+    ],
+    messages: [],
+  });
   assert.equal(plain.system, "a\nb");
   const cached = chatToAnthropic({
     system: [{ type: "text", text: "a", cache_control: { type: "ephemeral" } }],
@@ -98,10 +98,10 @@ test("chatToAnthropic maps tools and every tool_choice form", () => {
   assert.deepEqual(auto.tool_choice, { type: "auto" });
   assert.deepEqual(chatToAnthropic({ ...base, tool_choice: "none" }).tool_choice, { type: "none" });
   assert.deepEqual(chatToAnthropic({ ...base, tool_choice: "required" }).tool_choice, { type: "any" });
-  assert.deepEqual(
-    chatToAnthropic({ ...base, tool_choice: { type: "function", function: { name: "get_weather" } } }).tool_choice,
-    { type: "tool", name: "get_weather" },
-  );
+  assert.deepEqual(chatToAnthropic({ ...base, tool_choice: { type: "function", function: { name: "get_weather" } } }).tool_choice, {
+    type: "tool",
+    name: "get_weather",
+  });
   assert.deepEqual(chatToAnthropic({ ...base, parallel_tool_calls: false }).tool_choice, {
     type: "auto",
     disable_parallel_tool_use: true,
@@ -193,9 +193,7 @@ test("anthropicToChat maps text, tool_use, stop reasons, and usage", () => {
   assert.deepEqual(choice.message, {
     role: "assistant",
     content: "hello from claude",
-    tool_calls: [
-      { id: "toolu_1", type: "function", function: { name: "get_weather", arguments: '{"city":"Paris"}' } },
-    ],
+    tool_calls: [{ id: "toolu_1", type: "function", function: { name: "get_weather", arguments: '{"city":"Paris"}' } }],
   });
   assert.deepEqual(back.usage, {
     prompt_tokens: 20,
@@ -217,10 +215,7 @@ test("anthropicToChat maps text, tool_use, stop reasons, and usage", () => {
   }
   const seq = anthropicToChat({ content: [], stop_reason: "stop_sequence", stop_sequence: "END" }, "m");
   assert.equal((seq.choices as JsonMap[])[0]?.stop_reason, "END");
-  const onlyTools = anthropicToChat(
-    { content: [{ type: "tool_use", id: "t", name: "n", input: {} }], stop_reason: "tool_use" },
-    "m",
-  );
+  const onlyTools = anthropicToChat({ content: [{ type: "tool_use", id: "t", name: "n", input: {} }], stop_reason: "tool_use" }, "m");
   assert.equal(((onlyTools.choices as JsonMap[])[0]!.message as JsonMap).content, null);
 });
 
@@ -268,9 +263,7 @@ test("AnthropicSseTranslator streams text, tool call deltas, and final usage", (
   assert.deepEqual(deltas[0], { role: "assistant", content: "" });
   assert.equal(deltas[1]?.content, "Hel");
   assert.equal(deltas[2]?.content, "lo");
-  assert.deepEqual(deltas[3]?.tool_calls, [
-    { index: 0, id: "toolu_1", type: "function", function: { name: "get_weather", arguments: "" } },
-  ]);
+  assert.deepEqual(deltas[3]?.tool_calls, [{ index: 0, id: "toolu_1", type: "function", function: { name: "get_weather", arguments: "" } }]);
   assert.deepEqual(deltas[4]?.tool_calls, [{ index: 0, function: { arguments: '{"city":' } }]);
   assert.deepEqual(deltas[5]?.tool_calls, [{ index: 0, function: { arguments: '"Paris"}' } }]);
   const last = chunks.at(-1)!;
@@ -290,9 +283,7 @@ test("AnthropicSseTranslator flushes events without blank separators and surface
   const out: string[] = [];
   out.push(...translator.pushLine("event: content_block_delta"));
   out.push(
-    ...translator.pushLine(
-      `data: ${JSON.stringify({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "a" } })}\r`,
-    ),
+    ...translator.pushLine(`data: ${JSON.stringify({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "a" } })}\r`),
   );
   out.push(...translator.pushLine("event: message_delta"));
   out.push(

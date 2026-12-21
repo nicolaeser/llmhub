@@ -40,9 +40,18 @@ test("a growing history is shown once and later turns only add what is new", () 
   const [thread, ...others] = builder.threads();
   assert.equal(others.length, 0);
   assert.deepEqual(thread!.system, [system]);
-  assert.deepEqual(thread!.turns.map((turn) => turn.input), [[ask], [result], [follow]]);
-  assert.deepEqual(thread!.turns.map((turn) => turn.output), [[call], [answer], [answer]]);
-  assert.deepEqual(thread!.turns.map((turn) => turn.request.resent), [0, 2, 4]);
+  assert.deepEqual(
+    thread!.turns.map((turn) => turn.input),
+    [[ask], [result], [follow]],
+  );
+  assert.deepEqual(
+    thread!.turns.map((turn) => turn.output),
+    [[call], [answer], [answer]],
+  );
+  assert.deepEqual(
+    thread!.turns.map((turn) => turn.request.resent),
+    [0, 2, 4],
+  );
   assert.equal(thread!.turns[1]!.request.cacheReadTokens, 90);
 });
 
@@ -54,13 +63,22 @@ test("requests with another system prompt become a side conversation and the mai
   builder.add(source("r3", [system, ask, call, result], [answer]));
   const threads = builder.threads();
   assert.equal(threads.length, 2);
-  assert.deepEqual(threads[0]!.turns.map((turn) => turn.request.id), ["r1", "r3"]);
-  assert.deepEqual(threads[1]!.turns.map((turn) => turn.request.id), ["r2"]);
+  assert.deepEqual(
+    threads[0]!.turns.map((turn) => turn.request.id),
+    ["r1", "r3"],
+  );
+  assert.deepEqual(
+    threads[1]!.turns.map((turn) => turn.request.id),
+    ["r2"],
+  );
   assert.equal(threads[0]!.kind, "main");
   assert.equal(threads[1]!.kind, "helper");
   assert.equal(threads[1]!.parent, null);
   assert.equal(threads[1]!.title, "List the files");
-  assert.deepEqual(threads[0]!.turns.map((turn) => turn.restart), [false, false]);
+  assert.deepEqual(
+    threads[0]!.turns.map((turn) => turn.restart),
+    [false, false],
+  );
   assert.equal(threads[1]!.turns[0]!.restart, false);
 });
 
@@ -164,7 +182,7 @@ test("a leading title request does not become the main conversation", () => {
 
 test("a tool call that names another request parents that thread", () => {
   const builder = new SessionChatBuilder();
-  const spawn: TranscriptEntry = { role: "assistant", kind: "tool_call", name: "read", callId: "call_9", text: "{\"requestId\":\"r2\"}" };
+  const spawn: TranscriptEntry = { role: "assistant", kind: "tool_call", name: "read", callId: "call_9", text: '{"requestId":"r2"}' };
   builder.add(source("r1", [system, ask], [spawn]));
   builder.add(source("r2", [reviewer, { role: "user", kind: "text", text: "Review the diff" }], [answer]));
   const threads = builder.threads();
@@ -191,11 +209,9 @@ test("a later user message that names another request parents that thread", () =
 
 test("a subagent tool call id in the next thread's first user text links that thread", () => {
   const builder = new SessionChatBuilder();
-  const spawn: TranscriptEntry = { role: "assistant", kind: "tool_call", name: "spawn_agent", callId: "call_agent_7", text: "{\"task\":\"lint\"}" };
+  const spawn: TranscriptEntry = { role: "assistant", kind: "tool_call", name: "spawn_agent", callId: "call_agent_7", text: '{"task":"lint"}' };
   builder.add(source("r1", [system, ask], [spawn]));
-  builder.add(
-    source("r2", [reviewer, { role: "user", kind: "text", text: "Handle call_agent_7 and lint the repo" }], [answer]),
-  );
+  builder.add(source("r2", [reviewer, { role: "user", kind: "text", text: "Handle call_agent_7 and lint the repo" }], [answer]));
   const threads = builder.threads();
   assert.equal(threads[1]!.kind, "subagent");
   assert.deepEqual(threads[1]!.parent, { threadId: "r1", requestId: "r1", callId: "call_agent_7" });
@@ -216,7 +232,7 @@ test("a call id does not invent a parent for an ordinary tool", () => {
 
 test("a title task started by a tool call is a subagent", () => {
   const builder = new SessionChatBuilder();
-  const task: TranscriptEntry = { role: "assistant", kind: "tool_call", name: "task", callId: "call_task_1", text: "{\"requestId\":\"t1\"}" };
+  const task: TranscriptEntry = { role: "assistant", kind: "tool_call", name: "task", callId: "call_task_1", text: '{"requestId":"t1"}' };
   const titler: TranscriptEntry = { role: "system", kind: "text", text: "Write a title" };
   builder.add(source("r1", [system, ask], [task]));
   builder.add(source("t1", [titler, { role: "user", kind: "text", text: "Name this" }], [answer]));
@@ -228,7 +244,7 @@ test("a title task started by a tool call is a subagent", () => {
 
 test("a subagent without user text is titled from the tool name", () => {
   const builder = new SessionChatBuilder();
-  const task: TranscriptEntry = { role: "assistant", kind: "tool_call", name: "delegate", callId: "call_d", text: "{\"requestId\":\"r2\"}" };
+  const task: TranscriptEntry = { role: "assistant", kind: "tool_call", name: "delegate", callId: "call_d", text: '{"requestId":"r2"}' };
   builder.add(source("r1", [system, ask], [task]));
   builder.add(source("r2", [reviewer, call], [answer]));
   const threads = builder.threads();
@@ -238,7 +254,15 @@ test("a subagent without user text is titled from the tool name", () => {
 
 test("thread stats count errors other than a closed client and span the turns", () => {
   const builder = new SessionChatBuilder();
-  builder.add(source("r1", [system, ask], [answer], { status: 500, cost: 2, promptTokens: 10, completionTokens: 4, createdAt: "2026-01-01T00:00:00.000Z" }));
+  builder.add(
+    source("r1", [system, ask], [answer], {
+      status: 500,
+      cost: 2,
+      promptTokens: 10,
+      completionTokens: 4,
+      createdAt: "2026-01-01T00:00:00.000Z",
+    }),
+  );
   builder.add(
     source("r2", [system, ask, answer, follow], [answer], {
       status: 499,
@@ -280,8 +304,8 @@ test("titles are clipped from the first user text", () => {
 
 test("the same call id is one entry even when the argument text differs", () => {
   const builder = new SessionChatBuilder();
-  const first: TranscriptEntry = { ...call, callId: "call_1", text: "{\"path\":\"a\"}" };
-  const echoed: TranscriptEntry = { ...call, callId: "call_1", text: "{\"path\":\"a\"}\n" };
+  const first: TranscriptEntry = { ...call, callId: "call_1", text: '{"path":"a"}' };
+  const echoed: TranscriptEntry = { ...call, callId: "call_1", text: '{"path":"a"}\n' };
   builder.add(source("r1", [system, ask], [first]));
   builder.add(source("r2", [system, ask, echoed, result], [answer]));
   const [thread, ...others] = builder.threads();
@@ -333,9 +357,7 @@ test("subagent tool calls link spawned threads by matching task prompt", () => {
   builder.add(
     source("r2", [reviewer, { role: "user", kind: "text", text: "Inspect the log table scrolling performance across tabs" }], [answer]),
   );
-  builder.add(
-    source("r3", [reviewer, { role: "user", kind: "text", text: "Verify live SSE streaming redaction for PII policies" }], [answer]),
-  );
+  builder.add(source("r3", [reviewer, { role: "user", kind: "text", text: "Verify live SSE streaming redaction for PII policies" }], [answer]));
   const threads = builder.threads();
   assert.equal(threads[0]!.kind, "main");
   assert.equal(threads[1]!.kind, "subagent");

@@ -148,8 +148,10 @@ async function checkExpressKey(baseUrl: string, headers: Record<string, string>)
 }
 
 async function fetchExpressModels(baseUrl: string, headers: Record<string, string>): Promise<DiscoveredModel[]> {
-  const listed = await listPages((token) => vertexListUrl(baseUrl, "google", token), headers, (json) =>
-    vertexModels(json, "google"),
+  const listed = await listPages(
+    (token) => vertexListUrl(baseUrl, "google", token),
+    headers,
+    (json) => vertexModels(json, "google"),
   ).catch((err: unknown) => {
     logger.info("provider.vertex_express_list_unavailable", errorFields(err));
     return [];
@@ -219,7 +221,11 @@ export async function fetchVertexModels(
 
 async function vertexListing(baseUrl: string, headers: Record<string, string>): Promise<DiscoveredModel[]> {
   if (!vertexTarget(baseUrl)) return fetchExpressModels(baseUrl, headers);
-  const gemini = await listPages((token) => vertexListUrl(baseUrl, "google", token), headers, (json) => vertexModels(json, "google"));
+  const gemini = await listPages(
+    (token) => vertexListUrl(baseUrl, "google", token),
+    headers,
+    (json) => vertexModels(json, "google"),
+  );
   const claude = await listPages(
     (token) => vertexListUrl(baseUrl, "anthropic", token),
     headers,

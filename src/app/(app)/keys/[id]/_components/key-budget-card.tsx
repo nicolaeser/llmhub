@@ -28,16 +28,7 @@ export default function KeyBudgetCard({
   const ratio = cap > 0 ? Math.min(1, budget.spend / cap) : 0;
   const period = budgetPeriod(budget.budgetDuration) ?? "";
   const periodParts = parseBudgetPeriodParts(period);
-  const periodPreset =
-    period === "1h"
-      ? "hourly"
-      : period === "1d"
-        ? "daily"
-        : period === "7d"
-          ? "weekly"
-          : period === "30d"
-            ? "monthly"
-            : null;
+  const periodPreset = period === "1h" ? "hourly" : period === "1d" ? "daily" : period === "7d" ? "weekly" : period === "30d" ? "monthly" : null;
   const periodValue = periodPreset
     ? tBudgets("periods", { period: periodPreset })
     : periodParts

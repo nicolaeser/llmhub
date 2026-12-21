@@ -9,13 +9,7 @@ import { parseAuthInput } from "@/lib/auth/errors";
 import { assertCanGrant, canGrant, grantActor } from "@/lib/auth/grants";
 import { requirePlatformPermission } from "@/lib/auth/guards";
 import { readAppRolesCheck } from "@/lib/auth/app-roles-check";
-import {
-  providerReady,
-  providersAdopted,
-  providerSettings,
-  storedDomains,
-  storedRoleMappings,
-} from "@/lib/auth/identity-providers";
+import { providerReady, providersAdopted, providerSettings, storedDomains, storedRoleMappings } from "@/lib/auth/identity-providers";
 import { JWT_ALGORITHMS } from "@/lib/auth/jwks";
 import {
   appRolesOffered,
@@ -49,12 +43,7 @@ import {
   scimTokenRequestSchema,
 } from "@/schemas/settings";
 import type { AuthenticatedSession } from "@/types/auth";
-import type {
-  IdentityProviderInput,
-  IdentityProviderView,
-  ScimTokenIssued,
-  SignInSettingsView,
-} from "@/types/identity-providers";
+import type { IdentityProviderInput, IdentityProviderView, ScimTokenIssued, SignInSettingsView } from "@/types/identity-providers";
 import type { IssuerCheck } from "@/types/settings";
 
 type ProviderRow = Row<"IdentityProvider">;
@@ -86,9 +75,7 @@ function auditable(row: ProviderRow) {
 
 async function providerRows(now: Date): Promise<(ProviderRow & ProviderCounts)[]> {
   return db.orm.public.IdentityProvider.include("identities", (identities) => identities.count())
-    .include("ssoSessions", (sessions) =>
-      sessions.where((row) => row.session.some((session) => session.expiresAt.gt(now))).count(),
-    )
+    .include("ssoSessions", (sessions) => sessions.where((row) => row.session.some((session) => session.expiresAt.gt(now))).count())
     .include("scimGroups", (groups) => groups.count())
     .orderBy([(row) => row.name.asc(), (row) => row.slug.asc()])
     .all();
@@ -131,7 +118,9 @@ async function view(session: AuthenticatedSession): Promise<SignInSettingsView> 
   const [rows, roles, orgs, legacyToken, adopted] = await Promise.all([
     providerRows(new Date()),
     roleOptions(actor),
-    db.orm.public.Organization.select("id", "alias").orderBy((org) => org.alias.asc()).all(),
+    db.orm.public.Organization.select("id", "alias")
+      .orderBy((org) => org.alias.asc())
+      .all(),
     legacyScimTokenSet(),
     providersAdopted(),
   ]);
@@ -163,7 +152,9 @@ function parsed<T>(result: { success: true; data: T } | { success: false; error:
 async function assertDirectoryTargets(input: IdentityProviderInput, session: AuthenticatedSession) {
   const roleIds = [...new Set([...input.role_mappings.map((mapping) => mapping.role_id), input.default_role_id])].filter(Boolean);
   const roles = roleIds.length
-    ? await db.orm.public.Role.where((role) => role.id.in(roleIds)).select("permissions").all()
+    ? await db.orm.public.Role.where((role) => role.id.in(roleIds))
+        .select("permissions")
+        .all()
     : [];
   if (roles.length !== roleIds.length) throw new Error("ROLE_NOT_FOUND");
   const actor = grantActor(session);
@@ -304,14 +295,10 @@ async function endProviderSessions(tx: Tx, providerId: string, ipAddress: string
     .include("session", (session) => session.select("userId"))
     .all();
   const sessionIds = rows.map((row) => row.sessionId);
-  const ended = sessionIds.length
-    ? await tx.orm.public.Session.where((session) => session.id.in(sessionIds)).deleteAndCount()
-    : 0;
+  const ended = sessionIds.length ? await tx.orm.public.Session.where((session) => session.id.in(sessionIds)).deleteAndCount() : 0;
   const users = [...new Set(rows.flatMap((row) => (row.session ? [row.session.userId] : [])))];
   if (users.length) {
-    await tx.orm.public.UserSecurityEvent.createAll(
-      users.map((userId) => ({ userId, ...securityEvent("sso", "sessions.revoked", ipAddress) })),
-    );
+    await tx.orm.public.UserSecurityEvent.createAll(users.map((userId) => ({ userId, ...securityEvent("sso", "sessions.revoked", ipAddress) })));
   }
   return ended;
 }

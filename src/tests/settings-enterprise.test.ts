@@ -129,10 +129,14 @@ test("request logs and content expire after 7 days and security activity after 9
 });
 
 test("saved retention days are whole days between 0 and the maximum", () => {
-  assert.deepEqual(
-    [-5, 0, 7.9, Number.NaN, RETENTION_MAX_DAYS + 1, 1e12].map(clampRetentionDays),
-    [0, 0, 7, 0, RETENTION_MAX_DAYS, RETENTION_MAX_DAYS],
-  );
+  assert.deepEqual([-5, 0, 7.9, Number.NaN, RETENTION_MAX_DAYS + 1, 1e12].map(clampRetentionDays), [
+    0,
+    0,
+    7,
+    0,
+    RETENTION_MAX_DAYS,
+    RETENTION_MAX_DAYS,
+  ]);
 });
 
 test("never-chosen 30-day and unlimited content values move to the 7-day and 5 GB defaults", () => {
@@ -150,7 +154,10 @@ test("never-chosen 30-day and unlimited content values move to the 7-day and 5 G
     log_content: true,
   };
   const adopted = withAdoptedRetentionDefaults(persisted);
-  assert.deepEqual(Object.keys(adopted ?? {}).filter((field) => !(field in persisted)), []);
+  assert.deepEqual(
+    Object.keys(adopted ?? {}).filter((field) => !(field in persisted)),
+    [],
+  );
   assert.equal(adopted && "log_retention_days" in adopted, false);
   assert.equal(adopted && "content_retention_days" in adopted, false);
   assert.equal(adopted && "content_max_gb" in adopted, false);

@@ -92,11 +92,7 @@ function levelFill(queues: Candidate[][], counts: number[], slots: number, chose
   }
 }
 
-export function allocateTools(
-  servers: readonly McpEffectiveServer[],
-  reserved: Iterable<string> = [],
-  limit = MAX_MCP_TOOLS,
-): McpToolBinding {
+export function allocateTools(servers: readonly McpEffectiveServer[], reserved: Iterable<string> = [], limit = MAX_MCP_TOOLS): McpToolBinding {
   const candidates = candidatesOf(servers, reserved);
   const chosen = new Set<Candidate>();
   const pinned = candidates.map((list) => list.filter((entry) => entry.pinned));

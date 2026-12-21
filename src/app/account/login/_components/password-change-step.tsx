@@ -44,19 +44,13 @@ export default function PasswordChangeStep({
         });
       }}
     >
-      <TextField fullWidth
-        isRequired
-        type="password"
-        value={password}
-        onChange={setPassword}
-        isDisabled={pending}
-        minLength={10}
-      >
+      <TextField fullWidth isRequired type="password" value={password} onChange={setPassword} isDisabled={pending} minLength={10}>
         <Label>{t("newPassword")}</Label>
         <Input autoComplete="new-password" />
         <FieldError />
       </TextField>
-      <TextField fullWidth
+      <TextField
+        fullWidth
         isRequired
         type="password"
         value={confirmation}
@@ -76,12 +70,7 @@ export default function PasswordChangeStep({
           </Alert.Content>
         </Alert>
       ) : null}
-      <Button
-        type="submit"
-        fullWidth
-        size="lg"
-        isPending={pending}
-      >
+      <Button type="submit" fullWidth size="lg" isPending={pending}>
         {({ isPending }) => (
           <>
             {isPending ? <Spinner color="current" size="sm" /> : null}

@@ -67,7 +67,11 @@ function values(type: string, params: NotificationParams, allTraffic: string): R
   return result;
 }
 
-const tidy = (value: string) => value.replace(/\s+/g, " ").replace(/\s+([:,.)])/g, "$1").trim();
+const tidy = (value: string) =>
+  value
+    .replace(/\s+/g, " ")
+    .replace(/\s+([:,.)])/g, "$1")
+    .trim();
 
 async function build(locale: NotificationLocale): Promise<NotificationText> {
   const messages = (await loadLocaleMessages(locale)) as Messages;

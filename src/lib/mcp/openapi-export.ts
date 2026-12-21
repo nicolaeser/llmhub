@@ -1,13 +1,6 @@
 import { authHeaderNames } from "@/schemas/mcp";
 import type { JsonMap } from "@/types/gateway";
-import type {
-  HostedBodyEncoding,
-  HostedParam,
-  HostedResponseKind,
-  HostedSpec,
-  HostedTool,
-  McpDraftServer,
-} from "@/types/mcp";
+import type { HostedBodyEncoding, HostedParam, HostedResponseKind, HostedSpec, HostedTool, McpDraftServer } from "@/types/mcp";
 
 export type OpenApiExportServer = Pick<McpDraftServer, "name" | "description" | "baseUrl" | "authType" | "authHeader">;
 
@@ -163,8 +156,7 @@ function responsesOf(tool: HostedTool): JsonMap {
   const kind = response?.kind ?? "json";
   const media = response?.accept ? mediaOf(response.accept) : RESPONSE_MEDIA[kind];
   const schema =
-    response?.outputSchema ??
-    (kind === "binary" ? { type: "string", format: "binary" } : kind === "text" ? { type: "string" } : {});
+    response?.outputSchema ?? (kind === "binary" ? { type: "string", format: "binary" } : kind === "text" ? { type: "string" } : {});
   const out: JsonMap = { description: "Successful response", content: { [media]: { schema } } };
   if (response?.headers?.length) {
     out.headers = Object.fromEntries(response.headers.map((name) => [name, { schema: { type: "string" } }]));

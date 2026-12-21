@@ -33,10 +33,8 @@ export default function CatalogTab() {
   const settings = draft ?? view.settings;
   const disabled = !view.canManage || pending;
   const update = (patch: Partial<CatalogSettingsDraft>) => setDraft({ ...settings, ...patch });
-  const jev = (patch: Partial<CatalogSettingsDraft["catalog_jev"]>) =>
-    update({ catalog_jev: { ...settings.catalog_jev, ...patch } });
-  const vectors = (patch: Partial<CatalogSettingsDraft["vector_stores"]>) =>
-    update({ vector_stores: { ...settings.vector_stores, ...patch } });
+  const jev = (patch: Partial<CatalogSettingsDraft["catalog_jev"]>) => update({ catalog_jev: { ...settings.catalog_jev, ...patch } });
+  const vectors = (patch: Partial<CatalogSettingsDraft["vector_stores"]>) => update({ vector_stores: { ...settings.vector_stores, ...patch } });
   const internal = internalAliases(view.models);
   const modelItems = (role: ModelRole, current: string) => [
     { id: "none", label: t("knowledge.none") },
@@ -44,8 +42,7 @@ export default function CatalogTab() {
   ];
   const pickModel = (key: string) => (key === "none" ? "" : key);
   const jevReady = jevDraftState(settings.catalog_jev, view).ready;
-  const testModel = (role: FeatureModelRole) => (model: string) =>
-    testFeatureModelAction({ feature: "knowledge", role, model });
+  const testModel = (role: FeatureModelRole) => (model: string) => testFeatureModelAction({ feature: "knowledge", role, model });
   const testButton = (role: FeatureModelRole, model: string) =>
     view.canManage ? <ModelTestButton model={model} isDisabled={!model} test={testModel(role)} /> : null;
   const link = (href: string) => (chunks: ReactNode) => (

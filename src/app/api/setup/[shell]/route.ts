@@ -17,10 +17,7 @@ function extractBearer(req: Request): string {
   return match ? match[1]! : "";
 }
 
-export async function POST(
-  req: NextRequest,
-  context: { params: Promise<{ shell: string }> },
-): Promise<NextResponse> {
+export async function POST(req: NextRequest, context: { params: Promise<{ shell: string }> }): Promise<NextResponse> {
   const token = extractBearer(req);
   if (!token || !isSetupTicket(token)) {
     return problemResponse(req, "SETUP_TICKET_INVALID", {

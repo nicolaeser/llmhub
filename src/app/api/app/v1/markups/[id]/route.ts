@@ -11,7 +11,6 @@ export const PATCH = appRoute(
   ({ params, body }) => saveMarkup({ ...body, id: params.id }),
 );
 
-export const DELETE = appRoute(
-  { permission: PERMISSIONS.PRICING_MANAGE, platformOnly: true, params: idParamsSchema },
-  ({ params }) => deleteMarkup(params.id),
+export const DELETE = appRoute({ permission: PERMISSIONS.PRICING_MANAGE, platformOnly: true, params: idParamsSchema }, ({ params }) =>
+  deleteMarkup(params.id),
 );

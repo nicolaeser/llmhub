@@ -9,13 +9,7 @@ import { asStringArray } from "@/lib/gateway/core";
 import { outsideConnect } from "@/lib/gateway/request-logs/request-log-where";
 import { parseHit } from "@/lib/gateway/safety/guardrails";
 import { GUARDRAIL_STATS_WINDOWS } from "@/schemas/guardrails";
-import type {
-  GuardrailModelStat,
-  GuardrailPiiStat,
-  GuardrailRuleStat,
-  GuardrailStats,
-  GuardrailStatsWindow,
-} from "@/types/guardrails";
+import type { GuardrailModelStat, GuardrailPiiStat, GuardrailRuleStat, GuardrailStats, GuardrailStatsWindow } from "@/types/guardrails";
 
 export const GUARDRAIL_STATS_LIMIT = 25_000;
 const DAY_MS = 86_400_000;
@@ -41,11 +35,7 @@ function hitKind(kind: string): GuardrailRuleStat["kind"] {
   return "rule";
 }
 
-export function aggregateGuardrailStats(
-  rows: readonly GuardrailLogSample[],
-  days: GuardrailStatsWindow,
-  truncated: boolean,
-): GuardrailStats {
+export function aggregateGuardrailStats(rows: readonly GuardrailLogSample[], days: GuardrailStatsWindow, truncated: boolean): GuardrailStats {
   const totals = {
     evaluatedWithHits: 0,
     blocked: 0,
@@ -139,15 +129,7 @@ export async function loadGuardrailStats(days?: number): Promise<GuardrailStats>
   const windowDays = statsWindow(days);
   const since = new Date(Date.now() - windowDays * DAY_MS);
   const scope = spendScope(session);
-  const rows = await db.orm.public.RequestLog.select(
-    "model",
-    "outcome",
-    "piiMode",
-    "piiInput",
-    "piiOutput",
-    "guardInput",
-    "guardOutput",
-  )
+  const rows = await db.orm.public.RequestLog.select("model", "outcome", "piiMode", "piiInput", "piiOutput", "guardInput", "guardOutput")
     .where(outsideConnect)
     .where((log, { fns }) =>
       fns.and(

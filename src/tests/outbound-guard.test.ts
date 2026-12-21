@@ -6,13 +6,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { test, afterAll, beforeAll, mock, spyOn } from "bun:test";
 import { toGateError, retryHeaders } from "@/lib/gateway/access/gate";
 import { guardOutboundFetch } from "@/lib/http/outbound";
-import {
-  OutboundBlockedError,
-  outboundAddressAllowed,
-  outboundBlocked,
-  outboundHostAllowed,
-  outboundLookup,
-} from "@/lib/http/outbound-guard";
+import { OutboundBlockedError, outboundAddressAllowed, outboundBlocked, outboundHostAllowed, outboundLookup } from "@/lib/http/outbound-guard";
 import { addressAllowed } from "@/lib/mcp/url-guard";
 
 const FAKE_RECORDS: Record<string, { address: string; family: number }[]> = {
@@ -126,7 +120,17 @@ test("metadata host names are refused before any lookup", () => {
 });
 
 test("the MCP address check still refuses what it refused before", () => {
-  for (const address of ["169.254.169.254", "fe80::1", "fd00:ec2::254", "100.100.100.200", "::ffff:a9fe:a9fe", "0.0.0.0", "224.0.0.1", "ff02::1", "::"]) {
+  for (const address of [
+    "169.254.169.254",
+    "fe80::1",
+    "fd00:ec2::254",
+    "100.100.100.200",
+    "::ffff:a9fe:a9fe",
+    "0.0.0.0",
+    "224.0.0.1",
+    "ff02::1",
+    "::",
+  ]) {
     assert.equal(addressAllowed(address, true), false, address);
   }
   assert.equal(addressAllowed("10.0.0.1", true), true);

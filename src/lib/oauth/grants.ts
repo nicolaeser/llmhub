@@ -71,7 +71,9 @@ async function listFor(session: AuthenticatedSession): Promise<OAuthGrantList> {
   const issuer = oauthIssuer();
   const storeIds = [...new Set(rows.flatMap((row) => textList(row.key?.knowledgeStoreIds)))];
   const stores = storeIds.length
-    ? await db.orm.public.VectorStore.where((store) => store.id.in(storeIds)).select("id", "name").all()
+    ? await db.orm.public.VectorStore.where((store) => store.id.in(storeIds))
+        .select("id", "name")
+        .all()
     : [];
   const names = new Map(stores.map((store) => [store.id, store.name || store.id]));
   return {

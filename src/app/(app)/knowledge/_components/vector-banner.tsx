@@ -35,8 +35,7 @@ const SETUP_STEPS: Record<ProblemState, SetupStep[]> = {
   unconfigured: [
     {
       key: "fetch",
-      command:
-        "curl -fsSLO https://raw.githubusercontent.com/nicolaeser/llmhub/main/generate-env.sh && ./generate-env.sh --force",
+      command: "curl -fsSLO https://raw.githubusercontent.com/nicolaeser/llmhub/main/generate-env.sh && ./generate-env.sh --force",
     },
     { key: "service", command: COMPOSE_SERVICE },
     { key: "env", command: APP_ENVIRONMENT },
@@ -126,9 +125,7 @@ export default function VectorBanner({ health: seed, canManage }: { health: Vect
           <Alert.Description>
             {t(`body.${state}`)} {canManage ? null : t("member")}
           </Alert.Description>
-          {canManage && health.detail ? (
-            <p className="text-xs text-muted">{t("detail", { code: health.detail })}</p>
-          ) : null}
+          {canManage && health.detail ? <p className="text-xs text-muted">{t("detail", { code: health.detail })}</p> : null}
         </div>
         {canManage ? <SetupSteps state={state} /> : null}
       </Alert.Content>

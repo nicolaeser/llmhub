@@ -2,12 +2,7 @@ import "./support/recorded-db";
 import assert from "node:assert/strict";
 import { test } from "bun:test";
 import { GateError } from "@/lib/gateway/errors";
-import {
-  MCP_LEGACY_PROTOCOL_VERSIONS,
-  MCP_PROTOCOL_VERSION,
-  MCP_SUPPORTED_PROTOCOL_VERSIONS,
-  McpClient,
-} from "@/lib/mcp/client";
+import { MCP_LEGACY_PROTOCOL_VERSIONS, MCP_PROTOCOL_VERSION, MCP_SUPPORTED_PROTOCOL_VERSIONS, McpClient } from "@/lib/mcp/client";
 import {
   answerMcp,
   GATEWAY_REFUSED,
@@ -92,7 +87,12 @@ test("modern requests are validated against their mirrored headers", async () =>
 
   const sentinel = await answerMcp(call, modernHeaders("tools/call", { "Mcp-Name": headerValue("=?base64?echo?=") }), tools, signal());
   assert.equal(errorOf(sentinel.body).code, -32020);
-  const encoded = await answerMcp(call, modernHeaders("tools/call", { "Mcp-Name": `=?base64?${Buffer.from("echo").toString("base64")}?=` }), tools, signal());
+  const encoded = await answerMcp(
+    call,
+    modernHeaders("tools/call", { "Mcp-Name": `=?base64?${Buffer.from("echo").toString("base64")}?=` }),
+    tools,
+    signal(),
+  );
   assert.equal(encoded.status, 200);
   const plain = await answerMcp(call, modernHeaders("tools/call", { "Mcp-Name": "echo" }), tools, signal());
   assert.equal(plain.status, 200);
@@ -100,12 +100,22 @@ test("modern requests are validated against their mirrored headers", async () =>
 });
 
 test("modern errors use the spec's codes and statuses", async () => {
-  const body = { jsonrpc: "2.0", id: 4, method: "tools/list", params: { _meta: { ...META, "io.modelcontextprotocol/protocolVersion": "2099-01-01" } } };
+  const body = {
+    jsonrpc: "2.0",
+    id: 4,
+    method: "tools/list",
+    params: { _meta: { ...META, "io.modelcontextprotocol/protocolVersion": "2099-01-01" } },
+  };
   const future = await answerMcp(body, new Headers({ "MCP-Protocol-Version": "2099-01-01", "Mcp-Method": "tools/list" }), tools, signal());
   assert.equal(future.status, 400);
   assert.deepEqual(errorOf(future.body).data, { supported: MCP_SUPPORTED_PROTOCOL_VERSIONS, requested: "2099-01-01" });
 
-  const bare = { jsonrpc: "2.0", id: 5, method: "tools/list", params: { _meta: { "io.modelcontextprotocol/protocolVersion": MCP_PROTOCOL_VERSION } } };
+  const bare = {
+    jsonrpc: "2.0",
+    id: 5,
+    method: "tools/list",
+    params: { _meta: { "io.modelcontextprotocol/protocolVersion": MCP_PROTOCOL_VERSION } },
+  };
   const noCapabilities = await answerMcp(bare, modernHeaders("tools/list"), tools, signal());
   assert.equal(noCapabilities.status, 400);
   assert.equal(errorOf(noCapabilities.body).code, INVALID_PARAMS);
@@ -128,7 +138,12 @@ test("tool failures become JSON-RPC errors without leaking internals", async () 
 
 test("legacy requests negotiate a version and reject headers they cannot honor", async () => {
   for (const version of MCP_LEGACY_PROTOCOL_VERSIONS) {
-    const init = await answerMcp({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: version } }, new Headers(), tools, signal());
+    const init = await answerMcp(
+      { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: version } },
+      new Headers(),
+      tools,
+      signal(),
+    );
     assert.equal(resultOf(init.body).protocolVersion, version);
     assert.deepEqual(resultOf(init.body).capabilities, { tools: { listChanged: false }, logging: {} });
   }
@@ -140,7 +155,12 @@ test("legacy requests negotiate a version and reject headers they cannot honor",
   assert.equal(modernHeader.status, 400);
   assert.equal(errorOf(modernHeader.body).code, -32020);
 
-  const ancient = await answerMcp({ jsonrpc: "2.0", id: 4, method: "tools/list" }, new Headers({ "MCP-Protocol-Version": "2023-01-01" }), tools, signal());
+  const ancient = await answerMcp(
+    { jsonrpc: "2.0", id: 4, method: "tools/list" },
+    new Headers({ "MCP-Protocol-Version": "2023-01-01" }),
+    tools,
+    signal(),
+  );
   assert.equal(ancient.status, 400);
   assert.equal(errorOf(ancient.body).code, -32022);
 
@@ -159,7 +179,10 @@ test("2025-03-26 batches answer every request and skip notifications", async () 
   ];
   const reply = await answerMcp(batch, new Headers(), tools, signal());
   assert.equal(reply.status, 200);
-  assert.deepEqual((reply.body as JsonMap[]).map((item) => item.id), [1, 2]);
+  assert.deepEqual(
+    (reply.body as JsonMap[]).map((item) => item.id),
+    [1, 2],
+  );
   const empty = await answerMcp([], new Headers(), tools, signal());
   assert.equal(errorOf((empty.body as JsonMap[])[0]).code, INVALID_REQUEST);
   const onlyNotes = await answerMcp([{ jsonrpc: "2.0", method: "notifications/initialized" }], new Headers(), tools, signal());
@@ -181,7 +204,10 @@ async function roundTrip(connection: McpConnection | null): Promise<{ name: stri
   const client = new McpClient({ url: "http://hub.test/api/v1/mcp", fetch: endpointFetch(), connection });
   const name = await client.discover();
   const listed = await client.listTools();
-  assert.deepEqual(listed.map((tool) => tool.name), ["echo"]);
+  assert.deepEqual(
+    listed.map((tool) => tool.name),
+    ["echo"],
+  );
   const outcome = await client.callTool("echo", { text: "round trip" });
   await client.close();
   return { name, text: outcome.text, connection: client.connection };
@@ -210,7 +236,11 @@ function sseFetch(owner: string): McpFetch {
 }
 
 test("the deprecated HTTP+SSE transport serves 2024-11-05 clients", async () => {
-  const client = new McpClient({ url: "http://hub.test/api/v1/mcp/lab/sse", fetch: sseFetch("key:a"), connection: { transport: "sse", protocolVersion: "2024-11-05" } });
+  const client = new McpClient({
+    url: "http://hub.test/api/v1/mcp/lab/sse",
+    fetch: sseFetch("key:a"),
+    connection: { transport: "sse", protocolVersion: "2024-11-05" },
+  });
   assert.equal(await client.discover(), "lab");
   assert.equal((await client.callTool("echo", { text: "sse" })).text, "echo sse");
   assert.deepEqual(client.connection, { transport: "sse", protocolVersion: MCP_LEGACY_PROTOCOL_VERSIONS[0] });
@@ -248,10 +278,15 @@ test("an HTTP+SSE session posts to its own endpoint's messages path and keeps th
   assert.match(endpoint, /^\/api\/v1\/mcp\/srv1\/messages\?sessionId=/);
   const asked: unknown[] = [];
   const post = (body: JsonMap, routeScope: McpEndpointScope, known = true) =>
-    postMcpSseMessage(new Request(`http://hub.test${endpoint}`, { method: "POST", body: JSON.stringify(body) }), "key:owner", routeScope, async (seen) => {
-      asked.push(seen);
-      return known ? { ...tools, info: { name: "srv", title: "Server", version: "1" } } : null;
-    });
+    postMcpSseMessage(
+      new Request(`http://hub.test${endpoint}`, { method: "POST", body: JSON.stringify(body) }),
+      "key:owner",
+      routeScope,
+      async (seen) => {
+        asked.push(seen);
+        return known ? { ...tools, info: { name: "srv", title: "Server", version: "1" } } : null;
+      },
+    );
   assert.equal((await post({ jsonrpc: "2.0", id: 1, method: "ping" }, { kind: "kb" })).status, 404);
   assert.equal((await post({ jsonrpc: "2.0", id: 1, method: "ping" }, { kind: "server", serverId: "srv2" })).status, 404);
   assert.equal((await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2024-11-05" } }, scope)).status, 202);
@@ -276,12 +311,24 @@ test("an HTTP+SSE session calls tools with the version it negotiated in initiali
       ...tools,
       async call(_name, _args, _signal, protocolVersion = "") {
         seen.push(protocolVersion);
-        return { content: [{ type: "text", text: "ok" }], ...(protocolVersion >= "2025-06-18" ? { structuredContent: { ok: true } } : {}), isError: false };
+        return {
+          content: [{ type: "text", text: "ok" }],
+          ...(protocolVersion >= "2025-06-18" ? { structuredContent: { ok: true } } : {}),
+          isError: false,
+        };
       },
     };
     const post = (body: JsonMap): Promise<Response> =>
-      postMcpSseMessage(new Request(`http://hub.test${endpoint}`, { method: "POST", body: JSON.stringify(body) }), "key:versions", LAB_SCOPE, async () => versioned);
-    assert.equal((await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: requested, capabilities: {} } })).status, 202);
+      postMcpSseMessage(
+        new Request(`http://hub.test${endpoint}`, { method: "POST", body: JSON.stringify(body) }),
+        "key:versions",
+        LAB_SCOPE,
+        async () => versioned,
+      );
+    assert.equal(
+      (await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: requested, capabilities: {} } })).status,
+      202,
+    );
     await reader.read();
     assert.equal((await post({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "echo", arguments: {} } })).status, 202);
     const delivered = new TextDecoder().decode((await reader.read()).value);

@@ -215,10 +215,7 @@ async function settledWithin(work: Promise<unknown>, waitMs: number): Promise<vo
   }
 }
 
-export async function refreshAccountsLimits(
-  accounts: CappedAccount[],
-  options: ManualOptions = {},
-): Promise<LimitRefreshOutcomes> {
+export async function refreshAccountsLimits(accounts: CappedAccount[], options: ManualOptions = {}): Promise<LimitRefreshOutcomes> {
   const held = options.caps
     ? overRefreshCap(accounts, options.caps, new Set([...manualRuns.keys(), ...liveRuns.keys()]), (options.now ?? Date.now)())
     : new Set<string>();

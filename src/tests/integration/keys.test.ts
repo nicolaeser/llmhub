@@ -4,16 +4,7 @@ import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { AuthError } from "@/lib/auth/errors";
 import { permissions } from "@/lib/auth/permissions";
-import {
-  createKey,
-  loadKeyDetail,
-  loadKeysPage,
-  pauseKey,
-  resumeKey,
-  revokeKey,
-  rotateKey,
-  updateKey,
-} from "@/lib/keys/manage";
+import { createKey, loadKeyDetail, loadKeysPage, pauseKey, resumeKey, revokeKey, rotateKey, updateKey } from "@/lib/keys/manage";
 import { digest } from "@/lib/crypto";
 import { gateRequest } from "@/lib/gateway/access/gate";
 import { authenticateBearer, keyPrincipal } from "@/lib/gateway/access/principal";
@@ -28,7 +19,6 @@ import { loadCompany, pauseNode, resumeNode } from "@/lib/tenancy/structure";
 import type { Permission } from "@/types/auth";
 import { closeDatabase, uniqueName } from "./support/database";
 import { sessionOf, TestData } from "./support/fixtures";
-
 
 async function keyCount(ids: string[], paused?: boolean): Promise<number> {
   const counted = await db.orm.public.VirtualKey.where({ paused })
@@ -72,9 +62,7 @@ test("a key binds to a project or a person, never both", async () => {
     const world = await twoCompanies(data);
     const admin = sessionOf(await data.user(), { permissions: KEY_MANAGER });
     await assert.rejects(
-      runAsPrincipal(admin, () =>
-        createKey(keyInput({ projectId: world.homeProject.id, memberId: world.homeMember.id })),
-      ),
+      runAsPrincipal(admin, () => createKey(keyInput({ projectId: world.homeProject.id, memberId: world.homeMember.id }))),
       failsWith("KEY_BINDING_CONFLICT"),
     );
 
@@ -87,9 +75,7 @@ test("a key binds to a project or a person, never both", async () => {
     assert.equal(stored.hash, digest(key.key ?? ""));
 
     await assert.rejects(
-      runAsPrincipal(admin, () =>
-        updateKey(updateInput(stored.id, { projectId: world.homeProject.id, memberId: world.homeMember.id })),
-      ),
+      runAsPrincipal(admin, () => updateKey(updateInput(stored.id, { projectId: world.homeProject.id, memberId: world.homeMember.id }))),
       failsWith("KEY_BINDING_CONFLICT"),
     );
   } finally {
@@ -142,9 +128,7 @@ test("binding or rebinding a key needs tenancy:manage, keeping a binding does no
     );
     const { key } = await runAsPrincipal(admin, () => createKey(keyInput({ projectId: world.homeProject.id })));
 
-    const renamed = await runAsPrincipal(keyOnly, () =>
-      updateKey(updateInput(key.token_id, { projectId: world.homeProject.id, rpm: 7 })),
-    );
+    const renamed = await runAsPrincipal(keyOnly, () => updateKey(updateInput(key.token_id, { projectId: world.homeProject.id, rpm: 7 })));
     assert.equal(renamed.key.project_id, world.homeProject.id);
     assert.equal(renamed.key.rpm_limit, 7);
 
@@ -152,7 +136,10 @@ test("binding or rebinding a key needs tenancy:manage, keeping a binding does no
       runAsPrincipal(keyOnly, () => updateKey(updateInput(key.token_id, { memberId: world.homeMember.id }))),
       failsWith("FORBIDDEN"),
     );
-    await assert.rejects(runAsPrincipal(keyOnly, () => updateKey(updateInput(key.token_id))), failsWith("FORBIDDEN"));
+    await assert.rejects(
+      runAsPrincipal(keyOnly, () => updateKey(updateInput(key.token_id))),
+      failsWith("FORBIDDEN"),
+    );
     assert.equal((await db.orm.public.VirtualKey.where({ id: key.token_id }).firstOrThrow()).projectId, world.homeProject.id);
   } finally {
     await data.cleanup();
@@ -182,23 +169,44 @@ test("key services need keys:manage and only reach keys the caller may see", asy
       await assert.rejects(runAsPrincipal(reader, call), forbidden);
     }
     for (const id of [colleagueKey.id, awayKey.id]) {
-      await assert.rejects(runAsPrincipal(own, () => updateKey(updateInput(id))), failsWith("NOT_FOUND"));
-      await assert.rejects(runAsPrincipal(own, () => rotateKey(id)), failsWith("NOT_FOUND"));
-      await assert.rejects(runAsPrincipal(own, () => revokeKey(id)), failsWith("NOT_FOUND"));
-      await assert.rejects(runAsPrincipal(own, () => pauseKey({ id })), failsWith("NOT_FOUND"));
-      await assert.rejects(runAsPrincipal(own, () => resumeKey(id)), failsWith("NOT_FOUND"));
+      await assert.rejects(
+        runAsPrincipal(own, () => updateKey(updateInput(id))),
+        failsWith("NOT_FOUND"),
+      );
+      await assert.rejects(
+        runAsPrincipal(own, () => rotateKey(id)),
+        failsWith("NOT_FOUND"),
+      );
+      await assert.rejects(
+        runAsPrincipal(own, () => revokeKey(id)),
+        failsWith("NOT_FOUND"),
+      );
+      await assert.rejects(
+        runAsPrincipal(own, () => pauseKey({ id })),
+        failsWith("NOT_FOUND"),
+      );
+      await assert.rejects(
+        runAsPrincipal(own, () => resumeKey(id)),
+        failsWith("NOT_FOUND"),
+      );
     }
     assert.equal(await keyCount([colleagueKey.id, awayKey.id], true), 0);
     assert.equal(await keyCount([colleagueKey.id, awayKey.id]), 2);
 
     const page = await runAsPrincipal(own, () => loadKeysPage());
     assert.deepEqual(page.keys, []);
-    assert.deepEqual(page.orgs.map((org) => org.id), [world.home.id]);
+    assert.deepEqual(
+      page.orgs.map((org) => org.id),
+      [world.home.id],
+    );
     assert.equal(page.canBind, false);
 
     const companyAdmin = sessionOf(await data.user({ orgId: world.home.id }), { permissions: [...permissions] });
     const visible = await runAsPrincipal(companyAdmin, () => loadKeysPage());
-    assert.deepEqual(visible.keys.map((key) => key.token_id), [colleagueKey.id]);
+    assert.deepEqual(
+      visible.keys.map((key) => key.token_id),
+      [colleagueKey.id],
+    );
     const rotated = await runAsPrincipal(companyAdmin, () => rotateKey(colleagueKey.id));
     const rotatedRow = await db.orm.public.VirtualKey.where({ id: colleagueKey.id }).firstOrThrow();
     assert.equal(rotatedRow.prevHash, colleagueKey.hash);
@@ -226,7 +234,10 @@ test("key details open only keys the caller may see, with their template names",
     const awayKey = await data.key({ userId: outsider.id, orgId: world.away.id });
 
     const tenancyOnly = sessionOf(await data.user(), { permissions: ["tenancy:read"] });
-    await assert.rejects(runAsPrincipal(tenancyOnly, () => loadKeyDetail(homeKey.id)), forbidden);
+    await assert.rejects(
+      runAsPrincipal(tenancyOnly, () => loadKeyDetail(homeKey.id)),
+      forbidden,
+    );
 
     const platformReader = sessionOf(await data.user(), { permissions: ["keys:read", "keys:read-all"] });
     const detail = await runAsPrincipal(platformReader, () => loadKeyDetail(homeKey.id));
@@ -243,19 +254,34 @@ test("key details open only keys the caller may see, with their template names",
       permissions: ["keys:read", "keys:read-all"],
     });
     assert.equal((await runAsPrincipal(companyReader, () => loadKeyDetail(homeKey.id))).key.token_id, homeKey.id);
-    await assert.rejects(runAsPrincipal(companyReader, () => loadKeyDetail(awayKey.id)), failsWith("NOT_FOUND"));
+    await assert.rejects(
+      runAsPrincipal(companyReader, () => loadKeyDetail(awayKey.id)),
+      failsWith("NOT_FOUND"),
+    );
 
     const ownKeysOnly = sessionOf(colleague, { permissions: ["keys:read"] });
     assert.equal((await runAsPrincipal(ownKeysOnly, () => loadKeyDetail(homeKey.id))).key.token_id, homeKey.id);
     const otherColleague = sessionOf(await data.user({ orgId: world.home.id }), { permissions: ["keys:read"] });
-    await assert.rejects(runAsPrincipal(otherColleague, () => loadKeyDetail(homeKey.id)), failsWith("NOT_FOUND"));
+    await assert.rejects(
+      runAsPrincipal(otherColleague, () => loadKeyDetail(homeKey.id)),
+      failsWith("NOT_FOUND"),
+    );
 
     const ownerCompanyView = { ...sessionOf(await data.user({ isOwner: true })), workspaceOrgId: world.away.id };
-    await assert.rejects(runAsPrincipal(ownerCompanyView, () => loadKeyDetail(homeKey.id)), failsWith("NOT_FOUND"));
+    await assert.rejects(
+      runAsPrincipal(ownerCompanyView, () => loadKeyDetail(homeKey.id)),
+      failsWith("NOT_FOUND"),
+    );
     assert.equal((await runAsPrincipal(ownerCompanyView, () => loadKeyDetail(awayKey.id))).key.token_id, awayKey.id);
 
-    await assert.rejects(runAsPrincipal(platformReader, () => loadKeyDetail("missing-key")), failsWith("NOT_FOUND"));
-    await assert.rejects(runAsPrincipal(platformReader, () => loadKeyDetail(" ")), failsWith("MISSING_ID"));
+    await assert.rejects(
+      runAsPrincipal(platformReader, () => loadKeyDetail("missing-key")),
+      failsWith("NOT_FOUND"),
+    );
+    await assert.rejects(
+      runAsPrincipal(platformReader, () => loadKeyDetail(" ")),
+      failsWith("MISSING_ID"),
+    );
   } finally {
     await data.cleanup();
     await db.orm.public.ModelTemplate.where({ name: templateName }).deleteAndCount();
@@ -312,7 +338,9 @@ test("PATCH /api/mgmt/keys replaces the whole binding when either reference is s
 });
 
 async function auditOf(action: string, objectId: string) {
-  const row = await db.orm.public.GatewayAuditLog.where({ action, objectId }).orderBy((audit) => audit.createdAt.desc()).firstOrThrow();
+  const row = await db.orm.public.GatewayAuditLog.where({ action, objectId })
+    .orderBy((audit) => audit.createdAt.desc())
+    .firstOrThrow();
   return { before: JSON.parse(row.beforeJson), after: JSON.parse(row.afterJson) };
 }
 
@@ -367,7 +395,10 @@ test("a paused key is refused at the gateway until it is resumed or its pause en
     assert.equal(listed?.paused, false);
     assert.equal(listed?.paused_until, "");
 
-    await assert.rejects(runAsPrincipal(admin, () => pauseKey({ id, hours: -1 })), failsWith("VALIDATION"));
+    await assert.rejects(
+      runAsPrincipal(admin, () => pauseKey({ id, hours: -1 })),
+      failsWith("VALIDATION"),
+    );
   } finally {
     await data.cleanup();
   }
@@ -443,9 +474,7 @@ test("keys are refused while their person, project, department, or company is pa
     for (const secret of both) assert.ok(await gate(secret));
 
     const before = Date.now();
-    const department = await runAsPrincipal(admin, () =>
-      pauseNode({ kind: "team", id: world.homeTeam.id, hours: 1 }),
-    );
+    const department = await runAsPrincipal(admin, () => pauseNode({ kind: "team", id: world.homeTeam.id, hours: 1 }));
     const team = department.teams.find((row) => row.id === world.homeTeam.id);
     assert.equal(team?.paused, true);
     const until = team?.pausedUntil ?? "";
@@ -498,7 +527,10 @@ test("keys are refused while their person, project, department, or company is pa
       failsWith("VALIDATION"),
     );
     const reader = sessionOf(await data.user(), { permissions: ["tenancy:read"] });
-    await assert.rejects(runAsPrincipal(reader, () => pauseNode({ kind: "team", id: world.homeTeam.id })), forbidden);
+    await assert.rejects(
+      runAsPrincipal(reader, () => pauseNode({ kind: "team", id: world.homeTeam.id })),
+      forbidden,
+    );
     await runAsPrincipal(companyUser, () => resumeNode({ kind: "project", id: world.homeProject.id }));
     assert.ok(await gate(project.key.key));
   } finally {
@@ -585,16 +617,12 @@ test("only platform users who read providers limit a key to subscription account
       failsWith("ACCOUNT_NOT_FOUND"),
     );
 
-    const { key } = await runAsPrincipal(platform, () =>
-      createKey(keyInput({ accountIds: [account.id, second.id, account.id] })),
-    );
+    const { key } = await runAsPrincipal(platform, () => createKey(keyInput({ accountIds: [account.id, second.id, account.id] })));
     assert.deepEqual(key.account_ids, [account.id, second.id]);
     const principal = await keyPrincipal(key.token_id);
     assert.deepEqual(principal?.key?.account_ids, [account.id, second.id]);
 
-    const kept = await runAsPrincipal(blind, () =>
-      updateKey(updateInput(key.token_id, { rpm: 30, accountIds: [account.id, second.id] })),
-    );
+    const kept = await runAsPrincipal(blind, () => updateKey(updateInput(key.token_id, { rpm: 30, accountIds: [account.id, second.id] })));
     assert.deepEqual(kept.key.account_ids, [account.id, second.id]);
     await assert.rejects(
       runAsPrincipal(blind, () => updateKey(updateInput(key.token_id, { accountIds: [] }))),
@@ -602,9 +630,7 @@ test("only platform users who read providers limit a key to subscription account
     );
 
     await db.orm.public.ProviderConnection.where({ id: second.id }).delete();
-    const stale = await runAsPrincipal(platform, () =>
-      updateKey(updateInput(key.token_id, { accountIds: [account.id, second.id] })),
-    );
+    const stale = await runAsPrincipal(platform, () => updateKey(updateInput(key.token_id, { accountIds: [account.id, second.id] })));
     assert.deepEqual(stale.key.account_ids, [account.id, second.id]);
     const narrowed = await runAsPrincipal(platform, () => updateKey(updateInput(key.token_id, { accountIds: [account.id] })));
     assert.deepEqual(narrowed.key.account_ids, [account.id]);

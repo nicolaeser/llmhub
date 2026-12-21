@@ -84,9 +84,7 @@ export default function ProvidersPage() {
   function saved(provider: ProviderView, superseded: string[]) {
     setConnected((current) => {
       const kept = current.filter((row) => !superseded.includes(row.id));
-      return kept.some((row) => row.id === provider.id)
-        ? kept.map((row) => (row.id === provider.id ? provider : row))
-        : [provider, ...kept];
+      return kept.some((row) => row.id === provider.id) ? kept.map((row) => (row.id === provider.id ? provider : row)) : [provider, ...kept];
     });
     if (reportsLimits(provider.kind)) limits.refreshOne(provider.id);
   }
@@ -237,19 +235,8 @@ export default function ProvidersPage() {
             onSaved={connected}
           />
           <ProviderDialog key={`form-${dialogKey}`} state={formState} spec={spec} editing={edit} onSaved={saved} />
-          <ImportModelsDialog
-            key={`import-${dialogKey}`}
-            state={discoverState}
-            provider={discover}
-            models={models}
-            onImported={replace}
-          />
-          <AuthFilesDialog
-            key={`files-${dialogKey}`}
-            state={importState}
-            initialSource={importSource}
-            onImported={imported}
-          />
+          <ImportModelsDialog key={`import-${dialogKey}`} state={discoverState} provider={discover} models={models} onImported={replace} />
+          <AuthFilesDialog key={`files-${dialogKey}`} state={importState} initialSource={importSource} onImported={imported} />
           <SubAddDialog
             key={`sub-add-${links.dialogKey}`}
             state={links.dialogState}

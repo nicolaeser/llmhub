@@ -93,7 +93,12 @@ async function safeCharge(input: ChargeInput): Promise<MediaCharge | undefined> 
   }
 }
 
-export function mediaMeter(principal: Principal, model: string, body: JsonMap, operation: MediaOperation): {
+export function mediaMeter(
+  principal: Principal,
+  model: string,
+  body: JsonMap,
+  operation: MediaOperation,
+): {
   ok(hit: MeteredHit, measure: MediaMeasure, response?: unknown, tokens?: Partial<TokenUsage>): Promise<number>;
   cancelled(hit: MeteredHit, measure: MediaMeasure, response?: unknown, tokens?: Partial<TokenUsage>): Promise<number>;
   fail(err: unknown, hit?: MeteredHit): Promise<void>;
@@ -123,8 +128,7 @@ export function mediaMeter(principal: Principal, model: string, body: JsonMap, o
   };
   return {
     ok: (hit, measure, response = hit.json, tokens = {}) => book(hit, measure, response, tokens, hit.status ?? 200, "ok"),
-    cancelled: (hit, measure, response = hit.json, tokens = {}) =>
-      book(hit, measure, response, tokens, CLIENT_CLOSED_STATUS, "cancelled"),
+    cancelled: (hit, measure, response = hit.json, tokens = {}) => book(hit, measure, response, tokens, CLIENT_CLOSED_STATUS, "cancelled"),
     fail: (err, hit) =>
       recordUsageOrLog({
         ...base,

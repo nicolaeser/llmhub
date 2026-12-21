@@ -6,12 +6,10 @@ import { installationParamsSchema } from "@/schemas/app/mcp";
 
 export const dynamic = "force-dynamic";
 
-export const POST = appRoute(
-  { permission: MCP_INSTALLER, params: installationParamsSchema, body: emptyBodySchema },
-  ({ params }) => installationOAuthHandoff({ serverId: params.id, orgId: params.companyId }),
+export const POST = appRoute({ permission: MCP_INSTALLER, params: installationParamsSchema, body: emptyBodySchema }, ({ params }) =>
+  installationOAuthHandoff({ serverId: params.id, orgId: params.companyId }),
 );
 
-export const DELETE = appRoute(
-  { permission: MCP_INSTALLER, params: installationParamsSchema },
-  ({ params }) => disconnectInstallationOAuth({ serverId: params.id, orgId: params.companyId }),
+export const DELETE = appRoute({ permission: MCP_INSTALLER, params: installationParamsSchema }, ({ params }) =>
+  disconnectInstallationOAuth({ serverId: params.id, orgId: params.companyId }),
 );

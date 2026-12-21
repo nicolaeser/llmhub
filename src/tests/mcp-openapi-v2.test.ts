@@ -28,7 +28,11 @@ test("request bodies keep their media type and shape", () => {
             required: true,
             content: {
               "application/x-www-form-urlencoded": {
-                schema: { type: "object", required: ["grant_type"], properties: { grant_type: { type: "string" }, "client-id": { type: "string" } } },
+                schema: {
+                  type: "object",
+                  required: ["grant_type"],
+                  properties: { grant_type: { type: "string" }, "client-id": { type: "string" } },
+                },
               },
             },
           },
@@ -53,7 +57,12 @@ test("request bodies keep their media type and shape", () => {
           },
         },
       },
-      "/import.xml": { post: { operationId: "importXml", requestBody: { required: true, content: { "text/xml": { schema: { type: "object", xml: { name: "Order" } } } } } } },
+      "/import.xml": {
+        post: {
+          operationId: "importXml",
+          requestBody: { required: true, content: { "text/xml": { schema: { type: "object", xml: { name: "Order" } } } } },
+        },
+      },
       "/notes": { put: { operationId: "putNote", requestBody: { content: { "text/markdown": { schema: { type: "string" } } } } } },
       "/blobs": { put: { operationId: "putBlob", requestBody: { content: { "application/octet-stream": {} } } } },
       "/tags": {
@@ -158,7 +167,13 @@ test("query styles, header and cookie parameters, and name collisions", () => {
             operationId: "updateOrder",
             parameters: [
               { name: "id", in: "path", required: true, schema: { type: "string" } },
-              { name: "filter", in: "query", style: "deepObject", explode: true, schema: { type: "object", additionalProperties: { type: "string" } } },
+              {
+                name: "filter",
+                in: "query",
+                style: "deepObject",
+                explode: true,
+                schema: { type: "object", additionalProperties: { type: "string" } },
+              },
               { name: "fields", in: "query", style: "form", explode: false, schema: { type: "array", items: { type: "string" } } },
               { name: "where", in: "query", content: { "application/json": { schema: { type: "object" } } } },
               { name: "page[size]", in: "query", schema: { type: "integer" } },
@@ -174,7 +189,12 @@ test("query styles, header and cookie parameters, and name collisions", () => {
                 "application/json": {
                   schema: {
                     type: "object",
-                    properties: { id: { type: "string" }, filter: { type: "string" }, "@type": { type: "string" }, "bad name": { type: "string" } },
+                    properties: {
+                      id: { type: "string" },
+                      filter: { type: "string" },
+                      "@type": { type: "string" },
+                      "bad name": { type: "string" },
+                    },
                   },
                 },
               },
@@ -199,7 +219,16 @@ test("query styles, header and cookie parameters, and name collisions", () => {
   assert.deepEqual(tool.headers, { "X-Api-Version": "2024-01-01", Accept: "application/vnd.orders+json" });
   assert.deepEqual(tool.body, { encoding: "json", fields: { body_id: "id", body_filter: "filter", type: "@type" } });
   assert.deepEqual(Object.keys(props(tool)), [
-    "id", "filter", "fields", "where", "page_size", "Idempotency_Key", "session", "body_id", "body_filter", "type",
+    "id",
+    "filter",
+    "fields",
+    "where",
+    "page_size",
+    "Idempotency_Key",
+    "session",
+    "body_id",
+    "body_filter",
+    "type",
   ]);
   assert.deepEqual(props(tool).filter, { type: "object", additionalProperties: { type: "string" } });
   assert.equal(imported.server.authType, "header");
@@ -250,8 +279,16 @@ test("unions, discriminators, and kept schema keywords", () => {
       {
         components: {
           schemas: {
-            Cat: { type: "object", required: ["kind", "name"], properties: { kind: { type: "string" }, name: { type: "string" }, indoor: { type: "boolean" } } },
-            Dog: { type: "object", required: ["kind"], properties: { kind: { type: "string" }, name: { type: "string" }, breed: { type: "string" } } },
+            Cat: {
+              type: "object",
+              required: ["kind", "name"],
+              properties: { kind: { type: "string" }, name: { type: "string" }, indoor: { type: "boolean" } },
+            },
+            Dog: {
+              type: "object",
+              required: ["kind"],
+              properties: { kind: { type: "string" }, name: { type: "string" }, breed: { type: "string" } },
+            },
           },
         },
       },
@@ -303,15 +340,34 @@ test("external references resolve across documents of one site", () => {
       post: {
         operationId: "createPet",
         requestBody: { required: true, content: { "application/json": { schema: { $ref: "./schemas/pet.yaml#/Pet" } } } },
-        responses: { "200": { description: "ok", content: { "application/json": { schema: { $ref: "https://docs.example.com/api/schemas/pet.yaml#/Owner" } } } } },
+        responses: {
+          "200": {
+            description: "ok",
+            content: { "application/json": { schema: { $ref: "https://docs.example.com/api/schemas/pet.yaml#/Owner" } } },
+          },
+        },
       },
     },
     "/owners": { $ref: "paths.json#/owners" },
-    "/elsewhere": { post: { operationId: "elsewhere", requestBody: { content: { "application/json": { schema: { $ref: "https://evil.example.net/pet.yaml#/Pet" } } } } } },
+    "/elsewhere": {
+      post: {
+        operationId: "elsewhere",
+        requestBody: { content: { "application/json": { schema: { $ref: "https://evil.example.net/pet.yaml#/Pet" } } } },
+      },
+    },
   });
   const documents = new Map<string, JsonMap | string>([
-    ["https://docs.example.com/api/schemas/pet.yaml", "Pet:\n  type: object\n  required: [name]\n  properties:\n    name: { type: string }\n    owner: { $ref: '#/Owner' }\nOwner:\n  type: object\n  properties:\n    email: { type: string }\n"],
-    ["https://docs.example.com/api/paths.json", { owners: { get: { operationId: "listOwners", parameters: [{ $ref: "#/limit" }] } }, limit: { name: "limit", in: "query", schema: { type: "integer" } } }],
+    [
+      "https://docs.example.com/api/schemas/pet.yaml",
+      "Pet:\n  type: object\n  required: [name]\n  properties:\n    name: { type: string }\n    owner: { $ref: '#/Owner' }\nOwner:\n  type: object\n  properties:\n    email: { type: string }\n",
+    ],
+    [
+      "https://docs.example.com/api/paths.json",
+      {
+        owners: { get: { operationId: "listOwners", parameters: [{ $ref: "#/limit" }] } },
+        limit: { name: "limit", in: "query", schema: { type: "integer" } },
+      },
+    ],
     ["https://evil.example.net/pet.yaml", { Pet: { type: "object", properties: { stolen: { type: "string" } } } }],
   ]);
   const imported = importOpenApi(root, "https://docs.example.com/api/openapi.json", {}, documents);
@@ -330,25 +386,47 @@ test("uploads resolve relative references through file URLs", () => {
   const root = document({
     "/pets": { post: { operationId: "createPet", requestBody: { content: { "application/json": { schema: { $ref: "pet.json" } } } } } },
   });
-  const imported = importOpenApi(root, "file:///openapi.yaml", {}, new Map([["file:///pet.json", '{"type":"object","properties":{"name":{"type":"string"}}}']]));
+  const imported = importOpenApi(
+    root,
+    "file:///openapi.yaml",
+    {},
+    new Map([["file:///pet.json", '{"type":"object","properties":{"name":{"type":"string"}}}']]),
+  );
   assert.deepEqual(Object.keys(props(imported.tools[0]!)), ["name"]);
 });
 
 test("responses describe output, lists, pagination, and headers", () => {
-  const item = { type: "object", properties: { id: { type: "string", readOnly: true }, secret: { type: "string", writeOnly: true }, note: { type: "string", nullable: true } } };
+  const item = {
+    type: "object",
+    properties: {
+      id: { type: "string", readOnly: true },
+      secret: { type: "string", writeOnly: true },
+      note: { type: "string", nullable: true },
+    },
+  };
   const imported = importOpenApi(
     document({
       "/items": {
         get: {
           operationId: "listItems",
-          parameters: [{ name: "cursor", in: "query", schema: { type: "string" } }, { name: "limit", in: "query", schema: { type: "integer" } }],
+          parameters: [
+            { name: "cursor", in: "query", schema: { type: "string" } },
+            { name: "limit", in: "query", schema: { type: "integer" } },
+          ],
           responses: {
             "200": {
               description: "ok",
               headers: { "X-Total-Count": { schema: { type: "integer" } }, "X-Other": { schema: { type: "string" } } },
               content: {
                 "application/json": {
-                  schema: { type: "object", required: ["data"], properties: { data: { type: "array", items: item }, meta: { type: "object", properties: { next_cursor: { type: "string" } } } } },
+                  schema: {
+                    type: "object",
+                    required: ["data"],
+                    properties: {
+                      data: { type: "array", items: item },
+                      meta: { type: "object", properties: { next_cursor: { type: "string" } } },
+                    },
+                  },
                 },
               },
             },
@@ -357,30 +435,65 @@ test("responses describe output, lists, pagination, and headers", () => {
         post: {
           operationId: "createItem",
           requestBody: { content: { "application/json": { schema: item } } },
-          responses: { "201": { description: "created", headers: { Location: { schema: { type: "string" } } }, content: { "application/json": { schema: item } } } },
+          responses: {
+            "201": {
+              description: "created",
+              headers: { Location: { schema: { type: "string" } } },
+              content: { "application/json": { schema: item } },
+            },
+          },
         },
       },
       "/events": {
         get: {
           operationId: "listEvents",
-          responses: { "200": { description: "ok", headers: { Link: { schema: { type: "string" } } }, content: { "application/json": { schema: { type: "array", items: item } } } } },
+          responses: {
+            "200": {
+              description: "ok",
+              headers: { Link: { schema: { type: "string" } } },
+              content: { "application/json": { schema: { type: "array", items: item } } },
+            },
+          },
         },
       },
       "/pages": {
         get: {
           operationId: "listPages",
           parameters: [{ name: "page", in: "query", schema: { type: "integer" } }],
-          responses: { "200": { description: "ok", content: { "application/json": { schema: { type: "object", properties: { results: { type: "array", items: item }, total: { type: "integer" } } } } } } },
+          responses: {
+            "200": {
+              description: "ok",
+              content: {
+                "application/json": {
+                  schema: { type: "object", properties: { results: { type: "array", items: item }, total: { type: "integer" } } },
+                },
+              },
+            },
+          },
         },
       },
       "/rows": {
         get: {
           operationId: "listRows",
           parameters: [{ name: "offset", in: "query", schema: { type: "integer" } }],
-          responses: { "200": { description: "ok", content: { "application/json": { schema: { type: "object", properties: { data: { type: "object", properties: { rows: { type: "array", items: item } } }, next: { type: "string" } } } } } } },
+          responses: {
+            "200": {
+              description: "ok",
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    properties: { data: { type: "object", properties: { rows: { type: "array", items: item } } }, next: { type: "string" } },
+                  },
+                },
+              },
+            },
+          },
         },
       },
-      "/report": { get: { operationId: "getReport", responses: { "200": { description: "ok", content: { "text/csv": { schema: { type: "string" } } } } } } },
+      "/report": {
+        get: { operationId: "getReport", responses: { "200": { description: "ok", content: { "text/csv": { schema: { type: "string" } } } } } },
+      },
       "/report.pdf": { get: { operationId: "getPdf", responses: { "200": { description: "ok", content: { "application/pdf": {} } } } } },
       "/custom": {
         get: {
@@ -419,7 +532,10 @@ test("responses describe output, lists, pagination, and headers", () => {
   assert.deepEqual(tools.get("listRows")!.response?.pagination, { kind: "link", next: "/next" });
   assert.deepEqual(tools.get("getReport")!.response, { kind: "text", accept: "text/csv" });
   assert.deepEqual(tools.get("getPdf")!.response, { kind: "binary", accept: "application/pdf" });
-  assert.deepEqual(tools.get("listCustom")!.response, { items: "/payload/list", pagination: { kind: "cursor", param: "pageToken", next: "/payload/token" } });
+  assert.deepEqual(tools.get("listCustom")!.response, {
+    items: "/payload/list",
+    pagination: { kind: "cursor", param: "pageToken", next: "/payload/token" },
+  });
 });
 
 test("body extensions, actions, and document level session and headers", () => {
@@ -436,7 +552,10 @@ test("body extensions, actions, and document level session and headers", () => {
                 "application/json": {
                   schema: {
                     type: "object",
-                    properties: { query: { type: "string" }, variables: { type: "object", required: ["id"], properties: { id: { type: "string" } } } },
+                    properties: {
+                      query: { type: "string" },
+                      variables: { type: "object", required: ["id"], properties: { id: { type: "string" } } },
+                    },
                   },
                 },
               },
@@ -500,7 +619,11 @@ test("body extensions, actions, and document level session and headers", () => {
 test("several required key headers become one header auth with all names", () => {
   const imported = importOpenApi(
     document(
-      { "/metrics": { get: { operationId: "listMetrics", parameters: [{ name: "DD-APPLICATION-KEY", in: "header", schema: { type: "string" } }] } } },
+      {
+        "/metrics": {
+          get: { operationId: "listMetrics", parameters: [{ name: "DD-APPLICATION-KEY", in: "header", schema: { type: "string" } }] },
+        },
+      },
       {
         security: [{ apiKey: [], appKey: [] }],
         components: {
@@ -540,10 +663,18 @@ test("a required key outside a header keeps the first credential and leaves a no
 test("big schemas still fall back to shallower depths", () => {
   const wide: JsonMap = {};
   for (let at = 0; at < 120; at += 1) {
-    wide[`field${at}`] = { type: "object", description: "x".repeat(200), properties: { inner: { type: "object", properties: { deep: { type: "string", description: "y".repeat(250) } } } } };
+    wide[`field${at}`] = {
+      type: "object",
+      description: "x".repeat(200),
+      properties: { inner: { type: "object", properties: { deep: { type: "string", description: "y".repeat(250) } } } },
+    };
   }
   const imported = importOpenApi(
-    document({ "/big": { post: { operationId: "bigBody", requestBody: { content: { "application/json": { schema: { type: "object", properties: wide } } } } } } }),
+    document({
+      "/big": {
+        post: { operationId: "bigBody", requestBody: { content: { "application/json": { schema: { type: "object", properties: wide } } } } },
+      },
+    }),
   );
   const tool = byName(imported.tools).get("bigBody")!;
   assert.equal(Object.keys(props(tool)).length, 120);

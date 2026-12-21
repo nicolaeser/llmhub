@@ -26,11 +26,7 @@ export async function register() {
   startWorker();
 }
 
-export const onRequestError: Instrumentation.onRequestError = async (
-  error,
-  request,
-  context,
-) => {
+export const onRequestError: Instrumentation.onRequestError = async (error, request, context) => {
   const { reportRequestError } = await import("./lib/observability/request-error");
   await reportRequestError(error, request, context);
 };

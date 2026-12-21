@@ -84,9 +84,7 @@ export default function ProviderSettingsDialog({
                   </div>
                 </Modal.Header>
                 <Modal.Body className="space-y-6">
-                  {kind === "antigravity" ? (
-                    <AntigravitySetup state={antigravity} onChanged={onAntigravity} />
-                  ) : null}
+                  {kind === "antigravity" ? <AntigravitySetup state={antigravity} onChanged={onAntigravity} /> : null}
                   {accounts > 0 ? (
                     <AccountRoutingPicker
                       kind={kind}
@@ -98,42 +96,25 @@ export default function ProviderSettingsDialog({
                   {accounts > 0 ? (
                     <>
                       <Separator />
-                      <ApiFallbackSettings
-                        kind={kind}
-                        enabled={apiFallback[kind] ?? false}
-                        onSaved={onApiFallback}
-                      />
+                      <ApiFallbackSettings kind={kind} enabled={apiFallback[kind] ?? false} onSaved={onApiFallback} />
                     </>
                   ) : null}
                   {accounts > 0 ? (
                     <>
                       <Separator />
-                      <KeyConcurrencySettings
-                        kind={kind}
-                        limit={keyConcurrency[kind] ?? 0}
-                        onSaved={onKeyConcurrency}
-                      />
+                      <KeyConcurrencySettings kind={kind} limit={keyConcurrency[kind] ?? 0} onSaved={onKeyConcurrency} />
                     </>
                   ) : null}
                   {accounts > 0 && isResetKind(kind) ? (
                     <>
                       <Separator />
-                      <AutoResetSettings
-                        kind={kind}
-                        policy={autoReset[kind] ?? autoResetPolicy({})}
-                        onSaved={onAutoReset}
-                      />
+                      <AutoResetSettings kind={kind} policy={autoReset[kind] ?? autoResetPolicy({})} onSaved={onAutoReset} />
                     </>
                   ) : null}
                   {accounts > 0 && startsWindows(kind) ? (
                     <>
                       <Separator />
-                      <WindowKickoffSettings
-                        kind={kind}
-                        model={kickoff[kind] ?? ""}
-                        models={kickoffModels[kind] ?? []}
-                        onSaved={onKickoff}
-                      />
+                      <WindowKickoffSettings kind={kind} model={kickoff[kind] ?? ""} models={kickoffModels[kind] ?? []} onSaved={onKickoff} />
                     </>
                   ) : null}
                   {accounts > 0 && pollsLimits(kind) ? (

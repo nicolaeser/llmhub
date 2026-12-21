@@ -23,10 +23,7 @@ export function extraNameProblem(name: string): "reserved" | "too_long" | null {
   return null;
 }
 
-export function nameIndex(
-  groups: readonly { alias: string; extraNames?: unknown }[],
-  aliases: ReadonlySet<string>,
-): Map<string, string> {
+export function nameIndex(groups: readonly { alias: string; extraNames?: unknown }[], aliases: ReadonlySet<string>): Map<string, string> {
   const index = new Map<string, string>();
   for (const group of [...groups].sort((a, b) => a.alias.localeCompare(b.alias))) {
     for (const name of extraNamesOf(group.extraNames)) {
@@ -37,11 +34,7 @@ export function nameIndex(
   return index;
 }
 
-export function namedModel(
-  model: string,
-  names: ReadonlyMap<string, string>,
-  native: AnthropicAliasIndex = EMPTY_ANTHROPIC_INDEX,
-): string {
+export function namedModel(model: string, names: ReadonlyMap<string, string>, native: AnthropicAliasIndex = EMPTY_ANTHROPIC_INDEX): string {
   if (!names.size && !native.aliases.size) return model;
   const requested = model.trim();
   const plain = plainModel(requested);
@@ -58,11 +51,7 @@ function namedChain(value: unknown, names: ReadonlyMap<string, string>, native: 
   return value;
 }
 
-export function namedBody(
-  body: JsonMap,
-  names: ReadonlyMap<string, string>,
-  native: AnthropicAliasIndex = EMPTY_ANTHROPIC_INDEX,
-): JsonMap {
+export function namedBody(body: JsonMap, names: ReadonlyMap<string, string>, native: AnthropicAliasIndex = EMPTY_ANTHROPIC_INDEX): JsonMap {
   if (!names.size && !native.aliases.size) return body;
   const named: JsonMap = { ...body };
   if (typeof body.model === "string") named.model = namedModel(body.model, names, native);

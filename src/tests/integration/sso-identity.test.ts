@@ -177,7 +177,9 @@ test("group rules set the role at every sign-in and leave roles alone without ru
 
     await signInWithSso({ ...person, groups: ["llm-ops"] }, rules, "198.51.100.7");
     assert.equal((await db.orm.public.User.where({ id: created.id }).firstOrThrow()).roleId, roles.operator);
-    const events = await db.orm.public.UserSecurityEvent.where({ userId: created.id, action: "role.changed" }).orderBy((event) => event.createdAt.asc()).all();
+    const events = await db.orm.public.UserSecurityEvent.where({ userId: created.id, action: "role.changed" })
+      .orderBy((event) => event.createdAt.asc())
+      .all();
     assert.equal(events.length, 1);
     assert.equal(events[0].actor, "sso");
 
@@ -213,7 +215,9 @@ test("with roles from the provider, app roles give the role of the same name at 
     await signInWithSso({ ...person, appRoles: ["auditor", "viewer"] }, await modeOn(), null);
     assert.equal(await roleOf(), roles.viewer);
 
-    const events = await db.orm.public.UserSecurityEvent.where({ userId: created.id, action: "role.changed" }).orderBy((event) => event.createdAt.asc()).all();
+    const events = await db.orm.public.UserSecurityEvent.where({ userId: created.id, action: "role.changed" })
+      .orderBy((event) => event.createdAt.asc())
+      .all();
     assert.deepEqual(
       events.map((event) => event.actor),
       ["sso", "sso", "sso"],
@@ -255,7 +259,9 @@ test("with roles from the provider, a person without a known role is refused unl
     const kept = await db.orm.public.User.where({ id: created.id }).firstOrThrow();
     assert.equal(kept.roleId, roles.admin);
     assert.equal(await count(db.orm.public.Session.where({ userId: created.id })), 0);
-    const revoked = await db.orm.public.UserSecurityEvent.where({ userId: created.id, action: "sessions.revoked" }).orderBy((event) => event.createdAt.asc()).all();
+    const revoked = await db.orm.public.UserSecurityEvent.where({ userId: created.id, action: "sessions.revoked" })
+      .orderBy((event) => event.createdAt.asc())
+      .all();
     assert.deepEqual(
       revoked.map((event) => [event.actor, event.ipAddress]),
       [["sso", "198.51.100.9"]],
@@ -332,14 +338,9 @@ test("app roles never change the owner", async () => {
       signInWithSso(identity({ email: owner.email, appRoles: ["viewer"] }), await modeOn(), null),
       (err: unknown) => err instanceof SsoError && err.reason === "owner",
     );
-    const kept = await syncDirectoryRole(
-      { id: owner.id, isOwner: true, roleId: owner.roleId },
-      ["viewer"],
-      await modeOn(),
-      "sso",
-      null,
-      ["viewer"],
-    );
+    const kept = await syncDirectoryRole({ id: owner.id, isOwner: true, roleId: owner.roleId }, ["viewer"], await modeOn(), "sso", null, [
+      "viewer",
+    ]);
     assert.equal(kept, owner.roleId);
     assert.equal((await db.orm.public.User.where({ id: owner.id }).firstOrThrow()).roleId, owner.roleId);
     assert.equal(await count(db.orm.public.UserSecurityEvent.where({ userId: owner.id, action: "role.changed" })), 0);
@@ -360,10 +361,9 @@ test("people whose role comes from the provider are marked managed and their rol
     assert.equal(await managedBy(), "Example ID");
 
     const person = await db.orm.public.User.where({ id: created.id }).firstOrThrow();
-    await assert.rejects(
-      assignUserAccess(session, { userId: person.id, roleId: roles.admin, orgId: "", revision: person.revision }),
-      { message: "ROLE_MANAGED" },
-    );
+    await assert.rejects(assignUserAccess(session, { userId: person.id, roleId: roles.admin, orgId: "", revision: person.revision }), {
+      message: "ROLE_MANAGED",
+    });
     const org = await data.org();
     await assignUserAccess(session, { userId: person.id, roleId: roles.viewer, orgId: org.id, revision: person.revision });
     assert.equal((await db.orm.public.User.where({ id: person.id }).firstOrThrow()).orgId, org.id);
@@ -399,9 +399,7 @@ test("SCIM group changes leave roles that come from the provider alone", async (
         scim("PATCH", `/Groups/${scimGroup.id}`, {
           schemas: [PATCH_OP],
           Operations: [
-            op === "Add"
-              ? { op, path: "members", value: [{ value: created.id }] }
-              : { op, path: `members[value eq "${created.id}"]` },
+            op === "Add" ? { op, path: "members", value: [{ value: created.id }] } : { op, path: `members[value eq "${created.id}"]` },
           ],
         }),
         params,
@@ -451,7 +449,10 @@ test("SCIM groups use the same rules and a provisioned user signs in on the same
       params,
     );
     assert.equal(added.status, 200);
-    assert.deepEqual((await added.json()).members.map((member: { value: string }) => member.value), [user.id]);
+    assert.deepEqual(
+      (await added.json()).members.map((member: { value: string }) => member.value),
+      [user.id],
+    );
     assert.equal((await db.orm.public.User.where({ id: user.id }).firstOrThrow()).roleId, roles.admin);
 
     const signedIn = await signInWithSso(

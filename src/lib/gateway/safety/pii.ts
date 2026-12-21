@@ -16,7 +16,14 @@ export const PII_CATALOG: PiiEntity[] = [
   { id: "PERSON", label: "Person name", category: "General", example: "Ada Lovelace", default: true, modelOnly: true },
   { id: "ADDRESS", label: "Postal address", category: "General", example: "12 Main St, Springfield", default: true, modelOnly: true },
   { id: "IBAN_CODE", label: "IBAN", category: "Finance", example: "DE89 3704 0044 0532 0130 00", default: true },
-  { id: "ACCOUNT_NUMBER", label: "Account or customer number", category: "Finance", example: "Account 0012345678", default: true, modelOnly: true },
+  {
+    id: "ACCOUNT_NUMBER",
+    label: "Account or customer number",
+    category: "Finance",
+    example: "Account 0012345678",
+    default: true,
+    modelOnly: true,
+  },
   { id: "IP_ADDRESS", label: "Public IP address", category: "General", example: "2001:db8::1", default: true },
   { id: "PRIVATE_IP_ADDRESS", label: "Internal IP address", category: "General", example: "10.0.0.5", default: false },
   { id: "PHONE_NUMBER", label: "Phone", category: "General", example: "+1 415 555 2671", default: true },
@@ -59,7 +66,13 @@ export const PII_CATALOG: PiiEntity[] = [
   { id: "JWT", label: "JWT", category: "Credentials", example: "eyJ…", default: true },
   { id: "SECRET", label: "API keys / secrets", category: "Credentials", example: "sk-…", default: true },
   { id: "PRIVATE_KEY", label: "Private key", category: "Credentials", example: "-----BEGIN PRIVATE KEY-----", default: true },
-  { id: "CONNECTION_STRING", label: "Connection string / DB URL", category: "Credentials", example: "postgres://user:pass@db/app", default: true },
+  {
+    id: "CONNECTION_STRING",
+    label: "Connection string / DB URL",
+    category: "Credentials",
+    example: "postgres://user:pass@db/app",
+    default: true,
+  },
   { id: "ENV_SECRET", label: "Env / config secret", category: "Credentials", example: "DB_PASSWORD=…", default: true },
 ];
 
@@ -107,31 +120,16 @@ const SECRET_TOKENS = [
 const SECRET = new RegExp(`(?<![\\w-])(?:${SECRET_TOKENS.join("|")})(?![\\w-])`, "g");
 const BEARER = /\bBearer[ \t]+([A-Za-z0-9._~+/-]{16,}=*)/g;
 const BASIC_AUTH = /\b(Authorization:[ \t]*Basic[ \t]+)[A-Za-z0-9+/]{8,}={0,2}/gi;
-const PRIVATE_KEY =
-  /-----BEGIN ((?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?)-----[\s\S]*?(?:-----END \1-----|(?=["'`]|$))/g;
-const CREDENTIAL_URL =
-  /(?<![\w.+\-/:])(?:jdbc:)?[a-z][a-z0-9+.-]*:\/\/[^\s:/?#@"'<>]*:[^\s/?#@"'<>]+@[^\s"'<>]+/gi;
+const PRIVATE_KEY = /-----BEGIN ((?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?)-----[\s\S]*?(?:-----END \1-----|(?=["'`]|$))/g;
+const CREDENTIAL_URL = /(?<![\w.+\-/:])(?:jdbc:)?[a-z][a-z0-9+.-]*:\/\/[^\s:/?#@"'<>]*:[^\s/?#@"'<>]+@[^\s"'<>]+/gi;
 const QUERY_CREDENTIAL_URL =
   /(?<![\w.+\-/:])(?:jdbc:)?[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]{0,2048}?[?&;](?:password|passwd|pwd|pass|sslpassword|secret|client_secret|token|access_token|auth_token|api_key|api-key|apikey|sig)=[^\s"'<>&;]+[^\s"'<>]*/gi;
 const ORACLE_URL = /\bjdbc:oracle:[a-z]+:[^\s/@"'<>]+\/[^\s@"'<>]+@[^\s"'<>]+/gi;
 const KEY_VALUE_CONNECTION =
   /(?<![\w-])[A-Za-z]\w{0,63}[ \t]*=[^;\r\n"']{0,256}(?:;[ \t]*[A-Za-z]\w{0,63}(?: [A-Z]\w{0,63}){0,3}[ \t]*=[^;\r\n"']{0,256})+;?/g;
-const KEY_VALUE_CREDENTIAL =
-  /(?:^|;)[ \t]*(?:password|pwd|accountkey|sharedaccesskey|sharedaccesssignature)[ \t]*=[ \t]*[^;\s]/i;
-const ASSIGNMENT =
-  /(?<![\w.])([A-Za-z_][\w.-]{0,63})(["']?[ \t]*(?::=|[:=])(?![=>:])[ \t]*)("[^"\n]*"|'[^'\n]*'|[^\s"',;}\]]+)/g;
-const SECRET_NAME_WORDS = new Set([
-  "password",
-  "passwd",
-  "pass",
-  "pwd",
-  "secret",
-  "token",
-  "passphrase",
-  "credential",
-  "credentials",
-  "apikey",
-]);
+const KEY_VALUE_CREDENTIAL = /(?:^|;)[ \t]*(?:password|pwd|accountkey|sharedaccesskey|sharedaccesssignature)[ \t]*=[ \t]*[^;\s]/i;
+const ASSIGNMENT = /(?<![\w.])([A-Za-z_][\w.-]{0,63})(["']?[ \t]*(?::=|[:=])(?![=>:])[ \t]*)("[^"\n]*"|'[^'\n]*'|[^\s"',;}\]]+)/g;
+const SECRET_NAME_WORDS = new Set(["password", "passwd", "pass", "pwd", "secret", "token", "passphrase", "credential", "credentials", "apikey"]);
 const SECRET_KEY_QUALIFIERS = new Set([
   "api",
   "access",
@@ -155,27 +153,16 @@ const SECRET_KEY_QUALIFIERS = new Set([
 ]);
 const VALUE_REFERENCE = /^(?:\$|<|%|\[|\{\{)|\$\{/;
 const TRIVIAL_VALUE = /^(?:\*+|x+|\.+|-+|true|false|null|none|nil|undefined|yes|no|on|off|\d{1,5})$/i;
-const TYPE_WORD =
-  /^(?:string|str|number|int|integer|float|bool|boolean|bytes|any|unknown|object|optional|required|text|varchar|secretstr)$/i;
+const TYPE_WORD = /^(?:string|str|number|int|integer|float|bool|boolean|bytes|any|unknown|object|optional|required|text|varchar|secretstr)$/i;
 const CODE_VALUE = /[()[\]{}<>]|^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+$/;
 const LINE_INDENT = /[ \t]*(?:-[ \t]+)?["']?$/;
 const LINE_END = /[ \t]*(?:\r?\n|$)/y;
 const SSN = /\b(?!000|666|9\d{2})\d{3}-(?!00)\d{2}-(?!0000)\d{4}\b/g;
 const ITIN = /\b9\d{2}-(?:7\d|8\d|9[0-4])-\d{4}\b/g;
 const JWT = /\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g;
-const IPV4 =
-  /\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b/g;
-const IPV6 =
-  /(?<![\w:.])(?:[A-F0-9]{0,4}:){2,7}(?:\d{1,3}(?:\.\d{1,3}){3}|[A-F0-9]{0,4})(?:%[\w.-]+)?(?![\w:])/gi;
-const INTERNAL_IPV4_RANGES = [
-  "0.0.0.0/32",
-  "10.0.0.0/8",
-  "100.64.0.0/10",
-  "127.0.0.0/8",
-  "169.254.0.0/16",
-  "172.16.0.0/12",
-  "192.168.0.0/16",
-];
+const IPV4 = /\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b/g;
+const IPV6 = /(?<![\w:.])(?:[A-F0-9]{0,4}:){2,7}(?:\d{1,3}(?:\.\d{1,3}){3}|[A-F0-9]{0,4})(?:%[\w.-]+)?(?![\w:])/gi;
+const INTERNAL_IPV4_RANGES = ["0.0.0.0/32", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16"];
 const PHONE_SEP = "[ \\t\\u00A0\\u2000-\\u200D\\u202F\\u205F\\u2060\\u3000\\uFEFF\\-\\u2010-\\u2015./]";
 const PHONE = new RegExp(
   `(?<![\\w+])(?:(?:\\+|00)${PHONE_SEP}{0,3})?(?:\\(\\+?\\d{1,5}\\)|\\d+)` +
@@ -183,19 +170,15 @@ const PHONE = new RegExp(
   "g",
 );
 const NANP = /^(?:1[ .-]?)?(?:\([2-9]\d{2}\)|[2-9]\d{2})[ .-]?[2-9]\d{2}[ .-]?\d{4}$/;
-const IBAN =
-  /\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){2,7}\b/g;
+const IBAN = /\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){2,7}\b/g;
 const BTC = /\b(?:bc1|[13])[a-zA-HJ-NP-Z0-9]{25,62}\b/g;
 const EVM_ADDRESS = /\b0x[a-fA-F0-9]{40}\b/g;
-const BECH32_ADDRESS =
-  /\b(?:(?:ltc1|cosmos1)[02-9ac-hj-np-z]{38,60}|addr1[02-9ac-hj-np-z]{50,110}|bitcoincash:[qp][02-9ac-hj-np-z]{41})\b/g;
+const BECH32_ADDRESS = /\b(?:(?:ltc1|cosmos1)[02-9ac-hj-np-z]{38,60}|addr1[02-9ac-hj-np-z]{50,110}|bitcoincash:[qp][02-9ac-hj-np-z]{41})\b/g;
 const BASE58_ADDRESS =
   /\b(?:[LM][1-9A-HJ-NP-Za-km-z]{26,33}|D[5-9A-HJ-NP-U][1-9A-HJ-NP-Za-km-z]{32}|T[1-9A-HJ-NP-Za-km-z]{33}|r[1-9A-HJ-NP-Za-km-z]{24,34}|[48][0-9AB][1-9A-HJ-NP-Za-km-z]{93})\b/g;
 const CARD = /\b(?:\d[ -]*?){13,19}\b/g;
-const URL =
-  /\bhttps?:\/\/[^\s<>"']+/gi;
-const ISO_DATE =
-  /\b(?:\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:?\d{2})?)?)\b/g;
+const URL = /\bhttps?:\/\/[^\s<>"']+/gi;
+const ISO_DATE = /\b(?:\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:?\d{2})?)?)\b/g;
 const US_PASSPORT = /\b[A-Z]\d{8}\b/g;
 const US_BANK = /\b\d{9}[ \t]+\d{6,17}\b/g;
 const US_DL = /\b[A-Z]{1,2}\d{3,6}[- ]?\d{3,5}[- ]?\d{0,5}\b/g;
@@ -219,8 +202,7 @@ const FI_HETU = /\b\d{6}[-+A]\d{3}[0-9A-Y]\b/gi;
 const DE_TAX_ID = /(?<![\w+]|\+[\d ]{0,20})[1-9]\d(?:[ ]?\d{3}){3}(?!\w)/g;
 const DE_TAX_NUMBER = /(?<![\w/])\d{2,3}\/\d{3,4}\/\d{4,5}(?![\w/])/g;
 const DE_VAT = /\bDE[ ]?\d{3}[ ]?\d{3}[ ]?\d{3}\b/g;
-const DE_PENSION =
-  /\b\d{2}[ ]?(?:0[1-9]|[12]\d|3[01])(?:0[1-9]|1[0-2])\d{2}[ ]?[A-Z][ ]?\d{2}[ ]?\d\b/g;
+const DE_PENSION = /\b\d{2}[ ]?(?:0[1-9]|[12]\d|3[01])(?:0[1-9]|1[0-2])\d{2}[ ]?[A-Z][ ]?\d{2}[ ]?\d\b/g;
 const DE_HEALTH = /\b[A-Z]\d{9}\b/g;
 const DE_ID_CARD = /\b[LMNPRTVWXY][CFGHJKLMNPRTVWXYZ\d]{8}\d?\b/g;
 const DE_PASSPORT = /\b[CFGHJK][CFGHJKLMNPRTVWXYZ\d]{8}\d?\b/g;
@@ -252,9 +234,7 @@ function isIpv6(raw: string): boolean {
   const head = v4 ? addr.slice(0, -v4[1]!.length) : addr;
   const halves = head.split("::");
   if (halves.length > 2) return false;
-  const groups = halves.flatMap((half) =>
-    half.replace(/^:|:$/g, "") ? half.replace(/^:|:$/g, "").split(":") : [],
-  );
+  const groups = halves.flatMap((half) => (half.replace(/^:|:$/g, "") ? half.replace(/^:|:$/g, "").split(":") : []));
   if (!groups.every((group) => /^[0-9a-f]{1,4}$/i.test(group))) return false;
   const total = groups.length + (v4 ? 2 : 0);
   return halves.length === 2 ? total >= 1 && total <= 7 : total === 8;
@@ -279,7 +259,11 @@ function ipv6Groups(raw: string): number[] {
   const v4 = /(\d{1,3}(?:\.\d{1,3}){3})$/.exec(address)?.[1];
   const head = v4 ? address.slice(0, -v4.length) : address;
   const embedded = v4 ? [Math.floor(ipv4Number(v4) / 65_536), ipv4Number(v4) % 65_536] : [];
-  const groups = (part: string) => part.split(":").filter(Boolean).map((group) => parseInt(group, 16));
+  const groups = (part: string) =>
+    part
+      .split(":")
+      .filter(Boolean)
+      .map((group) => parseInt(group, 16));
   const halves = head.split("::");
   const front = groups(halves[0] ?? "");
   const back = [...(halves.length > 1 ? groups(halves[1] ?? "") : []), ...embedded];
@@ -364,9 +348,7 @@ function keepTrailingPunctuation(match: string, id: string): string {
 function replaceSecrets(text: string): string {
   return text
     .replace(SECRET, "[SECRET]")
-    .replace(BEARER, (match, token: string) =>
-      /\d/.test(token) || token.length >= 32 ? match.replace(token, "[SECRET]") : match,
-    )
+    .replace(BEARER, (match, token: string) => (/\d/.test(token) || token.length >= 32 ? match.replace(token, "[SECRET]") : match))
     .replace(BASIC_AUTH, "$1[SECRET]");
 }
 
@@ -375,9 +357,7 @@ function replaceConnections(text: string): string {
     .replace(ORACLE_URL, (match) => keepTrailingPunctuation(match, "CONNECTION_STRING"))
     .replace(CREDENTIAL_URL, (match) => keepTrailingPunctuation(match, "CONNECTION_STRING"))
     .replace(QUERY_CREDENTIAL_URL, (match) => keepTrailingPunctuation(match, "CONNECTION_STRING"))
-    .replace(KEY_VALUE_CONNECTION, (match) =>
-      KEY_VALUE_CREDENTIAL.test(match) ? keepTrailingPunctuation(match, "CONNECTION_STRING") : match,
-    );
+    .replace(KEY_VALUE_CONNECTION, (match) => (KEY_VALUE_CREDENTIAL.test(match) ? keepTrailingPunctuation(match, "CONNECTION_STRING") : match));
 }
 
 function nameWords(name: string): string[] {
@@ -416,22 +396,18 @@ function isLineEnd(text: string, end: number): boolean {
 }
 
 function replaceAssignments(text: string): string {
-  return text.replace(
-    ASSIGNMENT,
-    (match, name: string, assign: string, value: string, offset: number) => {
-      const quote = /^["']/.test(value) ? value[0]! : "";
-      const trail = quote ? "" : (/[.!?:]+$/.exec(value)?.[0] ?? "");
-      const inner = quote ? value.slice(1, -1) : value.slice(0, value.length - trail.length);
-      if (!inner || VALUE_REFERENCE.test(inner) || TRIVIAL_VALUE.test(inner)) return match;
-      if (!isSecretName(name, inner) || TYPE_WORD.test(inner)) return match;
-      if (!quote && CODE_VALUE.test(inner)) return match;
-      const envStyle = assign === "=";
-      const yamlStyle =
-        assign.trim() === ":" && isLineStart(text, offset) && isLineEnd(text, offset + match.length);
-      if (!quote && !envStyle && !yamlStyle && !looksLikeSecret(inner)) return match;
-      return `${name}${assign}${quote}[ENV_SECRET]${quote}${trail}`;
-    },
-  );
+  return text.replace(ASSIGNMENT, (match, name: string, assign: string, value: string, offset: number) => {
+    const quote = /^["']/.test(value) ? value[0]! : "";
+    const trail = quote ? "" : (/[.!?:]+$/.exec(value)?.[0] ?? "");
+    const inner = quote ? value.slice(1, -1) : value.slice(0, value.length - trail.length);
+    if (!inner || VALUE_REFERENCE.test(inner) || TRIVIAL_VALUE.test(inner)) return match;
+    if (!isSecretName(name, inner) || TYPE_WORD.test(inner)) return match;
+    if (!quote && CODE_VALUE.test(inner)) return match;
+    const envStyle = assign === "=";
+    const yamlStyle = assign.trim() === ":" && isLineStart(text, offset) && isLineEnd(text, offset + match.length);
+    if (!quote && !envStyle && !yamlStyle && !looksLikeSecret(inner)) return match;
+    return `${name}${assign}${quote}[ENV_SECRET]${quote}${trail}`;
+  });
 }
 
 function hasBase58Mix(value: string): boolean {
@@ -598,9 +574,7 @@ const RULES: PiiRule[] = [
   { id: "DATE_TIME", apply: (t) => t.replace(ISO_DATE, (match) => mark("DATE_TIME", match)) },
 ];
 
-export const CREDENTIAL_ENTITIES: ReadonlySet<string> = new Set(
-  PII_CATALOG.filter((e) => e.category === "Credentials").map((e) => e.id),
-);
+export const CREDENTIAL_ENTITIES: ReadonlySet<string> = new Set(PII_CATALOG.filter((e) => e.category === "Credentials").map((e) => e.id));
 
 export function defaultEntityIds(): string[] {
   return PII_CATALOG.filter((e) => e.default).map((e) => e.id);
@@ -678,8 +652,7 @@ export function piiPatternSpans(text: string, entities?: string[]): PiiSpan[] | 
   if (SPAN_RESERVED.test(text)) return null;
   const recorder = new SpanRecorder();
   const marked = withActiveVault(recorder, () => runRules(text, entities, (id) => !CREDENTIAL_ENTITIES.has(id)));
-  const expand = (value: string): string =>
-    value.replace(SPAN_MARK, (_token, code: string) => expand(recorder.match(code)?.value ?? ""));
+  const expand = (value: string): string => value.replace(SPAN_MARK, (_token, code: string) => expand(recorder.match(code)?.value ?? ""));
   if (expand(marked) !== text) return null;
   const spans: PiiSpan[] = [];
   let cursor = 0;

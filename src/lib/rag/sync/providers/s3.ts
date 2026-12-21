@@ -45,7 +45,12 @@ function listUrl(target: S3Target): URL {
   return url;
 }
 
-async function signed(ctx: ConnectorContext, target: S3Target, url: URL, opts: { maxBytes?: number; accept?: number[] } = {}): Promise<SyncHttpResponse> {
+async function signed(
+  ctx: ConnectorContext,
+  target: S3Target,
+  url: URL,
+  opts: { maxBytes?: number; accept?: number[] } = {},
+): Promise<SyncHttpResponse> {
   const { authorization, headers } = authorizationHeader({
     method: "GET",
     url,
@@ -139,7 +144,10 @@ export const s3Connector: SyncConnector = {
   async fetch(ctx, source, item) {
     const bucket = textOf(source.bucket);
     const target = targetOf(ctx, bucket);
-    const url = objectUrl({ endpoint: target.endpoint, region: target.region, bucket, prefix: "", addressing: target.addressing, publicBaseUrl: "" }, item.externalId);
+    const url = objectUrl(
+      { endpoint: target.endpoint, region: target.region, bucket, prefix: "", addressing: target.addressing, publicBaseUrl: "" },
+      item.externalId,
+    );
     const response = await signed(ctx, target, url, { maxBytes: ctx.fileBytes });
     return { payload: response.bytes, filename: item.name, contentType: item.contentType, title: item.title };
   },

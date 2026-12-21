@@ -30,12 +30,7 @@ import { matchingConnection, pruneSupersededLogins, sameSignInAccount } from "@/
 import { providerPresetUsage } from "@/lib/providers/preset-usage";
 import { removeProviderConnection } from "@/lib/providers/provider-removal";
 import { discoveredOf } from "@/lib/gateway/upstreams/provider-prices";
-import {
-  MANUAL_REFRESH_GAP_MS,
-  pollAccounts,
-  readLimitSnapshot,
-  readLimitSnapshots,
-} from "@/lib/gateway/upstreams/limit-store";
+import { MANUAL_REFRESH_GAP_MS, pollAccounts, readLimitSnapshot, readLimitSnapshots } from "@/lib/gateway/upstreams/limit-store";
 import { syncConnectLink, syncDueConnectLinks } from "@/lib/connect/link-sync";
 import { connectAccountStatus, holdReason, hostLogging } from "@/lib/connect/protocol";
 import { currentRefreshCaps } from "@/lib/providers/account-routing";
@@ -326,9 +321,7 @@ export async function createProvider(input: {
   const credential = signedIn ? signInCredential(input.signIn, session.user.id, kind) : null;
   if (signedIn && !credential) throw new Error("SIGN_IN_REQUIRED");
   const vertex =
-    kind === "vertex"
-      ? vertexConnection({ credential: input.apiKey, target: parseVertexTarget(input.vertex), baseUrl: input.baseUrl })
-      : null;
+    kind === "vertex" ? vertexConnection({ credential: input.apiKey, target: parseVertexTarget(input.vertex), baseUrl: input.baseUrl }) : null;
   const apiKey = signedIn ? "" : input.apiKey.trim();
   const baseUrl = signedIn ? "" : (vertex?.baseUrl ?? input.baseUrl.trim());
   const login = credentialLogin(credential);
@@ -415,7 +408,7 @@ export async function updateProvider(input: {
   const baseUrl = existing.connect
     ? existing.baseUrl
     : signedIn
-      ? specFor(existing.kind)?.default_base_url ?? existing.baseUrl
+      ? (specFor(existing.kind)?.default_base_url ?? existing.baseUrl)
       : (vertex?.baseUrl ?? input.baseUrl.trim());
   const login = credentialLogin(credential);
   await db.transaction(async (tx) => {
@@ -526,10 +519,7 @@ export async function loadProviderLimits(input: {
 
 export async function loadSubscriptionLimits(input: { refresh?: boolean } = {}): Promise<LimitSnapshotList> {
   await requirePlatformPermission(PERMISSIONS.PROVIDERS_READ);
-  const refresh =
-    input.refresh === true
-      ? await refreshAccountsLimits(await pollAccounts(), { caps: await currentRefreshCaps() })
-      : undefined;
+  const refresh = input.refresh === true ? await refreshAccountsLimits(await pollAccounts(), { caps: await currentRefreshCaps() }) : undefined;
   if (input.refresh === true) await syncDueConnectLinks(Date.now(), MANUAL_REFRESH_GAP_MS);
   const at = Date.now();
   return { at, items: await readLimitSnapshots(undefined, at), ...(refresh ? { refresh } : {}) };
@@ -614,11 +604,14 @@ export async function discoverProvider(id: string) {
   if (!row) throw new Error("NOT_FOUND");
   const refreshed = await refreshProviderModels(row, session.user.id);
   if (refreshed.diff.changed) await scheduleCatalogTask({ task: "rebuild" });
-  const provider = publicProvider({ ...refreshed.provider, login: row.login, assignments: row.assignments, subAdd: row.subAdd, connect: row.connect });
-  const [targets, groups] = await Promise.all([
-    catalogTargets(row.id),
-    db.orm.public.ModelGroup.select("alias").all(),
-  ]);
+  const provider = publicProvider({
+    ...refreshed.provider,
+    login: row.login,
+    assignments: row.assignments,
+    subAdd: row.subAdd,
+    connect: row.connect,
+  });
+  const [targets, groups] = await Promise.all([catalogTargets(row.id), db.orm.public.ModelGroup.select("alias").all()]);
   const known = new Set(groups.map((group) => group.alias));
   const models: ImportCandidate[] = provider.discovered.map((model) => {
     const alias = targets.get(model.id)?.alias ?? "";
@@ -627,11 +620,7 @@ export async function discoverProvider(id: string) {
   return { provider, models };
 }
 
-export async function importProviderModels(input: {
-  id: string;
-  models: string[];
-  strategy?: string;
-}) {
+export async function importProviderModels(input: { id: string; models: string[]; strategy?: string }) {
   const session = await requirePlatformPermission(PERMISSIONS.PROVIDERS_MANAGE);
   const row = await providerRecords().where({ id: input.id }).first();
   if (!row) throw new Error("NOT_FOUND");
@@ -687,5 +676,10 @@ export async function importProviderModels(input: {
     objectId: row.id,
     after: providerAuditAfter(row, { added, updated, strategy }),
   });
-  return { provider: publicProvider({ ...current, login: row.login, assignments: row.assignments, subAdd: row.subAdd, connect: row.connect }), added, updated, strategy };
+  return {
+    provider: publicProvider({ ...current, login: row.login, assignments: row.assignments, subAdd: row.subAdd, connect: row.connect }),
+    added,
+    updated,
+    strategy,
+  };
 }

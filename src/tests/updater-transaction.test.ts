@@ -6,20 +6,29 @@ import { test } from "bun:test";
 import { recreateGroup, recoverGroup } from "../../scripts/updater/transaction.mjs";
 
 type Container = {
-  Id: string; Name: string; Image: string;
+  Id: string;
+  Name: string;
+  Image: string;
   State: { Running: boolean; Status: string; ExitCode: number };
   Config: { Labels: Record<string, string>; StopTimeout: number };
-  HostConfig: object; Mounts: object[];
+  HostConfig: object;
+  Mounts: object[];
 };
 
 async function harness() {
   const directory = await mkdtemp(join(tmpdir(), "updater-transaction-"));
   const journalFile = join(directory, "transaction.json");
   const originals: Container[] = ["app", "keeper", "job"].map((service) => ({
-    Id: `old-${service}`, Name: `/${service}`, Image: "old-image",
+    Id: `old-${service}`,
+    Name: `/${service}`,
+    Image: "old-image",
     State: { Running: service !== "job", Status: service === "job" ? "exited" : "running", ExitCode: 0 },
-    Config: { StopTimeout: 330, Labels: { "com.docker.compose.project": "test", "com.docker.compose.service": service, "llmhub.updater.target": "true" } },
-    HostConfig: {}, Mounts: [],
+    Config: {
+      StopTimeout: 330,
+      Labels: { "com.docker.compose.project": "test", "com.docker.compose.service": service, "llmhub.updater.target": "true" },
+    },
+    HostConfig: {},
+    Mounts: [],
   }));
   const containers = new Map(originals.map((c) => [c.Id, structuredClone(c)]));
   const snapshots: { step: string; journal: string; containers: [string, Container][] }[] = [];
@@ -38,20 +47,52 @@ async function harness() {
       containers.get(id)!.State = { Running: false, Status: "exited", ExitCode: 0 };
       await capture(`stop ${id}`);
     },
-    rename: async (id: string, name: string) => { containers.get(id)!.Name = `/${name}`; await capture(`rename ${id}`); },
+    rename: async (id: string, name: string) => {
+      containers.get(id)!.Name = `/${name}`;
+      await capture(`rename ${id}`);
+    },
     create: async (name: string, body: Record<string, unknown>) => {
       const id = `new-${name}`;
-      containers.set(id, { Id: id, Name: `/${name}`, Image: body.Image as string, Config: body as Container["Config"],
-        State: { Running: false, Status: "created", ExitCode: 0 }, HostConfig: {}, Mounts: [] });
+      containers.set(id, {
+        Id: id,
+        Name: `/${name}`,
+        Image: body.Image as string,
+        Config: body as Container["Config"],
+        State: { Running: false, Status: "created", ExitCode: 0 },
+        HostConfig: {},
+        Mounts: [],
+      });
       await capture(`create ${id}`);
       return { Id: id };
     },
-    start: async (id: string) => { containers.get(id)!.State = { Running: true, Status: "running", ExitCode: 0 }; await capture(`start ${id}`); },
-    remove: async (id: string) => { containers.delete(id); await capture(`remove ${id}`); },
+    start: async (id: string) => {
+      containers.get(id)!.State = { Running: true, Status: "running", ExitCode: 0 };
+      await capture(`start ${id}`);
+    },
+    remove: async (id: string) => {
+      containers.delete(id);
+      await capture(`remove ${id}`);
+    },
   };
-  const options = { journalFile, imageRef: "app:latest", image: { Id: "new-image" }, waitOptions: { settleMs: 0, pollMs: 1, healthyTimeoutMs: 0 } };
-  return { originals, containers, snapshots, calls, docker, options, journalFile, setFailure: (step: string) => { fail = step; },
-    close: () => rm(directory, { recursive: true, force: true }) };
+  const options = {
+    journalFile,
+    imageRef: "app:latest",
+    image: { Id: "new-image" },
+    waitOptions: { settleMs: 0, pollMs: 1, healthyTimeoutMs: 0 },
+  };
+  return {
+    originals,
+    containers,
+    snapshots,
+    calls,
+    docker,
+    options,
+    journalFile,
+    setFailure: (step: string) => {
+      fail = step;
+    },
+    close: () => rm(directory, { recursive: true, force: true }),
+  };
 }
 
 test("every destructive boundary recovers the entire group or finishes committed cleanup", async () => {
@@ -75,7 +116,9 @@ test("every destructive boundary recovers the entire group or finishes committed
       }
       assert.deepEqual(await recoverGroup(h.docker, "com.docker.compose.project=test", h.options), { recovered: false });
     }
-  } finally { await h.close(); }
+  } finally {
+    await h.close();
+  }
 });
 
 test("later service failure rolls all switched targets back in reverse order", async () => {
@@ -87,7 +130,9 @@ test("later service failure rolls all switched targets back in reverse order", a
     assert.ok(h.calls.indexOf("remove new-keeper") < h.calls.indexOf("remove new-app"));
     assert.equal(h.containers.get("old-job")?.State.Running, false);
     assert.ok(!h.calls.includes("remove old-app"));
-  } finally { await h.close(); }
+  } finally {
+    await h.close();
+  }
 });
 
 test("recovery handles a journal saved immediately before the stop request", async () => {
@@ -104,7 +149,9 @@ test("recovery handles a journal saved immediately before the stop request", asy
       assert.equal(h.containers.get(original.Id)?.State.Running, original.State.Running);
     }
     assert.equal(h.containers.size, h.originals.length);
-  } finally { await h.close(); }
+  } finally {
+    await h.close();
+  }
 });
 
 test("journal project tampering and foreign name occupants cannot mutate containers", async () => {
@@ -118,25 +165,37 @@ test("journal project tampering and foreign name occupants cannot mutate contain
       await writeFile(h.journalFile, snapshot.journal);
       if (foreign) h.containers.get("new-app")!.Config.Labels["com.docker.compose.project"] = "other";
       const before = h.calls.length;
-      await assert.rejects(recoverGroup(h.docker, `com.docker.compose.project=${foreign ? "test" : "other"}`, h.options), { manualRecovery: true });
+      await assert.rejects(recoverGroup(h.docker, `com.docker.compose.project=${foreign ? "test" : "other"}`, h.options), {
+        manualRecovery: true,
+      });
       assert.equal(h.calls.length, before);
     }
-  } finally { await h.close(); }
+  } finally {
+    await h.close();
+  }
 });
 
 test("manual migration recovery retains all originals and replacements across restart", async () => {
   const h = await harness();
   try {
-    const options = { ...h.options, waitOptions: { ...h.options.waitOptions, onStartup: async () => {
-      throw Object.assign(new Error("migration requires recovery"), { manualRecovery: true, startup: { state: "migration_failed" } });
-    } } };
+    const options = {
+      ...h.options,
+      waitOptions: {
+        ...h.options.waitOptions,
+        onStartup: async () => {
+          throw Object.assign(new Error("migration requires recovery"), { manualRecovery: true, startup: { state: "migration_failed" } });
+        },
+      },
+    };
     await assert.rejects(recreateGroup(h.docker, h.originals, options), { manualRecovery: true });
     assert.equal(h.containers.has("old-app"), true);
     assert.equal(h.containers.has("new-app"), true);
     const before = h.calls.length;
     await assert.rejects(recoverGroup(h.docker, "com.docker.compose.project=test", h.options), { manualRecovery: true });
     assert.equal(h.calls.length, before);
-  } finally { await h.close(); }
+  } finally {
+    await h.close();
+  }
 });
 
 test("a healthy schema-changing app prevents rollback after another target fails", async () => {
@@ -144,15 +203,23 @@ test("a healthy schema-changing app prevents rollback after another target fails
   const now = new Date().toISOString();
   try {
     h.setFailure("start new-keeper");
-    const docker = { ...h.docker,
+    const docker = {
+      ...h.docker,
       inspectContainer: async (id: string) => {
         const info = await h.docker.inspectContainer(id);
         return info ? { ...info, State: { ...info.State, StartedAt: now } } : null;
       },
       readFile: async (id: string) => {
         if (id !== "new-app") throw Object.assign(new Error("legacy image"), { status: 404 });
-        return JSON.stringify({ version: 1, bootId: "boot", state: "starting", schemaChanged: true,
-          bootStartedAt: now, heartbeatAt: now, migrationStartedAt: now });
+        return JSON.stringify({
+          version: 1,
+          bootId: "boot",
+          state: "starting",
+          schemaChanged: true,
+          bootStartedAt: now,
+          heartbeatAt: now,
+          migrationStartedAt: now,
+        });
       },
     };
     await assert.rejects(recreateGroup(docker, h.originals, h.options), { manualRecovery: true });
@@ -161,5 +228,7 @@ test("a healthy schema-changing app prevents rollback after another target fails
     assert.ok(h.containers.has("old-app"));
     assert.ok(h.containers.has("old-keeper"));
     assert.ok(!h.calls.some((call) => call.startsWith("remove ")));
-  } finally { await h.close(); }
+  } finally {
+    await h.close();
+  }
 });

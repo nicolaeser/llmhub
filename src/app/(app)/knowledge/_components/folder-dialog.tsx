@@ -9,12 +9,7 @@ import { useErrorToast } from "@/components/console/use-error-toast";
 import { isActionFail } from "@/lib/http/action-result";
 import { MAX_FOLDER_NAME } from "@/schemas/rag";
 import type { KnowledgeFolderView } from "@/types/knowledge";
-import {
-  createKnowledgeFolderAction,
-  moveKnowledgeDocumentsAction,
-  moveKnowledgeFolderAction,
-  renameKnowledgeFolderAction,
-} from "../_action";
+import { createKnowledgeFolderAction, moveKnowledgeDocumentsAction, moveKnowledgeFolderAction, renameKnowledgeFolderAction } from "../_action";
 import FolderPicker from "./folder-picker";
 
 export type FolderTask =
@@ -54,7 +49,13 @@ export default function FolderDialog({
   const showError = useErrorToast();
   const [name, setName] = useState(task.kind === "rename" ? task.folder.name : "");
   const [target, setTarget] = useState<string | null>(
-    task.kind === "create" ? task.parentId : task.kind === "moveFolder" ? task.folder.parentId : task.kind === "moveDocuments" ? task.folderId : null,
+    task.kind === "create"
+      ? task.parentId
+      : task.kind === "moveFolder"
+        ? task.folder.parentId
+        : task.kind === "moveDocuments"
+          ? task.folderId
+          : null,
   );
   const [pending, start] = useTransition();
   const asksName = task.kind === "create" || task.kind === "rename";

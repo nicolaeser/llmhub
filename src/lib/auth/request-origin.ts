@@ -14,9 +14,6 @@ export function isSameOriginRequest(headers: Headers, appUrl: string): boolean {
   if (origin === null) return true;
   const originHost = hostOf(origin);
   if (!originHost) return false;
-  const requestHost = (headers.get("x-forwarded-host") ?? headers.get("host") ?? "")
-    .split(",")[0]
-    .trim()
-    .toLowerCase();
+  const requestHost = (headers.get("x-forwarded-host") ?? headers.get("host") ?? "").split(",")[0].trim().toLowerCase();
   return originHost === hostOf(appUrl) || (requestHost !== "" && originHost === requestHost);
 }

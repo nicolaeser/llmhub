@@ -113,9 +113,7 @@ function Diagnosis({
         <Alert status="warning">
           <Alert.Indicator />
           <Alert.Content>
-            <Alert.Title>
-              {t("chatLimited.title", { injected: diagnosis.chat.injected, offered: diagnosis.chat.offered })}
-            </Alert.Title>
+            <Alert.Title>{t("chatLimited.title", { injected: diagnosis.chat.injected, offered: diagnosis.chat.offered })}</Alert.Title>
             <Alert.Description>
               {t("chatLimited.description", { label, limit: diagnosis.chat.limit, servers: diagnosis.chat.servers })}
             </Alert.Description>
@@ -132,7 +130,12 @@ function Diagnosis({
               <span className="min-w-0 text-sm break-words text-foreground">{text.step(step)}</span>
             </div>
           );
-          if (step !== failure) return <li key={step.check} className="px-3 py-1.5">{line}</li>;
+          if (step !== failure)
+            return (
+              <li key={step.check} className="px-3 py-1.5">
+                {line}
+              </li>
+            );
           const action = fixAction();
           return (
             <li key={step.check}>

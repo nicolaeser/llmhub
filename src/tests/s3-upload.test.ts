@@ -48,7 +48,7 @@ function s3Ok(call: Call): Response {
     return new Response(null, { headers: { etag: `"etag-${call.url.searchParams.get("partNumber")}"` } });
   }
   if (call.method === "POST" && call.url.searchParams.has("uploadId")) {
-    return new Response("<CompleteMultipartUploadResult><ETag>\"final\"</ETag></CompleteMultipartUploadResult>");
+    return new Response('<CompleteMultipartUploadResult><ETag>"final"</ETag></CompleteMultipartUploadResult>');
   }
   return new Response(null, { status: call.method === "DELETE" ? 204 : 200 });
 }
@@ -88,9 +88,15 @@ test("a large body uses a multipart upload with one MD5 per part and lock header
   assert.equal(calls[0].headers.get("x-amz-object-lock-mode"), "GOVERNANCE");
   assert.equal(calls[0].headers.get("content-type"), "application/zip");
   const parts = calls.filter((call) => call.url.searchParams.has("partNumber"));
-  assert.deepEqual(parts.map((call) => call.url.searchParams.get("partNumber")), ["1", "2", "3"]);
+  assert.deepEqual(
+    parts.map((call) => call.url.searchParams.get("partNumber")),
+    ["1", "2", "3"],
+  );
   for (const part of parts) assert.equal(part.headers.get("content-md5"), contentMd5(part.body));
-  assert.equal(parts.reduce((sum, part) => sum + part.body.length, 0), total);
+  assert.equal(
+    parts.reduce((sum, part) => sum + part.body.length, 0),
+    total,
+  );
   assert.equal(calls[4].body.toString(), completeMultipartBody(['"etag-1"', '"etag-2"', '"etag-3"']));
   assert.equal(result.bytes, total);
   assert.equal(result.parts, 3);
@@ -116,9 +122,7 @@ test("a failed part aborts the multipart upload and keeps the S3 error", async (
 
 test("an error document inside a 200 complete answer fails the upload", async () => {
   stubFetch((call) =>
-    call.method === "POST" && call.url.searchParams.has("uploadId")
-      ? new Response("<Error><Code>InternalError</Code></Error>")
-      : s3Ok(call),
+    call.method === "POST" && call.url.searchParams.has("uploadId") ? new Response("<Error><Code>InternalError</Code></Error>") : s3Ok(call),
   );
   await assert.rejects(
     s3UploadStream(RUNTIME, "big.zip", chunks(6 * MIB, MIB), { contentType: "application/zip", partBytes: 5 * MIB, retryBaseMs: 1 }),

@@ -121,10 +121,7 @@ test("a passkey assertion advances the counter once and failures count against t
     assert.deepEqual(results.map((result) => result.status).sort(), ["fulfilled", "rejected"]);
     assert.equal((await db.orm.public.UserPasskey.where({ id: passkey.id }).firstOrThrow()).counter, BigInt(5));
     const failuresBefore = await secondFactorFailures(user.id);
-    await assert.rejects(
-      verifyPasskeyAssertion(assertion, challenge, false, user.id),
-      authError("PASSKEY_VERIFICATION_FAILED"),
-    );
+    await assert.rejects(verifyPasskeyAssertion(assertion, challenge, false, user.id), authError("PASSKEY_VERIFICATION_FAILED"));
     await assert.rejects(
       verifyPasskeyAssertion(authenticator.assertion(challenge, { counter: 6 }), "b3RoZXItY2hhbGxlbmdlLTAwMDAwMDAwMDA", false, user.id),
       authError("PASSKEY_VERIFICATION_FAILED"),
@@ -164,10 +161,11 @@ test("passwordless sign-in requires user verification and an enrolled second fac
 
     await enrollTotp(user.id);
     const verified = await passwordlessOptions();
-    assert.deepEqual(
-      await verifyPasswordless({ response: authenticator.assertion(verified.challenge, { counter: 3 }) }),
-      { step: "done", method: "PASSKEY", recoveryCodesRemaining: null },
-    );
+    assert.deepEqual(await verifyPasswordless({ response: authenticator.assertion(verified.challenge, { counter: 3 }) }), {
+      step: "done",
+      method: "PASSKEY",
+      recoveryCodesRemaining: null,
+    });
     await assert.rejects(
       verifyPasswordless({ response: authenticator.assertion(verified.challenge, { counter: 4 }) }),
       authError("PASSKEY_CHALLENGE_EXPIRED"),

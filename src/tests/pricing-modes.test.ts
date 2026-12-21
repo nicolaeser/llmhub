@@ -102,10 +102,7 @@ test("cache tokens stay inside the prompt and savings net cache writes against r
   close(cacheSavingsOf(sonnet, base), 0);
   close(cacheSavingsOf(null, { prompt_tokens: 1000, completion_tokens: 0, cache_read_input_tokens: 1000 }), 0);
   const router = dep("openrouter", "anthropic/claude-opus-5-5", 4, 20);
-  close(
-    cacheSavingsOf(router, { prompt_tokens: 1000, completion_tokens: 0, cache_read_input_tokens: 1000, cost: 0.2 }),
-    3.8,
-  );
+  close(cacheSavingsOf(router, { prompt_tokens: 1000, completion_tokens: 0, cache_read_input_tokens: 1000, cost: 0.2 }), 3.8);
 });
 
 test("reasoning tokens reported outside completion_tokens are billed as output", () => {

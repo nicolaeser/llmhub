@@ -15,21 +15,14 @@ export function pickWeighted<T extends WeightedChoice>(items: T[]): T {
   return pool[pool.length - 1];
 }
 
-export function pickLeastInflight(
-  items: Deployment[],
-  inflight: Map<string, number>,
-): Deployment {
+export function pickLeastInflight(items: Deployment[], inflight: Map<string, number>): Deployment {
   if (!items.length) throw ERR_NO_HEALTHY;
-  return [...items].sort(
-    (a, b) => (inflight.get(a.id) ?? 0) - (inflight.get(b.id) ?? 0),
-  )[0];
+  return [...items].sort((a, b) => (inflight.get(a.id) ?? 0) - (inflight.get(b.id) ?? 0))[0];
 }
 
 export function pickCostLowest(items: Deployment[]): Deployment {
   if (!items.length) throw ERR_NO_HEALTHY;
-  return [...items].sort(
-    (a, b) => a.cost_input_per_1k + a.cost_output_per_1k - (b.cost_input_per_1k + b.cost_output_per_1k),
-  )[0];
+  return [...items].sort((a, b) => a.cost_input_per_1k + a.cost_output_per_1k - (b.cost_input_per_1k + b.cost_output_per_1k))[0];
 }
 
 export function pickPriority(items: Deployment[]): Deployment {
@@ -37,10 +30,7 @@ export function pickPriority(items: Deployment[]): Deployment {
   return [...items].sort((a, b) => b.weight - a.weight)[0];
 }
 
-export function pickLatencyEwma(
-  items: Deployment[],
-  ewma: Map<string, number>,
-): Deployment {
+export function pickLatencyEwma(items: Deployment[], ewma: Map<string, number>): Deployment {
   if (!items.length) throw ERR_NO_HEALTHY;
   return [...items].sort((a, b) => {
     const left = ewma.has(a.id) ? ewma.get(a.id)! : -1;
@@ -67,11 +57,7 @@ export function pickRoundRobin<T extends { id: string }>(items: T[], cursors: Ma
   return ordered[cursor % ordered.length]!;
 }
 
-export function pickQuotaBalanced(
-  items: Deployment[],
-  scores: QuotaScores,
-  inflight: Map<string, number>,
-): Deployment {
+export function pickQuotaBalanced(items: Deployment[], scores: QuotaScores, inflight: Map<string, number>): Deployment {
   if (!items.length) throw ERR_NO_HEALTHY;
   return [...items].sort((a, b) => {
     const pressure = (scores.get(a.id)?.pressure ?? 50) - (scores.get(b.id)?.pressure ?? 50);
@@ -81,11 +67,7 @@ export function pickQuotaBalanced(
   })[0]!;
 }
 
-export function pickQuotaExpiring(
-  items: Deployment[],
-  scores: QuotaScores,
-  inflight: Map<string, number>,
-): Deployment {
+export function pickQuotaExpiring(items: Deployment[], scores: QuotaScores, inflight: Map<string, number>): Deployment {
   if (!items.length) throw ERR_NO_HEALTHY;
   return [...items].sort((a, b) => {
     const left = scores.get(a.id)?.reset ?? Infinity;
@@ -109,12 +91,7 @@ function hoursToReset(reset: number, now: number): number {
   return Math.min(MAX_HOURS_TO_RESET, Math.max(MIN_HOURS_TO_RESET, (reset - now) / HOUR_MS));
 }
 
-function expiringValue(
-  item: Deployment,
-  scores: QuotaScores,
-  inflight: Map<string, number>,
-  now: number,
-) {
+function expiringValue(item: Deployment, scores: QuotaScores, inflight: Map<string, number>, now: number) {
   const score = scores.get(item.id);
   const ceiling = score?.ceiling ?? 100;
   const used = score?.pressure ?? UNKNOWN_PRESSURE;
@@ -130,12 +107,7 @@ function expiringValue(
   return { pressure, value: score?.forecasts?.length ? value : fallback, fallback, load };
 }
 
-export function pickQuotaSmart(
-  items: Deployment[],
-  scores: QuotaScores,
-  inflight: Map<string, number>,
-  now = Date.now(),
-): Deployment {
+export function pickQuotaSmart(items: Deployment[], scores: QuotaScores, inflight: Map<string, number>, now = Date.now()): Deployment {
   if (!items.length) throw ERR_NO_HEALTHY;
   const rated = items.map((item) => ({ item, ...expiringValue(item, scores, inflight, now) }));
   const roomy = rated.filter((entry) => entry.pressure < SAFE_PRESSURE);

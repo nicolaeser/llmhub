@@ -104,17 +104,40 @@ test("semantic probe compares only the last user message", () => {
 
 test("semantic probe only takes plain user text", () => {
   assert.equal(
-    semanticProbe("api", "k", "m", "e", chat([{ type: "text", text: "Hello" }, { type: "text", text: "there" }]))?.text,
+    semanticProbe(
+      "api",
+      "k",
+      "m",
+      "e",
+      chat([
+        { type: "text", text: "Hello" },
+        { type: "text", text: "there" },
+      ]),
+    )?.text,
     "Hello\nthere",
   );
   assert.equal(
-    semanticProbe("api", "k", "m", "e", chat([{ type: "text", text: "What is this?" }, { type: "image_url", image_url: { url: "x" } }])),
+    semanticProbe(
+      "api",
+      "k",
+      "m",
+      "e",
+      chat([
+        { type: "text", text: "What is this?" },
+        { type: "image_url", image_url: { url: "x" } },
+      ]),
+    ),
     null,
   );
   assert.equal(semanticProbe("api", "k", "m", "e", chat("   ")), null);
   assert.equal(semanticProbe("api", "k", "m", "e", chat("x".repeat(8_001))), null);
   assert.equal(
-    semanticProbe("api", "k", "m", "e", { messages: [{ role: "user", content: "hi" }, { role: "assistant", content: "yo" }] }),
+    semanticProbe("api", "k", "m", "e", {
+      messages: [
+        { role: "user", content: "hi" },
+        { role: "assistant", content: "yo" },
+      ],
+    }),
     null,
   );
   assert.equal(semanticProbe("api", "k", "m", "e", { prompt: "hi" }), null);

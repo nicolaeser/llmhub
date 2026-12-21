@@ -3,15 +3,7 @@ import { setRequest } from "./support/next-headers-stub";
 import assert from "node:assert/strict";
 import { test } from "bun:test";
 import { hasUserActions, userActions, usersWithAccessTo } from "@/app/(app)/users/_components/user-actions";
-import {
-  ACCESS_CHECK_GAP_MS,
-  accessStale,
-  deniedCode,
-  noteDenied,
-  receiveAccess,
-  recheckAccess,
-  watchAccess,
-} from "@/lib/auth/access-watch";
+import { ACCESS_CHECK_GAP_MS, accessStale, deniedCode, noteDenied, receiveAccess, recheckAccess, watchAccess } from "@/lib/auth/access-watch";
 import { SESSION_COOKIE, signSessionToken } from "@/lib/auth/cookie";
 import { runAsPrincipal } from "@/lib/auth/delegation";
 import { accessKey, effectivePermissions, OWNER_ACCESS_KEY, permissions, roleTemplates } from "@/lib/auth/permissions";
@@ -96,7 +88,16 @@ test("only a different, non-empty access key is stale and only permission answer
   assert.equal(accessStale("a", ""), false);
   assert.equal(accessStale("a", null), false);
   assert.equal(accessStale("a", 7), false);
-  for (const code of ["FORBIDDEN", "Forbidden", "PLATFORM_ONLY", "INVALID_SCOPE", "USER_PROTECTED", "ROLE_PROTECTED", "Unauthorized", "UNAUTHORIZED"]) {
+  for (const code of [
+    "FORBIDDEN",
+    "Forbidden",
+    "PLATFORM_ONLY",
+    "INVALID_SCOPE",
+    "USER_PROTECTED",
+    "ROLE_PROTECTED",
+    "Unauthorized",
+    "UNAUTHORIZED",
+  ]) {
     assert.equal(deniedCode(code), true, code);
   }
   for (const code of ["VALIDATION", "NOT_FOUND", "REQUEST_FAILED", "OWNER_PROTECTED", "CANNOT_SELF"]) {
@@ -223,11 +224,7 @@ test("partial user rights show only their own row actions and never on the owner
   const cases: [Permission[], string[], boolean][] = [
     [["users:read", "users:security"], ["sessions", "reset", "emergency"], false],
     [["users:read", "budgets:manage"], ["budget", "boost"], true],
-    [
-      ["users:read", "users:manage", "keys:read"],
-      ["role", "password", "content", "block", "delete"],
-      false,
-    ],
+    [["users:read", "users:manage", "keys:read"], ["role", "password", "content", "block", "delete"], false],
   ];
   for (const [granted, actions, seesSpend] of cases) {
     recordedDb.reset({ User: { all: () => USERS } });
@@ -277,8 +274,14 @@ test("the console users list links companies only for tenancy readers and filter
     { id: "c", orgId: "o2" },
     { id: "d", orgId: "o1" },
   ];
-  assert.deepEqual(usersWithAccessTo(rows, "o1").map((row) => row.id), ["a", "d"]);
-  assert.deepEqual(usersWithAccessTo(rows, "").map((row) => row.id), ["a", "b", "c", "d"]);
+  assert.deepEqual(
+    usersWithAccessTo(rows, "o1").map((row) => row.id),
+    ["a", "d"],
+  );
+  assert.deepEqual(
+    usersWithAccessTo(rows, "").map((row) => row.id),
+    ["a", "b", "c", "d"],
+  );
   assert.deepEqual(usersWithAccessTo(rows, "missing"), []);
 });
 
@@ -316,16 +319,47 @@ test("user managers only get roles they may grant, and role managers only granta
   const { usersConsole } = await import("@/lib/auth/users");
   const { loadRolesConsole } = await import("@/lib/auth/roles");
   const roles = [
-    { id: "r-admin", templateKey: "admin", name: null, description: null, permissions: [...roleTemplates.admin], revision: 1, createdAt: new Date(1), users: 1 },
-    { id: "r-viewer", templateKey: "viewer", name: null, description: null, permissions: ["keys:read"], revision: 1, createdAt: new Date(2), users: 0 },
-    { id: "r-small", templateKey: null, name: "Small", description: null, permissions: ["keys:read"], revision: 1, createdAt: new Date(3), users: 0 },
+    {
+      id: "r-admin",
+      templateKey: "admin",
+      name: null,
+      description: null,
+      permissions: [...roleTemplates.admin],
+      revision: 1,
+      createdAt: new Date(1),
+      users: 1,
+    },
+    {
+      id: "r-viewer",
+      templateKey: "viewer",
+      name: null,
+      description: null,
+      permissions: ["keys:read"],
+      revision: 1,
+      createdAt: new Date(2),
+      users: 0,
+    },
+    {
+      id: "r-small",
+      templateKey: null,
+      name: "Small",
+      description: null,
+      permissions: ["keys:read"],
+      revision: 1,
+      createdAt: new Date(3),
+      users: 0,
+    },
   ];
   const actor = principal(["users:read", "users:manage", "roles:manage", "keys:read"]);
   recordedDb.reset({ User: { all: () => USERS }, Role: { all: () => roles } });
   const payload = await usersConsole(actor);
   assert.deepEqual(
     payload.roles.map((role) => [role.id, role.assignable]),
-    [["r-admin", false], ["r-viewer", true], ["r-small", true]],
+    [
+      ["r-admin", false],
+      ["r-viewer", true],
+      ["r-small", true],
+    ],
   );
 
   recordedDb.reset({ Role: { all: () => roles } });
@@ -334,7 +368,11 @@ test("user managers only get roles they may grant, and role managers only granta
   assert.deepEqual(rolesPage.missingTemplates, []);
   assert.deepEqual(
     rolesPage.roles.map((role) => [role.id, role.editable, role.resettable]),
-    [["r-admin", false, false], ["r-viewer", true, false], ["r-small", true, false]],
+    [
+      ["r-admin", false, false],
+      ["r-viewer", true, false],
+      ["r-small", true, false],
+    ],
   );
 
   const owner = principal([], { isOwner: true });
@@ -343,7 +381,11 @@ test("user managers only get roles they may grant, and role managers only granta
   assert.deepEqual(full.missingTemplates, ["operator", "finance"]);
   assert.deepEqual(
     full.roles.map((role) => [role.id, role.resettable]),
-    [["r-admin", true], ["r-viewer", true], ["r-small", false]],
+    [
+      ["r-admin", true],
+      ["r-viewer", true],
+      ["r-small", false],
+    ],
   );
 });
 
@@ -355,10 +397,7 @@ test("the users page budget action only ever sets console user budgets and needs
   assert.deepEqual(recordedDb.calls, []);
 
   recordedDb.reset();
-  assert.deepEqual(
-    await runAsPrincipal(principal(["users:read", "budgets:manage"]), () => setBudgetAction(input)),
-    actionFail("NOT_FOUND"),
-  );
+  assert.deepEqual(await runAsPrincipal(principal(["users:read", "budgets:manage"]), () => setBudgetAction(input)), actionFail("NOT_FOUND"));
   assert.equal(recordedDb.called("User", "first").length, 1);
   assert.deepEqual(recordedDb.called("Organization"), []);
 });
@@ -406,7 +445,15 @@ test("only settings readers are told about new releases", async () => {
         secondFactor: "TOTP",
         ipAddress: null,
         userAgent: null,
-        user: { id: "u1", blocked: false, isOwner: false, identities: [], orgId: null, roleId: "r1", role: { id: "r1", templateKey: "viewer", name: null, permissions: ["users:read"] } },
+        user: {
+          id: "u1",
+          blocked: false,
+          isOwner: false,
+          identities: [],
+          orgId: null,
+          roleId: "r1",
+          role: { id: "r1", templateKey: "viewer", name: null, permissions: ["users:read"] },
+        },
       }),
     },
   });

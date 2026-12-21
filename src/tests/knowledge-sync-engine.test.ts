@@ -15,7 +15,15 @@ function item(id: string, version: string, extra: Partial<SyncItem> = {}): SyncI
   return { externalId: id, path: id, name: id.split("/").pop()!, version, size: 10, contentType: "text/markdown", title: id, ref: {}, ...extra };
 }
 
-function connectorOf(pages: SyncPage[], options: { delta?: boolean; fail?: Set<string>; failCode?: SyncError; listError?: (state: JsonState, delta: string | null) => Error | null } = {}) {
+function connectorOf(
+  pages: SyncPage[],
+  options: {
+    delta?: boolean;
+    fail?: Set<string>;
+    failCode?: SyncError;
+    listError?: (state: JsonState, delta: string | null) => Error | null;
+  } = {},
+) {
   const fetched: string[] = [];
   const listed: { state: JsonState; delta: string | null }[] = [];
   const connector: SyncConnector = {
@@ -34,13 +42,23 @@ function connectorOf(pages: SyncPage[], options: { delta?: boolean; fail?: Set<s
     fetch: async (_ctx, _source, entry) => {
       fetched.push(entry.externalId);
       if (options.fail?.has(entry.externalId)) throw options.failCode ?? new SyncError("SYNC_NOT_FOUND", 404);
-      return { payload: new TextEncoder().encode(`body of ${entry.externalId}`), filename: entry.name, contentType: entry.contentType, title: entry.title };
+      return {
+        payload: new TextEncoder().encode(`body of ${entry.externalId}`),
+        filename: entry.name,
+        contentType: entry.contentType,
+        title: entry.title,
+      };
     },
   };
   return { connector, fetched, listed };
 }
 
-function runOf(input: { known?: Known; cursor?: unknown; heartbeat?: () => boolean; upsert?: (doc: SourceDocumentInput) => "added" | "updated" | "unchanged" }) {
+function runOf(input: {
+  known?: Known;
+  cursor?: unknown;
+  heartbeat?: () => boolean;
+  upsert?: (doc: SourceDocumentInput) => "added" | "updated" | "unchanged";
+}) {
   const upserted: SourceDocumentInput[] = [];
   const removed: string[][] = [];
   const cursors: JsonValue[] = [];
@@ -67,32 +85,56 @@ function runOf(input: { known?: Known; cursor?: unknown; heartbeat?: () => boole
 const ctx = {} as ConnectorContext;
 
 function run(connector: SyncConnector, harness: ReturnType<typeof runOf>, overrides: Partial<Parameters<typeof runConnector>[0]> = {}) {
-  return runConnector({ connector, connection: ctx, run: harness.run, source: {}, filters: FILTERS, autoRemove: true, deadline: Date.now() + 60_000, ...overrides });
+  return runConnector({
+    connector,
+    connection: ctx,
+    run: harness.run,
+    source: {},
+    filters: FILTERS,
+    autoRemove: true,
+    deadline: Date.now() + 60_000,
+    ...overrides,
+  });
 }
 
-const knownOf = (entries: [string, string][]): Known => new Map(entries.map(([id, version]) => [id, { fileId: `file-${id}`, remoteVersion: version, contentHash: "h" }]));
+const knownOf = (entries: [string, string][]): Known =>
+  new Map(entries.map(([id, version]) => [id, { fileId: `file-${id}`, remoteVersion: version, contentHash: "h" }]));
 
 test("a full listing adds new files, updates changed ones, skips unchanged ones without downloading, and removes vanished ones", async () => {
   const { connector, fetched } = connectorOf([
     { items: [item("a.md", "v1"), item("b.md", "v2")], next: 1 },
     { items: [item("c.md", "v1")], next: null },
   ]);
-  const harness = runOf({ known: knownOf([["a.md", "v1"], ["b.md", "v1"], ["gone.md", "v1"]]) });
+  const harness = runOf({
+    known: knownOf([
+      ["a.md", "v1"],
+      ["b.md", "v1"],
+      ["gone.md", "v1"],
+    ]),
+  });
   const result = await run(connector, harness);
   assert.deepEqual(fetched, ["b.md", "c.md"]);
-  assert.deepEqual(harness.upserted.map((doc) => [doc.externalId, doc.remoteVersion]), [["b.md", "v2"], ["c.md", "v1"]]);
+  assert.deepEqual(
+    harness.upserted.map((doc) => [doc.externalId, doc.remoteVersion]),
+    [
+      ["b.md", "v2"],
+      ["c.md", "v1"],
+    ],
+  );
   assert.deepEqual(harness.removed, [["gone.md"]]);
   assert.equal(result.more, false);
-  assert.deepEqual(
-    { ...result.stats },
-    { discovered: 3, added: 1, updated: 1, unchanged: 1, removed: 1, skipped: 0, failed: 0 },
-  );
+  assert.deepEqual({ ...result.stats }, { discovered: 3, added: 1, updated: 1, unchanged: 1, removed: 1, skipped: 0, failed: 0 });
   assert.deepEqual(parseCursor(result.cursor), { mode: "full", list: null, seen: [], delta: null });
 });
 
 test("unsupported types, excluded paths, and oversized files are skipped and per-file failures do not stop the run", async () => {
   const { connector, fetched } = connectorOf(
-    [{ items: [item("a.zip", "1"), item("drafts/x.md", "1"), item("big.pdf", "1", { size: 5000 }), item("broken.md", "1"), item("ok.md", "1")], next: null }],
+    [
+      {
+        items: [item("a.zip", "1"), item("drafts/x.md", "1"), item("big.pdf", "1", { size: 5000 }), item("broken.md", "1"), item("ok.md", "1")],
+        next: null,
+      },
+    ],
     { fail: new Set(["broken.md"]) },
   );
   const harness = runOf({});
@@ -114,7 +156,14 @@ test("a listing cut short by the deadline checkpoints, removes nothing, and resu
   const partial = await run(first.connector, harness, {
     deadline: 10,
     now: () => clock,
-    run: { ...harness.run, upsert: async (doc) => { clock = 20; harness.upserted.push(doc); return "added"; } },
+    run: {
+      ...harness.run,
+      upsert: async (doc) => {
+        clock = 20;
+        harness.upserted.push(doc);
+        return "added";
+      },
+    },
   });
   assert.equal(partial.more, true);
   assert.deepEqual(harness.removed, []);
@@ -123,9 +172,18 @@ test("a listing cut short by the deadline checkpoints, removes nothing, and resu
   assert.equal(saved.seen.length, 1);
 
   const second = connectorOf(pages);
-  const resumed = runOf({ known: knownOf([["old.md", "v1"], ["a.md", "v1"]]), cursor: partial.cursor });
+  const resumed = runOf({
+    known: knownOf([
+      ["old.md", "v1"],
+      ["a.md", "v1"],
+    ]),
+    cursor: partial.cursor,
+  });
   const done = await run(second.connector, resumed);
-  assert.deepEqual(second.listed.map((entry) => entry.state), [1]);
+  assert.deepEqual(
+    second.listed.map((entry) => entry.state),
+    [1],
+  );
   assert.deepEqual(second.fetched, ["b.md"]);
   assert.deepEqual(resumed.removed, [["old.md"]]);
   assert.equal(done.more, false);
@@ -137,7 +195,14 @@ test("a lost lease stops the run without removals or re-queueing", async () => {
   const harness = runOf({ known: knownOf([["old.md", "v1"]]), heartbeat: () => false });
   const result = await run(connector, harness, {
     now: () => clock,
-    run: { ...harness.run, upsert: async (doc) => { clock += 60_000; harness.upserted.push(doc); return "added"; } },
+    run: {
+      ...harness.run,
+      upsert: async (doc) => {
+        clock += 60_000;
+        harness.upserted.push(doc);
+        return "added";
+      },
+    },
   });
   assert.deepEqual(fetched, ["a.md"]);
   assert.equal(result.more, false);
@@ -156,7 +221,10 @@ test("a full storage limit stops the run after saving the cursor and surfaces th
 });
 
 test("an authentication failure while downloading ends the run with the connection code", async () => {
-  const { connector } = connectorOf([{ items: [item("a.md", "v1")], next: null }], { fail: new Set(["a.md"]), failCode: new SyncError("CONNECTION_REJECTED", 401) });
+  const { connector } = connectorOf([{ items: [item("a.md", "v1")], next: null }], {
+    fail: new Set(["a.md"]),
+    failCode: new SyncError("CONNECTION_REJECTED", 401),
+  });
   const harness = runOf({});
   await assert.rejects(run(connector, harness), /CONNECTION_REJECTED/);
 });
@@ -175,8 +243,16 @@ test("delta connectors remove reported deletions, keep the delta token, and rest
   const initial = await run(first.connector, harness);
   assert.equal(parseCursor(initial.cursor).delta, "token-1");
 
-  const incremental = connectorOf([{ items: [item("b.md", "v1")], removed: ["a.md", "unknown"], next: null, delta: "token-2" }], { delta: true });
-  const next = runOf({ known: knownOf([["a.md", "v1"], ["keep.md", "v1"]]), cursor: initial.cursor });
+  const incremental = connectorOf([{ items: [item("b.md", "v1")], removed: ["a.md", "unknown"], next: null, delta: "token-2" }], {
+    delta: true,
+  });
+  const next = runOf({
+    known: knownOf([
+      ["a.md", "v1"],
+      ["keep.md", "v1"],
+    ]),
+    cursor: initial.cursor,
+  });
   const result = await run(incremental.connector, next);
   assert.deepEqual(incremental.listed[0], { state: null, delta: "token-1" });
   assert.deepEqual(next.removed, [["a.md"]]);
@@ -186,9 +262,18 @@ test("delta connectors remove reported deletions, keep the delta token, and rest
     delta: true,
     listError: (_state, delta) => (delta ? new SyncError("SYNC_GONE", 410) : null),
   });
-  const restart = runOf({ known: knownOf([["keep.md", "v1"], ["stale.md", "v1"]]), cursor: result.cursor });
+  const restart = runOf({
+    known: knownOf([
+      ["keep.md", "v1"],
+      ["stale.md", "v1"],
+    ]),
+    cursor: result.cursor,
+  });
   const resynced = await run(expired.connector, restart);
-  assert.deepEqual(expired.listed.map((entry) => entry.delta), ["token-2", null]);
+  assert.deepEqual(
+    expired.listed.map((entry) => entry.delta),
+    ["token-2", null],
+  );
   assert.deepEqual(restart.removed, [["stale.md"]]);
   assert.equal(parseCursor(resynced.cursor).delta, "token-3");
 });

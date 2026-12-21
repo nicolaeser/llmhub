@@ -28,7 +28,9 @@ function run(entry, args, env, onOutput, signal) {
         onOutput(chunk);
       });
     }
-    child.once("error", (error) => { failure = error; });
+    child.once("error", (error) => {
+      failure = error;
+    });
     child.once("close", (code, signal) => {
       if (failure) reject(failure);
       else resolve({ code: code ?? 1, signal, output });

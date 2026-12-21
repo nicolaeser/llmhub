@@ -1,7 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "bun:test";
 import { docsSections, endpointHints, parseDocsHtml, sectionText } from "@/lib/mcp/docs-content";
-import { apiTree, embeddedJson, harvestEmbedded, llmsLinks, probeFolders, searchIndexUrls, specUrlsInText, specsIn } from "@/lib/mcp/docs-discovery";
+import {
+  apiTree,
+  embeddedJson,
+  harvestEmbedded,
+  llmsLinks,
+  probeFolders,
+  searchIndexUrls,
+  specUrlsInText,
+  specsIn,
+} from "@/lib/mcp/docs-discovery";
 
 const BASE = new URL("https://docs.example.com/reference/index.html");
 
@@ -60,7 +69,10 @@ test("Slate-style one page reference: per endpoint sections, curl and HTTP reque
   );
   const one = hintOf(page.markdown, "GET", "/kittens/{ID}")!;
   assert.equal(one.anchor, "get-a-specific-kitten");
-  assert.deepEqual(one.params.map((param) => [param.name, param.location, param.required]), [["ID", "path", true]]);
+  assert.deepEqual(
+    one.params.map((param) => [param.name, param.location, param.required]),
+    [["ID", "path", true]],
+  );
   assert.match(sectionText(page.markdown, "get-a-specific-kitten")!, /URL Parameters/);
 });
 
@@ -80,7 +92,10 @@ test("ReadMe-style endpoint pages: lowercase method badge, path with :params, pa
   const page = parseDocsHtml(html, new URL("https://docs.petstore.io/reference/update-pet"));
   assert.match(page.markdown, /## Path Params \{#path-params\}/);
   assert.doesNotMatch(page.markdown, /Powered by|list pets/);
-  assert.deepEqual(page.nav.map((url) => url.pathname), ["/reference/list-pets"]);
+  assert.deepEqual(
+    page.nav.map((url) => url.pathname),
+    ["/reference/list-pets"],
+  );
   const hint = endpointHints(page.markdown, "https://docs.petstore.io/reference/update-pet").find((entry) => entry.method === "PUT")!;
   assert.equal(hint.path, "/v2/pets/{petId}");
   assert.equal(hint.host, "api.petstore.io");
@@ -128,7 +143,10 @@ Host: pve.example.com</pre></div></div>
   assert.match(page.markdown, /```http\nPOST \/api2\/json\/nodes\/pve1\/qemu HTTP\/1\.1\nHost: pve\.example\.com\n```/);
   const status = endpointHints(page.markdown, "https://pve.example.com/docs/api.html").find((hint) => hint.method === "GET")!;
   assert.equal(status.path, "/api2/json/nodes/{node}/status");
-  assert.deepEqual(status.params.map((param) => [param.name, param.location]), [["node", "path"]]);
+  assert.deepEqual(
+    status.params.map((param) => [param.name, param.location]),
+    [["node", "path"]],
+  );
   const create = endpointHints(page.markdown, "https://pve.example.com/docs/api.html").find((hint) => hint.method === "POST")!;
   assert.deepEqual([create.path, create.source], ["/api2/json/nodes/pve1/qemu", "http"]);
 });
@@ -147,7 +165,10 @@ test("MkDocs and Docusaurus pages: chrome removed, admonitions and definition li
   assert.match(page.markdown, /Tokens expire after 30 days/);
   assert.match(page.markdown, /\*\*`scope`\*\*\n: Space separated scopes, required\./);
   assert.match(page.markdown, /```json\n\{"scope": "read"\}\n```/);
-  assert.deepEqual(page.next.map((url) => url.pathname), ["/guide/users/"]);
+  assert.deepEqual(
+    page.next.map((url) => url.pathname),
+    ["/guide/users/"],
+  );
   const hint = endpointHints(page.markdown, "https://docs.example.com/guide/tokens/")[0]!;
   assert.deepEqual([hint.method, hint.path, hint.anchor], ["POST", "/api/tokens", "create-a-token"]);
 });
@@ -158,25 +179,36 @@ test("an app shell without content is flagged and its spec attributes, scripts a
     <script>window.__INITIAL_STATE__ = {"docs":[{"title":"Create user","body":"Creates a user account and sends the invitation mail to the address."}]};</script></body></html>`;
   const page = parseDocsHtml(html, new URL("https://app.example.com/docs/"));
   assert.equal(page.jsShell, true);
-  assert.deepEqual(page.specs.map((url) => url.pathname), ["/openapi/v1.json"]);
-  assert.deepEqual(page.scripts.map((url) => url.pathname), ["/assets/index-8f3a.js"]);
+  assert.deepEqual(
+    page.specs.map((url) => url.pathname),
+    ["/openapi/v1.json"],
+  );
+  assert.deepEqual(
+    page.scripts.map((url) => url.pathname),
+    ["/assets/index-8f3a.js"],
+  );
   const values = page.embedded.flatMap((body) => embeddedJson(body));
   assert.match(harvestEmbedded(values, new URL("https://app.example.com/docs/")).text, /Creates a user account/);
 });
 
 test("discovery helpers: llms links, spec strings in bundles, search indexes, probe folders and API trees", () => {
   assert.deepEqual(
-    llmsLinks("- [A](/docs/a.md)\n- [B](https://docs.example.com/docs/b.md \"B\")\nSee https://docs.example.com/c.", BASE).map((url) => url.pathname),
+    llmsLinks('- [A](/docs/a.md)\n- [B](https://docs.example.com/docs/b.md "B")\nSee https://docs.example.com/c.', BASE).map(
+      (url) => url.pathname,
+    ),
     ["/docs/a.md", "/docs/b.md", "/c"],
   );
   assert.deepEqual(
-    specUrlsInText('Redoc.init("./spec/openapi.yaml"); const x = { specUrl: "/v3/api-docs" }; fetch("/app.css")', BASE).map((url) => url.pathname),
+    specUrlsInText('Redoc.init("./spec/openapi.yaml"); const x = { specUrl: "/v3/api-docs" }; fetch("/app.css")', BASE).map(
+      (url) => url.pathname,
+    ),
     ["/reference/spec/openapi.yaml", "/v3/api-docs"],
   );
   assert.deepEqual(
-    searchIndexUrls(JSON.stringify({ docs: [{ location: "" }, { location: "api/#auth" }] }), new URL("https://docs.example.com/site/search/search_index.json")).map(
-      (url) => url.pathname,
-    ),
+    searchIndexUrls(
+      JSON.stringify({ docs: [{ location: "" }, { location: "api/#auth" }] }),
+      new URL("https://docs.example.com/site/search/search_index.json"),
+    ).map((url) => url.pathname),
     ["/site/", "/site/api/"],
   );
   assert.deepEqual(probeFolders(new URL("https://h.example.com/a/b/c/page.html")), ["/a/b/c/", "/a/b/", "/a/", "/"]);

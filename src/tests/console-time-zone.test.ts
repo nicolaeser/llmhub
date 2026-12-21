@@ -22,9 +22,7 @@ import type { RequestLogRow } from "@/types/logs";
 const root = fileURLToPath(new URL("../..", import.meta.url));
 
 function namespaces(locale: string, names: string[]) {
-  return Object.fromEntries(
-    names.map((name) => [name, JSON.parse(readFileSync(path.join(root, "lang", locale, `${name}.json`), "utf8"))]),
-  );
+  return Object.fromEntries(names.map((name) => [name, JSON.parse(readFileSync(path.join(root, "lang", locale, `${name}.json`), "utf8"))]));
 }
 
 test("cookieTimeZone accepts IANA zones and rejects unknown, empty, or oversized values", () => {

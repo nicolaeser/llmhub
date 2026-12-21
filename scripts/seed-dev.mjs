@@ -18,8 +18,7 @@ export function validateSeedTarget(env, args) {
   } catch {
     throw new Error("seed-dev requires a local PostgreSQL DATABASE_URL");
   }
-  if (!["postgres:", "postgresql:"].includes(url.protocol) ||
-      !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) {
+  if (!["postgres:", "postgresql:"].includes(url.protocol) || !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) {
     throw new Error("seed-dev only resets loopback PostgreSQL targets");
   }
   const database = url.pathname.slice(1);

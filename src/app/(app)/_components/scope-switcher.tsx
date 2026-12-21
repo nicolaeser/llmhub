@@ -98,9 +98,7 @@ export default function ScopeSwitcher({ variant }: { variant: Variant }) {
         <Dropdown onOpenChange={onOpenChange}>
           <Tooltip delay={0} closeDelay={0}>
             <Button isIconOnly variant="ghost" aria-label={t("trigger", { current: label })} isPending={pending}>
-              {({ isPending }) =>
-                isPending ? <Spinner size="sm" color="current" /> : <IconTile icon={icon} size="sm" />
-              }
+              {({ isPending }) => (isPending ? <Spinner size="sm" color="current" /> : <IconTile icon={icon} size="sm" />)}
             </Button>
             <Tooltip.Content placement="right">{label}</Tooltip.Content>
           </Tooltip>
@@ -119,11 +117,7 @@ export default function ScopeSwitcher({ variant }: { variant: Variant }) {
           className={`${ROW} hover:bg-foreground/5 motion-safe:transition-colors`}
         >
           {summary}
-          {pending ? (
-            <Spinner size="sm" color="current" />
-          ) : (
-            <ChevronsUpDown size={14} aria-hidden className="shrink-0 text-muted" />
-          )}
+          {pending ? <Spinner size="sm" color="current" /> : <ChevronsUpDown size={14} aria-hidden className="shrink-0 text-muted" />}
         </Dropdown.Trigger>
         {menu}
       </Dropdown>

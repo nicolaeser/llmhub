@@ -41,10 +41,7 @@ beforeEach(() => {
   resetGateway();
   counter += 1;
   alias = `depleted-${counter}`;
-  gateway.groups.set(
-    alias,
-    groupRow(alias, { deployments: [route(`${alias}-a`, 30), route(`${alias}-b`, 20), route(`${alias}-c`, 10)] }),
-  );
+  gateway.groups.set(alias, groupRow(alias, { deployments: [route(`${alias}-a`, 30), route(`${alias}-b`, 20), route(`${alias}-c`, 10)] }));
 });
 
 afterEach(() => {
@@ -96,8 +93,7 @@ test("when every provider is out of credit the caller gets the provider's messag
 });
 
 test("errors that are the caller's fault still stop at the first provider", async () => {
-  gateway.reply = () =>
-    Response.json({ error: { type: "invalid_request_error", message: "messages: field required" } }, { status: 400 });
+  gateway.reply = () => Response.json({ error: { type: "invalid_request_error", message: "messages: field required" } }, { status: 400 });
   const res = await postChat();
   assert.equal(res.status, 400);
   assert.deepEqual(hosts(), routes("a"));

@@ -244,9 +244,8 @@ test("a replica without a free concurrency permit spills the session", async () 
 });
 
 test("pins slide: every hit restarts the thirty minute window", async () => {
-  const { DEPLOYMENT_PIN_TTL_MS, readDeploymentPin, touchDeploymentPin, writeDeploymentPin } = await import(
-    "@/lib/gateway/routing/deployment-affinity"
-  );
+  const { DEPLOYMENT_PIN_TTL_MS, readDeploymentPin, touchDeploymentPin, writeDeploymentPin } =
+    await import("@/lib/gateway/routing/deployment-affinity");
   const start = 1_000_000;
   await writeDeploymentPin("alias", "session", "dep-1", start);
   assert.equal(await readDeploymentPin("alias", "session", start + DEPLOYMENT_PIN_TTL_MS - 1), "dep-1");
@@ -286,7 +285,13 @@ test("a retry after an upstream failure moves the pin to the replica that answer
       })),
     }),
   );
-  const request: JsonMap = { model: alias, messages: [{ role: "system", content: "be brief" }, { role: "user", content: "hi" }] };
+  const request: JsonMap = {
+    model: alias,
+    messages: [
+      { role: "system", content: "be brief" },
+      { role: "user", content: "hi" },
+    ],
+  };
   const attempts: string[] = [];
   const routed = await withDeployment(
     [alias],
@@ -399,9 +404,7 @@ function affinityGroup(sessionAffinity: boolean, kind = "openai_compat"): string
           costOutput: 0,
           providerId: kind === "anthropic" ? `${alias}-key` : null,
           provider:
-            kind === "anthropic"
-              ? { ...provider(`${alias}-key`, { kind: "anthropic", apiKey: seal("sk-ant-test") }), internal: false }
-              : null,
+            kind === "anthropic" ? { ...provider(`${alias}-key`, { kind: "anthropic", apiKey: seal("sk-ant-test") }), internal: false } : null,
         },
       ],
     }),
@@ -434,7 +437,14 @@ function anthropicFrame(type: string, data: JsonMap): string {
 
 const MESSAGE_FRAMES = [
   anthropicFrame("message_start", {
-    message: { id: "msg_1", type: "message", role: "assistant", model: "served-model", content: [], usage: { input_tokens: 4, output_tokens: 1 } },
+    message: {
+      id: "msg_1",
+      type: "message",
+      role: "assistant",
+      model: "served-model",
+      content: [],
+      usage: { input_tokens: 4, output_tokens: 1 },
+    },
   }),
   anthropicFrame("content_block_start", { index: 0, content_block: { type: "text", text: "" } }),
   anthropicFrame("content_block_delta", { index: 0, delta: { type: "text_delta", text: "Hello" } }),
@@ -449,7 +459,7 @@ async function loggedAffinity(): Promise<{ affinity: string; affinityKey: string
   }
   return recordedDb
     .called("RequestLog", "create")
-    .map((call) => (call.data as { affinity: string; affinityKey: string }))
+    .map((call) => call.data as { affinity: string; affinityKey: string })
     .map(({ affinity, affinityKey }) => ({ affinity, affinityKey }));
 }
 

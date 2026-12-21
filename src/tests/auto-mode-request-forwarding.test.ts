@@ -1,4 +1,14 @@
-import { chatReply, gateway, gatewayRequest, groupRow, MODEL, resetGateway, UPSTREAM, virtualKeyRow, type UpstreamCall } from "./support/gateway-harness";
+import {
+  chatReply,
+  gateway,
+  gatewayRequest,
+  groupRow,
+  MODEL,
+  resetGateway,
+  UPSTREAM,
+  virtualKeyRow,
+  type UpstreamCall,
+} from "./support/gateway-harness";
 import { recordedDb, type DbCall } from "./support/recorded-db";
 import assert from "node:assert/strict";
 import { test, beforeEach } from "bun:test";
@@ -114,7 +124,17 @@ function useGroup(alias: string, kind: string, model: string, provider: Provider
       vendor: "",
       strategy: "least_inflight",
       deployments: [
-        { id: `${alias}-route`, kind, baseUrl: provider.baseUrl, model, weight: 1, costInput: 0, costOutput: 0, providerId: provider.id, provider },
+        {
+          id: `${alias}-route`,
+          kind,
+          baseUrl: provider.baseUrl,
+          model,
+          weight: 1,
+          costInput: 0,
+          costOutput: 0,
+          providerId: provider.id,
+          provider,
+        },
       ],
     }),
   );
@@ -241,7 +261,14 @@ function install(): void {
       first: (call) => {
         const where = shorthand(call);
         if (where.id === SHARE_KEY) {
-          return virtualKeyRow({ id: SHARE_KEY, prefix: "lhc-test", keyAlias: "LLM Hub Connect: Peer", userId: null, accountIds: [], maxBudget: "25" });
+          return virtualKeyRow({
+            id: SHARE_KEY,
+            prefix: "lhc-test",
+            keyAlias: "LLM Hub Connect: Peer",
+            userId: null,
+            accountIds: [],
+            maxBudget: "25",
+          });
         }
         return "id" in where ? null : gateway.key;
       },
@@ -255,7 +282,9 @@ function install(): void {
     Deployment: {
       all: (call) => {
         const where = shorthand(call);
-        return where.providerId === HOST_ACCOUNT && where.model === OPUS ? [{ groupAlias: HOST_ALIAS, group: { strategy: "least_inflight" } }] : [];
+        return where.providerId === HOST_ACCOUNT && where.model === OPUS
+          ? [{ groupAlias: HOST_ALIAS, group: { strategy: "least_inflight" } }]
+          : [];
       },
     },
     ProviderLogin: {
@@ -280,8 +309,18 @@ function onlyCall(host: string): UpstreamCall {
 beforeEach(async () => {
   resetGateway();
   gateway.reply = reply;
-  useGroup(ANTHROPIC_ALIAS, "anthropic", SONNET, providerRow("acct-anthropic", "anthropic", { baseUrl: UPSTREAM, apiKey: seal(UPSTREAM_KEY), login: null }));
-  useGroup(MANTLE_ALIAS, "anthropic", MANTLE_MODEL, providerRow("acct-mantle", "anthropic", { baseUrl: MANTLE, apiKey: seal(UPSTREAM_KEY), login: null }));
+  useGroup(
+    ANTHROPIC_ALIAS,
+    "anthropic",
+    SONNET,
+    providerRow("acct-anthropic", "anthropic", { baseUrl: UPSTREAM, apiKey: seal(UPSTREAM_KEY), login: null }),
+  );
+  useGroup(
+    MANTLE_ALIAS,
+    "anthropic",
+    MANTLE_MODEL,
+    providerRow("acct-mantle", "anthropic", { baseUrl: MANTLE, apiKey: seal(UPSTREAM_KEY), login: null }),
+  );
   useGroup(CLAUDE_ALIAS, "claude", OPUS, providerRow(CLAUDE_ACCOUNT, "claude"));
   useGroup(KIMI_ALIAS, "kimi", KIMI_MODEL, providerRow(KIMI_ACCOUNT, "kimi"));
   useGroup(GUEST_ALIAS, "claude", OPUS, providerRow(GUEST_ACCOUNT, "claude", { baseUrl: `${HOST}/api/connect/v1`, login: null }));
@@ -347,7 +386,9 @@ test("fast mode adds its beta next to the auto mode beta instead of replacing th
   const { POST } = await import("@/app/api/subscription/v1/messages/route");
   for (const stream of [false, true]) {
     gateway.upstream.length = 0;
-    const res = await POST(gatewayRequest("/api/subscription/v1/messages", { ...autoModeBody(CLAUDE_ALIAS, { speed: "fast" }), stream }, CLIENT_HEADERS));
+    const res = await POST(
+      gatewayRequest("/api/subscription/v1/messages", { ...autoModeBody(CLAUDE_ALIAS, { speed: "fast" }), stream }, CLIENT_HEADERS),
+    );
     assert.equal(res.status, 200, await res.clone().text());
     await res.text();
     const call = onlyCall("https://api.anthropic.com");
@@ -440,7 +481,12 @@ test("only Claude-serving kinds keep the pair, also on the hop to another hub an
   const future = `${OTHER_BETA}, dangerous-tool-use-2027-05-05`;
   const client = passthrough({ "anthropic-beta": CLIENT_BETAS });
   const body = { ...autoModeBody("alias"), stream: true };
-  for (const dep of [deployment("anthropic", SONNET), deployment("vertex", SONNET), mirroredDeployment("claude", OPUS), mirroredDeployment("anthropic", SONNET)]) {
+  for (const dep of [
+    deployment("anthropic", SONNET),
+    deployment("vertex", SONNET),
+    mirroredDeployment("claude", OPUS),
+    mirroredDeployment("anthropic", SONNET),
+  ]) {
     assert.equal(upstreamHeaders(dep, { key: "credential", headers: {} }, client)["anthropic-beta"], CLIENT_BETAS, `${dep.kind} ${dep.id}`);
   }
   for (const dep of [mirroredDeployment("claude", OPUS), mirroredDeployment("anthropic", SONNET), deployment("anthropic", SONNET)]) {
@@ -454,6 +500,10 @@ test("only Claude-serving kinds keep the pair, also on the hop to another hub an
     assert.equal(upstreamHeaders(dep, auth, passthrough({ "anthropic-beta": future }))["anthropic-beta"], OTHER_BETA, label);
     assert.equal("anthropic-beta" in upstreamHeaders(dep, auth, passthrough({ "anthropic-beta": AUTO_MODE_SAFEGUARDS_BETA })), false, label);
     assert.equal("safeguards" in prepareBody(dep, "/v1/messages", body), false, label);
-    assert.equal("safeguards" in prepareBody(dep, "/chat/completions", { model: "x", messages: [{ role: "user", content: "hi" }], safeguards: SAFEGUARDS }), false, label);
+    assert.equal(
+      "safeguards" in prepareBody(dep, "/chat/completions", { model: "x", messages: [{ role: "user", content: "hi" }], safeguards: SAFEGUARDS }),
+      false,
+      label,
+    );
   }
 });

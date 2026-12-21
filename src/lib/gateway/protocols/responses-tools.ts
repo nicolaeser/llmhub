@@ -72,9 +72,7 @@ export function clientTools(body: JsonMap): ClientTools {
   const tools = uniqueTools(offered.flatMap((tool) => flatTools(tool, namespaces)));
   const next: JsonMap = { ...body };
   if (input) {
-    next.input = input
-      .filter((item) => asRecord(item)?.type !== ADDITIONAL_TOOLS)
-      .map((item) => qualified(item, "function_call"));
+    next.input = input.filter((item) => asRecord(item)?.type !== ADDITIONAL_TOOLS).map((item) => qualified(item, "function_call"));
   }
   if (tools.length || Array.isArray(body.tools)) next.tools = tools;
   if (body.tool_choice !== undefined) next.tool_choice = qualified(body.tool_choice, "function");
@@ -99,9 +97,7 @@ export function localToolNames(payload: JsonMap, namespaces: ToolNamespaces): Js
   const response = asRecord(payload.response);
   if (response) next = { ...next, response: localOutput(response, namespaces) };
   const origin =
-    payload.type === "response.function_call_arguments.done" && typeof payload.name === "string"
-      ? namespaces.get(payload.name)
-      : undefined;
+    payload.type === "response.function_call_arguments.done" && typeof payload.name === "string" ? namespaces.get(payload.name) : undefined;
   if (origin) next = { ...next, name: origin.name, namespace: origin.namespace };
   return next;
 }

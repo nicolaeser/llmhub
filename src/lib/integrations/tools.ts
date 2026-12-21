@@ -134,7 +134,10 @@ export async function validateTool(raw: unknown): Promise<IntegrationPage> {
   const version = await latestVersion(tool.id);
   const endpoints = await endpointsOf(tool.blueprintId, tool.companyIntegrationId);
   const rules = await rulesTouching(tool.id, tool.companyIntegration?.orgId ?? null, tool.blueprintId);
-  const ok = permissionHolds(endpoints.filter((endpoint) => endpoint.enabled || graphMentions(graphOf(version.graph), endpoint.operationId)), rules);
+  const ok = permissionHolds(
+    endpoints.filter((endpoint) => endpoint.enabled || graphMentions(graphOf(version.graph), endpoint.operationId)),
+    rules,
+  );
   const schemaOk = Boolean(version.inputSchema && version.outputSchema && version.graph);
   if (!schemaOk || !ok) fail("POLICY_DENIED");
   const next = transition(statusOf(version.status), "validate_ok");

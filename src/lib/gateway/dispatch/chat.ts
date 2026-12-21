@@ -24,12 +24,7 @@ import { accessOf } from "@/lib/gateway/routing/account-access";
 import { apiFallbackKinds } from "@/lib/gateway/routing/account-routing";
 import { pinsAccounts, runSession, writePin } from "@/lib/gateway/routing/account-affinity";
 import { noteServed, runAffinity } from "@/lib/gateway/routing/deployment-affinity";
-import {
-  dropAccountReasoning,
-  historyLength,
-  nextPin,
-  rejectsForeignReasoning,
-} from "@/lib/gateway/routing/account-handoff";
+import { dropAccountReasoning, historyLength, nextPin, rejectsForeignReasoning } from "@/lib/gateway/routing/account-handoff";
 import {
   acquireGroup,
   loadGroup,
@@ -96,14 +91,7 @@ import { parseJsonOrNull, readTextOr } from "@/lib/utils/json";
 import { cancelQuietly, DeadlineReader, withIdleTimeout } from "@/lib/utils/streams";
 import type { ChatSseTranslator, JsonMap, Principal, RequestTrace } from "@/types/gateway";
 import type { CostFilter, TokenUsage } from "@/types/billing";
-import type {
-  AccountPin,
-  ResolvedModelGroup,
-  ResolvedDeployment,
-  RouteEntry,
-  RoutePool,
-  RunRouting,
-} from "@/types/routing";
+import type { AccountPin, ResolvedModelGroup, ResolvedDeployment, RouteEntry, RoutePool, RunRouting } from "@/types/routing";
 import type { SignInKind } from "@/types/providers";
 import type { OutputGuard } from "@/types/guardrails";
 import type { RouteLimits } from "@/types/model-templates";
@@ -123,11 +111,7 @@ function failureStatus(err: unknown): number {
   return isRouterError(err) ? 503 : 502;
 }
 
-export async function recordFailure(
-  input: { principal: Principal; model: string; body: JsonMap },
-  err: unknown,
-  started: number,
-) {
+export async function recordFailure(input: { principal: Principal; model: string; body: JsonMap }, err: unknown, started: number) {
   await recordUsageOrLog({
     principal: input.principal,
     model: input.model,
@@ -465,12 +449,7 @@ export async function withDeployment<T>(
               continue;
             }
           }
-          if (
-            !reasoningDropped &&
-            carriesAccountReasoning(acquired.dep) &&
-            rejectsForeignReasoning(err) &&
-            dropAccountReasoning(request)
-          ) {
+          if (!reasoningDropped && carriesAccountReasoning(acquired.dep) && rejectsForeignReasoning(err) && dropAccountReasoning(request)) {
             reasoningDropped = true;
             i--;
             continue;
@@ -628,11 +607,7 @@ function contentFilterChunk(json: JsonMap, model: string): JsonMap {
   };
 }
 
-export async function relocatingRefusedInstructions<T>(
-  dep: ResolvedDeployment,
-  prepared: () => JsonMap,
-  attempt: () => Promise<T>,
-): Promise<T> {
+export async function relocatingRefusedInstructions<T>(dep: ResolvedDeployment, prepared: () => JsonMap, attempt: () => Promise<T>): Promise<T> {
   if (wireKind(dep) !== "antigravity") return attempt();
   try {
     return await attempt();
@@ -650,12 +625,7 @@ export async function relocatingRefusedInstructions<T>(
   }
 }
 
-export async function chatOnce(
-  dep: ResolvedDeployment,
-  group: ResolvedModelGroup,
-  body: JsonMap,
-  model: string,
-): Promise<unknown> {
+export async function chatOnce(dep: ResolvedDeployment, group: ResolvedModelGroup, body: JsonMap, model: string): Promise<unknown> {
   const path = "/chat/completions";
   const sent = { ...body, model: dep.model || plainModel(model), stream: false };
   const auth = await deploymentAuth(dep);
@@ -746,9 +716,7 @@ export function openChatStream(
     stream_options: { ...(asRecord(input.body.stream_options) ?? {}), include_usage: true },
   };
   const prepared = () => prepareBody(dep, path, sent, group.strategy);
-  return relocatingRefusedInstructions(dep, prepared, () =>
-    openUpstreamStream({ dep, group, req: input.req, path, payload: prepared() }),
-  );
+  return relocatingRefusedInstructions(dep, prepared, () => openUpstreamStream({ dep, group, req: input.req, path, payload: prepared() }));
 }
 
 function streamTranslator(dep: ResolvedDeployment, model: string): ChatSseTranslator | null {
@@ -891,18 +859,22 @@ export function relayChatStream(input: {
     publishLive(true);
     const prompt = estimateTokens(requestText(input.body));
     const completion = estimateTokens(streamedText);
-    await recordSuccess(input, { dep, group }, {
-      usage: reported ?? {
-        prompt_tokens: prompt,
-        completion_tokens: completion,
-        total_tokens: prompt + completion,
+    await recordSuccess(
+      input,
+      { dep, group },
+      {
+        usage: reported ?? {
+          prompt_tokens: prompt,
+          completion_tokens: completion,
+          total_tokens: prompt + completion,
+        },
+        blocked: screen?.blocked ?? false,
+        started,
+        stream: true,
+        hungUp: hungUp && !completed,
+        response: transcript.result(),
       },
-      blocked: screen?.blocked ?? false,
-      started,
-      stream: true,
-      hungUp: hungUp && !completed,
-      response: transcript.result(),
-    });
+    );
   };
 
   const fail = async (controller: ReadableStreamDefaultController<Uint8Array>, err: unknown) => {
@@ -912,9 +884,7 @@ export function relayChatStream(input: {
     if (billed) return;
     billed = true;
     publishLive(true);
-    const errorChunk = encoder.encode(
-      sseData({ error: { message: gate.message, type: gate.type, param: gate.param, code: gate.code } }),
-    );
+    const errorChunk = encoder.encode(sseData({ error: { message: gate.message, type: gate.type, param: gate.param, code: gate.code } }));
     try {
       send(controller, errorChunk);
       end(controller);
@@ -923,11 +893,7 @@ export function relayChatStream(input: {
       closed = true;
       controller.error(err);
     }
-    await recordFailure(
-      { principal: input.principal, model: input.model, body: input.body },
-      gate,
-      started,
-    );
+    await recordFailure({ principal: input.principal, model: input.model, body: input.body }, gate, started);
   };
 
   const forward = (json: JsonMap, controller: ReadableStreamDefaultController<Uint8Array>) => {

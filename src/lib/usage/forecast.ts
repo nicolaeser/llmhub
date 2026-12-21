@@ -11,8 +11,7 @@ export function spendWindow(
   const start = (entity.spendResetAt ?? entity.createdAt).getTime();
   const elapsedDays = Math.max(0, now.getTime() - start) / MS_PER_DAY;
   const windowMs = parseBudgetDurationMs(entity.budgetDuration);
-  const remainingDays =
-    windowMs == null ? null : Math.max(0, start + windowMs - now.getTime()) / MS_PER_DAY;
+  const remainingDays = windowMs == null ? null : Math.max(0, start + windowMs - now.getTime()) / MS_PER_DAY;
   return { elapsedDays, remainingDays };
 }
 
@@ -24,8 +23,7 @@ export function forecastBudget(
   periodMs: number | null = null,
 ): BudgetForecast {
   const safeElapsed = Number.isFinite(elapsedDays) ? Math.max(0, elapsedDays) : 0;
-  const safeRemaining =
-    remainingDays != null && Number.isFinite(remainingDays) ? Math.max(0, remainingDays) : null;
+  const safeRemaining = remainingDays != null && Number.isFinite(remainingDays) ? Math.max(0, remainingDays) : null;
   const windowDays =
     periodMs != null && Number.isFinite(periodMs) && periodMs > 0
       ? periodMs / MS_PER_DAY
@@ -39,23 +37,14 @@ export function forecastBudget(
   const dailyAvg = safeSpend / days;
   const projectedMonth = dailyAvg * 30;
   const remaining = safeCap > 0 ? Math.max(0, safeCap - safeSpend) : null;
-  const exhaustIn =
-    remaining != null && dailyAvg > 0 ? remaining / dailyAvg : null;
-  const daysToExhaust =
-    exhaustIn != null && safeRemaining != null && exhaustIn > safeRemaining
-      ? null
-      : exhaustIn;
+  const exhaustIn = remaining != null && dailyAvg > 0 ? remaining / dailyAvg : null;
+  const daysToExhaust = exhaustIn != null && safeRemaining != null && exhaustIn > safeRemaining ? null : exhaustIn;
   const pctUsed = safeCap > 0 ? Math.min(1, safeSpend / safeCap) : null;
   return { dailyAvg, projectedMonth, daysToExhaust, pctUsed };
 }
 
-export function crossedThresholds(
-  pctUsed: number | null,
-  thresholds: number[],
-): number[] {
+export function crossedThresholds(pctUsed: number | null, thresholds: number[]): number[] {
   if (pctUsed == null) return [];
   const pct = pctUsed * 100;
-  return [...thresholds]
-    .filter((n) => Number.isFinite(n) && n > 0 && pct >= n)
-    .sort((a, b) => a - b);
+  return [...thresholds].filter((n) => Number.isFinite(n) && n > 0 && pct >= n).sort((a, b) => a - b);
 }

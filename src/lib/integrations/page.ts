@@ -41,7 +41,13 @@ export async function loadIntegrationPage(): Promise<IntegrationPage> {
       .limit(200)
       .all(),
   ]);
-  const blueprints = blueprintRows.filter((row) => blueprintListed(visibilityOf(row.visibility), row.audiences.map((item) => item.orgId), company));
+  const blueprints = blueprintRows.filter((row) =>
+    blueprintListed(
+      visibilityOf(row.visibility),
+      row.audiences.map((item) => item.orgId),
+      company,
+    ),
+  );
   const blueprintIds = blueprints.map((row) => row.id);
   const integrationIds = integrationRows.map((row) => row.id);
   const [endpoints, tools, connections, agents, bindings, policies, approvals, executions] = await Promise.all([
@@ -51,7 +57,9 @@ export async function loadIntegrationPage(): Promise<IntegrationPage> {
       .orderBy((endpoint) => endpoint.operationId.asc())
       .limit(500)
       .all(),
-    db.orm.public.ToolDefinition.where((tool, { fns }) => fns.or(tool.blueprintId.in(blueprintIds), tool.companyIntegrationId.in(integrationIds)))
+    db.orm.public.ToolDefinition.where((tool, { fns }) =>
+      fns.or(tool.blueprintId.in(blueprintIds), tool.companyIntegrationId.in(integrationIds)),
+    )
       .include("versions", (versions) => versions.orderBy((version) => version.version.desc()).limit(20))
       .orderBy((tool) => tool.name.asc())
       .limit(300)

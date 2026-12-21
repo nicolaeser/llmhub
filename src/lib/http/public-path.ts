@@ -27,10 +27,7 @@ export function routePathname(pathname: string): string {
   return pathname;
 }
 
-export function shouldHardenTransport(
-  hostname: string,
-  protocol: string,
-): boolean {
+export function shouldHardenTransport(hostname: string, protocol: string): boolean {
   const host = hostname.replace(/^\[|\]$/g, "").replace(/:\d+$/, "");
   if (host === "localhost" || host === "127.0.0.1" || host === "::1") {
     return false;

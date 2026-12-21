@@ -1,12 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "bun:test";
-import {
-  HEIGHT_BUCKETS,
-  heightBucket,
-  intersectsWindow,
-  isNearBottom,
-  windowRange,
-} from "@/app/(app)/logs/_components/window-range";
+import { HEIGHT_BUCKETS, heightBucket, intersectsWindow, isNearBottom, windowRange } from "@/app/(app)/logs/_components/window-range";
 
 test("height buckets are the static classes scrolling can reserve", () => {
   assert.deepEqual(

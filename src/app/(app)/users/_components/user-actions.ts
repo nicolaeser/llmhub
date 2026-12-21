@@ -17,10 +17,7 @@ export type UserAction =
 
 type ActionFlags = Pick<UsersConsolePayload, "canManage" | "canSecure" | "canBudget" | "insights" | "selfId">;
 
-export function userActions(
-  flags: ActionFlags,
-  user: Pick<ConsoleUser, "id" | "manageable" | "budget" | "credentialsSuspended">,
-): UserAction[] {
+export function userActions(flags: ActionFlags, user: Pick<ConsoleUser, "id" | "manageable" | "budget" | "credentialsSuspended">): UserAction[] {
   const actions: UserAction[] = [];
   if (flags.insights === "all" || (flags.insights === "own" && user.id === flags.selfId)) actions.push("usage", "logs");
   if (!user.manageable) return actions;

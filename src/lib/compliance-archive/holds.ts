@@ -18,9 +18,7 @@ export async function archivedBeforeOf(dataset: ArchiveDataset): Promise<Date> {
       .select("dataset", "day", "status")
       .first(),
   ]);
-  return archivedBefore(
-    [firstOpen, lastDone].filter((run) => run !== null).map((run) => ({ ...run, day: dayFromKey(run.day) })),
-  );
+  return archivedBefore([firstOpen, lastDone].filter((run) => run !== null).map((run) => ({ ...run, day: dayFromKey(run.day) })));
 }
 
 export async function archiveRetentionHolds(enterprise: Enterprise): Promise<RetentionHolds> {

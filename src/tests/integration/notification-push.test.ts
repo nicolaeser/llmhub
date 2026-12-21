@@ -57,12 +57,20 @@ afterAll(async () => {
 
 beforeEach(async () => {
   sent.length = 0;
-  await patchEnterprise({ mobile_app: normalizeMobileApp({ ...(await getEnterprise()).mobile_app, enabled: true, push: true, push_detail: "full" }) });
+  await patchEnterprise({
+    mobile_app: normalizeMobileApp({ ...(await getEnterprise()).mobile_app, enabled: true, push: true, push_detail: "full" }),
+  });
 });
 
-async function phone(data: TestData, permissions: Parameters<typeof signedInWithRole>[1], device: { token: string; locale?: "en" | "de"; label?: string }) {
+async function phone(
+  data: TestData,
+  permissions: Parameters<typeof signedInWithRole>[1],
+  device: { token: string; locale?: "en" | "de"; label?: string },
+) {
   const person = await signedInWithRole(data, permissions, roleIds);
-  const registrationId = uniqueName("reg").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 40);
+  const registrationId = uniqueName("reg")
+    .replace(/[^A-Za-z0-9_-]/g, "")
+    .slice(0, 40);
   const res = await call(deviceRoute, {
     method: "PUT",
     token: person.token,
@@ -96,7 +104,11 @@ test("a push carries the label, rid, category channel and nothing private, only 
     const acme = await data.org();
     const globex = await data.org();
     const platform = await phone(data, [P.PROVIDERS_READ, P.KEYS_READ, P.KEYS_READ_ALL], { token: "ExponentPushToken[it-platform-1]" });
-    const acmeUser = await phone(data, [P.KEYS_READ, P.KEYS_READ_ALL], { token: "ExponentPushToken[it-acme-0001]", locale: "de", label: "Acme hub" });
+    const acmeUser = await phone(data, [P.KEYS_READ, P.KEYS_READ_ALL], {
+      token: "ExponentPushToken[it-acme-0001]",
+      locale: "de",
+      label: "Acme hub",
+    });
     await db.orm.public.User.where({ id: acmeUser.user.id }).update({ orgId: acme.id });
 
     const tag = uniqueName("p");
@@ -109,7 +121,14 @@ test("a push carries the label, rid, category channel and nothing private, only 
       title: "Provider failing",
       subtitle: "Work hub",
       body: `Fake upstream ${tag} is failing requests`,
-      data: { v: 1, rid: platform.registrationId, nid: row.id, type: "provider_unhealthy", category: "providers", target: { kind: "provider", id: tag } },
+      data: {
+        v: 1,
+        rid: platform.registrationId,
+        nid: row.id,
+        type: "provider_unhealthy",
+        category: "providers",
+        target: { kind: "provider", id: tag },
+      },
       channelId: "providers",
       categoryId: "llmhub",
       priority: "high",
@@ -125,7 +144,10 @@ test("a push carries the label, rid, category channel and nothing private, only 
     assert.equal(to("ExponentPushToken[it-acme-0001]").length, 0, "never another company's push");
     await publishNotifications(keyBlocked(acmeKey, "acme-key"));
     const [german] = to("ExponentPushToken[it-acme-0001]");
-    assert.deepEqual([german?.title, german?.body, german?.subtitle], ["Schlüssel gesperrt", "acme-key wurde von it-admin gesperrt", "Acme hub"]);
+    assert.deepEqual(
+      [german?.title, german?.body, german?.subtitle],
+      ["Schlüssel gesperrt", "acme-key wurde von it-admin gesperrt", "Acme hub"],
+    );
 
     await db.orm.public.Session.where({ userId: acmeUser.user.id }).updateAndCount({ platform: "android" });
     await publishNotifications(keyBlocked(acmeKey, "android-key"));
@@ -172,10 +194,17 @@ test("quiet hours, mute, push preferences and minimal detail are enforced on the
       audience: { kind: "self", userId: person.user.id },
       dedupeKey: `it-security:${person.user.id}`,
     });
-    assert.deepEqual(sent.map((message) => [message.data.type, message.interruptionLevel]), [["password_changed", "time-sensitive"]]);
+    assert.deepEqual(
+      sent.map((message) => [message.data.type, message.interruptionLevel]),
+      [["password_changed", "time-sensitive"]],
+    );
 
     sent.length = 0;
-    await call(preferencesRoute, { method: "PUT", token: person.token, body: { settings: { quietHours: { enabled: false, start: "22:00", end: "07:00", timeZone: "UTC" } } } });
+    await call(preferencesRoute, {
+      method: "PUT",
+      token: person.token,
+      body: { settings: { quietHours: { enabled: false, start: "22:00", end: "07:00", timeZone: "UTC" } } },
+    });
     await call(muteRoute, { method: "POST", token: person.token, body: { minutes: 60 } });
     await publishNotifications(keyBlocked(key, "muted"));
     assert.equal(sent.length, 0, "nothing while muted");
@@ -208,10 +237,7 @@ test("DeviceNotRegistered from a ticket or a receipt deletes the device; the re-
     const gone = await phone(data, [P.KEYS_READ], { token: "ExponentPushToken[it-gone-0001]" });
     const key = await data.key({ userId: gone.user.id });
     await publishNotifications(keyBlocked(key, "gone"));
-    assert.equal(
-      (await db.orm.public.PushDevice.where({ userId: gone.user.id }).aggregate((a) => ({ total: a.count() }))).total,
-      0,
-    );
+    assert.equal((await db.orm.public.PushDevice.where({ userId: gone.user.id }).aggregate((a) => ({ total: a.count() }))).total, 0);
 
     const kept = await phone(data, [P.KEYS_READ], { token: "ExponentPushToken[it-receipt-1]" });
     const device = await db.orm.public.PushDevice.where({ userId: kept.user.id }).firstOrThrow();
@@ -222,10 +248,7 @@ test("DeviceNotRegistered from a ticket or a receipt deletes the device; the re-
     });
     await checkPushReceipts();
     assert.ok(receiptRequests.length > 0);
-    assert.equal(
-      (await db.orm.public.PushDevice.where({ id: device.id }).aggregate((a) => ({ total: a.count() }))).total,
-      0,
-    );
+    assert.equal((await db.orm.public.PushDevice.where({ id: device.id }).aggregate((a) => ({ total: a.count() }))).total, 0);
 
     const sso = await phone(data, [P.KEYS_READ], { token: "ExponentPushToken[it-recheck-1]" });
     const session = await db.orm.public.Session.where({ userId: sso.user.id, kind: "app" }).firstOrThrow();
@@ -239,9 +262,10 @@ test("DeviceNotRegistered from a ticket or a receipt deletes the device; the re-
     sent.length = 0;
     await pushRecheckReminders();
     await pushRecheckReminders();
-    assert.deepEqual(sent.map((message) => [message.to, message.data.type, message.data.nid]), [
-      ["ExponentPushToken[it-recheck-1]", "session_recheck_required", null],
-    ]);
+    assert.deepEqual(
+      sent.map((message) => [message.to, message.data.type, message.data.nid]),
+      [["ExponentPushToken[it-recheck-1]", "session_recheck_required", null]],
+    );
     sent.length = 0;
     await publishNotifications(keyBlocked(await data.key({ userId: sso.user.id }), "recheck-due"));
     assert.equal(sent.length, 0, "a session that needs the re-check gets no other push");
@@ -270,7 +294,10 @@ test("the digest uses the person's own current permissions, comes once per perio
     const rows = await db.orm.public.Notification.where({ category: "digest" })
       .where((row) => row.userId.in([reader.user.id, outsider.user.id]))
       .all();
-    assert.deepEqual(rows.map((row) => [row.userId, row.type, row.permission]), [[reader.user.id, "digest_daily", P.SPEND_READ]]);
+    assert.deepEqual(
+      rows.map((row) => [row.userId, row.type, row.permission]),
+      [[reader.user.id, "digest_daily", P.SPEND_READ]],
+    );
     assert.deepEqual(Object.keys(rows[0].params as object).sort(), [
       "errorRatePct",
       "from",

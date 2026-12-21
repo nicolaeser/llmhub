@@ -168,8 +168,7 @@ export function addChatUsage(a: unknown, b: unknown): JsonMap | null {
   if (!left) return right ? { ...right } : null;
   if (!right) return { ...left };
   const sum = (key: string) => asNumber(left[key]) + asNumber(right[key]);
-  const detail = (group: string, key: string) =>
-    asNumber(asRecord(left[group])?.[key]) + asNumber(asRecord(right[group])?.[key]);
+  const detail = (group: string, key: string) => asNumber(asRecord(left[group])?.[key]) + asNumber(asRecord(right[group])?.[key]);
   return {
     ...left,
     ...right,
@@ -339,7 +338,11 @@ async function searchOutcome(ctx: FileSearchContext, args: JsonMap): Promise<Mcp
   }
 }
 
-const NO_TOOLS: McpExecutor = { call: async () => ({ text: "This tool is not available.", isError: true }), timeoutMs: () => 0, close: async () => {} };
+const NO_TOOLS: McpExecutor = {
+  call: async () => ({ text: "This tool is not available.", isError: true }),
+  timeoutMs: () => 0,
+  close: async () => {},
+};
 
 export function withFileSearchToolset(ctx: FileSearchContext, toolset: McpToolset | null): McpToolset {
   const inner = toolset?.executor ?? NO_TOOLS;
@@ -563,10 +566,7 @@ export async function streamFileSearch(input: {
           transcript.push(assistant);
           for (const call of searches) {
             const pending = { id: `fs_${newId()}`, type: "file_search_call", status: "in_progress", queries: [], results: null };
-            const begun = encoder.beginItem(pending, [
-              "response.file_search_call.in_progress",
-              "response.file_search_call.searching",
-            ]);
+            const begun = encoder.beginItem(pending, ["response.file_search_call.in_progress", "response.file_search_call.searching"]);
             emit(begun.events);
             const result = await runSearch(ctx, call);
             const item = { ...result.item, id: pending.id };

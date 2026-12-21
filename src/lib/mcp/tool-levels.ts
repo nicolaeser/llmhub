@@ -14,8 +14,9 @@ export function lowestUsefulLevel(tools: readonly Pick<McpToolSpec, "action">[])
 }
 
 export function grantOf(tools: readonly McpToolSpec[]): McpReadinessGrant {
-  const toolsAt = Object.fromEntries(
-    GRANT_LEVELS.map((level) => [level, tools.filter((tool) => levelIncludes(level, tool)).length]),
-  ) as Record<McpGrantLevel, number>;
+  const toolsAt = Object.fromEntries(GRANT_LEVELS.map((level) => [level, tools.filter((tool) => levelIncludes(level, tool)).length])) as Record<
+    McpGrantLevel,
+    number
+  >;
   return { maxAccess: levelOfTools(tools), usefulFrom: lowestUsefulLevel(tools), toolCount: tools.length, toolsAt };
 }

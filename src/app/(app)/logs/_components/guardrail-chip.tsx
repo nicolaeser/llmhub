@@ -5,15 +5,7 @@ import { ShieldAlert, ShieldX } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { useGuardrailHitLabel } from "@/components/guardrails/guardrail-hit";
 
-export default function GuardrailChip({
-  outcome,
-  guardInput,
-  guardOutput,
-}: {
-  outcome: string;
-  guardInput: string[];
-  guardOutput: string[];
-}) {
+export default function GuardrailChip({ outcome, guardInput, guardOutput }: { outcome: string; guardInput: string[]; guardOutput: string[] }) {
   const t = useTranslations("Logs");
   const format = useFormatter();
   const label = useGuardrailHitLabel();

@@ -1,18 +1,7 @@
 "use client";
 
 import { useRef } from "react";
-import {
-  Button,
-  Description,
-  FieldError,
-  Input,
-  Label,
-  Radio,
-  RadioGroup,
-  TextArea,
-  TextField,
-  toast,
-} from "@heroui/react";
+import { Button, Description, FieldError, Input, Label, Radio, RadioGroup, TextArea, TextField, toast } from "@heroui/react";
 import { FileJson } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { MAX_VERTEX_CREDENTIAL_CHARS, serviceAccountSummary } from "@/lib/gateway/upstreams/vertex-target";
@@ -102,13 +91,7 @@ export default function VertexFields({
       </RadioGroup>
       {draft.credential === "service_account" ? (
         <>
-          <TextField
-            fullWidth
-            value={draft.serviceAccount}
-            onChange={setServiceAccount}
-            isDisabled={isDisabled}
-            isInvalid={invalid || tooLarge}
-          >
+          <TextField fullWidth value={draft.serviceAccount} onChange={setServiceAccount} isDisabled={isDisabled} isInvalid={invalid || tooLarge}>
             <Label>{t("serviceAccountLabel")}</Label>
             <TextArea
               rows={6}
@@ -143,22 +126,12 @@ export default function VertexFields({
               </Button>
             ) : null}
           </div>
-          <TextField
-            fullWidth
-            value={draft.project}
-            onChange={(project) => onChange({ ...draft, project })}
-            isDisabled={isDisabled}
-          >
+          <TextField fullWidth value={draft.project} onChange={(project) => onChange({ ...draft, project })} isDisabled={isDisabled}>
             <Label>{t("project")}</Label>
             <Input autoComplete="off" spellCheck={false} placeholder="my-project-123" />
             <Description>{t("projectHint")}</Description>
           </TextField>
-          <TextField
-            fullWidth
-            value={draft.location}
-            onChange={(location) => onChange({ ...draft, location })}
-            isDisabled={isDisabled}
-          >
+          <TextField fullWidth value={draft.location} onChange={(location) => onChange({ ...draft, location })} isDisabled={isDisabled}>
             <Label>{t("location")}</Label>
             <Input autoComplete="off" spellCheck={false} placeholder="global" />
             <Description>{t("locationHint")}</Description>

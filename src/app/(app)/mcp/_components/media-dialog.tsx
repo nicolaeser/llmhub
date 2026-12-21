@@ -52,7 +52,10 @@ export default function MediaDialog({
   const [pending, start] = useTransition();
   const mode = editing ? "edit" : "add";
   const known = new Set(models.map((model) => model.alias));
-  const everyone = mediaToolsAt(defaultAccess, KINDS.filter((kind) => picks[kind]));
+  const everyone = mediaToolsAt(
+    defaultAccess,
+    KINDS.filter((kind) => picks[kind]),
+  );
   const none = { id: NONE, label: t("media.none") };
 
   function itemsFor(kind: McpMediaKind) {
@@ -80,9 +83,7 @@ export default function MediaDialog({
         defaultAccess,
         enabled: editing?.enabled ?? true,
       };
-      const result = editing
-        ? await updateMediaMcpServerAction({ id: editing.id, ...input })
-        : await createMediaMcpServerAction(input);
+      const result = editing ? await updateMediaMcpServerAction({ id: editing.id, ...input }) : await createMediaMcpServerAction(input);
       if (isActionFail(result)) {
         showError(result.error);
         return;

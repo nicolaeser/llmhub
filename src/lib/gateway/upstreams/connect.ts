@@ -39,9 +39,7 @@ export function hubName(): string {
   return URL.canParse(env.NEXT_PUBLIC_APP_URL) ? new URL(env.NEXT_PUBLIC_APP_URL).host : "";
 }
 
-export function connectIdentity(
-  options: { requireNoLogging?: boolean; requireNoPii?: boolean } = {},
-): Record<string, string> {
+export function connectIdentity(options: { requireNoLogging?: boolean; requireNoPii?: boolean } = {}): Record<string, string> {
   const name = hubName();
   return {
     ...(name ? { [CONNECT_HUB_HEADER]: name } : {}),

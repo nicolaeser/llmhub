@@ -21,10 +21,8 @@ import { PROBLEMS } from "@/lib/http/problem-codes";
 import TryEndpoint from "./try-endpoint";
 import type { OpenApiPath } from "@/types/api-ref";
 
-const CHAT_CURL_BODY =
-  '\'{"model":"my-alias","messages":[{"role":"user","content":"Hello"}]}\'';
-const MESSAGES_CURL_BODY =
-  '\'{"model":"my-alias","max_tokens":256,"messages":[{"role":"user","content":"Hello"}]}\'';
+const CHAT_CURL_BODY = '\'{"model":"my-alias","messages":[{"role":"user","content":"Hello"}]}\'';
+const MESSAGES_CURL_BODY = '\'{"model":"my-alias","max_tokens":256,"messages":[{"role":"user","content":"Hello"}]}\'';
 const EXAMPLE_STYLES = ["openai", "anthropic", "management"] as const;
 
 type BaseRow = { id: string; group: "sdk" | "mcp"; url: string };
@@ -280,11 +278,7 @@ export default function ApiTab({ canSeeMcp }: { canSeeMcp: boolean }) {
                   key={`${row.method}:${row.path}`}
                   title={<code className="font-mono text-xs break-words">{row.path}</code>}
                   description={row.summary}
-                  details={
-                    row.headers?.length
-                      ? [{ label: t("columns.headers"), value: headerList(row), wide: true }]
-                      : []
-                  }
+                  details={row.headers?.length ? [{ label: t("columns.headers"), value: headerList(row), wide: true }] : []}
                   chips={
                     <>
                       <Chip size="sm" variant="soft">

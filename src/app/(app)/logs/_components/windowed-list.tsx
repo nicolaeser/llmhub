@@ -13,14 +13,7 @@ import {
   type ReactNode,
 } from "react";
 import { Table } from "@heroui/react";
-import {
-  DEFAULT_OVERSCAN_PX,
-  FOLLOW_SLACK_PX,
-  heightBucket,
-  intersectsWindow,
-  isNearBottom,
-  type HeightBucketClass,
-} from "./window-range";
+import { DEFAULT_OVERSCAN_PX, FOLLOW_SLACK_PX, heightBucket, intersectsWindow, isNearBottom, type HeightBucketClass } from "./window-range";
 
 const FOCUSABLE =
   "a[href],button:not([disabled]),input:not([disabled]),textarea:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex='-1'])";
@@ -62,7 +55,8 @@ function sameSet(left: ReadonlySet<string>, right: ReadonlySet<string>): boolean
 }
 
 function sameSnapshot(left: Snapshot, right: Snapshot): boolean {
-  if (left.visible === null || right.visible === null) return left.visible === right.visible && left.buckets.size === 0 && right.buckets.size === 0;
+  if (left.visible === null || right.visible === null)
+    return left.visible === right.visible && left.buckets.size === 0 && right.buckets.size === 0;
   if (!sameSet(left.visible, right.visible) || left.buckets.size !== right.buckets.size) return false;
   for (const [key, bucket] of left.buckets) if (right.buckets.get(key) !== bucket) return false;
   return true;

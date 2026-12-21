@@ -14,12 +14,7 @@ import {
 import { serverReadiness } from "@/lib/mcp/readiness";
 import { checkSystemPermissions, systemPermissionChoices } from "@/lib/mcp/system/access";
 import { clientLogo } from "@/lib/oauth/clients";
-import {
-  AUTHORIZATION_CODE_TTL_MS,
-  DEFAULT_OAUTH_LIFETIME,
-  OAUTH_LIFETIMES,
-  USED_CODE_RETENTION_MS,
-} from "@/lib/oauth/constants";
+import { AUTHORIZATION_CODE_TTL_MS, DEFAULT_OAUTH_LIFETIME, OAUTH_LIFETIMES, USED_CODE_RETENTION_MS } from "@/lib/oauth/constants";
 import { errorRedirect } from "@/lib/oauth/authorize";
 import { oauthIssuer } from "@/lib/oauth/issuer";
 import { chooseRedirectUri, redirectDisplay, withQuery } from "@/lib/oauth/redirect-uri";

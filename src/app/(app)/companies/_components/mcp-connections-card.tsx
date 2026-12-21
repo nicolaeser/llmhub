@@ -141,9 +141,7 @@ export default function McpConnectionsCard({
   if (failed) return null;
 
   function replace(server: McpServerView) {
-    setData((current) =>
-      current ? { ...current, servers: current.servers.map((row) => (row.id === server.id ? server : row)) } : current,
-    );
+    setData((current) => (current ? { ...current, servers: current.servers.map((row) => (row.id === server.id ? server : row)) } : current));
   }
 
   function toggle(id: string, open: boolean) {

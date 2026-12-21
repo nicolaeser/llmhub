@@ -41,7 +41,10 @@ test("equal shares are deterministic, keep catalog order, and unused shares go t
   const servers = [server("a", 100), server("b", 100), server("c", 10)];
   const first = allocateTools(servers);
   assert.deepEqual(perServer(first.tools), { a: 59, b: 59, c: 10 });
-  assert.deepEqual(allocateTools(servers).tools.map((tool) => tool.name), first.tools.map((tool) => tool.name));
+  assert.deepEqual(
+    allocateTools(servers).tools.map((tool) => tool.name),
+    first.tools.map((tool) => tool.name),
+  );
   const names = first.tools.map((tool) => tool.tool.name);
   assert.deepEqual(names.slice(0, 3), ["a_0000", "a_0001", "a_0002"]);
   assert.equal(names[59], "b_0000");
@@ -57,7 +60,22 @@ test("explicitly picked tools are placed before any fair share", () => {
   assert.ok(picked.every((name) => kept.includes(name)));
   assert.deepEqual(perServer(binding.tools), { big: 5, other: 5 });
   assert.deepEqual(kept.slice(0, 5), ["big_0000", "big_0001", "big_0900", "big_0901", "big_0902"]);
-  const crowded = allocateTools([server("x", 20, tools("x", 20).map((tool) => tool.name)), server("y", 20, tools("y", 20).map((tool) => tool.name))], [], 6);
+  const crowded = allocateTools(
+    [
+      server(
+        "x",
+        20,
+        tools("x", 20).map((tool) => tool.name),
+      ),
+      server(
+        "y",
+        20,
+        tools("y", 20).map((tool) => tool.name),
+      ),
+    ],
+    [],
+    6,
+  );
   assert.deepEqual(perServer(crowded.tools), { x: 3, y: 3 });
 });
 
@@ -66,12 +84,35 @@ test("rule extra tools and a restricted server's allowlist become pinned tools",
   const chain = { orgId: "org", teamId: "", projectId: "", memberId: "", keyId: "" };
   const [granted] = effectiveServers(
     [{ id: "srv", name: "srv", defaultAccess: "none", enabled: true, toolsRestricted: false, allowedTools: [], tools: catalog }],
-    [{ serverId: "srv", orgId: "org", teamId: null, projectId: null, memberId: null, userId: null, keyId: null, access: "read", extraTools: ["srv_0004"], blockedTools: [] }],
+    [
+      {
+        serverId: "srv",
+        orgId: "org",
+        teamId: null,
+        projectId: null,
+        memberId: null,
+        userId: null,
+        keyId: null,
+        access: "read",
+        extraTools: ["srv_0004"],
+        blockedTools: [],
+      },
+    ],
     chain,
   );
   assert.deepEqual(granted?.pinned, ["srv_0004"]);
   const [restricted] = effectiveServers(
-    [{ id: "srv", name: "srv", defaultAccess: "all", enabled: true, toolsRestricted: true, allowedTools: ["srv_0001", "srv_0003"], tools: catalog }],
+    [
+      {
+        id: "srv",
+        name: "srv",
+        defaultAccess: "all",
+        enabled: true,
+        toolsRestricted: true,
+        allowedTools: ["srv_0001", "srv_0003"],
+        tools: catalog,
+      },
+    ],
     [],
     chain,
   );

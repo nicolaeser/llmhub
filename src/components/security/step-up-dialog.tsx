@@ -3,11 +3,7 @@
 import { useState, useTransition } from "react";
 import { useTranslations } from "next-intl";
 import { Alert, Button, Modal, Spinner, type useOverlayState } from "@heroui/react";
-import {
-  SecondFactorInput,
-  emptySecondFactor,
-  secondFactorComplete,
-} from "@/components/security/second-factor-input";
+import { SecondFactorInput, emptySecondFactor, secondFactorComplete } from "@/components/security/second-factor-input";
 import { useSecurityError } from "@/components/security/use-security-error";
 import type { SecondFactorProof } from "@/types/security";
 

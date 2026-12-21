@@ -28,10 +28,7 @@ import { POST as sourceRun } from "@/app/api/app/v1/knowledge/[id]/sources/[sour
 import { POST as crawlPost } from "@/app/api/app/v1/knowledge/[id]/sources/crawl/route";
 import { PUT as crawlPut } from "@/app/api/app/v1/knowledge/[id]/sources/crawl/[sourceId]/route";
 import { GET as connectionsGet, POST as connectionsPost } from "@/app/api/app/v1/knowledge/[id]/connections/route";
-import {
-  DELETE as connectionDelete,
-  PATCH as connectionPatch,
-} from "@/app/api/app/v1/knowledge/[id]/connections/[connectionId]/route";
+import { DELETE as connectionDelete, PATCH as connectionPatch } from "@/app/api/app/v1/knowledge/[id]/connections/[connectionId]/route";
 import { POST as connectionBrowse } from "@/app/api/app/v1/knowledge/[id]/connections/[connectionId]/browse/route";
 import { DELETE as connectionOAuthDelete } from "@/app/api/app/v1/knowledge/[id]/connections/[connectionId]/oauth/route";
 import { PUT as connectionSitePut } from "@/app/api/app/v1/knowledge/[id]/connections/[connectionId]/site/route";
@@ -199,7 +196,10 @@ test("the app API covers a knowledge base's detail, folders, text documents, bul
     assert.equal(shifted.data?.moved, 1);
     const files = await call(storeFiles, { token, params });
     const listed = files.data?.documents as { fileId: string; folderId: string | null }[];
-    assert.deepEqual(listed.map((row) => [row.fileId, row.folderId]), [[nextId, deepId]]);
+    assert.deepEqual(
+      listed.map((row) => [row.fileId, row.folderId]),
+      [[nextId, deepId]],
+    );
     const activity = await call(activityGet, { token, search: `?storeIds=${storeId}` });
     assert.equal(activity.status, 200);
     assert.equal((await call(documentsRemove, { method: "POST", token, params, body: { fileIds: [nextId] } })).data?.removed, 1);
@@ -212,7 +212,10 @@ test("the app API covers a knowledge base's detail, folders, text documents, bul
       token,
       body: { include: [{ type: "glob", value: "/docs/**" }], exclude: [{ type: "regex", value: "(" }], url: "https://example.com/docs/a" },
     });
-    assert.deepEqual([(patterns.data!.include as Data[])[0]?.ok, (patterns.data!.exclude as Data[])[0]?.ok, patterns.data?.url], [true, false, null]);
+    assert.deepEqual(
+      [(patterns.data!.include as Data[])[0]?.ok, (patterns.data!.exclude as Data[])[0]?.ok, patterns.data?.url],
+      [true, false, null],
+    );
     const verdict = await call(patternsPost, {
       method: "POST",
       token,
@@ -221,10 +224,7 @@ test("the app API covers a knowledge base's detail, folders, text documents, bul
     assert.equal(verdict.data?.url, "not_included");
     const blocked = { mode: "single", url: "http://127.0.0.1/" };
     assert.equal((await call(previewPost, { method: "POST", token, params, body: blocked })).code, "CRAWL_URL_BLOCKED");
-    assert.equal(
-      (await call(crawlPost, { method: "POST", token, params, body: { config: blocked } })).code,
-      "CRAWL_URL_BLOCKED",
-    );
+    assert.equal((await call(crawlPost, { method: "POST", token, params, body: { config: blocked } })).code, "CRAWL_URL_BLOCKED");
 
     assert.equal((await call(storeDelete, { method: "DELETE", token, params })).status, 200);
     assert.equal((await call(storeGet, { token, params })).code, "NOT_FOUND");
@@ -259,10 +259,7 @@ test("sources and connections stay bound to the knowledge base in the path and t
     assert.equal((await call(crawlPut, { method: "PUT", token, params: wrongStore, body: crawl })).code, "SOURCE_NOT_FOUND");
     assert.equal((await call(sourceRun, { method: "POST", token, params: wrongStore })).code, "SOURCE_NOT_FOUND");
     assert.equal((await call(sourceDelete, { method: "DELETE", token, params: wrongStore })).code, "SOURCE_NOT_FOUND");
-    assert.equal(
-      (await db.orm.public.KnowledgeSource.where({ id: sourceB.id }).aggregate((a) => ({ total: a.count() }))).total,
-      1,
-    );
+    assert.equal((await db.orm.public.KnowledgeSource.where({ id: sourceB.id }).aggregate((a) => ({ total: a.count() }))).total, 1);
 
     const connection = {
       provider: "webdav",
@@ -277,20 +274,17 @@ test("sources and connections stay bound to the knowledge base in the path and t
     const listedA = await call(connectionsGet, { token, params: { id: storeA.id } });
     assert.ok((listedA.data!.connections as { id: string }[]).some((row) => row.id === connectionId));
     const listedB = await call(connectionsGet, { token, params: { id: storeB.id } });
-    assert.equal((listedB.data!.connections as { id: string }[]).some((row) => row.id === connectionId), false);
+    assert.equal(
+      (listedB.data!.connections as { id: string }[]).some((row) => row.id === connectionId),
+      false,
+    );
     const otherCompany = { id: storeB.id, connectionId };
     const rename = { name: "Renamed", config: connection.config, secret: {} };
     assert.equal((await call(connectionPatch, { method: "PATCH", token, params: otherCompany, body: rename })).code, "NOT_FOUND");
     assert.equal((await call(connectionDelete, { method: "DELETE", token, params: otherCompany })).code, "NOT_FOUND");
-    assert.equal(
-      (await call(connectionBrowse, { method: "POST", token, params: otherCompany, body: { location: {} } })).code,
-      "NOT_FOUND",
-    );
+    assert.equal((await call(connectionBrowse, { method: "POST", token, params: otherCompany, body: { location: {} } })).code, "NOT_FOUND");
     assert.equal((await call(connectionOAuthDelete, { method: "DELETE", token, params: otherCompany })).code, "NOT_FOUND");
-    assert.equal(
-      (await call(connectionSitePut, { method: "PUT", token, params: otherCompany, body: { siteId: "s1" } })).code,
-      "NOT_FOUND",
-    );
+    assert.equal((await call(connectionSitePut, { method: "PUT", token, params: otherCompany, body: { siteId: "s1" } })).code, "NOT_FOUND");
     const own = { id: storeA.id, connectionId };
     assert.equal((await call(connectionOAuthDelete, { method: "DELETE", token, params: own })).code, "VALIDATION");
     assert.equal((await call(connectionSitePut, { method: "PUT", token, params: own, body: { siteId: "s1" } })).code, "VALIDATION");

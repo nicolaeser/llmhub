@@ -23,7 +23,10 @@ function daysAgo(days: number): Date {
   return new Date(NOW.getTime() - days * DAY);
 }
 
-async function crawlWithPages(userId: string, input: { status?: string; finished?: number; serverId?: string | null; pages?: number; lease?: Date }) {
+async function crawlWithPages(
+  userId: string,
+  input: { status?: string; finished?: number; serverId?: string | null; pages?: number; lease?: Date },
+) {
   const finishedAt = input.finished === undefined ? null : daysAgo(input.finished);
   const crawl = await db.orm.public.McpDocsCrawl.create({
     createdById: userId,
@@ -158,8 +161,14 @@ test("retention removes expired crawled pages in batches and keeps running crawl
   assert.equal(view.build.crawl?.stats.indexed, 5);
   assert.equal(view.build.coverage?.failed, 1);
   assert.deepEqual(view.build.failures, []);
-  await assert.rejects(runAsPrincipal(session, () => retryMcpBuildOperations({ id: expiredBuild.id })), /MCP_DOCS_PURGED/);
-  await assert.rejects(runAsPrincipal(session, () => retryMcpBuildPages({ id: expiredBuild.id })), /MCP_DOCS_PURGED/);
+  await assert.rejects(
+    runAsPrincipal(session, () => retryMcpBuildOperations({ id: expiredBuild.id })),
+    /MCP_DOCS_PURGED/,
+  );
+  await assert.rejects(
+    runAsPrincipal(session, () => retryMcpBuildPages({ id: expiredBuild.id })),
+    /MCP_DOCS_PURGED/,
+  );
 
   assert.deepEqual(await purgeExpiredDocs(30, NOW), { crawls: 0, rows: 0, more: false });
 

@@ -42,9 +42,7 @@ test("speech takes text input and audio output tokens when a stream reported usa
       { unit: "output_token", quantity: 40, match: { token: "audio" } },
     ],
   });
-  assert.deepEqual(measureSpeech({ input: "Hi" }, { input_tokens: 0, output_tokens: 0 }).quantities, [
-    { unit: "character", quantity: 2 },
-  ]);
+  assert.deepEqual(measureSpeech({ input: "Hi" }, { input_tokens: 0, output_tokens: 0 }).quantities, [{ unit: "character", quantity: 2 }]);
   assert.deepEqual(measureSpeech({ input: "Hi" }, "garbage").quantities, [{ unit: "character", quantity: 2 }]);
 });
 
@@ -166,7 +164,10 @@ test("the registries match upstream ids with vendor prefixes and dated snapshots
 test("every registry entry is well formed and its reference rates pass the operator rate schema", () => {
   for (const spec of [...AUDIO_MODELS, ...VIDEO_MODELS]) {
     assert.ok(spec.operations.length > 0, spec.id);
-    assert.ok(spec.operations.every((operation) => operation.startsWith(`${spec.modality}.`)), spec.id);
+    assert.ok(
+      spec.operations.every((operation) => operation.startsWith(`${spec.modality}.`)),
+      spec.id,
+    );
     assert.equal(spec.asOf === "", spec.rates.length === 0, spec.id);
     if (spec.rates.length) assert.equal(mediaRatesSchema.safeParse(spec.rates).success, true, spec.id);
     if (spec.modality === "video") {
@@ -174,7 +175,8 @@ test("every registry entry is well formed and its reference rates pass the opera
       assert.ok(spec.capabilities.resolutions.includes(spec.defaults.resolution ?? ""), spec.id);
     }
   }
-  const rateOf = (id: string, unit: string) => [...AUDIO_MODELS, ...VIDEO_MODELS].find((spec) => spec.id === id)?.rates.find((rate) => rate.unit === unit);
+  const rateOf = (id: string, unit: string) =>
+    [...AUDIO_MODELS, ...VIDEO_MODELS].find((spec) => spec.id === id)?.rates.find((rate) => rate.unit === unit);
   assert.equal(rateOf("openai/tts-1", "character")?.price, 0.000015);
   assert.equal(rateOf("openai/tts-1-hd", "character")?.price, 0.00003);
   assert.equal(rateOf("openai/whisper-1", "second")?.price, 0.0001);

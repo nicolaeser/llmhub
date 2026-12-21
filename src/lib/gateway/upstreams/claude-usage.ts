@@ -96,14 +96,7 @@ export function claudeWindows(payload: JsonMap): LimitWindow[] {
     const usage = asRecord(payload[spec.key]) ?? ("kind" in spec ? listedPlanUsage(limits, spec.kind) : null);
     if (!usage) continue;
     const creditPool = spec.key === CLAUDE_MODEL_LIMIT_KEY && usage.limit_dollars !== undefined;
-    windows.push(
-      claudeWindow(
-        spec.key,
-        creditPool ? CLAUDE_CREDIT_POOL_SCOPE : spec.scope,
-        creditPool ? 0 : spec.windowSeconds,
-        usage,
-      ),
-    );
+    windows.push(claudeWindow(spec.key, creditPool ? CLAUDE_CREDIT_POOL_SCOPE : spec.scope, creditPool ? 0 : spec.windowSeconds, usage));
   }
   const shares = weeklyShares(payload);
   limits.forEach((raw, index) => {
@@ -158,11 +151,7 @@ export function sessionEvidence(observed: LimitWindow[]): boolean | undefined {
   return observed.some(isWeekWindow) ? false : undefined;
 }
 
-export function withSessionEvidence(
-  limits: SubscriptionLimits,
-  evidence: boolean | undefined,
-  now: number,
-): SubscriptionLimits {
+export function withSessionEvidence(limits: SubscriptionLimits, evidence: boolean | undefined, now: number): SubscriptionLimits {
   if (evidence === undefined) return limits;
   if (evidence) return limits.sessionWindow === true ? limits : { ...limits, sessionWindow: true };
   const session = limits.windows.filter(isSessionWindow);

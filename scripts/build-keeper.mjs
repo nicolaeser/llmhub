@@ -8,7 +8,9 @@ export const KEEPER_OUT_DIR = ".next/keeper";
 const serverOnly = {
   name: "server-only",
   setup(builder) {
-    builder.onResolve({ filter: /^server-only$/ }, () => ({ path: fileURLToPath(new URL("../node_modules/server-only/empty.js", import.meta.url)) }));
+    builder.onResolve({ filter: /^server-only$/ }, () => ({
+      path: fileURLToPath(new URL("../node_modules/server-only/empty.js", import.meta.url)),
+    }));
   },
 };
 

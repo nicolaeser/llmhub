@@ -5,7 +5,6 @@ import { signInStartSchema } from "@/schemas/app/providers";
 
 export const dynamic = "force-dynamic";
 
-export const POST = appRoute(
-  { permission: PERMISSIONS.PROVIDERS_MANAGE, platformOnly: true, body: signInStartSchema },
-  ({ body }) => startSignIn(body.kind),
+export const POST = appRoute({ permission: PERMISSIONS.PROVIDERS_MANAGE, platformOnly: true, body: signInStartSchema }, ({ body }) =>
+  startSignIn(body.kind),
 );

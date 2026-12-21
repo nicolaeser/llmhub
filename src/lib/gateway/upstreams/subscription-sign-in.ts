@@ -118,11 +118,7 @@ export function openaiSession(payload: JsonMap, now = Date.now(), previous?: Sig
       access,
       refresh: asString(payload.refresh_token) || previous?.tokens.refresh || "",
       accountId: asString(auth.chatgpt_account_id) || previous?.tokens.accountId || "",
-      residency:
-        asString(auth.chatgpt_data_residency) ||
-        asString(auth.chatgpt_compute_residency) ||
-        previous?.tokens.residency ||
-        "",
+      residency: asString(auth.chatgpt_data_residency) || asString(auth.chatgpt_compute_residency) || previous?.tokens.residency || "",
     },
     expiresAt: tokenExpiry(access, payload.expires_in, now),
     account: asString(idClaims.email) || asString(profile.email) || previous?.account || "",
@@ -142,12 +138,7 @@ export function xaiSession(payload: JsonMap, now = Date.now(), previous?: SignIn
       residency: "",
     },
     expiresAt: tokenExpiry(access, payload.expires_in, now),
-    account:
-      asString(idClaims.email) ||
-      asString(idClaims.preferred_username) ||
-      asString(idClaims.name) ||
-      previous?.account ||
-      "",
+    account: asString(idClaims.email) || asString(idClaims.preferred_username) || asString(idClaims.name) || previous?.account || "",
     plan: previous?.plan ?? "",
   };
 }
@@ -166,12 +157,7 @@ export function kimiSession(payload: JsonMap, device: string, now = Date.now(), 
       device: device || previous?.tokens.device || "",
     },
     expiresAt: tokenExpiry(access, payload.expires_in, now),
-    account:
-      asString(claims.email) ||
-      asString(claims.preferred_username) ||
-      asString(claims.name) ||
-      previous?.account ||
-      accountId,
+    account: asString(claims.email) || asString(claims.preferred_username) || asString(claims.name) || previous?.account || accountId,
     plan: previous?.plan ?? "",
   };
 }
@@ -187,12 +173,7 @@ export function museSession(minted: JsonMap, dca: string, previous?: SignInSessi
   };
 }
 
-export function claudeSession(
-  payload: JsonMap,
-  now = Date.now(),
-  previous?: SignInSession,
-  plan = "",
-): SignInSession {
+export function claudeSession(payload: JsonMap, now = Date.now(), previous?: SignInSession, plan = ""): SignInSession {
   const access = asString(payload.access_token);
   if (!access) throw new Error("SIGN_IN_FAILED");
   const account = asRecord(payload.account);
@@ -480,10 +461,7 @@ export async function antigravityPlanOf(access: string): Promise<string> {
   }
 }
 
-async function completeAntigravity(
-  grant: Extract<DeviceGrant, { kind: "antigravity" }>,
-  code: string,
-): Promise<SignInSession> {
+async function completeAntigravity(grant: Extract<DeviceGrant, { kind: "antigravity" }>, code: string): Promise<SignInSession> {
   const secret = await antigravityClientSecret();
   if (!secret) throw new Error("ANTIGRAVITY_NOT_CONFIGURED");
   const exchanged = await postAuth(
@@ -806,9 +784,7 @@ export async function refreshSession(kind: SignInKind, current: SignInSession): 
   }
   if (result.status >= 400) {
     const fatal =
-      result.status === 401 ||
-      (result.status === 403 && FORBIDDEN_IS_FATAL.has(kind)) ||
-      FATAL_REFRESH_CODES.has(errorCode(result.json));
+      result.status === 401 || (result.status === 403 && FORBIDDEN_IS_FATAL.has(kind)) || FATAL_REFRESH_CODES.has(errorCode(result.json));
     return { ok: false, fatal, retryAfterMs: result.status === 429 ? result.retryAfterMs : null };
   }
   try {

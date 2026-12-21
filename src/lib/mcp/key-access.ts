@@ -95,7 +95,10 @@ export async function serverIdsChange(
   if (next === undefined || sameServerIds(next, current)) return null;
   const company = companyOf(session);
   if (!managesMcpRules(session, company)) throw new AuthError("FORBIDDEN");
-  await checkedServerIds(company, next.filter((id) => !current.includes(id)));
+  await checkedServerIds(
+    company,
+    next.filter((id) => !current.includes(id)),
+  );
   return [...new Set(next)];
 }
 

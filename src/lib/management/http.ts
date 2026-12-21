@@ -12,10 +12,7 @@ import type { ManagementHandler, ManagementRouteContext } from "@/types/manageme
 const MAX_BODY_BYTES = 1024 * 1024;
 const NO_STORE = { "cache-control": "no-store" };
 
-export function managementRoute<P = Record<string, never>>(
-  permission: Permission | null,
-  handler: ManagementHandler<P>,
-) {
+export function managementRoute<P = Record<string, never>>(permission: Permission | null, handler: ManagementHandler<P>) {
   return async (req: Request, ctx: ManagementRouteContext<P>): Promise<Response> => {
     try {
       const principal = await authenticateManagementKey(req);

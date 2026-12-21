@@ -18,9 +18,11 @@ export class McpAccessRefused extends Error {
 
 export function mcpAccessRefusal(unconverted) {
   const rules = unconverted === 1 ? "1 MCP access rule was" : `${unconverted} MCP access rules were`;
-  return `${rules} never converted to access levels, and this update removes the old MCP access columns those rules still depend on. ` +
+  return (
+    `${rules} never converted to access levels, and this update removes the old MCP access columns those rules still depend on. ` +
     "Nothing was migrated or changed, and the web server stays stopped. " +
-    `Start any LLM Hub release from ${MCP_CONVERSION_FIRST_RELEASE} up to the release before this one (for example ${MCP_CONVERSION_EXAMPLE_RELEASE}) once against this database so it converts the rules at startup, then update to this release again.`;
+    `Start any LLM Hub release from ${MCP_CONVERSION_FIRST_RELEASE} up to the release before this one (for example ${MCP_CONVERSION_EXAMPLE_RELEASE}) once against this database so it converts the rules at startup, then update to this release again.`
+  );
 }
 
 export function mcpAccessDecision({ tracked, dropApplied, legacyColumns, unconverted }) {
@@ -39,20 +41,35 @@ export function preflightRetryable(error) {
 }
 
 export async function readMcpAccessState(query) {
-  const relations = (await query(`SELECT
+  const relations = (
+    await query(`SELECT
     to_regclass('"_prisma_migrations"') IS NOT NULL AS tracked,
-    to_regclass('"McpAssignment"') IS NOT NULL AS assignments`)).rows[0];
+    to_regclass('"McpAssignment"') IS NOT NULL AS assignments`)
+  ).rows[0];
   if (!relations.tracked) return { tracked: false, dropApplied: false, legacyColumns: false, unconverted: 0 };
-  const dropApplied = (await query(`SELECT EXISTS (SELECT 1 FROM "_prisma_migrations"
-    WHERE migration_name = $1 AND finished_at IS NOT NULL AND rolled_back_at IS NULL) AS applied`, [MCP_LEGACY_DROP_MIGRATION])).rows[0].applied;
+  const dropApplied = (
+    await query(
+      `SELECT EXISTS (SELECT 1 FROM "_prisma_migrations"
+    WHERE migration_name = $1 AND finished_at IS NOT NULL AND rolled_back_at IS NULL) AS applied`,
+      [MCP_LEGACY_DROP_MIGRATION],
+    )
+  ).rows[0].applied;
   if (dropApplied || !relations.assignments) return { tracked: true, dropApplied, legacyColumns: false, unconverted: 0 };
-  const columns = new Set((await query(`SELECT attname FROM pg_attribute
+  const columns = new Set(
+    (
+      await query(`SELECT attname FROM pg_attribute
     WHERE attrelid = to_regclass('"McpAssignment"') AND attnum > 0 AND NOT attisdropped
-      AND attname IN ('mode', 'access')`)).rows.map((row) => row.attname));
+      AND attname IN ('mode', 'access')`)
+    ).rows.map((row) => row.attname),
+  );
   if (!columns.has("mode")) return { tracked: true, dropApplied, legacyColumns: false, unconverted: 0 };
-  const unconverted = (await query(columns.has("access")
-    ? `SELECT count(*)::int AS n FROM "McpAssignment" WHERE "access" = ''`
-    : `SELECT count(*)::int AS n FROM "McpAssignment"`)).rows[0].n;
+  const unconverted = (
+    await query(
+      columns.has("access")
+        ? `SELECT count(*)::int AS n FROM "McpAssignment" WHERE "access" = ''`
+        : `SELECT count(*)::int AS n FROM "McpAssignment"`,
+    )
+  ).rows[0].n;
   return { tracked: true, dropApplied, legacyColumns: true, unconverted };
 }
 

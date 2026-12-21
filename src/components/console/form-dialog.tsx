@@ -82,13 +82,7 @@ export default function FormDialog({
                 <Button variant="tertiary" onPress={close} isDisabled={pending}>
                   {t("cancel")}
                 </Button>
-                <Button
-                  type="submit"
-                  form={formId}
-                  variant={submitVariant}
-                  isPending={pending}
-                  isDisabled={isSubmitDisabled}
-                >
+                <Button type="submit" form={formId} variant={submitVariant} isPending={pending} isDisabled={isSubmitDisabled}>
                   {({ isPending }) => (
                     <>
                       {isPending ? <Spinner color="current" size="sm" /> : submitIcon}

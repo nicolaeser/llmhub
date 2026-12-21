@@ -1,17 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import {
-  Alert,
-  Button,
-  Card,
-  DisclosureGroup,
-  SearchField,
-  Separator,
-  Spinner,
-  toast,
-  useOverlayState,
-} from "@heroui/react";
+import { Alert, Button, Card, DisclosureGroup, SearchField, Separator, Spinner, toast, useOverlayState } from "@heroui/react";
 import { BookOpen, CircleCheck, Network, RefreshCw, Sparkles } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { Link } from "@/i18n/routing";
@@ -150,8 +140,7 @@ export default function CatalogTab() {
     canManage: view.canManage,
     busy,
     autoRoutesDefault: view.autoRoutesDefault,
-    onGroupActive: (alias: string, active: boolean) =>
-      change(`group:${alias}`, () => setCatalogGroupActiveAction({ alias, active })),
+    onGroupActive: (alias: string, active: boolean) => change(`group:${alias}`, () => setCatalogGroupActiveAction({ alias, active })),
     onAutoRoutes: (alias: string, autoRoutes: boolean | null) =>
       change(`auto:${alias}`, () => setCatalogGroupAutoRoutesAction({ alias, autoRoutes })),
     onEntryActive: (entry: CatalogEntryView, active: boolean) =>
@@ -189,18 +178,8 @@ export default function CatalogTab() {
       {view.families.length ? (
         <div className="grid gap-3 sm:grid-cols-3">
           <StatCard icon={Network} label={t("stats.aliases")} value={aliases.length} />
-          <StatCard
-            icon={CircleCheck}
-            tone="success"
-            label={t("stats.active")}
-            value={activeCount}
-          />
-          <StatCard
-            icon={Sparkles}
-            tone={freshCount ? "warning" : "neutral"}
-            label={t("stats.fresh")}
-            value={freshCount}
-          />
+          <StatCard icon={CircleCheck} tone="success" label={t("stats.active")} value={activeCount} />
+          <StatCard icon={Sparkles} tone={freshCount ? "warning" : "neutral"} label={t("stats.fresh")} value={freshCount} />
         </div>
       ) : null}
 
@@ -208,9 +187,7 @@ export default function CatalogTab() {
         <IconTile icon={RefreshCw} tone={state ? "neutral" : "warning"} />
         <Card.Content className="space-y-1 text-sm">
           <p className="text-foreground">
-            {state
-              ? t("lastRefresh", { when: format.relativeTime(new Date(state.refreshedAt), now), hours })
-              : t("neverRefreshed", { hours })}
+            {state ? t("lastRefresh", { when: format.relativeTime(new Date(state.refreshedAt), now), hours }) : t("neverRefreshed", { hours })}
           </p>
           {view.jevReady && state?.jev.configured ? (
             <p className="text-muted">

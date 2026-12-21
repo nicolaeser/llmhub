@@ -5,6 +5,4 @@ import { mediaUsageQuerySchema } from "@/schemas/app/media";
 
 export const dynamic = "force-dynamic";
 
-export const GET = appRoute({ permission: PERMISSIONS.SPEND_READ, query: mediaUsageQuerySchema }, ({ query }) =>
-  mediaUsageReport(query.days),
-);
+export const GET = appRoute({ permission: PERMISSIONS.SPEND_READ, query: mediaUsageQuerySchema }, ({ query }) => mediaUsageReport(query.days));

@@ -24,18 +24,12 @@ function escapeRe(value: string) {
 
 for (const { slug, english } of PAGES) {
   const file = path.join(root, "src/app/(app)", slug, "page.tsx");
-  test.skipIf(!existsSync(file))(
-    `${slug} imports useTranslations and has no hardcoded English h1`,
-    async () => {
-      const source = await readFile(file, "utf8");
-      assert.match(source, /useTranslations/);
-      assert.match(source, /from ["']next-intl["']/);
-      for (const title of english) {
-        assert.doesNotMatch(
-          source,
-          new RegExp(`>\\s*${escapeRe(title)}\\s*</h1>`),
-        );
-      }
-    },
-  );
+  test.skipIf(!existsSync(file))(`${slug} imports useTranslations and has no hardcoded English h1`, async () => {
+    const source = await readFile(file, "utf8");
+    assert.match(source, /useTranslations/);
+    assert.match(source, /from ["']next-intl["']/);
+    for (const title of english) {
+      assert.doesNotMatch(source, new RegExp(`>\\s*${escapeRe(title)}\\s*</h1>`));
+    }
+  });
 }

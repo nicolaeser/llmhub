@@ -98,9 +98,8 @@ function settle(ms = 20): Promise<void> {
 }
 
 test("the default limit follows the provider kind, and a stored value wins", async () => {
-  const { concurrencyLimit, defaultConcurrency, DEFAULT_API_CONCURRENCY, DEFAULT_SIGN_IN_CONCURRENCY } = await import(
-    "@/lib/gateway/upstreams/provider-kinds"
-  );
+  const { concurrencyLimit, defaultConcurrency, DEFAULT_API_CONCURRENCY, DEFAULT_SIGN_IN_CONCURRENCY } =
+    await import("@/lib/gateway/upstreams/provider-kinds");
   assert.equal(defaultConcurrency("openai"), 128);
   assert.equal(defaultConcurrency("claude"), 12);
   assert.equal(defaultConcurrency("antigravity"), DEFAULT_SIGN_IN_CONCURRENCY);
@@ -156,14 +155,10 @@ test("a waiter that times out or is aborted leaves the queue without a permit", 
 });
 
 test("a full queue is refused at once, and a limit of 0 never waits", async () => {
-  const { takePermit, queueCapacity, isConcurrencyLimited, concurrencySnapshot } = await import(
-    "@/lib/gateway/routing/concurrency"
-  );
+  const { takePermit, queueCapacity, isConcurrencyLimited, concurrencySnapshot } = await import("@/lib/gateway/routing/concurrency");
   const key = "unit:full";
   const held = await takePermit(key, 1);
-  const waiting = Array.from({ length: queueCapacity(1) }, () =>
-    takePermit(key, 1, { waitMs: 1_000 }).catch((err: unknown) => err),
-  );
+  const waiting = Array.from({ length: queueCapacity(1) }, () => takePermit(key, 1, { waitMs: 1_000 }).catch((err: unknown) => err));
   const refused = await takePermit(key, 1, { waitMs: 1_000 }).catch((err: unknown) => err);
   assert.ok(isConcurrencyLimited(refused));
   held();
@@ -301,11 +296,9 @@ test("a relayed stream frees its permit when it completes, breaks, or the client
 test("a chat stream that breaks mid-way frees its permit", async () => {
   const { relayChatStream } = await import("@/lib/gateway/dispatch/chat");
   const { alias, providers } = fresh([1]);
-  const routed = await route(
-    alias,
-    async () => upstreamStream(['data: {"choices":[{"index":0,"delta":{"content":"hi"}}]}\n\n'], true),
-    { deferRelease: true },
-  );
+  const routed = await route(alias, async () => upstreamStream(['data: {"choices":[{"index":0,"delta":{"content":"hi"}}]}\n\n'], true), {
+    deferRelease: true,
+  });
   const principal = { actor: "test", userId: "", key: null, models: [], routeLimits: {}, pool: "api" } as unknown as Principal;
   const res = relayChatStream({
     res: routed.result,
@@ -324,14 +317,8 @@ test("a chat stream that breaks mid-way frees its permit", async () => {
 });
 
 test("adaptive mode halves the limit on 429 and climbs back on success", async () => {
-  const {
-    adaptiveLimits,
-    nextDecreasedLimit,
-    nextIncreasedLimit,
-    recordConcurrencyLimited,
-    recordConcurrencySuccess,
-    ADAPTIVE_LIMIT_TTL_MS,
-  } = await import("@/lib/gateway/routing/provider-health");
+  const { adaptiveLimits, nextDecreasedLimit, nextIncreasedLimit, recordConcurrencyLimited, recordConcurrencySuccess, ADAPTIVE_LIMIT_TTL_MS } =
+    await import("@/lib/gateway/routing/provider-health");
   assert.equal(nextDecreasedLimit(8), 4);
   assert.equal(nextDecreasedLimit(1), 1);
   assert.equal(nextIncreasedLimit(4), 4.25);

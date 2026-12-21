@@ -93,9 +93,7 @@ test("signing in to the same Claude account again keeps its connection, routes, 
     await writePin("claude", "renewed-run", { providerId: provider.id, handoffAt: 0 }, null);
 
     const signIn = sealCredential(owner.user.id, "claude", session(account.toUpperCase(), "id-1", "new-access"));
-    const result = await runAsPrincipal(owner, () =>
-      createProvider({ name: "", kind: "claude", baseUrl: "", apiKey: "", signIn }),
-    );
+    const result = await runAsPrincipal(owner, () => createProvider({ name: "", kind: "claude", baseUrl: "", apiKey: "", signIn }));
     stopLocalCatalogTasks();
 
     assert.equal(result.outcome, "updated");

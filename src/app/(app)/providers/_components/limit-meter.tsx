@@ -127,9 +127,7 @@ export default function LimitMeter({
         {({ valueText }) => (
           <>
             <Label>{label}</Label>
-            <Meter.Output
-              className={`flex items-center justify-end gap-1 ${(split || state !== "ok" ? TONE_TEXT[tone] : undefined) ?? ""}`}
-            >
+            <Meter.Output className={`flex items-center justify-end gap-1 ${(split || state !== "ok" ? TONE_TEXT[tone] : undefined) ?? ""}`}>
               <LimitStateIcon state={state} />
               {valueText}
             </Meter.Output>
@@ -154,32 +152,21 @@ export default function LimitMeter({
             freeLabel={tKeys("free")}
             ceiling={mark}
           />
-          <KeyUsageLegend
-            label={tKeys("legend", { window: label })}
-            segments={keys.segments}
-            tone={tone}
-            nameOf={keys.shortNameOf}
-          />
+          <KeyUsageLegend label={tKeys("legend", { window: label })} segments={keys.segments} tone={tone} nameOf={keys.shortNameOf} />
         </div>
       ) : null}
       {pending ? <ResetLine at={reset} reached={reached} full={!compact} /> : null}
       {!pending && used === 0 ? <p className="text-xs text-muted">{t("notStarted")}</p> : null}
       {!pending && used > 0 ? (
-        <p className={reached ? "text-xs text-danger" : "text-xs text-muted"}>
-          {t("resetUnknown", { reached: String(reached) })}
-        </p>
+        <p className={reached ? "text-xs text-danger" : "text-xs text-muted"}>{t("resetUnknown", { reached: String(reached) })}</p>
       ) : null}
       {mark !== null ? (
-        <p className={capped ? "text-xs text-danger" : "text-xs text-muted"}>
-          {t("ceiling", { ceiling: mark / 100, reached: String(capped) })}
-        </p>
+        <p className={capped ? "text-xs text-danger" : "text-xs text-muted"}>{t("ceiling", { ceiling: mark / 100, reached: String(capped) })}</p>
       ) : null}
       {runsOut !== null && !capped ? (
         <p className="text-xs text-warning">{t("pace", { when: format.relativeTime(new Date(runsOut), now) })}</p>
       ) : unused !== null && unused > 0 ? (
-        <p className="text-xs text-muted tabular-nums">
-          {t("unusedAtReset", { unused: unused / 100, capped: String(mark !== null) })}
-        </p>
+        <p className="text-xs text-muted tabular-nums">{t("unusedAtReset", { unused: unused / 100, capped: String(mark !== null) })}</p>
       ) : null}
       {listed ? (
         <Disclosure>

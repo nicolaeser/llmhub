@@ -1,17 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  Autocomplete,
-  Button,
-  Drawer,
-  EmptyState,
-  Header,
-  ListBox,
-  Popover,
-  SearchField,
-  useFilter,
-} from "@heroui/react";
+import { Autocomplete, Button, Drawer, EmptyState, Header, ListBox, Popover, SearchField, useFilter } from "@heroui/react";
 import { ChevronDown, TriangleAlert } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { BELOW_MD, useMediaQuery } from "@/lib/hooks/use-media-query";
@@ -133,9 +123,7 @@ export default function ModelPicker({
               ))}
             </ListBox.Section>
           ))
-        : groups.flatMap((group) =>
-            group.models.map((model) => <ModelItem key={model.id} model={model} showId={needsId(model, shared)} />),
-          )}
+        : groups.flatMap((group) => group.models.map((model) => <ModelItem key={model.id} model={model} showId={needsId(model, shared)} />))}
     </ListBox>
   );
 

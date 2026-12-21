@@ -115,7 +115,12 @@ function usesCompany(server: DiagnosisServer, facts: CredentialFacts): boolean {
   return server.credentialMode === "person" && server.credentialFallback === "company" && !facts.granted;
 }
 
-export function credentialSteps(server: DiagnosisServer, chain: McpChain, explained: McpExplanation, facts: CredentialFacts): McpDiagnosisStep[] {
+export function credentialSteps(
+  server: DiagnosisServer,
+  chain: McpChain,
+  explained: McpExplanation,
+  facts: CredentialFacts,
+): McpDiagnosisStep[] {
   const ok = !facts.lacking;
   const steps: McpDiagnosisStep[] = [
     {
@@ -197,7 +202,18 @@ async function subjectOf(session: AuthenticatedSession, subject: McpDiagnosisSub
     const { chain, active } = await tenancyChain({ ...UNBOUND, projectId: project.id, orgId: project.orgId, teamId: project.teamId });
     return { chain, active, label: project.alias, orgId: project.orgId };
   }
-  const key = await db.orm.public.VirtualKey.select("id", "keyAlias", "prefix", "kind", "mcpServerIds", "userId", "orgId", "teamId", "projectId", "memberId")
+  const key = await db.orm.public.VirtualKey.select(
+    "id",
+    "keyAlias",
+    "prefix",
+    "kind",
+    "mcpServerIds",
+    "userId",
+    "orgId",
+    "teamId",
+    "projectId",
+    "memberId",
+  )
     .where({ id: subject.id })
     .first();
   if (!key || !keyVisibleTo(session, key)) throw new Error("NOT_FOUND");

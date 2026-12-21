@@ -61,7 +61,10 @@ test("a session keeps its place and its last answer while it waits for the next 
   const started = nextLiveBoard(NONE, [first, request("r9", { sessionId: "sess-2" })], { r1: answer }, NOW);
   const waiting = nextLiveBoard(started, [request("r9", { sessionId: "sess-2" })], {}, NOW + 1_000);
 
-  assert.deepEqual(waiting.map((tile) => tile.sessionId), ["sess-1", "sess-2"]);
+  assert.deepEqual(
+    waiting.map((tile) => tile.sessionId),
+    ["sess-1", "sess-2"],
+  );
   assert.equal(waiting[0]?.idleSinceMs, NOW + 1_000);
   assert.deepEqual(waiting[0]?.requests, []);
   assert.deepEqual(waiting[0]?.last, { request: first, output: answer });
@@ -69,7 +72,10 @@ test("a session keeps its place and its last answer while it waits for the next 
 
   const next = request("r2", { startedAt: "2026-11-30T12:00:40.000Z" });
   const resumed = nextLiveBoard(waiting, [next, request("r9", { sessionId: "sess-2" })], {}, NOW + 5_000);
-  assert.deepEqual(resumed.map((tile) => tile.sessionId), ["sess-1", "sess-2"]);
+  assert.deepEqual(
+    resumed.map((tile) => tile.sessionId),
+    ["sess-1", "sess-2"],
+  );
   assert.equal(resumed[0]?.idleSinceMs, null);
   assert.equal(resumed[0]?.last?.request.id, "r2");
 });
@@ -77,7 +83,10 @@ test("a session keeps its place and its last answer while it waits for the next 
 test("a waiting session leaves after the linger time and a finished request without a session leaves at once", () => {
   const started = nextLiveBoard(NONE, [request("r1"), request("r2", { sessionId: "" })], {}, NOW);
   const idle = nextLiveBoard(started, [], {}, NOW + 1_000);
-  assert.deepEqual(idle.map((tile) => tile.sessionId), ["sess-1"]);
+  assert.deepEqual(
+    idle.map((tile) => tile.sessionId),
+    ["sess-1"],
+  );
 
   const almost = nextLiveBoard(idle, [], {}, NOW + LIVE_BOARD_LINGER_MS);
   assert.equal(almost, idle);
@@ -112,7 +121,14 @@ test("running events carry the user so a tile can open its session", () => {
 
 test("only filters a running request cannot answer hide the live view", () => {
   assert.equal(blocksRunning(parseLogFilters({ model: "m", keyId: "k", session: "s", from: "2026-11-01" })), false);
-  for (const filter of [{ status: "429" }, { pii: true }, { guardrail: "any" }, { guardrailHit: "rule:test" }, { label: "team:a" }, { to: "2026-11-30" }]) {
+  for (const filter of [
+    { status: "429" },
+    { pii: true },
+    { guardrail: "any" },
+    { guardrailHit: "rule:test" },
+    { label: "team:a" },
+    { to: "2026-11-30" },
+  ]) {
     assert.equal(blocksRunning(parseLogFilters(filter)), true, JSON.stringify(filter));
   }
 });
@@ -126,13 +142,7 @@ test("finished requests are counted per minute by outcome", () => {
     completionTokens,
     cost: 0.5,
   });
-  const minutes = pulseMinutes([
-    row(1_000, 200),
-    row(2_000, 429),
-    row(3_000, 499),
-    row(4_000, 502),
-    row(-PULSE_MINUTE_MS, 200, 40),
-  ]);
+  const minutes = pulseMinutes([row(1_000, 200), row(2_000, 429), row(3_000, 499), row(4_000, 502), row(-PULSE_MINUTE_MS, 200, 40)]);
 
   assert.deepEqual(minutes, [
     { at: minute - PULSE_MINUTE_MS, ok: 1, rejected: 0, failed: 0, inputTokens: 100, outputTokens: 40, cost: 0.5 },
@@ -147,13 +157,22 @@ test("the chart series has one entry per minute and starts where the data is com
   assert.equal(series.length, 30);
   assert.equal(series.at(-1)?.at, minute);
   assert.equal(series.at(-3)?.ok, 1);
-  assert.equal(series.reduce((sum, item) => sum + item.ok, 0), 1);
+  assert.equal(
+    series.reduce((sum, item) => sum + item.ok, 0),
+    1,
+  );
 
   const capped = pulseSeries(minutes, minute - 4 * PULSE_MINUTE_MS, NOW);
-  assert.deepEqual(capped.map((item) => item.at), [4, 3, 2, 1, 0].map((back) => minute - back * PULSE_MINUTE_MS));
+  assert.deepEqual(
+    capped.map((item) => item.at),
+    [4, 3, 2, 1, 0].map((back) => minute - back * PULSE_MINUTE_MS),
+  );
 
   const later = pulseSeries(minutes, pulseWindowStart(NOW), NOW + 40 * PULSE_MINUTE_MS);
-  assert.equal(later.reduce((sum, item) => sum + item.ok, 0), 0);
+  assert.equal(
+    later.reduce((sum, item) => sum + item.ok, 0),
+    0,
+  );
 });
 
 test("recent totals cover the current minute and the four before it", () => {

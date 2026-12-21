@@ -22,15 +22,7 @@ import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
 import { notifyLive } from "@/lib/updates/live-topics";
 import type { Principal } from "@/types/gateway";
-import type {
-  SpendHolder,
-  BillingContext,
-  BillingGroup,
-  BudgetCeiling,
-  BudgetLimits,
-  CostCap,
-  TokenUsage,
-} from "@/types/billing";
+import type { SpendHolder, BillingContext, BillingGroup, BudgetCeiling, BudgetLimits, CostCap, TokenUsage } from "@/types/billing";
 import type { Deployment } from "@/types/routing";
 import type { BudgetKind } from "@/types/structure";
 import type { MarkupTarget } from "@/types/pricing";
@@ -53,16 +45,7 @@ async function commitMetering(writes: (tx: Tx) => Promise<void>): Promise<void> 
   }
 }
 
-const HOLDER_FIELDS = [
-  "id",
-  "spend",
-  "maxBudget",
-  "budgetDuration",
-  "budgetMode",
-  "budgetOverrunPct",
-  "spendResetAt",
-  "createdAt",
-] as const;
+const HOLDER_FIELDS = ["id", "spend", "maxBudget", "budgetDuration", "budgetMode", "budgetOverrunPct", "spendResetAt", "createdAt"] as const;
 
 export function boostKey(type: string, id: string): string {
   return `${type}:${id}`;
@@ -73,10 +56,7 @@ export async function activeBoosts(holders: { kind: BudgetKind; id: string }[], 
   if (!holders.length) return extras;
   const rows = await db.orm.public.TempBudget.select("entityType", "entityId", "amount")
     .where((boost, { fns }) =>
-      fns.and(
-        boost.until.gt(now),
-        fns.or(...holders.map((holder) => fns.and(boost.entityType.eq(holder.kind), boost.entityId.eq(holder.id)))),
-      ),
+      fns.and(boost.until.gt(now), fns.or(...holders.map((holder) => fns.and(boost.entityType.eq(holder.kind), boost.entityId.eq(holder.id))))),
     )
     .all();
   for (const row of rows) {
@@ -89,17 +69,29 @@ export async function activeBoosts(holders: { kind: BudgetKind; id: string }[], 
 function loadHolder(kind: BudgetKind, id: string): Promise<SpendHolder | null> {
   switch (kind) {
     case "key":
-      return db.orm.public.VirtualKey.select(...HOLDER_FIELDS).where({ id }).first();
+      return db.orm.public.VirtualKey.select(...HOLDER_FIELDS)
+        .where({ id })
+        .first();
     case "user":
-      return db.orm.public.User.select(...HOLDER_FIELDS).where({ id }).first();
+      return db.orm.public.User.select(...HOLDER_FIELDS)
+        .where({ id })
+        .first();
     case "member":
-      return db.orm.public.Member.select(...HOLDER_FIELDS).where({ id }).first();
+      return db.orm.public.Member.select(...HOLDER_FIELDS)
+        .where({ id })
+        .first();
     case "project":
-      return db.orm.public.Project.select(...HOLDER_FIELDS).where({ id }).first();
+      return db.orm.public.Project.select(...HOLDER_FIELDS)
+        .where({ id })
+        .first();
     case "team":
-      return db.orm.public.Team.select(...HOLDER_FIELDS).where({ id }).first();
+      return db.orm.public.Team.select(...HOLDER_FIELDS)
+        .where({ id })
+        .first();
     case "org":
-      return db.orm.public.Organization.select(...HOLDER_FIELDS).where({ id }).first();
+      return db.orm.public.Organization.select(...HOLDER_FIELDS)
+        .where({ id })
+        .first();
   }
 }
 
@@ -245,10 +237,7 @@ export async function markupPercent(target: MarkupTarget): Promise<number> {
   return pickMarkup(rows.map(markupRuleOf), target)?.percent ?? 0;
 }
 
-export function responseCacheColumns(
-  responseCache: ResponseCacheUsage | undefined,
-  cost: number,
-): ResponseCacheColumns {
+export function responseCacheColumns(responseCache: ResponseCacheUsage | undefined, cost: number): ResponseCacheColumns {
   const event = responseCache?.event;
   const hit = responseCache && (event === "hit" || event === "semantic_hit") ? responseCache : null;
   return {
@@ -295,9 +284,7 @@ export async function recordUsage(input: {
   const completion = usage.completion_tokens ?? 0;
   const startedAt = new Date(Date.now() - Math.max(0, input.latencyMs));
   const billing =
-    input.group && input.group.alias !== "auto"
-      ? groupBilling(input.group, startedAt)
-      : await billingContext(input.deployment, startedAt);
+    input.group && input.group.alias !== "auto" ? groupBilling(input.group, startedAt) : await billingContext(input.deployment, startedAt);
   const cache = cacheTokens(usage);
   const keyId = input.principal.key?.token_id ?? "";
   const userId = input.principal.userId;
@@ -408,10 +395,7 @@ export async function recordUsage(input: {
   return cost;
 }
 
-function mediaCapture(
-  charge: MediaCharge,
-  amounts: Pick<MediaCapture, "purchase" | "listed" | "markupPercent" | "cost">,
-): MediaCapture {
+function mediaCapture(charge: MediaCharge, amounts: Pick<MediaCapture, "purchase" | "listed" | "markupPercent" | "cost">): MediaCapture {
   return {
     modality: charge.modality,
     operation: charge.operation,
@@ -472,9 +456,7 @@ export function usageFromUnknown(value: unknown, envelope?: unknown): Partial<To
     tokenCount(rec.cached_tokens);
   const created = tokenCount(rec.cache_creation_input_tokens);
   const createdLong = Math.min(created, detail(rec, "cache_creation", "ephemeral_1h_input_tokens"));
-  const reasoning =
-    detail(rec, "completion_tokens_details", "reasoning_tokens") ||
-    detail(rec, "output_tokens_details", "reasoning_tokens");
+  const reasoning = detail(rec, "completion_tokens_details", "reasoning_tokens") || detail(rec, "output_tokens_details", "reasoning_tokens");
   const hidden = tokenCount(rec.total_tokens) - prompt - completion;
   const unbilledReasoning = hidden > 0 && hidden !== cached && (!reasoning || hidden === reasoning) ? hidden : 0;
   const output = completion + unbilledReasoning;

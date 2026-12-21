@@ -163,49 +163,32 @@ function auditWithRegex(files) {
       errors.push(`${rel}:${line}:${column} ${message}`);
     };
 
-    const importRe =
-      /import\s+(?:type\s+)?(?:([A-Za-z_$][\w$]*)\s*,\s*)?\{([^}]*)\}\s+from\s+["']@heroui\/react["']/g;
+    const importRe = /import\s+(?:type\s+)?(?:([A-Za-z_$][\w$]*)\s*,\s*)?\{([^}]*)\}\s+from\s+["']@heroui\/react["']/g;
     let importMatch;
     while ((importMatch = importRe.exec(text))) {
       if (importMatch[1] === "HeroUIProvider") {
-        report(
-          importMatch.index,
-          "Do not use HeroUIProvider; HeroUI v3 needs no provider wrapper.",
-        );
+        report(importMatch.index, "Do not use HeroUIProvider; HeroUI v3 needs no provider wrapper.");
       }
       for (const { imported } of parseNamedImports(importMatch[2])) {
         if (imported === "HeroUIProvider") {
-          report(
-            importMatch.index,
-            "Do not use HeroUIProvider; HeroUI v3 needs no provider wrapper.",
-          );
+          report(importMatch.index, "Do not use HeroUIProvider; HeroUI v3 needs no provider wrapper.");
         } else if (legacyImports.has(imported)) {
-          report(
-            importMatch.index,
-            `Use the HeroUI compound API instead of the flat ${imported} import.`,
-          );
+          report(importMatch.index, `Use the HeroUI compound API instead of the flat ${imported} import.`);
         }
       }
     }
 
-    const defaultImportRe =
-      /import\s+(?:type\s+)?([A-Za-z_$][\w$]*)\s+from\s+["']@heroui\/react["']/g;
+    const defaultImportRe = /import\s+(?:type\s+)?([A-Za-z_$][\w$]*)\s+from\s+["']@heroui\/react["']/g;
     let defaultMatch;
     while ((defaultMatch = defaultImportRe.exec(text))) {
       if (defaultMatch[1] === "HeroUIProvider") {
-        report(
-          defaultMatch.index,
-          "Do not use HeroUIProvider; HeroUI v3 needs no provider wrapper.",
-        );
+        report(defaultMatch.index, "Do not use HeroUIProvider; HeroUI v3 needs no provider wrapper.");
       }
     }
 
     const providerIdx = text.search(/\bHeroUIProvider\b/);
     if (providerIdx >= 0) {
-      report(
-        providerIdx,
-        "Do not use HeroUIProvider; HeroUI v3 needs no provider wrapper.",
-      );
+      report(providerIdx, "Do not use HeroUIProvider; HeroUI v3 needs no provider wrapper.");
     }
 
     for (const tag of nativeControls.keys()) {
@@ -251,11 +234,7 @@ function auditWithTypeScript(ts, files) {
   }
 
   function attributeNames(opening) {
-    return new Set(
-      opening.attributes.properties
-        .filter(ts.isJsxAttribute)
-        .map((attribute) => rawTagName(attribute.name)),
-    );
+    return new Set(opening.attributes.properties.filter(ts.isJsxAttribute).map((attribute) => rawTagName(attribute.name)));
   }
 
   for (const file of files) {
@@ -266,17 +245,13 @@ function auditWithTypeScript(ts, files) {
       text,
       ts.ScriptTarget.Latest,
       true,
-      file.endsWith(".tsx") || file.endsWith(".jsx")
-        ? ts.ScriptKind.TSX
-        : ts.ScriptKind.TS,
+      file.endsWith(".tsx") || file.endsWith(".jsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
     );
     const heroImports = new Map();
 
     const report = (node, message) => {
       const position = source.getLineAndCharacterOfPosition(node.getStart(source));
-      errors.push(
-        `${path.relative(root, file).split(path.sep).join("/")}:${position.line + 1}:${position.character + 1} ${message}`,
-      );
+      errors.push(`${path.relative(root, file).split(path.sep).join("/")}:${position.line + 1}:${position.character + 1} ${message}`);
     };
 
     for (const statement of source.statements) {
@@ -285,10 +260,7 @@ function auditWithTypeScript(ts, files) {
       if (statement.moduleSpecifier.text !== "@heroui/react") continue;
 
       if (statement.importClause?.name?.text === "HeroUIProvider") {
-        report(
-          statement.importClause.name,
-          "Do not use HeroUIProvider; HeroUI v3 needs no provider wrapper.",
-        );
+        report(statement.importClause.name, "Do not use HeroUIProvider; HeroUI v3 needs no provider wrapper.");
       }
 
       const bindings = statement.importClause?.namedBindings;
@@ -297,15 +269,9 @@ function auditWithTypeScript(ts, files) {
         const imported = element.propertyName?.text ?? element.name.text;
         heroImports.set(element.name.text, imported);
         if (imported === "HeroUIProvider") {
-          report(
-            element,
-            "Do not use HeroUIProvider; HeroUI v3 needs no provider wrapper.",
-          );
+          report(element, "Do not use HeroUIProvider; HeroUI v3 needs no provider wrapper.");
         } else if (legacyImports.has(imported)) {
-          report(
-            element,
-            `Use the HeroUI compound API instead of the flat ${imported} import.`,
-          );
+          report(element, `Use the HeroUI compound API instead of the flat ${imported} import.`);
         }
       }
     }
@@ -316,9 +282,7 @@ function auditWithTypeScript(ts, files) {
         const opening = openingOf(node);
         const raw = opening ? rawTagName(opening.tagName) : "";
         const imported = heroImports.get(raw.split(".")[0]);
-        const resolved = imported
-          ? [imported, ...raw.split(".").slice(1)].join(".")
-          : raw;
+        const resolved = imported ? [imported, ...raw.split(".").slice(1)].join(".") : raw;
         const attributes = opening ? attributeNames(opening) : new Set();
 
         if (raw === "HeroUIProvider" || resolved === "HeroUIProvider") {
@@ -327,13 +291,9 @@ function auditWithTypeScript(ts, files) {
 
         if (nativeControls.has(raw)) {
           const typeAttr = opening.attributes.properties.find(
-            (attribute) =>
-              ts.isJsxAttribute(attribute) && rawTagName(attribute.name) === "type",
+            (attribute) => ts.isJsxAttribute(attribute) && rawTagName(attribute.name) === "type",
           );
-          const type =
-            typeAttr && typeAttr.initializer && ts.isStringLiteral(typeAttr.initializer)
-              ? typeAttr.initializer.text
-              : "";
+          const type = typeAttr && typeAttr.initializer && ts.isStringLiteral(typeAttr.initializer) ? typeAttr.initializer.text : "";
           if (!(raw === "input" && nativeInputTypes.has(type))) {
             report(node, nativeControlMessage(raw));
           }
@@ -363,10 +323,7 @@ try {
   ts = null;
 }
 
-const errors =
-  ts && typeof ts.createSourceFile === "function"
-    ? auditWithTypeScript(ts, files)
-    : auditWithRegex(files);
+const errors = ts && typeof ts.createSourceFile === "function" ? auditWithTypeScript(ts, files) : auditWithRegex(files);
 
 if (errors.length > 0) {
   console.error(`HeroUI audit failed with ${errors.length} issue(s):`);

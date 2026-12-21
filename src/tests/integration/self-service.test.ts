@@ -136,7 +136,11 @@ test("password reset answers the same for every address and mails from a deferre
   try {
     const user = await data.user();
     data.ownAttempts(`reset:${digest(user.email)}`);
-    const stale = await db.orm.public.PasswordResetToken.create({ userId: user.id, hash: digest(randomToken()), expiresAt: new Date(Date.now() + 3_600_000) });
+    const stale = await db.orm.public.PasswordResetToken.create({
+      userId: user.id,
+      hash: digest(randomToken()),
+      expiresAt: new Date(Date.now() + 3_600_000),
+    });
 
     const known = await withDeferredWork(() => forgotPassword(post("/internal-api/account/forgot-password", { email: user.email }, ip)));
     const missing = await withDeferredWork(() => forgotPassword(post("/internal-api/account/forgot-password", { email: unknown }, ip)));
@@ -209,7 +213,12 @@ test("a reset token works once, applies the password policy, and ends every sess
       { userId: user.id, hash: digest(token), expiresAt: new Date(Date.now() + 3_600_000) },
       { userId: user.id, hash: digest(randomToken()), expiresAt: new Date(Date.now() + 3_600_000) },
     ]);
-    await db.orm.public.Session.create({ userId: user.id, tokenHash: uniqueName("token"), secondFactor: "TOTP", expiresAt: new Date(Date.now() + 86_400_000) });
+    await db.orm.public.Session.create({
+      userId: user.id,
+      tokenHash: uniqueName("token"),
+      secondFactor: "TOTP",
+      expiresAt: new Date(Date.now() + 86_400_000),
+    });
     const expired = randomToken();
     const other = await data.user();
     await db.orm.public.PasswordResetToken.create({ userId: other.id, hash: digest(expired), expiresAt: new Date(Date.now() - 1_000) });

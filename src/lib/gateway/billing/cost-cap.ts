@@ -45,9 +45,7 @@ export function estimateCost(
   endpoint = "",
 ): number {
   if (routePool(dep) === "subscription") return 0;
-  const served = gatewayPath(endpoint) === "/v1/systemone"
-    ? body
-    : applyProviderServiceMode(dep.kind, body, group.strategy, dep.model).body;
+  const served = gatewayPath(endpoint) === "/v1/systemone" ? body : applyProviderServiceMode(dep.kind, body, group.strategy, dep.model).body;
   const usage: Partial<TokenUsage> = {
     prompt_tokens: tokens.prompt,
     completion_tokens: tokens.completion,
@@ -115,17 +113,12 @@ function mediaCostFilter(principal: Principal, body: JsonMap, media: MediaCostPl
   const at = new Date();
   return {
     cap,
-    estimate: (dep, group) =>
-      estimateMediaCost(dep, group, body, media, at, trace.endpoint, cachedOperatorRates(group.alias)),
+    estimate: (dep, group) => estimateMediaCost(dep, group, body, media, at, trace.endpoint, cachedOperatorRates(group.alias)),
     hold: ceilings.length ? { principal, body, ceilings, output: snapshotOutput(body), holds: [], media } : null,
   };
 }
 
-export function costFilter(
-  principal: Principal,
-  body: JsonMap | null | undefined,
-  form?: FormData,
-): CostFilter | undefined {
+export function costFilter(principal: Principal, body: JsonMap | null | undefined, form?: FormData): CostFilter | undefined {
   const trace = principal.trace;
   const operation = trace ? mediaRouteOf(trace.endpoint)?.operation : undefined;
   if (trace && operation) {

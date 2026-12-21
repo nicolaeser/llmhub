@@ -3,7 +3,8 @@ import type { JsonMap } from "@/types/gateway";
 
 const MAX_METHODS = 1_000;
 const MAX_REF_HOPS = 8;
-const READ_WORD = /^(?:get|list|search|find|lookup|query|count|check|validate|verify|read|fetch|show|describe|estimate|call|info|status|version|ping|health)$/;
+const READ_WORD =
+  /^(?:get|list|search|find|lookup|query|count|check|validate|verify|read|fetch|show|describe|estimate|call|info|status|version|ping|health)$/;
 const DELETE_WORD = /^(?:delete|remove|destroy|purge|drop|cancel|revoke)$/;
 
 export function isOpenRpc(value: unknown): value is JsonMap {
@@ -30,7 +31,12 @@ function actionOf(method: string): string {
 
 function endpointOf(root: JsonMap, url: string | undefined): { server: string; path: string } {
   const declared = text(asMap(asList(root.servers)[0])?.url);
-  const candidate = declared && URL.canParse(declared) ? declared : declared.startsWith("/") && url && URL.canParse(declared, url) ? new URL(declared, url).href : "";
+  const candidate =
+    declared && URL.canParse(declared)
+      ? declared
+      : declared.startsWith("/") && url && URL.canParse(declared, url)
+        ? new URL(declared, url).href
+        : "";
   if (candidate && originOf(candidate)) {
     const parsed = new URL(candidate);
     return { server: parsed.origin, path: parsed.pathname.replace(/\/+$/, "") || "/rpc" };
@@ -63,7 +69,9 @@ export function openRpcToOpenApi(root: JsonMap, url?: string): JsonMap | null {
     if (required.length) body.required = required;
     const result = resolve(root, method.result);
     const byPosition = text(method.paramStructure) === "by-position";
-    const description = [text(method.description), byPosition ? "The server expects positional parameters; they are sent by name." : ""].filter(Boolean).join("\n\n");
+    const description = [text(method.description), byPosition ? "The server expects positional parameters; they are sent by name." : ""]
+      .filter(Boolean)
+      .join("\n\n");
     const tag = text(asMap(resolve(root, asList(method.tags)[0]))?.name);
     const operation: JsonMap = {
       operationId: uniqueName(name, taken),
@@ -76,7 +84,12 @@ export function openRpcToOpenApi(root: JsonMap, url?: string): JsonMap | null {
             "application/json": {
               schema: {
                 type: "object",
-                properties: { jsonrpc: { type: "string" }, id: {}, result: asMap(result?.schema) ?? {}, error: { type: "object", properties: { code: { type: "integer" }, message: { type: "string" } } } },
+                properties: {
+                  jsonrpc: { type: "string" },
+                  id: {},
+                  result: asMap(result?.schema) ?? {},
+                  error: { type: "object", properties: { code: { type: "integer" }, message: { type: "string" } } },
+                },
               },
             },
           },

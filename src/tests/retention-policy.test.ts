@@ -11,8 +11,7 @@ let leaseHeld = false;
 
 recordedDb.base = {
   Setting: {
-    first: (call) =>
-      whereValue(call.where, "key") === "enterprise" ? { key: "enterprise", value: JSON.stringify(enterprise) } : null,
+    first: (call) => (whereValue(call.where, "key") === "enterprise" ? { key: "enterprise", value: JSON.stringify(enterprise) } : null),
     createAndCount: (call) =>
       (call.args[0] as { key: string; value: string }[]).filter((row) => !(leaseHeld && row.key === RETENTION_LEASE)).length,
   },
@@ -43,9 +42,7 @@ const RETENTION_QUERIES: Record<string, { model: string; method: string; field: 
 type Clause = { field?: unknown; op?: unknown; args?: unknown[] };
 
 function ordersBy(call: DbCall, field: string): boolean {
-  return call.steps.some(
-    (step) => step.method === "orderBy" && step.args.some((arg) => (arg as Clause | undefined)?.field === field),
-  );
+  return call.steps.some((step) => step.method === "orderBy" && step.args.some((arg) => (arg as Clause | undefined)?.field === field));
 }
 
 function cutoffOf(call: DbCall | undefined, field: string): string | null {

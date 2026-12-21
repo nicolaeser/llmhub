@@ -18,10 +18,6 @@ test("mutations update client state instead of refreshing the router or revalida
   const files = sourceFiles(source);
   assert.ok(files.length > 100);
   for (const file of files) {
-    assert.doesNotMatch(
-      readFileSync(file, "utf8"),
-      /\brevalidate(Path|Tag)\s*\(|\brouter\.refresh\s*\(/,
-      path.relative(source, file),
-    );
+    assert.doesNotMatch(readFileSync(file, "utf8"), /\brevalidate(Path|Tag)\s*\(|\brouter\.refresh\s*\(/, path.relative(source, file));
   }
 });

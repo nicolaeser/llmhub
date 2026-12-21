@@ -5,7 +5,4 @@ import { mcpTokenParamsSchema } from "@/schemas/app/mcp-tokens";
 
 export const dynamic = "force-dynamic";
 
-export const DELETE = appRoute(
-  { permission: MCP_TOKEN_ISSUER, params: mcpTokenParamsSchema },
-  ({ params }) => revokeMcpToken(params.id),
-);
+export const DELETE = appRoute({ permission: MCP_TOKEN_ISSUER, params: mcpTokenParamsSchema }, ({ params }) => revokeMcpToken(params.id));

@@ -47,7 +47,10 @@ test("chat steps carry the gateway tool instruction once and drop it with the to
       { role: "system", content: "You are the app." },
       { role: "user", content: "Show my open deals" },
     ],
-    tools: [{ type: "function", function: { name: tools[0]!.name } }, { type: "function", function: { name: "Read" } }],
+    tools: [
+      { type: "function", function: { name: tools[0]!.name } },
+      { type: "function", function: { name: "Read" } },
+    ],
   };
   const first = stepBody(base, [], 0, false, toolset);
   const leading = (first.messages as JsonMap[])[0]!;

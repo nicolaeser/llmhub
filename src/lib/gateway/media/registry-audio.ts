@@ -34,8 +34,7 @@ function capabilities(change: Partial<MediaCapabilities>): MediaCapabilities {
 const speech = (voices: string[], streaming: boolean) =>
   capabilities({ inputs: ["text"], outputs: ["audio"], formats: SPEECH_FORMATS, voices, maxInputCharacters: 4096, streaming });
 
-const transcript = (formats: string[], streaming: boolean) =>
-  capabilities({ inputs: ["audio"], outputs: ["text"], formats, streaming });
+const transcript = (formats: string[], streaming: boolean) => capabilities({ inputs: ["audio"], outputs: ["text"], formats, streaming });
 
 export const AUDIO_MODELS: MediaModelSpec[] = [
   {

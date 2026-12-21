@@ -1,13 +1,6 @@
 import { accessWindowValid } from "@/lib/gateway/access/key-restrictions";
 import type { TemplateOption } from "@/types/model-templates";
-import type {
-  KeyAccessSummary,
-  KeyBindingKind,
-  KeyDraft,
-  KeyFieldsInput,
-  KeyPreset,
-  VirtualKeyView,
-} from "@/types/keys";
+import type { KeyAccessSummary, KeyBindingKind, KeyDraft, KeyFieldsInput, KeyPreset, VirtualKeyView } from "@/types/keys";
 
 export const KEY_EXPIRY_DAYS = [0, 30, 90, 365] as const;
 

@@ -8,15 +8,7 @@ import LabelKeysEditor from "@/components/usage/label-keys-editor";
 import { savePlatformLabelKeysAction } from "../_action";
 import { SettingSection } from "./setting-fields";
 
-export default function LabelKeysCard({
-  keys,
-  canManage,
-  onSaved,
-}: {
-  keys: string[];
-  canManage: boolean;
-  onSaved: (keys: string[]) => void;
-}) {
+export default function LabelKeysCard({ keys, canManage, onSaved }: { keys: string[]; canManage: boolean; onSaved: (keys: string[]) => void }) {
   const t = useTranslations("Settings.logging.labels");
   const showError = useErrorToast();
 

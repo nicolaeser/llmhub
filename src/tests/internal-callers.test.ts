@@ -175,7 +175,7 @@ function systemRows(endpoint: string) {
   const usage = recordedDb.called("UsageDaily", "add").map((call) => call.args[0] as JsonMap);
   const logs = recordedDb
     .called("RequestLog", "create")
-    .map((call) => (call.data as JsonMap))
+    .map((call) => call.data as JsonMap)
     .filter((row) => row.endpoint === endpoint);
   return { usage, logs };
 }
@@ -184,10 +184,7 @@ function assertSystemMetered(endpoint: string, model: string) {
   const { usage, logs } = systemRows(endpoint);
   assert.ok(usage.length > 0, endpoint);
   for (const slice of usage) {
-    assert.deepEqual(
-      [slice.keyId, slice.userId, slice.memberId, slice.projectId, slice.teamId, slice.orgId],
-      ["", "", "", "", "", ""],
-    );
+    assert.deepEqual([slice.keyId, slice.userId, slice.memberId, slice.projectId, slice.teamId, slice.orgId], ["", "", "", "", "", ""]);
     assert.equal(slice.model, model);
   }
   assert.ok(logs.length > 0, endpoint);
@@ -203,10 +200,7 @@ test("a system principal has no caller, no budget holder, and routes on the inte
   const { budgetChain } = await import("@/lib/gateway/billing/billing");
   const principal = systemPrincipal("mcp_builder");
   assert.equal(principal.actor, "system:mcp_builder");
-  assert.deepEqual(
-    [principal.teamId, principal.orgId, principal.userId, principal.memberId, principal.key],
-    ["", "", "", "", undefined],
-  );
+  assert.deepEqual([principal.teamId, principal.orgId, principal.userId, principal.memberId, principal.key], ["", "", "", "", undefined]);
   assert.deepEqual(principal.models, []);
   assert.deepEqual(principal.routeLimits, {});
   assert.equal(principal.pool, "internal");
@@ -309,15 +303,27 @@ test("the MCP builder drafts on internal routes, never a subscription, and is me
   recordedDb.reset(settingsWith({ [BUILDER_MODEL_KEY]: "chat-private" }));
   gateway.reply = () => chatReply(draft);
   const result = await runAsPrincipal(platformAdmin, () => draftMcpServer(input));
-  assert.deepEqual(result.tools.map((tool) => tool.name), ["list_pets"]);
+  assert.deepEqual(
+    result.tools.map((tool) => tool.name),
+    ["list_pets"],
+  );
   assert.ok(upstreamHosts().length > 0);
-  assert.ok(upstreamHosts().every((host) => host === "private-chat.test"), upstreamHosts().join());
+  assert.ok(
+    upstreamHosts().every((host) => host === "private-chat.test"),
+    upstreamHosts().join(),
+  );
   assertSystemMetered("internal:mcp_builder", "chat-private");
 
   resetGateway();
   recordedDb.reset(settingsWith({ [BUILDER_MODEL_KEY]: "chat-plan" }));
-  await assert.rejects(runAsPrincipal(platformAdmin, () => draftMcpServer(input)), /MCP_BUILDER_MODEL/);
-  await assert.rejects(runAsPrincipal(platformAdmin, () => setBuilderModel("chat-plan")), /MCP_BUILDER_MODEL/);
+  await assert.rejects(
+    runAsPrincipal(platformAdmin, () => draftMcpServer(input)),
+    /MCP_BUILDER_MODEL/,
+  );
+  await assert.rejects(
+    runAsPrincipal(platformAdmin, () => setBuilderModel("chat-plan")),
+    /MCP_BUILDER_MODEL/,
+  );
   assert.deepEqual(gateway.upstream, []);
   assert.deepEqual(await runAsPrincipal(platformAdmin, () => setBuilderModel("CHAT-PRIVATE")), { model: "chat-private" });
 });
@@ -351,13 +357,20 @@ test("the MCP builder asks for structured output, falls back once on a 400, and 
   resetGateway();
   recordedDb.reset(settingsWith({ [BUILDER_MODEL_KEY]: "chat-private", [BUILDER_JEV_MODEL_KEY]: "jev-private" }));
   gateway.reply = (call) => {
-    if (call.body?.response_format) return Response.json({ error: { message: "response_format is not supported", type: "invalid_request_error" } }, { status: 400 });
+    if (call.body?.response_format)
+      return Response.json({ error: { message: "response_format is not supported", type: "invalid_request_error" } }, { status: 400 });
     return chatReply(new URL(call.url).hostname === "private-jev.test" ? review : draft);
   };
   const result = await runAsPrincipal(platformAdmin, () => draftMcpServer(input));
-  assert.deepEqual(result.tools.map((tool) => tool.name), ["list_pets"]);
+  assert.deepEqual(
+    result.tools.map((tool) => tool.name),
+    ["list_pets"],
+  );
   const hosts = upstreamHosts();
-  assert.ok(hosts.every((host) => host === "private-chat.test" || host === "private-jev.test"), hosts.join());
+  assert.ok(
+    hosts.every((host) => host === "private-chat.test" || host === "private-jev.test"),
+    hosts.join(),
+  );
   for (const host of ["private-chat.test", "private-jev.test"]) {
     const calls = gateway.upstream.filter((call) => new URL(call.url).hostname === host);
     assert.ok(calls.length >= 2, host);
@@ -372,7 +385,10 @@ test("the MCP builder asks for structured output, falls back once on a 400, and 
 
   recordedDb.reset(settingsWith({ [BUILDER_MODEL_KEY]: "chat-private" }));
   assert.deepEqual(await runAsPrincipal(platformAdmin, () => saveBuilderJevModel("JEV-PRIVATE")), { model: "jev-private" });
-  await assert.rejects(runAsPrincipal(platformAdmin, () => saveBuilderJevModel("chat-plan")), /MCP_BUILDER_MODEL/);
+  await assert.rejects(
+    runAsPrincipal(platformAdmin, () => saveBuilderJevModel("chat-plan")),
+    /MCP_BUILDER_MODEL/,
+  );
   assert.deepEqual(await runAsPrincipal(platformAdmin, () => saveBuilderJevModel("")), { model: "" });
 });
 
@@ -502,9 +518,18 @@ test("saving Jev from a hub provider needs a chat alias routable on the internal
     vector_stores: { embedding_model: "", embedding_dimensions: 0, ocr_model: "", rerank_model: "" },
   });
   resetGateway();
-  await assert.rejects(runAsPrincipal(platformAdmin, () => saveCatalogSettings(input("chat-plan"))), /MODEL_NOT_ROUTABLE/);
-  await assert.rejects(runAsPrincipal(platformAdmin, () => saveCatalogSettings(input(""))), /MODEL_REQUIRED/);
-  await assert.rejects(runAsPrincipal(platformAdmin, () => saveCatalogSettings(input("no-such-model"))), /UNKNOWN_MODEL/);
+  await assert.rejects(
+    runAsPrincipal(platformAdmin, () => saveCatalogSettings(input("chat-plan"))),
+    /MODEL_NOT_ROUTABLE/,
+  );
+  await assert.rejects(
+    runAsPrincipal(platformAdmin, () => saveCatalogSettings(input(""))),
+    /MODEL_REQUIRED/,
+  );
+  await assert.rejects(
+    runAsPrincipal(platformAdmin, () => saveCatalogSettings(input("no-such-model"))),
+    /UNKNOWN_MODEL/,
+  );
   const parked = await runAsPrincipal(platformAdmin, () => saveCatalogSettings(input("", false)));
   assert.equal(parked.settings.catalog_jev.source, "provider");
   const saved = await runAsPrincipal(platformAdmin, () => saveCatalogSettings(input("Jev-Private")));
@@ -562,7 +587,9 @@ test("Jev endpoint sources validate their address and a stored key never follows
   assert.equal(replaced.settings.catalog_jev.base_url, "https://jev.example.test");
   assert.equal(replaced.jevKeySet, true);
 
-  gateway.enterprise = { catalog_jev: { enabled: true, source: "custom", model: "acme/decider", api_key: storedKey, base_url: "https://jev.example.test" } };
+  gateway.enterprise = {
+    catalog_jev: { enabled: true, source: "custom", model: "acme/decider", api_key: storedKey, base_url: "https://jev.example.test" },
+  };
   await assert.rejects(save({ source: "system_one" }), /JEV_KEY_REENTER/);
   await assert.rejects(save({ base_url: "https://other.example.test" }), /JEV_KEY_REENTER/);
   assert.equal((await save({ base_url: "https://jev.example.test/" })).jevKeySet, true);
@@ -570,7 +597,16 @@ test("Jev endpoint sources validate their address and a stored key never follows
   assert.equal(parkedOnProvider.settings.catalog_jev.base_url, "https://jev.example.test");
   assert.equal(parkedOnProvider.jevKeySet, true);
 
-  gateway.enterprise = { catalog_jev: { enabled: true, source: "provider", alias: "jev-private", model: "jev-latest", api_key: storedKey, base_url: "https://jev.example.test" } };
+  gateway.enterprise = {
+    catalog_jev: {
+      enabled: true,
+      source: "provider",
+      alias: "jev-private",
+      model: "jev-latest",
+      api_key: storedKey,
+      base_url: "https://jev.example.test",
+    },
+  };
   await assert.rejects(save({ source: "system_one" }), /JEV_KEY_REENTER/);
   assert.equal((await save({ base_url: "https://jev.example.test" })).jevKeySet, true);
 
@@ -598,7 +634,10 @@ test("the semantic cache embeds with the admin-chosen model on internal routes f
   assert.ok(first.slot.semantic);
   assert.deepEqual(upstreamHosts(), ["private-embed.test"]);
   const usage = recordedDb.called("UsageDaily", "add").map((call) => call.args[0] as JsonMap);
-  assert.deepEqual(usage.map((slice) => [slice.keyId, slice.model]), [["key-1", "text-embed-private"]]);
+  assert.deepEqual(
+    usage.map((slice) => [slice.keyId, slice.model]),
+    [["key-1", "text-embed-private"]],
+  );
 
   resetGateway();
   const governed = await lookup(caller({ dataRules: true }), "text-embed-private");
@@ -637,11 +676,20 @@ test("store models run on internal routes while caller-chosen RAG models stay on
   const restricted = caller();
 
   resetGateway();
-  const vectors = await embedTexts({ principal: restricted, endpoint: "/v1/vector_stores/vs_1/search", model: "text-embed-private", dimensions: 0, texts: ["hi"] });
+  const vectors = await embedTexts({
+    principal: restricted,
+    endpoint: "/v1/vector_stores/vs_1/search",
+    model: "text-embed-private",
+    dimensions: 0,
+    texts: ["hi"],
+  });
   assert.equal(vectors.length, 1);
   assert.deepEqual(upstreamHosts(), ["private-embed.test"]);
-  const metered = recordedDb.called("RequestLog", "create").map((call) => (call.data as JsonMap));
-  assert.deepEqual(metered.map((row) => [row.keyId, row.endpoint]), [["key-1", "/v1/vector_stores/vs_1/search"]]);
+  const metered = recordedDb.called("RequestLog", "create").map((call) => call.data as JsonMap);
+  assert.deepEqual(
+    metered.map((row) => [row.keyId, row.endpoint]),
+    [["key-1", "/v1/vector_stores/vs_1/search"]],
+  );
 
   resetGateway();
   await assert.rejects(
@@ -673,7 +721,10 @@ test("store models run on internal routes while caller-chosen RAG models stay on
       usage: rerankUsage,
     });
   resetGateway();
-  await assert.rejects(rerank(open, "rerank-private", "caller"), (err: unknown) => err instanceof GateError && err.status === 404 && err.message === "no deployment for model");
+  await assert.rejects(
+    rerank(open, "rerank-private", "caller"),
+    (err: unknown) => err instanceof GateError && err.status === 404 && err.message === "no deployment for model",
+  );
   await assert.rejects(rerank(restricted, "rerank-public", "caller"), (err: unknown) => err instanceof GateError && err.status === 403);
   assert.deepEqual(gateway.upstream, []);
   assert.equal((await rerank(open, "rerank-public", "caller")).depId, "public-rerank");
@@ -721,9 +772,7 @@ test("model tests run as a system call for platform settings managers only", asy
 
   resetGateway();
   gateway.reply = () => Response.json({ error: { message: "bad key" } }, { status: 401 });
-  const failed = await runAsPrincipal(platformAdmin, () =>
-    testFeatureModel({ feature: "mcp_builder", role: "chat", model: "chat-public" }),
-  );
+  const failed = await runAsPrincipal(platformAdmin, () => testFeatureModel({ feature: "mcp_builder", role: "chat", model: "chat-public" }));
   assert.deepEqual([failed.ok, failed.status, failed.error], [false, 401, "bad key"]);
   assertSystemMetered("internal:model_test", "chat-public");
 
@@ -736,9 +785,14 @@ test("model tests run as a system call for platform settings managers only", asy
     runAsPrincipal(platformAdmin, () => testFeatureModel({ feature: "mcp_builder", role: "embedding", model: "chat-public" })),
     /VALIDATION/,
   );
-  await assert.rejects(runAsPrincipal(platformAdmin, () => testFeatureModel({ feature: "cache", role: "embedding" })), /MODEL_REQUIRED/);
   await assert.rejects(
-    runAsPrincipal(session([PERMISSIONS.SETTINGS_READ]), () => testFeatureModel({ feature: "cache", role: "embedding", model: "text-embed-private" })),
+    runAsPrincipal(platformAdmin, () => testFeatureModel({ feature: "cache", role: "embedding" })),
+    /MODEL_REQUIRED/,
+  );
+  await assert.rejects(
+    runAsPrincipal(session([PERMISSIONS.SETTINGS_READ]), () =>
+      testFeatureModel({ feature: "cache", role: "embedding", model: "text-embed-private" }),
+    ),
     /FORBIDDEN/,
   );
   await assert.rejects(
@@ -776,14 +830,31 @@ test("usage groups system rows as system and company scopes never include them",
   });
   const rows = [slice({}), slice({ userId: "user-1" }), slice({ orgId: "org-1", keyId: "key-1" })];
   assert.deepEqual(rows.map(systemSlice), [true, false, false]);
-  assert.deepEqual(groupSpend(rows, "orgId").map((row) => row.name).sort(), ["org-1", SYSTEM_SLICE, "unassigned"].sort());
-  assert.deepEqual(groupSpend(rows, "userId").map((row) => row.name).sort(), [SYSTEM_SLICE, "unassigned", "user-1"].sort());
-  assert.deepEqual(groupRequestHealth(rows, "keyId").map((row) => row.name).sort(), ["key-1", SYSTEM_SLICE, "unassigned"].sort());
+  assert.deepEqual(
+    groupSpend(rows, "orgId")
+      .map((row) => row.name)
+      .sort(),
+    ["org-1", SYSTEM_SLICE, "unassigned"].sort(),
+  );
+  assert.deepEqual(
+    groupSpend(rows, "userId")
+      .map((row) => row.name)
+      .sort(),
+    [SYSTEM_SLICE, "unassigned", "user-1"].sort(),
+  );
+  assert.deepEqual(
+    groupRequestHealth(rows, "keyId")
+      .map((row) => row.name)
+      .sort(),
+    ["key-1", SYSTEM_SLICE, "unassigned"].sort(),
+  );
 
   const company = spendScopeFor({ company: "org-1", seesAll: true, userId: "u1" });
   const own = spendScopeFor({ company: null, seesAll: false, userId: "u1" });
   const visible = (scope: { orgId?: string; userId?: string }) =>
-    rows.filter((row) => (scope.orgId === undefined || row.orgId === scope.orgId) && (scope.userId === undefined || row.userId === scope.userId));
+    rows.filter(
+      (row) => (scope.orgId === undefined || row.orgId === scope.orgId) && (scope.userId === undefined || row.userId === scope.userId),
+    );
   assert.equal(visible(company).some(systemSlice), false);
   assert.equal(visible(own).some(systemSlice), false);
   assert.equal(visible(spendScopeFor({ company: null, seesAll: true, userId: "u1" })).some(systemSlice), true);
@@ -859,10 +930,7 @@ test("request logs name system calls by feature", async () => {
   const root = fileURLToPath(new URL("../..", import.meta.url));
   const messages = (locale: string) =>
     Object.fromEntries(
-      ["Common", "Logs", "Guardrails"].map((name) => [
-        name,
-        JSON.parse(readFileSync(path.join(root, "lang", locale, `${name}.json`), "utf8")),
-      ]),
+      ["Common", "Logs", "Guardrails"].map((name) => [name, JSON.parse(readFileSync(path.join(root, "lang", locale, `${name}.json`), "utf8"))]),
     );
   const row: RequestLogRow = {
     id: "req_1",

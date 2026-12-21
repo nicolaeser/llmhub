@@ -151,14 +151,8 @@ test("each kind keeps at most ten sessions and one installation keeps one app se
     const user = await data.user();
     for (let index = 0; index < 3; index += 1) await storedRow(user.id, { kind: "web", token: randomToken() });
     for (let index = 0; index < 11; index += 1) await appSession(user.id);
-    assert.equal(
-      (await db.orm.public.Session.where({ userId: user.id, kind: "app" }).aggregate((a) => ({ total: a.count() }))).total,
-      10,
-    );
-    assert.equal(
-      (await db.orm.public.Session.where({ userId: user.id, kind: "web" }).aggregate((a) => ({ total: a.count() }))).total,
-      3,
-    );
+    assert.equal((await db.orm.public.Session.where({ userId: user.id, kind: "app" }).aggregate((a) => ({ total: a.count() }))).total, 10);
+    assert.equal((await db.orm.public.Session.where({ userId: user.id, kind: "web" }).aggregate((a) => ({ total: a.count() }))).total, 3);
 
     const installation = randomUUID();
     const first = await appSession(user.id, installation);

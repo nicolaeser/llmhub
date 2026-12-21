@@ -11,7 +11,15 @@ import { actionFail } from "@/lib/http/action-result";
 import { loadConsentAction } from "./_action";
 import ConsentForm from "./_components/consent-form";
 
-const PAGE_ERRORS = new Set(["client_unknown", "client_metadata", "redirect_uri", "request_invalid", "request_expired", "resource_missing", "rate_limited"]);
+const PAGE_ERRORS = new Set([
+  "client_unknown",
+  "client_metadata",
+  "redirect_uri",
+  "request_invalid",
+  "request_expired",
+  "resource_missing",
+  "rate_limited",
+]);
 
 export default function AuthorizePage() {
   const t = useTranslations("OAuth");
@@ -25,7 +33,9 @@ export default function AuthorizePage() {
 
   const failure =
     reason !== undefined && reason !== null
-      ? PAGE_ERRORS.has(reason) ? reason : "other"
+      ? PAGE_ERRORS.has(reason)
+        ? reason
+        : "other"
       : requestId === null || consent.error === "OAUTH_REQUEST_EXPIRED"
         ? "request_expired"
         : null;

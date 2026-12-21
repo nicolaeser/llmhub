@@ -1,18 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import {
-  Button,
-  Card,
-  Checkbox,
-  Chip,
-  Fieldset,
-  Input,
-  Label,
-  TextField,
-  toast,
-  type useOverlayState,
-} from "@heroui/react";
+import { Button, Card, Checkbox, Chip, Fieldset, Input, Label, TextField, toast, type useOverlayState } from "@heroui/react";
 import { useTranslations } from "next-intl";
 import { isActionFail } from "@/lib/http/action-result";
 import { permissionCatalog, permissionsByDomain } from "@/lib/auth/permissions";
@@ -52,9 +41,7 @@ export default function RoleEditorDialog({
         description: description.trim() || null,
         permissions: selected,
       };
-      const result = editing
-        ? await updateRoleAction(editing.id, { ...input, revision: editing.revision })
-        : await createRoleAction(input);
+      const result = editing ? await updateRoleAction(editing.id, { ...input, revision: editing.revision }) : await createRoleAction(input);
       if (isActionFail(result)) {
         toast.danger(errorText(result.error));
         return;
@@ -79,9 +66,7 @@ export default function RoleEditorDialog({
       <div className="grid gap-4 sm:grid-cols-2">
         <TextField fullWidth value={name} onChange={setName} isDisabled={pending} maxLength={80}>
           <Label>{t("fields.name")}</Label>
-          <Input
-            placeholder={editing?.templateKey ? t("templateName", { key: editing.templateKey }) : undefined}
-          />
+          <Input placeholder={editing?.templateKey ? t("templateName", { key: editing.templateKey }) : undefined} />
         </TextField>
         <TextField fullWidth value={description} onChange={setDescription} isDisabled={pending} maxLength={500}>
           <Label>{t("fields.description")}</Label>
@@ -89,9 +74,7 @@ export default function RoleEditorDialog({
         </TextField>
       </div>
       <p className="text-sm text-muted">{t("levelsHint")}</p>
-      {platformOnly.some((permission) => grantable.includes(permission)) ? (
-        <p className="text-sm text-muted">{t("platformOnlyHint")}</p>
-      ) : null}
+      {platformOnly.some((permission) => grantable.includes(permission)) ? <p className="text-sm text-muted">{t("platformOnlyHint")}</p> : null}
       <div className="space-y-3">
         {permissionsByDomain(grantable).map((group) => {
           const chosen = group.permissions.filter((permission) => selected.includes(permission)).length;
@@ -133,9 +116,7 @@ export default function RoleEditorDialog({
                             isSelected={selected.includes(permission)}
                             isDisabled={pending}
                             onChange={(checked) =>
-                              setSelected((current) =>
-                                checked ? [...current, permission] : current.filter((item) => item !== permission),
-                              )
+                              setSelected((current) => (checked ? [...current, permission] : current.filter((item) => item !== permission)))
                             }
                           >
                             <Checkbox.Content>

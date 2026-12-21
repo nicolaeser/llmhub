@@ -44,10 +44,7 @@ const provider = {
   refreshAnswer: "valid" as "valid" | "unavailable" | "rate_limited",
   offlineAccess: true,
 };
-const issued = new Map<
-  string,
-  { challenge: string; nonce: string; email: string; nonceOverride?: string; scope?: string; sid?: string }
->();
+const issued = new Map<string, { challenge: string; nonce: string; email: string; nonceOverride?: string; scope?: string; sid?: string }>();
 const refreshGrants = new Map<string, { email: string; sid: string }>();
 const tokenRequests: URLSearchParams[] = [];
 let issuer = "";
@@ -117,9 +114,7 @@ function identityProvider(req: IncomingMessage, res: ServerResponse) {
       authorization_endpoint: `${issuer}/authorize`,
       token_endpoint: `${issuer}/token`,
       jwks_uri: `${issuer}/jwks`,
-      token_endpoint_auth_methods_supported: provider.basic
-        ? ["client_secret_basic", "client_secret_post"]
-        : ["client_secret_post"],
+      token_endpoint_auth_methods_supported: provider.basic ? ["client_secret_basic", "client_secret_post"] : ["client_secret_post"],
       ...(provider.offersAppRoles
         ? {
             scopes_supported: ["openid", "email", "profile", "app_roles", ...(provider.offlineAccess ? ["offline_access"] : [])],
@@ -149,12 +144,7 @@ function identityProvider(req: IncomingMessage, res: ServerResponse) {
       const grant = issued.get(form.get("code") ?? "");
       const verifier = form.get("code_verifier") ?? "";
       const client = clientCredentials(req, form);
-      if (
-        !grant ||
-        client.secret !== process.env.OIDC_CLIENT_SECRET ||
-        client.id !== CLIENT_ID ||
-        pkceChallenge(verifier) !== grant.challenge
-      ) {
+      if (!grant || client.secret !== process.env.OIDC_CLIENT_SECRET || client.id !== CLIENT_ID || pkceChallenge(verifier) !== grant.challenge) {
         return json(400, { error: "invalid_grant" });
       }
       const now = Math.floor(Date.now() / 1000);
@@ -364,10 +354,9 @@ async function startCheckAs(session: AuthenticatedSession, email: string) {
     nonce: authorize.searchParams.get("nonce") ?? "",
     email,
   });
-  const callback = new NextRequest(
-    `http://localhost:3000/sso/callback?code=${code}&state=${authorize.searchParams.get("state")}`,
-    { headers: { cookie: `${OIDC_STATE_COOKIE}=${checkCookie}` } },
-  );
+  const callback = new NextRequest(`http://localhost:3000/sso/callback?code=${code}&state=${authorize.searchParams.get("state")}`, {
+    headers: { cookie: `${OIDC_STATE_COOKIE}=${checkCookie}` },
+  });
   return { authorize, callback };
 }
 
@@ -394,8 +383,7 @@ async function checkAs(session: AuthenticatedSession, email: string) {
 test("an upgraded installation keeps everyone signed in with their role when the provider starts offering app roles", async () => {
   const data = new TestData();
   const email = `${uniqueName("sso")}@example.test`;
-  const templateOf = async () =>
-    (await db.orm.public.User.where({ email }).include("role").firstOrThrow()).role?.templateKey;
+  const templateOf = async () => (await db.orm.public.User.where({ email }).include("role").firstOrThrow()).role?.templateKey;
   try {
     await data.user();
     provider.appRoles = ["finance"];
@@ -424,8 +412,7 @@ test("an upgraded installation keeps everyone signed in with their role when the
 test("with roles from the provider, sign-in follows the app_roles claim and refuses people without a role", async () => {
   const data = new TestData();
   const email = `${uniqueName("sso")}@example.test`;
-  const templateOf = async () =>
-    (await db.orm.public.User.where({ email }).include("role").firstOrThrow()).role?.templateKey;
+  const templateOf = async () => (await db.orm.public.User.where({ email }).include("role").firstOrThrow()).role?.templateKey;
   try {
     await data.user();
     await withProviderRoles(true);
@@ -480,10 +467,7 @@ test("roles from the provider turn on only after a check sign-in whose app roles
 
     provider.appRoles = ["admin"];
     await checkAs(session, checker);
-    assert.deepEqual(await checked(owner.id).then((check) => [check?.result, check?.email]), [
-      "admin",
-      checker,
-    ]);
+    assert.deepEqual(await checked(owner.id).then((check) => [check?.result, check?.email]), ["admin", checker]);
     assert.equal(appRolesOf(await turnOn()), true);
     assert.equal(appRolesOf(await runAsPrincipal(session, () => setAppRolesMode({ id: providerId, on: false }))), false);
     assert.equal(await count(db.orm.public.User.where({ email: checker })), 0);
@@ -671,10 +655,13 @@ test("back-channel logout ends the sessions of that provider session or subject 
     const sessions = () => count(db.orm.public.Session.where({ userId: user.id }));
     assert.equal(await sessions(), 2);
     const links = await db.orm.public.SsoSession.where((row) => row.session.some((session) => session.userId.eq(user.id))).all();
-    assert.deepEqual(links.map((link) => [link.sid, link.subject, link.refreshToken]).sort(), [
-      [sidFirst, `sub-${email}`, null],
-      [sidSecond, `sub-${email}`, null],
-    ].sort());
+    assert.deepEqual(
+      links.map((link) => [link.sid, link.subject, link.refreshToken]).sort(),
+      [
+        [sidFirst, `sub-${email}`, null],
+        [sidSecond, `sub-${email}`, null],
+      ].sort(),
+    );
 
     const forged = logoutToken({ sub: `sub-${email}` }).split(".");
     forged[2] = forged[2].split("").reverse().join("");
@@ -696,7 +683,10 @@ test("back-channel logout ends the sessions of that provider session or subject 
     const bySid = await backchannel(logoutToken({ sid: sidFirst }));
     assert.equal(bySid.status, 200);
     assert.equal(await sessions(), 1);
-    assert.equal((await db.orm.public.SsoSession.where((row) => row.session.some((session) => session.userId.eq(user.id))).firstOrThrow()).sid, sidSecond);
+    assert.equal(
+      (await db.orm.public.SsoSession.where((row) => row.session.some((session) => session.userId.eq(user.id))).firstOrThrow()).sid,
+      sidSecond,
+    );
 
     assert.equal((await backchannel(logoutToken({ sub: `sub-${email}` }))).status, 200);
     assert.equal(await sessions(), 0);
@@ -824,9 +814,7 @@ async function personalCredentials(userId: string) {
   return async () => {
     const results = await Promise.allSettled([
       authenticateBearer(virtualKey),
-      authenticateManagementKey(
-        new Request("http://localhost:3000/api/mgmt/keys", { headers: { authorization: `Bearer ${managementKey}` } }),
-      ),
+      authenticateManagementKey(new Request("http://localhost:3000/api/mgmt/keys", { headers: { authorization: `Bearer ${managementKey}` } })),
       authenticateBearer(mintTryBearer(userId)),
     ]);
     return results.map((result) => result.status === "fulfilled");

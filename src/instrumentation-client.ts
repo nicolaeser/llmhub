@@ -8,9 +8,6 @@ const sentry = options.dsn
     })
   : undefined;
 
-export function onRouterTransitionStart(
-  url: string,
-  navigationType: "push" | "replace" | "traverse",
-): void {
+export function onRouterTransitionStart(url: string, navigationType: "push" | "replace" | "traverse"): void {
   void sentry?.then((Sentry) => Sentry.captureRouterTransitionStart(url, navigationType));
 }

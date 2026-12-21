@@ -154,7 +154,16 @@
       }
     },
     {
-      "files": ["src/lib/**", "src/types/**", "src/schemas/**", "src/worker/**", "src/app/api/**", "src/app/internal-api/**", "src/app/scim/**", "src/app/sso/**"],
+      "files": [
+        "src/lib/**",
+        "src/types/**",
+        "src/schemas/**",
+        "src/worker/**",
+        "src/app/api/**",
+        "src/app/internal-api/**",
+        "src/app/scim/**",
+        "src/app/sso/**"
+      ],
       "rules": {
         "eslint/no-restricted-imports": [
           "error",

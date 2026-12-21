@@ -179,13 +179,7 @@ export default function KeyDetailRoute({ params }: { params: Promise<{ id: strin
           >
             {({ isPending }) => (
               <>
-                {isPending ? (
-                  <Spinner color="current" size="sm" />
-                ) : paused ? (
-                  <Play size={16} aria-hidden />
-                ) : (
-                  <Pause size={16} aria-hidden />
-                )}
+                {isPending ? <Spinner color="current" size="sm" /> : paused ? <Play size={16} aria-hidden /> : <Pause size={16} aria-hidden />}
                 {paused ? t("resume") : t("pause.action")}
               </>
             )}
@@ -219,12 +213,7 @@ export default function KeyDetailRoute({ params }: { params: Promise<{ id: strin
                 }}
               >
                 {menuItems.map((item) => (
-                  <Dropdown.Item
-                    key={item.id}
-                    id={item.id}
-                    textValue={item.label}
-                    variant={item.id === "revoke" ? "danger" : "default"}
-                  >
+                  <Dropdown.Item key={item.id} id={item.id} textValue={item.label} variant={item.id === "revoke" ? "danger" : "default"}>
                     {item.label}
                   </Dropdown.Item>
                 ))}
@@ -245,15 +234,7 @@ export default function KeyDetailRoute({ params }: { params: Promise<{ id: strin
     {
       id: "limits",
       label: tDetail("tab", { tab: "limits" }),
-      panel: (
-        <LimitsTab
-          data={data}
-          now={now}
-          onEdit={edit}
-          onBudget={() => budgetState.open()}
-          onBoost={() => boostState.open()}
-        />
-      ),
+      panel: <LimitsTab data={data} now={now} onEdit={edit} onBudget={() => budgetState.open()} onBoost={() => boostState.open()} />,
     },
     {
       id: "security",

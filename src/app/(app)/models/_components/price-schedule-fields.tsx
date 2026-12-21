@@ -5,13 +5,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import TimeZonePicker from "@/components/console/time-zone-picker";
 import { formats } from "@/i18n/formats";
-import {
-  clockMinute,
-  MAX_PRICE_WINDOWS,
-  minuteClock,
-  scheduleOverlaps,
-  validPrice,
-} from "@/lib/gateway/billing/price-schedule";
+import { clockMinute, MAX_PRICE_WINDOWS, minuteClock, scheduleOverlaps, validPrice } from "@/lib/gateway/billing/price-schedule";
 import { clockTime } from "@/lib/utils/clock";
 import type { PriceWindowDraft } from "@/types/models";
 
@@ -66,9 +60,7 @@ export default function PriceScheduleFields({
               <TimeField
                 fullWidth
                 value={clockTime(w.start)}
-                onChange={(value) =>
-                  patch(w.key, { start: value ? minuteClock(value.hour * 60 + value.minute) : "" })
-                }
+                onChange={(value) => patch(w.key, { start: value ? minuteClock(value.hour * 60 + value.minute) : "" })}
                 isInvalid={start === null || sameTime}
                 isDisabled={isDisabled}
               >
@@ -81,9 +73,7 @@ export default function PriceScheduleFields({
               <TimeField
                 fullWidth
                 value={clockTime(w.end)}
-                onChange={(value) =>
-                  patch(w.key, { end: value ? minuteClock(value.hour * 60 + value.minute) : "" })
-                }
+                onChange={(value) => patch(w.key, { end: value ? minuteClock(value.hour * 60 + value.minute) : "" })}
                 isInvalid={end === null || sameTime}
                 isDisabled={isDisabled}
               >
@@ -153,12 +143,7 @@ export default function PriceScheduleFields({
           onChange={onTimeZoneChange}
         />
       ) : null}
-      <Button
-        size="sm"
-        variant="secondary"
-        isDisabled={isDisabled || windows.length >= MAX_PRICE_WINDOWS}
-        onPress={add}
-      >
+      <Button size="sm" variant="secondary" isDisabled={isDisabled || windows.length >= MAX_PRICE_WINDOWS} onPress={add}>
         <Plus size={14} aria-hidden />
         {t("add")}
       </Button>

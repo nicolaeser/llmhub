@@ -22,13 +22,19 @@ const NUMERIC = /^\d+$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HEX_ID = /^[0-9a-f]{8,}$/i;
 const OPAQUE_ID = /^[A-Za-z0-9_-]{16,}$/;
-const TRACKING_HOST = /(?:google-analytics|googletagmanager|doubleclick|segment\.io|sentry\.io|hotjar|mixpanel|amplitude|intercom|facebook\.com\/tr|clarity\.ms|newrelic|datadoghq)/i;
+const TRACKING_HOST =
+  /(?:google-analytics|googletagmanager|doubleclick|segment\.io|sentry\.io|hotjar|mixpanel|amplitude|intercom|facebook\.com\/tr|clarity\.ms|newrelic|datadoghq)/i;
 const TRACKING_PATH = /(?:^|\/)(?:collect|beacon|telemetry|analytics|track|events?|log|metrics|pixel|rum)(?:$|\/)/i;
-const API_KEY_QUERY = /^(?:api[-_]?key|apikey|key|access[-_]?token|auth[-_]?token|token|sig|signature|session(?:id)?|sid|jwt|password|passwd|client[-_]?secret)$/i;
+const API_KEY_QUERY =
+  /^(?:api[-_]?key|apikey|key|access[-_]?token|auth[-_]?token|token|sig|signature|session(?:id)?|sid|jwt|password|passwd|client[-_]?secret)$/i;
 
 export function isHar(value: unknown): value is JsonMap {
   const log = asMap(asMap(value)?.log);
-  return Boolean(log && Array.isArray(log.entries) && (typeof log.version === "string" || asMap(log.creator) || log.entries.some((entry) => asMap(asMap(entry)?.request))));
+  return Boolean(
+    log &&
+    Array.isArray(log.entries) &&
+    (typeof log.version === "string" || asMap(log.creator) || log.entries.some((entry) => asMap(asMap(entry)?.request))),
+  );
 }
 
 function headerList(value: unknown): SampleParam[] {
@@ -123,7 +129,8 @@ function bodySample(entry: Entry): SampleBody | null {
       return map && name ? [{ name, value: text(map.value), description: "", required: true, file: Boolean(text(map.fileName)) }] : [];
     });
     if (!fields.length && mimeType === "application/x-www-form-urlencoded") {
-      for (const [name, value] of new URLSearchParams(textBody(post))) fields.push({ name, value, description: "", required: true, file: false });
+      for (const [name, value] of new URLSearchParams(textBody(post)))
+        fields.push({ name, value, description: "", required: true, file: false });
     }
     return { kind: mimeType === "multipart/form-data" ? "multipart" : "form", fields };
   }
@@ -143,9 +150,15 @@ function responseSample(entry: Entry): SampleResponse | null {
   if (status < 100) return null;
   const content = asMap(response.content);
   const mimeType = text(content?.mimeType).split(";")[0]!.trim().toLowerCase();
-  const body = typeof content?.text === "string" && content.text.length <= MAX_BODY_CHARS && text(content.encoding) !== "base64" ? content.text : "";
+  const body =
+    typeof content?.text === "string" && content.text.length <= MAX_BODY_CHARS && text(content.encoding) !== "base64" ? content.text : "";
   const parsed = /json/.test(mimeType) && body ? parseJsonSafe(body) : undefined;
-  return { status, description: text(response.statusText) || `HTTP ${status}`, contentType: mimeType, samples: parsed === undefined ? [] : [parsed] };
+  return {
+    status,
+    description: text(response.statusText) || `HTTP ${status}`,
+    contentType: mimeType,
+    samples: parsed === undefined ? [] : [parsed],
+  };
 }
 
 function mergeBodies(left: SampleBody | null, right: SampleBody | null): SampleBody | null {
@@ -164,7 +177,9 @@ function mergeBodies(left: SampleBody | null, right: SampleBody | null): SampleB
 function authOf(entries: Entry[]): SampleAuth | null {
   const found = entries.map((entry) => headerAuth(entry.headers)).filter((auth): auth is SampleAuth => Boolean(auth));
   if (found.length) return JSON.parse(mostCommon(found.map((auth) => JSON.stringify(auth)))) as SampleAuth;
-  const query = entries.flatMap((entry) => entry.query.filter((param) => /^(?:api[-_]?key|apikey|key|access[-_]?token)$/i.test(param.name)).map((param) => param.name));
+  const query = entries.flatMap((entry) =>
+    entry.query.filter((param) => /^(?:api[-_]?key|apikey|key|access[-_]?token)$/i.test(param.name)).map((param) => param.name),
+  );
   const name = mostCommon(query);
   return name ? { type: "apikey", name, in: "query" } : null;
 }
@@ -179,7 +194,10 @@ function nameOf(method: string, path: string): string {
 
 export function harToOpenApi(root: JsonMap): JsonMap | null {
   const log = asMap(root.log) ?? {};
-  const entries = asList(log.entries).slice(0, MAX_ENTRIES).flatMap((raw) => entryOf(raw) ?? []).filter(apiLike);
+  const entries = asList(log.entries)
+    .slice(0, MAX_ENTRIES)
+    .flatMap((raw) => entryOf(raw) ?? [])
+    .filter(apiLike);
   if (!entries.length) return null;
   const origin = mostCommon(entries.map((entry) => entry.url.origin));
   const kept = entries.filter((entry) => entry.url.origin === origin);
@@ -203,8 +221,16 @@ export function harToOpenApi(root: JsonMap): JsonMap | null {
         queryNames.set(param.name, known);
       }
     }
-    const query: SampleParam[] = [...queryNames].map(([name, { count, value }]) => ({ name, value, description: "", required: count === group.entries.length && group.entries.length > 1 }));
-    const body = group.method === "GET" || group.method === "DELETE" ? null : group.entries.map(bodySample).reduce<SampleBody | null>((merged, next) => mergeBodies(merged, next), null);
+    const query: SampleParam[] = [...queryNames].map(([name, { count, value }]) => ({
+      name,
+      value,
+      description: "",
+      required: count === group.entries.length && group.entries.length > 1,
+    }));
+    const body =
+      group.method === "GET" || group.method === "DELETE"
+        ? null
+        : group.entries.map(bodySample).reduce<SampleBody | null>((merged, next) => mergeBodies(merged, next), null);
     const responses: SampleResponse[] = [];
     for (const entry of group.entries) {
       const response = responseSample(entry);

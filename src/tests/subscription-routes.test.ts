@@ -131,7 +131,10 @@ test("model lists show only the aliases each path can serve", async () => {
   const { listedIn } = await import("@/lib/gateway/routing/route-pool");
   const models = await pricedModels(new Date());
   const listed = (pool: "api" | "subscription") =>
-    models.filter((model) => listedIn(model, pool)).map((model) => model.alias).sort();
+    models
+      .filter((model) => listedIn(model, pool))
+      .map((model) => model.alias)
+      .sort();
   assert.deepEqual(listed("api"), ["gpt-5.5", "gpt-api", "overflow-only"]);
   assert.deepEqual(listed("subscription"), ["gpt-5.5", "grok-build"]);
 });
@@ -161,9 +164,7 @@ test("/api/v1 never routes to subscriptions and /api/subscription/v1 reaches API
   await assert.rejects(
     withDeployment(["gpt-api"], {}, pick, { pool: "subscription" }),
     (err: unknown) =>
-      err instanceof GateError &&
-      err.status === 404 &&
-      err.message === "model gpt-api has no subscription route; use api/gpt-api",
+      err instanceof GateError && err.status === 404 && err.message === "model gpt-api has no subscription route; use api/gpt-api",
   );
   await assert.rejects(
     forwardToModel(["grok-build"], apiCaller, "/embeddings", { input: "hi" }),
@@ -192,11 +193,7 @@ test("subscription model requests run in the subscription pool and /api/v1 reque
     assert.equal(viaApi.status, 404, dir);
     assert.match(viaApi.message, /\/api\/subscription\/v1/, dir);
     const viaPlan = await errorOf(await subscription.POST!(gatewayRequest(`/api/subscription/${dir}`, body("gpt-api"))));
-    assert.deepEqual(
-      [viaPlan.status, viaPlan.message],
-      [404, "model gpt-api has no subscription route; use api/gpt-api"],
-      dir,
-    );
+    assert.deepEqual([viaPlan.status, viaPlan.message], [404, "model gpt-api has no subscription route; use api/gpt-api"], dir);
   }
   assert.deepEqual(gateway.upstream, []);
 });
@@ -210,7 +207,10 @@ test("subscription model listings come from the subscription pool", async () => 
   assert.ok(plan.includes("grok-build") && plan.includes("api/gpt-api") && !plan.includes("gpt-api"), plan.join());
   const discovered = await list(subscriptionApp, "/api/subscription/v1/models?limit=1000");
   assert.ok(discovered.includes("anthropic/grok-build") && discovered.includes("anthropic/api/gpt-api"), discovered.join());
-  assert.ok(discovered.every((id) => id.startsWith("anthropic/")), discovered.join());
+  assert.ok(
+    discovered.every((id) => id.startsWith("anthropic/")),
+    discovered.join(),
+  );
   assert.equal(new Set(discovered).size, discovered.length, discovered.join());
   const api = await list(gatewayApp, "/api/v1/models");
   assert.ok(api.includes("gpt-api") && !api.includes("grok-build"), api.join());
@@ -218,11 +218,10 @@ test("subscription model listings come from the subscription pool", async () => 
     (await (await surfaceRoute(surface, "v1/models/[id]")).GET!(getRequest(url), { params: Promise.resolve({ id: "grok-build" }) })).status;
   assert.equal(await retrieve(subscriptionApp, "/api/subscription/v1/models/grok-build"), 200);
   assert.equal(await retrieve(gatewayApp, "/api/v1/models/grok-build"), 404);
-  const retrieved = await (await surfaceRoute(subscriptionApp, "v1/models/[id]")).GET!(
-    getRequest("/api/subscription/v1/models/anthropic%2Fapi%2Fgpt-api"),
-    { params: Promise.resolve({ id: "anthropic/api/gpt-api" }) },
-  );
-  assert.equal((await retrieved.json() as { id: string }).id, "anthropic/api/gpt-api");
+  const retrieved = await (
+    await surfaceRoute(subscriptionApp, "v1/models/[id]")
+  ).GET!(getRequest("/api/subscription/v1/models/anthropic%2Fapi%2Fgpt-api"), { params: Promise.resolve({ id: "anthropic/api/gpt-api" }) });
+  assert.equal(((await retrieved.json()) as { id: string }).id, "anthropic/api/gpt-api");
 });
 
 test("the api/ prefix selects the API pool on the subscription surface only", async () => {
@@ -258,7 +257,13 @@ test("a prefixed model runs on the API pool and a fallback can move from plan qu
   const surface = { pool: "subscription" as const };
   assert.equal((await withDeployment(["api/gpt-5.5"], {}, pick, surface)).result, "openai");
   assert.equal((await withDeployment(["gpt-5.5"], {}, pick, surface)).result, "chatgpt");
-  groups.set("mixed-limited", groupRow("mixed-limited", [{ id: "plan-seat", kind: "codex" }, { id: "paygo", kind: "openai" }]));
+  groups.set(
+    "mixed-limited",
+    groupRow("mixed-limited", [
+      { id: "plan-seat", kind: "codex" },
+      { id: "paygo", kind: "openai" },
+    ]),
+  );
   try {
     const limited = async (dep: { id: string }) => {
       if (dep.id === "plan-seat") throw new GateError(429, "rate_limit_exceeded", "limit reached");
@@ -300,23 +305,53 @@ test("the API fallback switch moves exhausted subscription requests to the API r
     all: () => fallbackKinds.kinds.map((kind) => ({ kind, strategy: "smart", apiFallback: true })),
   };
   const aliases = ["spill-a", "spill-b", "spill-on", "spill-cool", "spill-c", "spill-d", "spill-e", "spill-sub"];
-  groups.set("spill-a", groupRow("spill-a", [{ id: "seat-a", kind: "codex" }, { id: "paygo-a", kind: "openai" }]));
-  groups.set("spill-b", groupRow("spill-b", [{ id: "seat-b", kind: "codex" }, { id: "paygo-b", kind: "openai" }]));
-  groups.set("spill-on", groupRow("spill-on", [{ id: "seat-on", kind: "codex" }, { id: "paygo-on", kind: "openai" }]));
-  groups.set("spill-cool", groupRow("spill-cool", [{ id: "seat-cool", kind: "codex" }, { id: "paygo-cool", kind: "openai" }]));
+  groups.set(
+    "spill-a",
+    groupRow("spill-a", [
+      { id: "seat-a", kind: "codex" },
+      { id: "paygo-a", kind: "openai" },
+    ]),
+  );
+  groups.set(
+    "spill-b",
+    groupRow("spill-b", [
+      { id: "seat-b", kind: "codex" },
+      { id: "paygo-b", kind: "openai" },
+    ]),
+  );
+  groups.set(
+    "spill-on",
+    groupRow("spill-on", [
+      { id: "seat-on", kind: "codex" },
+      { id: "paygo-on", kind: "openai" },
+    ]),
+  );
+  groups.set(
+    "spill-cool",
+    groupRow("spill-cool", [
+      { id: "seat-cool", kind: "codex" },
+      { id: "paygo-cool", kind: "openai" },
+    ]),
+  );
   groups.set("spill-c", groupRow("spill-c", [{ id: "seat-c", kind: "codex" }]));
   groups.set("spill-d", {
-    ...groupRow("spill-d", [{ id: "seat-d", kind: "codex" }, { id: "paygo-d", kind: "openai" }]),
+    ...groupRow("spill-d", [
+      { id: "seat-d", kind: "codex" },
+      { id: "paygo-d", kind: "openai" },
+    ]),
     fallbackGroups: ["spill-sub"],
   });
   groups.set("spill-sub", groupRow("spill-sub", [{ id: "plan-sub", kind: "codex" }]));
-  groups.set("spill-e", groupRow("spill-e", [{ id: "seat-e", kind: "codex" }, { id: "paygo-busy", kind: "openai" }]));
+  groups.set(
+    "spill-e",
+    groupRow("spill-e", [
+      { id: "seat-e", kind: "codex" },
+      { id: "paygo-busy", kind: "openai" },
+    ]),
+  );
   try {
     forgetAccountPolicies();
-    await assert.rejects(
-      withDeployment(["spill-a"], {}, limited, surface),
-      (err: unknown) => err instanceof GateError && err.status === 429,
-    );
+    await assert.rejects(withDeployment(["spill-a"], {}, limited, surface), (err: unknown) => err instanceof GateError && err.status === 429);
     assert.deepEqual(tried.splice(0), ["seat-a"]);
 
     fallbackKinds.kinds = ["claude"];
@@ -335,10 +370,7 @@ test("the API fallback switch moves exhausted subscription requests to the API r
     assert.equal((await withDeployment(["spill-cool"], {}, limited, surface)).result, "paygo-cool");
     assert.deepEqual(tried.splice(0), ["paygo-cool"]);
 
-    await assert.rejects(
-      withDeployment(["spill-c"], {}, limited, surface),
-      (err: unknown) => err instanceof GateError && err.status === 429,
-    );
+    await assert.rejects(withDeployment(["spill-c"], {}, limited, surface), (err: unknown) => err instanceof GateError && err.status === 429);
     assert.deepEqual(tried.splice(0), ["seat-c"]);
 
     const planFirst = await withDeployment(["spill-d"], {}, limited, surface);
@@ -407,7 +439,10 @@ test("the subscription model list adds the API models with the api/ prefix and a
     api.map((entry) => entry.id),
     ["gpt-5.5", "gpt-api", "overflow-only", "auto"],
   );
-  assert.equal(api.some((entry) => "route" in entry || "description" in entry), false);
+  assert.equal(
+    api.some((entry) => "route" in entry || "description" in entry),
+    false,
+  );
   const limited = modelEntries(models, "subscription", (alias) => alias !== "gpt-api" && alias !== "grok-build", created);
   assert.deepEqual(
     limited.map((entry) => entry.id),
@@ -474,7 +509,16 @@ test("model lists keep variants and additional names beside their model and labe
   );
   assert.deepEqual(
     modelEntries(models, "subscription", all, created, { extraNames: false }).map((entry) => entry.id),
-    ["claude-opus-5-5", "claude-opus-5-5-fast", "gpt-5.5", "gpt-5.5-fast", "gpt-image-2", "api/claude-opus-5-5", "api/claude-opus-5-5-fast", "api/qwen4-35b-a3b"],
+    [
+      "claude-opus-5-5",
+      "claude-opus-5-5-fast",
+      "gpt-5.5",
+      "gpt-5.5-fast",
+      "gpt-image-2",
+      "api/claude-opus-5-5",
+      "api/claude-opus-5-5-fast",
+      "api/qwen4-35b-a3b",
+    ],
   );
   assert.deepEqual(
     extraNameEntries(models, "subscription", all, created).map((entry) => entry.id),
@@ -527,7 +571,10 @@ test("the API model list carries embedding models for keys allowed to use them, 
 
 test("a model served by both pools is priced per pool", async () => {
   const { pricedModels } = await import("@/lib/gateway/catalog/model-pricing");
-  const row = groupRow("priced-mixed", [{ id: "p-sub", kind: "codex" }, { id: "p-api", kind: "openai" }]);
+  const row = groupRow("priced-mixed", [
+    { id: "p-sub", kind: "codex" },
+    { id: "p-api", kind: "openai" },
+  ]);
   row.deployments[1]!.costInput = 0.002;
   row.deployments[1]!.costOutput = 0.006;
   groups.set("priced-mixed", row);

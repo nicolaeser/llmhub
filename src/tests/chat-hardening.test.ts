@@ -3,13 +3,7 @@ import { randomBytes } from "node:crypto";
 import { test } from "bun:test";
 import { deflateRawSync } from "node:zlib";
 import sharp from "sharp";
-import {
-  attachmentContentHeaders,
-  attachmentEtag,
-  declaredUnpackedBytes,
-  etagMatches,
-  sanitizeAttachmentName,
-} from "@/lib/chat/attachments";
+import { attachmentContentHeaders, attachmentEtag, declaredUnpackedBytes, etagMatches, sanitizeAttachmentName } from "@/lib/chat/attachments";
 import {
   CHAT_ATTACHMENT_CACHE,
   CHAT_ATTACHMENT_REVALIDATE,
@@ -134,12 +128,24 @@ test("only the chat's own image tool may hand image ids to the chat", () => {
       failureCode: () => "UPSTREAM_ERROR",
     });
   const imageCheck = (tool: McpBoundTool) => isImageTool(tool, image);
-  const remote = parsePipeBlock(sinkFor(imageCheck).toolEnd(0, record(bound("remote", GENERATE_IMAGE_TOOL), structured))[0]!.trim());
+  const remote = parsePipeBlock(
+    sinkFor(imageCheck)
+      .toolEnd(0, record(bound("remote", GENERATE_IMAGE_TOOL), structured))[0]!
+      .trim(),
+  );
   assert.equal(remote?.event, HUB_TOOL_END);
   assert.equal(remote?.data.images, undefined);
-  const other = parsePipeBlock(sinkFor(imageCheck).toolEnd(0, record(bound("media", "text_to_speech"), structured))[0]!.trim());
+  const other = parsePipeBlock(
+    sinkFor(imageCheck)
+      .toolEnd(0, record(bound("media", "text_to_speech"), structured))[0]!
+      .trim(),
+  );
   assert.equal(other?.data.images, undefined);
-  const own = parsePipeBlock(sinkFor(imageCheck).toolEnd(0, record(bound("media", GENERATE_IMAGE_TOOL), structured))[0]!.trim());
+  const own = parsePipeBlock(
+    sinkFor(imageCheck)
+      .toolEnd(0, record(bound("media", GENERATE_IMAGE_TOOL), structured))[0]!
+      .trim(),
+  );
   assert.deepEqual(own?.data.images, structured.images);
 });
 
@@ -170,23 +176,40 @@ test("images are always re-encoded without metadata, and large opaque PNGs becom
   assert.equal(sentMeta.exif, undefined);
   assert.deepEqual([sentMeta.width, sentMeta.height], [40, 30]);
 
-  const webp = new Uint8Array(await sharp({ create: { width: 30, height: 20, channels: 3, background: "#224488" } }).webp().withMetadata().toBuffer());
+  const webp = new Uint8Array(
+    await sharp({ create: { width: 30, height: 20, channels: 3, background: "#224488" } })
+      .webp()
+      .withMetadata()
+      .toBuffer(),
+  );
   const sentWebp = await modelImage(webp, "image/webp");
   assert.equal(sentWebp.mimeType, "image/webp");
   assert.equal((await sharp(sentWebp.bytes).metadata()).format, "webp");
 
   const side = 1400;
-  const opaque = new Uint8Array(await sharp(randomBytes(side * side * 3), { raw: { width: side, height: side, channels: 3 } }).png().toBuffer());
+  const opaque = new Uint8Array(
+    await sharp(randomBytes(side * side * 3), { raw: { width: side, height: side, channels: 3 } })
+      .png()
+      .toBuffer(),
+  );
   const opaqueSent = await modelImage(opaque, "image/png");
   assert.equal(opaqueSent.mimeType, "image/jpeg");
   assert.equal((await sharp(opaqueSent.bytes).metadata()).format, "jpeg");
 
-  const clear = new Uint8Array(await sharp(randomBytes(side * side * 4), { raw: { width: side, height: side, channels: 4 } }).png().toBuffer());
+  const clear = new Uint8Array(
+    await sharp(randomBytes(side * side * 4), { raw: { width: side, height: side, channels: 4 } })
+      .png()
+      .toBuffer(),
+  );
   const clearSent = await modelImage(clear, "image/png");
   assert.equal(clearSent.mimeType, "image/png");
   assert.ok(clearSent.bytes.byteLength > CHAT_IMAGE_PNG_MAX_BYTES);
 
-  const small = new Uint8Array(await sharp({ create: { width: 16, height: 16, channels: 3, background: "#000000" } }).png().toBuffer());
+  const small = new Uint8Array(
+    await sharp({ create: { width: 16, height: 16, channels: 3, background: "#000000" } })
+      .png()
+      .toBuffer(),
+  );
   assert.equal((await modelImage(small, "image/png")).mimeType, "image/png");
 
   assert.equal(expectedImageBytes({ size: 1_000, width: 100, height: 50 }), 1_000);
@@ -195,7 +218,10 @@ test("images are always re-encoded without metadata, and large opaque PNGs becom
 });
 
 test("attachments that do not fit become notes that say why", () => {
-  assert.equal(imageNote("a.png", "budget"), "[Image a.png: not shown, because the attachments of this request are too large to send together.]");
+  assert.equal(
+    imageNote("a.png", "budget"),
+    "[Image a.png: not shown, because the attachments of this request are too large to send together.]",
+  );
   assert.equal(documentNote("old.pdf", "older"), "[Document old.pdf: a PDF shared earlier in this conversation; it is not included again.]");
   assert.deepEqual(userMessage({ text: "", attachments: [{ kind: "document_note", name: "big.pdf", reason: "budget" }] }), {
     role: "user",

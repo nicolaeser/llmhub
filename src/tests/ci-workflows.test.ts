@@ -9,7 +9,15 @@ import { parse } from "yaml";
 import { buildVersion } from "../../scripts/build-version.mjs";
 
 type Value = string | number | boolean | null | { [key: string]: Value } | Value[];
-type Step = { name?: string; id?: string; uses?: string; run?: string; if?: string; env?: Record<string, string>; with?: Record<string, string> };
+type Step = {
+  name?: string;
+  id?: string;
+  uses?: string;
+  run?: string;
+  if?: string;
+  env?: Record<string, string>;
+  with?: Record<string, string>;
+};
 type Job = {
   name?: string;
   needs?: string | string[];
@@ -21,8 +29,18 @@ type Job = {
   env?: Record<string, string>;
   steps: Step[];
 };
-type Workflow = { on: Record<string, Record<string, string[]> | null>; permissions: unknown; concurrency: { group: string; "cancel-in-progress": string }; jobs: Record<string, Job> };
-type PullRequest = { number: number; created_at: string; head: { ref: string; sha: string; repo: { full_name: string } }; base: { ref: string } };
+type Workflow = {
+  on: Record<string, Record<string, string[]> | null>;
+  permissions: unknown;
+  concurrency: { group: string; "cancel-in-progress": string };
+  jobs: Record<string, Job>;
+};
+type PullRequest = {
+  number: number;
+  created_at: string;
+  head: { ref: string; sha: string; repo: { full_name: string } };
+  base: { ref: string };
+};
 type PushRun = { created_at: string; conclusion: string | null; path?: string };
 type Scenario = {
   event: string;
@@ -65,7 +83,9 @@ function evaluate(expression: string, context: Record<string, Value>): Value {
     if (token === "null") return null;
     if (/^\d+$/.test(token)) return Number(token);
     if (!/^[A-Za-z_]/.test(token) || tokens[index] === "(") throw new Error(`unsupported token ${token} in ${expression}`);
-    return token.split(".").reduce<Value>((value, key) => (value && typeof value === "object" && !Array.isArray(value) ? value[key] ?? null : null), context);
+    return token
+      .split(".")
+      .reduce<Value>((value, key) => (value && typeof value === "object" && !Array.isArray(value) ? (value[key] ?? null) : null), context);
   }
   function comparison(): Value {
     let left = primary();
@@ -154,7 +174,9 @@ function githubContext(scenario: Scenario): Record<string, Value> {
 
 function ghStub() {
   const file = path.join(scratch, "gh");
-  writeFileSync(file, `#!/usr/bin/env bash
+  writeFileSync(
+    file,
+    `#!/usr/bin/env bash
 set -euo pipefail
 [ "$1" = api ] || exit 64
 shift
@@ -178,7 +200,8 @@ case "\${endpoint}" in
   *) echo "unexpected endpoint \${endpoint}" >&2; exit 65 ;;
 esac
 if [ -n "\${program}" ]; then jq -r "\${program}" <<<"\${body}"; else printf '%s\\n' "\${body}"; fi
-`);
+`,
+  );
   chmodSync(file, 0o755);
   return scratch;
 }
@@ -209,7 +232,12 @@ function runGate(scenario: Scenario) {
     },
   });
   assert.equal(result.status, 0, result.stderr);
-  const outputs = Object.fromEntries(readFileSync(output, "utf8").trim().split("\n").map((line) => line.split("=", 2) as [string, string]));
+  const outputs = Object.fromEntries(
+    readFileSync(output, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => line.split("=", 2) as [string, string]),
+  );
   return { outputs, calls: readFileSync(calls, "utf8").trim().split("\n").filter(Boolean) };
 }
 
@@ -228,7 +256,9 @@ function simulate(scenario: Scenario) {
     assert.ok(name, "the job graph has a cycle or an unknown need");
     pending.splice(pending.indexOf(name), 1);
     const job = ci.jobs[name]!;
-    const needs = Object.fromEntries(needsOf(job).map((need) => [need, { result: result[need]!, outputs: need === "gate" ? gate.outputs : {} }]));
+    const needs = Object.fromEntries(
+      needsOf(job).map((need) => [need, { result: result[need]!, outputs: need === "gate" ? gate.outputs : {} }]),
+    );
     const ready = needsOf(job).every((need) => result[need] === "success");
     result[name] = ready && condition(job.if, { ...context, needs }) ? "success" : "skipped";
   }
@@ -277,7 +307,11 @@ describe("event matrix", () => {
     ],
     [
       "push to a branch with an open fork pull request of the same name",
-      { event: "push", ref: "refs/heads/feature/ci", openPulls: [pullRequest("feature/ci", "main", { fork: true, created: "2026-12-20T09:00:00Z" })] },
+      {
+        event: "push",
+        ref: "refs/heads/feature/ci",
+        openPulls: [pullRequest("feature/ci", "main", { fork: true, created: "2026-12-20T09:00:00Z" })],
+      },
       ["gate", ...VERIFY],
     ],
     [
@@ -305,7 +339,9 @@ describe("event matrix", () => {
     ],
     [
       "same-repo pull request whose only earlier push run belongs to another workflow",
-      prScenario("feature/ci", "main", { pushRuns: [{ created_at: "2026-12-21T10:00:05Z", conclusion: "success", path: ".github/workflows/codeql.yml" }] }),
+      prScenario("feature/ci", "main", {
+        pushRuns: [{ created_at: "2026-12-21T10:00:05Z", conclusion: "success", path: ".github/workflows/codeql.yml" }],
+      }),
       ["gate", "dependencies", ...VERIFY],
     ],
     [
@@ -327,7 +363,11 @@ describe("event matrix", () => {
     ["pull request from main to development", prScenario("main", "development"), ["gate", "dependencies"]],
     ["fork pull request to main", prScenario("feature/ci", "main", { fork: true }), ["gate", "dependencies", ...VERIFY]],
     ["fork pull request from a fork branch named main", prScenario("main", "main", { fork: true }), ["gate", "dependencies", ...VERIFY]],
-    ["fork pull request from a fork branch named development", prScenario("development", "development", { fork: true }), ["gate", "dependencies", ...VERIFY]],
+    [
+      "fork pull request from a fork branch named development",
+      prScenario("development", "development", { fork: true }),
+      ["gate", "dependencies", ...VERIFY],
+    ],
   ];
   for (const [label, scenario, expected] of cases) {
     test(label, () => {
@@ -338,10 +378,28 @@ describe("event matrix", () => {
   }
 
   test("tags and every other event never start the workflow", () => {
-    for (const ref of ["refs/tags/v2026.12.21.a1b2c3d", "refs/tags/vdev2026.12.21.a1b2c3d", "refs/tags/main", "refs/tags/development", "refs/tags/latest"]) {
+    for (const ref of [
+      "refs/tags/v2026.12.21.a1b2c3d",
+      "refs/tags/vdev2026.12.21.a1b2c3d",
+      "refs/tags/main",
+      "refs/tags/development",
+      "refs/tags/latest",
+    ]) {
       assert.equal(simulate({ event: "push", ref }).triggered, false, ref);
     }
-    for (const event of ["workflow_dispatch", "schedule", "release", "pull_request_target", "merge_group", "repository_dispatch", "workflow_run", "workflow_call", "create", "delete", "registry_package"]) {
+    for (const event of [
+      "workflow_dispatch",
+      "schedule",
+      "release",
+      "pull_request_target",
+      "merge_group",
+      "repository_dispatch",
+      "workflow_run",
+      "workflow_call",
+      "create",
+      "delete",
+      "registry_package",
+    ]) {
       assert.equal(simulate({ event, ref: "refs/heads/main" }).triggered, false, event);
     }
     assert.deepEqual(Object.keys(ci.on).sort(), ["pull_request", "push"]);
@@ -358,7 +416,12 @@ describe("event matrix", () => {
     ] as const) {
       const pr = pullRequest("feature/ci", "main", { created: opened });
       const push = simulate({ event: "push", ref: "refs/heads/feature/ci", runCreated: run, openPulls: [pr] });
-      const pull = simulate({ event: "pull_request", ref: "refs/pull/17/merge", pullRequest: pr, pushRuns: [{ created_at: run, conclusion: null }] });
+      const pull = simulate({
+        event: "pull_request",
+        ref: "refs/pull/17/merge",
+        pullRequest: pr,
+        pushRuns: [{ created_at: run, conclusion: null }],
+      });
       assert.equal(push.jobs.includes("checks"), expectedPush, `push run, pull request opened ${opened}`);
       assert.equal(pull.jobs.includes("checks"), expectedPull, `pull request run, opened ${opened}`);
     }
@@ -380,7 +443,8 @@ describe("event matrix", () => {
 });
 
 describe("publishing", () => {
-  const publishCondition = "needs.gate.outputs.publish == 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/development')";
+  const publishCondition =
+    "needs.gate.outputs.publish == 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/development')";
 
   test("publish jobs need every verify job and repeat the release branch guard", () => {
     const closure = (name: string): string[] => needsOf(ci.jobs[name]!).flatMap((need) => [need, ...closure(need)]);
@@ -397,8 +461,13 @@ describe("publishing", () => {
     assert.equal(buildVersion("main", SHA, "2026-12-21").imageTag, "latest");
     assert.equal(buildVersion("development", SHA, "2026-12-21").imageTag, "dev");
     for (const branch of ["Main", "feature/ci", "dev", "latest"]) assert.throws(() => buildVersion(branch, SHA, "2026-12-21"));
-    const workflows = readdirSync(path.join(root, ".github/workflows")).map((name) => read(`.github/workflows/${name}`)).join("\n");
-    assert.deepEqual(workflows.match(/docker\s+(?:push|tag)\b|imagetools create|build-push-action/g), ["build-push-action", "imagetools create"]);
+    const workflows = readdirSync(path.join(root, ".github/workflows"))
+      .map((name) => read(`.github/workflows/${name}`))
+      .join("\n");
+    assert.deepEqual(workflows.match(/docker\s+(?:push|tag)\b|imagetools create|build-push-action/g), [
+      "build-push-action",
+      "imagetools create",
+    ]);
     const build = ci.jobs["publish-image"]!.steps.find((step) => step.id === "build")!.with!;
     assert.equal(build.tags, undefined);
     assert.equal(build.push, undefined);
@@ -411,13 +480,16 @@ describe("publishing", () => {
     const digests = mkdtempSync(path.join(scratch, "digests-"));
     for (const digest of ["a", "b"]) writeFileSync(path.join(digests, digest.repeat(64)), "");
     const bin = mkdtempSync(path.join(scratch, "bin-"));
-    writeFileSync(path.join(bin, "docker"), `#!/usr/bin/env bash
+    writeFileSync(
+      path.join(bin, "docker"),
+      `#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "\${DOCKER_CALLS}"
 while [ "$#" -gt 0 ]; do
   if [ "$1" = --metadata-file ]; then printf '{"containerimage.descriptor":{"digest":"sha256:%s"}}' "$(printf 'c%.0s' {1..64})" > "$2"; fi
   shift
 done
-`);
+`,
+    );
     chmodSync(path.join(bin, "docker"), 0o755);
     const attempt = (event: string, ref: string, tag: string) => {
       const calls = path.join(scratch, `docker-${Math.random().toString(36).slice(2)}`);
@@ -427,15 +499,24 @@ done
         encoding: "utf8",
         env: {
           NODE_ENV: process.env.NODE_ENV,
-          PATH: `${bin}:${process.env.PATH}`, GITHUB_EVENT_NAME: event, GITHUB_REF: ref, IMAGE_TAG: tag,
-          IMAGE: "ghcr.io/example/llmhub", RUNNER_TEMP: scratch, GITHUB_OUTPUT: path.join(scratch, "manifest-output"), DOCKER_CALLS: calls,
+          PATH: `${bin}:${process.env.PATH}`,
+          GITHUB_EVENT_NAME: event,
+          GITHUB_REF: ref,
+          IMAGE_TAG: tag,
+          IMAGE: "ghcr.io/example/llmhub",
+          RUNNER_TEMP: scratch,
+          GITHUB_OUTPUT: path.join(scratch, "manifest-output"),
+          DOCKER_CALLS: calls,
         },
       });
       return { status: result.status, calls: readFileSync(calls, "utf8").trim() };
     };
     const latest = attempt("push", "refs/heads/main", "latest");
     assert.equal(latest.status, 0);
-    assert.match(latest.calls, /^buildx imagetools create --tag ghcr\.io\/example\/llmhub:latest --metadata-file \S+ ghcr\.io\/example\/llmhub@sha256:a{64} ghcr\.io\/example\/llmhub@sha256:b{64}$/);
+    assert.match(
+      latest.calls,
+      /^buildx imagetools create --tag ghcr\.io\/example\/llmhub:latest --metadata-file \S+ ghcr\.io\/example\/llmhub@sha256:a{64} ghcr\.io\/example\/llmhub@sha256:b{64}$/,
+    );
     assert.equal(attempt("push", "refs/heads/development", "dev").status, 0);
     for (const [event, ref, tag] of [
       ["push", "refs/heads/main", "dev"],
@@ -475,11 +556,17 @@ describe("permissions and secrets", () => {
 
   test("every job declares its permissions and a timeout, and only publish jobs write", () => {
     const writes: Record<string, string[]> = {};
-    for (const [workflow, jobs] of [["ci", ci.jobs], ["codeql", codeql.jobs]] as const) {
+    for (const [workflow, jobs] of [
+      ["ci", ci.jobs],
+      ["codeql", codeql.jobs],
+    ] as const) {
       for (const [name, job] of Object.entries(jobs)) {
         assert.ok(job.permissions, `${workflow}.${name} permissions`);
         assert.ok(Number(job["timeout-minutes"]) > 0, `${workflow}.${name} timeout`);
-        const scopes = Object.entries(job.permissions).filter(([, level]) => level === "write").map(([scope]) => scope).sort();
+        const scopes = Object.entries(job.permissions)
+          .filter(([, level]) => level === "write")
+          .map(([scope]) => scope)
+          .sort();
         if (scopes.length) writes[`${workflow}.${name}`] = scopes;
       }
     }
@@ -492,7 +579,12 @@ describe("permissions and secrets", () => {
   });
 
   test("no job that can run for a pull request references a secret", () => {
-    const scenarios = [prScenario("feature/ci", "main"), prScenario("feature/ci", "main", { fork: true }), prScenario("development", "main"), prScenario("main", "main", { fork: true })];
+    const scenarios = [
+      prScenario("feature/ci", "main"),
+      prScenario("feature/ci", "main", { fork: true }),
+      prScenario("development", "main"),
+      prScenario("main", "main", { fork: true }),
+    ];
     const reachable = new Set(scenarios.flatMap((scenario) => simulate(scenario).jobs));
     for (const name of Object.keys(ci.jobs)) {
       if (ci.jobs[name]!.if !== undefined && /github\.event_name == 'push'/.test(ci.jobs[name]!.if!)) continue;
@@ -570,8 +662,11 @@ describe("runs", () => {
     const references: string[] = [];
     for (const name of files) {
       const source = read(name);
-      for (const [reference] of source.matchAll(/\b[a-z0-9][\w.-]*(?:\/[\w.-]+)*(?::[\w.-]+)?@sha256:[0-9a-f]{64}\b/g)) references.push(`${name}: ${reference}`);
-      for (const [reference, tag] of source.matchAll(/(?:^FROM\s+|\bimage:\s*["']?|["'`\s])((?:[a-z0-9.-]+\/)*[a-z0-9][\w.-]*:(v?\d+\.\d+\.\d+[\w.-]*))/gm)) {
+      for (const [reference] of source.matchAll(/\b[a-z0-9][\w.-]*(?:\/[\w.-]+)*(?::[\w.-]+)?@sha256:[0-9a-f]{64}\b/g))
+        references.push(`${name}: ${reference}`);
+      for (const [reference, tag] of source.matchAll(
+        /(?:^FROM\s+|\bimage:\s*["']?|["'`\s])((?:[a-z0-9.-]+\/)*[a-z0-9][\w.-]*:(v?\d+\.\d+\.\d+[\w.-]*))/gm,
+      )) {
         if (tag) references.push(`${name}: ${reference.trim()}`);
       }
     }
@@ -599,14 +694,28 @@ describe("runs", () => {
 
   test("CI keeps every quality and security check", () => {
     const commands = (name: string) => ci.jobs[name]!.steps.map((step) => step.run ?? step.uses ?? "").join("\n");
-    for (const command of ["bun run check", "bun run format:check", "bun scripts/audit-production.mjs", "bun run typecheck", "bun run lint", "bun run test"]) {
+    for (const command of [
+      "bun run check",
+      "bun run format:check",
+      "bun scripts/audit-production.mjs",
+      "bun run typecheck",
+      "bun run lint",
+      "bun run test",
+    ]) {
       assert.ok(commands("checks").includes(command), command);
     }
-    for (const command of ['bun run migrations:check "${base}"', "bun run db:migrate", "bun --bun prisma migration check", "bun --bun prisma db verify --strict", "bun run test:integration"]) {
+    for (const command of [
+      'bun run migrations:check "${base}"',
+      "bun run db:migrate",
+      "bun --bun prisma migration check",
+      "bun --bun prisma db verify --strict",
+      "bun run test:integration",
+    ]) {
       assert.ok(commands("integration").includes(command), command);
     }
     assert.ok(commands("migrations").includes("bun run test:migrations"));
-    for (const name of ["integration", "migrations"]) assert.equal((ci.jobs[name] as unknown as { services: { postgres: { image: string } } }).services.postgres.image, "postgres:18-alpine");
+    for (const name of ["integration", "migrations"])
+      assert.equal((ci.jobs[name] as unknown as { services: { postgres: { image: string } } }).services.postgres.image, "postgres:18-alpine");
     assert.match(commands("dependencies"), /actions\/dependency-review-action@v\d/);
     assert.equal(ci.jobs.dependencies!.if, "github.event_name == 'pull_request'");
     const image = commands("publish-image");

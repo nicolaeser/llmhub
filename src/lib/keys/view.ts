@@ -11,9 +11,7 @@ import { keyKindOf } from "@/lib/keys/kind";
 import { textList } from "@/lib/utils/lists";
 
 function jsonArray(v: unknown): string[] {
-  return Array.isArray(v)
-    ? v.filter((x): x is string => typeof x === "string")
-    : [];
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
 }
 
 export function toKeyView(row: {
@@ -120,9 +118,7 @@ export async function keyHolds(keys: readonly VirtualKeyView[], now = new Date()
       : [],
     refs.orgs.length
       ? db.orm.public.Organization.select("id", "paused", "pausedUntil")
-          .where((row, { fns }) =>
-            fns.and(row.id.in(refs.orgs), row.paused.eq(true), fns.or(row.pausedUntil.isNull(), row.pausedUntil.gt(now))),
-          )
+          .where((row, { fns }) => fns.and(row.id.in(refs.orgs), row.paused.eq(true), fns.or(row.pausedUntil.isNull(), row.pausedUntil.gt(now))))
           .all()
       : [],
   ]);
@@ -154,14 +150,10 @@ export async function listKeys(session: AuthenticatedSession) {
   return (await scopedKeyRows(session)).map(toKeyView);
 }
 
-export async function listKeysWithLastUse(
-  session: AuthenticatedSession,
-): Promise<{ keys: VirtualKeyView[]; lastUsed: KeyLastUse }> {
+export async function listKeysWithLastUse(session: AuthenticatedSession): Promise<{ keys: VirtualKeyView[]; lastUsed: KeyLastUse }> {
   const rows = await scopedKeyRows(session);
   return {
     keys: rows.map(toKeyView),
-    lastUsed: Object.fromEntries(
-      rows.flatMap((row) => (row.lastUsedAt ? [[row.id, row.lastUsedAt.toISOString()]] : [])),
-    ),
+    lastUsed: Object.fromEntries(rows.flatMap((row) => (row.lastUsedAt ? [[row.id, row.lastUsedAt.toISOString()]] : []))),
   };
 }

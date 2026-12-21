@@ -35,8 +35,7 @@ export function publicJson(body: unknown): NextResponse {
 
 export function oauthErrorResponse(err: unknown): NextResponse {
   if (err instanceof OAuthError) {
-    const headers: Record<string, string> =
-      err.status === 401 ? { "www-authenticate": 'Basic realm="oauth", charset="UTF-8"' } : {};
+    const headers: Record<string, string> = err.status === 401 ? { "www-authenticate": 'Basic realm="oauth", charset="UTF-8"' } : {};
     return oauthJson({ error: err.code, error_description: err.description }, err.status, headers);
   }
   if (isPayloadTooLarge(err)) return oauthJson({ error: "invalid_request", error_description: "request body is too large" }, 413);
@@ -108,7 +107,5 @@ export function clientCredentials(req: Request, params: URLSearchParams): Client
     return { clientId, secret: decodeBasicPart(decoded.slice(split + 1)), method: "client_secret_basic" };
   }
   if (!formId) throw new OAuthError("invalid_client", "client_id is required", 401);
-  return formSecret
-    ? { clientId: formId, secret: formSecret, method: "client_secret_post" }
-    : { clientId: formId, secret: "", method: "none" };
+  return formSecret ? { clientId: formId, secret: formSecret, method: "client_secret_post" } : { clientId: formId, secret: "", method: "none" };
 }

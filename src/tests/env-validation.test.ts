@@ -17,10 +17,7 @@ test("NODE_ENV accepts only production or development", () => {
 });
 
 test("missing DATABASE_URL throws", () => {
-  assert.throws(
-    () => parseEnvironment({ ...valid, DATABASE_URL: undefined }),
-    /DATABASE_URL/,
-  );
+  assert.throws(() => parseEnvironment({ ...valid, DATABASE_URL: undefined }), /DATABASE_URL/);
 });
 
 test("APP_SECRET is required and at least 32 characters", () => {
@@ -52,10 +49,7 @@ test("S3 access keys are optional", () => {
 
 test("REDIS_URL is optional", () => {
   assert.equal(parseEnvironment(valid).REDIS_URL, undefined);
-  assert.equal(
-    parseEnvironment({ ...valid, REDIS_URL: "redis://127.0.0.1:6379" }).REDIS_URL,
-    "redis://127.0.0.1:6379",
-  );
+  assert.equal(parseEnvironment({ ...valid, REDIS_URL: "redis://127.0.0.1:6379" }).REDIS_URL, "redis://127.0.0.1:6379");
   assert.equal(parseEnvironment({ ...valid, REDIS_URL: "" }).REDIS_URL, undefined);
 });
 
@@ -84,19 +78,13 @@ test("IP_MODE defaults to proxy and accepts only proxy, cloudflare, or direct", 
 test("BUILD_ID is optional", () => {
   assert.equal(parseEnvironment(valid).BUILD_ID, undefined);
   assert.equal(parseEnvironment({ ...valid, BUILD_ID: "" }).BUILD_ID, undefined);
-  assert.equal(
-    parseEnvironment({ ...valid, BUILD_ID: "v2026.10.06.a449f56" }).BUILD_ID,
-    "v2026.10.06.a449f56",
-  );
+  assert.equal(parseEnvironment({ ...valid, BUILD_ID: "v2026.10.06.a449f56" }).BUILD_ID, "v2026.10.06.a449f56");
 });
 
 test("LLMHUB_REDACTOR_URL is an optional http or https URL", () => {
   assert.equal(parseEnvironment(valid).LLMHUB_REDACTOR_URL, undefined);
   assert.equal(parseEnvironment({ ...valid, LLMHUB_REDACTOR_URL: " " }).LLMHUB_REDACTOR_URL, undefined);
-  assert.equal(
-    parseEnvironment({ ...valid, LLMHUB_REDACTOR_URL: " http://redactor:8080 " }).LLMHUB_REDACTOR_URL,
-    "http://redactor:8080",
-  );
+  assert.equal(parseEnvironment({ ...valid, LLMHUB_REDACTOR_URL: " http://redactor:8080 " }).LLMHUB_REDACTOR_URL, "http://redactor:8080");
   for (const value of ["redactor:8080", "ftp://redactor", "not a url"]) {
     assert.throws(() => parseEnvironment({ ...valid, LLMHUB_REDACTOR_URL: value }), /LLMHUB_REDACTOR_URL/, value);
   }

@@ -1,11 +1,5 @@
 import { labelKey } from "@/lib/usage/labels";
-import type {
-  ExplorerDimension,
-  ExplorerGroupBy,
-  ExplorerMetric,
-  ExplorerQuery,
-  UsageQuery,
-} from "@/types/usage";
+import type { ExplorerDimension, ExplorerGroupBy, ExplorerMetric, ExplorerQuery, UsageQuery } from "@/types/usage";
 
 export const USAGE_RANGES = [7, 14, 30, 90] as const;
 
@@ -26,13 +20,7 @@ export const EXPLORER_DIMENSIONS = [
 
 export const LOG_DIMENSIONS = ["provider", "endpoint", "agent"] as const satisfies readonly ExplorerDimension[];
 
-export const EXPLORER_METRICS = [
-  "cost",
-  "requests",
-  "tokens",
-  "errors",
-  "cacheSavings",
-] as const satisfies readonly ExplorerMetric[];
+export const EXPLORER_METRICS = ["cost", "requests", "tokens", "errors", "cacheSavings"] as const satisfies readonly ExplorerMetric[];
 
 export const EXPLORER_OTHER_ID = "__other__";
 export const EXPLORER_CHART_TOP = 6;
@@ -63,17 +51,7 @@ export const DEFAULT_EXPLORER_QUERY: ExplorerQuery = {
   metric: "cost",
 };
 
-const FILTER_KEYS = [
-  "model",
-  "orgId",
-  "teamId",
-  "projectId",
-  "memberId",
-  "keyId",
-  "userId",
-  "labelKey",
-  "labelValue",
-] as const;
+const FILTER_KEYS = ["model", "orgId", "teamId", "projectId", "memberId", "keyId", "userId", "labelKey", "labelValue"] as const;
 
 type UsageFilterKey = (typeof FILTER_KEYS)[number];
 type ExplorerParamKey = "days" | "groupBy" | "breakdownBy" | "metric" | UsageFilterKey;

@@ -241,10 +241,7 @@ test("the maintenance sweep delivers due usage reports", async () => {
   assert.equal(smtp.sessions, 1);
   assert.deepEqual(smtp.recipients, ["RCPT TO:<finance@example.com>"]);
   const due = reports.get("due")!;
-  assert.deepEqual(
-    [due.lastPeriod, due.lastSentAt, due.lastError, due.claimedUntil],
-    [PERIOD, NOW, "", null],
-  );
+  assert.deepEqual([due.lastPeriod, due.lastSentAt, due.lastError, due.claimedUntil], [PERIOD, NOW, "", null]);
 
   reportQueryFailure = new Error("report query failed");
   const logged = spyDuringTest(console, "error").mockImplementation(() => {});
@@ -252,7 +249,10 @@ test("the maintenance sweep delivers due usage reports", async () => {
   const failures = logged.mock.calls
     .map((call) => JSON.parse(String(call[0])))
     .filter((line) => line.event === "worker.job_failed" && line.job === "usage_reports");
-  assert.deepEqual(failures.map((line) => line.err), ["report query failed"]);
+  assert.deepEqual(
+    failures.map((line) => line.err),
+    ["report query failed"],
+  );
 });
 
 test("report delivery claims a row before sending so parallel sweeps cannot send twice", async () => {
@@ -302,7 +302,10 @@ test("report delivery claims a row before sending so parallel sweeps cannot send
   recordedDb.reset();
   writes.length = 0;
   assert.equal(await runUsageReports(NOW), 0);
-  assert.deepEqual(writes.map((write) => write.count), [0]);
+  assert.deepEqual(
+    writes.map((write) => write.count),
+    [0],
+  );
   assert.deepEqual(reportCalls("first"), []);
   assert.equal(smtp.sessions, 1);
 });
@@ -315,10 +318,7 @@ test("a failed report delivery records the mail error code and waits an hour bef
   assert.equal(await runUsageReports(NOW), 0);
   assert.equal(smtp.sessions, 1);
   const due = reports.get("due")!;
-  assert.deepEqual(
-    [due.lastPeriod, due.lastError, due.claimedUntil],
-    ["", "SMTP_554", new Date(NOW.getTime() + RETRY_MS)],
-  );
+  assert.deepEqual([due.lastPeriod, due.lastError, due.claimedUntil], ["", "SMTP_554", new Date(NOW.getTime() + RETRY_MS)]);
 
   assert.equal(await runUsageReports(new Date(NOW.getTime() + RETRY_MS / 2)), 0);
   assert.equal(smtp.sessions, 1);

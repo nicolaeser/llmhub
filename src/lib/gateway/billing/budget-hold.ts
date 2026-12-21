@@ -54,10 +54,7 @@ export async function reserveBudget(
     const live = ordered.filter((ceiling) => spends.has(holderKey(ceiling.kind, ceiling.id)));
     if (!live.length) return { granted: true, holdId: "", amount: input.wanted };
     const held = await tx.orm.public.BudgetHold.where((hold, { fns }) =>
-      fns.and(
-        hold.expiresAt.gt(now),
-        fns.or(...live.map((ceiling) => fns.and(hold.entityType.eq(ceiling.kind), hold.entityId.eq(ceiling.id)))),
-      ),
+      fns.and(hold.expiresAt.gt(now), fns.or(...live.map((ceiling) => fns.and(hold.entityType.eq(ceiling.kind), hold.entityId.eq(ceiling.id))))),
     )
       .groupBy("entityType", "entityId")
       .aggregate((aggregate) => ({ amount: aggregate.sum("amount") }));

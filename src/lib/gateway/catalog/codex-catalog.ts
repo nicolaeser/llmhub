@@ -25,14 +25,7 @@ function reasons(id: string): boolean {
   return !/non[-_]?reasoning/i.test(id);
 }
 
-function codexModel(
-  entry: JsonMap,
-  surface: PublicPool,
-  facts: CatalogFacts,
-  priority: number,
-  instructions: string,
-  listed: boolean,
-): JsonMap {
+function codexModel(entry: JsonMap, surface: PublicPool, facts: CatalogFacts, priority: number, instructions: string, listed: boolean): JsonMap {
   const id = String(entry.id);
   const route: PublicPool = entry.route === "api" || entry.route === "subscription" ? entry.route : surface;
   const variant = isModelVariant(entry.variant) ? entry.variant : null;

@@ -17,14 +17,7 @@ import { forgetConnectLink } from "@/lib/gateway/upstreams/connect";
 import { isSignInKind } from "@/lib/gateway/upstreams/provider-kinds";
 import { getEnterprise } from "@/lib/settings/enterprise";
 import { connectJoinSchema, connectLinkLoggingSchema, connectLinkUpdateSchema } from "@/schemas/connect";
-import type {
-  ConnectLinkAccountView,
-  ConnectLinkStatus,
-  ConnectLinkView,
-  ConnectPage,
-  ConnectSyncOutcome,
-  ConnectUsage,
-} from "@/types/connect";
+import type { ConnectLinkAccountView, ConnectLinkStatus, ConnectLinkView, ConnectPage, ConnectSyncOutcome, ConnectUsage } from "@/types/connect";
 
 const LIST_LIMIT = 200;
 const LINK_STATUSES: readonly ConnectLinkStatus[] = ["active", "error", "revoked"];
@@ -116,7 +109,13 @@ function linkView(row: LinkRow, usageOf: (providerId: string) => ConnectUsage): 
 }
 
 async function viewOf(row: LinkRow): Promise<ConnectLinkView> {
-  return linkView(row, await accountUsage(row.accounts.map((account) => account.providerId), usageSince()));
+  return linkView(
+    row,
+    await accountUsage(
+      row.accounts.map((account) => account.providerId),
+      usageSince(),
+    ),
+  );
 }
 
 async function linkViews(): Promise<ConnectLinkView[]> {
@@ -128,19 +127,12 @@ async function linkViews(): Promise<ConnectLinkView[]> {
     rows.flatMap((row) => row.accounts.map((account) => account.providerId)),
     usageSince(),
   );
-  return rows
-    .map((row) => linkView(row, usageOf))
-    .sort((a, b) => LINK_STATUSES.indexOf(a.status) - LINK_STATUSES.indexOf(b.status));
+  return rows.map((row) => linkView(row, usageOf)).sort((a, b) => LINK_STATUSES.indexOf(a.status) - LINK_STATUSES.indexOf(b.status));
 }
 
 export async function loadConnectPage(): Promise<ConnectPage> {
   const session = await requirePlatformPermission(PERMISSIONS.PROVIDERS_READ);
-  const [shares, links, shareable, enterprise] = await Promise.all([
-    connectShareViews(),
-    linkViews(),
-    shareableAccounts(),
-    getEnterprise(),
-  ]);
+  const [shares, links, shareable, enterprise] = await Promise.all([connectShareViews(), linkViews(), shareableAccounts(), getEnterprise()]);
   return {
     shares,
     links,

@@ -11,7 +11,6 @@ export const PATCH = appRoute(
   ({ params, body }) => updateConsoleRole(params.id, body),
 );
 
-export const DELETE = appRoute(
-  { permission: PERMISSIONS.ROLES_MANAGE, platformOnly: true, params: idParamsSchema },
-  ({ params }) => deleteConsoleRole(params.id),
+export const DELETE = appRoute({ permission: PERMISSIONS.ROLES_MANAGE, platformOnly: true, params: idParamsSchema }, ({ params }) =>
+  deleteConsoleRole(params.id),
 );

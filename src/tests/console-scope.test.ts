@@ -76,7 +76,10 @@ test("global policies, markups, settings, and console users refuse the company s
     assert.deepEqual(recordedDb.calls, [], name);
   }
   const companyUser = principal({ isOwner: false, orgId: COMPANY_ID });
-  await assert.rejects(runAsPrincipal(companyUser, () => savePii(PII)), /FORBIDDEN|PLATFORM_ONLY/);
+  await assert.rejects(
+    runAsPrincipal(companyUser, () => savePii(PII)),
+    /FORBIDDEN|PLATFORM_ONLY/,
+  );
 });
 
 test("the platform scope still saves the global PII policy", async () => {
@@ -101,7 +104,10 @@ test("guardrail overrides in the company scope only list and edit that company",
   const whereOf = (model: string) => JSON.parse(JSON.stringify(recordedDb.called(model, "all")[0]?.where)) as unknown;
   assert.deepEqual(whereOf("Team"), [{ orgId: COMPANY_ID }]);
   assert.deepEqual(whereOf("Project"), [{ orgId: COMPANY_ID }]);
-  assert.deepEqual(whereOf("VirtualKey"), [{ orgId: COMPANY_ID, kind: "api" }, { field: "connectShare", op: "none", args: [] }]);
+  assert.deepEqual(whereOf("VirtualKey"), [
+    { orgId: COMPANY_ID, kind: "api" },
+    { field: "connectShare", op: "none", args: [] },
+  ]);
   assert.deepEqual(whereOf("PolicyOverride"), [
     {
       fn: "or",
@@ -121,11 +127,13 @@ test("guardrail overrides in the company scope only list and edit that company",
       first: () => ({ id: "p1", alias: "Bot", orgId: "orgother001", teamId: null, org: { alias: "Other" }, team: null }),
     },
   });
-  for (const [scope, id] of [["org", "orgother001"], ["team", "t1"], ["project", "p1"]] as const) {
+  for (const [scope, id] of [
+    ["org", "orgother001"],
+    ["team", "t1"],
+    ["project", "p1"],
+  ] as const) {
     await assert.rejects(
-      runAsPrincipal(companyView, () =>
-        savePolicyOverride({ scope, id, pii: PII, injection: null, secrets: null, rules: null }),
-      ),
+      runAsPrincipal(companyView, () => savePolicyOverride({ scope, id, pii: PII, injection: null, secrets: null, rules: null })),
       /NOT_FOUND/,
       scope,
     );
@@ -241,5 +249,8 @@ test("the console layout keys only the page by scope so page state starts fresh 
   assert.ok(main);
   assert.equal(layout.elements.filter((element) => element.tag === scoped).length, 1);
   assert.ok(within(main).some((element) => element.tag === scoped));
-  assert.equal(within(main).some((element) => element.tag === "Sidebar" || element.tag === "ConsoleTopbar"), false);
+  assert.equal(
+    within(main).some((element) => element.tag === "Sidebar" || element.tag === "ConsoleTopbar"),
+    false,
+  );
 });

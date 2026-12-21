@@ -100,11 +100,7 @@ export default function AccessFields({
       </ToggleButtonGroup>
       {mode === "limited" ? (
         options === null ? (
-          <output
-            aria-live="polite"
-            aria-label={tCommon("loading")}
-            className="flex justify-center py-6 text-accent"
-          >
+          <output aria-live="polite" aria-label={tCommon("loading")} className="flex justify-center py-6 text-accent">
             <Spinner color="current" />
           </output>
         ) : (

@@ -1,19 +1,7 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import {
-  Alert,
-  Card,
-  Chip,
-  Description,
-  Disclosure,
-  Label,
-  SearchField,
-  Separator,
-  Switch,
-  toast,
-  type useOverlayState,
-} from "@heroui/react";
+import { Alert, Card, Chip, Description, Disclosure, Label, SearchField, Separator, Switch, toast, type useOverlayState } from "@heroui/react";
 import { ArrowUpRight, Blocks, SearchX, ShieldCheck } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import EmptyState from "@/components/console/empty-state";
@@ -27,14 +15,7 @@ import { Link } from "@/i18n/routing";
 import { isActionFail } from "@/lib/http/action-result";
 import { ceilingOf, cleanGrant, explainAccess } from "@/lib/mcp/resolve";
 import type { ActionFail } from "@/types/actions";
-import type {
-  McpAssignmentView,
-  McpCeiling,
-  McpExplanation,
-  McpKeyAccess,
-  McpKeyAccessChoice,
-  McpKeyServerAccess,
-} from "@/types/mcp";
+import type { McpAssignmentView, McpCeiling, McpExplanation, McpKeyAccess, McpKeyAccessChoice, McpKeyServerAccess } from "@/types/mcp";
 
 const SEARCH_FROM = 6;
 
@@ -271,11 +252,7 @@ export default function KeyMcpDialog({
                   <p className="text-sm text-muted">{t("list.tokenHint")}</p>
                 </div>
               ) : (
-                <Switch
-                  isSelected={limited}
-                  onChange={setLimited}
-                  isDisabled={saving}
-                >
+                <Switch isSelected={limited} onChange={setLimited} isDisabled={saving}>
                   <Switch.Content>
                     <Switch.Control>
                       <Switch.Thumb />

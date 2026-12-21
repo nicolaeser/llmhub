@@ -1,15 +1,7 @@
 import "server-only";
 import db from "@/lib/db/prisma";
 import { open, seal } from "@/lib/crypto";
-import {
-  asBool,
-  asNumber,
-  asNumberArray,
-  asRecord,
-  asString,
-  asStringArray,
-  asStringMap,
-} from "@/lib/gateway/core";
+import { asBool, asNumber, asNumberArray, asRecord, asString, asStringArray, asStringMap } from "@/lib/gateway/core";
 import {
   defaultGuardrails,
   GUARDRAIL_ACTIONS,
@@ -24,12 +16,7 @@ import { modelAlias } from "@/lib/gateway/catalog/model-alias";
 import { chainLayers, effectivePolicies, policyChain, sameRef } from "@/lib/gateway/safety/policy-layers";
 import { labelKeyList, MAX_LABEL_KEYS } from "@/lib/usage/labels";
 import { PII_DETECTORS, PII_FAILURES } from "@/lib/gateway/safety/pii";
-import {
-  PII_MODES,
-  PII_TIMEOUT_DEFAULT_SECONDS,
-  PII_TIMEOUT_MAX_SECONDS,
-  PII_TIMEOUT_MIN_SECONDS,
-} from "@/schemas/guardrails";
+import { PII_MODES, PII_TIMEOUT_DEFAULT_SECONDS, PII_TIMEOUT_MAX_SECONDS, PII_TIMEOUT_MIN_SECONDS } from "@/schemas/guardrails";
 import { SEMANTIC_THRESHOLD_DEFAULT, SEMANTIC_THRESHOLD_MIN } from "@/lib/gateway/cache/cache-settings";
 import { DEFAULT_AUTO_CONFIDENCE, DEFAULT_JEV_MODEL, JEV_SUGGEST_CONFIDENCE } from "@/lib/gateway/catalog/model-catalog";
 import { DEFAULT_JEV_SETTINGS, isJevSource, legacyJevSettings } from "@/lib/gateway/catalog/jev-source";
@@ -53,14 +40,7 @@ import { alertRecipientSchema } from "@/schemas/settings";
 import type { JsonMap, Principal } from "@/types/gateway";
 import type { AlertEmails, AlertStateKind, AlertWebhook, WebhookFormat } from "@/types/alerts";
 import type { CatalogRouting, JevSettings } from "@/types/model-catalog";
-import {
-  DEFAULT_OIDC_SCOPES,
-  MAX_ALLOWED_DOMAINS,
-  MAX_ROLE_MAPPINGS,
-  OIDC_PROVIDER_IDS,
-  oidcScopes,
-  trimIssuer,
-} from "@/lib/auth/oidc-presets";
+import { DEFAULT_OIDC_SCOPES, MAX_ALLOWED_DOMAINS, MAX_ROLE_MAPPINGS, OIDC_PROVIDER_IDS, oidcScopes, trimIssuer } from "@/lib/auth/oidc-presets";
 import { S3_ADDRESSING, S3_PRESET_IDS } from "@/lib/s3/presets";
 import { DEFAULT_COMPLIANCE_ARCHIVE, normalizeComplianceArchive } from "@/lib/compliance-archive/settings";
 import type { OidcSettings, RoleMapping } from "@/types/auth";
@@ -465,10 +445,7 @@ export function normalizeEnterprise(raw: unknown): Enterprise {
     label_keys: labelKeyList(rec.label_keys).keys.slice(0, MAX_LABEL_KEYS),
     spend_anomaly_factor: anomalyFactor(asNumber(rec.spend_anomaly_factor, DEFAULT_SPEND_ANOMALY_FACTOR)),
     spend_anomaly_min_cost: Math.max(0, asNumber(rec.spend_anomaly_min_cost, DEFAULT_SPEND_ANOMALY_MIN_COST)),
-    key_expiry_warning_days: Math.max(
-      0,
-      Math.trunc(asNumber(rec.key_expiry_warning_days, DEFAULT_KEY_EXPIRY_WARNING_DAYS)),
-    ),
+    key_expiry_warning_days: Math.max(0, Math.trunc(asNumber(rec.key_expiry_warning_days, DEFAULT_KEY_EXPIRY_WARNING_DAYS))),
     error_rate_threshold: errorRateThreshold(asNumber(rec.error_rate_threshold, DEFAULT_ERROR_RATE_PERCENT)),
     traffic_window_minutes: trafficWindowMinutes(asNumber(rec.traffic_window_minutes, DEFAULT_TRAFFIC_WINDOW_MINUTES)),
     traffic_min_requests: trafficMinRequests(asNumber(rec.traffic_min_requests, DEFAULT_TRAFFIC_MIN_REQUESTS)),
@@ -480,12 +457,14 @@ export function normalizeEnterprise(raw: unknown): Enterprise {
 }
 
 function normalizeRoleMappings(raw: unknown): RoleMapping[] {
-  return (Array.isArray(raw) ? raw : []).flatMap((entry) => {
-    const rec = asRecord(entry);
-    const group = asString(rec?.group).trim();
-    const roleId = asString(rec?.role_id).trim();
-    return group && roleId ? [{ group, role_id: roleId }] : [];
-  }).slice(0, MAX_ROLE_MAPPINGS);
+  return (Array.isArray(raw) ? raw : [])
+    .flatMap((entry) => {
+      const rec = asRecord(entry);
+      const group = asString(rec?.group).trim();
+      const roleId = asString(rec?.role_id).trim();
+      return group && roleId ? [{ group, role_id: roleId }] : [];
+    })
+    .slice(0, MAX_ROLE_MAPPINGS);
 }
 
 export function normalizeOidc(raw: unknown): OidcSettings {
@@ -619,9 +598,7 @@ export function policyColumn(ref: PolicyRef): "orgId" | "teamId" | "projectId" |
   return "keyId";
 }
 
-export function policyWhere(
-  ref: PolicyRef,
-): { orgId: string } | { teamId: string } | { projectId: string } | { keyId: string } {
+export function policyWhere(ref: PolicyRef): { orgId: string } | { teamId: string } | { projectId: string } | { keyId: string } {
   if (ref.scope === "org") return { orgId: ref.id };
   if (ref.scope === "team") return { teamId: ref.id };
   if (ref.scope === "project") return { projectId: ref.id };
@@ -677,10 +654,7 @@ export function resolvePolicies(principal: Principal): Promise<PlatformPolicies>
 }
 
 async function loadPolicies(principal: Principal): Promise<PlatformPolicies> {
-  const [layers, enterprise] = await Promise.all([
-    chainOverrides(principalChain(principal)),
-    requestEnterprise(principal),
-  ]);
+  const [layers, enterprise] = await Promise.all([chainOverrides(principalChain(principal)), requestEnterprise(principal)]);
   const { pii, guardrails } = effectivePolicies(platformPoliciesOf(enterprise), layers);
   return { pii, guardrails };
 }
@@ -707,9 +681,7 @@ export async function patchEnterprise(patch: Partial<Enterprise>): Promise<Enter
     s3: patch.s3 ? normalizeS3({ ...current.s3, ...patch.s3 }) : current.s3,
     catalog_jev: patch.catalog_jev ? { ...current.catalog_jev, ...patch.catalog_jev } : current.catalog_jev,
     antigravity: patch.antigravity ? { ...current.antigravity, ...patch.antigravity } : current.antigravity,
-    vector_stores: patch.vector_stores
-      ? normalizeVectorDefaults({ ...current.vector_stores, ...patch.vector_stores })
-      : current.vector_stores,
+    vector_stores: patch.vector_stores ? normalizeVectorDefaults({ ...current.vector_stores, ...patch.vector_stores }) : current.vector_stores,
     compliance_archive: patch.compliance_archive
       ? normalizeComplianceArchive({ ...current.compliance_archive, ...patch.compliance_archive })
       : current.compliance_archive,

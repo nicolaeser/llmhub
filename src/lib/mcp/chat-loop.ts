@@ -168,12 +168,7 @@ async function runTool(ctx: McpLoopContext, call: McpToolCall, deadline: number)
   }
 }
 
-export async function executeCalls(
-  ctx: McpLoopContext,
-  calls: McpToolCall[],
-  request: JsonMap,
-  deadline: number,
-): Promise<McpCallRecord[]> {
+export async function executeCalls(ctx: McpLoopContext, calls: McpToolCall[], request: JsonMap, deadline: number): Promise<McpCallRecord[]> {
   const outcomes = await Promise.all(
     calls.map((call, index) =>
       index < MCP_MAX_CALLS_PER_STEP
@@ -480,7 +475,9 @@ export async function streamMcpChat(input: {
             if (!chunk) continue;
             const err = asRecord(chunk.error);
             if (err && !Array.isArray(chunk.choices)) {
-              emit(sink.fail(typeof err.message === "string" ? err.message : "upstream error", typeof err.code === "string" ? err.code : undefined));
+              emit(
+                sink.fail(typeof err.message === "string" ? err.message : "upstream error", typeof err.code === "string" ? err.code : undefined),
+              );
               failed = true;
               break;
             }
@@ -494,7 +491,12 @@ export async function streamMcpChat(input: {
           const mcp = calls.filter((call) => toolset.byName.has(call.name));
           const callerCalls = calls.filter((call) => !toolset.byName.has(call.name));
           const proceed = mcp.length > 0 && callerCalls.length === 0 && !last && round.finish !== "content_filter";
-          const base = { id: identity?.id ?? `chatcmpl_${newId()}`, object: "chat.completion.chunk", created: identity?.created ?? Math.floor(Date.now() / 1000), model: ctx.model };
+          const base = {
+            id: identity?.id ?? `chatcmpl_${newId()}`,
+            object: "chat.completion.chunk",
+            created: identity?.created ?? Math.floor(Date.now() / 1000),
+            model: ctx.model,
+          };
           if (!proceed) {
             const pending = round.pendingAsCaller();
             if (pending.length) emit(sink.chunk({ ...base, choices: [{ index: 0, delta: { tool_calls: pending }, finish_reason: null }] }));

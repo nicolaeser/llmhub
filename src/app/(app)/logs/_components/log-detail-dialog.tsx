@@ -1,19 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import {
-  Alert,
-  Button,
-  Card,
-  Chip,
-  Drawer,
-  Dropdown,
-  Label,
-  Separator,
-  Switch,
-  Tabs,
-  type useOverlayState,
-} from "@heroui/react";
+import { Alert, Button, Card, Chip, Drawer, Dropdown, Label, Separator, Switch, Tabs, type useOverlayState } from "@heroui/react";
 import { Braces, ChevronDown, Download, FileCode, FileText, Play, Route, type LucideIcon } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import { loadAliasesAction } from "../_action";
@@ -120,9 +108,8 @@ function Content({ detail }: { detail: RequestLogDetail }) {
   const t = useTranslations("Logs.detail");
   const [markdown, setMarkdown] = useState(true);
   if (!detail.content) {
-    const message = !detail.canViewContent && detail.hasContent
-      ? t("noPermission")
-      : t("contentMissing", { reason: detail.contentSkip || "none" });
+    const message =
+      !detail.canViewContent && detail.hasContent ? t("noPermission") : t("contentMissing", { reason: detail.contentSkip || "none" });
     return (
       <Alert status="default">
         <Alert.Indicator />
@@ -219,9 +206,7 @@ function Replay({ detail }: { detail: RequestLogDetail }) {
       <div className="flex flex-wrap items-end gap-3">
         <SearchSelect
           label={t("replayModel")}
-          placeholder={
-            models === null ? tCommon("loading") : models.length === 0 ? t("replayNoModels") : t("replayPick")
-          }
+          placeholder={models === null ? tCommon("loading") : models.length === 0 ? t("replayNoModels") : t("replayPick")}
           items={(models ?? []).map((alias) => ({ id: alias, label: alias }))}
           value={model}
           onChange={setModel}
@@ -258,7 +243,12 @@ export default function LogDetailDialog({
   const format = useFormatter();
   const hitLabel = useGuardrailHitLabel();
   const entities = (ids: string[]) =>
-    ids.length ? format.list(ids.map((id) => tPii("entityLabel", { id })), "enumeration") : tCommon("none");
+    ids.length
+      ? format.list(
+          ids.map((id) => tPii("entityLabel", { id })),
+          "enumeration",
+        )
+      : tCommon("none");
   const hits = (list: string[]) => (list.length ? format.list(list.map(hitLabel), "enumeration") : tCommon("none"));
   const label = (kind: "key" | "user" | "member" | "org" | "team" | "project", name: string, id: string) =>
     name || (id ? t("deleted", { kind }) : tCommon("none"));
@@ -287,9 +277,7 @@ export default function LogDetailDialog({
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0 space-y-1">
                 <Drawer.Heading className="break-words">{detail ? detail.model : tDetail("title")}</Drawer.Heading>
-                {detail ? (
-                  <p className="text-sm text-muted">{format.dateTime(new Date(detail.createdAt), "zoned")}</p>
-                ) : null}
+                {detail ? <p className="text-sm text-muted">{format.dateTime(new Date(detail.createdAt), "zoned")}</p> : null}
               </div>
               {detail ? (
                 <Dropdown>
@@ -460,12 +448,7 @@ export default function LogDetailDialog({
                 <section className="space-y-3" aria-label={tDetail("privacy")}>
                   <div className="flex flex-wrap items-center gap-2">
                     <h3 className="text-sm font-semibold">{tDetail("privacy")}</h3>
-                    <PiiChip
-                      outcome={detail.outcome}
-                      piiMode={detail.piiMode}
-                      piiInput={detail.piiInput}
-                      piiOutput={detail.piiOutput}
-                    />
+                    <PiiChip outcome={detail.outcome} piiMode={detail.piiMode} piiInput={detail.piiInput} piiOutput={detail.piiOutput} />
                     <GuardrailChip outcome={detail.outcome} guardInput={detail.guardInput} guardOutput={detail.guardOutput} />
                   </div>
                   <dl className="grid gap-x-4 gap-y-3 sm:grid-cols-2">

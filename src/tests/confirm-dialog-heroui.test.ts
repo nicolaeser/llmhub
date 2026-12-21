@@ -24,7 +24,14 @@ function dialog(change: { description?: string; pending?: boolean; children?: st
 
 test("confirm-dialog builds the HeroUI AlertDialog compound parts", () => {
   const { tree } = dialog({ description: "The key stops working at once.", children: "trigger" });
-  for (const part of [AlertDialog.Trigger, AlertDialog.Backdrop, AlertDialog.Container, AlertDialog.Dialog, AlertDialog.Header, AlertDialog.Footer]) {
+  for (const part of [
+    AlertDialog.Trigger,
+    AlertDialog.Backdrop,
+    AlertDialog.Container,
+    AlertDialog.Dialog,
+    AlertDialog.Header,
+    AlertDialog.Footer,
+  ]) {
     onlyElement(tree, part);
   }
   assert.equal(onlyElement(tree, AlertDialog.Heading).props.children, "Revoke key?");
@@ -51,5 +58,8 @@ test("both footer buttons close the dialog and only the danger button confirms",
   (confirm!.props.onPress as () => void)();
   assert.deepEqual(confirmed, ["confirmed"]);
   for (const trigger of elementsOf(tree, AlertDialog.CloseTrigger)) assert.deepEqual(elementsOf(trigger, Button), []);
-  assert.equal(elementsIn(tree).some((element) => "onClick" in element.props), false);
+  assert.equal(
+    elementsIn(tree).some((element) => "onClick" in element.props),
+    false,
+  );
 });

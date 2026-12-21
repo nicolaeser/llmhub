@@ -185,11 +185,8 @@ export default function SubscriptionAccounts({
     );
   }
 
-  const states = new Map(
-    rows.map((row) => [row.id, countedState(accountState(row, items[row.id], reportsLimits(row.kind), now.getTime()))]),
-  );
-  const tally = (state: CountedState, subset: ProviderView[] = rows) =>
-    subset.filter((row) => states.get(row.id) === state).length;
+  const states = new Map(rows.map((row) => [row.id, countedState(accountState(row, items[row.id], reportsLimits(row.kind), now.getTime()))]));
+  const tally = (state: CountedState, subset: ProviderView[] = rows) => subset.filter((row) => states.get(row.id) === state).length;
   const recoveries = rows
     .filter((row) => states.get(row.id) === "limited")
     .map((row) => recoveryAt(row, items[row.id], now.getTime()))

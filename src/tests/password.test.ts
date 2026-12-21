@@ -30,10 +30,7 @@ test("common, sequential, and repetitive passwords are rejected", () => {
 });
 
 test("passwords must not contain the account's username or email name", () => {
-  assert.equal(
-    passwordPolicyIssue("lovelace-2031", ["ada.lovelace@example.com", "ada"]),
-    "PASSWORD_GUESSABLE",
-  );
+  assert.equal(passwordPolicyIssue("lovelace-2031", ["ada.lovelace@example.com", "ada"]), "PASSWORD_GUESSABLE");
   assert.equal(passwordPolicyIssue("Grace-hopper-9x", ["someone@example.com", "GraceHopper"]), "PASSWORD_GUESSABLE");
   assert.equal(passwordPolicyIssue("canada-maple-77", ["ada@example.com", "ada"]), null);
   assert.equal(passwordPolicyIssue("correct-horse-1", [null, undefined, ""]), null);

@@ -79,9 +79,7 @@ const SOURCES: Source[] = [
           .map((provider) => item(provider.id, provider.name, provider.kind, { kind: "provider", id: provider.id })),
         "subscription-account": providers
           .filter((provider) => provider.signIn)
-          .map((provider) =>
-            item(provider.id, provider.name, provider.kind, { kind: "subscription-account", id: provider.id }),
-          ),
+          .map((provider) => item(provider.id, provider.name, provider.kind, { kind: "subscription-account", id: provider.id })),
       };
     },
   },
@@ -108,17 +106,13 @@ const SOURCES: Source[] = [
   {
     kinds: ["knowledge"],
     load: async () => ({
-      knowledge: (await loadKnowledge()).stores.map((store) =>
-        item(store.id, store.name, "", { kind: "knowledge", id: store.id }),
-      ),
+      knowledge: (await loadKnowledge()).stores.map((store) => item(store.id, store.name, "", { kind: "knowledge", id: store.id })),
     }),
   },
   {
     kinds: ["mcp-server"],
     load: async () => ({
-      "mcp-server": (await loadMcpServerList()).servers.map((server) =>
-        item(server.id, server.name, "", { kind: "mcp-server", id: server.id }),
-      ),
+      "mcp-server": (await loadMcpServerList()).servers.map((server) => item(server.id, server.name, "", { kind: "mcp-server", id: server.id })),
     }),
   },
 ];
@@ -127,8 +121,7 @@ const ORDER: SearchKind[] = SOURCES.flatMap((source) => source.kinds);
 
 export async function searchConsole(input: { q: string; limit: number }): Promise<SearchResult> {
   const needle = input.q.trim().toLocaleLowerCase();
-  const matches = (entry: SearchItem) =>
-    entry.title.toLocaleLowerCase().includes(needle) || entry.subtitle.toLocaleLowerCase().includes(needle);
+  const matches = (entry: SearchItem) => entry.title.toLocaleLowerCase().includes(needle) || entry.subtitle.toLocaleLowerCase().includes(needle);
   const settled = await Promise.allSettled(SOURCES.map((source) => source.load()));
   const found = new Map<SearchKind, SearchItem[]>();
   settled.forEach((result, index) => {

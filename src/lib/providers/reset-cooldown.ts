@@ -36,7 +36,10 @@ export async function resetCooldown(input: ResetTarget) {
   if (account && (!provider || !isSignInKind(provider.kind))) throw new Error("VALIDATION");
 
   const now = Date.now();
-  const cooling = await cooldownEnds(routes.map((route) => route.id), now);
+  const cooling = await cooldownEnds(
+    routes.map((route) => route.id),
+    now,
+  );
   const held = routes.filter((route) => cooling.has(route.id));
   const checkQuota = reportsLimits(provider?.kind ?? first.kind);
   const limits = checkQuota && provider && held.length ? await accountLimits(provider.id) : null;

@@ -18,10 +18,7 @@ import { GET as companiesGet } from "@/app/api/app/v1/companies/route";
 import { GET as companyGet } from "@/app/api/app/v1/companies/[id]/route";
 import { GET as locateGet } from "@/app/api/app/v1/companies/locate/route";
 import { POST as departmentPost } from "@/app/api/app/v1/companies/[id]/departments/route";
-import {
-  DELETE as departmentDelete,
-  PATCH as departmentPatch,
-} from "@/app/api/app/v1/companies/[id]/departments/[nodeId]/route";
+import { DELETE as departmentDelete, PATCH as departmentPatch } from "@/app/api/app/v1/companies/[id]/departments/[nodeId]/route";
 import { POST as departmentPause } from "@/app/api/app/v1/companies/[id]/departments/[nodeId]/pause/route";
 import { GET as companyGuardrails } from "@/app/api/app/v1/companies/[id]/guardrails/route";
 import { GET as companyMcpGet } from "@/app/api/app/v1/companies/[id]/mcp-servers/route";
@@ -128,10 +125,7 @@ test("a company user signs in over the app API, manages own keys, and never reac
     assert.equal(signedOut.status, 204);
     const after = await call(keysGet, { token });
     assert.deepEqual([after.status, after.code], [401, "UNAUTHORIZED"]);
-    assert.equal(
-      (await db.orm.public.Session.where({ userId: user.id }).aggregate((a) => ({ total: a.count() }))).total,
-      0,
-    );
+    assert.equal((await db.orm.public.Session.where({ userId: user.id }).aggregate((a) => ({ total: a.count() }))).total, 0);
   } finally {
     await data.cleanup();
   }
@@ -162,9 +156,9 @@ test("only the owner switches the company view, which lives on the app session a
     assert.equal(row.workspaceOrgId, org.id);
     assert.equal(
       (
-        await db.orm.public.GatewayAuditLog.where({ actor: owner.id, action: "workspace.select", objectId: org.id }).aggregate(
-          (a) => ({ total: a.count() }),
-        )
+        await db.orm.public.GatewayAuditLog.where({ actor: owner.id, action: "workspace.select", objectId: org.id }).aggregate((a) => ({
+          total: a.count(),
+        }))
       ).total,
       1,
     );
@@ -282,10 +276,7 @@ test("an owner viewing one company never reads or changes another company throug
     assert.equal(JSON.stringify(stores.data).includes(myStore.id), true);
     assert.equal(JSON.stringify(stores.data).includes(otherStore.id), false);
     const rename = { name: "renamed", description: "", rerankModel: "", ocrModel: "", expiresAfterDays: null };
-    notFound(
-      await call(storePatch, { method: "PATCH", token, params: { id: otherStore.id }, body: rename }),
-      "store patch",
-    );
+    notFound(await call(storePatch, { method: "PATCH", token, params: { id: otherStore.id }, body: rename }), "store patch");
     notFound(await call(storeDelete, { method: "DELETE", token, params: { id: otherStore.id } }), "store delete");
     notFound(await call(storeFiles, { token, params: { id: otherStore.id } }), "store files");
     assert.equal((await db.orm.public.VectorStore.where({ id: otherStore.id }).firstOrThrow()).name, otherStore.name);
@@ -299,14 +290,8 @@ test("an owner viewing one company never reads or changes another company throug
       await call(overridePut, { method: "PUT", token, params: { scope: "team", id: otherTeam.id }, body: cleared }),
       "override of the other company's department",
     );
-    assert.equal(
-      (await call(overridePut, { method: "PUT", token, params: { scope: "org", id: mine.id }, body: cleared })).status,
-      200,
-    );
-    assert.equal(
-      (await call(overrideDelete, { method: "DELETE", token, params: { scope: "org", id: mine.id } })).status,
-      200,
-    );
+    assert.equal((await call(overridePut, { method: "PUT", token, params: { scope: "org", id: mine.id }, body: cleared })).status, 200);
+    assert.equal((await call(overrideDelete, { method: "DELETE", token, params: { scope: "org", id: mine.id } })).status, 200);
     notFound(await call(companyGuardrails, { token, params: { id: other.id } }), "company guardrails");
 
     serverId = (
@@ -328,12 +313,7 @@ test("an owner viewing one company never reads or changes another company throug
       body: { enabled: true, authType: "none" },
     });
     assert.equal(install.status >= 400 && install.status < 500, true);
-    assert.equal(
-      (
-        await db.orm.public.McpInstallation.where({ serverId, orgId: other.id }).aggregate((a) => ({ total: a.count() }))
-      ).total,
-      0,
-    );
+    assert.equal((await db.orm.public.McpInstallation.where({ serverId, orgId: other.id }).aggregate((a) => ({ total: a.count() }))).total, 0);
   } finally {
     if (logIds.length) await db.orm.public.RequestLog.where((row) => row.id.in(logIds)).deleteAndCount();
     if (models.length) await db.orm.public.UsageDaily.where((row) => row.model.in(models)).deleteAndCount();
@@ -396,10 +376,7 @@ test("LLM Hub Connect: share keys stay out of the key list but are readable by i
       body: { signIn: "sealed-sign-in" },
     });
     assert.deepEqual([refusedRelink.status, refusedRelink.code], [409, "CONNECT_ACCOUNT"]);
-    assert.equal(
-      (await db.orm.public.ProviderConnection.where({ id: mirrored.id }).aggregate((a) => ({ total: a.count() }))).total,
-      1,
-    );
+    assert.equal((await db.orm.public.ProviderConnection.where({ id: mirrored.id }).aggregate((a) => ({ total: a.count() }))).total, 1);
 
     const page = await call(connectGet, { token });
     assert.equal(page.status, 200);

@@ -2,15 +2,7 @@ import { CHAT_DISPLAY_BYTES, CHAT_FINISH_REASONS, CHAT_MAX_PREVIEW } from "@/lib
 import { chatError } from "@/lib/chat/error-codes";
 import type { Row } from "@/lib/db/types";
 import { cutText } from "@/lib/chat/text";
-import type {
-  ChatAttachment,
-  ChatFinish,
-  ChatMessage,
-  ChatMessageError,
-  ChatMessagePart,
-  ChatToolStatus,
-  ChatUsage,
-} from "@/types/chat";
+import type { ChatAttachment, ChatFinish, ChatMessage, ChatMessageError, ChatMessagePart, ChatToolStatus, ChatUsage } from "@/types/chat";
 
 const ELLIPSIS = "…";
 const TOOL_STATUSES: readonly ChatToolStatus[] = ["running", "ok", "error", "denied"];

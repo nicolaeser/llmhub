@@ -39,24 +39,10 @@ import {
 } from "@/lib/gateway/access/gate";
 import { GateError, openAIErrorBody } from "@/lib/gateway/errors";
 import { meter } from "@/lib/gateway/billing/meter";
-import {
-  canReadObject,
-  getObject,
-  listObjects,
-  payloadJson,
-  putObject,
-  updateObjectPayload,
-} from "@/lib/gateway/storage/objects";
+import { canReadObject, getObject, listObjects, payloadJson, putObject, updateObjectPayload } from "@/lib/gateway/storage/objects";
 import { keyPrincipal } from "@/lib/gateway/access/principal";
 import { chatToCompletion, completionPrompts, completionToChat } from "@/lib/gateway/protocols/completions";
-import {
-  chatToResponse,
-  pageItems,
-  responseId,
-  responseSkeleton,
-  responsesToChat,
-  visibleResponse,
-} from "@/lib/gateway/protocols/responses";
+import { chatToResponse, pageItems, responseId, responseSkeleton, responsesToChat, visibleResponse } from "@/lib/gateway/protocols/responses";
 import { parseRequest } from "@/lib/gateway/protocols/parse-request";
 import { previousConversation } from "@/lib/gateway/storage/responses-store";
 import { forwardToModel } from "@/lib/gateway/dispatch/upstream";
@@ -80,11 +66,7 @@ function now(): number {
   return Math.floor(Date.now() / 1000);
 }
 
-function invalid(
-  message: string,
-  param: string | null,
-  code: GatewayErrorCode = "invalid_request",
-): GateError {
+function invalid(message: string, param: string | null, code: GatewayErrorCode = "invalid_request"): GateError {
   return new GateError(400, code, message, { param });
 }
 
@@ -189,10 +171,7 @@ export async function createBatch(principal: Principal, body: JsonMap): Promise<
   return batch;
 }
 
-export async function listBatches(
-  principal: Principal,
-  query: { after: string | null; limit: string | null },
-): Promise<JsonMap> {
+export async function listBatches(principal: Principal, query: { after: string | null; limit: string | null }): Promise<JsonMap> {
   const rows = (await listObjects("batch", ownerId(principal))).map((row) => ({ id: row.id })).reverse();
   const page = pageItems(rows, { after: query.after, limit: query.limit, order: "desc" });
   const data: JsonMap[] = [];
@@ -289,7 +268,13 @@ export async function runBatchLine(owner: Principal, endpoint: BatchEndpoint, ra
     const { body, output } = await applyGuardrails(named, principal);
     if (endpoint === "/v1/chat/completions") {
       const clean = await resolveChatFiles(body, principal);
-      const dispatched = await dispatchChat({ principal, model, body: clean, aliases: modelChain(principal, model, clean), outputGuard: output });
+      const dispatched = await dispatchChat({
+        principal,
+        model,
+        body: clean,
+        aliases: modelChain(principal, model, clean),
+        outputGuard: output,
+      });
       return { ok: true, body: restoreClientJson(principal.trace, dispatched.json), usage: dispatched.json.usage };
     }
     const json =

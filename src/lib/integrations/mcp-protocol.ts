@@ -20,12 +20,7 @@ export function visibleTools(tools: readonly CallableTool[], now: Date, environm
   return tools.filter((tool) => authorizeTool(tool, {}, now, environment).decision === "allow");
 }
 
-export function authorizeTool(
-  tool: CallableTool,
-  args: Record<string, unknown>,
-  now: Date,
-  environment: string,
-): PolicyDecision {
+export function authorizeTool(tool: CallableTool, args: Record<string, unknown>, now: Date, environment: string): PolicyDecision {
   return evaluatePolicy(
     tool.rules,
     {

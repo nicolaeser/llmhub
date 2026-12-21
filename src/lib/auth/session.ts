@@ -88,7 +88,9 @@ export async function currentSessionToken(): Promise<string | null> {
 export async function sessionUserId(value: string | null | undefined): Promise<string | null> {
   const token = value ? await verifySessionCookie(value) : null;
   if (!token) return null;
-  const row = await db.orm.public.Session.where({ tokenHash: digest(token) }).select("userId").first();
+  const row = await db.orm.public.Session.where({ tokenHash: digest(token) })
+    .select("userId")
+    .first();
   return row?.userId ?? null;
 }
 
@@ -108,10 +110,7 @@ export async function setSessionCookie(token: string, expiresAt: Date) {
   store.set(opts.name, await signSessionToken(token), opts);
 }
 
-export async function startSession(
-  userId: string,
-  secondFactor: SessionFactor,
-): Promise<void> {
+export async function startSession(userId: string, secondFactor: SessionFactor): Promise<void> {
   const store = await cookies();
   await revokeSessionCookie(store.get(SESSION_COOKIE)?.value);
   const { cookie, expiresAt } = await createSession(userId, secondFactor, await requestMeta());
@@ -136,12 +135,7 @@ function ssoRecheckDue(sso: SsoCheck, createdAt: Date, now: number) {
 
 type StoredWorkspace = (isOwner: boolean, stored: string | null) => Promise<string | null>;
 
-async function resolveSession(
-  tokenHash: string,
-  kind: SessionKind,
-  workspace: StoredWorkspace,
-  allowRecheck = false,
-): Promise<SessionResult> {
+async function resolveSession(tokenHash: string, kind: SessionKind, workspace: StoredWorkspace, allowRecheck = false): Promise<SessionResult> {
   const row = await db.orm.public.Session.where({ tokenHash, kind })
     .include("sso", (sso) => sso.select("refreshToken", "validatedAt"))
     .include("user", (owner) =>
@@ -170,7 +164,9 @@ async function resolveSession(
   }
 
   if (now - row.lastActive.getTime() > ACTIVITY_WRITE_INTERVAL_MS) {
-    const touched = await db.orm.public.Session.where({ id: row.id }).select("id").update({ lastActive: new Date(now) });
+    const touched = await db.orm.public.Session.where({ id: row.id })
+      .select("id")
+      .update({ lastActive: new Date(now) });
     if (!touched) return { error: true, message: "Unauthorized" };
   }
 
@@ -200,12 +196,8 @@ export async function getSession(): Promise<SessionResult> {
   return resolveSession(digest(token), "web", (isOwner) => readWorkspaceOrgId(isOwner));
 }
 
-export async function authenticateAppSession(
-  req: Request,
-  options: { allowRecheck?: boolean } = {},
-): Promise<SessionResult> {
+export async function authenticateAppSession(req: Request, options: { allowRecheck?: boolean } = {}): Promise<SessionResult> {
   const token = bearerToken(req);
   if (!wellFormedAppToken(token)) return { error: true, message: "Unauthorized" };
   return resolveSession(digest(token), "app", validWorkspaceOrgId, options.allowRecheck === true);
 }
-

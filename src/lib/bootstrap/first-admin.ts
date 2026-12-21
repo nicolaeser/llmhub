@@ -7,11 +7,7 @@ import { hashPassword } from "@/lib/auth/password";
 import { templateRoleId } from "@/lib/auth/roles";
 import { issueEnrollmentChallenge } from "@/lib/auth/sign-in";
 import { AuthError, inputErrorCode } from "@/lib/auth/errors";
-import {
-  LOGIN_ATTEMPT_WINDOW_MS,
-  releaseAttempts,
-  reserveAttempts,
-} from "@/lib/auth/throttle";
+import { LOGIN_ATTEMPT_WINDOW_MS, releaseAttempts, reserveAttempts } from "@/lib/auth/throttle";
 import { ensureSystemCatalog } from "@/lib/bootstrap/system-catalog";
 import { writeAudit } from "@/lib/audit";
 import { operatorCount, SetupAlreadyCompleteError } from "@/lib/bootstrap/operators";
@@ -21,16 +17,12 @@ import { logger } from "@/lib/logging/logger";
 import { setupSchema } from "@/schemas/auth";
 import type { CreateFirstAdminResult } from "@/types/setup";
 
-export async function createFirstAdmin(
-  input: unknown,
-): Promise<CreateFirstAdminResult> {
+export async function createFirstAdmin(input: unknown): Promise<CreateFirstAdminResult> {
   const headerList = await headers();
   const client = clientBucket(clientIp(headerList));
   let reservation: string[];
   try {
-    reservation = await reserveAttempts([
-      { key: `setup:${client}`, limit: 10, windowMs: LOGIN_ATTEMPT_WINDOW_MS },
-    ]);
+    reservation = await reserveAttempts([{ key: `setup:${client}`, limit: 10, windowMs: LOGIN_ATTEMPT_WINDOW_MS }]);
   } catch (error) {
     if (error instanceof AuthError) return { ok: false, error: "RATE_LIMITED" };
     throw error;
@@ -52,9 +44,7 @@ export async function createFirstAdmin(
       if ((await operatorCount(tx)) > 0) {
         throw new SetupAlreadyCompleteError();
       }
-      const taken = await tx.orm.public.User.where((user, { fns }) =>
-        fns.or(user.email.eq(email), user.username.eq(parsed.data.username)),
-      )
+      const taken = await tx.orm.public.User.where((user, { fns }) => fns.or(user.email.eq(email), user.username.eq(parsed.data.username)))
         .select("id")
         .first();
       if (taken) throw new Error("VALIDATION");

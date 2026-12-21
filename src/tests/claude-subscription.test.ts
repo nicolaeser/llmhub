@@ -51,10 +51,7 @@ test("Claude requests send the OAuth bearer token and merge client betas", () =>
   assert.equal(headers["anthropic-version"], "2023-06-01");
   assert.equal(headers["x-app"], "cli");
   assert.match(headers["User-Agent"] ?? "", /^claude-cli\//);
-  assert.equal(
-    headers["anthropic-beta"],
-    "claude-code-20250219,oauth-2025-04-20,context-1m-2025-08-07",
-  );
+  assert.equal(headers["anthropic-beta"], "claude-code-20250219,oauth-2025-04-20,context-1m-2025-08-07");
   assert.equal(headers["x-api-key"], "spoofed");
 });
 
@@ -144,16 +141,18 @@ test("native Claude Code requests reach the subscription untouched", () => {
 });
 
 test("the Claude Code identity is not duplicated", () => {
-  const once = withClaudeIdentity({ system: [{ type: "text", text: CLAUDE_CODE_IDENTITY }, { type: "text", text: "x" }] });
+  const once = withClaudeIdentity({
+    system: [
+      { type: "text", text: CLAUDE_CODE_IDENTITY },
+      { type: "text", text: "x" },
+    ],
+  });
   assert.equal((once.system as unknown[]).length, 2);
   assert.equal((withClaudeIdentity({}).system as unknown[]).length, 1);
 });
 
 test("OAuth betas are always present exactly once", () => {
-  assert.equal(
-    withClaudeBetas({ "Anthropic-Beta": "oauth-2025-04-20,x" })["anthropic-beta"],
-    "claude-code-20250219,oauth-2025-04-20,x",
-  );
+  assert.equal(withClaudeBetas({ "Anthropic-Beta": "oauth-2025-04-20,x" })["anthropic-beta"], "claude-code-20250219,oauth-2025-04-20,x");
   assert.equal(withClaudeBetas({ "Content-Type": "application/json" })["Content-Type"], "application/json");
 });
 
@@ -289,7 +288,10 @@ test("a Fable rejection on any response names the full Fable window and leaves t
   assert.deepEqual(claudeModelLimitReached(sonnet), reached);
   assert.deepEqual(
     claudeHeaderWindows(sonnet).map((window) => [window.scope, window.usedPercent, window.limitReached]),
-    [["", 20, false], ["", 40, false]],
+    [
+      ["", 20, false],
+      ["", 40, false],
+    ],
   );
   const unknownReset = new Headers({ "anthropic-ratelimit-unified-7d_oi-status": "rejected" });
   assert.equal(claudeModelLimitReached(unknownReset)?.resetsAt, null);
@@ -310,15 +312,36 @@ test("a Fable rejection on any response names the full Fable window and leaves t
 test("Retry-After drives short throttles with a little jitter on every provider", () => {
   const now = 1_000_000;
   const apiKey = new Headers({ "retry-after": "20", "anthropic-ratelimit-requests-reset": "2026-10-21T00:00:00Z" });
-  assert.equal(upstreamRetryAt(429, { type: "error" }, now, apiKey, () => 0), now + 20_000);
+  assert.equal(
+    upstreamRetryAt(429, { type: "error" }, now, apiKey, () => 0),
+    now + 20_000,
+  );
   const jittered = upstreamRetryAt(429, { type: "error" }, now, apiKey, () => 0.999)!;
   assert.ok(jittered > now + 20_000 && jittered <= now + 24_000);
-  assert.equal(upstreamRetryAt(429, {}, now, new Headers({ "retry-after-ms": "1500" }), () => 0), now + 1_500);
-  assert.equal(upstreamRetryAt(429, { error: { resets_in_seconds: 90 } }, now, apiKey, () => 0), now + 90_000);
-  assert.equal(upstreamRetryAt(503, {}, now, new Headers({ "retry-after": "7" }), () => 0), now + 7_000);
-  assert.equal(upstreamRetryAt(529, {}, now, new Headers({ "retry-after": "2" }), () => 0), now + 2_000);
-  assert.equal(upstreamRetryAt(500, {}, now, new Headers({ "retry-after": "2" }), () => 0), null);
-  assert.equal(upstreamRetryAt(400, {}, now, apiKey, () => 0), null);
+  assert.equal(
+    upstreamRetryAt(429, {}, now, new Headers({ "retry-after-ms": "1500" }), () => 0),
+    now + 1_500,
+  );
+  assert.equal(
+    upstreamRetryAt(429, { error: { resets_in_seconds: 90 } }, now, apiKey, () => 0),
+    now + 90_000,
+  );
+  assert.equal(
+    upstreamRetryAt(503, {}, now, new Headers({ "retry-after": "7" }), () => 0),
+    now + 7_000,
+  );
+  assert.equal(
+    upstreamRetryAt(529, {}, now, new Headers({ "retry-after": "2" }), () => 0),
+    now + 2_000,
+  );
+  assert.equal(
+    upstreamRetryAt(500, {}, now, new Headers({ "retry-after": "2" }), () => 0),
+    null,
+  );
+  assert.equal(
+    upstreamRetryAt(400, {}, now, apiKey, () => 0),
+    null,
+  );
 });
 
 test("fast mode and long context entitlement refusals belong to the request, not the account", async () => {
@@ -362,9 +385,7 @@ const RESET_5H = 1_900_000_000;
 const RESET_7D = 1_900_400_000;
 
 function unified(values: Record<string, string>): Headers {
-  return new Headers(
-    Object.fromEntries(Object.entries(values).map(([name, value]) => [`anthropic-ratelimit-unified-${name}`, value])),
-  );
+  return new Headers(Object.fromEntries(Object.entries(values).map(([name, value]) => [`anthropic-ratelimit-unified-${name}`, value])));
 }
 
 function planWindow(windowSeconds: number, usedPercent: number, resetsAt: string | null, limitReached = false): LimitWindow {
@@ -412,10 +433,7 @@ test("rejected headers mark the claimed window reached and odd or missing values
   const rejected = claudeHeaderWindows(
     unified({ status: "rejected", reset: String(RESET_5H), "representative-claim": "five_hour", "7d-utilization": "0.3" }),
   );
-  assert.deepEqual(rejected, [
-    planWindow(FIVE_HOURS, 100, new Date(RESET_5H * 1000).toISOString(), true),
-    planWindow(WEEK, 30, null),
-  ]);
+  assert.deepEqual(rejected, [planWindow(FIVE_HOURS, 100, new Date(RESET_5H * 1000).toISOString(), true), planWindow(WEEK, 30, null)]);
   assert.deepEqual(claudeHeaderWindows(unified({ "5h-status": "rejected", "5h-reset": String(RESET_5H) })), [
     planWindow(FIVE_HOURS, 100, new Date(RESET_5H * 1000).toISOString(), true),
   ]);
@@ -428,10 +446,7 @@ test("rejected headers mark the claimed window reached and odd or missing values
   assert.equal(weekly[0]?.limitReached, false);
   assert.deepEqual(claudeHeaderWindows(new Headers()), []);
   assert.deepEqual(claudeHeaderWindows(unified({ status: "allowed", reset: String(RESET_5H) })), []);
-  assert.deepEqual(
-    claudeHeaderWindows(unified({ "5h-utilization": "42", "7d-utilization": "-0.1", "5h-reset": "soon" })),
-    [],
-  );
+  assert.deepEqual(claudeHeaderWindows(unified({ "5h-utilization": "42", "7d-utilization": "-0.1", "5h-reset": "soon" })), []);
   assert.equal(claudeHeaderWindows(unified({ "5h-utilization": "0.5", "5h-reset": "later" }))[0]?.resetsAt, null);
 });
 
@@ -473,11 +488,7 @@ test("only real movement in the observed windows counts as a change", () => {
 
 test("a newer full read wins but keeps plan windows observed after it", () => {
   const t0 = 1_800_000_000_000;
-  const older = withObservedWindows(
-    fullLimits(t0),
-    [planWindow(FIVE_HOURS, 80, null), planWindow(WEEK, 26, null)],
-    t0 + 120_000,
-  );
+  const older = withObservedWindows(fullLimits(t0), [planWindow(FIVE_HOURS, 80, null), planWindow(WEEK, 26, null)], t0 + 120_000);
   const polled = {
     ...fullLimits(t0 + 60_000),
     windows: [
@@ -502,7 +513,14 @@ test("a newer full read wins but keeps plan windows observed after it", () => {
 test("a Fable rejection marks the Fable window full once, keeps every other window, and blocks only Fable models", () => {
   const t0 = 1_899_990_000_000;
   const reset = new Date(t0 + 50 * 3_600_000).toISOString();
-  const reached: LimitWindow = { key: "iguana_necktie", scope: "Fable", usedPercent: 100, windowSeconds: WEEK, resetsAt: reset, limitReached: true };
+  const reached: LimitWindow = {
+    key: "iguana_necktie",
+    scope: "Fable",
+    usedPercent: 100,
+    windowSeconds: WEEK,
+    resetsAt: reset,
+    limitReached: true,
+  };
   const base = fullLimits(t0);
   const added = withModelLimitReached(base, reached, t0);
   assert.ok(added);
@@ -533,7 +551,14 @@ test("a Fable rejection marks the Fable window full once, keeps every other wind
   assert.equal(moved?.windows.at(-1)?.resetsAt, new Date(t0 + 60 * 3_600_000).toISOString());
   const lapsed = { ...base, windows: [...base.windows, { ...reached, resetsAt: new Date(t0 - 1_000).toISOString() }] };
   assert.equal(withModelLimitReached(lapsed, reached, t0)?.windows.at(-1)?.resetsAt, reset);
-  const pool: LimitWindow = { key: "iguana_necktie", scope: "Cloud sessions", usedPercent: 40, windowSeconds: 0, resetsAt: null, limitReached: false };
+  const pool: LimitWindow = {
+    key: "iguana_necktie",
+    scope: "Cloud sessions",
+    usedPercent: 40,
+    windowSeconds: 0,
+    resetsAt: null,
+    limitReached: false,
+  };
   const credits = withModelLimitReached({ ...base, windows: [pool] }, reached, t0);
   assert.deepEqual(credits?.windows, [pool, reached]);
 });

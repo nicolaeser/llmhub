@@ -69,9 +69,7 @@ export default function PauseDialog({
             </ToggleButton>
           ))}
         </ToggleButtonGroup>
-        <p className="text-xs text-muted">
-          {t("until", { timed: until ? "yes" : "no", until: until ? format.dateTime(until, "stamp") : "" })}
-        </p>
+        <p className="text-xs text-muted">{t("until", { timed: until ? "yes" : "no", until: until ? format.dateTime(until, "stamp") : "" })}</p>
       </div>
     </FormDialog>
   );

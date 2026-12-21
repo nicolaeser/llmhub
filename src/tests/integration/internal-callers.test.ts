@@ -30,7 +30,13 @@ test("system calls are metered with empty tenancy, store no content, and stay ou
   const providerIds: string[] = [];
   try {
     const created = await runAsPrincipal(owner, () =>
-      createProvider({ name: uniqueName("private"), kind: "openai_compat", baseUrl: "https://private-embed.test/v1", apiKey: "sk-private", internal: true }),
+      createProvider({
+        name: uniqueName("private"),
+        kind: "openai_compat",
+        baseUrl: "https://private-embed.test/v1",
+        apiKey: "sk-private",
+        internal: true,
+      }),
     );
     stopLocalCatalogTasks();
     providerIds.push(created.provider.id);
@@ -47,10 +53,7 @@ test("system calls are metered with empty tenancy, store no content, and stay ou
     const usage = await db.orm.public.UsageDaily.where({ model: alias }).all();
     assert.equal(usage.length, 1);
     const [row] = usage;
-    assert.deepEqual(
-      [row!.keyId, row!.userId, row!.memberId, row!.projectId, row!.teamId, row!.orgId],
-      ["", "", "", "", "", ""],
-    );
+    assert.deepEqual([row!.keyId, row!.userId, row!.memberId, row!.projectId, row!.teamId, row!.orgId], ["", "", "", "", "", ""]);
     assert.deepEqual([row!.requests, Number(row!.promptTokens)], [1, 4]);
     const spend = await db.orm.public.SpendEvent.where({ model: alias }).all();
     assert.equal(spend.length, 1);
@@ -81,8 +84,14 @@ test("system calls are metered with empty tenancy, store no content, and stay ou
 
     const platform = await usageAs(reader);
     assert.equal(platform.count, 1);
-    assert.deepEqual(platform.byUser.map((slice) => slice.name), ["system"]);
-    assert.deepEqual(platform.byOrg.map((slice) => slice.name), ["system"]);
+    assert.deepEqual(
+      platform.byUser.map((slice) => slice.name),
+      ["system"],
+    );
+    assert.deepEqual(
+      platform.byOrg.map((slice) => slice.name),
+      ["system"],
+    );
     const platformLogs = await logsAs(reader);
     assert.deepEqual([platformLogs.requestTotal, platformLogs.spendTotal], [1, 1]);
   } finally {

@@ -27,8 +27,7 @@ export default function RoleMappings({
 }) {
   const t = useTranslations("Settings.signIn.mapping");
   const seq = useRef(0);
-  const edit = (key: string, patch: Partial<RoleMapping>) =>
-    onChange(rows.map((row) => (row.key === key ? { ...row, ...patch } : row)));
+  const edit = (key: string, patch: Partial<RoleMapping>) => onChange(rows.map((row) => (row.key === key ? { ...row, ...patch } : row)));
 
   return (
     <div className="space-y-3">
@@ -36,13 +35,7 @@ export default function RoleMappings({
         rows.map((row, index) => (
           <Card key={row.key} variant="secondary">
             <Card.Content className="grid gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] md:items-end">
-              <TextField
-                fullWidth
-                isRequired
-                value={row.group}
-                onChange={(group) => edit(row.key, { group })}
-                isDisabled={isDisabled}
-              >
+              <TextField fullWidth isRequired value={row.group} onChange={(group) => edit(row.key, { group })} isDisabled={isDisabled}>
                 <Label>{t("group", { position: index + 1 })}</Label>
                 <Input placeholder={t("groupPlaceholder")} />
               </TextField>

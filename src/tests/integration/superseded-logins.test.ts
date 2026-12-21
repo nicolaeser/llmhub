@@ -34,11 +34,17 @@ async function connect(account: string, accountId: string, status: "active" | "e
 }
 
 async function connectionCount(ids: string[]): Promise<number> {
-  return (await models().ProviderConnection.where((row) => row.id.in(ids)).all()).length;
+  return (
+    await models()
+      .ProviderConnection.where((row) => row.id.in(ids))
+      .all()
+  ).length;
 }
 
 async function removeConnections(ids: string[]): Promise<void> {
-  await models().ProviderConnection.where((row) => row.id.in(ids)).deleteAndCount();
+  await models()
+    .ProviderConnection.where((row) => row.id.in(ids))
+    .deleteAndCount();
 }
 
 test("an expired account is removed once the same account is connected again", async () => {

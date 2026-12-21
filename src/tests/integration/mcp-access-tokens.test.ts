@@ -78,16 +78,17 @@ test("an MCP access token reaches only its servers, never more than its owner, a
     ]);
 
     const offered = await runAsPrincipal(admin, () => loadMcpTokenServers({ kind: "member", id: member.id }));
-    assert.deepEqual(
-      Object.fromEntries(offered.map((server) => [server.serverId, [server.level, server.toolCount]])),
-      { [readable.id]: ["read", 1], [full.id]: ["all", 3] },
+    assert.deepEqual(Object.fromEntries(offered.map((server) => [server.serverId, [server.level, server.toolCount]])), {
+      [readable.id]: ["read", 1],
+      [full.id]: ["all", 3],
+    });
+    await assert.rejects(
+      runAsPrincipal(reader, () => loadMcpTokenServers({ kind: "self" })),
+      forbidden,
     );
-    await assert.rejects(runAsPrincipal(reader, () => loadMcpTokenServers({ kind: "self" })), forbidden);
 
     const create = (servers: { serverId: string; access: string }[], extra: Record<string, unknown> = {}) =>
-      runAsPrincipal(admin, () =>
-        createMcpToken({ name: uniqueName("token"), target: { kind: "member", id: member.id }, servers, ...extra }),
-      );
+      runAsPrincipal(admin, () => createMcpToken({ name: uniqueName("token"), target: { kind: "member", id: member.id }, servers, ...extra }));
     await assert.rejects(create([{ serverId: closed.id, access: "inherit" }]), forbidden);
     await assert.rejects(create([{ serverId: readable.id, access: "all" }]), forbidden);
     await assert.rejects(create([]), failsWith("VALIDATION"));
@@ -112,7 +113,10 @@ test("an MCP access token reaches only its servers, never more than its owner, a
     assert.equal(principal.key?.kind, "mcp");
     assert.deepEqual(await reach(principal), { [readable.id]: ["search"], [full.id]: ["search", "save"] });
 
-    await assert.rejects(gate("/api/v1/chat/completions", issued.secret), (err: unknown) => err instanceof GateError && err.code === "endpoint_not_allowed");
+    await assert.rejects(
+      gate("/api/v1/chat/completions", issued.secret),
+      (err: unknown) => err instanceof GateError && err.code === "endpoint_not_allowed",
+    );
     await assert.rejects(gate("/api/v1/models", issued.secret), GateError);
     await assert.rejects(gate("/api/subscription/v1/messages", issued.secret), GateError);
     const admitted = await gate(`/api/v1/mcp/${full.id}`, issued.secret);
@@ -122,10 +126,16 @@ test("an MCP access token reaches only its servers, never more than its owner, a
     assert.deepEqual(await reach(await authenticateBearer(issued.secret)), { [readable.id]: ["search"] });
 
     const listed = await runAsPrincipal(admin, () => loadMcpTokensPage());
-    assert.deepEqual(listed.tokens.map((token) => token.id), [issued.token.id]);
+    assert.deepEqual(
+      listed.tokens.map((token) => token.id),
+      [issued.token.id],
+    );
     assert.equal(listed.canManage, true);
     const keys = await runAsPrincipal(admin, () => loadKeysPage());
-    assert.equal(keys.keys.some((key) => key.token_id === issued.token.id), false);
+    assert.equal(
+      keys.keys.some((key) => key.token_id === issued.token.id),
+      false,
+    );
     await assert.rejects(
       runAsPrincipal(admin, () => updateKey({ id: issued.token.id, alias: "renamed", blocked: false })),
       failsWith("NOT_FOUND"),
@@ -136,14 +146,20 @@ test("an MCP access token reaches only its servers, never more than its owner, a
     assert.notEqual(rotated.secret, issued.secret);
     assert.equal((await authenticateBearer(rotated.secret)).key?.token_id, issued.token.id);
 
-    await assert.rejects(runAsPrincipal(reader, () => revokeMcpToken(issued.token.id)), forbidden);
+    await assert.rejects(
+      runAsPrincipal(reader, () => revokeMcpToken(issued.token.id)),
+      forbidden,
+    );
     await runAsPrincipal(admin, () => revokeMcpToken(issued.token.id));
     await assert.rejects(authenticateBearer(rotated.secret), GateError);
     const audit = await db.orm.public.GatewayAuditLog.select("action")
       .where({ objectId: issued.token.id })
       .orderBy((row) => row.createdAt.asc())
       .all();
-    assert.deepEqual(audit.map((row) => row.action), ["key.create", "key.rotate", "key.revoke"]);
+    assert.deepEqual(
+      audit.map((row) => row.action),
+      ["key.create", "key.rotate", "key.revoke"],
+    );
   } finally {
     await db.orm.public.McpServer.where((row) => row.id.in(servers.map((server) => server.id))).deleteAndCount();
     await data.cleanup();
@@ -271,7 +287,10 @@ test("an MCP access token reaches only the knowledge bases picked for it and no 
 
     assert.equal((await gate(`/api/v1/mcpkb/${company.id}`, issued.secret)).key?.token_id, issued.token.id);
     assert.equal((await gate("/api/v1/mcpsys", issued.secret)).key?.token_id, issued.token.id);
-    await assert.rejects(gate("/api/v1/vector_stores", issued.secret), (err: unknown) => err instanceof GateError && err.code === "endpoint_not_allowed");
+    await assert.rejects(
+      gate("/api/v1/vector_stores", issued.secret),
+      (err: unknown) => err instanceof GateError && err.code === "endpoint_not_allowed",
+    );
 
     const apiKey = await data.key({ orgId: org.id, userId: user.id });
     const keyPrincipalOf = await db.orm.public.VirtualKey.where({ id: apiKey.id }).firstOrThrow();
@@ -299,21 +318,38 @@ test("mcp:connect lets a console user issue MCP access only for themselves, with
     ]);
 
     const page = await runAsPrincipal(connector, () => loadMcpTokensPage());
-    assert.deepEqual(page.targets.map((option) => option.target), [{ kind: "self" }]);
+    assert.deepEqual(
+      page.targets.map((option) => option.target),
+      [{ kind: "self" }],
+    );
     assert.deepEqual([page.canManage, page.canManageOthers], [true, false]);
     const offered = await runAsPrincipal(connector, () => loadMcpTokenServers({ kind: "self" }));
-    assert.deepEqual(offered.map((server) => [server.serverId, server.level, server.usefulFrom]), [[readable.id, "read", "read"]]);
-    await assert.rejects(runAsPrincipal(connector, () => loadMcpTokenServers({ kind: "member", id: member.id })), forbidden);
-    await assert.rejects(runAsPrincipal(stranger, () => loadMcpTokenServers({ kind: "self" })), forbidden);
+    assert.deepEqual(
+      offered.map((server) => [server.serverId, server.level, server.usefulFrom]),
+      [[readable.id, "read", "read"]],
+    );
+    await assert.rejects(
+      runAsPrincipal(connector, () => loadMcpTokenServers({ kind: "member", id: member.id })),
+      forbidden,
+    );
+    await assert.rejects(
+      runAsPrincipal(stranger, () => loadMcpTokenServers({ kind: "self" })),
+      forbidden,
+    );
 
     const create = (session: typeof connector, input: Record<string, unknown>) =>
       runAsPrincipal(session, () => createMcpToken({ name: uniqueName("token"), target: { kind: "self" }, ...input }));
-    await assert.rejects(create(connector, { target: { kind: "member", id: member.id }, servers: [{ serverId: full.id, access: "read" }] }), forbidden);
+    await assert.rejects(
+      create(connector, { target: { kind: "member", id: member.id }, servers: [{ serverId: full.id, access: "read" }] }),
+      forbidden,
+    );
     await assert.rejects(create(connector, { servers: [{ serverId: full.id, access: "read" }] }), forbidden);
     await assert.rejects(create(connector, { servers: [{ serverId: readable.id, access: "write" }] }), forbidden);
     await assert.rejects(create(connector, { servers: [{ serverId: readable.id, access: "read" }], systemPermissions: ["keys:read"] }));
     await assert.rejects(create(stranger, { servers: [{ serverId: readable.id, access: "read" }] }), forbidden);
-    const binderOnly = sessionOf(await data.user({ orgId: org.id }), { permissions: ["keys:read", "keys:manage", "tenancy:read", "tenancy:manage"] });
+    const binderOnly = sessionOf(await data.user({ orgId: org.id }), {
+      permissions: ["keys:read", "keys:manage", "tenancy:read", "tenancy:manage"],
+    });
     await assert.rejects(create(binderOnly, { servers: [{ serverId: readable.id, access: "read" }] }), forbidden);
 
     const own = await create(connector, { servers: [{ serverId: readable.id, access: "read" }] });
@@ -321,9 +357,18 @@ test("mcp:connect lets a console user issue MCP access only for themselves, with
     const other = await create(admin, { servers: [{ serverId: readable.id, access: "read" }] });
 
     const listed = await runAsPrincipal(connector, () => loadMcpTokensPage());
-    assert.deepEqual(listed.tokens.map((token) => token.id), [own.token.id]);
-    await assert.rejects(runAsPrincipal(connector, () => rotateMcpToken(other.token.id)), failsWith("NOT_FOUND"));
-    await assert.rejects(runAsPrincipal(connector, () => revokeMcpToken(other.token.id)), failsWith("NOT_FOUND"));
+    assert.deepEqual(
+      listed.tokens.map((token) => token.id),
+      [own.token.id],
+    );
+    await assert.rejects(
+      runAsPrincipal(connector, () => rotateMcpToken(other.token.id)),
+      failsWith("NOT_FOUND"),
+    );
+    await assert.rejects(
+      runAsPrincipal(connector, () => revokeMcpToken(other.token.id)),
+      failsWith("NOT_FOUND"),
+    );
     const rotated = await runAsPrincipal(connector, () => rotateMcpToken(own.token.id));
     assert.equal((await authenticateBearer(rotated.secret)).key?.token_id, own.token.id);
     await runAsPrincipal(connector, () => revokeMcpToken(own.token.id));
@@ -347,15 +392,25 @@ test("a platform rule save never deletes or widens an access token's narrowing",
     const platform = sessionOf(await data.user(), { owner: true });
     await db.orm.public.McpAssignment.createAndCount([{ serverId: server.id, orgId: org.id, access: "all" }]);
     const issued = await runAsPrincipal(admin, () =>
-      createMcpToken({ name: uniqueName("token"), target: { kind: "member", id: member.id }, servers: [{ serverId: server.id, access: "read" }] }),
+      createMcpToken({
+        name: uniqueName("token"),
+        target: { kind: "member", id: member.id },
+        servers: [{ serverId: server.id, access: "read" }],
+      }),
     );
     assert.deepEqual(await reach(await authenticateBearer(issued.secret)), { [server.id]: ["search"] });
 
     const targets = await runAsPrincipal(platform, () => loadMcpTargets());
-    assert.equal(targets.options.key.some((option) => option.id === issued.token.id), false);
+    assert.equal(
+      targets.options.key.some((option) => option.id === issued.token.id),
+      false,
+    );
     const listed = await runAsPrincipal(platform, () => loadMcpServerList());
     const view = listed.servers.find((row) => row.id === server.id);
-    assert.deepEqual(view?.assignments.map((rule) => rule.scope), ["org"]);
+    assert.deepEqual(
+      view?.assignments.map((rule) => rule.scope),
+      ["org"],
+    );
 
     await runAsPrincipal(platform, () =>
       saveMcpAssignments({ serverId: server.id, defaultAccess: "all", assignments: [{ scope: "org", id: org.id, access: "all" }] }),

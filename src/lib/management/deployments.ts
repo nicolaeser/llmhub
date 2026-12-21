@@ -4,9 +4,7 @@ import type { z } from "zod";
 import type { modelAliasCreateSchema } from "@/schemas/management";
 import type { DeploymentInput, PriceWindow } from "@/types/models";
 
-export function priceWindowInputs(
-  schedule: z.infer<typeof modelAliasCreateSchema>["price_schedule"] | undefined,
-): PriceWindow[] | undefined {
+export function priceWindowInputs(schedule: z.infer<typeof modelAliasCreateSchema>["price_schedule"] | undefined): PriceWindow[] | undefined {
   return schedule?.map((window) => ({
     start: window.start,
     end: window.end,
@@ -23,7 +21,9 @@ export async function deploymentInputs(
 ): Promise<DeploymentInput[]> {
   const ids = [...new Set(deployments.map((dep) => dep.provider_id).filter((id): id is string => Boolean(id)))];
   const providers = ids.length
-    ? await db.orm.public.ProviderConnection.where((provider) => provider.id.in(ids)).select("id", "kind").all()
+    ? await db.orm.public.ProviderConnection.where((provider) => provider.id.in(ids))
+        .select("id", "kind")
+        .all()
     : [];
   const kinds = new Map(providers.map((row) => [row.id, row.kind]));
   return deployments.map((dep) => {

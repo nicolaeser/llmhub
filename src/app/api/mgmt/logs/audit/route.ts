@@ -9,10 +9,10 @@ export const dynamic = "force-dynamic";
 export const GET = managementRoute(PERMISSIONS.SPEND_READ_ALL, async ({ req }) => {
   const query = readQuery(req, logsQuerySchema);
   const logs = await loadLogs({
-      page: query.page,
-      pageSize: query.page_size,
-      filters: { from: query.from, to: query.to },
-    });
+    page: query.page,
+    pageSize: query.page_size,
+    filters: { from: query.from, to: query.to },
+  });
   return respondList(logs.audit.map(serializeAuditLog), {
     page: logs.page,
     page_size: logs.pageSize,

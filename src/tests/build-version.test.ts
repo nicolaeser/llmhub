@@ -14,11 +14,13 @@ const workflow = (name: string) => parse(readFileSync(path.join(root, `.github/w
 
 test("each channel has a commit-based release version and a single rolling image tag", () => {
   assert.deepEqual(buildVersion("main", sha, "2026-11-15"), {
-    version: "v2026.11.15.a1b2c3d", prerelease: false,
+    version: "v2026.11.15.a1b2c3d",
+    prerelease: false,
     imageTag: "latest",
   });
   assert.deepEqual(buildVersion("development", sha, "2026-11-15"), {
-    version: "vdev2026.11.15.a1b2c3d", prerelease: true,
+    version: "vdev2026.11.15.a1b2c3d",
+    prerelease: true,
     imageTag: "dev",
   });
 });
@@ -36,23 +38,35 @@ test("feature branches and malformed commit metadata cannot publish a release", 
 test("the version command uses the built commit date even when HEAD and wall time differ", () => {
   const cwd = mkdtempSync(path.join(tmpdir(), "llmhub-version-"));
   onTestFinished(() => rmSync(cwd, { recursive: true, force: true }));
-  const env = { ...process.env, GIT_AUTHOR_NAME: "Test", GIT_COMMITTER_NAME: "Test",
-    GIT_AUTHOR_EMAIL: "test@example.invalid", GIT_COMMITTER_EMAIL: "test@example.invalid" };
+  const env = {
+    ...process.env,
+    GIT_AUTHOR_NAME: "Test",
+    GIT_COMMITTER_NAME: "Test",
+    GIT_AUTHOR_EMAIL: "test@example.invalid",
+    GIT_COMMITTER_EMAIL: "test@example.invalid",
+  };
   const git = (...args: string[]) => execFileSync("git", args, { cwd, env, encoding: "utf8" }).trim();
   git("init", "--quiet");
   execFileSync("git", ["-c", "commit.gpgsign=false", "commit", "--quiet", "--allow-empty", "-m", "first"], {
-    cwd, env: { ...env, GIT_AUTHOR_DATE: "2020-01-01T10:00:00Z", GIT_COMMITTER_DATE: "2024-02-29T23:00:00-04:00" },
+    cwd,
+    env: { ...env, GIT_AUTHOR_DATE: "2020-01-01T10:00:00Z", GIT_COMMITTER_DATE: "2024-02-29T23:00:00-04:00" },
   });
   const built = git("rev-parse", "HEAD");
   git("-c", "commit.gpgsign=false", "commit", "--quiet", "--allow-empty", "-m", "second");
   const output = path.join(cwd, "output");
   execFileSync(process.execPath, [path.join(root, "scripts/build-version.mjs")], {
-    cwd, env: { ...env, CHANNEL: "development", GITHUB_SHA: built, GITHUB_OUTPUT: output },
+    cwd,
+    env: { ...env, CHANNEL: "development", GITHUB_SHA: built, GITHUB_OUTPUT: output },
   });
-  const fields = Object.fromEntries(readFileSync(output, "utf8").trim().split("\n").map((line) => {
-    const index = line.indexOf("=");
-    return [line.slice(0, index), line.slice(index + 1)];
-  }));
+  const fields = Object.fromEntries(
+    readFileSync(output, "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => {
+        const index = line.indexOf("=");
+        return [line.slice(0, index), line.slice(index + 1)];
+      }),
+  );
   assert.deepEqual(fields, { version: `vdev2024.02.29.${built.slice(0, 7)}`, prerelease: "true", image_tag: "dev" });
 });
 
@@ -104,14 +118,24 @@ test.skipIf(spawnSync("bash", ["--version"]).status !== 0)("GitHub release notes
       encoding: "utf8",
       env: {
         NODE_ENV: process.env.NODE_ENV,
-        PATH: process.env.PATH, GITHUB_SHA: sha, GITHUB_REF_NAME: channel, GITHUB_REPOSITORY: "example/llmhub",
-        GITHUB_REPOSITORY_OWNER: "example", VERSION: version, PRERELEASE: String(prerelease),
-        IMAGE: image, IMAGE_TAG: imageTag, DIGEST: digest,
+        PATH: process.env.PATH,
+        GITHUB_SHA: sha,
+        GITHUB_REF_NAME: channel,
+        GITHUB_REPOSITORY: "example/llmhub",
+        GITHUB_REPOSITORY_OWNER: "example",
+        VERSION: version,
+        PRERELEASE: String(prerelease),
+        IMAGE: image,
+        IMAGE_TAG: imageTag,
+        DIGEST: digest,
       },
     }).split("\n");
     assert.deepEqual(lines.slice(0, 3), ["release", "create", version]);
     assert.equal(lines.includes("--prerelease"), prerelease);
-    assert.deepEqual(lines.filter((line) => line.startsWith(image)), [`${image}:${imageTag}`, `${image}@${digest}`]);
+    assert.deepEqual(
+      lines.filter((line) => line.startsWith(image)),
+      [`${image}:${imageTag}`, `${image}@${digest}`],
+    );
     assert.ok(lines.some((line) => line.includes(`LLMHUB_TAG=${imageTag}@${digest}`)));
   }
 });

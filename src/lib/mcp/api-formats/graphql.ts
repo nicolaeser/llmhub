@@ -77,7 +77,14 @@ function introspectionSchema(value: unknown): GraphSchema | null {
           const arg = asMap(rawArg);
           const argRef = refOf(arg?.type);
           return arg && argRef && text(arg.name)
-            ? [{ name: text(arg.name), description: text(arg.description), type: argRef, hasDefault: arg.defaultValue !== null && arg.defaultValue !== undefined }]
+            ? [
+                {
+                  name: text(arg.name),
+                  description: text(arg.description),
+                  type: argRef,
+                  hasDefault: arg.defaultValue !== null && arg.defaultValue !== undefined,
+                },
+              ]
             : [];
         });
         return [{ name: text(field.name), description: text(field.description), args, type: ref }];
@@ -87,8 +94,12 @@ function introspectionSchema(value: unknown): GraphSchema | null {
       name,
       description: text(type.description),
       fields: kind === "INPUT_OBJECT" ? fieldsOf(type.inputFields) : fieldsOf(type.fields),
-      values: asList(type.enumValues).map((entry) => text(asMap(entry)?.name)).filter(Boolean),
-      possible: asList(type.possibleTypes).map((entry) => text(asMap(entry)?.name)).filter(Boolean),
+      values: asList(type.enumValues)
+        .map((entry) => text(asMap(entry)?.name))
+        .filter(Boolean),
+      possible: asList(type.possibleTypes)
+        .map((entry) => text(asMap(entry)?.name))
+        .filter(Boolean),
     });
   }
   return {
@@ -416,7 +427,11 @@ function sdlSchema(source: string): GraphSchema | null {
     return null;
   }
   const types = parser.types;
-  return { types, query: parser.query || (types.has("Query") ? "Query" : ""), mutation: parser.mutation || (types.has("Mutation") ? "Mutation" : "") };
+  return {
+    types,
+    query: parser.query || (types.has("Query") ? "Query" : ""),
+    mutation: parser.mutation || (types.has("Mutation") ? "Mutation" : ""),
+  };
 }
 
 function named(ref: TypeRef): string {
@@ -526,7 +541,13 @@ function operationOf(schema: GraphSchema, field: Field, mutation: boolean, taken
         description: "GraphQL response",
         content: {
           "application/json": {
-            schema: { type: "object", properties: { data: { type: "object", properties: { [field.name]: result } }, errors: { type: "array", items: { type: "object" } } } },
+            schema: {
+              type: "object",
+              properties: {
+                data: { type: "object", properties: { [field.name]: result } },
+                errors: { type: "array", items: { type: "object" } },
+              },
+            },
           },
         },
       },
@@ -552,7 +573,10 @@ function schemaDocument(schema: GraphSchema, url: string | undefined, title: str
   const { server, path } = endpointOf(url);
   const taken = new Set<string>();
   const operations: OperationDraft[] = [];
-  for (const [root, mutation] of [[schema.query, false], [schema.mutation, true]] as const) {
+  for (const [root, mutation] of [
+    [schema.query, false],
+    [schema.mutation, true],
+  ] as const) {
     const type = root ? schema.types.get(root) : undefined;
     if (!type) continue;
     for (const field of type.fields) {

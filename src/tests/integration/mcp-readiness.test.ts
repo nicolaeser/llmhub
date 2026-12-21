@@ -45,7 +45,12 @@ async function missingMessage(serverId: string, secret: string): Promise<{ statu
     new Request(`http://hub.local${path}`, {
       method: "POST",
       headers: { authorization: `Bearer ${secret}`, "content-type": "application/json", accept: "application/json, text/event-stream" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } } }),
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } },
+      }),
     }),
     { params: Promise.resolve({ serverId }) },
   );
@@ -72,11 +77,10 @@ test("readiness, consent, and the endpoint 404 name a missing own sign-in only f
 
     const chain = await runAsPrincipal(session, () => selfMcpChain(session));
     const [mine, hidden, unknown] = await mcpReadiness(chain, [personal.id, foreign.id, "cmmissingserver000000000"]);
-    assert.deepEqual([mine?.state, mine?.nextAction, mine?.server?.name], [
-      "needs_my_credential",
-      { kind: "connect_personal", serverId: personal.id },
-      personal.name,
-    ]);
+    assert.deepEqual(
+      [mine?.state, mine?.nextAction, mine?.server?.name],
+      ["needs_my_credential", { kind: "connect_personal", serverId: personal.id }, personal.name],
+    );
     assert.deepEqual({ ...hidden, serverId: "" }, { ...unknown, serverId: "" });
     assert.equal(JSON.stringify(hidden).includes(foreign.name), false);
 
@@ -124,7 +128,12 @@ test("readiness, consent, and the endpoint 404 name a missing own sign-in only f
       failsWith("VALIDATION"),
     );
 
-    await db.orm.public.McpUserCredential.create({ serverId: personal.id, userId: user.id, authType: "bearer", authSecret: seal("personal-secret") });
+    await db.orm.public.McpUserCredential.create({
+      serverId: personal.id,
+      userId: user.id,
+      authType: "bearer",
+      authSecret: seal("personal-secret"),
+    });
     const rechecked = await runAsPrincipal(session, () => loadConsentServers({ requestId }));
     assert.equal(rechecked.readiness?.state, "ready");
     assert.deepEqual(rechecked.server && [rechecked.server.id, rechecked.server.maxAccess, rechecked.server.toolsAt], [
@@ -168,11 +177,20 @@ test("diagnosis explains a subject's access and stays inside the caller's compan
 
     const companyAdmin = sessionOf(await data.user({ orgId: org.id }), { permissions: ["mcp:install", "mcp:read"] });
     await runAsPrincipal(companyAdmin, () =>
-      saveMcpInstallation({ serverId: tracker.id, orgId: org.id, enabled: true, authType: "bearer", secret: "company-secret", companyAccess: "all" }),
+      saveMcpInstallation({
+        serverId: tracker.id,
+        orgId: org.id,
+        enabled: true,
+        authType: "bearer",
+        secret: "company-secret",
+        companyAccess: "all",
+      }),
     );
     const rule = await db.orm.public.McpAssignment.where({ serverId: tracker.id, orgId: org.id }).select("access").first();
     assert.equal(rule?.access, "all");
-    const audited = await db.orm.public.GatewayAuditLog.where({ objectId: tracker.id, action: "mcp_server.company_access" }).select("beforeJson", "afterJson").first();
+    const audited = await db.orm.public.GatewayAuditLog.where({ objectId: tracker.id, action: "mcp_server.company_access" })
+      .select("beforeJson", "afterJson")
+      .first();
     assert.deepEqual(JSON.parse(audited?.beforeJson ?? "{}"), { orgId: org.id, access: "read" });
     assert.deepEqual(JSON.parse(audited?.afterJson ?? "{}"), { orgId: org.id, access: "all", extraTools: [], blockedTools: [] });
 

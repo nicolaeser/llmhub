@@ -75,10 +75,7 @@ test("createSetupTicket enforces permissions, validates tools and MCP access, se
 
   await signedIn();
   recordedDb.reset({ Session: { first: () => sessionRow([PERMISSIONS.KEYS_READ]) } });
-  await assert.rejects(
-    () => createSetupTicket({ tool: "aider", mode: "llm", llm: { route: "api" } }),
-    /SETUP_TOOL_UNSUPPORTED/,
-  );
+  await assert.rejects(() => createSetupTicket({ tool: "aider", mode: "llm", llm: { route: "api" } }), /SETUP_TOOL_UNSUPPORTED/);
 
   await signedIn();
   recordedDb.reset({ Session: { first: () => sessionRow([PERMISSIONS.KEYS_READ, PERMISSIONS.MCP_READ]) } });

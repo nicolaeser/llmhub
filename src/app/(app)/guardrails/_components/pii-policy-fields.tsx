@@ -19,11 +19,7 @@ export function PiiBehaviorFields({ value, onChange, isDisabled }: FieldProps) {
 
   return (
     <div className="space-y-5">
-      <Switch
-        isSelected={value.enabled}
-        onChange={(enabled) => onChange({ ...value, enabled })}
-        isDisabled={isDisabled}
-      >
+      <Switch isSelected={value.enabled} onChange={(enabled) => onChange({ ...value, enabled })} isDisabled={isDisabled}>
         <Switch.Content>
           <Switch.Control>
             <Switch.Thumb />
@@ -41,11 +37,7 @@ export function PiiBehaviorFields({ value, onChange, isDisabled }: FieldProps) {
         columns={2}
         isDisabled={isDisabled || !value.enabled}
       />
-      <Switch
-        isSelected={value.output}
-        onChange={(output) => onChange({ ...value, output })}
-        isDisabled={isDisabled || !value.enabled}
-      >
+      <Switch isSelected={value.output} onChange={(output) => onChange({ ...value, output })} isDisabled={isDisabled || !value.enabled}>
         <Switch.Content>
           <Switch.Control>
             <Switch.Thumb />

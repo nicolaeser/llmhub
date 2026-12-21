@@ -36,13 +36,7 @@ export function quantizeInto(vector: Float32Array, target: Int8Array, offset: nu
   return max / 127;
 }
 
-export function quantizedDot(
-  query: Float32Array,
-  data: Int8Array,
-  offset: number,
-  dims: number,
-  scale: number,
-): number {
+export function quantizedDot(query: Float32Array, data: Int8Array, offset: number, dims: number, scale: number): number {
   let sum = 0;
   for (let i = 0; i < dims; i++) sum += query[i]! * data[offset + i]!;
   return sum * scale;

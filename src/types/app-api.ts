@@ -180,8 +180,7 @@ export type AppSignIn = SignInTransport & {
   session(): AppSessionGrant | null;
 };
 
-export type AppReturnError =
-  "access_denied" | "login_required" | "sso_unavailable" | "app_access_disabled" | "server_error";
+export type AppReturnError = "access_denied" | "login_required" | "sso_unavailable" | "app_access_disabled" | "server_error";
 
 export type AppReturnResult = { url: string; error: boolean };
 

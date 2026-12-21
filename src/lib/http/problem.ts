@@ -12,12 +12,7 @@ import { normalizeProblemCode, problemSpec } from "@/lib/http/problem-codes";
 import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
 import type { ActionFail } from "@/types/actions";
-import type {
-  ProblemCode,
-  ProblemDetails,
-  ProblemFieldError,
-  ProblemOptions,
-} from "@/types/errors";
+import type { ProblemCode, ProblemDetails, ProblemFieldError, ProblemOptions } from "@/types/errors";
 
 export const PROBLEM_CONTENT_TYPE = "application/problem+json";
 
@@ -46,11 +41,11 @@ export function fieldErrors(error: ZodError, location: "body" | "query" = "body"
       ? issue.keys.map((key) => ({ path: [...issue.path, key], detail: `unknown field "${key}"` }))
       : [{ path: issue.path, detail: issue.message }],
   );
-  return located.slice(0, 20).map(({ path, detail }) =>
-    location === "query"
-      ? { parameter: path.map(String).join("."), detail }
-      : { pointer: `#/${path.map(escapePointer).join("/")}`, detail },
-  );
+  return located
+    .slice(0, 20)
+    .map(({ path, detail }) =>
+      location === "query" ? { parameter: path.map(String).join("."), detail } : { pointer: `#/${path.map(escapePointer).join("/")}`, detail },
+    );
 }
 
 export function problemResponse(

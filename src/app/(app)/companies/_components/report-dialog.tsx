@@ -1,18 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import {
-  Description,
-  FieldError,
-  Label,
-  ListBox,
-  Select,
-  Switch,
-  TextArea,
-  TextField,
-  toast,
-  type useOverlayState,
-} from "@heroui/react";
+import { Description, FieldError, Label, ListBox, Select, Switch, TextArea, TextField, toast, type useOverlayState } from "@heroui/react";
 import { useFormatter, useLocale, useTranslations } from "next-intl";
 import SearchSelect from "@/components/console/search-select";
 import { routing } from "@/i18n/routing";
@@ -213,14 +202,7 @@ export default function ReportDialog({
         </Select.Popover>
       </Select>
 
-      <TextField
-        fullWidth
-        isRequired
-        value={recipients}
-        onChange={setRecipients}
-        isDisabled={pending}
-        isInvalid={invalid.length > 0 || tooMany}
-      >
+      <TextField fullWidth isRequired value={recipients} onChange={setRecipients} isDisabled={pending} isInvalid={invalid.length > 0 || tooMany}>
         <Label>{t("recipients")}</Label>
         <TextArea rows={4} placeholder="finance@example.com" />
         <Description>{t("recipientsHint", { max: MAX_REPORT_RECIPIENTS })}</Description>

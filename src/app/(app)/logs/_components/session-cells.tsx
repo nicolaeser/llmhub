@@ -40,8 +40,7 @@ export function useCallerLabels() {
   const t = useTranslations("Logs");
   const tCommon = useTranslations("Common");
   return {
-    key: (row: { keyId: string; keyLabel: string }) =>
-      row.keyLabel || (row.keyId ? t("deleted", { kind: "key" }) : t("caller.noKey")),
+    key: (row: { keyId: string; keyLabel: string }) => row.keyLabel || (row.keyId ? t("deleted", { kind: "key" }) : t("caller.noKey")),
     person: (row: { userId: string; userLabel: string; memberId: string; memberLabel: string }) =>
       row.memberLabel ||
       row.userLabel ||
@@ -90,11 +89,7 @@ export function ActivityCell({ row, now }: { row: LogSessionRow; now: Date }) {
   const lastAt = new Date(row.lastAt);
   return (
     <div className="min-w-36">
-      <time
-        dateTime={row.lastAt}
-        title={format.dateTime(lastAt, "zoned")}
-        className="block text-sm whitespace-nowrap text-foreground"
-      >
+      <time dateTime={row.lastAt} title={format.dateTime(lastAt, "zoned")} className="block text-sm whitespace-nowrap text-foreground">
         {format.relativeTime(lastAt, now)}
       </time>
       <span className="block text-xs text-muted">
@@ -116,12 +111,8 @@ export function RequestsCell({ row }: { row: LogSessionRow }) {
   return (
     <div className="min-w-0 space-y-1.5">
       <div className="flex flex-wrap items-baseline gap-x-2">
-        <span className="text-sm font-medium tabular-nums text-foreground">
-          {t("requestCount", { count: row.requests })}
-        </span>
-        <span className={row.errors ? "text-xs text-danger" : "text-xs text-muted"}>
-          {t("errorCount", { count: row.errors })}
-        </span>
+        <span className="text-sm font-medium tabular-nums text-foreground">{t("requestCount", { count: row.requests })}</span>
+        <span className={row.errors ? "text-xs text-danger" : "text-xs text-muted"}>{t("errorCount", { count: row.errors })}</span>
       </div>
       <Meter
         size="sm"
@@ -134,9 +125,7 @@ export function RequestsCell({ row }: { row: LogSessionRow }) {
           <Meter.Fill />
         </Meter.Track>
       </Meter>
-      <span className="block text-xs text-muted">
-        {t("tokenTotal", { tokens, cached: String(cached > 0), rate: cached })}
-      </span>
+      <span className="block text-xs text-muted">{t("tokenTotal", { tokens, cached: String(cached > 0), rate: cached })}</span>
     </div>
   );
 }
@@ -156,12 +145,7 @@ export function CostCell({ row, max }: { row: LogSessionRow; max: number }) {
           })}
         </span>
       </div>
-      <Meter
-        size="sm"
-        value={share * 100}
-        aria-label={tLogs("columns.cost")}
-        valueLabel={t("costShare", { rate: share })}
-      >
+      <Meter size="sm" value={share * 100} aria-label={tLogs("columns.cost")} valueLabel={t("costShare", { rate: share })}>
         <Meter.Track>
           <Meter.Fill />
         </Meter.Track>

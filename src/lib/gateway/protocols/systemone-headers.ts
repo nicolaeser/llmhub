@@ -1,7 +1,4 @@
-export const SYSTEM_ONE_OPT_INS: readonly string[] = [
-  "typesafe-danger-zone-images",
-  "typesafe-danger-zone-long-context",
-];
+export const SYSTEM_ONE_OPT_INS: readonly string[] = ["typesafe-danger-zone-images", "typesafe-danger-zone-long-context"];
 
 export function systemOneHeaders(headers: Headers): Record<string, string> {
   const allowed: Record<string, string> = {};

@@ -55,9 +55,7 @@ function applyChange(state: ConsoleScopeState, change: WorkspaceChange): Console
   return {
     ...state,
     scope: { kind: "company", ...company },
-    companies: known
-      ? state.companies.map((row) => (row.id === company.id ? company : row))
-      : [...state.companies, company].sort(byAlias),
+    companies: known ? state.companies.map((row) => (row.id === company.id ? company : row)) : [...state.companies, company].sort(byAlias),
   };
 }
 
@@ -90,10 +88,7 @@ export default function ConsoleScopeProvider({
 
   useEffect(() => relayOtherTabs(), []);
 
-  useEffect(
-    () => onWorkspaceChange((change: WorkspaceChange) => setState((previous) => applyChange(previous, change))),
-    [],
-  );
+  useEffect(() => onWorkspaceChange((change: WorkspaceChange) => setState((previous) => applyChange(previous, change))), []);
 
   const switchTo = useCallback(
     (orgId: string | null) => {

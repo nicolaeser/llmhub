@@ -1,20 +1,19 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { Button, Chip, Dropdown, Label, ListBox, SearchField, Select, Spinner, Table, toast, useOverlayState } from "@heroui/react";
 import {
-  Button,
-  Chip,
-  Dropdown,
-  Label,
-  ListBox,
-  SearchField,
-  Select,
-  Spinner,
-  Table,
-  toast,
-  useOverlayState,
-} from "@heroui/react";
-import { KeyRound, MoreHorizontal, Plus, RotateCw, SearchX, ShieldCheck, SlidersHorizontal, Trash2, Unplug, type LucideIcon } from "lucide-react";
+  KeyRound,
+  MoreHorizontal,
+  Plus,
+  RotateCw,
+  SearchX,
+  ShieldCheck,
+  SlidersHorizontal,
+  Trash2,
+  Unplug,
+  type LucideIcon,
+} from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import ConfirmDialog from "@/components/console/confirm-dialog";
 import EmptyState from "@/components/console/empty-state";
@@ -285,9 +284,7 @@ export default function ClientsList({
   );
 
   const lastUsed = (row: ClientRow) => (
-    <span className="text-sm whitespace-nowrap">
-      {row.lastUsedAt ? format.relativeTime(new Date(row.lastUsedAt), now) : t("clients.never")}
-    </span>
+    <span className="text-sm whitespace-nowrap">{row.lastUsedAt ? format.relativeTime(new Date(row.lastUsedAt), now) : t("clients.never")}</span>
   );
 
   const expires = (row: ClientRow) => (
@@ -300,7 +297,9 @@ export default function ClientsList({
     row.own ? null : (
       <div className="min-w-0 text-sm">
         <span className="block break-words">{t("clients.for", { kind: row.owner.kind, name: row.owner.name })}</span>
-        {row.approvedBy ? <span className="block text-xs break-words text-muted">{t("clients.approvedBy", { user: row.approvedBy })}</span> : null}
+        {row.approvedBy ? (
+          <span className="block text-xs break-words text-muted">{t("clients.approvedBy", { user: row.approvedBy })}</span>
+        ) : null}
       </div>
     );
 

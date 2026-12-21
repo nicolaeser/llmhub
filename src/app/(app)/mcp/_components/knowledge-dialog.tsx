@@ -1,19 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import {
-  Alert,
-  Card,
-  Chip,
-  Description,
-  Input,
-  Label,
-  NumberField,
-  Switch,
-  TextField,
-  toast,
-  type useOverlayState,
-} from "@heroui/react";
+import { Alert, Card, Chip, Description, Input, Label, NumberField, Switch, TextField, toast, type useOverlayState } from "@heroui/react";
 import { LibraryBig, Wrench } from "lucide-react";
 import { useFormatter, useTranslations } from "next-intl";
 import ChoiceCards from "@/components/console/choice-cards";
@@ -77,9 +65,7 @@ export default function KnowledgeDialog({
         defaultAccess,
         enabled: editing?.enabled ?? true,
       };
-      const result = editing
-        ? await updateKnowledgeMcpServerAction({ id: editing.id, ...input })
-        : await createKnowledgeMcpServerAction(input);
+      const result = editing ? await updateKnowledgeMcpServerAction({ id: editing.id, ...input }) : await createKnowledgeMcpServerAction(input);
       if (isActionFail(result)) {
         showError(result.error);
         return;
@@ -119,7 +105,11 @@ export default function KnowledgeDialog({
         isDisabled={pending}
         options={[
           { id: "all", label: t("knowledge.coverageChoice", { coverage: "all" }), hint: t("knowledge.coverageHint", { coverage: "all" }) },
-          { id: "selected", label: t("knowledge.coverageChoice", { coverage: "selected" }), hint: t("knowledge.coverageHint", { coverage: "selected" }) },
+          {
+            id: "selected",
+            label: t("knowledge.coverageChoice", { coverage: "selected" }),
+            hint: t("knowledge.coverageHint", { coverage: "selected" }),
+          },
         ]}
       />
       {coverage === "selected" ? (

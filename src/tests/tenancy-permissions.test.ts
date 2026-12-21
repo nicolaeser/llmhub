@@ -84,7 +84,10 @@ test("MCP server changes refuse the company scope and callers without a manage p
     assert.deepEqual(recordedDb.calls, []);
   }
   recordedDb.reset();
-  await assert.rejects(runAsPrincipal(mcpManager, () => servers.deleteMcpServer("srv1")), /NOT_FOUND/);
+  await assert.rejects(
+    runAsPrincipal(mcpManager, () => servers.deleteMcpServer("srv1")),
+    /NOT_FOUND/,
+  );
   assert.equal(recordedDb.called("McpServer", "first").length, 1);
 });
 
@@ -157,11 +160,23 @@ test("the company structure hides keys and MCP for callers who may not read them
 test("key dialog options need keys:manage and key details keys:read before reading data", async () => {
   const { loadKeyDetail, loadKeyOptions } = await import("@/lib/keys/manage");
   recordedDb.reset();
-  await assert.rejects(runAsPrincipal(viewer, () => loadKeyOptions()), /FORBIDDEN/);
-  await assert.rejects(runAsPrincipal(principal({ permissions: ["tenancy:read"] }), () => loadKeyDetail("k1")), /FORBIDDEN/);
+  await assert.rejects(
+    runAsPrincipal(viewer, () => loadKeyOptions()),
+    /FORBIDDEN/,
+  );
+  await assert.rejects(
+    runAsPrincipal(principal({ permissions: ["tenancy:read"] }), () => loadKeyDetail("k1")),
+    /FORBIDDEN/,
+  );
   assert.deepEqual(recordedDb.calls, []);
-  await assert.rejects(runAsPrincipal(viewer, () => loadKeyDetail(" ")), /MISSING_ID/);
-  await assert.rejects(runAsPrincipal(viewer, () => loadKeyDetail("missing")), /NOT_FOUND/);
+  await assert.rejects(
+    runAsPrincipal(viewer, () => loadKeyDetail(" ")),
+    /MISSING_ID/,
+  );
+  await assert.rejects(
+    runAsPrincipal(viewer, () => loadKeyDetail("missing")),
+    /NOT_FOUND/,
+  );
 
   recordedDb.reset();
   const platform = await runAsPrincipal(owner, () => loadKeyOptions());
@@ -242,12 +257,21 @@ test("company policy summaries need settings:read and stay inside the caller's c
     runAsPrincipal(principal({ permissions: ["tenancy:read", "spend:read"] }), () => loadCompanyPolicies(COMPANY_ID)),
     /FORBIDDEN/,
   );
-  await assert.rejects(runAsPrincipal(ownerCompanyView, () => loadCompanyPolicies("orgother001")), /NOT_FOUND/);
-  await assert.rejects(runAsPrincipal(viewer, () => loadCompanyPolicies(" ")), /MISSING_ID/);
+  await assert.rejects(
+    runAsPrincipal(ownerCompanyView, () => loadCompanyPolicies("orgother001")),
+    /NOT_FOUND/,
+  );
+  await assert.rejects(
+    runAsPrincipal(viewer, () => loadCompanyPolicies(" ")),
+    /MISSING_ID/,
+  );
   assert.deepEqual(recordedDb.calls, []);
 
   recordedDb.reset();
-  await assert.rejects(runAsPrincipal(viewer, () => loadCompanyPolicies("missing")), /NOT_FOUND/);
+  await assert.rejects(
+    runAsPrincipal(viewer, () => loadCompanyPolicies("missing")),
+    /NOT_FOUND/,
+  );
 
   recordedDb.reset({
     Organization: { first: () => ({ id: COMPANY_ID }) },
@@ -334,23 +358,41 @@ test("company policy summaries need settings:read and stay inside the caller's c
   ]);
   assert.deepEqual(whereOf("Team"), [{ orgId: COMPANY_ID }]);
   assert.deepEqual(whereOf("Project"), [{ orgId: COMPANY_ID }]);
-  assert.deepEqual(whereOf("VirtualKey"), [{ userId: "u1", orgId: COMPANY_ID, kind: "api" }, { field: "connectShare", op: "none", args: [] }]);
+  assert.deepEqual(whereOf("VirtualKey"), [
+    { userId: "u1", orgId: COMPANY_ID, kind: "api" },
+    { field: "connectShare", op: "none", args: [] },
+  ]);
   assert.equal(JSON.stringify(summary).includes("EMAIL_ADDRESS"), false);
 });
 
 test("budget details need budgets:manage and keep console users in the platform scope before reading data", async () => {
   const { loadBudget } = await import("@/lib/tenancy/budgets");
   recordedDb.reset();
-  await assert.rejects(runAsPrincipal(viewer, () => loadBudget({ kind: "team", id: "t1" })), /FORBIDDEN/);
-  await assert.rejects(runAsPrincipal(ownerCompanyView, () => loadBudget({ kind: "user", id: "u2" })), /PLATFORM_ONLY/);
-  await assert.rejects(runAsPrincipal(companyUser, () => loadBudget({ kind: "org", id: COMPANY_ID })), /PLATFORM_ONLY/);
+  await assert.rejects(
+    runAsPrincipal(viewer, () => loadBudget({ kind: "team", id: "t1" })),
+    /FORBIDDEN/,
+  );
+  await assert.rejects(
+    runAsPrincipal(ownerCompanyView, () => loadBudget({ kind: "user", id: "u2" })),
+    /PLATFORM_ONLY/,
+  );
+  await assert.rejects(
+    runAsPrincipal(companyUser, () => loadBudget({ kind: "org", id: COMPANY_ID })),
+    /PLATFORM_ONLY/,
+  );
   assert.deepEqual(recordedDb.calls, []);
   await assert.rejects(
     runAsPrincipal(owner, () => loadBudget({ kind: "nope" as BudgetKind, id: "x" })),
     /UNKNOWN_ENTITY_TYPE/,
   );
-  await assert.rejects(runAsPrincipal(owner, () => loadBudget({ kind: "team", id: " " })), /MISSING_ID/);
-  await assert.rejects(runAsPrincipal(owner, () => loadBudget({ kind: "team", id: "missing" })), /NOT_FOUND/);
+  await assert.rejects(
+    runAsPrincipal(owner, () => loadBudget({ kind: "team", id: " " })),
+    /MISSING_ID/,
+  );
+  await assert.rejects(
+    runAsPrincipal(owner, () => loadBudget({ kind: "team", id: "missing" })),
+    /NOT_FOUND/,
+  );
 });
 
 test("read-only knowledge and guardrail views leave out what only editing needs", async () => {

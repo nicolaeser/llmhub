@@ -28,10 +28,7 @@ export function managesMcp(session: Pick<AuthenticatedSession, "permissions">): 
 }
 
 export function installableServer(server: ServerFields, { fns }: ServerTools) {
-  return fns.or(
-    server.credentialMode.eq("company"),
-    fns.and(server.credentialMode.eq("person"), server.credentialFallback.eq("company")),
-  );
+  return fns.or(server.credentialMode.eq("company"), fns.and(server.credentialMode.eq("person"), server.credentialFallback.eq("company")));
 }
 
 export function visibleToCompany(company: string) {
@@ -52,7 +49,6 @@ export function visibleToCompany(company: string) {
       ),
     );
 }
-
 
 export function managesMcpRules(session: Pick<AuthenticatedSession, "permissions">, company: string | null): boolean {
   return managesMcp(session) || Boolean(company && hasPerm(session.permissions, PERMISSIONS.MCP_INSTALL));

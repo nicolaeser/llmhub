@@ -90,11 +90,7 @@ export async function assertModelRoles(checks: { alias: string; role: ModelRole 
     const group = byAlias.get(check.alias);
     if (!group) throw new Error("UNKNOWN_MODEL");
     if (!group.enabled || !group.deployments.some(routable("internal"))) throw new Error("MODEL_NOT_ROUTABLE");
-    const actual = modelRole([
-      ...group.deployments.map((deployment) => deployment.model),
-      group.alias,
-      group.displayName,
-    ]);
+    const actual = modelRole([...group.deployments.map((deployment) => deployment.model), group.alias, group.displayName]);
     if (actual !== check.role) throw new Error("MODEL_ROLE");
   }
 }
@@ -104,7 +100,6 @@ export async function loadAliases() {
   const [choices, providers] = await Promise.all([
     apiModelChoices(),
     db.orm.public.ProviderConnection.aggregate((aggregate) => ({ total: aggregate.count() })).then((result) => result.total),
-
   ]);
   return { models: chatChoices(choices).map((choice) => choice.alias), providers, setupLinks: setupLinks(session) };
 }

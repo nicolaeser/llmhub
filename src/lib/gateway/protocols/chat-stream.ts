@@ -131,12 +131,7 @@ export class ToolCallDeltas {
         this.calls.set(key, entry);
       }
       if (id && !entry.id) entry.id = id;
-      const args =
-        typeof fn?.arguments === "string"
-          ? fn.arguments
-          : asRecord(fn?.arguments)
-            ? JSON.stringify(fn?.arguments)
-            : "";
+      const args = typeof fn?.arguments === "string" ? fn.arguments : asRecord(fn?.arguments) ? JSON.stringify(fn?.arguments) : "";
       if (entry.started) {
         if (args) out.push({ type: "args", slot: entry.slot, delta: args });
         return;

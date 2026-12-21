@@ -23,21 +23,8 @@ import {
   parseExplorerGroupBy,
   parseExplorerMetric,
 } from "@/lib/usage/usage-query";
-import {
-  labelBreakdown,
-  sliceName,
-  SYSTEM_SLICE,
-  UNASSIGNED_SLICE,
-  usageDays,
-} from "@/lib/usage/usage-stats";
-import {
-  usageLabelKeys,
-  usageLabelSlices,
-  usageLabelValues,
-  usageNames,
-  usageSlices,
-  type UsageMatch,
-} from "@/lib/usage/usage-totals";
+import { labelBreakdown, sliceName, SYSTEM_SLICE, UNASSIGNED_SLICE, usageDays } from "@/lib/usage/usage-stats";
+import { usageLabelKeys, usageLabelSlices, usageLabelValues, usageNames, usageSlices, type UsageMatch } from "@/lib/usage/usage-totals";
 import { money } from "@/lib/utils/money";
 import type { AuthenticatedSession } from "@/types/auth";
 import type {
@@ -141,11 +128,7 @@ function entityLabel(id: string, names: Record<string, string>): string {
   return names[id] ?? id;
 }
 
-function dimensionEntry(
-  record: ExplorerRecord,
-  dimension: ExplorerGroupBy,
-  names: Record<string, string>,
-): { id: string; label: string } {
+function dimensionEntry(record: ExplorerRecord, dimension: ExplorerGroupBy, names: Record<string, string>): { id: string; label: string } {
   const key = labelKeyOfGroup(dimension);
   if (key) {
     const value = record.labels ? (record.labels[key] ?? "") : (record.label ?? "");
@@ -230,10 +213,7 @@ function emptyAccumulator(id: string, label: string): Accumulator {
 
 function compareRows(a: ExplorerRow, b: ExplorerRow, metric: ExplorerMetric): number {
   return (
-    explorerMetricValue(b, metric) - explorerMetricValue(a, metric) ||
-    b.cost - a.cost ||
-    b.requests - a.requests ||
-    a.id.localeCompare(b.id)
+    explorerMetricValue(b, metric) - explorerMetricValue(a, metric) || b.cost - a.cost || b.requests - a.requests || a.id.localeCompare(b.id)
   );
 }
 
@@ -339,9 +319,7 @@ export function aggregateCostExplorer(
         }
       }
     }
-    const rankedSecondary = [...secondaryTotals.values()].sort(
-      (a, b) => b.value - a.value || a.id.localeCompare(b.id),
-    );
+    const rankedSecondary = [...secondaryTotals.values()].sort((a, b) => b.value - a.value || a.id.localeCompare(b.id));
     const topSecondary = rankedSecondary.slice(0, EXPLORER_CHART_TOP);
     const topSecondaryIds = new Set(topSecondary.map((item) => item.id));
     const hasOther = rankedSecondary.length > EXPLORER_CHART_TOP;
@@ -404,9 +382,7 @@ async function resolveProviderNames(records: ExplorerRecord[], companyView: bool
 async function configuredLabelKeys(company: string | null): Promise<string[]> {
   const [enterprise, org] = await Promise.all([
     getEnterprise(),
-    company
-      ? db.orm.public.Organization.where({ id: company }).select("labelKeys").first()
-      : Promise.resolve(null),
+    company ? db.orm.public.Organization.where({ id: company }).select("labelKeys").first() : Promise.resolve(null),
   ]);
   return [...(enterprise.label_keys ?? []), ...asStringArray(org?.labelKeys)];
 }
@@ -415,10 +391,7 @@ export async function loadCostExplorer(input?: CostExplorerInput): Promise<CostE
   return loadCostExplorerFor(await requirePermission(PERMISSIONS.SPEND_READ), input);
 }
 
-export async function loadCostExplorerFor(
-  session: AuthenticatedSession,
-  input: CostExplorerInput = {},
-): Promise<CostExplorerPayload> {
+export async function loadCostExplorerFor(session: AuthenticatedSession, input: CostExplorerInput = {}): Promise<CostExplorerPayload> {
   const company = companyOf(session);
   const companyView = Boolean(company);
   const availableDimensions: ExplorerDimension[] = companyView
@@ -441,9 +414,7 @@ export async function loadCostExplorerFor(
   const groupBy: ExplorerGroupBy = companyView && parsedGroup === "org" ? "model" : parsedGroup;
   const parsedBreakdown = parseExplorerGroupBy(input.breakdownBy);
   const breakdownBy: ExplorerGroupBy | null =
-    parsedBreakdown && parsedBreakdown !== groupBy && !(companyView && parsedBreakdown === "org")
-      ? parsedBreakdown
-      : null;
+    parsedBreakdown && parsedBreakdown !== groupBy && !(companyView && parsedBreakdown === "org") ? parsedBreakdown : null;
   const metric: ExplorerMetric = parseExplorerMetric(input.metric) ?? "cost";
 
   const now = new Date();
@@ -463,11 +434,8 @@ export async function loadCostExplorerFor(
 
   const primaryLabel = labelKeyOfGroup(groupBy);
   const secondaryLabel = labelKeyOfGroup(breakdownBy);
-  const neededLabelKeys = new Set(
-    [primaryLabel, secondaryLabel, ...(filterLabelValue ? [filterLabelKey] : [])].filter(Boolean),
-  );
-  const source: ExplorerSource =
-    isLogDimension(groupBy) || isLogDimension(breakdownBy) || neededLabelKeys.size > 1 ? "logs" : "rollup";
+  const neededLabelKeys = new Set([primaryLabel, secondaryLabel, ...(filterLabelValue ? [filterLabelKey] : [])].filter(Boolean));
+  const source: ExplorerSource = isLogDimension(groupBy) || isLogDimension(breakdownBy) || neededLabelKeys.size > 1 ? "logs" : "rollup";
 
   let records: ExplorerRecord[] = [];
   let truncated = false;
@@ -483,9 +451,7 @@ export async function loadCostExplorerFor(
       fns.and(
         ...within(row.createdAt, { gte: since }),
         ...matching(row, match),
-        ...(filterLabelValue
-          ? [arrays.has(fns, row.labels, storedLabel({ key: filterLabelKey, value: filterLabelValue }))]
-          : []),
+        ...(filterLabelValue ? [arrays.has(fns, row.labels, storedLabel({ key: filterLabelKey, value: filterLabelValue }))] : []),
       ),
     )
       .orderBy((row) => row.createdAt.desc())
@@ -551,18 +517,12 @@ export async function loadCostExplorerFor(
     } else if (filterLabelValue) {
       records = await usageLabelSlices({ match, day, label: activeLabel, value: filterLabelValue });
     } else {
-      const [daily, labeled] = await Promise.all([
-        usageSlices({ match, day }),
-        usageLabelSlices({ match, day, label: activeLabel }),
-      ]);
+      const [daily, labeled] = await Promise.all([usageSlices({ match, day }), usageLabelSlices({ match, day, label: activeLabel })]);
       records = labelBreakdown(daily, labeled);
     }
   }
 
-  const [entityNames, providerNameMap] = await Promise.all([
-    usageNames(records),
-    resolveProviderNames(records, companyView),
-  ]);
+  const [entityNames, providerNameMap] = await Promise.all([usageNames(records), resolveProviderNames(records, companyView)]);
   const names = { ...entityNames, ...providerNameMap };
   const dayList = usageDays(since, days);
   const aggregated = aggregateCostExplorer(records, {
@@ -573,8 +533,7 @@ export async function loadCostExplorerFor(
     names,
   });
 
-  const distinct = (pick: (record: ExplorerRecord) => string) =>
-    [...new Set(records.map(pick).filter(Boolean))].sort();
+  const distinct = (pick: (record: ExplorerRecord) => string) => [...new Set(records.map(pick).filter(Boolean))].sort();
   const labelKeys = [...new Set([...recordedLabelKeys, ...allowedKeys])].sort();
 
   return {

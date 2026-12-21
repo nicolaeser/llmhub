@@ -128,13 +128,7 @@ export default function RulesTab({
           pending={removing === rule.id}
           onConfirm={() => remove(rule)}
         >
-          <Button
-            isIconOnly
-            size="sm"
-            variant="danger-soft"
-            aria-label={t("rules.remove", { name: rule.name })}
-            isDisabled={busy}
-          >
+          <Button isIconOnly size="sm" variant="danger-soft" aria-label={t("rules.remove", { name: rule.name })} isDisabled={busy}>
             <Trash2 size={14} aria-hidden />
           </Button>
         </ConfirmDialog>

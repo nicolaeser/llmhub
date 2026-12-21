@@ -1,13 +1,7 @@
 "use server";
 
 import { runAction } from "@/lib/http/action-result";
-import {
-  completeSubAddSignIn,
-  openSubAddLink,
-  pollSubAddSignIn,
-  revokeSubAddManage,
-  startSubAddSignIn,
-} from "@/lib/providers/sub-add";
+import { completeSubAddSignIn, openSubAddLink, pollSubAddSignIn, revokeSubAddManage, startSubAddSignIn } from "@/lib/providers/sub-add";
 
 export async function openSubAddLinkAction(...args: Parameters<typeof openSubAddLink>) {
   return runAction(() => openSubAddLink(...args));

@@ -30,12 +30,7 @@ import { formats } from "@/i18n/formats";
 import { CONNECT_MAX_CEILING } from "@/lib/connect/protocol";
 import { isActionFail } from "@/lib/http/action-result";
 import { CONNECT_BUDGET_PERIODS, CONNECT_LABEL_MAX, CONNECT_MAX_RPM } from "@/schemas/connect";
-import type {
-  ConnectBudgetPeriod,
-  ConnectShareCreated,
-  ConnectShareView,
-  ShareableAccount,
-} from "@/types/connect";
+import type { ConnectBudgetPeriod, ConnectShareCreated, ConnectShareView, ShareableAccount } from "@/types/connect";
 import { createConnectShareAction, updateConnectShareAction } from "../_action";
 import ConnectLoggingChip, { ConnectPiiChip } from "./connect-logging-chip";
 import { CEILING_OPTIONS, reservePercent, sharedAccountIds } from "./connect-view";
@@ -277,11 +272,7 @@ export default function ConnectShareDialog({
               <Select.Popover>
                 <ListBox aria-label={t("ceiling")}>
                   {CEILING_OPTIONS.map((option) => (
-                    <ListBox.Item
-                      key={option}
-                      id={String(option)}
-                      textValue={t("ceilingOption", { reserve: reservePercent(option) })}
-                    >
+                    <ListBox.Item key={option} id={String(option)} textValue={t("ceilingOption", { reserve: reservePercent(option) })}>
                       {t("ceilingOption", { reserve: reservePercent(option) })}
                       <ListBox.ItemIndicator />
                     </ListBox.Item>

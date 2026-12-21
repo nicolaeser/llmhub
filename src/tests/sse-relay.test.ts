@@ -39,9 +39,7 @@ test("relaySse rewrites JSON events across chunk boundaries and reports the end"
   const text = await res.text();
   assert.equal(
     text,
-    'event: message_start\ndata: {"type":"message_start","message":{"model":"alias"}}\n\n' +
-      ": keepalive\n\n" +
-      "data: [DONE]\n\n",
+    'event: message_start\ndata: {"type":"message_start","message":{"model":"alias"}}\n\n' + ": keepalive\n\n" + "data: [DONE]\n\n",
   );
   assert.deepEqual(seen, ["message_start", "ping"]);
   assert.equal(ended, 1);

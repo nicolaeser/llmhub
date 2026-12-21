@@ -63,10 +63,7 @@ function usageMeasure(operation: MediaOperation, usage: JsonMap): MediaMeasure |
   const input = count(usage.input_tokens);
   const audio = details ? count(details.audio_tokens) : input;
   const text = details ? count(details.text_tokens) : 0;
-  const quantities = [
-    ...tokenQuantities(audio, 0, "audio", "text"),
-    ...tokenQuantities(text, count(usage.output_tokens), "text", "text"),
-  ];
+  const quantities = [...tokenQuantities(audio, 0, "audio", "text"), ...tokenQuantities(text, count(usage.output_tokens), "text", "text")];
   return quantities.length ? { operation, quantities } : null;
 }
 

@@ -33,13 +33,7 @@ import {
 import { alertEmailsSchema, alertWebhooksSchema } from "@/schemas/settings";
 import type { AlertWebhook } from "@/types/alerts";
 import type { AuthenticatedSession } from "@/types/auth";
-import type {
-  AlertEmailsInput,
-  AlertRules,
-  AlertWebhookInput,
-  AlertWebhookView,
-  LoggingSettingsView,
-} from "@/types/settings";
+import type { AlertEmailsInput, AlertRules, AlertWebhookInput, AlertWebhookView, LoggingSettingsView } from "@/types/settings";
 
 export function visibleWebhookUrl(url: string, canManage: boolean): string {
   if (canManage) return url;
@@ -51,15 +45,13 @@ async function view(session: AuthenticatedSession): Promise<LoggingSettingsView>
   const canManage = hasPerm(session.permissions, PERMISSIONS.SETTINGS_MANAGE);
   const traffic = trafficAlertRule(enterprise);
   return {
-    alertWebhooks: (enterprise.alert_webhooks ?? []).map(
-      (hook): AlertWebhookView => ({
-        id: hook.id,
-        url: visibleWebhookUrl(hook.url, canManage),
-        format: hook.format,
-        events: hook.events,
-        secretSet: Boolean(hook.secret),
-      }),
-    ),
+    alertWebhooks: (enterprise.alert_webhooks ?? []).map((hook): AlertWebhookView => ({
+      id: hook.id,
+      url: visibleWebhookUrl(hook.url, canManage),
+      format: hook.format,
+      events: hook.events,
+      secretSet: Boolean(hook.secret),
+    })),
     alertRules: {
       spendAnomalyFactor: enterprise.spend_anomaly_factor ?? DEFAULT_SPEND_ANOMALY_FACTOR,
       spendAnomalyMinCost: enterprise.spend_anomaly_min_cost ?? DEFAULT_SPEND_ANOMALY_MIN_COST,

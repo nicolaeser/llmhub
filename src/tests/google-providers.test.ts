@@ -152,15 +152,16 @@ test("Vertex model ids route to Gemini, Claude, or the OpenAI-compatible partner
 test("request URLs follow the kind, the model route, and the endpoint", async () => {
   const { joinPath } = await import("@/lib/gateway/dispatch/upstream");
   const gemini = deployment("gemini", "gemini-2.5-flash", GEMINI_BASE);
-  assert.equal(
-    joinPath(gemini, "/chat/completions"),
-    `${GEMINI_BASE}/models/gemini-2.5-flash:streamGenerateContent?alt=sse`,
-  );
+  assert.equal(joinPath(gemini, "/chat/completions"), `${GEMINI_BASE}/models/gemini-2.5-flash:streamGenerateContent?alt=sse`);
   assert.equal(joinPath(gemini, "/embeddings"), `${GEMINI_BASE}/openai/embeddings`);
   assert.equal(joinPath(gemini, "/v1/images/generations"), `${GEMINI_BASE}/openai/images/generations`);
   assert.equal(joinPath(gemini, "/videos/vid_1/content"), `${GEMINI_BASE}/openai/videos/vid_1/content`);
   assert.equal(
-    joinPath(deployment("gemini", "", "https://generativelanguage.googleapis.com/v1beta/openai/"), "/chat/completions", "models/gemini-3-pro-preview"),
+    joinPath(
+      deployment("gemini", "", "https://generativelanguage.googleapis.com/v1beta/openai/"),
+      "/chat/completions",
+      "models/gemini-3-pro-preview",
+    ),
     `${GEMINI_BASE}/models/gemini-3-pro-preview:streamGenerateContent?alt=sse`,
   );
   assert.throws(
@@ -193,14 +194,8 @@ test("request URLs follow the kind, the model route, and the endpoint", async ()
     joinPath(vertex("gemini-2.5-flash", EXPRESS_BASE), "/chat/completions"),
     `${EXPRESS_BASE}/publishers/google/models/gemini-2.5-flash:streamGenerateContent?alt=sse`,
   );
-  assert.equal(
-    joinPath(vertex("gemini-embedding-001"), "/embeddings"),
-    `${SA_BASE}/publishers/google/models/gemini-embedding-001:predict`,
-  );
-  assert.equal(
-    joinPath(vertex("text-embedding-005"), "/embeddings"),
-    `${SA_BASE}/publishers/google/models/text-embedding-005:predict`,
-  );
+  assert.equal(joinPath(vertex("gemini-embedding-001"), "/embeddings"), `${SA_BASE}/publishers/google/models/gemini-embedding-001:predict`);
+  assert.equal(joinPath(vertex("text-embedding-005"), "/embeddings"), `${SA_BASE}/publishers/google/models/text-embedding-005:predict`);
   assert.equal(
     joinPath(vertex("text-multilingual-embedding-002", EXPRESS_BASE), "/embeddings"),
     `${EXPRESS_BASE}/publishers/google/models/text-multilingual-embedding-002:predict`,
@@ -419,14 +414,26 @@ test("Imagen requests and predictions translate to the OpenAI images shape", () 
   assert.equal(vertexAspectRatio("1024x1792"), "9:16");
   assert.equal(vertexAspectRatio("1024x1024"), "1:1");
   assert.equal(vertexAspectRatio("auto"), "");
-  assert.throws(() => imagenRequest({ prompt: " " }), (err: unknown) => err instanceof GateError && err.status === 400);
-  assert.throws(() => imagenRequest({ prompt: "x", stream: true }), (err: unknown) => err instanceof GateError && err.status === 400);
+  assert.throws(
+    () => imagenRequest({ prompt: " " }),
+    (err: unknown) => err instanceof GateError && err.status === 400,
+  );
+  assert.throws(
+    () => imagenRequest({ prompt: "x", stream: true }),
+    (err: unknown) => err instanceof GateError && err.status === 400,
+  );
   const now = Date.parse("2026-10-20T12:00:00Z");
   assert.deepEqual(
-    imagenImages({ predictions: [{ bytesBase64Encoded: "aW1n", mimeType: "image/png", prompt: "A fox, detailed" }, { raiFilteredReason: "x" }] }, now),
+    imagenImages(
+      { predictions: [{ bytesBase64Encoded: "aW1n", mimeType: "image/png", prompt: "A fox, detailed" }, { raiFilteredReason: "x" }] },
+      now,
+    ),
     { created: now / 1000, data: [{ b64_json: "aW1n", revised_prompt: "A fox, detailed" }] },
   );
-  assert.throws(() => imagenImages({ predictions: [] }), (err: unknown) => err instanceof GateError && err.status === 502);
+  assert.throws(
+    () => imagenImages({ predictions: [] }),
+    (err: unknown) => err instanceof GateError && err.status === 502,
+  );
 });
 
 test("a Gemini chat goes out as streamGenerateContent and returns one completion with tools, thoughts, and usage", async () => {
@@ -519,7 +526,11 @@ test("Vertex partner models pass OpenAI chat through and Imagen returns base64 i
   respondWith((url) =>
     url.endsWith(":predict")
       ? Response.json({ predictions: [{ bytesBase64Encoded: "aW1n", mimeType: "image/png" }] })
-      : Response.json({ id: "x", object: "chat.completion", choices: [{ index: 0, message: { role: "assistant", content: "ok" }, finish_reason: "stop" }] }),
+      : Response.json({
+          id: "x",
+          object: "chat.completion",
+          choices: [{ index: 0, message: { role: "assistant", content: "ok" }, finish_reason: "stop" }],
+        }),
   );
   const chat = await proxyJson({
     dep: deployment("vertex", "meta/llama-4-maverick-17b-128e-instruct-maas", SA_BASE),
@@ -556,13 +567,16 @@ test("Google stream chunks translate to OpenAI chunks, and partner streams pass 
     .split("\n")
     .flatMap((line) => translator.pushLine(line))
     .map((payload) => JSON.parse(payload) as JsonMap);
-  const deltas = out.map((chunk) => ((chunk.choices as JsonMap[])[0]!.delta as JsonMap));
+  const deltas = out.map((chunk) => (chunk.choices as JsonMap[])[0]!.delta as JsonMap);
   assert.equal(deltas[0]!.content, "Hel");
   assert.equal(deltas[1]!.content, "lo");
   assert.equal(((deltas[2]!.tool_calls as JsonMap[])[0]!.function as JsonMap).name, "f");
-  assert.equal(((out.at(-1)!.choices as JsonMap[])[0]!).finish_reason, "tool_calls");
+  assert.equal((out.at(-1)!.choices as JsonMap[])[0]!.finish_reason, "tool_calls");
   assert.equal((out.at(-1)!.usage as JsonMap).total_tokens, 5);
-  assert.equal(out.every((chunk) => chunk.model === "alias"), true);
+  assert.equal(
+    out.every((chunk) => chunk.model === "alias"),
+    true,
+  );
   assert.ok(googleStreamTranslator("vertex", "claude-sonnet-4-5", "alias"));
   assert.equal(googleStreamTranslator("vertex", "meta/llama-4-maverick-17b-128e-instruct-maas", "alias"), null);
   const failing = googleStreamTranslator("gemini", "gemini-2.5-flash", "alias")!;
@@ -896,9 +910,7 @@ const GOOGLE_LIMIT = {
 
 test("a Gemini chat refusal sent as an event stream still names Google's reason and retry time", async () => {
   const { proxyJson, upstreamError } = await import("@/lib/gateway/dispatch/upstream");
-  respondWith(
-    () => new Response(JSON.stringify(GOOGLE_LIMIT), { status: 429, headers: { "content-type": "text/event-stream" } }),
-  );
+  respondWith(() => new Response(JSON.stringify(GOOGLE_LIMIT), { status: 429, headers: { "content-type": "text/event-stream" } }));
   const now = Date.now();
   const result = await proxyJson({
     dep: deployment("gemini", "gemini-2.5-flash", GEMINI_BASE),
@@ -1032,10 +1044,7 @@ test("connection input decides the sealed credential and the Vertex base URL", a
     () => vertexConnection({ credential: serviceAccountJson(), target: { location: "moon-base" } }),
     code("VERTEX_LOCATION_INVALID"),
   );
-  assert.throws(
-    () => vertexConnection({ credential: serviceAccountJson({ project_id: "" }) }),
-    code("VERTEX_PROJECT_INVALID"),
-  );
+  assert.throws(() => vertexConnection({ credential: serviceAccountJson({ project_id: "" }) }), code("VERTEX_PROJECT_INVALID"));
   assert.throws(
     () => vertexConnection({ credential: serviceAccountJson(), target: { project: "Bad/Project" } }),
     code("VERTEX_PROJECT_INVALID"),
@@ -1174,7 +1183,12 @@ test("Gemini model lists keep generation, embedding, and image models across pag
         })
       : Response.json({
           models: [
-            { name: "models/gemini-2.5-flash", displayName: "Gemini 2.5 Flash", inputTokenLimit: 1048576, supportedGenerationMethods: ["generateContent", "countTokens"] },
+            {
+              name: "models/gemini-2.5-flash",
+              displayName: "Gemini 2.5 Flash",
+              inputTokenLimit: 1048576,
+              supportedGenerationMethods: ["generateContent", "countTokens"],
+            },
             { name: "models/imagen-4.0-generate-001", displayName: "Imagen 4", supportedGenerationMethods: ["predict"] },
             { name: "models/aqa", supportedGenerationMethods: ["generateAnswer"] },
           ],
@@ -1182,7 +1196,10 @@ test("Gemini model lists keep generation, embedding, and image models across pag
         }),
   );
   const models = await fetchGeminiModels(GEMINI_BASE, { key: "AIzaTest", headers: {}, keyHeader: "x-goog-api-key" });
-  assert.deepEqual(models.map((model) => model.id), ["gemini-2.5-flash", "gemini-embedding-001", "imagen-4.0-generate-001"]);
+  assert.deepEqual(
+    models.map((model) => model.id),
+    ["gemini-2.5-flash", "gemini-embedding-001", "imagen-4.0-generate-001"],
+  );
   assert.equal(models[0]!.contextLength, 1048576);
   assert.equal(models[0]!.ownedBy, "google");
   assert.equal(calls[0]!.url, `${GEMINI_BASE}/models?pageSize=1000`);
@@ -1218,15 +1235,18 @@ test("Vertex discovery lists Gemini, embedding, Imagen, and versioned Claude mod
     });
   });
   const models = await fetchVertexModels(SA_BASE, { key: "ya29.token", headers: {} });
-  assert.deepEqual(models.map((model) => [model.id, model.ownedBy]), [
-    ["gemini-2.5-pro", "google"],
-    ["gemini-embedding-001", "google"],
-    ["imagen-4.0-generate-001", "google"],
-    ["text-embedding-005", "google"],
-    ["text-multilingual-embedding-002", "google"],
-    ["claude-3-haiku", "anthropic"],
-    ["claude-sonnet-4-5@20250929", "anthropic"],
-  ]);
+  assert.deepEqual(
+    models.map((model) => [model.id, model.ownedBy]),
+    [
+      ["gemini-2.5-pro", "google"],
+      ["gemini-embedding-001", "google"],
+      ["imagen-4.0-generate-001", "google"],
+      ["text-embedding-005", "google"],
+      ["text-multilingual-embedding-002", "google"],
+      ["claude-3-haiku", "anthropic"],
+      ["claude-sonnet-4-5@20250929", "anthropic"],
+    ],
+  );
   assert.equal(calls[0]!.url, "https://us-central1-aiplatform.googleapis.com/v1beta1/publishers/google/models?pageSize=100");
   assert.equal(calls[1]!.url, "https://us-central1-aiplatform.googleapis.com/v1beta1/publishers/anthropic/models?pageSize=100");
   assert.equal((calls[0]!.init!.headers as Record<string, string>).Authorization, "Bearer ya29.token");
@@ -1246,10 +1266,19 @@ test("express mode keeps listed embedding models and skips Imagen", async () => 
         }),
   );
   const models = await fetchVertexModels(EXPRESS_BASE, { key: "AIzaExpress", headers: {}, keyHeader: "x-goog-api-key" });
-  assert.deepEqual(models.map((model) => model.id), ["gemini-2.5-flash", "gemini-embedding-001"]);
-  assert.equal(calls.some((call) => call.url.endsWith(":countTokens")), false);
   assert.deepEqual(
-    calls.filter((call) => call.init?.method === "POST").map((call) => call.url).sort(),
+    models.map((model) => model.id),
+    ["gemini-2.5-flash", "gemini-embedding-001"],
+  );
+  assert.equal(
+    calls.some((call) => call.url.endsWith(":countTokens")),
+    false,
+  );
+  assert.deepEqual(
+    calls
+      .filter((call) => call.init?.method === "POST")
+      .map((call) => call.url)
+      .sort(),
     [
       `${EXPRESS_BASE}/publishers/google/models/gemini-embedding-2:embedContent`,
       `${EXPRESS_BASE}/publishers/google/models/text-embedding-005:predict`,
@@ -1271,13 +1300,10 @@ test("Vertex discovery probes only the embedding models the list leaves out and 
     return Response.json({ error: { code: 403 } }, { status: 403 });
   });
   const express = await fetchVertexModels(EXPRESS_BASE, expressAuth);
-  assert.deepEqual(
-    express.map((model) => [model.id, model.contextLength]).slice(VERTEX_EXPRESS_MODELS.length),
-    [
-      ["gemini-embedding-001", 2048],
-      ["gemini-embedding-2", 8192],
-    ],
-  );
+  assert.deepEqual(express.map((model) => [model.id, model.contextLength]).slice(VERTEX_EXPRESS_MODELS.length), [
+    ["gemini-embedding-001", 2048],
+    ["gemini-embedding-2", 8192],
+  ]);
   const predict = calls.find((call) => call.url.endsWith("/gemini-embedding-001:predict"))!;
   assert.equal(predict.init?.method, "POST");
   assert.equal((predict.init!.headers as Record<string, string>)["x-goog-api-key"], "AIzaExpress");
@@ -1295,7 +1321,10 @@ test("Vertex discovery probes only the embedding models the list leaves out and 
     return Response.json({ publisherModels: [{ name: "publishers/google/models/gemini-2.5-pro" }] });
   });
   const project = await fetchVertexModels(SA_BASE, { key: "ya29.token", headers: {} }, new Set(["text-embedding-005", "gemini-2.5-pro"]));
-  assert.deepEqual(project.map((model) => model.id), ["gemini-2.5-pro", "text-embedding-005"]);
+  assert.deepEqual(
+    project.map((model) => model.id),
+    ["gemini-2.5-pro", "text-embedding-005"],
+  );
   assert.deepEqual(
     calls.filter((call) => call.url.includes(":predict") || call.url.includes(":embedContent")).map((call) => call.url),
     ["gemini-embedding-001", "text-embedding-005", "text-multilingual-embedding-002"].map(
@@ -1317,7 +1346,10 @@ test("Vertex discovery sends no probe when the publisher list already names ever
   const models = await fetchVertexModels(globalBase, { key: "ya29.token", headers: {} });
   assert.deepEqual(models.map((model) => model.id).sort(), VERTEX_EMBEDDING_MODELS.map((model) => model.id).sort());
   assert.equal(calls.length, 2);
-  assert.equal(calls.some((call) => call.init?.method === "POST"), false);
+  assert.equal(
+    calls.some((call) => call.init?.method === "POST"),
+    false,
+  );
 });
 
 test("express mode falls back to the known Gemini models after a key check", async () => {
@@ -1327,7 +1359,10 @@ test("express mode falls back to the known Gemini models after a key check", asy
     url.endsWith(":countTokens") ? Response.json({ totalTokens: 1 }) : Response.json({ error: { code: 403 } }, { status: 403 }),
   );
   const models = await fetchVertexModels(EXPRESS_BASE, auth);
-  assert.deepEqual(models.map((model) => model.id), VERTEX_EXPRESS_MODELS.map((model) => model.id));
+  assert.deepEqual(
+    models.map((model) => model.id),
+    VERTEX_EXPRESS_MODELS.map((model) => model.id),
+  );
   assert.equal(calls[1]!.url, "https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:countTokens");
   assert.equal((calls[1]!.init!.headers as Record<string, string>)["x-goog-api-key"], "AIzaExpress");
   respondWith(() => Response.json({ error: { code: 400, message: "API key not valid" } }, { status: 400 }));

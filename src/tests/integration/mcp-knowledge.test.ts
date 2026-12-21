@@ -33,7 +33,13 @@ const stem = uniqueName("kb");
 const aliases = { chat: `${stem}-chat`, embed: `${stem}-embed` };
 const upstream: { url: string; body: JsonMap | null }[] = [];
 const ids = { orgA: "", orgB: "", projectA: "", projectOther: "", projectB: "", team: "", member: "", provider: "", docs: "", hr: "" };
-const stores = { travel: `vs_${stem}_travel`, hr: `vs_${stem}_hr`, globex: `vs_${stem}_globex`, expired: `vs_${stem}_expired`, project: `vs_${stem}_project` };
+const stores = {
+  travel: `vs_${stem}_travel`,
+  hr: `vs_${stem}_hr`,
+  globex: `vs_${stem}_globex`,
+  expired: `vs_${stem}_expired`,
+  project: `vs_${stem}_project`,
+};
 const secrets = { a: "", b: "" };
 const keyIds = { a: "", b: "" };
 const names = { docs: `docs_${stem.slice(-6)}`, hr: `hr_${stem.slice(-6)}` };
@@ -63,7 +69,13 @@ function chatTurn(body: JsonMap | null): Response {
     ? {
         role: "assistant",
         content: null,
-        tool_calls: [{ id: `call_${done}`, type: "function", function: { name, arguments: JSON.stringify(TOOL_ARGUMENTS[wanted!.split("__").pop()!] ?? {}) } }],
+        tool_calls: [
+          {
+            id: `call_${done}`,
+            type: "function",
+            function: { name, arguments: JSON.stringify(TOOL_ARGUMENTS[wanted!.split("__").pop()!] ?? {}) },
+          },
+        ],
       }
     : { role: "assistant", content: `answer: ${results.join(" | ").slice(0, 2000)}` };
   return Response.json({
@@ -88,8 +100,20 @@ function chatStream(body: JsonMap | null): Response {
           ? { role: "assistant", tool_calls: (message.tool_calls as JsonMap[]).map((call, index) => ({ index, ...call })) }
           : { role: "assistant", content: message.content };
         const chunks = [
-          { id: "chatcmpl-kb", object: "chat.completion.chunk", created: 1, model: "gpt-4o-mini", choices: [{ index: 0, delta, finish_reason: null }] },
-          { id: "chatcmpl-kb", object: "chat.completion.chunk", created: 1, model: "gpt-4o-mini", choices: [{ index: 0, delta: {}, finish_reason: choice.finish_reason }] },
+          {
+            id: "chatcmpl-kb",
+            object: "chat.completion.chunk",
+            created: 1,
+            model: "gpt-4o-mini",
+            choices: [{ index: 0, delta, finish_reason: null }],
+          },
+          {
+            id: "chatcmpl-kb",
+            object: "chat.completion.chunk",
+            created: 1,
+            model: "gpt-4o-mini",
+            choices: [{ index: 0, delta: {}, finish_reason: choice.finish_reason }],
+          },
           { id: "chatcmpl-kb", object: "chat.completion.chunk", created: 1, model: "gpt-4o-mini", choices: [], usage: turn.usage },
         ];
         for (const chunk of chunks) controller.enqueue(encoder.encode(`data: ${JSON.stringify(chunk)}\n\n`));
@@ -176,16 +200,31 @@ const MODERN_META = { "io.modelcontextprotocol/protocolVersion": MCP_PROTOCOL_VE
 
 type KnowledgeServer = "docs" | "hr";
 
-async function rpc(secret: string, server: KnowledgeServer, method: string, params: JsonMap, era: "2024-11-05" | "2025-06-18" | "modern"): Promise<JsonMap> {
+async function rpc(
+  secret: string,
+  server: KnowledgeServer,
+  method: string,
+  params: JsonMap,
+  era: "2024-11-05" | "2025-06-18" | "modern",
+): Promise<JsonMap> {
   const headers: Record<string, string> =
     era === "modern"
-      ? { "MCP-Protocol-Version": MCP_PROTOCOL_VERSION, "Mcp-Method": method, ...(method === "tools/call" ? { "Mcp-Name": String(params.name) } : {}) }
+      ? {
+          "MCP-Protocol-Version": MCP_PROTOCOL_VERSION,
+          "Mcp-Method": method,
+          ...(method === "tools/call" ? { "Mcp-Name": String(params.name) } : {}),
+        }
       : era === "2025-06-18"
         ? { "MCP-Protocol-Version": era }
         : {};
   const serverId = ids[server];
   const res = await serverMcp(
-    bearer(secret, `/api/v1/mcp/${serverId}`, { jsonrpc: "2.0", id: 1, method, params: era === "modern" ? { ...params, _meta: MODERN_META } : params }, headers),
+    bearer(
+      secret,
+      `/api/v1/mcp/${serverId}`,
+      { jsonrpc: "2.0", id: 1, method, params: era === "modern" ? { ...params, _meta: MODERN_META } : params },
+      headers,
+    ),
     { params: Promise.resolve({ serverId }) },
   );
   assert.equal(res.status, 200);
@@ -199,7 +238,13 @@ async function toolNames(secret: string, server: KnowledgeServer, era: "2024-11-
   return (result.tools as JsonMap[]).map((tool) => String(tool.name)).sort();
 }
 
-async function callTool(secret: string, server: KnowledgeServer, name: string, args: JsonMap, era: "2024-11-05" | "2025-06-18" | "modern" = "modern") {
+async function callTool(
+  secret: string,
+  server: KnowledgeServer,
+  name: string,
+  args: JsonMap,
+  era: "2024-11-05" | "2025-06-18" | "modern" = "modern",
+) {
   const result = await rpc(secret, server, "tools/call", { name, arguments: args }, era);
   const text = ((result.content as JsonMap[])[0]?.text as string) ?? "";
   return { text, isError: result.isError === true, structured: result.structuredContent as JsonMap | undefined };
@@ -241,11 +286,26 @@ beforeAll(async () => {
     name: "Travel policy",
     orgId: orgA.id,
     documents: [
-      { filename: "travel.md", title: "Travel policy", url: "https://intranet.example/travel", chunks: ["Train tickets: second class is reimbursed.", "Flights need approval from a manager."] },
+      {
+        filename: "travel.md",
+        title: "Travel policy",
+        url: "https://intranet.example/travel",
+        chunks: ["Train tickets: second class is reimbursed.", "Flights need approval from a manager."],
+      },
     ],
   });
-  await seedStore({ id: stores.hr, name: "HR handbook", orgId: orgA.id, documents: [{ filename: "hr.md", chunks: ["Salary reviews happen in March."] }] });
-  await seedStore({ id: stores.globex, name: "Globex secrets", orgId: orgB.id, documents: [{ filename: "globex.md", chunks: ["Train secret of Globex: platform nine."] }] });
+  await seedStore({
+    id: stores.hr,
+    name: "HR handbook",
+    orgId: orgA.id,
+    documents: [{ filename: "hr.md", chunks: ["Salary reviews happen in March."] }],
+  });
+  await seedStore({
+    id: stores.globex,
+    name: "Globex secrets",
+    orgId: orgB.id,
+    documents: [{ filename: "globex.md", chunks: ["Train secret of Globex: platform nine."] }],
+  });
   await seedStore({
     id: stores.expired,
     name: "Old travel policy",
@@ -301,13 +361,19 @@ afterAll(async () => {
 
 test("knowledge servers are created from the console with validated stores and read-only tools", async () => {
   const docs = (await runAsPrincipal(owner, () => loadMcpServerList())).servers.find((row) => row.id === ids.docs);
-  assert.deepEqual([docs?.kind, docs?.url, docs?.status, docs?.knowledge?.allStores, docs?.knowledge?.storeIds.length], ["knowledge", "", "connected", false, 3]);
-  assert.deepEqual(docs?.tools.map((tool) => [tool.name, tool.action]), [
-    ["search_knowledge", "read"],
-    ["list_knowledge_bases", "read"],
-    ["read_document", "read"],
-    ["list_documents", "read"],
-  ]);
+  assert.deepEqual(
+    [docs?.kind, docs?.url, docs?.status, docs?.knowledge?.allStores, docs?.knowledge?.storeIds.length],
+    ["knowledge", "", "connected", false, 3],
+  );
+  assert.deepEqual(
+    docs?.tools.map((tool) => [tool.name, tool.action]),
+    [
+      ["search_knowledge", "read"],
+      ["list_knowledge_bases", "read"],
+      ["read_document", "read"],
+      ["list_documents", "read"],
+    ],
+  );
   const list = await runAsPrincipal(owner, () => loadMcpServerList());
   assert.ok(list.knowledgeStores.some((store) => store.id === stores.globex));
   await assert.rejects(
@@ -327,7 +393,9 @@ test("assignments at company, team, project, person, and key level resolve the k
     ["key", keyIds.a, { keyId: keyIds.a }],
   ];
   for (const [scope, id, input] of levels) {
-    await runAsPrincipal(owner, () => saveMcpAssignments({ serverId: ids.docs, defaultAccess: "none", assignments: [{ scope, id, access: "read" }] }));
+    await runAsPrincipal(owner, () =>
+      saveMcpAssignments({ serverId: ids.docs, defaultAccess: "none", assignments: [{ scope, id, access: "read" }] }),
+    );
     assert.deepEqual(await resolved(input), [names.docs], scope);
     assert.deepEqual(await resolved({ orgId: ids.orgB }), [], scope);
   }
@@ -341,7 +409,9 @@ test("assignments at company, team, project, person, and key level resolve the k
       ],
     }),
   );
-  await runAsPrincipal(owner, () => saveMcpAssignments({ serverId: ids.hr, defaultAccess: "none", assignments: [{ scope: "key", id: keyIds.a, access: "read" }] }));
+  await runAsPrincipal(owner, () =>
+    saveMcpAssignments({ serverId: ids.hr, defaultAccess: "none", assignments: [{ scope: "key", id: keyIds.a, access: "read" }] }),
+  );
   const union = await resolved({ orgId: ids.orgA, projectId: ids.projectA, keyId: keyIds.a });
   assert.deepEqual(union, [names.docs, names.hr]);
 });
@@ -358,22 +428,30 @@ test("each knowledge server endpoint lists its own tools in the oldest and newes
   assert.deepEqual(search.annotations, { readOnlyHint: true });
   assert.equal((search.inputSchema as JsonMap).type, "object");
   assert.deepEqual(await toolNames(secrets.b, "docs", "2024-11-05"), docs);
-  const unreachable = await serverMcp(
-    bearer(secrets.b, `/api/v1/mcp/${ids.hr}`, { jsonrpc: "2.0", id: 1, method: "tools/list" }),
-    { params: Promise.resolve({ serverId: ids.hr }) },
-  );
+  const unreachable = await serverMcp(bearer(secrets.b, `/api/v1/mcp/${ids.hr}`, { jsonrpc: "2.0", id: 1, method: "tools/list" }), {
+    params: Promise.resolve({ serverId: ids.hr }),
+  });
   assert.equal(unreachable.status, 404);
 });
 
 test("each caller only ever sees the knowledge bases of its own company, and expired ones never", async () => {
   const listed = await callTool(secrets.a, "docs", "list_knowledge_bases", {});
   assert.equal(listed.isError, false, listed.text);
-  assert.deepEqual((listed.structured!.knowledge_bases as JsonMap[]).map((base) => [base.id, base.name, base.documents]), [[stores.travel, "Travel policy", 1]]);
+  assert.deepEqual(
+    (listed.structured!.knowledge_bases as JsonMap[]).map((base) => [base.id, base.name, base.documents]),
+    [[stores.travel, "Travel policy", 1]],
+  );
   assert.doesNotMatch(listed.text, /Globex|Other project/);
   const hr = await callTool(secrets.a, "hr", "list_knowledge_bases", {});
-  assert.deepEqual((hr.structured!.knowledge_bases as JsonMap[]).map((base) => base.id), [stores.hr]);
+  assert.deepEqual(
+    (hr.structured!.knowledge_bases as JsonMap[]).map((base) => base.id),
+    [stores.hr],
+  );
   const fromB = await callTool(secrets.b, "docs", "list_knowledge_bases", {});
-  assert.deepEqual((fromB.structured!.knowledge_bases as JsonMap[]).map((base) => base.id), [stores.globex]);
+  assert.deepEqual(
+    (fromB.structured!.knowledge_bases as JsonMap[]).map((base) => base.id),
+    [stores.globex],
+  );
 
   const probing = await callTool(secrets.a, "docs", "search_knowledge", { query: "train", knowledge_base_ids: [stores.globex] });
   assert.equal(probing.isError, true);
@@ -419,10 +497,18 @@ test("read_document pages through chunks and list_documents pages through docume
   const listed = await callTool(secrets.a, "docs", "list_documents", { knowledge_base_id: stores.travel, limit: 1 });
   const documents = listed.structured?.documents as JsonMap[];
   assert.deepEqual([documents.length, documents[0]?.title, listed.structured?.next_offset], [1, "Travel policy", null]);
-  const first = await callTool(secrets.a, "docs", "read_document", { knowledge_base_id: stores.travel, document_id: documents[0]!.id, limit: 1 });
+  const first = await callTool(secrets.a, "docs", "read_document", {
+    knowledge_base_id: stores.travel,
+    document_id: documents[0]!.id,
+    limit: 1,
+  });
   assert.deepEqual([first.structured?.returned, first.structured?.total_chunks, first.structured?.next_offset], [1, 2, 1]);
   assert.match(first.text, /More text follows: call read_document again with offset 1/);
-  const second = await callTool(secrets.a, "docs", "read_document", { knowledge_base_id: stores.travel, document_id: documents[0]!.id, offset: 1 });
+  const second = await callTool(secrets.a, "docs", "read_document", {
+    knowledge_base_id: stores.travel,
+    document_id: documents[0]!.id,
+    offset: 1,
+  });
   assert.deepEqual([second.structured?.text, second.structured?.next_offset], ["Flights need approval from a manager.", null]);
   const missing = await callTool(secrets.a, "docs", "read_document", { knowledge_base_id: stores.travel, document_id: "file_missing" });
   assert.deepEqual([missing.isError, missing.text], [true, "Document not found in this knowledge base."]);
@@ -436,20 +522,27 @@ test("Responses runs file_search, a knowledge MCP tool, and hands a client funct
     include: ["file_search_call.results"],
     tools: [
       { type: "file_search", vector_store_ids: [stores.travel] },
-      { type: "function", name: "get_weather", description: "Weather", parameters: { type: "object", properties: { city: { type: "string" } } } },
+      {
+        type: "function",
+        name: "get_weather",
+        description: "Weather",
+        parameters: { type: "object", properties: { city: { type: "string" } } },
+      },
     ],
   };
   const res = await responses(bearer(secrets.a, "/api/v1/responses", body));
   assert.equal(res.status, 200, await res.clone().text());
   const json = (await res.json()) as { output: JsonMap[] };
   const types = json.output.map((item) => item.type);
-  assert.deepEqual(types.filter((type) => type !== "message"), ["file_search_call", "mcp_call", "function_call"]);
+  assert.deepEqual(
+    types.filter((type) => type !== "message"),
+    ["file_search_call", "mcp_call", "function_call"],
+  );
   const search = json.output.find((item) => item.type === "file_search_call")!;
-  assert.deepEqual([search.status, search.queries, (search.results as JsonMap[])[0]?.text], [
-    "completed",
-    ["train tickets"],
-    "Train tickets: second class is reimbursed.",
-  ]);
+  assert.deepEqual(
+    [search.status, search.queries, (search.results as JsonMap[])[0]?.text],
+    ["completed", ["train tickets"], "Train tickets: second class is reimbursed."],
+  );
   const mcp = json.output.find((item) => item.type === "mcp_call")!;
   assert.deepEqual([mcp.server_label, mcp.name, mcp.status], [names.docs, "search_knowledge", "completed"]);
   assert.match(String(mcp.output), /Train tickets: second class/);
@@ -458,7 +551,12 @@ test("Responses runs file_search, a knowledge MCP tool, and hands a client funct
   const streamed = await responses(bearer(secrets.a, "/api/v1/responses", { ...body, stream: true }));
   assert.equal(streamed.status, 200);
   const events = await streamed.text();
-  for (const event of ["response.file_search_call.searching", "response.file_search_call.completed", "response.mcp_call.completed", "response.completed"]) {
+  for (const event of [
+    "response.file_search_call.searching",
+    "response.file_search_call.completed",
+    "response.mcp_call.completed",
+    "response.completed",
+  ]) {
     assert.ok(events.includes(`event: ${event}`), event);
   }
   assert.match(events, /"type":"function_call"[^}]*"name":"get_weather"/);
@@ -476,7 +574,10 @@ test("the messages loop injects knowledge tools and executes search_knowledge fo
   );
   assert.equal(res.status, 200, await res.clone().text());
   const json = (await res.json()) as { content: JsonMap[] };
-  const text = json.content.filter((block) => block.type === "text").map((block) => String(block.text)).join("");
+  const text = json.content
+    .filter((block) => block.type === "text")
+    .map((block) => String(block.text))
+    .join("");
   assert.match(text, /Train tickets: second class is reimbursed/);
   const offered = upstream.find((call) => call.url === `${UPSTREAM}/chat/completions`)?.body?.tools as JsonMap[];
   assert.ok(offered.some((tool) => (tool.function as JsonMap).name === `hub__${names.docs}__search_knowledge`));
@@ -515,7 +616,10 @@ test("chat completions accepts the file_search extension with the same readabili
 });
 
 test("the playground searches only knowledge bases of the user's company and streams the sources", async () => {
-  const role = await db.orm.public.Role.create({ name: uniqueName("role"), permissions: [PERMISSIONS.PLAYGROUND_USE, PERMISSIONS.KNOWLEDGE_READ] });
+  const role = await db.orm.public.Role.create({
+    name: uniqueName("role"),
+    permissions: [PERMISSIONS.PLAYGROUND_USE, PERMISSIONS.KNOWLEDGE_READ],
+  });
   const bare = await db.orm.public.Role.create({ name: uniqueName("role"), permissions: [PERMISSIONS.PLAYGROUND_USE] });
   const user = await data.user({ orgId: ids.orgA });
   try {
@@ -560,11 +664,16 @@ test("the playground searches only knowledge bases of the user's company and str
 });
 
 test("switching a server to every readable store still stays inside the caller's company", async () => {
-  await runAsPrincipal(owner, () => updateKnowledgeMcpServer({ id: ids.docs, name: names.docs, allStores: true, maxResults: 5, allowRead: true }));
+  await runAsPrincipal(owner, () =>
+    updateKnowledgeMcpServer({ id: ids.docs, name: names.docs, allStores: true, maxResults: 5, allowRead: true }),
+  );
   const listed = await callTool(secrets.a, "docs", "list_knowledge_bases", {});
   assert.deepEqual((listed.structured!.knowledge_bases as JsonMap[]).map((base) => base.id).sort(), [stores.hr, stores.travel].sort());
   const fromB = await callTool(secrets.b, "docs", "list_knowledge_bases", {});
-  assert.deepEqual((fromB.structured!.knowledge_bases as JsonMap[]).map((base) => base.id), [stores.globex]);
+  assert.deepEqual(
+    (fromB.structured!.knowledge_bases as JsonMap[]).map((base) => base.id),
+    [stores.globex],
+  );
 });
 
 test("knowledge resources, prompts, and completion stay inside the caller's readable stores", async () => {
@@ -589,12 +698,30 @@ test("knowledge resources, prompts, and completion stay inside the caller's read
   assert.equal(refused.error?.code, -32002);
   assert.doesNotMatch(JSON.stringify(refused), /platform nine/);
 
-  const prompt = await rpc(secrets.a, "docs", "prompts/get", { name: "summarize_document", arguments: { knowledge_base_id: stores.travel, document_id: uris[0]!.split("/").pop() } }, "2025-06-18");
+  const prompt = await rpc(
+    secrets.a,
+    "docs",
+    "prompts/get",
+    { name: "summarize_document", arguments: { knowledge_base_id: stores.travel, document_id: uris[0]!.split("/").pop() } },
+    "2025-06-18",
+  );
   assert.match(JSON.stringify(prompt.messages), /second class is reimbursed/);
-  const completion = await rpc(secrets.a, "docs", "completion/complete", { ref: { type: "ref/prompt", name: "summarize_document" }, argument: { name: "knowledge_base_id", value: "" } }, "2025-06-18");
+  const completion = await rpc(
+    secrets.a,
+    "docs",
+    "completion/complete",
+    { ref: { type: "ref/prompt", name: "summarize_document" }, argument: { name: "knowledge_base_id", value: "" } },
+    "2025-06-18",
+  );
   assert.deepEqual([...((completion.completion as JsonMap).values as string[])].sort(), [stores.hr, stores.travel].sort());
 
-  const hr = await rpc(secrets.a, "hr", "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } }, "2024-11-05");
+  const hr = await rpc(
+    secrets.a,
+    "hr",
+    "initialize",
+    { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } },
+    "2024-11-05",
+  );
   assert.equal((hr.capabilities as JsonMap).resources, undefined);
   assert.equal((hr.capabilities as JsonMap).prompts, undefined);
 });

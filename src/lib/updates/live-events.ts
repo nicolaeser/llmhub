@@ -7,7 +7,12 @@ const MAX_TOPICS_PARAM = 200;
 
 export function parseLiveTopics(value: string | null | undefined): LiveTopic[] {
   if (!value) return [];
-  const wanted = new Set(value.slice(0, MAX_TOPICS_PARAM).split(",").map((item) => item.trim()));
+  const wanted = new Set(
+    value
+      .slice(0, MAX_TOPICS_PARAM)
+      .split(",")
+      .map((item) => item.trim()),
+  );
   return LIVE_TOPICS.filter((topic) => wanted.has(topic));
 }
 
@@ -111,11 +116,7 @@ export function usageTodayOf(data: unknown): UsageToday | null {
   return { at, day, spend, requests, errors, tokens };
 }
 
-export function applyLiveEvent<T extends LiveTopic>(
-  topic: T,
-  previous: LiveTopicValues[T] | null,
-  data: unknown,
-): LiveTopicValues[T] | null {
+export function applyLiveEvent<T extends LiveTopic>(topic: T, previous: LiveTopicValues[T] | null, data: unknown): LiveTopicValues[T] | null {
   if (record(data)?.revoked === true) return null;
   if (topic === "limits") return applyLimitsEvent(previous as LiveLimits | null, data) as LiveTopicValues[T] | null;
   if (topic === "requests") return (liveRequestsOf(data) ?? previous) as LiveTopicValues[T] | null;

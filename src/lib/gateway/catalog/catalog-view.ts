@@ -18,10 +18,7 @@ import type {
 
 const STATE_ORDER = { active: 0, disabled: 1, missing: 2 } as const;
 
-function entryView(
-  row: StoredRow,
-  provider: { name: string; kind: string },
-): CatalogEntryView {
+function entryView(row: StoredRow, provider: { name: string; kind: string }): CatalogEntryView {
   const source = row.source as CatalogSource;
   return {
     providerId: row.providerId,

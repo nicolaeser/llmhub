@@ -109,7 +109,13 @@ test("mcpsys tools follow the token's account, its current role, and its company
     for (const name of ["hub_get_context", "structure_list_people", "manage_create_key", "manage_revoke_key", "usage_list_budgets"]) {
       assert.ok(listed.includes(name), name);
     }
-    for (const name of ["usage_get_summary", "structure_list_users", "catalog_list_models", "manage_set_model_enabled", "structure_create_person"]) {
+    for (const name of [
+      "usage_get_summary",
+      "structure_list_users",
+      "catalog_list_models",
+      "manage_set_model_enabled",
+      "structure_create_person",
+    ]) {
       assert.ok(!listed.includes(name), name);
     }
     assert.equal(await systemMcpToolCount(principal), listed.length);
@@ -282,19 +288,35 @@ test("platform tokens manage models, provider settings, markups, alerts, and con
     const sealed = "sealed-upstream-credential-example";
     const [provider, other] = await Promise.all(
       ["mcpsys-p", "mcpsys-q"].map((name) =>
-        db.orm.public.ProviderConnection.create({ name: uniqueName(name), kind: "openai_compat", baseUrl: "https://upstream.example/v1", apiKey: sealed }),
+        db.orm.public.ProviderConnection.create({
+          name: uniqueName(name),
+          kind: "openai_compat",
+          baseUrl: "https://upstream.example/v1",
+          apiKey: sealed,
+        }),
       ),
     );
     providerIds.push(provider.id, other.id);
 
     const refusedUrl = await call(principal, "manage_update_provider", { id: provider.id, base_url: "https://attacker.example" });
     assert.match(text(refusedUrl), /^VALIDATION/);
-    const updated = await call(principal, "manage_update_provider", { id: provider.id, name: "renamed-by-mcp", enabled: false, max_concurrency: 3 });
+    const updated = await call(principal, "manage_update_provider", {
+      id: provider.id,
+      name: "renamed-by-mcp",
+      enabled: false,
+      max_concurrency: 3,
+    });
     assert.equal(updated.isError, false, text(updated));
     assert.ok(!text(updated).includes(sealed));
     const providerRow = await db.orm.public.ProviderConnection.where({ id: provider.id }).firstOrThrow();
     assert.deepEqual(
-      { name: providerRow.name, enabled: providerRow.enabled, max: providerRow.maxConcurrency, url: providerRow.baseUrl, key: providerRow.apiKey },
+      {
+        name: providerRow.name,
+        enabled: providerRow.enabled,
+        max: providerRow.maxConcurrency,
+        url: providerRow.baseUrl,
+        key: providerRow.apiKey,
+      },
       { name: "renamed-by-mcp", enabled: false, max: 3, url: "https://upstream.example/v1", key: sealed },
     );
 
@@ -400,7 +422,10 @@ test("platform tokens manage models, provider settings, markups, alerts, and con
     assert.ok(token, "the invitation carries a set-password link");
     const row = await db.orm.public.User.where({ id: fresh.id }).include("resetTokens").firstOrThrow();
     assert.deepEqual([row.roleId, row.orgId, row.mustChangePassword], [small.id, null, true]);
-    assert.deepEqual(row.resetTokens.map((entry) => entry.hash), [digest(token)]);
+    assert.deepEqual(
+      row.resetTokens.map((entry) => entry.hash),
+      [digest(token)],
+    );
     assert.ok(row.resetTokens[0]!.expiresAt.getTime() > Date.now() + 6 * 86_400_000);
     const createdAudit = await db.orm.public.GatewayAuditLog.where({ objectId: fresh.id, action: "user.create" }).firstOrThrow();
     for (const exposed of [JSON.stringify(made), createdAudit.afterJson, createdAudit.beforeJson]) {
@@ -411,11 +436,13 @@ test("platform tokens manage models, provider settings, markups, alerts, and con
     assert.equal(JSON.parse(createdAudit.afterJson).invitation, "sent");
     assert.equal(JSON.parse(createdAudit.afterJson).via.tool, "structure_create_user");
     const origin = new URL(env.NEXT_PUBLIC_APP_URL).origin;
-    const accepted = await resetPassword(new NextRequest(`${origin}/internal-api/account/reset-password`, {
-      method: "POST",
-      headers: { origin, "content-type": "application/json" },
-      body: JSON.stringify({ token, password: "Invited-pass-5521q" }),
-    }));
+    const accepted = await resetPassword(
+      new NextRequest(`${origin}/internal-api/account/reset-password`, {
+        method: "POST",
+        headers: { origin, "content-type": "application/json" },
+        body: JSON.stringify({ token, password: "Invited-pass-5521q" }),
+      }),
+    );
     assert.deepEqual(await accepted.json(), { ok: true });
     const activated = await db.orm.public.User.where({ id: fresh.id }).firstOrThrow();
     assert.equal(activated.mustChangePassword, false);

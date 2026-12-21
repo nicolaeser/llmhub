@@ -203,7 +203,18 @@ function storedAttachment(part: JsonMap) {
   const file = asRecord(part.file);
   const image = asRecord(part.image_url);
   const audio = asRecord(part.input_audio);
-  const candidates = [part.image_url, image?.url, part.url, source?.data, source?.url, part.file_data, file?.file_data, audio?.data, part.b64_json, part.result];
+  const candidates = [
+    part.image_url,
+    image?.url,
+    part.url,
+    source?.data,
+    source?.url,
+    part.file_data,
+    file?.file_data,
+    audio?.data,
+    part.b64_json,
+    part.result,
+  ];
   for (const value of candidates) {
     const ref = attachmentRefOf(value);
     if (ref) return ref;

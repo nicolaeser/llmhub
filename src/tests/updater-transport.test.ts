@@ -15,7 +15,7 @@ async function daemon(handler: RequestListener) {
   await new Promise<void>((resolve) => server.listen(socketPath, resolve));
   onTestFinished(async () => {
     server.closeAllConnections();
-    await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
     await rm(directory, { recursive: true, force: true });
   });
   return { socketPath, docker: dockerClient(socketPath) };
@@ -31,7 +31,10 @@ test("transport deadline bounds a continuously active response", async () => {
   const { socketPath } = await daemon((_req, res) => {
     res.writeHead(200);
     res.write("first");
-    const timer = setInterval(() => { writes += 1; res.write("more"); }, 10);
+    const timer = setInterval(() => {
+      writes += 1;
+      res.write("more");
+    }, 10);
     res.on("close", () => clearInterval(timer));
   });
   const res = await send({ socketPath, method: "GET", path: "/", timeout: 5000, deadline: 1000 });
@@ -132,7 +135,7 @@ test("pull reports bounded real download progress without counting extraction or
     ];
     res.end(events.map((event) => JSON.stringify(event)).join("\n"));
   });
-  await docker.pull("repo", "latest", { onProgress: (value: typeof progress[number]) => progress.push(value) });
+  await docker.pull("repo", "latest", { onProgress: (value: (typeof progress)[number]) => progress.push(value) });
   assert.ok(progress.length <= 2);
   assert.equal(progress[0].totalBytes, null);
   assert.deepEqual(progress.at(-1), { downloadedBytes: 1000, totalBytes: 1000, layersCompleted: 2, layersTotal: 2 });
