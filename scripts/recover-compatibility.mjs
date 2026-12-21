@@ -1,4 +1,3 @@
-import "dotenv/config";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -70,7 +69,7 @@ export async function recoverCompatibility({ env = process.env, write = (message
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href && process.argv.length > 2) {
-  console.log("Usage: node recover-compatibility.mjs\nStop the app and updater and back up the database before running this explicit repair.");
+  console.log("Usage: bun recover-compatibility.mjs\nStop the app and updater and back up the database before running this explicit repair.");
   process.exitCode = process.argv.length === 3 && process.argv[2] === "--help" ? 0 : 1;
 } else if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const controller = new globalThis.AbortController();

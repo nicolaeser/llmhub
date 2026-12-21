@@ -13,10 +13,10 @@ export const KEEPER_RESTART_MS = [5_000, 15_000, 60_000];
 export const KEEPER_STABLE_MS = 10 * 60_000;
 export const KEEPER_STOP_MS = 25_000;
 
-const NODE = process.execPath;
-export const KEEPER_COMMAND = [NODE, ["--liftoff-only", "--wasm-lazy-compilation", "keeper/keeper.mjs"]];
-export const MIGRATE_COMMAND = [NODE, ["migrate-deploy.mjs"]];
-export const SERVER_COMMAND = [NODE, ["server.js"]];
+const RUNTIME = process.execPath;
+export const KEEPER_COMMAND = [RUNTIME, ["--liftoff-only", "--wasm-lazy-compilation", "keeper/keeper.mjs"]];
+export const MIGRATE_COMMAND = [RUNTIME, ["migrate-deploy.mjs"]];
+export const SERVER_COMMAND = [RUNTIME, ["server.js"]];
 
 function log(level, event, fields = {}) {
   process.stdout.write(`${JSON.stringify({ ts: new Date().toISOString(), level, event, ...fields })}\n`);

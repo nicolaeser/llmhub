@@ -74,7 +74,7 @@ async function seedAdmin() {
   const setup = await createFirstAdmin({
     username,
     email: `${username}@loadtest.invalid`,
-    password: `Lt-${randomBytes(18).toString("base64url")}`,
+    password: `Lt7-${randomBytes(18).toString("base64url")}`,
   });
   if (!setup.ok) throw new Error(`first admin: ${setup.error}`);
   return db.orm.public.User.where({ username }).firstOrThrow();

@@ -38,7 +38,7 @@ export function validateSeedTarget(env, args) {
   return database;
 }
 
-function runNode(args, env) {
+function runScript(args, env) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, args, { cwd: root, env, stdio: "inherit" });
     child.once("error", reject);
@@ -49,20 +49,23 @@ function runNode(args, env) {
   });
 }
 
-export async function seedDevelopment({ env = process.env, args = process.argv.slice(2), run = runNode } = {}) {
+export async function seedDevelopment({ env = process.env, args = process.argv.slice(2), run = runScript } = {}) {
   validateSeedTarget(env, args);
   const childEnv = { ...env };
   await run(["scripts/seed-dev-reset.mjs", ...args], childEnv);
   await run(["scripts/migrate-deploy.mjs"], childEnv);
   await run(["node_modules/prisma/dist/prisma.js", "db", "verify", "--strict"], childEnv);
-  await run(["--conditions=react-server", "--import", "tsx", "scripts/seed-dev-data.mjs", ...args], childEnv);
+  await run(["--conditions=react-server", "scripts/seed-dev-data.mjs", ...args], childEnv);
 }
 
 async function main() {
   try {
     if (process.env.NODE_ENV !== undefined) assertDevelopment(process.env);
-    const { config } = await import("dotenv");
-    config({ path: path.join(root, ".env"), quiet: true });
+    try {
+      process.loadEnvFile(path.join(root, ".env"));
+    } catch (error) {
+      if (error?.code !== "ENOENT") throw error;
+    }
     await seedDevelopment();
     console.log("[seed-dev] Mock product data inserted; no operators or credentials created");
   } catch (error) {

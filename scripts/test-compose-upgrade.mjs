@@ -10,7 +10,7 @@ import { promisify } from "node:util";
 import pg from "pg";
 
 const [image, expectedBuild] = process.argv.slice(2);
-assert.ok(image && expectedBuild, "usage: node scripts/test-compose-upgrade.mjs <local-image> <expected-build-id>");
+assert.ok(image && expectedBuild, "usage: bun scripts/test-compose-upgrade.mjs <local-image> <expected-build-id>");
 const root = fileURLToPath(new URL("../", import.meta.url));
 const execute = promisify(execFile);
 const project = `llmhub-compose-test-${randomBytes(6).toString("hex")}`;
@@ -58,7 +58,7 @@ try {
   const registryPort = (await inspect(registry)).NetworkSettings.Ports["5000/tcp"][0].HostPort;
   reference = `127.0.0.1:${registryPort}/llmhub:latest`;
   await eventually(async () => (await globalThis.fetch(`http://127.0.0.1:${registryPort}/v2/`)).ok, "local registry");
-  await writeFile(path.join(directory, "Dockerfile"), `FROM node:26-alpine\nLABEL ${ownerKey}=${project}\nRUN mkdir /login-journal && chown node:node /login-journal && chmod 700 /login-journal\nVOLUME ["/login-journal"]\nUSER node\nCMD ["node", "-e", "setInterval(()=>{},1000)"]\n`);
+  await writeFile(path.join(directory, "Dockerfile"), `FROM oven/bun:1-alpine\nLABEL ${ownerKey}=${project}\nRUN mkdir /login-journal && chown 1000:1000 /login-journal && chmod 700 /login-journal\nVOLUME ["/login-journal"]\nUSER 1000:1000\nCMD ["bun", "-e", "setInterval(()=>{},1000)"]\n`);
   await docker("build", "-t", oldTag, directory);
   await docker("tag", oldTag, reference);
   await docker("push", reference);
@@ -116,7 +116,7 @@ try {
   await compose("pull", "app");
   await compose("up", "-d", "app");
   const old = await owned("app");
-  await docker("exec", old.Id, "node", "-e", "require('fs').writeFileSync('/login-journal/upgrade-sentinel','preserved')");
+  await docker("exec", old.Id, "bun", "-e", "require('fs').writeFileSync('/login-journal/upgrade-sentinel','preserved')");
   const journal = old.Mounts.find((mount) => mount.Destination === "/login-journal").Name;
   await docker("tag", image, reference);
   await docker("push", reference);
@@ -139,15 +139,15 @@ try {
   assert.deepEqual(await snapshot(), before);
   assert.equal((await client.query('SELECT count(*)::int AS n FROM "_prisma_migrations" WHERE finished_at IS NULL AND rolled_back_at IS NULL')).rows[0].n, 0);
   assert.equal((await client.query(`SELECT relkind FROM pg_class WHERE oid = '"RequestLogContent"'::regclass`)).rows[0].relkind, "r");
-  assert.equal(await docker("exec", updated.Id, "node", "-e", "process.stdout.write(require('fs').readFileSync('/login-journal/upgrade-sentinel','utf8'))"), "preserved");
+  assert.equal(await docker("exec", updated.Id, "bun", "-e", "process.stdout.write(require('fs').readFileSync('/login-journal/upgrade-sentinel','utf8'))"), "preserved");
   await eventually(async () => /"event":"keeper.started".*"journal":true/.test(await docker("logs", updated.Id)), "embedded keeper");
   const state = await owned("state");
-  await docker("exec", state.Id, "node", "-e", "require('fs').writeFileSync('/root/.llmhub-updater/transaction.json','preserved')");
+  await docker("exec", state.Id, "bun", "-e", "require('fs').writeFileSync('/root/.llmhub-updater/transaction.json','preserved')");
   const stateVolume = state.Mounts.find((mount) => mount.Destination === "/root/.llmhub-updater").Name;
   await compose("up", "-d", "--force-recreate", "state");
   const recreated = await owned("state");
   assert.equal(recreated.Mounts.find((mount) => mount.Destination === "/root/.llmhub-updater").Name, stateVolume);
-  assert.equal(await docker("exec", recreated.Id, "node", "-e", "process.stdout.write(require('fs').readFileSync('/root/.llmhub-updater/transaction.json','utf8'))"), "preserved");
+  assert.equal(await docker("exec", recreated.Id, "bun", "-e", "process.stdout.write(require('fs').readFileSync('/root/.llmhub-updater/transaction.json','utf8'))"), "preserved");
   console.log("PASS: Compose pull/up, interrupted migration recovery, preserved content and anonymous volumes, embedded keeper, updater journal recreation");
 } catch (error) {
   if (composeReady) console.error(await compose("logs", "--tail", "100", "app").catch(() => "App logs unavailable"));

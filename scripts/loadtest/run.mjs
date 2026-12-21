@@ -5,7 +5,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { parseArgs, promisify } from "node:util";
 
 const run = promisify(execFile);
@@ -156,14 +156,14 @@ async function startMock() {
 }
 
 async function migrate(databaseUrl) {
-  await run(process.execPath, ["node_modules/@prisma/prisma7/build/prisma7.js", "migrate", "deploy", "--config", "prisma7.config.ts"], { cwd: root, env: { ...baseEnv(), DATABASE_URL: databaseUrl }, maxBuffer: 16 * 1024 * 1024 });
+  await run(process.execPath, ["scripts/migrate-deploy.mjs"], { cwd: root, env: { ...baseEnv(), NODE_ENV: "development", DATABASE_URL: databaseUrl, APP_SECRET: secret }, maxBuffer: 16 * 1024 * 1024 });
 }
 
 async function seed(databaseUrl, mockUrl) {
   const state = join(outDir, "state.json");
   const child = start("seed", process.execPath, [
-    "--import", "tsx", "--import", "./src/tests/register-server-only.mjs", "--import", "./src/tests/integration/support/register.mjs",
-    "--import", "./scripts/loadtest/server-preload.mjs",
+    "--preload", "./src/tests/register-server-only.mjs", "--preload", "./src/tests/integration/support/register.mjs",
+    "--preload", "./scripts/loadtest/server-preload.mjs",
     "scripts/loadtest/seed.ts", "--mock", mockUrl, "--out", state,
     "--accounts", args.accounts, "--api-keys", args["api-keys"], "--members", args.members,
   ], { cwd: root, env: { ...baseEnv(), NODE_ENV: "development", DATABASE_URL: databaseUrl, APP_SECRET: secret, LOADTEST_MOCK_URL: mockUrl } });
@@ -175,7 +175,7 @@ async function startServer(databaseUrl, redisUrl, mockUrl) {
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
   const metrics = join(outDir, "metrics.jsonl");
-  const child = start("server", process.execPath, ["server.js"], {
+  const child = start("server", process.execPath, ["--preload", join(here, "server-preload.mjs"), "server.js"], {
     cwd: build,
     env: {
       ...baseEnv(),
@@ -189,7 +189,6 @@ async function startServer(databaseUrl, redisUrl, mockUrl) {
       NEXT_PUBLIC_APP_URL: base,
       LOADTEST_MOCK_URL: mockUrl,
       LOADTEST_METRICS_FILE: metrics,
-      NODE_OPTIONS: `--import ${pathToFileURL(join(here, "server-preload.mjs")).href}`,
     },
   });
   await until("the app", async () => (await globalThis.fetch(`${base}/internal-api/ready`)).ok, 120);
@@ -218,7 +217,7 @@ async function cleanup() {
 }
 
 async function main() {
-  if (!existsSync(join(build, "server.js"))) throw new Error(`no standalone build at ${build}; run npm run build first`);
+  if (!existsSync(join(build, "server.js"))) throw new Error(`no standalone build at ${build}; run bun run build first`);
   const mounts = args.mounts.split(",").map((mount) => mount.trim()).filter(Boolean);
   for (const mount of mounts) if (mount !== "subscription" && mount !== "api") throw new Error(`unknown mount ${mount}`);
   log(`results in ${outDir}`);
