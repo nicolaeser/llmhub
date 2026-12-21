@@ -147,6 +147,7 @@ export type InstanceMetadata = {
     live: true;
     connect: boolean;
     connectPurge: boolean;
+    connectStats: boolean;
     search: boolean;
     notificationSettings: boolean;
     digest: boolean;

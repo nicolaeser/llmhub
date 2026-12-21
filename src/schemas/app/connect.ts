@@ -7,6 +7,9 @@ import {
   connectShareUpdateSchema,
 } from "@/schemas/connect";
 import { bodyOf } from "@/schemas/app/strict";
+import type { ConnectStatsRange } from "@/types/connect";
+
+const STATS_DAYS = { "7": 7, "30": 30, "90": 90 } as const satisfies Record<`${ConnectStatsRange}`, ConnectStatsRange>;
 
 export const connectShareCreateBodySchema = bodyOf(connectShareCreateSchema);
 
@@ -29,3 +32,12 @@ export const connectLinkLoggingBodySchema = z
   });
 
 export const connectEmptySchema = z.object({}).strict();
+
+export const connectStatsQuerySchema = z
+  .object({
+    days: z
+      .enum(["7", "30", "90"])
+      .default("30")
+      .transform((value) => STATS_DAYS[value]),
+  })
+  .strict();

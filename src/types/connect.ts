@@ -1,10 +1,12 @@
 import type { z } from "zod";
 import type {
   CONNECT_BUDGET_PERIODS,
+  CONNECT_STATS_RANGES,
   connectJoinSchema,
   connectShareCreateSchema,
   connectShareUpdateSchema,
   connectStateSchema,
+  connectStatsSchema,
 } from "@/schemas/connect";
 import type { DiscoveredModel, SubscriptionLimits } from "@/types/providers";
 
@@ -68,6 +70,38 @@ export type ConnectStateRead = { ok: true; state: ConnectState } | { ok: false; 
 export type ConnectScope = { shareId: string; accountId: string; usageCeiling: number; pool: ConnectAccountPool; model?: string };
 
 export type ConnectUsage = { requests: number; tokens: number; cost: number };
+
+export type ConnectStatsRange = (typeof CONNECT_STATS_RANGES)[number];
+
+export type ConnectStatsTotals = {
+  requests: number;
+  errors: number | null;
+  rateLimited: number | null;
+  promptTokens: number;
+  completionTokens: number;
+  cacheReadTokens: number;
+  cost: number;
+  avgLatencyMs: number | null;
+};
+
+export type ConnectStatsDay = { day: string; requests: number; tokens: number; cost: number };
+
+export type ConnectStatsSlice = { id: string; requests: number; tokens: number; cost: number };
+
+export type ConnectStatsSide = {
+  from: string;
+  to: string;
+  days: number;
+  totals: ConnectStatsTotals;
+  daily: ConnectStatsDay[];
+  connections: ConnectStatsSlice[];
+  models: ConnectStatsSlice[];
+  otherModels: { count: number; requests: number; tokens: number; cost: number } | null;
+};
+
+export type ConnectStats = { range: ConnectStatsRange; shares: ConnectStatsSide; links: ConnectStatsSide };
+
+export type ConnectStatsInput = z.infer<typeof connectStatsSchema>;
 
 export type ConnectShareAccountView = {
   providerId: string;
