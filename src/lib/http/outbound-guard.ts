@@ -1,6 +1,6 @@
 import { lookup as dnsLookup, type LookupAddress } from "node:dns";
 import type { LookupFunction } from "node:net";
-import { buildConnector } from "undici";
+import type { EgressPolicy, EgressTarget } from "@/lib/http/egress";
 import { linkLocalOrMetadata, metadataHostname, parseAddress } from "@/lib/http/ip-address";
 import { logger } from "@/lib/logging/logger";
 
@@ -50,22 +50,15 @@ export function screenedLookup(allowed: (address: string) => boolean, refused: (
 
 export const outboundLookup = screenedLookup(outboundAddressAllowed, (hostname) => new OutboundBlockedError(hostname));
 
-function warnBlocked(err: OutboundBlockedError, protocol: string, port: string): void {
-  logger.warn("http.outbound_blocked", { host: err.host, port: port || null, protocol });
+function warnBlocked(err: Error, target: EgressTarget): void {
+  const host = err instanceof OutboundBlockedError ? err.host : target.hostname;
+  logger.warn("http.outbound_blocked", { host, port: String(target.port), protocol: target.protocol });
 }
 
-export function guardedConnector(options: buildConnector.BuildOptions): buildConnector.connector {
-  const connect = buildConnector({ ...options, lookup: outboundLookup });
-  return (target, callback) => {
-    if (!outboundHostAllowed(target.hostname)) {
-      const err = new OutboundBlockedError(target.hostname);
-      warnBlocked(err, target.protocol, target.port);
-      callback(err, null);
-      return;
-    }
-    return connect(target, (...result) => {
-      if (result[0] instanceof OutboundBlockedError) warnBlocked(result[0], target.protocol, target.port);
-      callback(...result);
-    });
-  };
-}
+export const OUTBOUND_POLICY: EgressPolicy = {
+  name: "outbound",
+  hostAllowed: outboundHostAllowed,
+  lookup: outboundLookup,
+  refused: (hostname) => new OutboundBlockedError(hostname),
+  onRefused: warnBlocked,
+};

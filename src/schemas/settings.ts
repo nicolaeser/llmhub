@@ -14,7 +14,6 @@ import {
   ARCHIVE_PREFIX_PATTERN,
 } from "@/lib/compliance-archive/options";
 import { RETENTION_MAX_DAYS } from "@/lib/settings/retention-defaults";
-import { OUTBOUND_PROTOCOLS } from "@/lib/http/outbound-protocol";
 import { JEV_SOURCES } from "@/lib/gateway/catalog/jev-source";
 
 function isHttpUrl(value: string): boolean {
@@ -47,7 +46,6 @@ const domain = z
 export const generalSettingsSchema = z.object({
   registration_enabled: z.boolean(),
   update_check: z.boolean(),
-  outbound_protocol: z.enum(OUTBOUND_PROTOCOLS).optional(),
 });
 
 export const oidcSettingsSchema = z.object({

@@ -18,9 +18,8 @@ export async function register() {
   const environment = parseEnvironment();
   const { configureClientIp } = await import("./lib/http/client-ip");
   configureClientIp(environment.IP_MODE);
-  const { watchOutboundProtocol } = await import("./lib/http/outbound");
-  const { getEnterprise } = await import("./lib/settings/enterprise");
-  await watchOutboundProtocol(async () => (await getEnterprise()).outbound_protocol);
+  const { guardOutboundFetch } = await import("./lib/http/outbound");
+  guardOutboundFetch();
   const { ensureSystemCatalog } = await import("./lib/bootstrap/system-catalog");
   await ensureSystemCatalog();
   const { startWorker } = await import("./worker/boot");

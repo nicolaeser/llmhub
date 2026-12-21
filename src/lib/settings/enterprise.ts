@@ -63,7 +63,6 @@ import {
 } from "@/lib/auth/oidc-presets";
 import { S3_ADDRESSING, S3_PRESET_IDS } from "@/lib/s3/presets";
 import { DEFAULT_COMPLIANCE_ARCHIVE, normalizeComplianceArchive } from "@/lib/compliance-archive/settings";
-import { DEFAULT_OUTBOUND_PROTOCOL, outboundProtocol } from "@/lib/http/outbound-protocol";
 import type { OidcSettings, RoleMapping } from "@/types/auth";
 import type { S3AddressingSetting, S3Settings } from "@/types/s3";
 import type { Enterprise } from "@/types/settings";
@@ -182,7 +181,6 @@ const DEFAULT_ENTERPRISE: Enterprise = {
   catalog_min_confidence: DEFAULT_AUTO_CONFIDENCE,
   update_check: true,
   auto_update: false,
-  outbound_protocol: DEFAULT_OUTBOUND_PROTOCOL,
   vector_stores: DEFAULT_VECTOR_STORES,
   knowledge: DEFAULT_KNOWLEDGE,
   pii: DEFAULT_PII,
@@ -452,7 +450,6 @@ export function normalizeEnterprise(raw: unknown): Enterprise {
     catalog_min_confidence: catalogConfidence(rec.catalog_min_confidence),
     update_check: asBool(rec.update_check, true),
     auto_update: asBool(rec.auto_update, false),
-    outbound_protocol: outboundProtocol(rec.outbound_protocol),
     vector_stores: normalizeVectorDefaults(rec.vector_stores),
     knowledge: normalizeKnowledgeSettings(rec.knowledge),
     oidc: normalizeOidc(rec.oidc),

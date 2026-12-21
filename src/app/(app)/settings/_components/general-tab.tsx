@@ -3,8 +3,6 @@
 import { useState, useTransition } from "react";
 import { Chip, toast } from "@heroui/react";
 import { useTranslations } from "next-intl";
-import ChoiceCards from "@/components/console/choice-cards";
-import { OUTBOUND_PROTOCOLS } from "@/lib/http/outbound-protocol";
 import { SettingSection, SettingSwitch } from "./setting-fields";
 import { useErrorToast } from "@/components/console/use-error-toast";
 import { useActionData } from "@/lib/hooks/use-action-data";
@@ -63,22 +61,6 @@ export default function GeneralTab() {
             hint={t("access.registrationHint")}
           />
         </div>
-      </SettingSection>
-
-      <SettingSection title={t("outbound.title")} subtitle={t("outbound.subtitle")}>
-        <ChoiceCards
-          label={t("outbound.protocol")}
-          value={settings.outbound_protocol}
-          options={OUTBOUND_PROTOCOLS.map((protocol) => ({
-            id: protocol,
-            label: t("outbound.option", { protocol }),
-            hint: t("outbound.hint", { protocol }),
-          }))}
-          onChange={(outbound_protocol) => update({ outbound_protocol })}
-          description={t("outbound.applies")}
-          isDisabled={disabled}
-          columns={2}
-        />
       </SettingSection>
 
       <LiveUpdateTest canReadUsage={view.canReadUsage} />
