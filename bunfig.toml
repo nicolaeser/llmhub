@@ -1,0 +1,8 @@
+[install]
+linker = "hoisted"
+saveTextLockfile = true
+
+[test]
+root = "src/tests"
+preload = ["./src/tests/register-server-only.mjs", "./src/tests/setup.ts"]
+pathIgnorePatterns = ["src/tests/integration/**", "src/tests/migrations/**"]
