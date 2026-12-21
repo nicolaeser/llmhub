@@ -1,0 +1,14 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "printWidth": 145,
+  "sortPackageJson": false,
+  "ignorePatterns": [
+    "bun.lock",
+    "src/generated/**",
+    "prisma/contract-migrations/**",
+    "prisma/migrations/**",
+    "src/tests/fixtures/**",
+    "docker-compose*.yml",
+    "**/*.md"
+  ]
+}
