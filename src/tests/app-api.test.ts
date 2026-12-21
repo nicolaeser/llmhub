@@ -465,14 +465,17 @@ test("an SSO app session past its re-check answers SSO_RECHECK with a bearer cha
   assert.equal((await problem(res)).code, "SSO_RECHECK");
 });
 
-test("the owner's workspace comes from the app session row and only for the owner", async () => {
+test("the workspace comes from the app session row for the owner and platform users who read companies", async () => {
   const token = appToken();
   const org = "orgabcdef12";
-  for (const [isOwner, expected] of [
-    [true, org],
-    [false, null],
-  ] as const) {
-    signedInWith(token, appRow(["tenancy:read"], { isOwner, workspaceOrgId: org }));
+  const cases: [string, ReturnType<typeof appRow>, string | null, boolean][] = [
+    ["owner", appRow(["tenancy:read"], { isOwner: true, workspaceOrgId: org }), org, true],
+    ["platform reader", appRow(["tenancy:read"], { workspaceOrgId: org }), org, true],
+    ["platform without tenancy", appRow(["keys:read"], { workspaceOrgId: org }), null, false],
+    ["company user", appRow(["tenancy:read"], { orgId: "orgother0001", workspaceOrgId: org }), null, true],
+  ];
+  for (const [label, row, workspace, scoped] of cases) {
+    signedInWith(token, row);
     recordedDb.handlers.Organization = {
       first: () => ({ id: org, alias: "acme" }),
       all: () => [{ id: org, alias: "acme" }],
@@ -489,8 +492,8 @@ test("the owner's workspace comes from the app session row and only for the owne
     const { data } = (await res.json()) as {
       data: { workspaceOrgId: string | null; companyScoped: boolean };
     };
-    assert.equal(data.workspaceOrgId, expected, String(isOwner));
-    assert.equal(data.companyScoped, expected !== null, String(isOwner));
+    assert.equal(data.workspaceOrgId, workspace, label);
+    assert.equal(data.companyScoped, scoped, label);
   }
 });
 

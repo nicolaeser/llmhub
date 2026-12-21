@@ -66,7 +66,7 @@ test("checks are due when never run or once their interval has passed", () => {
   assert.equal(UPDATE_RECHECK_MS, 6 * 3_600_000);
 });
 
-test("the console polls only the version endpoint and the sidebar carries the update notices", () => {
+test("the console polls only the version endpoint and the sidebar carries the update notices", async () => {
   const status = source("build-status.tsx");
   assert.match(status, /fetch\("\/internal-api\/version", \{ cache: "no-store" \}\)/);
   assert.match(status, /window\.location\.reload\(\)/);
@@ -76,17 +76,17 @@ test("the console polls only the version endpoint and the sidebar carries the up
   for (const file of ["console-topbar.tsx", "user-menu.tsx"]) {
     assert.doesNotMatch(source(file), /fetch\(|loadUpdateStatusAction|setInterval/, file);
   }
-  assert.equal(importedAs(readJsx(path.join(components, "user-menu.tsx")), "./build-status", "useBuildStatus"), "useBuildStatus");
-  const topbar = readJsx(path.join(components, "console-topbar.tsx"));
+  assert.equal(importedAs(await readJsx(path.join(components, "user-menu.tsx")), "./build-status", "useBuildStatus"), "useBuildStatus");
+  const topbar = await readJsx(path.join(components, "console-topbar.tsx"));
   assert.ok(rendersComponent(topbar, importedAs(topbar, "./live-badge")));
   assert.ok(rendersComponent(topbar, importedAs(topbar, "./user-menu")));
 
-  const sidebar = readJsx(path.join(components, "sidebar.tsx"));
+  const sidebar = await readJsx(path.join(components, "sidebar.tsx"));
   assert.ok(rendersComponent(sidebar, importedAs(sidebar, "./build-status", "BuildNotice")));
-  const userMenu = readJsx(path.join(components, "user-menu.tsx"));
+  const userMenu = await readJsx(path.join(components, "user-menu.tsx"));
   assert.ok(rendersComponent(userMenu, importedAs(userMenu, "./build-status", "BuildVersion")));
 
-  const layout = readJsx(path.join(root, "src/app/(app)/layout.tsx"));
+  const layout = await readJsx(path.join(root, "src/app/(app)/layout.tsx"));
   const provider = layout.elements.filter((element) => element.tag === importedAs(layout, "./_components/build-status"));
   assert.equal(provider.length, 1);
   assert.equal(provider[0]!.attributes.get("version"), "currentBuild()");

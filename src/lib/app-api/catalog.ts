@@ -55,7 +55,7 @@ const SIGN_IN: AppApiOperation[] = [
   op("POST", "/auth/sso/recheck", null, "Start the identity-provider re-check of this app session; allowed while the re-check is due"),
   op("POST", "/auth/sign-out", null, "End this app session"),
   op("GET", "/session", null, "The signed-in account, permissions, visible console sections and company scope"),
-  op("PUT", "/session/workspace", null, "Owner only: choose the company view of this app session or clear it"),
+  op("PUT", "/session/workspace", null, "Owners and platform users with tenancy:read: choose the company view of this app session or clear it"),
 ];
 
 const OVERVIEW: AppApiOperation[] = [

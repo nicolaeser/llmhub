@@ -51,8 +51,8 @@ test("no console component falls back to the browser confirm prompt", () => {
   );
 });
 
-test("key rotation and revocation only run once their ConfirmDialog is confirmed", () => {
-  const dialogs = readJsx(path.join(root, "src/components/keys/use-key-dialogs.tsx"));
+test("key rotation and revocation only run once their ConfirmDialog is confirmed", async () => {
+  const dialogs = await readJsx(path.join(root, "src/components/keys/use-key-dialogs.tsx"));
   const dialog = importedAs(dialogs, CONFIRM_DIALOG);
   assert.ok(dialog);
   for (const action of ["rotate", "revoke"]) {
@@ -71,7 +71,7 @@ test("key rotation and revocation only run once their ConfirmDialog is confirmed
     "src/app/(app)/keys/[id]/page.tsx",
   ];
   for (const rel of callers) {
-    const source = readJsx(path.join(root, rel));
+    const source = await readJsx(path.join(root, rel));
     const direct = source.elements.filter((element) =>
       ["onPress", "onAction"].some((name) => /\b(?:rotate|revoke)\(/.test(element.attributes.get(name) ?? "")),
     );
@@ -79,9 +79,9 @@ test("key rotation and revocation only run once their ConfirmDialog is confirmed
   }
 });
 
-test("user and role deletion use the shared ConfirmDialog", () => {
+test("user and role deletion use the shared ConfirmDialog", async () => {
   for (const rel of ["src/app/(app)/users/_components/users-tab.tsx", "src/app/(app)/users/_components/roles-tab.tsx"]) {
-    const page = readJsx(path.join(root, rel));
+    const page = await readJsx(path.join(root, rel));
     const dialog = importedAs(page, CONFIRM_DIALOG);
     const confirm = page.elements.find((element) => element.tag === dialog && element.attributes.get("state") === "deleteState");
     assert.ok(confirm, rel);

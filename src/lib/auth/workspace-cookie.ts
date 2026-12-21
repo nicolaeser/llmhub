@@ -12,15 +12,15 @@ const cookieBase = {
   sameSite: "lax" as const,
 };
 
-export async function validWorkspaceOrgId(isOwner: boolean, value: string | null | undefined): Promise<string | null> {
-  if (!isOwner || !value || !/^[a-z0-9]{8,64}$/i.test(value)) return null;
+export async function validWorkspaceOrgId(switches: boolean, value: string | null | undefined): Promise<string | null> {
+  if (!switches || !value || !/^[a-z0-9]{8,64}$/i.test(value)) return null;
   const org = await db.orm.public.Organization.where({ id: value }).select("id").first();
   return org?.id ?? null;
 }
 
-export async function readWorkspaceOrgId(isOwner: boolean): Promise<string | null> {
-  if (!isOwner) return null;
-  return validWorkspaceOrgId(isOwner, (await cookies()).get(WORKSPACE_COOKIE)?.value ?? "");
+export async function readWorkspaceOrgId(switches: boolean): Promise<string | null> {
+  if (!switches) return null;
+  return validWorkspaceOrgId(switches, (await cookies()).get(WORKSPACE_COOKIE)?.value ?? "");
 }
 
 export async function writeWorkspaceCookie(orgId: string | null): Promise<void> {

@@ -309,7 +309,8 @@ test("key principals resolve tenancy live and reject inactive owners", async () 
   keyRow("member_key", { memberId: "m1", userId: "console_user", teamId: "stale_team", orgId: "stale_org" });
   keyRow("project_key", { projectId: "p1", userId: "console_user", teamId: "stale_team", orgId: "stale_org" });
   keyRow("owner_key", { userId: "owner", teamId: "stale_team", orgId: "stale_org" });
-  keyRow("orgless_key", { userId: "orgless", orgId: "stale_org" });
+  keyRow("orgless_key", { userId: "orgless", orgId: "org_issued" });
+  keyRow("orgless_platform_key", { userId: "orgless", orgId: null });
   keyRow("ownerless_key", { orgId: "stale_org" });
 
   const tenancy = (p: Principal) => ({ userId: p.userId, memberId: p.memberId, teamId: p.teamId, orgId: p.orgId });
@@ -334,6 +335,12 @@ test("key principals resolve tenancy live and reject inactive owners", async () 
     orgId: "org_owner",
   });
   assert.deepEqual(tenancy(await authenticateBearer(token("orgless_key"))), {
+    userId: "orgless",
+    memberId: "",
+    teamId: "",
+    orgId: "org_issued",
+  });
+  assert.deepEqual(tenancy(await authenticateBearer(token("orgless_platform_key"))), {
     userId: "orgless",
     memberId: "",
     teamId: "",

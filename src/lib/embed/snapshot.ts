@@ -1,7 +1,7 @@
 import "server-only";
 import db from "@/lib/db/prisma";
 import { runAsPrincipal } from "@/lib/auth/delegation";
-import { accessKey, effectivePermissions, hasPerm, PERMISSIONS, permissions as allPermissions } from "@/lib/auth/permissions";
+import { accessKey, effectivePermissions, hasPerm, PERMISSIONS, permissions as allPermissions, switchesWorkspace } from "@/lib/auth/permissions";
 import { companyOf, spendScope } from "@/lib/auth/scope";
 import { failingProviders } from "@/lib/console/overview-view";
 import { metricAllowed, targetRequired } from "@/lib/embed/catalog";
@@ -46,17 +46,19 @@ export async function widgetActor(subject: Pick<EmbedSubject, "orgId" | "created
     .first();
   if (!row || row.blocked || row.credentialsSuspendedAt) return null;
   const { role, ...user } = row;
-  if (!user.isOwner && (user.orgId ?? null) !== subject.orgId) return null;
+  const permissions = user.isOwner
+    ? [...allPermissions]
+    : effectivePermissions({ isOwner: false, rolePermissions: role?.permissions ?? [], orgId: user.orgId });
+  const switches = switchesWorkspace({ isOwner: user.isOwner, orgId: user.orgId ?? null, permissions });
+  if (!switches && (user.orgId ?? null) !== subject.orgId) return null;
   return {
     error: false,
     sessionId: "",
     user,
     isOwner: user.isOwner,
-    workspaceOrgId: user.isOwner ? subject.orgId : null,
+    workspaceOrgId: switches ? subject.orgId : null,
     role: role ? { id: role.id, templateKey: role.templateKey, name: role.name } : null,
-    permissions: user.isOwner
-      ? [...allPermissions]
-      : effectivePermissions({ isOwner: false, rolePermissions: role?.permissions ?? [], orgId: user.orgId }),
+    permissions,
     secondFactor: "EMBED_WIDGET",
     ipAddress: null,
     userAgent: null,

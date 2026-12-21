@@ -2,13 +2,14 @@ import "server-only";
 import db from "@/lib/db/prisma";
 import { requireInteractiveSession } from "@/lib/auth/guards";
 import { accessKey } from "@/lib/auth/permissions";
-import { companyOf } from "@/lib/auth/scope";
+import { choosesWorkspace, companyOf } from "@/lib/auth/scope";
 import type { AuthenticatedSession } from "@/types/auth";
 import type { ConsoleAccess, ConsoleScopeState, ScopeCompany } from "@/types/console";
 
 export async function consoleScopeOf(session: AuthenticatedSession): Promise<ConsoleScopeState> {
   const companyId = companyOf(session);
-  const companies: ScopeCompany[] = session.isOwner
+  const canSwitch = choosesWorkspace(session);
+  const companies: ScopeCompany[] = canSwitch
     ? await db.orm.public.Organization.select("id", "alias")
         .orderBy((org) => org.alias.asc())
         .all()
@@ -20,7 +21,7 @@ export async function consoleScopeOf(session: AuthenticatedSession): Promise<Con
   return {
     scope: company ? { kind: "company", id: company.id, alias: company.alias } : { kind: "platform" },
     companies,
-    canSwitch: session.isOwner,
+    canSwitch,
   };
 }
 

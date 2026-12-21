@@ -154,8 +154,8 @@ test("form-dialog offers four distinct widths and defaults to md", () => {
 });
 
 for (const rel of FORM_DIALOGS) {
-  test(`${rel} uses the shared FormDialog or StepDialog`, () => {
-    const source = readJsx(path.join(root, rel));
+  test(`${rel} uses the shared FormDialog or StepDialog`, async () => {
+    const source = await readJsx(path.join(root, rel));
     const shared = ["@/components/console/form-dialog", "@/components/console/step-dialog"].map((from) => importedAs(source, from));
     assert.ok(
       shared.some((local) => rendersComponent(source, local)),

@@ -1,6 +1,26 @@
 import { readdirSync } from "node:fs";
 import path from "node:path";
-import ts from "typescript";
+import type { ConciseBody, Expression, Node } from "typescript/ast";
+import { SyntaxKind } from "typescript/ast";
+import {
+  isArrowFunction,
+  isBlock,
+  isCallExpression,
+  isExportAssignment,
+  isExportDeclaration,
+  isExpressionStatement,
+  isFunctionDeclaration,
+  isFunctionExpression,
+  isIdentifier,
+  isImportDeclaration,
+  isJsxSelfClosingElement,
+  isNoSubstitutionTemplateLiteral,
+  isParenthesizedExpression,
+  isReturnStatement,
+  isStringLiteral,
+  isVariableStatement,
+} from "typescript/ast/is";
+import { parseTsx } from "./support/ts-parse";
 
 export const NEXT_ROUTE_SPECIAL_TSX = [
   "page.tsx",
@@ -120,63 +140,52 @@ function stripExt(file: string): string {
   return file.replace(/\.(tsx|ts)$/, "");
 }
 
-export function moduleSpecifiers(source: string): string[] {
+export async function moduleSpecifiers(source: string): Promise<string[]> {
   const specs: string[] = [];
-  const tree = parseSource(source);
-  function visit(node: ts.Node) {
-    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
+  const tree = await parseTsx(source);
+  function visit(node: Node) {
+    if ((isImportDeclaration(node) || isExportDeclaration(node)) && node.moduleSpecifier && isStringLiteral(node.moduleSpecifier)) {
       specs.push(node.moduleSpecifier.text);
-    } else if (
-      ts.isCallExpression(node) &&
-      node.expression.kind === ts.SyntaxKind.ImportKeyword &&
-      node.arguments[0] &&
-      ts.isStringLiteralLike(node.arguments[0])
-    ) {
-      specs.push(node.arguments[0].text);
+    } else if (isCallExpression(node) && node.expression.kind === SyntaxKind.ImportKeyword) {
+      const first = node.arguments[0];
+      if (first && (isStringLiteral(first) || isNoSubstitutionTemplateLiteral(first))) specs.push(first.text);
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   }
   visit(tree);
   return specs;
 }
 
-function parseSource(source: string) {
-  return ts.createSourceFile("policy.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-}
-
-export function isReExportOnly(source: string): boolean {
-  const statements = parseSource(source).statements.filter(
-    (node) => !ts.isImportDeclaration(node) && !(ts.isExpressionStatement(node) && ts.isStringLiteral(node.expression)),
+export async function isReExportOnly(source: string): Promise<boolean> {
+  const statements = (await parseTsx(source)).statements.filter(
+    (node) => !isImportDeclaration(node) && !(isExpressionStatement(node) && isStringLiteral(node.expression)),
   );
   return (
-    statements.length > 0 &&
-    statements.every((node) => ts.isExportDeclaration(node) || (ts.isExportAssignment(node) && ts.isIdentifier(node.expression)))
+    statements.length > 0 && statements.every((node) => isExportDeclaration(node) || (isExportAssignment(node) && isIdentifier(node.expression)))
   );
 }
 
-export function passThroughComponents(source: string): string[] {
+export async function passThroughComponents(source: string): Promise<string[]> {
   const found: string[] = [];
-  function inspect(name: string, body: ts.ConciseBody | undefined) {
+  const tree = await parseTsx(source);
+  function inspect(name: string, body: ConciseBody | undefined) {
     if (!/^[A-Z]/.test(name) || !body) return;
-    let expression: ts.Expression | undefined;
-    if (ts.isBlock(body)) {
-      if (body.statements.length !== 1 || !ts.isReturnStatement(body.statements[0])) return;
-      expression = body.statements[0].expression;
+    let expression: Expression | undefined;
+    if (isBlock(body)) {
+      const only = body.statements[0];
+      if (body.statements.length !== 1 || !only || !isReturnStatement(only)) return;
+      expression = only.expression;
     } else expression = body;
-    while (expression && ts.isParenthesizedExpression(expression)) expression = expression.expression;
-    if (expression && ts.isJsxSelfClosingElement(expression) && /^[A-Z]/.test(expression.tagName.getText())) {
+    while (expression && isParenthesizedExpression(expression)) expression = expression.expression;
+    if (expression && isJsxSelfClosingElement(expression) && /^[A-Z]/.test(expression.tagName.getText(tree))) {
       found.push(name);
     }
   }
-  for (const node of parseSource(source).statements) {
-    if (ts.isFunctionDeclaration(node)) inspect(node.name?.text ?? "Page", node.body);
-    if (ts.isVariableStatement(node)) {
+  for (const node of tree.statements) {
+    if (isFunctionDeclaration(node)) inspect(node.name?.text ?? "Page", node.body);
+    if (isVariableStatement(node)) {
       for (const decl of node.declarationList.declarations) {
-        if (
-          ts.isIdentifier(decl.name) &&
-          decl.initializer &&
-          (ts.isArrowFunction(decl.initializer) || ts.isFunctionExpression(decl.initializer))
-        ) {
+        if (isIdentifier(decl.name) && decl.initializer && (isArrowFunction(decl.initializer) || isFunctionExpression(decl.initializer))) {
           inspect(decl.name.text, decl.initializer.body);
         }
       }
@@ -185,12 +194,13 @@ export function passThroughComponents(source: string): string[] {
   return found;
 }
 
-export function importersOf(srcRoot: string, readFile: (file: string) => string) {
+export async function importersOf(srcRoot: string, readFile: (file: string) => string) {
   const graph = new Map<string, Set<string>>();
   const files = sourceFiles(srcRoot);
   const known = new Set(files.map(stripExt));
-  for (const file of files) {
-    for (const spec of moduleSpecifiers(readFile(file))) {
+  const specifiers = await Promise.all(files.map((file) => moduleSpecifiers(readFile(file))));
+  for (const [index, file] of files.entries()) {
+    for (const spec of specifiers[index]!) {
       let target: string | null = null;
       if (spec.startsWith("@/")) target = path.join(srcRoot, spec.slice(2));
       else if (spec.startsWith(".")) target = path.resolve(path.dirname(file), spec);

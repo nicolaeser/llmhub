@@ -4,7 +4,7 @@ import { SESSION_IDLE_TTL_MS } from "@/lib/auth/cookie";
 import { ssoRecheckDueAt } from "@/lib/auth/session";
 import { APP_SESSION_IDLE_TTL_MS } from "@/lib/auth/session-kind";
 import { mobileAppSettings, roleAllowed } from "@/lib/settings/mobile-app";
-import { accessKey, effectivePermissions, hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
+import { accessKey, effectivePermissions, hasPerm, PERMISSIONS, switchesWorkspace } from "@/lib/auth/permissions";
 import { spendScopeFor } from "@/lib/auth/scope";
 import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
@@ -59,7 +59,7 @@ function accessOfUser(user: LiveUser, workspaceOrgId: string | null): LiveAccess
     orgId: user.orgId,
   });
   const scope = spendScopeFor({
-    company: user.isOwner ? workspaceOrgId : user.orgId,
+    company: switchesWorkspace({ isOwner: user.isOwner, orgId: user.orgId, permissions }) ? workspaceOrgId : user.orgId,
     seesAll: hasPerm(permissions, PERMISSIONS.SPEND_READ_ALL),
     userId: user.id,
   });

@@ -1,7 +1,7 @@
 import "server-only";
 import { cookies, headers } from "next/headers";
 import db from "@/lib/db/prisma";
-import { effectivePermissions } from "@/lib/auth/permissions";
+import { effectivePermissions, switchesWorkspace } from "@/lib/auth/permissions";
 import { digest, randomToken } from "@/lib/crypto";
 import { bearerToken } from "@/lib/http/api";
 import { clientIp } from "@/lib/http/client-ip";
@@ -133,7 +133,7 @@ function ssoRecheckDue(sso: SsoCheck, createdAt: Date, now: number) {
   return due !== null && now >= due.getTime();
 }
 
-type StoredWorkspace = (isOwner: boolean, stored: string | null) => Promise<string | null>;
+type StoredWorkspace = (switches: boolean, stored: string | null) => Promise<string | null>;
 
 async function resolveSession(tokenHash: string, kind: SessionKind, workspace: StoredWorkspace, allowRecheck = false): Promise<SessionResult> {
   const row = await db.orm.public.Session.where({ tokenHash, kind })
@@ -170,18 +170,21 @@ async function resolveSession(tokenHash: string, kind: SessionKind, workspace: S
     if (!touched) return { error: true, message: "Unauthorized" };
   }
 
+  const permissions = effectivePermissions({
+    isOwner: user.isOwner,
+    rolePermissions: role?.permissions ?? [],
+    orgId: user.orgId,
+  });
+  const switches = switchesWorkspace({ isOwner: user.isOwner, orgId: user.orgId, permissions });
+
   return {
     error: false,
     sessionId: row.id,
     user: { ...user, roleId: user.roleId },
     isOwner: user.isOwner,
-    workspaceOrgId: await workspace(user.isOwner, row.workspaceOrgId ?? null),
+    workspaceOrgId: await workspace(switches, row.workspaceOrgId ?? null),
     role: role ? { id: role.id, templateKey: role.templateKey, name: role.name } : null,
-    permissions: effectivePermissions({
-      isOwner: user.isOwner,
-      rolePermissions: role?.permissions ?? [],
-      orgId: user.orgId,
-    }),
+    permissions,
     secondFactor: factor,
     ipAddress: row.ipAddress,
     userAgent: row.userAgent,
@@ -193,7 +196,7 @@ async function resolveSession(tokenHash: string, kind: SessionKind, workspace: S
 export async function getSession(): Promise<SessionResult> {
   const token = await currentSessionToken();
   if (!token) return { error: true, message: "Unauthorized" };
-  return resolveSession(digest(token), "web", (isOwner) => readWorkspaceOrgId(isOwner));
+  return resolveSession(digest(token), "web", (switches) => readWorkspaceOrgId(switches));
 }
 
 export async function authenticateAppSession(req: Request, options: { allowRecheck?: boolean } = {}): Promise<SessionResult> {

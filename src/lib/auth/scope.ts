@@ -1,5 +1,5 @@
 import "server-only";
-import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
+import { hasPerm, PERMISSIONS, switchesWorkspace } from "@/lib/auth/permissions";
 import type { AuthenticatedSession } from "@/types/auth";
 import type { SetupLinks } from "@/types/console";
 import type { SpendScope } from "@/types/structure";
@@ -12,8 +12,12 @@ export function seesAllSpend(session: AuthenticatedSession): boolean {
   return hasPerm(session.permissions, PERMISSIONS.SPEND_READ_ALL);
 }
 
+export function choosesWorkspace(session: AuthenticatedSession): boolean {
+  return switchesWorkspace({ isOwner: session.isOwner, orgId: session.user.orgId ?? null, permissions: session.permissions });
+}
+
 export function companyOf(session: AuthenticatedSession): string | null {
-  if (session.isOwner) return session.workspaceOrgId || null;
+  if (choosesWorkspace(session)) return session.workspaceOrgId || null;
   return session.user.orgId ?? null;
 }
 
