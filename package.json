@@ -38,7 +38,7 @@
     "@node-rs/argon2": "^2.2.2",
     "@prisma/orm-family-sql": "8.0.0-rc.28",
     "@prisma/orm-framework": "8.0.0-rc.28",
-    "@prisma/orm-postgres": "8.0.0-rc.28",
+    "@prisma/orm-postgres": "8.0.0-rc.29",
     "@prisma/orm-target-postgres": "8.0.0-rc.28",
     "@prisma/orm-toolchain": "8.0.0-rc.28",
     "@prisma/prisma7": "7.10.1",
