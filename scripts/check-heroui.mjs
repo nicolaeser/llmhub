@@ -216,37 +216,30 @@ function auditWithRegex(files) {
   return errors;
 }
 
-function auditWithTypeScript(ts, files) {
+async function auditWithTypeScript({ API, is }, files) {
   const errors = [];
 
   function rawTagName(name) {
-    if (ts.isIdentifier(name)) return name.text;
-    if (ts.isJsxNamespacedName(name)) {
+    if (is.isIdentifier(name)) return name.text;
+    if (is.isJsxNamespacedName(name)) {
       return `${name.namespace.text}:${name.name.text}`;
     }
     return `${rawTagName(name.expression)}.${name.name.text}`;
   }
 
   function openingOf(node) {
-    if (ts.isJsxElement(node)) return node.openingElement;
-    if (ts.isJsxSelfClosingElement(node)) return node;
+    if (is.isJsxElement(node)) return node.openingElement;
+    if (is.isJsxSelfClosingElement(node)) return node;
     return null;
   }
 
   function attributeNames(opening) {
-    return new Set(opening.attributes.properties.filter(ts.isJsxAttribute).map((attribute) => rawTagName(attribute.name)));
+    return new Set(
+      opening.attributes.properties.filter((property) => is.isJsxAttribute(property)).map((attribute) => rawTagName(attribute.name)),
+    );
   }
 
-  for (const file of files) {
-    const text = ts.sys.readFile(file);
-    if (text === undefined) continue;
-    const source = ts.createSourceFile(
-      file,
-      text,
-      ts.ScriptTarget.Latest,
-      true,
-      file.endsWith(".tsx") || file.endsWith(".jsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
-    );
+  function audit(file, source) {
     const heroImports = new Map();
 
     const report = (node, message) => {
@@ -255,8 +248,8 @@ function auditWithTypeScript(ts, files) {
     };
 
     for (const statement of source.statements) {
-      if (!ts.isImportDeclaration(statement)) continue;
-      if (!ts.isStringLiteral(statement.moduleSpecifier)) continue;
+      if (!is.isImportDeclaration(statement)) continue;
+      if (!is.isStringLiteral(statement.moduleSpecifier)) continue;
       if (statement.moduleSpecifier.text !== "@heroui/react") continue;
 
       if (statement.importClause?.name?.text === "HeroUIProvider") {
@@ -264,7 +257,7 @@ function auditWithTypeScript(ts, files) {
       }
 
       const bindings = statement.importClause?.namedBindings;
-      if (!bindings || !ts.isNamedImports(bindings)) continue;
+      if (!bindings || !is.isNamedImports(bindings)) continue;
       for (const element of bindings.elements) {
         const imported = element.propertyName?.text ?? element.name.text;
         heroImports.set(element.name.text, imported);
@@ -277,7 +270,7 @@ function auditWithTypeScript(ts, files) {
     }
 
     const visit = (node) => {
-      const isElement = ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node);
+      const isElement = is.isJsxElement(node) || is.isJsxSelfClosingElement(node);
       if (isElement) {
         const opening = openingOf(node);
         const raw = opening ? rawTagName(opening.tagName) : "";
@@ -291,9 +284,9 @@ function auditWithTypeScript(ts, files) {
 
         if (nativeControls.has(raw)) {
           const typeAttr = opening.attributes.properties.find(
-            (attribute) => ts.isJsxAttribute(attribute) && rawTagName(attribute.name) === "type",
+            (attribute) => is.isJsxAttribute(attribute) && rawTagName(attribute.name) === "type",
           );
-          const type = typeAttr && typeAttr.initializer && ts.isStringLiteral(typeAttr.initializer) ? typeAttr.initializer.text : "";
+          const type = typeAttr && typeAttr.initializer && is.isStringLiteral(typeAttr.initializer) ? typeAttr.initializer.text : "";
           if (!(raw === "input" && nativeInputTypes.has(type))) {
             report(node, nativeControlMessage(raw));
           }
@@ -305,25 +298,41 @@ function auditWithTypeScript(ts, files) {
           report(node, `${raw} must use onPress instead of onClick.`);
         }
       }
-      ts.forEachChild(node, visit);
+      node.forEachChild(visit);
     };
 
     visit(source);
   }
 
+  const api = new API();
+  try {
+    for (let index = 0; index < files.length; index += PARSE_BATCH) {
+      const batch = files.slice(index, index + PARSE_BATCH);
+      const parsed = await Promise.all(batch.map((file) => api.createSourceFile(file, fs.readFileSync(file, "utf8"))));
+      for (const [offset, retained] of parsed.entries()) audit(batch[offset], retained.sourceFile);
+      await Promise.all(parsed.map((retained) => retained.dispose()));
+    }
+  } finally {
+    await api.close();
+  }
+
   return errors;
 }
 
-const files = collectSourceFiles(sourceRoot);
-let ts;
-try {
-  const mod = await import("typescript");
-  ts = mod.default ?? mod;
-} catch {
-  ts = null;
+const PARSE_BATCH = 64;
+
+async function loadTypeScript() {
+  try {
+    const [{ API }, is] = await Promise.all([import("typescript/async"), import("typescript/ast/is")]);
+    return { API, is };
+  } catch {
+    return null;
+  }
 }
 
-const errors = ts && typeof ts.createSourceFile === "function" ? auditWithTypeScript(ts, files) : auditWithRegex(files);
+const files = collectSourceFiles(sourceRoot);
+const typescript = await loadTypeScript();
+const errors = typescript ? await auditWithTypeScript(typescript, files) : auditWithRegex(files);
 
 if (errors.length > 0) {
   console.error(`HeroUI audit failed with ${errors.length} issue(s):`);

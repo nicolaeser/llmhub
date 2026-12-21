@@ -131,20 +131,24 @@ test("a company user signs in over the app API, manages own keys, and never reac
   }
 });
 
-test("only the owner switches the company view, which lives on the app session and is audited", async () => {
+test("the owner and platform readers switch the company view, which lives on the app session and is audited", async () => {
   const data = new TestData();
   try {
     const org = await data.org();
     const owner = await data.user({ isOwner: true });
-    const member = await data.user();
-    await db.orm.public.User.where({ id: member.id }).update({ roleId: await templateRoleId("viewer") });
+    const platformReader = await data.user();
+    const member = await data.user({ orgId: org.id });
+    const viewer = await templateRoleId("viewer");
+    for (const person of [platformReader, member]) {
+      await db.orm.public.User.where({ id: person.id }).update({ roleId: viewer });
+    }
     const tokens = [];
-    for (const person of [owner, member]) {
+    for (const person of [owner, platformReader, member]) {
       const password = await givePassword(person.id);
       const { secret } = await enrollTotp(person.id);
       tokens.push(await signIn(person.email, password, secret));
     }
-    const [ownerToken, memberToken] = tokens;
+    const [ownerToken, platformToken, memberToken] = tokens;
 
     const chosen = await call(workspacePut, { method: "PUT", token: ownerToken, body: { orgId: org.id } });
     assert.equal(chosen.status, 200);
@@ -166,7 +170,13 @@ test("only the owner switches the company view, which lives on the app session a
     const cleared = await call(workspacePut, { method: "PUT", token: ownerToken, body: { orgId: null } });
     assert.deepEqual(cleared.data?.scope, { kind: "platform" });
 
-    const refused = await call(workspacePut, { method: "PUT", token: memberToken, body: { orgId: org.id } });
+    const platformChosen = await call(workspacePut, { method: "PUT", token: platformToken, body: { orgId: org.id } });
+    assert.equal(platformChosen.status, 200);
+    assert.deepEqual(platformChosen.data?.scope, { kind: "company", id: org.id, alias: org.alias });
+    const platformRow = await db.orm.public.Session.where({ userId: platformReader.id, kind: "app" }).firstOrThrow();
+    assert.equal(platformRow.workspaceOrgId, org.id);
+
+    const refused = await call(workspacePut, { method: "PUT", token: memberToken, body: { orgId: null } });
     assert.deepEqual([refused.status, refused.code], [403, "FORBIDDEN"]);
   } finally {
     await data.cleanup();
