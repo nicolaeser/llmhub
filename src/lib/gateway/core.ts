@@ -126,7 +126,7 @@ export function waitText(ms: number): string {
 
 export function limitMessage(wait: RouterWait, now = Date.now()): string {
   const subject = wait.kinds.length
-    ? `all ${wait.kinds.map(kindName).join(" and ")} accounts have reached their usage limit`
+    ? `all ${wait.kinds.map(kindName).join(" and ")} accounts that serve this model have reached their usage limit`
     : "all deployments for this model are rate limited";
   const when = new Date(wait.retryAt).toISOString();
   return `${subject}; the next one is available again at ${when} (in ${waitText(wait.retryAt - now)})`;

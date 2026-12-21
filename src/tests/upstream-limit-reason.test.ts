@@ -183,7 +183,10 @@ test("an account pool keeps its aggregate sentence while a mixed pool names the 
   const words = "Usage limit reached until 18:00.";
   const wait = { retryAt: Date.now() + 2 * 3_600_000, limited: true, kinds: ["codex"] };
   const pooled = routerGateError(new RouterError("limited", "no_healthy", wait, words));
-  assert.match(pooled!.message, /^all ChatGPT subscription \(Codex\) accounts have reached their usage limit; .* \(in 2h\)$/);
+  assert.match(
+    pooled!.message,
+    /^all ChatGPT subscription \(Codex\) accounts that serve this model have reached their usage limit; .* \(in 2h\)$/,
+  );
   const mixed = routerGateError(new RouterError("limited", "no_healthy", { ...wait, kinds: [] }, words));
   assert.match(
     mixed!.message,

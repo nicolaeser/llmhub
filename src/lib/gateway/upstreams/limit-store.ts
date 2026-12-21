@@ -50,6 +50,7 @@ import {
 import { errorFields } from "@/lib/logging/format";
 import { logger } from "@/lib/logging/logger";
 import { notifyLive } from "@/lib/updates/live-topics";
+import type { CooldownDetail } from "@/types/provider-health";
 import type {
   KickoffReset,
   LimitAccount,
@@ -447,6 +448,14 @@ function failureData(
   };
 }
 
+function liftedByRead(cause: CooldownDetail | undefined, readAt: number): boolean {
+  if (!cause) return true;
+  if (cause.reason === "depleted" || cause.at > readAt) return false;
+  const retryAt = cause.retryAt ?? 0;
+  if (retryAt <= readAt) return true;
+  return cause.reason === "limit" && retryAt - cause.at > LIMITS_POLL_MS;
+}
+
 async function clearRecoveredCooldowns(providerId: string, limits: SubscriptionLimits, now: number): Promise<void> {
   if (quotaExhausted(limits, "", now)) return;
   try {
@@ -458,10 +467,7 @@ async function clearRecoveredCooldowns(providerId: string, limits: SubscriptionL
     if (!cooling.size) return;
     const ids = [...cooling.keys()];
     const [rejected, details] = await Promise.all([rejectedCooldowns(ids, now), cooldownDetails(cooling)]);
-    const recovered = ids.filter((id) => {
-      const cause = details.get(id);
-      return !rejected.has(id) && cause?.reason !== "depleted" && (cause?.retryAt ?? 0) <= now;
-    });
+    const recovered = ids.filter((id) => !rejected.has(id) && liftedByRead(details.get(id), now));
     if (recovered.length) await clearCooldowns(recovered, now);
   } catch (err) {
     logger.warn("subscription.clear_cooldown_failed", { providerId, ...errorFields(err) });

@@ -342,7 +342,7 @@ test("exhausted subscription accounts become a rate limit error naming the provi
   const retryAt = now + 2 * 3_600_000 + 15 * 60_000;
   assert.equal(
     limitMessage({ retryAt, limited: true, kinds: ["claude"] }, now),
-    "all Claude subscription (Claude Code) accounts have reached their usage limit; the next one is available again at 2026-01-01T14:15:00.000Z (in 2h 15m)",
+    "all Claude subscription (Claude Code) accounts that serve this model have reached their usage limit; the next one is available again at 2026-01-01T14:15:00.000Z (in 2h 15m)",
   );
   assert.match(limitMessage({ retryAt, limited: true, kinds: [] }, now), /^all deployments for this model are rate limited; /);
   const limited = toGateError(waitingError({ retryAt, limited: true, kinds: ["codex", "claude"] }));

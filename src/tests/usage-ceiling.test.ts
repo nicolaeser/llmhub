@@ -257,7 +257,7 @@ test("when every account is over its ceiling the caller gets a usage limit error
     assert.equal(gate.status, 429);
     assert.equal(gate.code, "rate_limit_exceeded");
     assert.equal(gate.retryAt, resetA);
-    assert.match(gate.message, /accounts have reached their usage limit; /);
+    assert.match(gate.message, /accounts that serve this model have reached their usage limit; /);
   } finally {
     forget();
   }

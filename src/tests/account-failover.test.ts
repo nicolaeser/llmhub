@@ -144,7 +144,7 @@ test("when every account is exhausted the caller gets a usage limit error with t
   assert.equal(gate.status, 429);
   assert.equal(gate.code, "rate_limit_exceeded");
   assert.equal(gate.retryAt, resets.get("acct-b"));
-  assert.match(gate.message, /^all ChatGPT subscription \(Codex\) accounts have reached their usage limit; /);
+  assert.match(gate.message, /^all ChatGPT subscription \(Codex\) accounts that serve this model have reached their usage limit; /);
   assert.match(gate.message, /\(in 2h\)$/);
 });
 
