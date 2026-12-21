@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Button, Chip, toast, useOverlayState } from "@heroui/react";
+import { Button, Chip, Spinner, toast, useOverlayState } from "@heroui/react";
 import {
   Cable,
   Gauge,
@@ -47,6 +47,7 @@ import {
   loadConnectPageAction,
   renewConnectShareTokenAction,
   setConnectLinkLoggingAction,
+  syncAllConnectLinksAction,
   syncConnectLinkAction,
   updateConnectShareAction,
   updateProviderAction,
@@ -95,6 +96,7 @@ export default function ConnectTab({ onAccountsChanged }: { onAccountsChanged: (
   const { data, setData } = page;
   const [busy, setBusy] = useState<string | null>(null);
   const [, startAction] = useTransition();
+  const [syncingAll, startSyncAll] = useTransition();
   const [editing, setEditing] = useState<ConnectShareView | null>(null);
   const [target, setTarget] = useState<ConnectShareView | null>(null);
   const [leaving, setLeaving] = useState<ConnectLinkView | null>(null);
@@ -165,6 +167,21 @@ export default function ConnectTab({ onAccountsChanged }: { onAccountsChanged: (
       onAccountsChanged();
       if (result.result?.failure) showError(result.result.failure);
       else toast(t("links.synced", { label: result.link.label }), { variant: "success" });
+    });
+  }
+
+  function syncAll() {
+    startSyncAll(async () => {
+      const result = await syncAllConnectLinksAction();
+      if (isActionFail(result)) {
+        showError(result.error);
+        return;
+      }
+      const { links, synced, total } = result;
+      setData((current) => ({ ...current, links }));
+      onAccountsChanged();
+      if (synced === total) toast(t("links.syncedAll", { count: total }), { variant: "success" });
+      else toast(t("links.syncedSome", { synced, total }), { variant: "warning" });
     });
   }
 
@@ -292,7 +309,7 @@ export default function ConnectTab({ onAccountsChanged }: { onAccountsChanged: (
       cost: format.number(usage.cost, "money"),
     });
 
-  const seen = (at: string | null) => (at ? format.relativeTime(new Date(at), now) : t("never"));
+  const seen = (at: string | null) => (at ? format.relativeTime(new Date(at), Math.max(Number(now), Date.parse(at))) : t("never"));
 
   const accountList = (label: string, lines: AccountLine[], link?: ConnectLinkView) => (
     <ul aria-label={label} className="space-y-2">
@@ -411,10 +428,20 @@ export default function ConnectTab({ onAccountsChanged }: { onAccountsChanged: (
             <p className="text-sm text-muted">{t("links.description")}</p>
           </div>
           {canManage && data.links.length > 0 ? (
-            <Button size="sm" variant="secondary" onPress={joinState.open}>
-              <Cable size={14} aria-hidden />
-              {t("links.join")}
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="sm" variant="tertiary" isPending={syncingAll} onPress={syncAll}>
+                {({ isPending }) => (
+                  <>
+                    {isPending ? <Spinner color="current" size="sm" /> : <RefreshCw size={14} aria-hidden />}
+                    {t("links.syncAll")}
+                  </>
+                )}
+              </Button>
+              <Button size="sm" variant="secondary" onPress={joinState.open}>
+                <Cable size={14} aria-hidden />
+                {t("links.join")}
+              </Button>
+            </div>
           ) : null}
         </div>
         {data.links.length === 0 ? (
@@ -449,7 +476,7 @@ export default function ConnectTab({ onAccountsChanged }: { onAccountsChanged: (
                         <RowMenu
                           label={t("actionsFor", { label: link.label })}
                           items={linkItems(link)}
-                          pending={busy === link.id}
+                          pending={syncingAll || busy === link.id}
                           onAction={(action) => onLinkAction(link, action)}
                         />
                       ) : null}

@@ -38,6 +38,7 @@ async function providerChanges(): Promise<Call[]> {
   const { importAuthFiles, importSignInFile } = await import("@/lib/providers/auth-import");
   const { importCliProxyAuthFiles, listCliProxyAuthFiles } = await import("@/lib/providers/cliproxy-import");
   const { createSubAddLink, deleteSubAddLink } = await import("@/lib/providers/sub-add-links");
+  const { syncAllConnectLinksNow, syncConnectLinkNow } = await import("@/lib/connect/links");
   const cliproxy = { url: "http://127.0.0.1:8317", key: "management-key" };
   return [
     ["createProvider", () => connections.createProvider({ name: "", kind: "openai", baseUrl: "", apiKey: "sk-test" })],
@@ -63,6 +64,8 @@ async function providerChanges(): Promise<Call[]> {
     ["importCliProxyAuthFiles", () => importCliProxyAuthFiles({ ...cliproxy, names: ["codex.json"], removeFromSource: true })],
     ["createSubAddLink", () => createSubAddLink({})],
     ["deleteSubAddLink", () => deleteSubAddLink("link-1")],
+    ["syncConnectLinkNow", () => syncConnectLinkNow("link-1")],
+    ["syncAllConnectLinksNow", () => syncAllConnectLinksNow()],
   ];
 }
 

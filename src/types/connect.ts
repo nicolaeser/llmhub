@@ -182,7 +182,13 @@ export type ConnectSyncResult = {
   changed: number;
 };
 
+export type ConnectSyncOptions = { forceModels?: boolean; catalogDelayMs?: number };
+
 export type ConnectSyncOutcome = { link: ConnectLinkView; result: ConnectSyncResult | null };
+
+export type ConnectSyncTotals = { total: number; synced: number };
+
+export type ConnectSyncAllOutcome = ConnectSyncTotals & { links: ConnectLinkView[] };
 
 export type ConnectShareCreateInput = z.infer<typeof connectShareCreateSchema>;
 
