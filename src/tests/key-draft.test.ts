@@ -126,9 +126,9 @@ test("IP allowlist entries are checked before saving", () => {
   assert.equal(draftNetworkValid({ ...newKeyDraft("internal", null), ips: "localhost" }), false);
 });
 
-test("key creation runs through the shared StepDialog and section edits through FormDialog", () => {
-  const wizard = readJsx(path.join(root, "src/components/keys/key-dialog.tsx"));
+test("key creation runs through the shared StepDialog and section edits through FormDialog", async () => {
+  const wizard = await readJsx(path.join(root, "src/components/keys/key-dialog.tsx"));
   assert.ok(rendersComponent(wizard, importedAs(wizard, "@/components/console/step-dialog")));
-  const section = readJsx(path.join(root, "src/app/(app)/keys/[id]/_components/key-section-dialog.tsx"));
+  const section = await readJsx(path.join(root, "src/app/(app)/keys/[id]/_components/key-section-dialog.tsx"));
   assert.ok(rendersComponent(section, importedAs(section, "@/components/console/form-dialog")));
 });

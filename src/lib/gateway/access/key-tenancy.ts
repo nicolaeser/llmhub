@@ -7,7 +7,7 @@ import type { HeldPause } from "@/types/structure";
 const EMPTY: KeyTenancy = { userId: "", memberId: "", projectId: "", teamId: "", orgId: "" };
 
 export function ownerCompany(owner: { isOwner: boolean; orgId: string | null }, row: Pick<KeyBindingRow, "orgId">): string {
-  return owner.isOwner ? (row.orgId ?? "") : (owner.orgId ?? "");
+  return owner.isOwner || !owner.orgId ? (row.orgId ?? "") : owner.orgId;
 }
 
 export function isInternalKey(row: Pick<KeyBindingRow, "memberId" | "projectId">): boolean {

@@ -3,6 +3,7 @@ import db from "@/lib/db/prisma";
 import { writeAudit } from "@/lib/audit";
 import { AuthError } from "@/lib/auth/errors";
 import { requireAppSession, requireSession } from "@/lib/auth/guards";
+import { choosesWorkspace } from "@/lib/auth/scope";
 import { writeWorkspaceCookie } from "@/lib/auth/workspace-cookie";
 import type { AuthenticatedSession } from "@/types/auth";
 import type { WorkspaceChange } from "@/types/console";
@@ -12,7 +13,7 @@ async function chooseWorkspace(
   raw: unknown,
   store: (orgId: string | null) => Promise<void>,
 ): Promise<WorkspaceChange> {
-  if (!session.isOwner) throw new AuthError("FORBIDDEN");
+  if (!choosesWorkspace(session)) throw new AuthError("FORBIDDEN");
   const orgId = typeof raw === "string" ? raw.trim() : "";
   if (!orgId) {
     await store(null);

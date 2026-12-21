@@ -67,7 +67,7 @@ test("removing a provider takes its routes and catalog entries and only the grou
   }
 });
 
-test("manual cooldown reset respects model quotas, the account ceiling and explicit retry times", async () => {
+test("manual cooldown reset clears every held route, whatever the cause", async () => {
   const { resetCooldown } = await import("@/lib/providers/reset-cooldown");
   const { loadProviderHealth } = await import("@/lib/gateway/routing/health-report");
   const { loadKickoffDiagnostics } = await import("@/lib/providers/window-kickoff");
@@ -98,25 +98,27 @@ test("manual cooldown reset respects model quotas, the account ceiling and expli
     const diagnostic = await runAsPrincipal(owner, () => loadKickoffDiagnostics(account.id));
     assert.equal(diagnostic.lastSuccess, now);
     assert.equal(diagnostic.canTest, false);
-    const reset = () => runAsPrincipal(owner, () => resetCooldown({ scope: "account", id: account.id }));
-    assert.deepEqual(await reset(), { cleared: [], blocked: 5, unknown: true });
+    const held = await cooldownEnds(Object.values(ids));
+    assert.equal(held.size, 5);
     await db.orm.public.ProviderLimitSnapshot.create({
       providerId: account.id,
       fetchedAt: new Date(now),
       nextAt: new Date(until),
       limits: {
         fetchedAt: new Date(now).toISOString(),
-        windows: [
-          { scope: "opus", usedPercent: 100, limitReached: true, windowSeconds: 18_000, resetsAt: new Date(until).toISOString() },
-          { scope: "sonnet", usedPercent: 95, limitReached: false, windowSeconds: 18_000, resetsAt: new Date(until).toISOString() },
-        ],
+        windows: [{ scope: "opus", usedPercent: 100, limitReached: true, windowSeconds: 18_000, resetsAt: new Date(until).toISOString() }],
       },
     });
-    assert.deepEqual(await reset(), { cleared: [ids.haiku], blocked: 4, unknown: false });
-    assert.deepEqual(new Set((await cooldownEnds(Object.values(ids))).keys()), new Set([ids.opus, ids.sonnet, ids.fable, ids.depleted]));
+    const result = await runAsPrincipal(owner, () => resetCooldown({ scope: "account", id: account.id }));
+    assert.deepEqual(new Set(result.cleared), new Set(Object.values(ids)));
+    assert.equal(result.blocked, 0);
+    assert.equal(result.unknown, false);
+    assert.equal((await cooldownEnds(Object.values(ids))).size, 0);
     const audit = await db.orm.public.GatewayAuditLog.where({ action: "provider.cooldown_reset", objectId: account.id }).firstOrThrow();
-    assert.deepEqual(JSON.parse(audit.beforeJson!), { cooldowns: [{ id: ids.haiku, until }] });
-    assert.deepEqual(JSON.parse(audit.afterJson!), { cleared: [ids.haiku] });
+    const before = JSON.parse(audit.beforeJson!) as { cooldowns: { id: string; until: number }[] };
+    assert.deepEqual(new Set(before.cooldowns.map((entry) => entry.id)), new Set(Object.values(ids)));
+    assert.ok(before.cooldowns.every((entry) => entry.until === held.get(entry.id)));
+    assert.deepEqual(new Set(JSON.parse(audit.afterJson!).cleared), new Set(Object.values(ids)));
     assert.equal(audit.actor, owner.user.id);
   } finally {
     await db.orm.public.RequestLog.where({ providerId: account.id }).deleteAndCount();

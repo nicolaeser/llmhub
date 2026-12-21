@@ -155,7 +155,7 @@ test("the usage page hides markups in the company scope and tells the overview w
   assert.equal((await runAsPrincipal(platform, () => loadUsage(7))).companyView, false);
 });
 
-test("the console scope names the company and lists companies only for the owner", async () => {
+test("the console scope names the company and lists companies for the owner and platform users who read companies", async () => {
   const { consoleScopeOf } = await import("@/lib/auth/console-scope");
   const companies = [
     { id: COMPANY_ID, alias: "Acme" },
@@ -168,6 +168,14 @@ test("the console scope names the company and lists companies only for the owner
     companies,
     canSwitch: true,
   });
+  const platformAdmin = { ...principal({ isOwner: false, workspaceOrgId: COMPANY_ID }), permissions: ["tenancy:read" as const] };
+  assert.deepEqual(await consoleScopeOf(platformAdmin), {
+    scope: { kind: "company", id: COMPANY_ID, alias: "Acme" },
+    companies,
+    canSwitch: true,
+  });
+  const platformWithoutCompanies = { ...principal({ isOwner: false, workspaceOrgId: COMPANY_ID }), permissions: ["keys:read" as const] };
+  assert.deepEqual(await consoleScopeOf(platformWithoutCompanies), { scope: { kind: "platform" }, companies: [], canSwitch: false });
   recordedDb.reset({ Organization: { first: () => ({ id: COMPANY_ID, alias: "Acme" }) } });
   assert.deepEqual(await consoleScopeOf(principal({ isOwner: false, orgId: COMPANY_ID })), {
     scope: { kind: "company", id: COMPANY_ID, alias: "Acme" },
@@ -241,8 +249,8 @@ test("the playground remembers the open session per tab and falls back when stor
   }
 });
 
-test("the console layout keys only the page by scope so page state starts fresh after a switch", () => {
-  const layout = readJsx(path.join(root, "src/app/(app)/layout.tsx"));
+test("the console layout keys only the page by scope so page state starts fresh after a switch", async () => {
+  const layout = await readJsx(path.join(root, "src/app/(app)/layout.tsx"));
   const scoped = importedAs(layout, "./_components/console-scope", "ScopedPage");
   const within = (element: JsxNode): JsxNode[] => [element, ...element.children.flatMap(within)];
   const main = layout.elements.find((element) => element.tag === "main");

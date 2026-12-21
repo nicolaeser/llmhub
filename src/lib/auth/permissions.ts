@@ -196,6 +196,10 @@ export function effectivePermissions(input: { isOwner: boolean; rolePermissions:
   return granted.filter((permission) => allowed.has(permission));
 }
 
+export function switchesWorkspace(input: { isOwner: boolean; orgId: string | null; permissions: readonly Permission[] }): boolean {
+  return input.isOwner || (!input.orgId && hasPerm(input.permissions, "tenancy:read"));
+}
+
 export const OWNER_ACCESS_KEY = "owner";
 
 export function accessKey(input: { isOwner: boolean; orgId: string | null; permissions: readonly Permission[] }): string {

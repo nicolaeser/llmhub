@@ -413,3 +413,22 @@ test("read-only knowledge and guardrail views leave out what only editing needs"
   const managed = await runAsPrincipal(owner, () => loadGuardrails());
   assert.equal(managed.targets.length, 1);
 });
+
+test("platform users who can read companies choose a company view, company users never leave their company", async () => {
+  const { choosesWorkspace, companyOf } = await import("@/lib/auth/scope");
+  const { ownerCompany } = await import("@/lib/gateway/access/key-tenancy");
+  const platformAdmin = principal({ permissions: roleTemplates.admin, workspaceOrgId: COMPANY_ID });
+  const platformWithoutTenancy = principal({ permissions: ["keys:read", "mcp:read"], workspaceOrgId: COMPANY_ID });
+  const companyAdmin = principal({ orgId: COMPANY_ID, permissions: roleTemplates.admin, workspaceOrgId: "orgother0001" });
+  assert.equal(choosesWorkspace(owner), true);
+  assert.equal(choosesWorkspace(viewer), true);
+  assert.equal(choosesWorkspace(platformAdmin), true);
+  assert.equal(choosesWorkspace(platformWithoutTenancy), false);
+  assert.equal(choosesWorkspace(companyAdmin), false);
+  assert.equal(companyOf(platformAdmin), COMPANY_ID);
+  assert.equal(companyOf(platformWithoutTenancy), null);
+  assert.equal(companyOf(companyAdmin), COMPANY_ID);
+  assert.equal(ownerCompany({ isOwner: false, orgId: null }, { orgId: COMPANY_ID }), COMPANY_ID);
+  assert.equal(ownerCompany({ isOwner: false, orgId: COMPANY_ID }, { orgId: "orgother0001" }), COMPANY_ID);
+  assert.equal(ownerCompany({ isOwner: true, orgId: null }, { orgId: null }), "");
+});

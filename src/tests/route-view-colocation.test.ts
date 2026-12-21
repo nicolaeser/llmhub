@@ -238,15 +238,15 @@ test("routeKey groups a route with its colocated _components", () => {
   assert.equal(routeKey(srcRoot, path.join(componentsRoot, "console", "page-header.tsx")), "components");
 });
 
-test("moduleSpecifiers reads static, re-export, and dynamic imports", () => {
+test("moduleSpecifiers reads static, re-export, and dynamic imports", async () => {
   assert.deepEqual(
-    moduleSpecifiers('import A from "@/a";\nimport { b } from "./b";\nexport { c } from "../c";\nconst d = await import("@/d");'),
+    await moduleSpecifiers('import A from "@/a";\nimport { b } from "./b";\nexport { c } from "../c";\nconst d = await import("@/d");'),
     ["@/a", "./b", "../c", "@/d"],
   );
 });
 
-test("src/components holds only UI shared by more than one route", () => {
-  const importers = importersOf(srcRoot, read);
+test("src/components holds only UI shared by more than one route", async () => {
+  const importers = await importersOf(srcRoot, read);
   const ownersOf = routeOwnersOf(srcRoot, importers);
   const files = listSourceFiles(componentsRoot);
   assert.ok(files.length > 0);
@@ -257,8 +257,8 @@ test("src/components holds only UI shared by more than one route", () => {
   }
 });
 
-test("root src/app/_components serves only the root layout", () => {
-  const importers = importersOf(srcRoot, read);
+test("root src/app/_components serves only the root layout", async () => {
+  const importers = await importersOf(srcRoot, read);
   const dir = path.join(appRoot, "_components");
   for (const file of existsSync(dir) ? listSourceFiles(dir) : []) {
     for (const importer of importers(file)) {
@@ -271,8 +271,8 @@ test("root src/app/_components serves only the root layout", () => {
   }
 });
 
-test("route _components are not imported from another route", () => {
-  const importers = importersOf(srcRoot, read);
+test("route _components are not imported from another route", async () => {
+  const importers = await importersOf(srcRoot, read);
   for (const file of listSourceFiles(appRoot).filter(isRouteColocatedView)) {
     const owner = routeKey(srcRoot, file);
     for (const importer of importers(file)) {
@@ -285,9 +285,11 @@ test("route _components are not imported from another route", () => {
   }
 });
 
-test("no re-export twins in src/app or src/components", () => {
-  for (const file of [...listSourceFiles(appRoot), ...listSourceFiles(componentsRoot)]) {
-    assert.equal(isReExportOnly(read(file)), false, `${path.relative(root, file)} only re-exports another module`);
+test("no re-export twins in src/app or src/components", async () => {
+  const files = [...listSourceFiles(appRoot), ...listSourceFiles(componentsRoot)];
+  const reExports = await Promise.all(files.map((file) => isReExportOnly(read(file))));
+  for (const [index, file] of files.entries()) {
+    assert.equal(reExports[index], false, `${path.relative(root, file)} only re-exports another module`);
   }
 });
 
@@ -316,9 +318,9 @@ test("moved shared UI lives in src/components domain folders", () => {
   assert.equal(existsSync(path.join(appRoot, "(app)", "companies", "_components", "boost-dialog.tsx")), false);
 });
 
-test("shared key UI takes its server actions as props instead of importing a route action", () => {
+test("shared key UI takes its server actions as props instead of importing a route action", async () => {
   for (const file of listSourceFiles(path.join(componentsRoot, "keys"))) {
-    for (const specifier of moduleSpecifiers(read(file))) {
+    for (const specifier of await moduleSpecifiers(read(file))) {
       assert.doesNotMatch(specifier, /_action|^@\/app\//, `${path.relative(root, file)} imports ${specifier}`);
     }
   }
@@ -337,9 +339,9 @@ test("every console page has a loading view and every route group has an error b
   }
 });
 
-test("moduleSpecifiers parses actual dependencies rather than comments or strings", () => {
+test("moduleSpecifiers parses actual dependencies rather than comments or strings", async () => {
   assert.deepEqual(
-    moduleSpecifiers(
+    await moduleSpecifiers(
       `
     // import Ignored from "./comment";
     const example = 'import Ignored from "./string"';
@@ -356,7 +358,7 @@ test("moduleSpecifiers parses actual dependencies rather than comments or string
   );
 });
 
-test("import graph resolves aliases, relative paths, extensions and directory indexes", () => {
+test("import graph resolves aliases, relative paths, extensions and directory indexes", async () => {
   const src = mkdtempSync(path.join(os.tmpdir(), "route-owners-"));
   onTestFinished(() => rmSync(src, { recursive: true, force: true }));
   const put = (file: string, source: string) => {
@@ -373,7 +375,7 @@ test("import graph resolves aliases, relative paths, extensions and directory in
   put("app/projects/_components/form.tsx", 'import { Leaf } from "../../../components/domain/index.ts";');
   put("tests/ignored.ts", 'import "@/components/domain/unused";');
   put("generated/ignored.ts", 'import "@/components/domain/unused";');
-  let importers = importersOf(src, read);
+  let importers = await importersOf(src, read);
   assert.deepEqual(
     importers(index)
       .map((file) => path.relative(src, file))
@@ -383,30 +385,30 @@ test("import graph resolves aliases, relative paths, extensions and directory in
   assert.deepEqual(routeOwnersOf(src, importers)(leaf), ["app/projects"]);
   assert.deepEqual(routeOwnersOf(src, importers)(unused), []);
   put("app/teams/page.tsx", 'const leaf = import("@/components/domain/leaf.tsx");');
-  importers = importersOf(src, read);
+  importers = await importersOf(src, read);
   assert.deepEqual(routeOwnersOf(src, importers)(leaf), ["app/projects", "app/teams"]);
 });
 
-test("re-export detection handles directives, comments and imported aliases", () => {
+test("re-export detection handles directives, comments and imported aliases", async () => {
   for (const source of [
     '"use client"; /* forwarding */ export { default } from "./view";',
     'export * as Views from "./view";',
     'import View from "./view"; export default View;',
     'import { View } from "./view"; export { View };',
   ])
-    assert.equal(isReExportOnly(source), true, source);
+    assert.equal(await isReExportOnly(source), true, source);
   for (const source of [
     'import View from "./view"; export default function Page() { return <View />; }',
     'export const title = "Projects";',
     "export type Props = { id: string };",
     '"use client";',
   ])
-    assert.equal(isReExportOnly(source), false, source);
+    assert.equal(await isReExportOnly(source), false, source);
 });
 
-test("pass-through detection catches pages and mapping-only components", () => {
+test("pass-through detection catches pages and mapping-only components", async () => {
   assert.deepEqual(
-    passThroughComponents(`
+    await passThroughComponents(`
     export default function Page(props: Props) { return (<Dashboard {...props} />); }
     export const AgentTile = ({ agent }: Props) => <IconTile icon={icons[agent]} />;
     const Hint = function () { return <Notice />; };
@@ -414,7 +416,7 @@ test("pass-through detection catches pages and mapping-only components", () => {
     ["Page", "AgentTile", "Hint"],
   );
   assert.deepEqual(
-    passThroughComponents(`
+    await passThroughComponents(`
     export default function Page() { const data = useData(); return <List data={data} />; }
     function Shell({ children }: Props) { return <Card>{children}</Card>; }
     function Section() { return <section />; }
@@ -424,11 +426,12 @@ test("pass-through detection catches pages and mapping-only components", () => {
   );
 });
 
-test("pages and UI modules contain no trivial component forwarding", () => {
+test("pages and UI modules contain no trivial component forwarding", async () => {
   const files = [...listSourceFiles(appRoot), ...listSourceFiles(componentsRoot)].filter(
     (file) => path.basename(file) === "page.tsx" || isRouteColocatedView(file) || file.startsWith(componentsRoot),
   );
-  const violations = files.flatMap((file) => passThroughComponents(read(file)).map((name) => `${path.relative(root, file)}: ${name}`));
+  const found = await Promise.all(files.map((file) => passThroughComponents(read(file))));
+  const violations = files.flatMap((file, index) => found[index]!.map((name) => `${path.relative(root, file)}: ${name}`));
   assert.deepEqual(violations, []);
 });
 

@@ -4,7 +4,7 @@ import db from "@/lib/db/prisma";
 import { textList } from "@/lib/utils/lists";
 import { requirePermission } from "@/lib/auth/guards";
 import { hasPerm, PERMISSIONS } from "@/lib/auth/permissions";
-import { companyOf } from "@/lib/auth/scope";
+import { choosesWorkspace, companyOf } from "@/lib/auth/scope";
 import { GateError } from "@/lib/gateway/errors";
 import { getEnterprise, normalizeKnowledgeSettings } from "@/lib/settings/enterprise";
 import type { AuthenticatedSession } from "@/types/auth";
@@ -88,7 +88,7 @@ export function canGovernKnowledge(session: AuthenticatedSession): boolean {
 export async function sessionKnowledgeAccess(session: AuthenticatedSession): Promise<KnowledgeAccessState> {
   const canGovern = canGovernKnowledge(session);
   const company = companyOf(session);
-  if (session.isOwner || !company) return { enabled: true, canGovern };
+  if (choosesWorkspace(session) || !company) return { enabled: true, canGovern };
   const { settings, policy } = await companyAccess(company);
   return { enabled: companyEnabled(settings, policy) && userAllowed(policy, session.user.id), canGovern };
 }
